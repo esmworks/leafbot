@@ -76,6 +76,16 @@ enum Incoming {
     Switch { endpoint: Endpoint, open: servers::Open, local_data: Option<PathBuf> },
 }
 
+/// What one drain of the inbox changed, which decides whether its commit animates.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Drained {
+    Nothing,
+    /// Only a running turn's news: its text, thoughts and tool calls grow on their springs.
+    Stream,
+    /// Anything else (a snapshot, a catch-up, a chat or bot changed) lands at once.
+    Other,
+}
+
 /// The largest file the server takes (`server::files::MAX_BYTES`).
 const MAX_FILE: u64 = 25 << 20;
 
@@ -535,12 +545,20 @@ impl Host {
         });
     }
 
-    /// Applies what the network thread delivered; true when something changed.
-    fn drain(&mut self) -> bool {
+    /// Applies what the network thread delivered, and says how the change should land.
+    fn drain(&mut self) -> Drained {
         let items: Vec<Incoming> = self.inbox.lock().unwrap().drain(..).collect();
         if items.is_empty() {
-            return false;
+            return Drained::Nothing;
         }
+        let stream = items.iter().all(|item| {
+            matches!(
+                item,
+                Incoming::Update(Update::Event(
+                    ServerMsg::TurnStarted { .. } | ServerMsg::Delta { .. } | ServerMsg::Thought { .. } | ServerMsg::Tool { .. }
+                ))
+            ) || matches!(item, Incoming::Update(Update::Event(ServerMsg::Message { message, .. })) if matches!(message.author, Author::Bot { .. }))
+        });
         for item in items {
             match item {
                 Incoming::State(state) => {
@@ -623,7 +641,7 @@ impl Host {
                 // What came with it in this batch is the last server's and goes with it.
                 Incoming::Switch { endpoint, open, local_data } => {
                     self.switch_to(endpoint, open, local_data);
-                    return true;
+                    return Drained::Other;
                 }
                 Incoming::Opened(chat) => {
                     let id = chat.id.clone();
@@ -697,7 +715,7 @@ impl Host {
         self.mark_seen();
         self.ask_panel_notes();
         self.rebuild();
-        true
+        if stream { Drained::Stream } else { Drained::Other }
     }
 
     /// The panel shows the open bot's notes: asks for them whenever another bot's chat comes up.
@@ -1133,6 +1151,9 @@ impl TimelineHost for Host {
     }
     fn reduced_motion(&self) -> bool {
         std::env::args().any(|a| a == "--reduced-motion")
+    }
+    fn smooth_timeline(&self) -> bool {
+        !self.reduced_motion()
     }
     fn is_session_live(&self, session: &str) -> bool {
         self.chat.as_deref() == Some(session) && self.live()
@@ -1577,8 +1598,11 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     }
     s.clock = now;
     s.now_ms = now_ms();
-    let mut changed = s.drain();
-    if changed {
+    let drained = s.drain();
+    let mut changed = drained != Drained::Nothing;
+    // A change that resets what is shown lands at once; a running turn's news moves on its springs.
+    let mut snap = drained == Drained::Other;
+    if snap {
         tx.instant();
     }
     if let Some(until) = s.toast.as_ref().map(|n| n.until) {
@@ -1595,6 +1619,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     }
     if s.track_entry() {
         changed = true;
+        snap = true;
         tx.instant();
     }
     // Scrolled up from the end, the jump button counts from then; back at the end, it counts nothing.
@@ -1605,7 +1630,24 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
-    changed | found | session_view::poll(s, now, tx)
+    // `session_view::poll` step by step, to ask for motion right after the text is paced in: a commit no
+    // input caused lands at once otherwise, so the stream's text, and each step the timeline paces it in by,
+    // would jump instead of growing. In one handler the last call wins, so this goes after anything that
+    // snaps the change and before the steps that may snap their own (a diagram closing, an image landing).
+    let mut polled = session_view::turn_errors::poll(s, tx);
+    polled |= session_view::working::sync(s, tx);
+    polled |= session_view::disclosure::poll(s, now, tx);
+    polled |= session_view::timeline::projection_poll(s, tx);
+    let revealed = session_view::line_reveal::poll(s, now, tx);
+    if !snap && s.smooth_timeline() && (drained == Drained::Stream || revealed) {
+        tx.animated();
+    }
+    polled |= revealed;
+    polled |= session_view::copied::poll(s, now, tx);
+    polled |= session_view::diagram::poll(s, now, tx);
+    polled |= session_view::images::poll(s, now, tx);
+    polled |= session_view::poll_math(s);
+    changed | found | polled
 }
 
 fn view(s: &Host, cx: &mut Cx<Host>) -> El {
