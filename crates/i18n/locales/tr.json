@@ -124,5 +124,12 @@
   "ticket_no_device_key": "Bilette cihaz anahtarı yok.",
   "ticket_other_key": "Bilet bu sunucunun başka bir anahtarı için; yeniden giriş yapın.",
   "ticket_revoked": "Bilet alındıktan sonra bu sunucudaki erişiminiz değişti; yenisini alın.",
-  "ownership_by_relink": "Sunucunun sahibi ancak yeni sahibi sunucuyu yeniden bağlayınca değişir."
+  "ownership_by_relink": "Sunucunun sahibi ancak yeni sahibi sunucuyu yeniden bağlayınca değişir.",
+  "routine_steps_max": "Bir rutinin en çok {max} adımı olur.",
+  "routine_step_id": "Her adımın kendine ait bir kimliği olmalı: 1-40 harf, rakam, - ya da _.",
+  "routine_step_empty": "{step}. adımda yapılacak ya da söylenecek bir şey yok.",
+  "routine_step_bot": "{step}. adım sizin olmayan bir bota soruyor.",
+  "routine_step_route": "{step}. adım kendinden sonra gelmeyen bir adıma gidiyor.",
+  "routine_step_kind": "{step}. adım bu sunucunun bilmediği türde.",
+  "routine_step_when": "{step}. adımın koşulunda aranacak kelime yok."
 }

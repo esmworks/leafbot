@@ -189,6 +189,11 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/routines/{routine}/runs")))).await
     }
 
+    /// How a routine's runs of the last 30 days went.
+    pub async fn routine_health(&self, routine: &str) -> anyhow::Result<protocol::RoutineHealth> {
+        self.call(self.http.get(self.url(&format!("/api/routines/{routine}/health")))).await
+    }
+
     /// The person's day from `since` (Unix milliseconds, the app's own midnight).
     pub async fn today(&self, since: i64) -> anyhow::Result<protocol::Today> {
         self.call(self.http.get(self.url(&format!("/api/today?since={since}")))).await

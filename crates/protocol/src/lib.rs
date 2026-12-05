@@ -1145,6 +1145,81 @@ pub struct Routine {
     pub next_run_at: Option<i64>,
     #[serde(default)]
     pub last_run_at: Option<i64>,
+    /// What runs after its own prompt, in order.
+    #[serde(default)]
+    pub steps: Vec<RoutineStep>,
+}
+
+/// What a step of a routine is.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StepKind {
+    /// A bot works on what the step before gave: the routine's own bot, or another of the person's.
+    #[default]
+    Agent,
+    /// Words written to the routine's chat without a bot, with what the step before gave when asked.
+    Notify,
+    /// A kind this version does not know (from a newer server). A run stops there.
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// What a step's condition does when it does not hold.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Otherwise {
+    /// The step is passed over and the run goes on.
+    #[default]
+    Skip,
+    /// The run ends there, well.
+    End,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// A step runs only when what reached it has (or, with `absent`, lacks) these words; read without a bot.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct StepWhen {
+    pub contains: String,
+    #[serde(default)]
+    pub absent: bool,
+    #[serde(default)]
+    pub otherwise: Otherwise,
+}
+
+/// The word a route takes to end the run.
+pub const STEP_END: &str = "end";
+
+/// One step of a routine after its own prompt. A route (`next`, `onError`) names a later step's id, or for `next`
+/// `end`; none goes on to the step after it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineStep {
+    pub id: String,
+    pub kind: StepKind,
+    /// An agent step's instruction.
+    #[serde(default)]
+    pub prompt: String,
+    /// The bot an agent step asks; none is the routine's own.
+    #[serde(default)]
+    pub bot: Option<String>,
+    /// A notify step's words.
+    #[serde(default)]
+    pub text: String,
+    /// Whether a notify step adds what the step before gave.
+    #[serde(default)]
+    pub with_before: bool,
+    #[serde(default)]
+    pub when: Option<StepWhen>,
+    /// Where the run goes after the step ends well.
+    #[serde(default)]
+    pub next: Option<String>,
+    /// Where the run goes when an agent step fails ("olmazsa"); none ends the run failed.
+    #[serde(default)]
+    pub on_error: Option<String>,
 }
 
 /// `POST /api/bots/{bot}/routines`.
@@ -1157,6 +1232,8 @@ pub struct NewRoutine {
     pub timezone: String,
     #[serde(default)]
     pub enabled: Option<bool>,
+    #[serde(default)]
+    pub steps: Option<Vec<RoutineStep>>,
 }
 
 /// `PATCH /api/routines/{routine}`: the fields given change.
@@ -1173,6 +1250,8 @@ pub struct EditRoutine {
     pub timezone: Option<String>,
     #[serde(default)]
     pub enabled: Option<bool>,
+    #[serde(default)]
+    pub steps: Option<Vec<RoutineStep>>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
@@ -1208,6 +1287,78 @@ pub struct RoutineRun {
     /// The bot's message the run wrote.
     #[serde(default)]
     pub message: Option<String>,
+    /// How an ended run went; none while it runs and for one skipped.
+    #[serde(default)]
+    pub outcome: Option<RunOutcome>,
+    /// Its steps that started, its own prompt first.
+    #[serde(default)]
+    pub steps: Vec<StepRun>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RunOutcome {
+    /// It ended with something to say.
+    Ok,
+    /// The bot had nothing worth reporting; the steps after it did not run.
+    Quiet,
+    Failed,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum StepStatus {
+    Running,
+    Done,
+    Failed,
+    Stopped,
+    /// Its condition did not hold, or the run's route went past it.
+    Skipped,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// How one step of a run went.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StepRun {
+    /// 0 is the routine's own prompt; 1 its first step.
+    pub position: u32,
+    /// The step's id; none for the routine's own prompt.
+    #[serde(default)]
+    pub step: Option<String>,
+    pub status: StepStatus,
+    /// What it gave, cut short; its chat has all of it.
+    #[serde(default)]
+    pub output: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+    pub started_at: i64,
+    #[serde(default)]
+    pub ended_at: Option<i64>,
+}
+
+/// `GET /api/routines/{routine}/health`: how its runs of the last 30 days went.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineHealth {
+    /// Runs that ran (not skipped).
+    pub total: u32,
+    pub ok: u32,
+    pub quiet: u32,
+    pub failed: u32,
+    /// Runs skipped at their time.
+    pub skipped: u32,
+    /// The mean time an ended run took, in milliseconds.
+    #[serde(default)]
+    pub avg_ms: Option<i64>,
+    /// When the oldest ended run started.
+    #[serde(default)]
+    pub since: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]

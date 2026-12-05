@@ -133,6 +133,11 @@ impl Drop for Waiting<'_> {
 }
 
 impl Runners {
+    /// The app, for work that outlives the call that starts it; none once the server is stopping.
+    pub fn app(&self) -> Option<Arc<App>> {
+        self.app.upgrade()
+    }
+
     pub fn new(app: Weak<App>) -> Self {
         Runners { app, map: Mutex::new(HashMap::new()), turns: Default::default(), waits: Default::default() }
     }

@@ -1,17 +1,82 @@
-//! A routine's page: its name, what it does, when it runs, and its latest runs. A new routine starts here too,
+//! A routine's page: its name, what it does, when it runs, the steps after it, how it has been going and its latest
+//! runs. The flow view lays them out as boxes on a canvas; the list view as a form. A new routine starts here too,
 //! from the bot's panel. Only what the person changed is sent, so a schedule this app cannot write survives a save.
 
-use protocol::{Routine, RoutineRun, RunStatus, Schedule};
+use protocol::{Routine, RoutineHealth, RoutineRun, RoutineStep, RunStatus, STEP_END, Schedule, StepKind, StepWhen};
 use rune::tok::type_;
-use rune::{El, TextEdit, TextStyle, Tx, col, el, row, spacer, text};
-use rune_kit::{Select, SelectAppearance};
+use rune::{El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune_kit::{Dialog, Select, SelectAppearance, SegmentedControl};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
-use crate::botpage::{input, labelled, page, round, section_title};
+use crate::botpage::{input, labelled, round, section_title};
 use crate::panels::{self, Loaded, Screen};
+use crate::routine_flow as flow;
 use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
+
+/// The most steps a routine has after its prompt, as the server keeps it.
+pub const STEPS_MAX: usize = 10;
+/// How wide the list view and the parts under the canvas are.
+const COLUMN_W: f32 = 672.0;
+/// How wide the flow view's page may grow.
+const FLOW_W: f32 = 1200.0;
+
+/// How the page shows the routine.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+pub enum View {
+    #[default]
+    Flow,
+    List,
+}
+
+/// The box a window is open on.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+pub enum Target {
+    /// Its name and when it runs.
+    #[default]
+    Start,
+    Prompt,
+    Step(usize),
+}
+
+/// The menu open on the canvas.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum FlowMenu {
+    /// A step's "…".
+    Step(usize),
+    /// The + that puts a step at this place.
+    Add(usize),
+}
+
+/// A step as its window writes it, until "Tamam" puts it in the list.
+#[derive(Default)]
+pub struct StepDraft {
+    pub kind: StepKind,
+    pub prompt: TextEdit,
+    pub text: TextEdit,
+    pub with_before: bool,
+    pub bot: Option<String>,
+    pub when_on: bool,
+    pub when: TextEdit,
+    pub absent: bool,
+    pub when_end: bool,
+    pub next: Option<String>,
+    pub on_error: Option<String>,
+}
+
+/// The window open over the page.
+#[derive(Default)]
+pub struct Editing {
+    pub target: Target,
+    pub draft: StepDraft,
+    /// The menu open in it: "bot", "next" or "error".
+    pub open: Option<&'static str>,
+    /// Why "Tamam" did not take it.
+    pub problem: Option<String>,
+    /// A step just added: closing the window without "Tamam" takes it out again.
+    pub fresh: bool,
+}
 
 /// The schedules the server runs, in the order the menu lists them.
 const KINDS: [&str; 7] =
@@ -38,9 +103,17 @@ pub struct RoutinePage {
     pub days: Vec<u8>,
     pub kind_open: bool,
     pub runs: Option<Vec<RoutineRun>>,
+    pub health: Option<RoutineHealth>,
     pub busy: bool,
     /// Where the back arrow goes.
     pub back: Screen,
+    /// The steps after the prompt, as they are being written.
+    pub steps: Vec<RoutineStep>,
+    pub view: View,
+    pub editing: Option<Editing>,
+    pub menu: Option<FlowMenu>,
+    /// Zoom steps from 100%, each 1.2 times.
+    pub zoom: i32,
 }
 
 impl RoutinePage {
@@ -96,12 +169,13 @@ impl RoutinePage {
             }
             Schedule::Unknown => None,
         };
+        f.steps = r.steps.clone();
         f.saved = Some(r.clone());
         f
     }
 
     /// The schedule as written, or why it cannot be one. None keeps a schedule this app cannot write.
-    fn schedule(&self) -> Result<Option<Schedule>, String> {
+    pub(crate) fn schedule(&self) -> Result<Option<Schedule>, String> {
         let Some(kind) = self.kind else { return Ok(None) };
         let time = || -> Result<String, String> {
             let t = self.time.text.trim();
@@ -154,15 +228,101 @@ impl RoutinePage {
             name: Some(name.to_owned()).filter(|n| saved.is_none_or(|r| r.name != *n)),
             prompt: Some(prompt.to_owned()).filter(|n| saved.is_none_or(|r| r.prompt != *n)),
             schedule: schedule.filter(|x| saved.is_none_or(|r| r.schedule != *x)),
+            steps: Some(self.steps.clone()).filter(|x| saved.map_or(!x.is_empty(), |r| r.steps != *x)),
             ..Default::default()
         })
     }
 
-    fn dirty(&self) -> bool {
+    pub(crate) fn dirty(&self) -> bool {
         match &self.saved {
-            None => !self.name.text.trim().is_empty() || !self.prompt.text.trim().is_empty(),
-            Some(_) => self.change().map_or(true, |c| c.name.is_some() || c.prompt.is_some() || c.schedule.is_some()),
+            None => !self.name.text.trim().is_empty() || !self.prompt.text.trim().is_empty() || !self.steps.is_empty(),
+            Some(_) => self.change().map_or(true, |c| c.name.is_some() || c.prompt.is_some() || c.schedule.is_some() || c.steps.is_some()),
         }
+    }
+
+    /// An id no step has: `s1`, `s2`…
+    fn new_id(&self) -> String {
+        (1..).map(|n| format!("s{n}")).find(|id| !self.steps.iter().any(|s| &s.id == id)).unwrap_or_default()
+    }
+
+    /// Drops the routes that no longer lead to a step after theirs, as a move or removal can leave them.
+    fn mend_routes(&mut self) {
+        let ids: Vec<String> = self.steps.iter().map(|s| s.id.clone()).collect();
+        let later = |i: usize, target: &Option<String>| target.as_ref().is_some_and(|t| ids.iter().position(|x| x == t).is_some_and(|at| at > i));
+        for i in 0..self.steps.len() {
+            let next = self.steps[i].next.clone();
+            if next.as_deref() != Some(STEP_END) && !later(i, &next) {
+                self.steps[i].next = None;
+            }
+            let on_error = self.steps[i].on_error.clone();
+            if !later(i, &on_error) {
+                self.steps[i].on_error = None;
+            }
+        }
+    }
+
+    fn draft_of(step: &RoutineStep) -> StepDraft {
+        StepDraft {
+            kind: step.kind,
+            prompt: TextEdit::new(&step.prompt),
+            text: TextEdit::new(&step.text),
+            with_before: step.with_before,
+            bot: step.bot.clone(),
+            when_on: step.when.is_some(),
+            when: TextEdit::new(step.when.as_ref().map_or("", |w| w.contains.as_str())),
+            absent: step.when.as_ref().is_some_and(|w| w.absent),
+            when_end: step.when.as_ref().is_some_and(|w| w.otherwise == protocol::Otherwise::End),
+            next: step.next.clone(),
+            on_error: step.on_error.clone(),
+        }
+    }
+
+    /// The step the window wrote, or why it cannot be one.
+    fn step_of(id: &str, d: &StepDraft) -> Result<RoutineStep, String> {
+        let mut step = RoutineStep { id: id.to_owned(), kind: d.kind, next: d.next.clone(), ..Default::default() };
+        match d.kind {
+            StepKind::Agent => {
+                step.prompt = d.prompt.text.trim().to_owned();
+                if step.prompt.is_empty() {
+                    return Err("Bu adımda botun ne yapacağını yazın.".into());
+                }
+                step.bot = d.bot.clone();
+                step.on_error = d.on_error.clone();
+            }
+            _ => {
+                step.text = d.text.text.trim().to_owned();
+                step.with_before = d.with_before;
+                if step.text.is_empty() && !step.with_before {
+                    return Err("Bildirimde ne söyleneceğini yazın ya da önceki sonucu ekleyin.".into());
+                }
+            }
+        }
+        if d.when_on {
+            let contains = d.when.text.trim().to_owned();
+            if contains.is_empty() {
+                return Err("Koşulda aranacak kelimeyi yazın.".into());
+            }
+            let otherwise = if d.when_end { protocol::Otherwise::End } else { protocol::Otherwise::Skip };
+            step.when = Some(StepWhen { contains, absent: d.absent, otherwise });
+        }
+        Ok(step)
+    }
+}
+
+/// A time to come, as a person reads it: "bugün 09:30", "yarın 09:30", "7 Aralık 09:30".
+pub(crate) fn when_words(ms: i64) -> String {
+    const MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    let t = rune::LocalTime::at(ms);
+    let now = rune::LocalTime::at(crate::now_ms());
+    let tomorrow = rune::LocalTime::at(crate::now_ms() + 86_400_000);
+    let day = |x: &rune::LocalTime| (x.year, x.month, x.day);
+    let clock = format!("{:02}:{:02}", t.hour, t.minute);
+    if day(&t) == day(&now) {
+        format!("bugün {clock}")
+    } else if day(&t) == day(&tomorrow) {
+        format!("yarın {clock}")
+    } else {
+        format!("{} {} {clock}", t.day, MONTHS[(t.month as usize).clamp(1, 12) - 1])
     }
 }
 
@@ -181,16 +341,131 @@ impl Host {
             None => RoutinePage::blank(bot, back),
         };
         self.screen = Screen::Routine;
-        if let Some(id) = routine.map(str::to_owned) {
-            let api = self.api.clone();
-            self.job(async move { Ok(Loaded::Runs(id.clone(), api.routine_runs(&id).await?.runs)) });
+        if let Some(id) = routine {
+            self.ask_runs(id);
         }
     }
 
-    pub(crate) fn runs_loaded(&mut self, routine: String, runs: Vec<RoutineRun>) {
+    /// Reads the routine's latest runs and health again.
+    pub(crate) fn ask_runs(&self, id: &str) {
+        let (api, id) = (self.api.clone(), id.to_owned());
+        self.job(async move {
+            let runs = api.routine_runs(&id).await?.runs;
+            let health = api.routine_health(&id).await?;
+            Ok(Loaded::Runs(id.clone(), runs, health))
+        });
+    }
+
+    /// A routine changed on the server, as each step of its run moves: the page open on it reads its runs again.
+    pub(crate) fn routine_moved(&self, id: &str) {
+        if self.screen == Screen::Routine && self.routine_page.saved.as_ref().is_some_and(|r| r.id == id) {
+            self.ask_runs(id);
+        }
+    }
+
+    pub(crate) fn runs_loaded(&mut self, routine: String, runs: Vec<RoutineRun>, health: RoutineHealth) {
         if self.routine_page.saved.as_ref().is_some_and(|r| r.id == routine) {
             self.routine_page.runs = Some(runs);
+            self.routine_page.health = Some(health);
         }
+    }
+
+    /// Starts a run now; its steps show on the page as the server tells they move.
+    pub(crate) fn run_routine_now(&mut self, id: String) {
+        self.routine(id, "run");
+    }
+
+    /// Opens a box's window.
+    pub(crate) fn open_box(&mut self, target: Target) {
+        let f = &mut self.routine_page;
+        f.menu = None;
+        let draft = match target {
+            Target::Step(i) => match f.steps.get(i) {
+                Some(step) => RoutinePage::draft_of(step),
+                None => return,
+            },
+            _ => StepDraft::default(),
+        };
+        f.editing = Some(Editing { target, draft, ..Default::default() });
+    }
+
+    /// Puts a new step of `kind` at `at` and opens its window.
+    pub(crate) fn add_step(&mut self, at: usize, kind: StepKind) {
+        let f = &mut self.routine_page;
+        f.menu = None;
+        if f.steps.len() >= STEPS_MAX || at > f.steps.len() {
+            return;
+        }
+        let step = RoutineStep { id: f.new_id(), kind, with_before: kind == StepKind::Notify, ..Default::default() };
+        f.steps.insert(at, step);
+        f.mend_routes();
+        self.open_box(Target::Step(at));
+        if let Some(e) = &mut self.routine_page.editing {
+            e.fresh = true;
+        }
+    }
+
+    pub(crate) fn move_step(&mut self, from: usize, to: usize) {
+        let f = &mut self.routine_page;
+        f.menu = None;
+        if from < f.steps.len() && to < f.steps.len() && from != to {
+            let step = f.steps.remove(from);
+            f.steps.insert(to, step);
+            f.mend_routes();
+        }
+    }
+
+    pub(crate) fn remove_step(&mut self, at: usize) {
+        let f = &mut self.routine_page;
+        f.menu = None;
+        if at < f.steps.len() {
+            f.steps.remove(at);
+            f.mend_routes();
+        }
+    }
+
+    /// "Tamam" in a box's window: a step takes what was written; the start and prompt are written in place.
+    fn take_edit(&mut self) {
+        let f = &mut self.routine_page;
+        let schedule = f.schedule();
+        let Some(e) = &mut f.editing else { return };
+        if let Target::Step(i) = e.target {
+            let Some(id) = f.steps.get(i).map(|s| s.id.clone()) else { return };
+            match RoutinePage::step_of(&id, &e.draft) {
+                Ok(step) => f.steps[i] = step,
+                Err(why) => {
+                    e.problem = Some(why);
+                    return;
+                }
+            }
+        } else if e.target == Target::Start
+            && let Err(why) = schedule
+        {
+            e.problem = Some(why);
+            return;
+        }
+        f.editing = None;
+    }
+
+    /// Closing a box's window without "Tamam": a step just added goes again.
+    pub(crate) fn drop_edit(&mut self) {
+        let f = &mut self.routine_page;
+        if let Some(Editing { target: Target::Step(i), fresh: true, .. }) = f.editing {
+            if i < f.steps.len() {
+                f.steps.remove(i);
+                f.mend_routes();
+            }
+        }
+        f.editing = None;
+    }
+
+    /// The zoom at which every box fits the window.
+    pub(crate) fn fit_flow(&mut self) {
+        let (w, h) = self.flow_room.get();
+        // The canvas's room: the page's width less its padding, the window's height less the header and the line
+        // over the canvas.
+        let room = (w.min(FLOW_W) - 48.0 - 2.0, h - shell::TOP_ROW - 120.0);
+        self.routine_page.zoom = flow::fit(self.routine_page.steps.len() + 2, room.0, room.1);
     }
 
     /// Back where the page was opened from; unsaved words are asked about first.
@@ -239,6 +514,7 @@ impl Host {
                     schedule: change.schedule.unwrap_or(Schedule::Daily { time: "09:00".into() }),
                     timezone: panels::local_zone(),
                     enabled: None,
+                    steps: change.steps,
                 };
                 let bot = self.routine_page.bot.clone();
                 self.job(async move { Ok(Loaded::RoutineSaved(api.new_routine(&bot, &new).await?)) });
@@ -248,10 +524,16 @@ impl Host {
 
     pub(crate) fn routine_saved(&mut self, r: Routine) {
         self.store.apply(protocol::ServerMsg::Routine { rev: 0, routine: Box::new(r.clone()) });
-        let back = std::mem::take(&mut self.routine_page.back);
-        let runs = self.routine_page.runs.take();
-        self.routine_page = RoutinePage::of(&r, back);
-        self.routine_page.runs = runs.or(Some(Vec::new()));
+        let old = std::mem::take(&mut self.routine_page);
+        let fresh = old.saved.is_none();
+        self.routine_page = RoutinePage::of(&r, old.back);
+        self.routine_page.runs = old.runs.or(Some(Vec::new()));
+        self.routine_page.health = old.health;
+        self.routine_page.view = old.view;
+        self.routine_page.zoom = old.zoom;
+        if fresh {
+            self.ask_runs(&r.id);
+        }
         self.said = Some("Kaydedildi.".into());
     }
 
@@ -275,13 +557,27 @@ impl Host {
     }
 }
 
-pub fn view(s: &Host, p: &Pal) -> El {
+pub fn view(s: &Host, p: &Pal, width: f32) -> El {
     let f = &s.routine_page;
     let gone = f.saved.as_ref().is_some_and(|r| !s.store.routines().iter().any(|x| x.id == r.id));
-    let heading = match &f.saved {
-        Some(_) => "Rutini düzenle",
-        None => "Yeni rutin",
+    let name = f.name.text.trim();
+    let heading = if name.is_empty() {
+        match &f.saved {
+            Some(_) => "Rutini düzenle".to_owned(),
+            None => "Yeni rutin".to_owned(),
+        }
+    } else {
+        name.to_owned()
     };
+    let views = SegmentedControl::new(&["Liste", "Akış"], Some(if f.view == View::List { 0 } else { 1 }))
+        .label("Görünüm")
+        .icons(&[Some(&shell::LIST), Some(&shell::WORKFLOW)])
+        .fit()
+        .on_pick(|s: &mut Host, i, _: &mut Tx| {
+            s.routine_page.view = if i == 0 { View::List } else { View::Flow };
+            s.routine_page.menu = None;
+        })
+        .build(ui::kit(p));
     let header = row()
         .key("routine-page-header")
         .w_full()
@@ -292,7 +588,29 @@ pub fn view(s: &Host, p: &Pal) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted)
         .window_drag()
         .child(round(p, "routine-back", &shell::CHEVRON_LEFT, "Geri").on_press(|s: &mut Host| s.leave_routine()))
-        .child(text(heading).font(TextStyle::new(16.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0).grow(1.0))
+        .child(
+            row()
+                .key("routine-title")
+                .shrink()
+                .min_w(0.0)
+                .gap(4.0)
+                .center_y()
+                .child(text(heading).font(TextStyle::new(16.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
+                .child(
+                    el().key("routine-rename")
+                        .role("button")
+                        .label("Adı değiştir")
+                        .w(28.0)
+                        .h(28.0)
+                        .radius(14.0)
+                        .center()
+                        .hover(shell::soft(p))
+                        .child(icon(&shell::PENCIL, 14.0).color(p.muted))
+                        .on_press(|s: &mut Host| s.open_box(Target::Start)),
+                ),
+        )
+        .child(spacer())
+        .child(views)
         .children(f.saved.is_some().then(|| {
             row()
                 .key("routine-delete")
@@ -303,7 +621,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
                 .radius(18.0)
                 .center_y()
                 .hover(shell::soft(p))
-                .child(text("Sil").font(TextStyle::new(14.0, 500.0)).color(shell::hex("#ef4444")))
+                .child(text("Sil").font(TextStyle::new(14.0, 500.0)).color(p.danger))
                 .on_press(|s: &mut Host| s.delete_routine())
         }))
         .child(
@@ -311,44 +629,374 @@ pub fn view(s: &Host, p: &Pal) -> El {
                 .on_press(|s: &mut Host| s.save_routine()),
         );
     if gone {
-        return page(s, p, header, vec![panels::faint(p, "Bu rutin artık yok.")]);
+        return frame(s, p, header, COLUMN_W, vec![panels::faint(p, "Bu rutin artık yok.")]);
     }
     let bot = s.store.bots().iter().find(|b| b.id == f.bot).map(|b| b.name.clone()).unwrap_or_default();
-    let mut sections = vec![
-        panels::faint(p, format!("{bot} botunun rutini; saatleri {} saatine göre.", zone(f))),
-        labelled(p, "routine-name", "Ad", None).child(input(
-            p,
-            "routine-name",
-            "Ad",
-            "Sabah özeti",
-            &f.name,
-            false,
-            |s| &mut s.routine_page.name,
-        )),
-        labelled(p, "routine-prompt", "Ne yapsın?", None).child(input(
-            p,
-            "routine-prompt",
-            "Ne yapsın?",
-            "Günün takvimini ve önemli e-postaları özetle",
-            &f.prompt,
-            true,
-            |s| &mut s.routine_page.prompt,
-        )),
-        when(s, p),
-    ];
+    let about = panels::faint(p, format!("{bot} botunun rutini; saatleri {} saatine göre.", zone(f)));
+    let mut sections = Vec::new();
+    match f.view {
+        View::Flow => {
+            // The canvas takes the page's width, less its padding and border.
+            let room = (width.min(FLOW_W) - 48.0 - 2.0).max(flow::BOX_W + 48.0);
+            sections.push(about);
+            sections.push(flow::view(s, p, room));
+            sections.push(panels::faint(
+                p,
+                "Bir kutuya basınca açılır. İki kutu arasındaki + ile adım eklenir; her adım bir önceki bot adımının sonucunu okur. \
+                 Kesik kırmızı çizgi, adım başarısız olursa çalışmanın gittiği yoldur.",
+            ));
+        }
+        View::List => {
+            sections.push(about);
+            sections.push(labelled(p, "routine-name", "Ad", None).child(input(p, "routine-name", "Ad", "Sabah özeti", &f.name, false, |s| &mut s.routine_page.name)));
+            sections.push(labelled(p, "routine-prompt", "Ne yapsın?", None).child(input(
+                p,
+                "routine-prompt",
+                "Ne yapsın?",
+                "Günün takvimini ve önemli e-postaları özetle",
+                &f.prompt,
+                true,
+                |s| &mut s.routine_page.prompt,
+            )));
+            let mut popups = Vec::new();
+            sections.push(when(s, p, &mut popups));
+            ui::mount(p, |_, layer| layer.extend(popups));
+            sections.push(section_title(p, "t-steps", "Adımlar"));
+            sections.push(step_list(s, p));
+        }
+    }
     if f.saved.is_some() {
+        sections.push(section_title(p, "t-health", "Sağlık"));
+        sections.push(health(s, p));
         sections.push(section_title(p, "t-runs", "Son çalışmalar"));
         sections.push(runs(s, p));
     }
-    page(s, p, header, sections)
+    dialog(s, p);
+    frame(s, p, header, if f.view == View::Flow { FLOW_W } else { COLUMN_W }, sections)
+}
+
+/// The page under its header, `max` points wide at most, scrolling.
+fn frame(s: &Host, p: &Pal, header: El, max: f32, sections: Vec<El>) -> El {
+    let mut body = col().key("routine-page-body").w_full().max_w(max).px(24.0).py(24.0).gap(20.0);
+    if let Some(said) = &s.said {
+        body = body.child(crate::botpage::note(p, "said", said));
+    }
+    col().key("stage").grow(1.0).min_w(0.0).h_full().fill(p.bg_base).child(header).child(
+        col().key("routine-page-scroll")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(rune::ScrollSpec { stick_bottom: false })
+            .child(col().key("routine-page-center").w_full().items_center().child(body.children(sections))),
+    )
+}
+
+/// The list view's steps: each a line that opens its window, and a button that adds one.
+fn step_list(s: &Host, p: &Pal) -> El {
+    let f = &s.routine_page;
+    let mut card = col().key("routine-steps").w_full().gap(8.0);
+    if f.steps.is_empty() {
+        card = card.child(panels::faint(p, "Rutin yalnız istemini çalıştırır. Bir adım eklerseniz istemin sonucuyla devam eder."));
+    }
+    for (i, step) in f.steps.iter().enumerate() {
+        let (mark, tint, ink) = flow::mark(p, Some(step.kind), false);
+        let summary = flow::step_summary(step);
+        let tags = flow::step_tags(&f.steps, i).join(" · ");
+        card = card.child(
+            row()
+                .key(format!("step-line-{}", step.id))
+                .role("button")
+                .label(format!("{}. adım. Düzenlemek için aç", i + 1))
+                .w_full()
+                .px(12.0)
+                .py(10.0)
+                .gap(10.0)
+                .radius(14.0)
+                .border(1.0, p.border)
+                .fill(p.layer1)
+                .hover(p.layer2)
+                .child(el().key("mark").w(28.0).h(28.0).radius(8.0).fill(tint).center().child(icon(mark, 16.0).color(ink)))
+                .child(
+                    col()
+                        .key("words")
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text(format!("{}. {}", i + 1, flow::step_title(s, step))).font(TextStyle::new(14.0, 500.0)).color(p.text).truncate())
+                        .child(text(if summary.trim().is_empty() { "Henüz bir şey yazılmadı".to_owned() } else { summary }).font(TextStyle::new(13.0, 400.0)).color(p.muted).truncate())
+                        .children((!tags.is_empty()).then(|| text(tags).font(type_::LABEL).color(p.muted).truncate())),
+                )
+                .on_press(move |s: &mut Host| s.open_box(Target::Step(i))),
+        );
+    }
+    let full = f.steps.len() >= STEPS_MAX;
+    let at = f.steps.len();
+    card.child(
+        row()
+            .key("step-add-row")
+            .w_full()
+            .gap(8.0)
+            .child(button(p, "step-add-agent", "Bot adımı ekle", Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Agent)))
+            .child(button(p, "step-add-notify", "Bildirim adımı ekle", Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Notify)))
+            .child(spacer()),
+    )
+}
+
+/// How the last 30 days went, as the server counts them.
+fn health(s: &Host, p: &Pal) -> El {
+    let card = col().key("routine-health").w_full().px(16.0).py(12.0).gap(6.0).radius(16.0).fill(shell::soft(p));
+    let Some(h) = &s.routine_page.health else { return card.child(panels::faint(p, "Okunuyor…")) };
+    let measured = h.ok + h.quiet + h.failed;
+    let (status, color) = if measured < 3 {
+        ("Henüz az veri", p.muted)
+    } else if h.failed >= 3 && h.failed * 2 >= measured {
+        ("Sorunlu", p.danger)
+    } else {
+        ("İyi", p.success)
+    };
+    let line = |key: &str, words: String| text(words).key(key.to_owned()).font(TextStyle::new(13.0, 400.0)).color(p.text).wrap();
+    let mut card = card.child(
+        row()
+            .key("health-head")
+            .gap(8.0)
+            .center_y()
+            .child(text("Son 30 gün").font(TextStyle::new(13.0, 500.0)).color(p.muted))
+            .child(spacer())
+            .child(el().key("health-dot").w(8.0).h(8.0).radius(4.0).fill(color))
+            .child(text(status).font(TextStyle::new(13.0, 500.0)).color(color)),
+    );
+    card = card.child(line("health-runs", format!("Çalışma: {} · tamam {} · sessiz {} · başarısız {}", h.total, h.ok, h.quiet, h.failed)));
+    let open = h.total.saturating_sub(measured);
+    if open > 0 {
+        card = card.child(line("health-open", format!("Sonucu ölçülmeyen {open}")));
+    }
+    if h.skipped > 0 {
+        card = card.child(line("health-skipped", format!("Zamanında çalışamadığı için atlanan {}", h.skipped)));
+    }
+    if let Some(ms) = h.avg_ms {
+        card = card.child(line("health-avg", format!("Çalışma başına ortalama {}", duration_words(ms))));
+    }
+    card.child(match h.since {
+        Some(at) => line("health-since", format!("Ölçüm başlangıcı: {}", shell::short_time(at, s.now_ms))),
+        None => line("health-since", "Henüz ölçülen çalışma yok.".to_owned()),
+    })
+}
+
+fn duration_words(ms: i64) -> String {
+    let secs = (ms + 500) / 1000;
+    match secs {
+        0..60 => format!("{secs} sn"),
+        60..3600 => format!("{} dk {} sn", secs / 60, secs % 60),
+        _ => format!("{} sa {} dk", secs / 3600, secs % 3600 / 60),
+    }
+}
+
+/// A box's window: the start's name and schedule, the prompt, or a step's fields.
+fn dialog(s: &Host, p: &Pal) {
+    let f = &s.routine_page;
+    let Some(e) = &f.editing else { return };
+    let mut popups = Vec::new();
+    let (title, body) = match e.target {
+        Target::Start => (
+            "Başlangıç".to_owned(),
+            col()
+                .key("start-fields")
+                .w_full()
+                .gap(12.0)
+                .child(labelled(p, "routine-name", "Ad", None).child(input(p, "routine-name", "Ad", "Sabah özeti", &f.name, false, |s| &mut s.routine_page.name)))
+                .child(when(s, p, &mut popups)),
+        ),
+        Target::Prompt => (
+            "Ne yapsın?".to_owned(),
+            col().key("prompt-fields").w_full().gap(12.0).child(
+                labelled(p, "routine-prompt", "Ne yapsın?", Some("Rutin her çalıştığında bot önce bunu yapar."))
+                    .child(input(p, "routine-prompt", "Ne yapsın?", "Günün takvimini ve önemli e-postaları özetle", &f.prompt, true, |s| &mut s.routine_page.prompt)),
+            ),
+        ),
+        Target::Step(i) => {
+            let Some(step) = f.steps.get(i) else { return };
+            (format!("{}. adım: {}", i + 1, flow::step_title(s, step)), step_fields(s, p, i, &e.draft, &mut popups))
+        }
+    };
+    let mut body = col().key("box-window").w_full().px(20.0).pb(20.0).gap(16.0).child(body);
+    if let Some(why) = &e.problem {
+        body = body.child(text(why.clone()).font(TextStyle::new(13.0, 400.0)).color(p.danger).wrap());
+    }
+    body = body.child(
+        row()
+            .key("box-window-buttons")
+            .w_full()
+            .gap(8.0)
+            .child(spacer())
+            .child(button(p, "box-cancel", "Vazgeç", Variant::Ghost, None, true).on_press(|s: &mut Host| s.drop_edit()))
+            .child(button(p, "box-ok", "Tamam", Variant::Submit, None, true).on_press(|s: &mut Host| s.take_edit())),
+    );
+    let window = Dialog::new("box-dialog", title).open(true).fit().width(560.0).on_close(|s: &mut Host| s.drop_edit()).child(body);
+    ui::mount(p, |k, layer| window.build(k, layer));
+    // After the window, so its menus open over it.
+    ui::mount(p, |_, layer| layer.extend(popups));
+}
+
+fn draft(s: &mut Host) -> &mut StepDraft {
+    &mut s.routine_page.editing.get_or_insert_with(Default::default).draft
+}
+
+/// A box with a check, for a yes or no of a step.
+fn check(p: &Pal, key: &str, words: &str, on: bool, flip: fn(&mut StepDraft)) -> El {
+    row()
+        .key(key.to_owned())
+        .role("checkbox")
+        .label(words.to_owned())
+        .gap(8.0)
+        .center_y()
+        .child(
+            el().key("box")
+                .w(18.0)
+                .h(18.0)
+                .radius(5.0)
+                .center()
+                .border(1.0, if on { p.text } else { p.border })
+                .fill(if on { p.text } else { p.layer1 })
+                .children(on.then(|| icon(&shell::CHECK, 12.0).color(p.bg_base))),
+        )
+        .child(text(words.to_owned()).font(TextStyle::new(13.0, 400.0)).color(p.text))
+        .on_press(move |s: &mut Host| flip(draft(s)))
+}
+
+/// A menu of choices in a step's window; `values` stand behind `labels`, one each.
+#[allow(clippy::too_many_arguments)]
+fn choice(
+    s: &Host,
+    key: &'static str,
+    label: &str,
+    labels: Vec<String>,
+    values: Vec<Option<String>>,
+    current: &Option<String>,
+    set: fn(&mut StepDraft, Option<String>),
+    popups: &mut Vec<El>,
+    p: &Pal,
+) -> El {
+    let at = values.iter().position(|v| v == current).unwrap_or(0);
+    let open = s.routine_page.editing.as_ref().is_some_and(|e| e.open == Some(key));
+    let chosen = labels.clone();
+    let select = Select::new(format!("step-{key}"), &labels)
+        .label(label.to_owned())
+        .current(labels.get(at).map(String::as_str))
+        .appearance(SelectAppearance::Field)
+        .width(320.0)
+        .menu_width(320.0)
+        .open(open)
+        .on_toggle(move |s: &mut Host| {
+            let e = s.routine_page.editing.get_or_insert_with(Default::default);
+            e.open = if e.open == Some(key) { None } else { Some(key) };
+        })
+        .on_close(|s: &mut Host| s.routine_page.editing.get_or_insert_with(Default::default).open = None)
+        .on_choose(move |s: &mut Host, picked: &str, _: &mut Tx| {
+            let value = chosen.iter().position(|l| l == picked).and_then(|i| values.get(i).cloned()).flatten();
+            let e = s.routine_page.editing.get_or_insert_with(Default::default);
+            set(&mut e.draft, value);
+            e.open = None;
+        });
+    let trigger = select.build(ui::kit(p), popups);
+    labelled(p, &format!("step-{key}-field"), label, None).child(trigger)
+}
+
+/// A step's fields: what it does, who does it, when it runs and where the run goes after it.
+fn step_fields(s: &Host, p: &Pal, i: usize, d: &StepDraft, popups: &mut Vec<El>) -> El {
+    let f = &s.routine_page;
+    let mut out = col().key("step-fields").w_full().gap(12.0);
+    // The steps after this one, by place and kind, where a route may lead.
+    let later: Vec<(String, String)> =
+        f.steps.iter().enumerate().skip(i + 1).map(|(j, st)| (st.id.clone(), format!("{}. adım: {}", j + 1, flow::step_title(s, st)))).collect();
+    match d.kind {
+        StepKind::Agent => {
+            out = out.child(labelled(p, "step-prompt", "Ne yapsın?", None).child(input(
+                p,
+                "step-prompt",
+                "Ne yapsın?",
+                "Bir önceki adımın sonucuyla ne yapsın?",
+                &d.prompt,
+                true,
+                |s| &mut draft(s).prompt,
+            )));
+            let routine_bot = f.bot.clone();
+            let others: Vec<&protocol::Bot> = s.store.bots().iter().filter(|b| b.id != routine_bot && b.archived != Some(true) && s.can_change(b)).collect();
+            let mut labels = vec!["Rutinin botu".to_owned()];
+            let mut values = vec![None];
+            for b in others {
+                labels.push(b.name.clone());
+                values.push(Some(b.id.clone()));
+            }
+            out = out.child(choice(s, "bot", "Yapan", labels, values, &d.bot, |d, v| d.bot = v, popups, p));
+        }
+        _ => {
+            out = out
+                .child(labelled(p, "step-text", "Ne söylesin?", Some("Bot olmadan rutinin sohbetine yazılır.")).child(input(
+                    p,
+                    "step-text",
+                    "Ne söylesin?",
+                    "Haftalık özet hazır",
+                    &d.text,
+                    true,
+                    |s| &mut draft(s).text,
+                )))
+                .child(check(p, "step-with-before", "Önceki adımın sonucunu ekle", d.with_before, |d| d.with_before = !d.with_before));
+        }
+    }
+    // The condition.
+    out = out.child(check(p, "step-when-on", "Bu adım yalnız şu durumda çalışsın…", d.when_on, |d| d.when_on = !d.when_on));
+    if d.when_on {
+        out = out.child(
+            col()
+                .key("step-when")
+                .w_full()
+                .gap(8.0)
+                .pl(26.0)
+                .child(
+                    row()
+                        .key("step-when-kind")
+                        .gap(16.0)
+                        .child(check(p, "step-when-has", "İçinde varsa", !d.absent, |d| d.absent = false))
+                        .child(check(p, "step-when-lacks", "İçinde yoksa", d.absent, |d| d.absent = true)),
+                )
+                .child(input(p, "step-when", "Aranacak kelime", "ör. acil", &d.when, false, |s| &mut draft(s).when))
+                .child(
+                    row()
+                        .key("step-when-else")
+                        .gap(16.0)
+                        .child(text("Tutmazsa").font(TextStyle::new(13.0, 500.0)).color(p.muted))
+                        .child(check(p, "step-when-skip", "Adımı atla", !d.when_end, |d| d.when_end = false))
+                        .child(check(p, "step-when-end", "Çalışmayı bitir", d.when_end, |d| d.when_end = true)),
+                ),
+        );
+    }
+    // The routes.
+    let mut labels = vec!["Sıradaki adıma geç".to_owned(), "Çalışmayı burada bitir".to_owned()];
+    let mut values = vec![None, Some(STEP_END.to_owned())];
+    for (id, name) in &later {
+        labels.push(name.clone());
+        values.push(Some(id.clone()));
+    }
+    out = out.child(choice(s, "next", "Sonra", labels, values, &d.next, |d, v| d.next = v, popups, p));
+    if d.kind == StepKind::Agent {
+        let mut labels = vec!["Çalışmayı durdur".to_owned()];
+        let mut values = vec![None];
+        for (id, name) in &later {
+            labels.push(name.clone());
+            values.push(Some(id.clone()));
+        }
+        out = out.child(choice(s, "error", "Başarısız olursa (olmazsa)", labels, values, &d.on_error, |d, v| d.on_error = v, popups, p));
+    }
+    out
 }
 
 fn zone(f: &RoutinePage) -> String {
     f.saved.as_ref().map_or_else(panels::local_zone, |r| r.timezone.clone())
 }
 
-/// "Ne zaman": the kind of schedule, then the fields that kind needs.
-fn when(s: &Host, p: &Pal) -> El {
+/// "Ne zaman": the kind of schedule, then the fields that kind needs. Its menu goes into `popups`, for the caller
+/// to put where it opens over what it should.
+fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
     let f = &s.routine_page;
     let current = f.kind.map(|k| KINDS[k]);
     let select = Select::new("routine-kind", &KINDS)
@@ -365,9 +1013,8 @@ fn when(s: &Host, p: &Pal) -> El {
             s.routine_page.kind = KINDS.iter().position(|k| *k == chosen);
             s.routine_page.kind_open = false;
         });
-    let mut trigger = None;
-    ui::mount(p, |k, layer| trigger = Some(select.build(k, layer)));
-    let mut out = labelled(p, "routine-when", "Ne zaman", None).children(trigger);
+    let trigger = select.build(ui::kit(p), popups);
+    let mut out = labelled(p, "routine-when", "Ne zaman", None).child(trigger);
     let time = || {
         labelled(p, "routine-time", "Saat", None).w(140.0).child(input(
             p,
@@ -526,7 +1173,7 @@ pub(crate) fn open_for_snapshot(s: &mut Host, kind: &str, name: &str) -> bool {
 
 /// Whether the page has what it shows: a saved routine's runs.
 pub(crate) fn read(s: &Host) -> bool {
-    s.routine_page.saved.is_none() || s.routine_page.runs.is_some()
+    s.routine_page.saved.is_none() || (s.routine_page.runs.is_some() && s.routine_page.health.is_some())
 }
 
 #[cfg(test)]
@@ -548,6 +1195,7 @@ mod tests {
             enabled: true,
             next_run_at: None,
             last_run_at: None,
+            steps: Vec::new(),
         }
     }
 

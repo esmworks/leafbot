@@ -204,3 +204,164 @@ async fn an_agent_sets_up_lists_and_deletes_its_routines() {
     assert_eq!(call("routines_list", json!({})).await.1, "You have no routines.");
     s.shutdown().await;
 }
+
+/// A new bot of the person's, by name.
+async fn new_bot(s: &Server, name: &str) -> protocol::Bot {
+    let (status, body) = s.http("POST", "/api/bots", Some(&json!({ "name": name }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str::<protocol::Created>(&body).unwrap().bot
+}
+
+/// Makes a routine of `bot` that runs `prompt` and then `steps`, runs it by hand and waits for the run to end.
+async fn run_with(s: &Server, bot: &str, prompt: &str, steps: Value) -> (Routine, RoutineRun) {
+    let body = json!({ "name": "Akış", "prompt": prompt, "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC", "steps": steps });
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let run: RoutineRun = serde_json::from_str(&body).unwrap();
+    let ended = until_ended(s, &r.id, &run.id).await;
+    (r, ended)
+}
+
+fn statuses(run: &RoutineRun) -> Vec<(u32, protocol::StepStatus)> {
+    run.steps.iter().map(|s| (s.position, s.status)).collect()
+}
+
+async fn chat_texts(s: &Server, chat: &str) -> Vec<String> {
+    sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? ORDER BY created_at, id").bind(chat).fetch_all(&s.app.hub.read).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_runs_steps_follow_each_other_and_each_reads_what_the_bot_step_before_gave() {
+    use protocol::{RunOutcome, StepStatus::*};
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let helper = new_bot(&s, "Yardımcı").await;
+
+    let (r, run) = run_with(
+        &s,
+        &bot,
+        "elma topla",
+        json!([
+            { "id": "own", "kind": "agent", "prompt": "armut ekle" },
+            { "id": "ask", "kind": "agent", "prompt": "kiraz ekle", "bot": helper.id },
+            { "id": "skip", "kind": "notify", "text": "görünmez", "when": { "contains": "muz" } },
+            { "id": "tell", "kind": "notify", "text": "Bitti", "withBefore": true },
+        ]),
+    )
+    .await;
+    assert_eq!((run.status, run.outcome), (RunStatus::Done, Some(RunOutcome::Ok)), "{run:?}");
+    assert_eq!(statuses(&run), vec![(0, Done), (1, Done), (2, Done), (3, Skipped), (4, Done)]);
+    assert_eq!(run.steps[1].step.as_deref(), Some("own"));
+    // Each bot step was given the answer of the one before it.
+    let output = async |position: i64| -> String {
+        sqlx::query_scalar("SELECT output FROM routine_step_runs WHERE run = ? AND position = ?").bind(&run.id).bind(position).fetch_one(&s.app.hub.read).await.unwrap()
+    };
+    let own = output(1).await;
+    assert!(own.contains("armut ekle") && own.contains("elma topla"), "{own}");
+    // The list shows the start of it.
+    assert!(run.steps[1].output.as_deref().unwrap().ends_with('…'));
+    let told = output(4).await;
+    assert!(told.starts_with("Bitti\n\n") && told.contains("A message from the bot") && told.contains("kiraz ekle"), "{told}");
+    assert!(run.steps[3].reason.as_deref().unwrap().contains("muz"), "{:?}", run.steps[3]);
+    // The chat shows the run: its prompts, both bots' answers and the notice.
+    let texts = chat_texts(&s, &r.chat).await;
+    assert_eq!(texts.len(), 6, "{texts:?}");
+    assert_eq!((texts[0].as_str(), texts[2].as_str()), ("elma topla", "armut ekle"));
+    assert!(texts[4].contains("kiraz ekle"), "{texts:?}");
+    assert_eq!(texts[5], told);
+
+    let (status, body) = s.http("GET", &format!("/api/routines/{}/health", r.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let h: protocol::RoutineHealth = serde_json::from_str(&body).unwrap();
+    assert_eq!((h.total, h.ok, h.quiet, h.failed), (1, 1, 0, 0));
+    assert!(h.avg_ms.is_some() && h.since == Some(run.started_at));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_failed_step_goes_its_other_way_and_a_quiet_bot_ends_the_run_without_a_trace() {
+    use protocol::{RunOutcome, StepStatus::*};
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let helper = new_bot(&s, "Uyuyan").await;
+    let (status, _) = s.http("PATCH", &format!("/api/bots/{}", helper.id), Some(r#"{"paused":true}"#), &[]).await;
+    assert_eq!(status, 200);
+
+    // The paused bot cannot answer: the run goes to the step its failure names, past the one between.
+    let (_, run) = run_with(
+        &s,
+        &bot,
+        "başla",
+        json!([
+            { "id": "ask", "kind": "agent", "prompt": "yardım et", "bot": helper.id, "onError": "sorry" },
+            { "id": "between", "kind": "notify", "text": "atlanır" },
+            { "id": "sorry", "kind": "notify", "text": "Olmadı", "withBefore": true },
+        ]),
+    )
+    .await;
+    assert_eq!((run.status, run.outcome), (RunStatus::Done, Some(RunOutcome::Ok)), "{run:?}");
+    assert_eq!(statuses(&run), vec![(0, Done), (1, Failed), (2, Skipped), (3, Done)]);
+    assert!(run.steps[1].reason.as_deref().unwrap().contains("paused"), "{:?}", run.steps[1]);
+    assert!(run.steps[3].output.as_deref().unwrap().contains("Step 1 failed"), "{:?}", run.steps[3]);
+
+    // Without a way on failure the run fails there.
+    let (_, run) = run_with(&s, &bot, "başla", json!([{ "id": "ask", "kind": "agent", "prompt": "yardım et", "bot": helper.id }, { "id": "x", "kind": "notify", "text": "y" }])).await;
+    assert_eq!((run.status, run.outcome), (RunStatus::Failed, Some(RunOutcome::Failed)), "{run:?}");
+    assert_eq!(statuses(&run), vec![(0, Done), (1, Failed)]);
+
+    // A bot with nothing to report ends the run quietly; the steps after it do not run and the chat keeps nothing.
+    let (r, run) = run_with(&s, &bot, "hush", json!([{ "id": "x", "kind": "notify", "text": "y" }])).await;
+    assert_eq!((run.status, run.outcome), (RunStatus::Done, Some(RunOutcome::Quiet)), "{run:?}");
+    assert_eq!(statuses(&run), vec![(0, Done)]);
+    assert!(chat_texts(&s, &r.chat).await.is_empty());
+    let (_, body) = s.http("GET", &format!("/api/routines/{}/health", r.id), None, &[]).await;
+    let h: protocol::RoutineHealth = serde_json::from_str(&body).unwrap();
+    assert_eq!((h.total, h.ok, h.quiet), (1, 0, 1));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn steps_that_cannot_run_are_not_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let path = format!("/api/bots/{bot}/routines");
+    let make = |steps: Value| json!({ "name": "A", "prompt": "B", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC", "steps": steps }).to_string();
+    for (steps, why) in [
+        (json!([{ "id": "a b", "kind": "agent", "prompt": "x" }]), "id of its own"),
+        (json!([{ "id": "a", "kind": "agent", "prompt": "x" }, { "id": "a", "kind": "notify", "text": "y" }]), "id of its own"),
+        (json!([{ "id": "end", "kind": "notify", "text": "y" }]), "id of its own"),
+        (json!([{ "id": "a", "kind": "agent", "prompt": " " }]), "Step 1 has nothing"),
+        (json!([{ "id": "a", "kind": "notify", "text": "" }]), "Step 1 has nothing"),
+        (json!([{ "id": "a", "kind": "agent", "prompt": "x", "bot": "nope" }]), "not one of yours"),
+        (json!([{ "id": "a", "kind": "notify", "text": "x" }, { "id": "b", "kind": "notify", "text": "y", "next": "a" }]), "Step 2 goes on to a step"),
+        (json!([{ "id": "a", "kind": "agent", "prompt": "x", "onError": "end" }]), "Step 1 goes on to a step"),
+        (json!([{ "id": "a", "kind": "approval" }]), "Step 1 is of a kind"),
+        (json!([{ "id": "a", "kind": "notify", "text": "x", "when": { "contains": " " } }]), "condition has no words"),
+    ] {
+        let (status, body) = s.http("POST", &path, Some(&make(steps)), &[]).await;
+        assert!(status == 400 && body.contains(why), "{why}: {status} {body}");
+    }
+    let many: Vec<Value> = (0..11).map(|i| json!({ "id": format!("s{i}"), "kind": "notify", "text": "x" })).collect();
+    let (status, body) = s.http("POST", &path, Some(&make(Value::Array(many))), &[]).await;
+    assert!(status == 400 && body.contains("at most 10"), "{body}");
+
+    // Saved as checked: trimmed, the routine's own bot named as none, and a step change kept by itself.
+    let (status, body) = s.http("POST", &path, Some(&make(json!([{ "id": " a ", "kind": "agent", "prompt": " x ", "bot": bot, "next": "end" }]))), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    assert_eq!(r.steps, vec![protocol::RoutineStep { id: "a".into(), kind: protocol::StepKind::Agent, prompt: "x".into(), next: Some("end".into()), ..Default::default() }]);
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"steps":[]}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(serde_json::from_str::<Routine>(&body).unwrap().steps.is_empty());
+    assert_eq!(routine(&s, &r.id).await.prompt, "B");
+    s.shutdown().await;
+}

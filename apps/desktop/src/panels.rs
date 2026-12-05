@@ -146,7 +146,8 @@ pub enum Loaded {
     Rewound(String, String),
     /// What a routine button did, for the note at the bottom.
     Told(String),
-    Runs(String, Vec<protocol::RoutineRun>),
+    /// A routine's latest runs, and how its last 30 days went.
+    Runs(String, Vec<protocol::RoutineRun>, protocol::RoutineHealth),
     RoutineSaved(protocol::Routine),
     RoutineGone(String),
     Skills(String, Vec<protocol::Skill>),
@@ -249,7 +250,7 @@ impl Host {
             Loaded::Done => {}
             Loaded::Rewound(chat, words) => self.rewound(&chat, words),
             Loaded::Told(words) => self.say(words, None),
-            Loaded::Runs(routine, runs) => self.runs_loaded(routine, runs),
+            Loaded::Runs(routine, runs, health) => self.runs_loaded(routine, runs, health),
             Loaded::RoutineSaved(r) => self.routine_saved(r),
             Loaded::RoutineGone(id) => self.routine_gone(id),
             Loaded::Skills(bot, list) => self.skills_loaded(bot, list),

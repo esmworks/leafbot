@@ -124,5 +124,12 @@
   "ticket_no_device_key": "The ticket names no device key.",
   "ticket_other_key": "The ticket is for another key of this server; sign in again.",
   "ticket_revoked": "Your access to this server changed since the ticket was made; take a new one.",
-  "ownership_by_relink": "The server's owner changes only when the server is linked again by the new owner."
+  "ownership_by_relink": "The server's owner changes only when the server is linked again by the new owner.",
+  "routine_steps_max": "A routine has at most {max} steps.",
+  "routine_step_id": "Each step needs an id of its own: 1 to 40 letters, digits, - or _.",
+  "routine_step_empty": "Step {step} has nothing to do or say.",
+  "routine_step_bot": "Step {step} asks a bot that is not one of yours.",
+  "routine_step_route": "Step {step} goes on to a step that does not come after it.",
+  "routine_step_kind": "Step {step} is of a kind this server does not know.",
+  "routine_step_when": "Step {step}'s condition has no words to look for."
 }

@@ -1,0 +1,790 @@
+//! A routine's flow: its start, its prompt and its steps as boxes on a canvas in the order they run, joined by the
+//! lines a run goes along, each box with how the latest run went there. A press on a box opens it to be written;
+//! the + on a line puts a step there.
+
+use protocol::{RoutineRun, RoutineStep, RunStatus, STEP_END, StepKind, StepStatus};
+use rune::tok::type_;
+use rune::{Color, El, Icon, Shape, TextStyle, canvas, col, el, icon, row, spacer, text};
+use rune_kit::{Menu, MenuItem};
+use session_view::palette::Pal;
+
+use crate::routine::{FlowMenu, Target};
+use crate::{Host, shell, ui};
+
+/// How wide each box is.
+pub const BOX_W: f32 = 288.0;
+/// How far down a box's lines meet it: beside its title.
+const PORT_Y: f32 = 22.0;
+/// Room between two boxes side by side, and around the canvas's edge.
+const GAP: f32 = 56.0;
+const EDGE: f32 = 24.0;
+/// How far apart rows of boxes start; a box, a few lines long, is well under this.
+const ROW: f32 = 340.0;
+/// The room right of the boxes for the + after the last one.
+const AFTER: f32 = 16.0;
+/// The zoom steps either side of 100%, each 1.2 times the last: 25% to 200%.
+pub const ZOOM_OUT: i32 = -7;
+pub const ZOOM_IN: i32 = 3;
+
+pub fn zoom_of(step: i32) -> f32 {
+    1.2f32.powi(step.clamp(ZOOM_OUT, ZOOM_IN))
+}
+
+type Pt = [f32; 2];
+
+/// Where each box goes, in the order they run: right of the one before, on to a new row when `width` runs out.
+pub fn place(count: usize, width: f32) -> Vec<Pt> {
+    let mut out: Vec<Pt> = Vec::with_capacity(count);
+    for i in 0..count {
+        let spot = match out.last() {
+            None => [EDGE, EDGE],
+            Some(prev) => {
+                let right = [prev[0] + BOX_W + GAP, prev[1]];
+                if right[0] + BOX_W + EDGE > width && right[0] > EDGE { [EDGE, prev[1] + ROW] } else { right }
+            }
+        };
+        let _ = i;
+        out.push(spot);
+    }
+    out
+}
+
+/// How big the canvas must be to hold every box.
+pub fn canvas_size(spots: &[Pt]) -> (f32, f32) {
+    let w = spots.iter().map(|s| s[0]).fold(0.0, f32::max) + BOX_W + EDGE;
+    let h = spots.iter().map(|s| s[1]).fold(0.0, f32::max) + ROW - GAP;
+    (w, h)
+}
+
+fn cubic(a: Pt, c1: Pt, c2: Pt, b: Pt, out: &mut Vec<Pt>) {
+    for i in 1..=20 {
+        let t = i as f32 / 20.0;
+        let u = 1.0 - t;
+        let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+        out.push([
+            w[0] * a[0] + w[1] * c1[0] + w[2] * c2[0] + w[3] * b[0],
+            w[0] * a[1] + w[1] * c1[1] + w[2] * c2[1] + w[3] * b[1],
+        ]);
+    }
+}
+
+/// The line from one box to the next, as points: out of the first's right side into the second's left. When the
+/// next box starts left of where the first ends (the next row), it turns down beside the first, runs back along
+/// the gap above the second and comes into it from the left, so it does not cross the boxes.
+pub fn link(from: Pt, to: Pt) -> (Vec<Pt>, Pt) {
+    let a = [from[0] + BOX_W, from[1] + PORT_Y];
+    let b = [to[0], to[1] + PORT_Y];
+    let mut out = vec![a];
+    if b[0] >= a[0] + 16.0 {
+        let bend = ((b[0] - a[0]) / 2.0).max(48.0);
+        cubic(a, [a[0] + bend, a[1]], [b[0] - bend, b[1]], b, &mut out);
+        return (out, [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0]);
+    }
+    let lane = to[1] - GAP / 2.0;
+    let into = (b[0] - 4.0).clamp(8.0, 32.0);
+    cubic(a, [a[0] + 32.0, a[1]], [a[0] + 32.0, lane], [a[0], lane], &mut out);
+    out.push([b[0], lane]);
+    cubic([b[0], lane], [b[0] - into, lane], [b[0] - into, b[1]], b, &mut out);
+    (out, [(a[0] + b[0]) / 2.0, lane])
+}
+
+/// The line of a route that jumps ahead. On one row it leaves the top of the first box, runs along a lane above
+/// the row and comes down into the top of the box it goes to, so it does not run through the boxes it passes;
+/// between rows it goes as [`link`] draws it. `lane` keeps several such lines apart.
+pub fn jump(from: Pt, to: Pt, lane: f32) -> (Vec<Pt>, Pt) {
+    if (from[1] - to[1]).abs() >= ROW / 2.0 {
+        // Between rows: beside the line that goes on to the next row, not on it, so the two can be told apart.
+        let a = [from[0] + BOX_W, from[1] + PORT_Y + 8.0];
+        let b = [to[0], to[1] + PORT_Y + 8.0];
+        let out_x = a[0] + 16.0 + lane * 6.0;
+        let y = to[1] - GAP / 2.0 + 10.0 + lane * 4.0;
+        let into = (b[0] - 4.0).clamp(8.0, 24.0);
+        let mut points = vec![a];
+        cubic(a, [out_x, a[1]], [out_x, a[1]], [out_x, a[1] + 12.0], &mut points);
+        points.push([out_x, y - 12.0]);
+        cubic([out_x, y - 12.0], [out_x, y], [out_x, y], [out_x - 12.0, y], &mut points);
+        points.push([b[0], y]);
+        cubic([b[0], y], [b[0] - into, y], [b[0] - into, b[1]], b, &mut points);
+        // On the stretch above the next row, just past the bend: on the way down it would sit under the box it leaves.
+        let mid = [(out_x - 44.0).max(b[0] + 28.0), y];
+        return (points, mid);
+    }
+    let a = [from[0] + BOX_W - 40.0, from[1]];
+    let b = [to[0] + 40.0, to[1]];
+    let y = (a[1].min(b[1]) - 10.0 - lane * 8.0).max(4.0);
+    (vec![a, [a[0], y], [b[0], y], b], [(a[0] + b[0]) / 2.0, y])
+}
+
+/// The line cut into dashes.
+fn dashes(points: &[Pt], on: f32, off: f32) -> Vec<Vec<Pt>> {
+    let mut out = Vec::new();
+    let mut current = Vec::new();
+    let (mut drawing, mut left) = (true, on);
+    for pair in points.windows(2) {
+        let (mut a, b) = (pair[0], pair[1]);
+        let mut len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        while len > 0.0 {
+            let step = left.min(len);
+            let t = step / len;
+            let next = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            if drawing {
+                if current.is_empty() {
+                    current.push(a);
+                }
+                current.push(next);
+            }
+            left -= step;
+            len -= step;
+            a = next;
+            if left <= 0.0 {
+                if drawing {
+                    out.push(std::mem::take(&mut current));
+                }
+                drawing = !drawing;
+                left = if drawing { on } else { off };
+            }
+        }
+    }
+    if current.len() > 1 {
+        out.push(current);
+    }
+    out
+}
+
+/// The arrowhead at the line's end, pointing the way it goes in.
+fn arrow(points: &[Pt]) -> Vec<Pt> {
+    let n = points.len();
+    let (a, b) = (points[n.saturating_sub(2)], points[n - 1]);
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len = (dx * dx + dy * dy).sqrt().max(0.001);
+    let (ux, uy) = (dx / len, dy / len);
+    let back = [b[0] - ux * 7.0, b[1] - uy * 7.0];
+    vec![b, [back[0] - uy * 4.0, back[1] + ux * 4.0], [back[0] + uy * 4.0, back[1] - ux * 4.0]]
+}
+
+/// How a box's part of the latest run went.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Shown {
+    Pending,
+    Running,
+    Done,
+    Failed,
+    Stopped,
+    Skipped,
+}
+
+pub fn shown_of(s: StepStatus) -> Shown {
+    match s {
+        StepStatus::Running => Shown::Running,
+        StepStatus::Done => Shown::Done,
+        StepStatus::Stopped => Shown::Stopped,
+        StepStatus::Skipped => Shown::Skipped,
+        StepStatus::Failed | StepStatus::Unknown => Shown::Failed,
+    }
+}
+
+pub fn run_shown(r: &RoutineRun) -> Shown {
+    match r.status {
+        RunStatus::Running => Shown::Running,
+        RunStatus::Done => Shown::Done,
+        RunStatus::Stopped => Shown::Stopped,
+        RunStatus::Skipped => Shown::Skipped,
+        RunStatus::Failed | RunStatus::Unknown => Shown::Failed,
+    }
+}
+
+pub fn shown_words(s: Shown) -> &'static str {
+    match s {
+        Shown::Pending => "sırada",
+        Shown::Running => "çalışıyor",
+        Shown::Done => "bitti",
+        Shown::Failed => "başarısız",
+        Shown::Stopped => "durduruldu",
+        Shown::Skipped => "atlandı",
+    }
+}
+
+fn shown_color(p: &Pal, s: Shown) -> Color {
+    match s {
+        Shown::Running => p.accent,
+        Shown::Done => p.success,
+        Shown::Failed | Shown::Stopped => p.danger,
+        Shown::Pending | Shown::Skipped => p.muted,
+    }
+}
+
+/// A box's part of a run: how it went, what it gave, why.
+#[derive(Clone, Debug)]
+pub struct Part {
+    pub shown: Shown,
+    pub output: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// The parts of the latest run by box: the prompt first, then each step by its id. A step the run has not reached
+/// yet waits while the run goes, and shows nothing once it ended.
+pub fn parts(run: Option<&RoutineRun>, steps: &[RoutineStep]) -> Vec<Option<Part>> {
+    let Some(run) = run else { return vec![None; steps.len() + 1] };
+    let part = |step: Option<&str>| {
+        run.steps.iter().find(|s| s.step.as_deref() == step).map(|s| Part {
+            shown: shown_of(s.status),
+            output: s.output.clone(),
+            reason: s.reason.clone(),
+        })
+    };
+    let pending = (run.status == RunStatus::Running).then_some(Part { shown: Shown::Pending, output: None, reason: None });
+    let mut out = vec![part(None).or_else(|| pending.clone())];
+    for s in steps {
+        out.push(part(Some(&s.id)).or_else(|| pending.clone()));
+    }
+    out
+}
+
+/// The lines the run went along, as (from, to) box indexes past the start (0 the prompt): on after a step that
+/// ended well, where a passed-over step's condition leads, where a failed step's other way leads.
+pub fn taken(steps: &[RoutineStep], parts: &[Option<Part>]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < parts.len() {
+        let step = (at > 0).then(|| &steps[at - 1]);
+        let index_of = |id: &str| steps.iter().position(|s| s.id == id).map(|i| i + 1);
+        let to = match parts[at].as_ref().map(|p| p.shown) {
+            Some(Shown::Done) => match step.and_then(|s| s.next.as_deref()) {
+                None => Some(at + 1),
+                Some(STEP_END) => None,
+                Some(id) => index_of(id),
+            },
+            Some(Shown::Skipped) => step.and_then(|s| s.when.as_ref()).filter(|w| w.otherwise == protocol::Otherwise::Skip).map(|_| at + 1),
+            Some(Shown::Failed) => step.and_then(|s| s.on_error.as_deref()).and_then(index_of),
+            _ => None,
+        };
+        let Some(to) = to.filter(|t| *t < parts.len()) else { break };
+        if !parts[to].as_ref().is_some_and(|p| p.shown != Shown::Pending) {
+            break;
+        }
+        out.push((at, to));
+        at = to;
+    }
+    out
+}
+
+/// Each kind of box's mark and tint, so kinds tell apart at a glance.
+pub fn mark(p: &Pal, kind: Option<StepKind>, start: bool) -> (&'static Icon, Color, Color) {
+    if start {
+        return (&shell::PLAY, shell::hex("#10b981").alpha(0.15), shell::hex(if p.dark { "#34d399" } else { "#059669" }));
+    }
+    match kind {
+        None => (&shell::SCROLL_TEXT, shell::soft(p), p.text),
+        Some(StepKind::Notify) => (&shell::BELL, shell::hex("#14b8a6").alpha(0.15), shell::hex(if p.dark { "#2dd4bf" } else { "#0d9488" })),
+        Some(_) => (&shell::BOT, shell::hex("#8b5cf6").alpha(0.15), shell::hex(if p.dark { "#a78bfa" } else { "#7c3aed" })),
+    }
+}
+
+/// A step's name: its kind, or the bot that does it.
+pub fn step_title(s: &Host, step: &RoutineStep) -> String {
+    match step.kind {
+        StepKind::Agent => match &step.bot {
+            Some(id) => {
+                let name = s.store.bots().iter().find(|b| &b.id == id).map_or("silinmiş bot", |b| b.name.as_str());
+                format!("Bot adımı: {name}")
+            }
+            None => "Bot adımı".into(),
+        },
+        StepKind::Notify => "Bildirim adımı".into(),
+        StepKind::Unknown => "Bilinmeyen adım".into(),
+    }
+}
+
+/// What a step says in its box.
+pub fn step_summary(step: &RoutineStep) -> String {
+    match step.kind {
+        StepKind::Agent => step.prompt.clone(),
+        _ => step.text.clone(),
+    }
+}
+
+/// The few facts about a step worth seeing without opening it.
+pub fn step_tags(steps: &[RoutineStep], i: usize) -> Vec<String> {
+    let step = &steps[i];
+    let name_of = |id: &str| steps.iter().position(|s| s.id == id).map(|at| format!("{}. adım", at + 1)).unwrap_or_default();
+    let mut tags = Vec::new();
+    if step.when.is_some() {
+        tags.push("Koşullu".to_owned());
+    }
+    if step.kind == StepKind::Notify && step.with_before {
+        tags.push("Önceki sonuçla".to_owned());
+    }
+    match step.next.as_deref() {
+        Some(STEP_END) => tags.push("Sonra: bitir".to_owned()),
+        Some(id) => tags.push(format!("Sonra: {}", name_of(id))),
+        None => {}
+    }
+    if let Some(id) = step.on_error.as_deref() {
+        tags.push(format!("Olmazsa: {}", name_of(id)));
+    }
+    tags
+}
+
+/// One box: its mark, title, state and menu over what it says, then what the run shows under it.
+#[allow(clippy::too_many_arguments)]
+fn card(
+    p: &Pal,
+    key: String,
+    target: Target,
+    (mark_icon, tint, ink): (&'static Icon, Color, Color),
+    title: String,
+    shown: Option<Shown>,
+    menu: Option<El>,
+    summary: String,
+    placeholder: &str,
+    note: Option<String>,
+    tags: Vec<String>,
+    below: Option<El>,
+) -> El {
+    let status = shown.map(|st| {
+        let color = shown_color(p, st);
+        row()
+            .key("status")
+            .gap(4.0)
+            .center_y()
+            .child(el().key("dot").w(6.0).h(6.0).radius(3.0).fill(color).opacity(if matches!(st, Shown::Pending | Shown::Skipped) { 0.4 } else { 1.0 }))
+            .child(text(shown_words(st)).font(TextStyle::new(11.0, 400.0)).color(color))
+    });
+    let head = row()
+        .key("head")
+        .w_full()
+        .h(44.0)
+        .pl(8.0)
+        .pr(12.0)
+        .gap(10.0)
+        .center_y()
+        .child(el().key("mark").w(28.0).h(28.0).radius(8.0).fill(tint).center().child(icon(mark_icon, 16.0).color(ink)))
+        .child(
+            el().key("title-press")
+                .role("button")
+                .label(format!("{title}. Düzenlemek için aç"))
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(title.clone()).font(TextStyle::new(14.0, 500.0)).color(p.text).truncate())
+                .on_press(move |s: &mut Host| s.open_box(target)),
+        )
+        .children(status)
+        .children(menu);
+    let words = summary.split('\n').map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+    let mut body = col()
+        .key("body")
+        .role("button")
+        .label(format!("{title}. Düzenlemek için aç"))
+        .w_full()
+        .px(12.0)
+        .pt(2.0)
+        .pb(12.0)
+        .gap(4.0)
+        .child(if words.is_empty() {
+            text(placeholder.to_owned()).font(TextStyle::new(13.0, 400.0)).color(p.muted).wrap().max_lines(3)
+        } else {
+            text(words).font(TextStyle::new(13.0, 400.0)).color(p.text).wrap().max_lines(3)
+        })
+        .on_press(move |s: &mut Host| s.open_box(target));
+    if let Some(note) = note {
+        body = body.child(text(note).font(type_::LABEL).color(p.muted).truncate());
+    }
+    if !tags.is_empty() {
+        let mut chips = row().key("tags").gap(4.0).wrap().pt(4.0);
+        for (i, t) in tags.into_iter().enumerate() {
+            chips = chips.child(
+                el().key(format!("tag-{i}")).px(6.0).py(2.0).radius(6.0).fill(shell::soft(p)).child(text(t).font(TextStyle::new(11.0, 500.0)).color(p.muted)),
+            );
+        }
+        body = body.child(chips);
+    }
+    let running = shown == Some(Shown::Running);
+    let failed = matches!(shown, Some(Shown::Failed));
+    let port = |k: &str| el().key(k.to_owned()).w(12.0).h(12.0).radius(6.0).fill(p.bg_base).border(1.0, p.border);
+    let mut boxed = col()
+        .key(key)
+        .w(BOX_W)
+        .radius(16.0)
+        .fill(p.layer1)
+        .border(if running { 2.0 } else { 1.0 }, if running { p.accent } else if failed { p.danger } else { p.border })
+        .shadow(1.0, 2.0, Color::BLACK.alpha(0.05))
+        .child(head)
+        .child(body)
+        .children(below.map(|b| col().key("below").w_full().px(12.0).py(10.0).gap(8.0).border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted).child(b)));
+    if target != Target::Start {
+        boxed = boxed.child(port("port-in").absolute(-6.0, PORT_Y - 6.0));
+    }
+    boxed.child(port("port-out").absolute(BOX_W - 6.0, PORT_Y - 6.0))
+}
+
+/// What the run shows under a step's box: what it gave, or why it failed or was passed over.
+fn part_below(p: &Pal, part: Option<&Part>) -> Option<El> {
+    let part = part?;
+    match part.shown {
+        Shown::Done => part.output.as_ref().filter(|o| !o.trim().is_empty()).map(|o| {
+            col()
+                .key("result")
+                .w_full()
+                .px(10.0)
+                .py(8.0)
+                .gap(2.0)
+                .radius(10.0)
+                .fill(shell::soft(p))
+                .child(text("Sonuç").font(TextStyle::new(11.0, 600.0)).color(p.muted))
+                .child(text(o.trim().to_owned()).font(TextStyle::new(12.0, 400.0)).color(p.text).wrap().max_lines(4))
+        }),
+        Shown::Failed | Shown::Stopped => {
+            let why = part.reason.clone().unwrap_or_else(|| shown_words(part.shown).to_owned());
+            Some(text(why).font(TextStyle::new(12.0, 400.0)).color(p.danger).wrap().max_lines(3))
+        }
+        Shown::Skipped => part.reason.clone().map(|why| text(why).font(TextStyle::new(12.0, 400.0)).color(p.muted).wrap().max_lines(3)),
+        _ => None,
+    }
+}
+
+/// The "…" of a step's box: move it or take it out.
+fn step_menu(s: &Host, p: &Pal, i: usize, count: usize) -> El {
+    let open = s.routine_page.menu == Some(FlowMenu::Step(i));
+    let trigger = el()
+        .key(format!("step-menu-{i}"))
+        .role("button")
+        .label("Adım seçenekleri")
+        .w(28.0)
+        .h(28.0)
+        .radius(14.0)
+        .center()
+        .hover(shell::soft(p))
+        .child(icon(&shell::ELLIPSIS, 16.0).color(p.muted))
+        .on_press(move |s: &mut Host| {
+            s.routine_page.menu = if s.routine_page.menu == Some(FlowMenu::Step(i)) { None } else { Some(FlowMenu::Step(i)) };
+        });
+    let m = Menu::new(format!("step-menu-{i}-list"))
+        .label("Adım seçenekleri")
+        .trigger(trigger)
+        .open(open)
+        .min_width(180.0)
+        .on_close(|s: &mut Host| s.routine_page.menu = None)
+        .item(MenuItem::new("Yukarı taşı").icon(&shell::ARROW_UP).disabled(i == 0).on_select(move |s: &mut Host| s.move_step(i, i - 1)))
+        .item(MenuItem::new("Aşağı taşı").icon(&shell::ARROW_DOWN).disabled(i + 1 >= count).on_select(move |s: &mut Host| s.move_step(i, i + 1)))
+        .item(MenuItem::new("Adımı sil").icon(&shell::TRASH).danger(true).on_select(move |s: &mut Host| s.remove_step(i)));
+    let mut built = None;
+    ui::mount(p, |k, layer| built = Some(m.build(k, layer)));
+    built.unwrap_or_else(el)
+}
+
+/// The + that puts a step at `at` (0 first), with its menu of kinds.
+fn add_button(s: &Host, p: &Pal, at: usize, spot: Pt) -> El {
+    let open = s.routine_page.menu == Some(FlowMenu::Add(at));
+    let trigger = el()
+        .key(format!("add-{at}"))
+        .role("button")
+        .label("Buraya adım ekle")
+        .w(24.0)
+        .h(24.0)
+        .radius(12.0)
+        .center()
+        .fill(p.bg_base)
+        .border(1.0, p.border)
+        .hover(p.layer2)
+        .child(icon(&shell::PLUS, 14.0).color(p.muted))
+        .on_press(move |s: &mut Host| {
+            s.routine_page.menu = if s.routine_page.menu == Some(FlowMenu::Add(at)) { None } else { Some(FlowMenu::Add(at)) };
+        });
+    let full = s.routine_page.steps.len() >= crate::routine::STEPS_MAX;
+    let m = Menu::new(format!("add-{at}-list"))
+        .label("Buraya adım ekle")
+        .trigger(trigger)
+        .open(open)
+        .min_width(200.0)
+        .on_close(|s: &mut Host| s.routine_page.menu = None)
+        .item(MenuItem::new("Bot adımı").icon(&shell::BOT).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Agent)))
+        .item(MenuItem::new("Bildirim adımı").icon(&shell::BELL).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Notify)));
+    let mut built = None;
+    ui::mount(p, |k, layer| built = Some(m.build(k, layer)));
+    el().key(format!("add-at-{at}")).absolute(spot[0] - 12.0, spot[1] - 12.0).child(built.unwrap_or_else(el))
+}
+
+/// A word on a route's line.
+fn way_label(p: &Pal, key: String, words: &str, color: Color, at: Pt) -> El {
+    el().key(key)
+        .absolute(at[0] - 28.0, at[1] - 9.0)
+        .w(56.0)
+        .h(18.0)
+        .radius(9.0)
+        .center()
+        .fill(p.bg_base)
+        .child(text(words.to_owned()).font(TextStyle::new(11.0, 500.0)).color(color))
+}
+
+/// The canvas, laid out for `width` points on screen at the page's zoom.
+pub fn view(s: &Host, p: &Pal, width: f32) -> El {
+    let f = &s.routine_page;
+    let zoom = zoom_of(f.zoom);
+    let steps = &f.steps;
+    let run = f.runs.as_ref().and_then(|r| r.first());
+    let parts = parts(run, steps);
+    // Room is kept right of the boxes for the + after the last one.
+    let spots = place(steps.len() + 2, (width / zoom - AFTER).max(BOX_W + 2.0 * EDGE));
+    let (cw, ch) = canvas_size(&spots);
+    let cw = cw + AFTER;
+    let taken = taken(steps, &parts);
+    let went = |a: usize, b: usize| taken.contains(&(a, b));
+
+    // The lines, under the boxes.
+    let mut shape = Shape::new();
+    let mut labels = Vec::new();
+    for k in 0..spots.len() - 1 {
+        let (points, _) = link(spots[k], spots[k + 1]);
+        // Past the start, the run's way is coloured once it went along it.
+        let on = if k == 0 { run.is_some() } else { went(k - 1, k) };
+        let color = if on { p.accent } else { p.border };
+        shape = shape.stroke(points.clone(), 1.5, color).fill(arrow(&points), color);
+    }
+    let mut lane = 0.0;
+    for (i, step) in steps.iter().enumerate() {
+        let from = i + 2;
+        let mut ways: Vec<(&str, &str, Color)> = Vec::new();
+        if let Some(id) = step.next.as_deref().filter(|n| *n != STEP_END) {
+            ways.push((id, "sonra", p.muted));
+        }
+        if let Some(id) = step.on_error.as_deref() {
+            ways.push((id, "olmazsa", p.danger));
+        }
+        for (id, words, color) in ways {
+            let Some(to) = steps.iter().position(|s| s.id == id).map(|j| j + 2) else { continue };
+            if to == from + 1 && words == "sonra" {
+                continue;
+            }
+            let (points, mid) = jump(spots[from], spots[to], lane);
+            lane += 1.0;
+            let on = went(from - 1, to - 1);
+            let color = if on && words == "sonra" { p.accent } else { color };
+            for dash in dashes(&points, 3.0 * 1.5, 4.0 * 1.5) {
+                shape = shape.stroke(dash, 1.5, color);
+            }
+            shape = shape.fill(arrow(&points), color);
+            labels.push(way_label(p, format!("way-{i}-{words}"), words, color, mid));
+        }
+    }
+    let lines = canvas(shape).key("lines").absolute(0.0, 0.0).w(cw).h(ch);
+
+    // The boxes.
+    let dirty = f.dirty();
+    let schedule = f.saved.as_ref().map_or_else(|| crate::panels::schedule_words(&f.schedule().ok().flatten().unwrap_or(protocol::Schedule::Daily { time: f.time.text.clone() })), |r| crate::panels::schedule_words(&r.schedule));
+    let next = match f.saved.as_ref() {
+        Some(r) if r.enabled => r.next_run_at.map_or_else(|| "Yeniden çalışması ayarlı değil".to_owned(), |at| format!("Sıradaki çalışma {}", crate::routine::when_words(at))),
+        Some(_) => "Rutin kapalı; zamanı gelince çalışmaz".to_owned(),
+        None => "Kaydedince zamanı gelince çalışır".to_owned(),
+    };
+    let running = run.is_some_and(|r| r.status == RunStatus::Running);
+    let start_below = f.saved.as_ref().map(|r| {
+        let id = r.id.clone();
+        let live = !dirty && !running;
+        let mut c = col().key("run-now-col").w_full().gap(6.0).child(
+            row()
+                .key("run-now")
+                .role("button")
+                .label("Şimdi çalıştır")
+                .w_full()
+                .h(32.0)
+                .radius(10.0)
+                .gap(6.0)
+                .center()
+                .fill(shell::soft(p))
+                .opacity(if live { 1.0 } else { 0.5 })
+                .hover(if live { p.layer2 } else { shell::soft(p) })
+                .child(icon(&shell::PLAY, 14.0).color(p.text))
+                .child(text("Şimdi çalıştır").font(TextStyle::new(13.0, 500.0)).color(p.text))
+                .on_press(move |s: &mut Host| {
+                    if live {
+                        s.run_routine_now(id.clone());
+                    }
+                }),
+        );
+        if dirty {
+            c = c.child(text("Çalıştırmadan önce değişiklikleri kaydet.").font(type_::LABEL).color(p.muted).wrap());
+        }
+        c
+    });
+    let mut boxes = vec![card(
+        p,
+        "box-start".into(),
+        Target::Start,
+        mark(p, None, true),
+        "Başlangıç".into(),
+        run.map(run_shown),
+        None,
+        capitalized(&schedule),
+        "",
+        Some(next),
+        Vec::new(),
+        start_below,
+    )
+    .absolute(spots[0][0], spots[0][1])];
+    let prompt_part = parts[0].as_ref();
+    boxes.push(
+        card(
+            p,
+            "box-prompt".into(),
+            Target::Prompt,
+            mark(p, None, false),
+            "Ne yapsın?".into(),
+            prompt_part.map(|x| x.shown),
+            None,
+            f.prompt.text.clone(),
+            "Rutinin ne yapacağını yaz",
+            None,
+            Vec::new(),
+            part_below(p, prompt_part),
+        )
+        .absolute(spots[1][0], spots[1][1]),
+    );
+    for (i, step) in steps.iter().enumerate() {
+        let part = parts[i + 1].as_ref();
+        boxes.push(
+            card(
+                p,
+                format!("box-{}-{}", step.id, part.map_or("none", |x| shown_words(x.shown))),
+                Target::Step(i),
+                mark(p, Some(step.kind), false),
+                step_title(s, step),
+                part.map(|x| x.shown),
+                Some(step_menu(s, p, i, steps.len())),
+                step_summary(step),
+                "Henüz bir şey yazılmadı",
+                None,
+                step_tags(steps, i),
+                part_below(p, part),
+            )
+            .absolute(spots[i + 2][0], spots[i + 2][1]),
+        );
+    }
+    // A + on each line from the prompt on, and one after the last box.
+    let mut adds = Vec::new();
+    for k in 1..spots.len() - 1 {
+        let (_, mid) = link(spots[k], spots[k + 1]);
+        adds.push(add_button(s, p, k - 1, mid));
+    }
+    let last = spots[spots.len() - 1];
+    adds.push(add_button(s, p, steps.len(), [last[0] + BOX_W + (EDGE + AFTER) / 2.0, last[1] + PORT_Y]));
+
+    let inner = el()
+        .key(format!("flow-inner-{}", f.zoom))
+        .absolute(0.0, 0.0)
+        .w(cw)
+        .h(ch)
+        .origin(0.0, 0.0)
+        .scale(zoom)
+        .child(lines)
+        .children(labels)
+        .children(boxes)
+        .children(adds);
+    let viewport = el().key("flow-viewport").w(cw * zoom).h(ch * zoom).clip_soft(0.0).child(inner);
+    col()
+        .key("flow")
+        .w_full()
+        .radius(16.0)
+        .border(1.0, p.border_muted)
+        .fill(p.bg_deep)
+        .child(viewport)
+        .child(toolbar(s, p))
+}
+
+fn capitalized(words: &str) -> String {
+    let mut c = words.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// The canvas's corner bar: zoom out, back to 100%, zoom in, and fit every box on screen.
+fn toolbar(s: &Host, p: &Pal) -> El {
+    let f = &s.routine_page;
+    let b = |key: &str, label: &str, what: &'static Icon, live: bool| {
+        el().key(key.to_owned())
+            .role("button")
+            .label(label.to_owned())
+            .w(28.0)
+            .h(28.0)
+            .radius(8.0)
+            .center()
+            .opacity(if live { 1.0 } else { 0.4 })
+            .hover(shell::soft(p))
+            .child(icon(what, 16.0).color(p.text))
+    };
+    row()
+        .key("flow-bar")
+        .px(8.0)
+        .pb(8.0)
+        .child(
+            row()
+                .key("flow-bar-inner")
+                .gap(2.0)
+                .padding(2.0)
+                .radius(10.0)
+                .center_y()
+                .fill(p.layer1)
+                .border(1.0, p.border_muted)
+                .child(b("zoom-out", "Uzaklaştır", &shell::MINUS, f.zoom > ZOOM_OUT).on_press(|s: &mut Host| {
+                    s.routine_page.zoom = (s.routine_page.zoom - 1).max(ZOOM_OUT);
+                }))
+                .child(
+                    el().key("zoom-reset")
+                        .role("button")
+                        .label("Yakınlığı %100 yap")
+                        .h(28.0)
+                        .px(6.0)
+                        .radius(8.0)
+                        .center()
+                        .hover(shell::soft(p))
+                        .child(text(format!("%{}", (zoom_of(f.zoom) * 100.0).round())).font(TextStyle::new(12.0, 500.0)).color(p.text))
+                        .on_press(|s: &mut Host| s.routine_page.zoom = 0),
+                )
+                .child(b("zoom-in", "Yakınlaştır", &shell::PLUS, f.zoom < ZOOM_IN).on_press(|s: &mut Host| {
+                    s.routine_page.zoom = (s.routine_page.zoom + 1).min(ZOOM_IN);
+                }))
+                .child(b("zoom-fit", "Bütün kutuları ekrana sığdır", &shell::SCAN, true).on_press(|s: &mut Host| s.fit_flow())),
+        )
+        .child(spacer())
+}
+
+/// The zoom at which every box of `count` fits a canvas `width` wide and `height` high, at most 100%.
+pub fn fit(count: usize, width: f32, height: f32) -> i32 {
+    let mut step = 0;
+    while step > ZOOM_OUT {
+        let zoom = zoom_of(step);
+        let (_, ch) = canvas_size(&place(count, (width / zoom - AFTER).max(BOX_W + 2.0 * EDGE)));
+        if ch * zoom <= height {
+            break;
+        }
+        step -= 1;
+    }
+    step
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boxes_go_right_then_on_to_a_new_row() {
+        let spots = place(4, 3.0 * BOX_W + 2.0 * GAP + 2.0 * EDGE);
+        assert_eq!(spots[0], [EDGE, EDGE]);
+        assert_eq!(spots[2], [EDGE + 2.0 * (BOX_W + GAP), EDGE]);
+        assert_eq!(spots[3], [EDGE, EDGE + ROW]);
+    }
+
+    #[test]
+    fn the_run_s_way_follows_its_steps_and_a_failure_s_other_way() {
+        let step = |id: &str, on_error: Option<&str>| RoutineStep { id: id.into(), on_error: on_error.map(Into::into), ..Default::default() };
+        let steps = vec![step("a", Some("c")), step("b", None), step("c", None)];
+        let part = |shown| Some(Part { shown, output: None, reason: None });
+        let parts = vec![part(Shown::Done), part(Shown::Failed), part(Shown::Skipped), part(Shown::Done)];
+        assert_eq!(taken(&steps, &parts), vec![(0, 1), (1, 3)]);
+    }
+
+    #[test]
+    fn a_dashed_line_keeps_its_length_in_pieces() {
+        let pieces = dashes(&[[0.0, 0.0], [20.0, 0.0]], 3.0, 4.0);
+        assert_eq!(pieces.len(), 3);
+        assert_eq!(pieces[0], vec![[0.0, 0.0], [3.0, 0.0]]);
+    }
+}

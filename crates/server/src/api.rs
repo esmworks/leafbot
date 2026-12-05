@@ -50,6 +50,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}", axum::routing::patch(edit_routine).delete(delete_routine))
         .route("/api/routines/{routine}/run", post(run_routine))
         .route("/api/routines/{routine}/runs", get(routine_runs))
+        .route("/api/routines/{routine}/health", get(routine_health))
         .route("/api/today", get(today))
         .route("/api/tasks", get(list_tasks).post(new_task))
         .route("/api/tasks/{task}", axum::routing::patch(edit_task).delete(delete_task))
@@ -318,7 +319,7 @@ async fn add_starter(
     }
     let timezone = given.timezone.filter(|t| crate::schedule::time_zone(t).is_ok()).unwrap_or_else(|| "UTC".into());
     for r in starter.routines {
-        let new = protocol::NewRoutine { name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: timezone.clone(), enabled: Some(false) };
+        let new = protocol::NewRoutine { name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: timezone.clone(), enabled: Some(false), steps: None };
         crate::routines::create(&app, &me.id, &made.bot, &new).await?;
     }
     Ok(Json(made))
@@ -1298,6 +1299,15 @@ async fn routine_runs(
 ) -> Result<Json<protocol::RoutineRuns>, Failure> {
     own_routine(&app, &me, &id).await?;
     Ok(Json(protocol::RoutineRuns { runs: crate::routines::runs(&app, &id, 50).await? }))
+}
+
+async fn routine_health(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+) -> Result<Json<protocol::RoutineHealth>, Failure> {
+    own_routine(&app, &me, &id).await?;
+    Ok(Json(crate::routines::health(&app, &id).await?))
 }
 
 /// `GET /api/today?since=<unix ms>`: the person's day from the time the app gives, its own midnight. Without one,
