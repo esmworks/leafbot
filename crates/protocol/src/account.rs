@@ -194,6 +194,97 @@ pub struct HostAccess {
     pub ended_sessions: Vec<String>,
 }
 
+/// `PUT /v1/host/push/devices`: a server registers a phone's APNs token with the push relay. The relay keeps the
+/// token; the server keeps only the `device` it answers with, which works for this server alone.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PushDeviceNew {
+    /// The APNs device token, hex.
+    pub token: String,
+    /// The phone's language for the relay's own fixed words (`tr`, `en`); the sealed text is the server's.
+    #[serde(default)]
+    pub lang: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PushDeviceMade {
+    pub device: String,
+}
+
+/// What a notice is about; the relay writes its own fixed words for it and never sees the bot's.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum PushKind {
+    /// A bot finished an answer.
+    Reply,
+    /// A bot waits for the person: a question or a confirmation card.
+    NeedsYou,
+    /// A turn failed.
+    Error,
+    /// The person asked for a test notice.
+    Test,
+}
+
+/// `POST /v1/host/push`: one notice to some of the server's devices. `sealed` is each device's text, sealed with
+/// the key that phone gave the server (`PushSeal`); the relay passes it on and cannot read it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostPush {
+    pub devices: Vec<String>,
+    pub kind: PushKind,
+    /// Notices about one chat are grouped and replace each other on the phone.
+    #[serde(default)]
+    pub chat: Option<String>,
+    #[serde(default)]
+    pub sealed: std::collections::BTreeMap<String, String>,
+}
+
+/// What the relay did. `configured` is false when it holds no APNs key; `gone` are devices Apple no longer knows,
+/// which the server forgets too.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HostPushResult {
+    pub configured: bool,
+    pub sent: u32,
+    #[serde(default)]
+    pub gone: Vec<String>,
+}
+
+/// The phase a Live Activity shows; nothing the bot said goes in it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ActivityPhase {
+    Working,
+    Waiting,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// `POST /v1/host/push/activity`: updates or ends a Live Activity the phone started, by its update token.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostActivity {
+    /// The activity's push token, hex.
+    pub token: String,
+    pub phase: ActivityPhase,
+    /// When the work began, unix milliseconds; the phone counts the time from it.
+    pub since: i64,
+    /// Ends the activity instead of updating it.
+    #[serde(default)]
+    pub end: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HostActivityResult {
+    pub configured: bool,
+    /// The token is no longer valid; the server stops sending to it.
+    #[serde(default)]
+    pub gone: bool,
+}
+
 /// Someone who may use a server.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]

@@ -19,6 +19,10 @@ struct Service {
 
 impl Service {
     async fn start() -> Service {
+        Service::start_with(None).await
+    }
+
+    async fn start_with(apns: Option<openrustbot_account::push::ApnsConfig>) -> Service {
         let dir = tempfile::tempdir().unwrap();
         let mail = Arc::new(Memory::default());
         let clock = Arc::new(AtomicI64::new(1_800_000_000_000));
@@ -28,6 +32,7 @@ impl Service {
             issuer: ISSUER.into(),
             mailer: mail.clone(),
             clock: Arc::new(move || c.load(Ordering::SeqCst)),
+            apns,
         })
         .await
         .unwrap();
@@ -295,4 +300,172 @@ async fn mail_goes_out_through_smtp() {
     drop(smtp);
     let data = tokio::time::timeout(std::time::Duration::from_secs(10), server).await.unwrap().unwrap();
     assert!(data.contains("To: ada@example.com") && data.contains("Subject: 123456 is your code") && data.contains("Your code is 123456."), "{data}");
+}
+
+/// What the fake APNs was sent: the environment, the device token, the headers that matter and the payload.
+#[derive(Clone, Debug)]
+struct Delivered {
+    env: &'static str,
+    token: String,
+    push_type: String,
+    topic: String,
+    collapse: Option<String>,
+    payload: Value,
+}
+
+/// Apple's two hosts, played by one HTTP/2 server each. Token `aa…` belongs to production, `bb…` to the sandbox,
+/// `cc…` was removed from its phone (410). The provider token's signature is checked with the key's public half.
+async fn fake_apns(key: p256::ecdsa::VerifyingKey) -> (String, String, Arc<std::sync::Mutex<Vec<Delivered>>>) {
+    use axum::extract::{Path, State};
+    use axum::http::{HeaderMap, StatusCode};
+    use p256::ecdsa::signature::Verifier as _;
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut bases = Vec::new();
+    for env in ["production", "sandbox"] {
+        let state = (seen.clone(), key, env);
+        let app = axum::Router::new()
+            .route(
+                "/3/device/{token}",
+                axum::routing::post(
+                    |State((seen, key, env)): State<(Arc<std::sync::Mutex<Vec<Delivered>>>, p256::ecdsa::VerifyingKey, &'static str)>,
+                     Path(token): Path<String>,
+                     headers: HeaderMap,
+                     axum::Json(payload): axum::Json<Value>| async move {
+                        let h = |n: &str| headers.get(n).and_then(|v| v.to_str().ok()).map(str::to_owned);
+                        let jwt = h("authorization").unwrap_or_default();
+                        let jwt = jwt.strip_prefix("bearer ").unwrap_or_default();
+                        let (input, sig) = jwt.rsplit_once('.').unwrap_or_default();
+                        let sig = base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, sig).unwrap_or_default();
+                        let good = p256::ecdsa::Signature::from_slice(&sig).is_ok_and(|s| key.verify(input.as_bytes(), &s).is_ok());
+                        if !good {
+                            return (StatusCode::FORBIDDEN, axum::Json(json!({ "reason": "InvalidProviderToken" })));
+                        }
+                        seen.lock().unwrap().push(Delivered {
+                            env,
+                            token: token.clone(),
+                            push_type: h("apns-push-type").unwrap_or_default(),
+                            topic: h("apns-topic").unwrap_or_default(),
+                            collapse: h("apns-collapse-id"),
+                            payload,
+                        });
+                        match (env, &token[..2]) {
+                            (_, "cc") => (StatusCode::GONE, axum::Json(json!({ "reason": "Unregistered" }))),
+                            ("production", "aa") | ("sandbox", "bb") => (StatusCode::OK, axum::Json(json!({}))),
+                            _ => (StatusCode::BAD_REQUEST, axum::Json(json!({ "reason": "BadDeviceToken" }))),
+                        }
+                    },
+                ),
+            )
+            .with_state(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        bases.push(format!("http://{}", listener.local_addr().unwrap()));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+    }
+    (bases[0].clone(), bases[1].clone(), seen)
+}
+
+#[tokio::test]
+async fn the_relay_sends_sealed_notices_to_the_phones_a_server_registered() {
+    use p256::pkcs8::EncodePrivateKey;
+    let key = p256::ecdsa::SigningKey::from_slice(&[7u8; 32]).unwrap();
+    let pem = key.to_pkcs8_pem(p256::pkcs8::LineEnding::LF).unwrap().to_string();
+    let (production, sandbox, seen) = fake_apns(*key.verifying_key()).await;
+    let s = Service::start_with(Some(openrustbot_account::push::ApnsConfig {
+        key_pem: pem,
+        key_id: "KEY123".into(),
+        team_id: "TEAM45".into(),
+        topic: "com.openrustbot.phone".into(),
+        production,
+        sandbox,
+    }))
+    .await;
+
+    // A linked server, and another one.
+    let ada = s.sign_in("ada@example.com", "Mac").await;
+    let a = Some(ada.token.as_str());
+    let mut hosts = Vec::new();
+    for name in ["Ev", "Ofis"] {
+        let link: LinkToken = s.ok("POST", "/v1/servers", a, Some(json!({ "name": name }))).await;
+        let linked: Linked = s.ok("POST", "/v1/host/link", None, Some(json!({ "token": link.token, "ownerPerson": "p-ada" }))).await;
+        hosts.push(linked.secret);
+    }
+    let (home, office) = (Some(hosts[0].as_str()), Some(hosts[1].as_str()));
+    assert_eq!(s.http("PUT", "/v1/host/push/devices", a, Some(json!({ "token": "aa".repeat(32) }))).await.0, 401, "only a server registers");
+    let status: HostPushResult = s.ok("GET", "/v1/host/push", home, None).await;
+    assert!(status.configured);
+
+    let prod: PushDeviceMade = s.ok("PUT", "/v1/host/push/devices", home, Some(json!({ "token": "AA".repeat(32), "lang": "tr" }))).await;
+    let dev: PushDeviceMade = s.ok("PUT", "/v1/host/push/devices", home, Some(json!({ "token": "bb".repeat(32) }))).await;
+    let removed: PushDeviceMade = s.ok("PUT", "/v1/host/push/devices", home, Some(json!({ "token": "cc".repeat(32) }))).await;
+    assert_eq!(s.http("PUT", "/v1/host/push/devices", home, Some(json!({ "token": "not hex" }))).await.0, 400);
+    assert!(!prod.device.contains(&"aa".repeat(32)), "the server gets a name for the phone, not its token");
+
+    // The text is the server's, sealed; the relay writes its own words beside it.
+    let notice = json!({
+        "devices": [prod.device, dev.device, removed.device, "unknown"],
+        "kind": "needsYou",
+        "chat": "chat-1",
+        "sealed": { prod.device.clone(): "c2VhbGVk" },
+    });
+    let sent: HostPushResult = s.ok("POST", "/v1/host/push", home, Some(notice)).await;
+    assert_eq!(sent.sent, 2);
+    let mut gone = sent.gone.clone();
+    gone.sort();
+    let mut expected = vec![removed.device.clone(), "unknown".to_owned()];
+    expected.sort();
+    assert_eq!(gone, expected);
+    {
+        let seen = seen.lock().unwrap();
+        let to_prod = seen.iter().find(|d| d.token == "aa".repeat(32)).unwrap();
+        assert_eq!((to_prod.env, to_prod.push_type.as_str(), to_prod.topic.as_str()), ("production", "alert", "com.openrustbot.phone"));
+        assert_eq!(to_prod.collapse.as_deref(), Some("needsYou:chat-1"));
+        assert_eq!(to_prod.payload["aps"]["alert"]["body"], "Bir bot seni bekliyor");
+        assert_eq!(to_prod.payload["aps"]["mutable-content"], 1);
+        assert_eq!(to_prod.payload["sealed"], "c2VhbGVk");
+        assert_eq!(to_prod.payload["chat"], "chat-1");
+        let tries: Vec<&str> = seen.iter().filter(|d| d.token == "bb".repeat(32)).map(|d| d.env).collect();
+        assert_eq!(tries, ["production", "sandbox"], "a development phone is found in the sandbox");
+        let to_dev = seen.iter().find(|d| d.token == "bb".repeat(32)).unwrap();
+        assert!(to_dev.payload.get("sealed").is_none() && to_dev.payload["aps"].get("mutable-content").is_none());
+    }
+
+    // The learned environment is used first next time; a removed phone is gone for good.
+    seen.lock().unwrap().clear();
+    let again: HostPushResult = s.ok("POST", "/v1/host/push", home, Some(json!({ "devices": [dev.device, removed.device], "kind": "reply" }))).await;
+    assert_eq!((again.sent, again.gone.clone()), (1, vec![removed.device.clone()]));
+    assert_eq!(seen.lock().unwrap().iter().map(|d| d.env).collect::<Vec<_>>(), ["sandbox"]);
+
+    // A device works only for the server that registered it.
+    let other: HostPushResult = s.ok("POST", "/v1/host/push", office, Some(json!({ "devices": [prod.device], "kind": "reply" }))).await;
+    assert_eq!((other.sent, other.gone.clone()), (0, vec![prod.device.clone()]));
+
+    // A Live Activity's update holds only its phase and start.
+    seen.lock().unwrap().clear();
+    let act: HostActivityResult = s.ok("POST", "/v1/host/push/activity", home, Some(json!({ "token": "aa".repeat(32), "phase": "waiting", "since": 1_800_000_000_000i64 }))).await;
+    assert!(act.configured && !act.gone);
+    let ended: HostActivityResult = s.ok("POST", "/v1/host/push/activity", home, Some(json!({ "token": "cc".repeat(32), "phase": "done", "since": 0, "end": true }))).await;
+    assert!(ended.gone);
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!((seen[0].push_type.as_str(), seen[0].topic.as_str()), ("liveactivity", "com.openrustbot.phone.push-type.liveactivity"));
+        assert_eq!(seen[0].payload["aps"]["event"], "update");
+        assert_eq!(seen[0].payload["aps"]["content-state"], json!({ "phase": "waiting", "since": 1_800_000_000.0 }));
+        assert!(seen[0].payload["aps"]["stale-date"].is_i64());
+        assert_eq!(seen[1].payload["aps"]["event"], "end");
+    }
+
+    // The server forgets a phone; a notice to it then finds nothing.
+    assert_eq!(s.http("DELETE", &format!("/v1/host/push/devices/{}", dev.device), home, None).await.0, 204);
+    let after: HostPushResult = s.ok("POST", "/v1/host/push", home, Some(json!({ "devices": [dev.device], "kind": "test" }))).await;
+    assert_eq!(after.gone, vec![dev.device.clone()]);
+}
+
+#[tokio::test]
+async fn a_relay_without_a_key_says_so() {
+    let s = Service::start().await;
+    let ada = s.sign_in("ada@example.com", "Mac").await;
+    let link: LinkToken = s.ok("POST", "/v1/servers", Some(ada.token.as_str()), Some(json!({ "name": "Ev" }))).await;
+    let linked: Linked = s.ok("POST", "/v1/host/link", None, Some(json!({ "token": link.token, "ownerPerson": "p-ada" }))).await;
+    let r: HostPushResult = s.ok("POST", "/v1/host/push", Some(linked.secret.as_str()), Some(json!({ "devices": ["x"], "kind": "test" }))).await;
+    assert!(!r.configured && r.sent == 0);
 }

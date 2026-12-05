@@ -23,6 +23,16 @@ struct Args {
     /// Write the emails, sign-in codes included, to the log instead of sending them. For trying the service out.
     #[arg(long, conflicts_with = "smtp_url")]
     mail_to_log: bool,
+    /// Apple's notification key (`AuthKey_XXXX.p8`); without it servers cannot send notices to phones.
+    #[arg(long, env = "OPENRUSTBOT_APNS_KEY_FILE", requires_all = ["apns_key_id", "apns_team_id"])]
+    apns_key_file: Option<std::path::PathBuf>,
+    #[arg(long, env = "OPENRUSTBOT_APNS_KEY_ID")]
+    apns_key_id: Option<String>,
+    #[arg(long, env = "OPENRUSTBOT_APNS_TEAM_ID")]
+    apns_team_id: Option<String>,
+    /// The phone app's bundle id.
+    #[arg(long, env = "OPENRUSTBOT_APNS_TOPIC", default_value = "com.openrustbot.phone")]
+    apns_topic: String,
 }
 
 #[tokio::main]
@@ -34,11 +44,23 @@ async fn main() -> anyhow::Result<()> {
         (None, true) => Arc::new(openrustbot_account::mail::Log),
         (None, false) => anyhow::bail!("Give --smtp-url to send the emails, or --mail-to-log to try the service without."),
     };
+    let apns = match &args.apns_key_file {
+        Some(path) => Some(openrustbot_account::push::ApnsConfig {
+            key_pem: std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("reading the APNs key: {e}"))?,
+            key_id: args.apns_key_id.clone().unwrap_or_default(),
+            team_id: args.apns_team_id.clone().unwrap_or_default(),
+            topic: args.apns_topic.clone(),
+            production: openrustbot_account::push::PRODUCTION.into(),
+            sandbox: openrustbot_account::push::SANDBOX.into(),
+        }),
+        None => None,
+    };
     let app = openrustbot_account::open(openrustbot_account::Config {
         data_dir: args.data_dir,
         issuer: args.issuer,
         mailer,
         clock: openrustbot_account::system_clock(),
+        apns,
     })
     .await?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;

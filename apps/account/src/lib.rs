@@ -5,6 +5,7 @@
 //! found by id and the secret compared by hash.
 
 pub mod mail;
+pub mod push;
 
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
@@ -48,6 +49,8 @@ pub struct Config {
     pub issuer: String,
     pub mailer: Arc<dyn mail::Mailer>,
     pub clock: Clock,
+    /// Apple's key for notices; without it the push relay answers that it cannot send.
+    pub apns: Option<push::ApnsConfig>,
 }
 
 pub struct App {
@@ -55,6 +58,7 @@ pub struct App {
     signer: ticket::Signer,
     mailer: Arc<dyn mail::Mailer>,
     now: Clock,
+    relay: push::Relay,
     pub issuer: String,
 }
 
@@ -84,7 +88,8 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
             signer
         }
     };
-    Ok(Arc::new(App { db, signer, mailer: config.mailer, now: config.clock, issuer: config.issuer.trim_end_matches('/').to_owned() }))
+    let relay = push::Relay::new(config.apns)?;
+    Ok(Arc::new(App { db, signer, mailer: config.mailer, now: config.clock, relay, issuer: config.issuer.trim_end_matches('/').to_owned() }))
 }
 
 pub fn router(app: Arc<App>) -> Router {
@@ -107,6 +112,10 @@ pub fn router(app: Arc<App>) -> Router {
     let host = Router::new()
         .route("/v1/host", put(host_report))
         .route("/v1/host/access", get(host_access))
+        .route("/v1/host/push", get(push::status).post(push::push))
+        .route("/v1/host/push/devices", put(push::register))
+        .route("/v1/host/push/devices/{device}", delete(push::unregister))
+        .route("/v1/host/push/activity", post(push::activity))
         .route_layer(middleware::from_fn_with_state(app.clone(), host_auth));
     Router::new()
         .route("/health", get(|| async { Json(serde_json::json!({ "ok": true })) }))
