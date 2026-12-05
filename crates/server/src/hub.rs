@@ -266,6 +266,12 @@ impl Hub {
         Ok(())
     }
 
+    /// Sends a message that keeps no place in the feed's order (it carries a whole state, not a change) to those
+    /// `shows` lets see it.
+    pub fn announce(&self, msg: ServerMsg) {
+        let _ = self.tx.send(Arc::new(msg));
+    }
+
     /// Whether `person` receives `msg`. The one place the access rule for the live feed lives.
     pub fn shows(&self, person: &str, msg: &ServerMsg) -> bool {
         let owners = self.owners.read().unwrap();
@@ -291,6 +297,8 @@ impl Hub {
             ServerMsg::Group { group, .. } => is(&owners.groups, &group.id),
             // A routine is its bot's owner's.
             ServerMsg::Routine { routine, .. } => is(&owners.bots, &routine.bot),
+            // A bot's computer shows the sites its owner is signed in to: only the owner sees it.
+            ServerMsg::Computer { state } => is(&owners.bots, &state.bot),
             // The group is gone from the map by now; only its owner had it, and an unknown id harms nobody.
             ServerMsg::GroupDeleted { .. } | ServerMsg::RoutineDeleted { .. } | ServerMsg::Hello { .. } => true,
             ServerMsg::Unknown => false,

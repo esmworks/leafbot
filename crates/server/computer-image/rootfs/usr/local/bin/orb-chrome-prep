@@ -1,0 +1,33 @@
+#!/usr/bin/python3
+"""Readies the browser profile before Chrome starts.
+
+A computer is stopped by signalling all of it, so Chrome goes while still closing and records a crash; on the next
+start it would offer to restore the pages over the page asked for. The record is set back to a clean exit. A lock
+left by a Chrome that no longer runs (the computer was stopped) is removed, or Chrome would refuse the profile.
+"""
+import json, os, sys
+
+profile = sys.argv[1]
+prefs = os.path.join(profile, "Default", "Preferences")
+try:
+    with open(prefs) as f:
+        data = json.load(f)
+    if isinstance(data, dict):
+        p = data.get("profile") if isinstance(data.get("profile"), dict) else {}
+        if p.get("exit_type") != "Normal" or p.get("exited_cleanly") is not True:
+            p.update(exit_type="Normal", exited_cleanly=True)
+            data["profile"] = p
+            tmp = prefs + ".orb-tmp"
+            with open(tmp, "w") as f:
+                json.dump(data, f)
+            os.replace(tmp, prefs)
+except (OSError, ValueError):
+    pass
+
+running = os.system("pgrep -x chrome >/dev/null 2>&1") == 0
+if not running:
+    for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+        try:
+            os.unlink(os.path.join(profile, name))
+        except OSError:
+            pass

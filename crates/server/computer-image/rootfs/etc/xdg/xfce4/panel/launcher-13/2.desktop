@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Files
+Icon=system-file-manager
+Exec=thunar /root
+Terminal=false
+StartupNotify=true

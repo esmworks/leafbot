@@ -411,6 +411,7 @@ const READING_OWN: &[&str] = &[
     "browser_open",
     "browser_read",
     "browser_screenshot",
+    "computer_screenshot",
     "browser_back",
     "computer_read_file",
     "api_keys_list",

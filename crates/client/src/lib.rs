@@ -5,6 +5,7 @@
 //! app does, so both clients show the same chat.
 
 pub mod local;
+pub mod rfb;
 pub mod store;
 
 pub use store::ChatStore;
@@ -15,6 +16,17 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
+
+/// What [`Api::watch_screen`] tells as the screen goes.
+pub enum Screen<'a> {
+    /// Connected; frames follow.
+    Live,
+    /// The whole screen after an update.
+    Frame(&'a rfb::Frame),
+}
+
+/// A computer's live screen, as [`Api::open_screen`] opens it.
+pub type ScreenSocket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// Where the server is and the key to reach it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -249,6 +261,77 @@ impl Api {
     /// Removes the bot's computer and the files in it.
     pub async fn reset_computer(&self, bot: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.post(self.url(&format!("/api/bots/{bot}/computer/reset")))).await
+    }
+
+    /// The bot's computer: asleep or on, who has its mouse and keyboard, whether the bot is at work on it.
+    pub async fn computer(&self, bot: &str) -> anyhow::Result<protocol::ComputerState> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/computer")))).await
+    }
+
+    /// Wakes the bot's computer; its state follows on the live feed.
+    pub async fn wake_computer(&self, bot: &str) -> anyhow::Result<protocol::ComputerState> {
+        self.call(self.http.post(self.url(&format!("/api/bots/{bot}/computer/wake")))).await
+    }
+
+    /// Takes the computer's mouse and keyboard for the screen opened as `viewer`, or gives them back.
+    pub async fn computer_control(&self, bot: &str, viewer: &str, on: bool) -> anyhow::Result<protocol::ComputerState> {
+        let body = protocol::ComputerControl { viewer: viewer.to_owned(), on };
+        self.call(self.http.post(self.url(&format!("/api/bots/{bot}/computer/control"))).json(&body)).await
+    }
+
+    /// Shows the computer's live screen as `viewer` until it closes, `input` closes, or the connection drops: `on`
+    /// hears when the screen is live and each frame drawn; what comes on `input` (from [`rfb::pointer`], [`rfb::key`],
+    /// [`rfb::clipboard`]) goes to the computer, which takes it only while this viewer has control.
+    pub async fn watch_screen(
+        &self,
+        bot: &str,
+        viewer: &str,
+        mut input: mpsc::UnboundedReceiver<Vec<u8>>,
+        mut on: impl FnMut(Screen<'_>) + Send,
+    ) -> anyhow::Result<()> {
+        let (mut tx, mut rx) = self.open_screen(bot, viewer).await?.split();
+        let mut screen = rfb::Viewer::default();
+        loop {
+            tokio::select! {
+                msg = rx.next() => match msg {
+                    Some(Ok(tungstenite::Message::Binary(data))) => {
+                        let (events, out) = screen.push(&data)?;
+                        if !out.is_empty() {
+                            tx.send(tungstenite::Message::Binary(out.into())).await?;
+                        }
+                        for event in events {
+                            match event {
+                                rfb::Event::Ready { .. } => on(Screen::Live),
+                                rfb::Event::Drawn => on(Screen::Frame(&screen.frame)),
+                                _ => {}
+                            }
+                        }
+                    }
+                    Some(Ok(tungstenite::Message::Close(_))) | None => return Ok(()),
+                    Some(Err(e)) => return Err(e.into()),
+                    Some(Ok(_)) => {}
+                },
+                bytes = input.recv() => match bytes {
+                    // Input sent before the handshake ends would be read as a part of it.
+                    Some(bytes) if screen.ready() => tx.send(tungstenite::Message::Binary(bytes.into())).await?,
+                    Some(_) => {}
+                    None => {
+                        let _ = tx.send(tungstenite::Message::Close(None)).await;
+                        return Ok(());
+                    }
+                },
+            }
+        }
+    }
+
+    /// Opens the computer's live screen as `viewer`: RFB in binary WebSocket frames, for [`rfb::Viewer`].
+    pub async fn open_screen(&self, bot: &str, viewer: &str) -> anyhow::Result<ScreenSocket> {
+        let endpoint = self.endpoint();
+        let base = endpoint.base.replacen("http", "ws", 1);
+        let mut req = format!("{base}{}?viewer={viewer}", protocol::computer::screen_path(bot)).into_client_request()?;
+        req.headers_mut().insert("Authorization", format!("Bearer {}", endpoint.key).parse()?);
+        let (ws, _) = tokio_tungstenite::connect_async(req).await?;
+        Ok(ws)
     }
 
     pub async fn telegram(&self, bot: &str) -> anyhow::Result<Option<protocol::TelegramLink>> {

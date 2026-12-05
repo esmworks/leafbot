@@ -76,6 +76,10 @@ pub fn router(app: AppState) -> Router {
         .route("/api/browser", get(browser_status))
         .route("/api/computer", get(computer_status))
         .route("/api/bots/{bot}/computer/reset", post(reset_computer))
+        .route("/api/bots/{bot}/computer", get(crate::computer::screen::state))
+        .route("/api/bots/{bot}/computer/wake", post(crate::computer::screen::wake))
+        .route("/api/bots/{bot}/computer/control", post(crate::computer::screen::control))
+        .route("/api/bots/{bot}/computer/screen", get(crate::computer::screen::screen))
         .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))
         .route("/api/bots/{bot}/telegram", get(telegram_link).put(connect_telegram).delete(disconnect_telegram))
         .route("/api/bots/{bot}/telegram/pair", post(pair_telegram))
@@ -286,7 +290,7 @@ async fn writable_chat(app: &App, me: &Person, chat: &str) -> Result<crate::hub:
     Ok(chat)
 }
 
-async fn own_bot(app: &App, me: &Person, bot: &str) -> Result<protocol::Bot, Failure> {
+pub(crate) async fn own_bot(app: &App, me: &Person, bot: &str) -> Result<protocol::Bot, Failure> {
     match app.hub.bot(bot).await? {
         Some((owner, b)) if owner == me.id => Ok(b),
         _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchBot.into())),
@@ -455,11 +459,11 @@ async fn update_bot(
         app.browsers.close(&bot).await;
     }
     // Taking the computer away removes it (its files stay unless the owner resets it); archiving only stops it.
-    if change.computer == Some(false) && let Err(e) = app.computers.remove(&bot, false).await {
+    if change.computer == Some(false) && let Err(e) = app.computers.remove(&app, &bot, false).await {
         tracing::warn!(bot, "cannot remove a bot's computer: {e}");
     }
     if change.archived == Some(true) {
-        app.computers.stop(&bot).await;
+        app.computers.stop(&app, &bot).await;
     }
     if restarts || change.name.is_some() || paused.is_some() {
         for chat in app.hub.bot_chats(&bot).await? {
@@ -1173,6 +1177,13 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
     for msg in first.iter().filter(|m| shows(m)) {
         socket.send(WsMessage::Text(text(msg)?.into())).await?;
     }
+    // The computers' states keep no place in the feed's order; an app that just connected is given them whole.
+    for state in app.computers.states() {
+        let msg = ServerMsg::Computer { state };
+        if shows(&msg) {
+            socket.send(WsMessage::Text(text(&msg)?.into())).await?;
+        }
+    }
     // A session made from a ticket ends with its lease; the socket goes with it.
     let lease = caller.expires_at.map(|at| Duration::from_millis((at - crate::now_ms()).max(0) as u64));
     let lease_end = tokio::time::sleep(lease.unwrap_or(Duration::from_secs(86_400 * 365)));
@@ -1852,7 +1863,7 @@ async fn computer_status(State(app): State<AppState>, headers: HeaderMap) -> Jso
 /// Removes the bot's computer together with the files in it; the owner's alone.
 async fn reset_computer(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<StatusCode, Failure> {
     own_bot(&app, &me, &bot).await?;
-    app.computers.remove(&bot, true).await.map_err(|e| bad(Text::with(Key::ComputerResetFailed, [("why", e.to_string())])))?;
+    app.computers.remove(&app, &bot, true).await.map_err(|e| bad(Text::with(Key::ComputerResetFailed, [("why", e.to_string())])))?;
     Ok(StatusCode::NO_CONTENT)
 }
 

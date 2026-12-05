@@ -1,0 +1,7 @@
+#!/bin/sh
+# A picture of the whole screen, as PNG on standard output.
+set -e
+f=$(mktemp /tmp/shot-XXXXXX.png)
+trap 'rm -f "$f"' EXIT
+scrot --overwrite "$f"
+cat "$f"

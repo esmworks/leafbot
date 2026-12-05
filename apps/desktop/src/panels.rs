@@ -175,6 +175,12 @@ pub enum Loaded {
     Pair(protocol::account::PairCode),
     /// A line to show at the top of the panel: what was done, or why it was not.
     Said(String),
+    /// The bot's computer as a wake or a change of control left it.
+    Computer(protocol::ComputerState),
+    /// A wake or a change of control did not go through, and why.
+    ComputerFailed(String),
+    /// How the connection of the screen opened under this id stands.
+    ScreenLink(u64, crate::computer::LinkState),
     /// A bot as its page saved it.
     Saved(protocol::Bot),
     /// Why the group chat page was not saved.
@@ -328,6 +334,9 @@ impl Host {
                 }
             }
             Loaded::Said(line) => self.said = Some(line),
+            Loaded::Computer(state) => self.computer_loaded(state),
+            Loaded::ComputerFailed(words) => self.computer_failed(words),
+            Loaded::ScreenLink(id, state) => self.screen_link(id, state),
             Loaded::Refused(why, folder) => self.refused(why, folder),
             Loaded::GroupRefused(why) => self.group_refused(why),
             Loaded::Saved(bot) => self.saved(bot),

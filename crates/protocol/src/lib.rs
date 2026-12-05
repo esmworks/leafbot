@@ -97,6 +97,10 @@ pub enum ServerMsg {
     /// client reads `GET /api/skill-suggestions` again.
     #[serde(rename = "skill_suggestions.changed")]
     SkillSuggestionsChanged { rev: u64, person: String },
+    /// A bot's computer changed: it woke, slept, a person took or gave back its mouse and keyboard, or the bot began
+    /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
+    #[serde(rename = "computer")]
+    Computer { state: ComputerState },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -128,6 +132,7 @@ impl ServerMsg {
             | ServerMsg::Thought { .. }
             | ServerMsg::Tool { .. }
             | ServerMsg::TurnSnapshot { .. }
+            | ServerMsg::Computer { .. }
             | ServerMsg::Unknown => None,
         }
     }
@@ -1187,6 +1192,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<UpdateBot>();
     generator.subschema_for::<BrowserStatus>();
     generator.subschema_for::<ComputerStatus>();
+    generator.subschema_for::<ComputerState>();
+    generator.subschema_for::<ComputerControl>();
     generator.subschema_for::<EditGroup>();
     generator.subschema_for::<SetPlaces>();
     generator.subschema_for::<EditChat>();
@@ -1273,7 +1280,10 @@ pub fn schema() -> serde_json::Value {
 }
 
 pub mod account;
+pub mod computer;
 pub mod swift;
+
+pub use computer::{ComputerControl, ComputerPhase, ComputerState};
 
 #[cfg(test)]
 mod tests {

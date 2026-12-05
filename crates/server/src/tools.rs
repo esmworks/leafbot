@@ -17,7 +17,7 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
         tools.extend(crate::browser::tools());
     }
     if crate::computer::enabled(app, &caller.bot).await {
-        tools.extend(crate::computer::tools());
+        tools.extend(crate::computer::offered(app, &caller.bot).await);
     }
     tools.extend(crate::tables::tools(crate::tables::count(app, &caller.person, &caller.bot).await > 0));
     tools
@@ -379,7 +379,21 @@ fn always() -> Vec<Tool> {
     .collect()
 }
 
-pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow::Result<String> {
+/// Runs a tool and gives its MCP content: text, and for the computer's screen tools a picture of the screen beside it.
+pub async fn call_content(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow::Result<Value> {
+    if crate::computer::screen_tools::shows_screen(name) {
+        guard(app, caller, name, &args).await?;
+        let (text, png) = crate::computer::screen_tools::call(app, caller, name, &args).await?;
+        use base64::Engine;
+        let data = base64::engine::general_purpose::STANDARD.encode(png);
+        return Ok(json!({ "content": [{ "type": "text", "text": text }, { "type": "image", "data": data, "mimeType": "image/png" }] }));
+    }
+    let text = call(app, caller, name, args).await?;
+    Ok(json!({ "content": [{ "type": "text", "text": text }] }))
+}
+
+/// What holds every tool call back, whichever way it is answered.
+async fn guard(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<()> {
     // Also refused here, for a caller that reaches this without `/mcp` (see `mcp::serve`).
     if app.hub.is_group_chat(&caller.chat) {
         bail!("A group chat's bots have no tools.");
@@ -393,6 +407,11 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         }
         bail!("{}", crate::approvals::look_refusal(look));
     }
+    Ok(())
+}
+
+pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow::Result<String> {
+    guard(app, caller, name, &args).await?;
     match name {
         "search_chats" => search_chats(app, caller, &args).await,
         "memory_search" => memory_search(app, caller, &args).await,

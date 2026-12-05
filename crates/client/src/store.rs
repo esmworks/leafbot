@@ -5,7 +5,7 @@
 //! `delta` and `tool` change only the live turn they name; a `card` is kept by id and shows in the live turn
 //! it belongs to.
 
-use protocol::{Bot, BotPlace, Card, CardState, Chat, ChatMessage, Group, Part, Routine, ServerMsg, Task};
+use protocol::{Bot, BotPlace, Card, CardState, Chat, ChatMessage, ComputerState, Group, Part, Routine, ServerMsg, Task};
 use std::collections::HashMap;
 
 /// A turn being written now.
@@ -36,6 +36,8 @@ pub struct ChatStore {
     /// How many times the skills bots proposed changed since this copy began; a screen that shows them reads
     /// `GET /api/skill-suggestions` again when it moves.
     suggestions_seen: u64,
+    /// The bots' computers, as the server last said; a whole state each time.
+    computers: HashMap<String, ComputerState>,
 }
 
 impl ChatStore {
@@ -73,6 +75,16 @@ impl ChatStore {
     }
 
     /// Where the person keeps `bot`; none for a bot never placed, which is unpinned and listed after the placed ones.
+    /// The bot's computer, once the server said anything about it.
+    pub fn computer(&self, bot: &str) -> Option<&ComputerState> {
+        self.computers.get(bot)
+    }
+
+    /// Takes a computer's state read from `GET /api/bots/{bot}/computer`.
+    pub fn set_computer(&mut self, state: ComputerState) {
+        self.computers.insert(state.bot.clone(), state);
+    }
+
     pub fn place(&self, bot: &str) -> Option<&BotPlace> {
         self.places.get(bot)
     }
@@ -237,6 +249,7 @@ impl ChatStore {
                 }
             }
             ServerMsg::SkillSuggestionsChanged { .. } => self.suggestions_seen += 1,
+            ServerMsg::Computer { state } => self.set_computer(state),
             ServerMsg::Unknown => {}
         }
     }

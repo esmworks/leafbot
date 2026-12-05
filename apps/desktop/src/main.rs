@@ -22,12 +22,13 @@
 //! the menu of the open bot's chats, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
-//! who is in the open one, and its members beside it;
+//! who is in the open one, and its members beside it; `--open computer` the open bot's computer filling the window;
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
 //! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
 //! with `--open bot:<name>` opens that table of the bot, and `--open tool:boards` shows the dashboards.
 
+mod computer;
 mod connect;
 mod notices;
 mod actions;
@@ -190,6 +191,8 @@ struct Host {
     settings: panels::Settings,
     /// The line a panel shows at its top: what was done, or why not.
     said: Option<String>,
+    /// The bots' computers: the screen this window shows, and whether it fills the window.
+    desk: computer::Desk,
     /// Everyone on the server, for sharing.
     people: Vec<protocol::PersonInfo>,
     /// `--send`: a message to send once connected (headless checks).
@@ -353,6 +356,7 @@ impl Host {
             bot_panel: Default::default(),
             settings: Default::default(),
             said: None,
+            desk: computer::Desk::default(),
             people: Vec::new(),
             send_once: None,
             sent_nonce: None,
@@ -681,6 +685,11 @@ impl Host {
                             self.open_group_form(chat);
                         }
                         Some("group-members") => self.panel_open = true,
+                        Some("computer") => {
+                            if let Some(bot) = self.open_bot_id().map(str::to_owned) {
+                                self.open_computer(&bot);
+                            }
+                        }
                         Some("rename") => {
                             self.chats_menu = true;
                             let title = self.chat.as_deref().and_then(|c| self.store.chats().iter().find(|x| x.id == c)).map(|c| c.title.clone());
@@ -939,6 +948,7 @@ impl Host {
         self.findable = find::findable(&self.talk);
         self.version += 1;
         self.sync_secret();
+        self.desk_sync();
     }
 
     /// For headless checks: the sent message has its answer, and an open panel has what it reads.
@@ -1743,6 +1753,10 @@ impl Host {
 
 /// ⌘K opens and closes the chat finder; Escape closes it.
 fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // The bot's computer filling the window takes the keys first: with control they are its keyboard's.
+    if computer::on_key(s, ev, tx) {
+        return true;
+    }
     let digit = match ev.key {
         Key::Command(c) if ev.mods.cmd && !ev.mods.shift => c.to_digit(10).filter(|d| *d >= 1),
         _ => None,
@@ -1886,6 +1900,10 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     let leading = cx.chrome_insets().leading;
     // The panel needs room beside the list and a readable chat; a narrower window shows it again once widened.
     let wide = cx.window_size().0 >= s.prefs.sidebar + shell::PANEL_W + 520.0;
+    if let Some(full) = computer::full_screen(s, p, (cx.window_size().0 / s.prefs.zoom.max(0.5), cx.window_size().1 / s.prefs.zoom.max(0.5))) {
+        // The bot's computer over the whole window, until Collapse or Escape puts it back in its card.
+        return el().key("root").w_full().h_full().on_paste(computer::paste).child(full).children(session_view::overlays(s, p, cx)).children(ui::top(s, p));
+    }
     if s.screen == panels::Screen::Settings {
         // The settings take the whole window, as a place of their own that Escape or the arrow leaves.
         return el()
