@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use i18n::{Key, Locale, Text};
-use protocol::{ApiError, ClientMsg, CreateBot, EditChat, EditGroup, ErrorCode, Person, SendMessage, ServerMsg, UpdateBot};
+use protocol::{ApiError, Author, ChatMessage, ClientMsg, CreateBot, EditChat, EditGroup, ErrorCode, Part, Person, SendMessage, ServerMsg, UpdateBot};
 use crate::access::Caller;
 use crate::hub::Use;
 use std::sync::Arc;
@@ -30,6 +30,11 @@ pub fn router(app: AppState) -> Router {
         .route("/api/chats/{chat}/stop", post(stop))
         .route("/api/chats/{chat}/continue", post(continue_turn))
         .route("/api/chats/{chat}", axum::routing::patch(rename_chat))
+        .route("/api/chats/{chat}/pin", axum::routing::put(set_pin))
+        .route("/api/messages/{message}", axum::routing::delete(delete_message))
+        .route("/api/messages/{message}/reaction", axum::routing::put(set_reaction))
+        .route("/api/messages/{message}/rewind", post(rewind))
+        .route("/api/messages/{message}/fork", post(fork))
         .route("/api/bots", post(create_bot))
         .route("/api/bots/{bot}", axum::routing::patch(update_bot))
         .route("/api/bots/{bot}/chats", post(create_chat).delete(delete_other_chats))
@@ -629,7 +634,21 @@ async fn send_message(
         return Err(bad(Key::CardSecret));
     }
     let waiting = waiting.filter(|_| infos.is_empty());
-    let sent = app.hub.add_person_message_with(&chat.id, &me, &body.client_nonce, text, &infos).await?;
+    // The words answer a bot's message of this chat: the bot is shown which, since it may be far back.
+    let quoted = match &body.reply_to {
+        Some(id) => match app.hub.message(id).await? {
+            Some(m) if m.chat == chat.id && matches!(m.author, Author::Bot { .. }) => {
+                let words: Vec<&str> = m.parts.iter().filter_map(|p| match p {
+                    Part::Text { text } => Some(text.as_str()),
+                    _ => None,
+                }).collect();
+                Some((protocol::Quoted { id: m.id.clone(), text: crate::hub::excerpt(&words.join(" "), 160) }, words.join("\n\n")))
+            }
+            _ => return Err(bad(Key::ReplyBotOnly)),
+        },
+        None => None,
+    };
+    let sent = app.hub.add_person_message_with(&chat.id, &me, &body.client_nonce, text, &infos, quoted.as_ref().map(|q| q.0.clone())).await?;
     if sent.created {
         let answered = match &waiting {
             Some(card) => crate::cards::answer_with_text(&app, card, text).await.unwrap_or_else(|e| {
@@ -641,10 +660,123 @@ async fn send_message(
         };
         // A paused bot's words wait in the chat; resuming hands them over, also after a restart.
         if !answered && chat.bot.paused != Some(true) {
-            app.runners.send(&chat, Command::Message(format!("{text}{handed}").trim_start().to_owned())).await;
+            let said = format!("{text}{handed}").trim_start().to_owned();
+            let said = match &quoted {
+                Some((_, words)) => replying(words, &said),
+                None => said,
+            };
+            app.runners.send(&chat, Command::Message(said)).await;
         }
     }
     Ok(Json(sent))
+}
+
+/// The person's words answering one of the bot's earlier messages, `words`, quoted before them so the bot knows
+/// which. A long message is cut: the bot can read the rest in its session.
+fn replying(words: &str, said: &str) -> String {
+    let mut quote: String = words.chars().take(1500).collect();
+    if quote.len() < words.len() {
+        quote.push('…');
+    }
+    let quote: Vec<String> = quote.lines().map(|l| format!("> {l}")).collect();
+    format!("The person is replying to this message of yours:\n{}\n\n{said}", quote.join("\n"))
+}
+
+/// A message of one of the person's own chats, with its chat.
+async fn visible_message(app: &App, me: &Person, id: &str) -> Result<(ChatMessage, crate::hub::ChatRow), Failure> {
+    let message = app.hub.message(id).await?.ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchMessage.into()))?;
+    let chat = visible_chat(app, me, &message.chat).await?;
+    Ok((message, chat))
+}
+
+fn busy(key: Key) -> Failure {
+    Failure(StatusCode::CONFLICT, ErrorCode::Busy, key.into())
+}
+
+/// Deletes a message from the chat. The bot's session keeps what it already read; the person's message the
+/// running turn is still answering stays until it is answered.
+async fn delete_message(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    let (message, chat) = visible_message(&app, &me, &id).await?;
+    if matches!(message.author, Author::Person { .. }) && app.hub.running(&chat.id).await && !app.hub.answered(&chat.id, &id).await? {
+        return Err(busy(Key::MessageUnanswered));
+    }
+    app.hub.delete_messages(&chat.id, &[id]).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Puts one emoji on a bot's message, or takes it off.
+async fn set_reaction(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    b: Body<protocol::SetReaction>,
+) -> Result<Json<ChatMessage>, Failure> {
+    let set = body(b)?;
+    let (message, _) = visible_message(&app, &me, &id).await?;
+    if !matches!(message.author, Author::Bot { .. }) {
+        return Err(bad(Key::ReactBotOnly));
+    }
+    let emoji = set.emoji.as_deref().map(str::trim).filter(|e| !e.is_empty());
+    if emoji.is_some_and(|e| !one_emoji(e)) {
+        return Err(bad(Key::OneEmoji));
+    }
+    Ok(Json(app.hub.set_reaction(&id, emoji).await?))
+}
+
+/// Whether `s` reads as one emoji: short, and with no letter, digit, space or punctuation of plain text.
+fn one_emoji(s: &str) -> bool {
+    s.chars().count() <= 8 && !s.chars().any(|c| c.is_ascii() || c.is_alphanumeric() || c.is_whitespace())
+}
+
+/// Pins a message of the chat over it, or unpins.
+async fn set_pin(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(chat): Path<String>,
+    b: Body<protocol::SetPin>,
+) -> Result<Json<protocol::Chat>, Failure> {
+    let set = body(b)?;
+    let chat = visible_chat(&app, &me, &chat).await?;
+    if let Some(id) = &set.message {
+        let (message, _) = visible_message(&app, &me, id).await?;
+        if message.chat != chat.id {
+            return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchMessage.into()));
+        }
+    }
+    Ok(Json(app.hub.set_pin(&chat.id, set.message.as_deref()).await?))
+}
+
+/// Takes back the person's own message and everything after it, and gives its words back to write again. The
+/// bot's session starts over, told what is left of the chat.
+async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::Rewound>, Failure> {
+    let (message, chat) = visible_message(&app, &me, &id).await?;
+    if !matches!(&message.author, Author::Person { id, .. } if *id == me.id) {
+        return Err(bad(Key::OwnMessageOnly));
+    }
+    if app.hub.running(&chat.id).await {
+        return Err(busy(Key::ChatBusy));
+    }
+    app.hub.rewind(&chat.id, &id).await?;
+    if let Some(row) = app.hub.chat(&chat.id).await? {
+        app.runners.reload(&row).await;
+    }
+    let text = message.parts.iter().filter_map(|p| match p {
+        Part::Text { text } => Some(text.as_str()),
+        _ => None,
+    });
+    Ok(Json(protocol::Rewound { text: text.collect::<Vec<_>>().join("\n") }))
+}
+
+/// A new chat with the same bot holding the chat up to and including this message; its own session is told what
+/// was said.
+async fn fork(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::Chat>, Failure> {
+    let (_, chat) = visible_message(&app, &me, &id).await?;
+    let chat = writable_chat(&app, &me, &chat.id).await?;
+    if chat.archived {
+        return Err(bad(Key::BotArchived));
+    }
+    let title = app.hub.chats(&me.id).await?.into_iter().find(|c| c.id == chat.id).map(|c| c.title).unwrap_or_default();
+    Ok(Json(app.hub.fork(&me.id, &chat.id, &id, &title).await?))
 }
 
 /// Answers a card of one of the person's chats; only what the saved card offers is taken.

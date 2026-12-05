@@ -218,6 +218,11 @@ impl ChatStore {
                     self.live.remove(chat);
                 }
             }
+            ServerMsg::MessagesDeleted { chat, ids, .. } => {
+                if let Some(list) = self.messages.get_mut(&chat) {
+                    list.retain(|m| !ids.contains(&m.id));
+                }
+            }
             ServerMsg::Unknown => {}
         }
     }
@@ -258,6 +263,8 @@ mod tests {
             client_nonce: None,
             status: MessageStatus::Done,
             error: None,
+            reaction: None,
+            reply_to: None,
         }
     }
 

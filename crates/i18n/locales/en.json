@@ -42,6 +42,7 @@
   "no_such_bot": "No such bot.",
   "no_such_card": "No such card.",
   "no_such_chat": "No such chat.",
+  "no_such_message": "No such message.",
   "no_such_file": "No such file.",
   "no_such_group": "No such group.",
   "no_such_note": "No such note.",
@@ -98,5 +99,11 @@
   "models_key_refused": "{provider} refused the key; set it again in Settings.",
   "models_not_listed": "{provider} gives no list of models; write the model's id.",
   "models_unreachable": "{provider} could not be reached; write the model's id or try again.",
-  "claude_models_failed": "Claude's models could not be read, so the usual ones are listed."
+  "claude_models_failed": "Claude's models could not be read, so the usual ones are listed.",
+  "message_unanswered": "The bot is still working on this message.",
+  "chat_busy": "Wait until the bot has finished.",
+  "one_emoji": "A reaction is one emoji.",
+  "react_bot_only": "Only a bot's message takes a reaction.",
+  "own_message_only": "Only your own message can be taken back.",
+  "reply_bot_only": "Only a bot's message of this chat can be answered."
 }

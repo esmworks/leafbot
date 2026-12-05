@@ -277,9 +277,19 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
         if !running && !paused && let Some((text, from)) = queue.pop_front() {
             let info = TurnInfo { person: matches!(from, Origin::Person), ..TurnInfo::new(from.depth(), from.budget()) };
             app.runners.turns.lock().unwrap().insert(chat.id.clone(), info);
+            let person = matches!(from, Origin::Person) && text != CONTINUE_PROMPT;
             answering = from;
+            let text = if chat.handoff { with_handoff(&app, &chat.id, person, &text).await } else { text };
             match start(&app, &chat, &mut driver, &text).await {
-                Ok(()) => running = true,
+                Ok(()) => {
+                    running = true;
+                    if chat.handoff {
+                        chat.handoff = false;
+                        if let Err(e) = app.hub.handed_off(&chat.id).await {
+                            tracing::error!(chat = chat.id, "cannot save that the new session was told the chat: {e:#}");
+                        }
+                    }
+                }
                 Err(failed) => {
                     app.runners.turns.lock().unwrap().remove(&chat.id);
                     // Without a saved message the asking bot or the run still learns the turn did not run.
@@ -337,6 +347,36 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             }
         }
     }
+}
+
+/// How many of the chat's last messages a new session is told.
+const HANDOFF_MESSAGES: i64 = 40;
+
+/// `text` with the chat so far before it, for an agent session that started again (the chat was taken back to an
+/// earlier message, or copied from another): the new session remembers nothing of it. `person` says the newest
+/// saved message is the one being sent now, so it is not told twice.
+async fn with_handoff(app: &App, chat: &str, person: bool, text: &str) -> String {
+    let mut lines = match app.hub.handoff_lines(chat, HANDOFF_MESSAGES + 1).await {
+        Ok(lines) => lines,
+        Err(e) => {
+            tracing::error!(chat, "cannot read the chat for a new session: {e:#}");
+            return text.to_owned();
+        }
+    };
+    if person && lines.last().is_some_and(|(bot, _)| !bot) {
+        lines.pop();
+    }
+    if lines.len() as i64 > HANDOFF_MESSAGES {
+        lines.remove(0);
+    }
+    if lines.is_empty() {
+        return text.to_owned();
+    }
+    let said: Vec<String> = lines.iter().map(|(bot, words)| format!("{}: {}", if *bot { "You" } else { "Person" }, crate::hub::excerpt(words, 2000))).collect();
+    format!(
+        "This chat continues in a new session, which has none of it. What was said so far, oldest first:\n\n{}\n\nThe person now writes:\n{text}",
+        said.join("\n\n")
+    )
 }
 
 async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {

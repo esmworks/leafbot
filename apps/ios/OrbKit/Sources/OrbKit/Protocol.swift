@@ -220,6 +220,18 @@ public struct ServerMsgTaskDeleted: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgMessagesDeleted: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var chat: String
+    public var ids: [String]
+
+    public init(rev: UInt64, chat: String, ids: [String]) {
+        self.rev = rev
+        self.chat = chat
+        self.ids = ids
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -261,6 +273,8 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     /// A task of `person`'s board, new or changed; only that person is sent it.
     case task(ServerMsgTask)
     case taskDeleted(ServerMsgTaskDeleted)
+    /// Messages of `chat` were deleted, or taken back with all that came after them.
+    case messagesDeleted(ServerMsgMessagesDeleted)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -288,6 +302,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "chats.deleted": self = .chatsDeleted(try ServerMsgChatsDeleted(from: decoder))
         case "task": self = .task(try ServerMsgTask(from: decoder))
         case "task.deleted": self = .taskDeleted(try ServerMsgTaskDeleted(from: decoder))
+        case "messages.deleted": self = .messagesDeleted(try ServerMsgMessagesDeleted(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -314,6 +329,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .chatsDeleted(let v): try c.encode("chats.deleted", forKey: .tag); try v.encode(to: encoder)
         case .task(let v): try c.encode("task", forKey: .tag); try v.encode(to: encoder)
         case .taskDeleted(let v): try c.encode("task.deleted", forKey: .tag); try v.encode(to: encoder)
+        case .messagesDeleted(let v): try c.encode("messages.deleted", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -335,8 +351,12 @@ public struct ChatMessage: Codable, Sendable, Equatable {
     public var status: MessageStatus
     /// Why a turn failed, in words for a person.
     public var error: String?
+    /// The emoji the chat's person put on a bot's message; none when they have not reacted.
+    public var reaction: String?
+    /// The bot's message a person's message answers, as it read when they answered.
+    public var replyTo: Quoted?
 
-    public init(id: String, chat: String, author: Author, parts: [Part], createdAt: Int64, turn: String? = nil, clientNonce: String? = nil, status: MessageStatus, error: String? = nil) {
+    public init(id: String, chat: String, author: Author, parts: [Part], createdAt: Int64, turn: String? = nil, clientNonce: String? = nil, status: MessageStatus, error: String? = nil, reaction: String? = nil, replyTo: Quoted? = nil) {
         self.id = id
         self.chat = chat
         self.author = author
@@ -346,6 +366,8 @@ public struct ChatMessage: Codable, Sendable, Equatable {
         self.clientNonce = clientNonce
         self.status = status
         self.error = error
+        self.reaction = reaction
+        self.replyTo = replyTo
     }
 }
 
@@ -552,6 +574,17 @@ public enum MessageStatus: Codable, Sendable, Equatable {
     }
 }
 
+/// Another message named by this one: its id and the start of its words.
+public struct Quoted: Codable, Sendable, Equatable {
+    public var id: String
+    public var text: String
+
+    public init(id: String, text: String) {
+        self.id = id
+        self.text = text
+    }
+}
+
 public struct Bot: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
@@ -663,8 +696,10 @@ public struct Chat: Codable, Sendable, Equatable {
     public var routine: String?
     /// Set for the chat a task is worked on in: the task. Like a routine's, it is not among the person's own chats.
     public var task: String?
+    /// The message pinned over the chat, one at most.
+    public var pinned: Quoted?
 
-    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil) {
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil, pinned: Quoted? = nil) {
         self.id = id
         self.title = title
         self.bot = bot
@@ -672,6 +707,7 @@ public struct Chat: Codable, Sendable, Equatable {
         self.fromBot = fromBot
         self.routine = routine
         self.task = task
+        self.pinned = pinned
     }
 }
 
@@ -1336,11 +1372,14 @@ public struct SendMessage: Codable, Sendable, Equatable {
     public var text: String
     /// Ids from `POST /api/files`, in the order they show.
     public var files: [String]?
+    /// A bot's message of the same chat this one answers; the bot reads it quoted before the text.
+    public var replyTo: String?
 
-    public init(clientNonce: String, text: String, files: [String]? = nil) {
+    public init(clientNonce: String, text: String, files: [String]? = nil, replyTo: String? = nil) {
         self.clientNonce = clientNonce
         self.text = text
         self.files = files
+        self.replyTo = replyTo
     }
 }
 

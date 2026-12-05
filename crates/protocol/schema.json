@@ -493,6 +493,36 @@
             "person",
             "id"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "chat": {
+              "type": "string"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "messages.deleted"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "chat",
+            "ids"
+          ],
+          "description": "Messages of `chat` were deleted, or taken back with all that came after them."
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -546,6 +576,24 @@
             "null"
           ],
           "description": "Why a turn failed, in words for a person."
+        },
+        "reaction": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The emoji the chat's person put on a bot's message; none when they have not reacted."
+        },
+        "replyTo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quoted"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The bot's message a person's message answers, as it read when they answered."
         }
       },
       "required": [
@@ -754,6 +802,22 @@
         }
       ],
       "description": "How the turn that wrote a message ended. A person's message is always `done`."
+    },
+    "Quoted": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "description": "Another message named by this one: its id and the start of its words."
     },
     "Bot": {
       "type": "object",
@@ -975,6 +1039,17 @@
             "null"
           ],
           "description": "Set for the chat a task is worked on in: the task. Like a routine's, it is not among the person's own chats."
+        },
+        "pinned": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quoted"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The message pinned over the chat, one at most."
         }
       },
       "required": [
@@ -1842,6 +1917,13 @@
             "type": "string"
           },
           "description": "Ids from `POST /api/files`, in the order they show."
+        },
+        "replyTo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A bot's message of the same chat this one answers; the bot reads it quoted before the text."
         }
       },
       "required": [

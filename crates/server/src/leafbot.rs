@@ -541,6 +541,8 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
             client_nonce: str_of(&m, "clientId"),
             status,
             error,
+            reaction: None,
+            reply_to: None,
         });
     }
     for d in data.values_mut() {

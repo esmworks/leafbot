@@ -86,6 +86,8 @@ pub struct ChatRow {
     pub session_id: String,
     pub session_started: bool,
     pub archived: bool,
+    /// The chat's session was started again: its next turn first tells it what was said so far.
+    pub handoff: bool,
 }
 
 /// The owner's name until they choose one.
@@ -234,7 +236,8 @@ impl Hub {
             | ServerMsg::Delta { chat, .. }
             | ServerMsg::Thought { chat, .. }
             | ServerMsg::Tool { chat, .. }
-            | ServerMsg::TurnSnapshot { chat, .. } => is(&owners.chats, chat),
+            | ServerMsg::TurnSnapshot { chat, .. }
+            | ServerMsg::MessagesDeleted { chat, .. } => is(&owners.chats, chat),
             ServerMsg::Chat { chat, .. } => is(&owners.chats, &chat.id),
             ServerMsg::Card { card, .. } => is(&owners.chats, &card.chat),
             ServerMsg::Places { person: whose, .. }
@@ -297,7 +300,7 @@ impl Hub {
 
     /// The chats a person may see. Every record has an owner; for now only the owner sees a chat.
     pub async fn chats(&self, person: &str) -> anyhow::Result<Vec<protocol::Chat>> {
-        let rows = sqlx::query("SELECT id, title, bot, from_bot, routine, task FROM chats WHERE owner = ? ORDER BY created_at")
+        let rows = sqlx::query("SELECT id, title, bot, from_bot, routine, task, pinned FROM chats WHERE owner = ? ORDER BY created_at")
             .bind(person)
             .fetch_all(&self.read)
             .await?;
@@ -307,7 +310,7 @@ impl Hub {
             .map(|r| {
                 let id: String = r.get(0);
                 let running_turn = inner.live.get(&id).map(|l| l.turn.clone());
-                protocol::Chat { id, title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(3), routine: r.get(4), task: r.get(5) }
+                protocol::Chat { id, title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(3), routine: r.get(4), task: r.get(5), pinned: pinned_of(r.get(6)) }
             })
             .collect())
     }
@@ -443,19 +446,20 @@ impl Hub {
 
     pub async fn chat(&self, id: &str) -> anyhow::Result<Option<ChatRow>> {
         let row = sqlx::query(&format!(
-            "SELECT c.id, c.owner, c.session_id, c.session_started, {BOT_COLUMNS}
+            "SELECT c.id, c.owner, c.session_id, c.session_started, c.handoff, {BOT_COLUMNS}
              FROM chats c JOIN bots b ON b.id = c.bot WHERE c.id = ?"
         ))
         .bind(id)
         .fetch_optional(&self.read)
         .await?;
         Ok(row.map(|r| {
-            let bot = bot_from(&r, 4);
+            let bot = bot_from(&r, 5);
             ChatRow {
                 id: r.get(0),
                 owner: r.get(1),
                 session_id: r.get(2),
                 session_started: r.get::<i64, _>(3) != 0,
+                handoff: r.get::<i64, _>(4) != 0,
                 engine: bot.engine.clone().unwrap_or_default(),
                 archived: bot.archived == Some(true),
                 bot,
@@ -1022,13 +1026,193 @@ impl Hub {
         let running_turn = inner.live.get(id).map(|l| l.turn.clone());
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
         sqlx::query("UPDATE chats SET title = ? WHERE id = ?").bind(title).bind(id).execute(&mut *tx).await?;
-        let r = sqlx::query("SELECT id, title, bot, owner, from_bot, routine, task FROM chats WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
-        let chat = protocol::Chat { id: r.get(0), title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(4), routine: r.get(5), task: r.get(6) };
-        let owner: String = r.get(3);
-        let event = write_event(&mut tx, Some(id), Some(&owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
+        let (chat, event) = chat_changed(&mut tx, id, running_turn).await?;
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
         Ok(chat)
+    }
+
+    /// A saved message as clients last got it; `None` when there is no such message.
+    pub async fn message(&self, id: &str) -> anyhow::Result<Option<ChatMessage>> {
+        let mut inner = self.inner.lock().await;
+        let found: Option<String> = sqlx::query_scalar("SELECT id FROM messages WHERE id = ?").bind(id).fetch_optional(&mut inner.conn).await?;
+        match found {
+            Some(id) => Ok(Some(load_message(&mut inner.conn, &id).await?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether a turn of `chat` is running now.
+    pub async fn running(&self, chat: &str) -> bool {
+        self.inner.lock().await.live.contains_key(chat)
+    }
+
+    /// Whether a bot answered message `id` of `chat`: a bot's message was saved after it.
+    pub async fn answered(&self, chat: &str, id: &str) -> anyhow::Result<bool> {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM messages m, messages after
+             WHERE m.id = ? AND after.chat = ? AND after.author_kind = 'bot'
+               AND (after.created_at > m.created_at OR (after.created_at = m.created_at AND after.id > m.id))",
+        )
+        .bind(id)
+        .bind(chat)
+        .fetch_one(&self.read)
+        .await?;
+        Ok(n > 0)
+    }
+
+    /// Puts `emoji` on message `id`, or takes the one there off. Clients get the message again.
+    pub async fn set_reaction(&self, id: &str, emoji: Option<&str>) -> anyhow::Result<ChatMessage> {
+        let mut inner = self.inner.lock().await;
+        let mut message = load_message(&mut inner.conn, id).await?;
+        message.reaction = emoji.map(str::to_owned);
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let event = write_event(&mut tx, Some(&message.chat), None, |rev| ServerMsg::Message { rev, message: message.clone() }).await?;
+        let ServerMsg::Message { rev, .. } = event else { unreachable!() };
+        // The message's earlier entries in the change log go: a client catching up gets it once, as it is now.
+        sqlx::query(
+            "DELETE FROM events WHERE chat = ? AND rev <> ? AND json_extract(payload, '$.type') = 'message'
+               AND json_extract(payload, '$.message.id') = ?",
+        )
+        .bind(&message.chat)
+        .bind(rev as i64)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE messages SET rev = ? WHERE id = ?").bind(rev as i64).bind(id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        let _ = self.tx.send(Arc::new(event));
+        Ok(message)
+    }
+
+    /// Deletes messages of `chat`, with their search rows and their entries in the change log, so a client catching
+    /// up from the start never gets them. A pin on one of them goes too. What the bot already read stays in its
+    /// session.
+    pub async fn delete_messages(&self, chat: &str, ids: &[String]) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        let running_turn = inner.live.get(chat).map(|l| l.turn.clone());
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let events = delete_messages_in(&mut tx, chat, ids, running_turn).await?;
+        tx.commit().await?;
+        for event in events {
+            let _ = self.tx.send(Arc::new(event));
+        }
+        Ok(())
+    }
+
+    /// Message `id` and every message of its chat after it, oldest first.
+    pub async fn messages_from(&self, chat: &str, id: &str) -> anyhow::Result<Vec<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT later.id FROM messages m, messages later
+             WHERE m.id = ? AND later.chat = ?
+               AND (later.created_at > m.created_at OR (later.created_at = m.created_at AND later.id >= m.id))
+             ORDER BY later.created_at, later.id",
+        )
+        .bind(id)
+        .bind(chat)
+        .fetch_all(&self.read)
+        .await?)
+    }
+
+    /// Takes back the person's message `id` and everything after it, and starts the chat's agent session again,
+    /// since the session would otherwise still remember what was taken back. Its next turn is told what is left.
+    pub async fn rewind(&self, chat: &str, id: &str) -> anyhow::Result<()> {
+        let ids = self.messages_from(chat, id).await?;
+        let mut inner = self.inner.lock().await;
+        let running_turn = inner.live.get(chat).map(|l| l.turn.clone());
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let events = delete_messages_in(&mut tx, chat, &ids, running_turn).await?;
+        sqlx::query("UPDATE chats SET session_id = ?, session_started = 0, handoff = 1 WHERE id = ?")
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(chat)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        for event in events {
+            let _ = self.tx.send(Arc::new(event));
+        }
+        Ok(())
+    }
+
+    /// The chat's next turn told its new session what was said; later turns need not.
+    pub async fn handed_off(&self, chat: &str) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        sqlx::query("UPDATE chats SET handoff = 0 WHERE id = ?").bind(chat).execute(&mut inner.conn).await?;
+        Ok(())
+    }
+
+    /// The person's and the bots' words in `chat`, oldest first, the last `limit` of them: who wrote, and what.
+    pub async fn handoff_lines(&self, chat: &str, limit: i64) -> anyhow::Result<Vec<(bool, String)>> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT author_kind, text FROM (
+                SELECT author_kind, text, created_at, id FROM messages WHERE chat = ? AND text <> ''
+                ORDER BY created_at DESC, id DESC LIMIT ?
+             ) ORDER BY created_at, id",
+        )
+        .bind(chat)
+        .bind(limit)
+        .fetch_all(&self.read)
+        .await?;
+        Ok(rows.into_iter().map(|(kind, text)| (kind == "bot", text)).collect())
+    }
+
+    /// A new chat with `bot` for `owner` holding copies of `chat`'s messages up to and including `id`, with a session
+    /// of its own that its first turn tells what was said. Files in the bot's folder are the bot's, shared by both.
+    pub async fn fork(&self, owner: &str, chat: &str, id: &str, title: &str) -> anyhow::Result<protocol::Chat> {
+        let mut inner = self.inner.lock().await;
+        let bot: String = sqlx::query_scalar("SELECT bot FROM chats WHERE id = ?").bind(chat).fetch_one(&mut inner.conn).await?;
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT earlier.id FROM messages m, messages earlier
+             WHERE m.id = ? AND earlier.chat = ?
+               AND (earlier.created_at < m.created_at OR (earlier.created_at = m.created_at AND earlier.id <= m.id))
+             ORDER BY earlier.created_at, earlier.id",
+        )
+        .bind(id)
+        .bind(chat)
+        .fetch_all(&mut inner.conn)
+        .await?;
+        let mut copies = Vec::new();
+        for old in &ids {
+            let mut m = load_message(&mut inner.conn, old).await?;
+            m.id = new_id();
+            m.client_nonce = None;
+            m.reply_to = None;
+            copies.push(m);
+        }
+        let made = protocol::Chat { id: new_id(), title: title.into(), bot, ..Default::default() };
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        insert_chat(&mut tx, owner, &made, now_ms()).await?;
+        sqlx::query("UPDATE chats SET handoff = 1 WHERE id = ?").bind(&made.id).execute(&mut *tx).await?;
+        let mut events = vec![write_event(&mut tx, Some(&made.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: made.clone() }).await?];
+        for mut m in copies {
+            m.chat = made.id.clone();
+            events.push(write_message(&mut tx, &m).await?.1);
+        }
+        tx.commit().await?;
+        self.owners.write().unwrap().chats.insert(made.id.clone(), owner.into());
+        for event in events {
+            let _ = self.tx.send(Arc::new(event));
+        }
+        Ok(made)
+    }
+
+    /// Pins message `message` of `chat` over it, or unpins when none is given; a chat holds one pin.
+    pub async fn set_pin(&self, chat: &str, message: Option<&str>) -> anyhow::Result<protocol::Chat> {
+        let mut inner = self.inner.lock().await;
+        let running_turn = inner.live.get(chat).map(|l| l.turn.clone());
+        let pinned = match message {
+            Some(id) => {
+                let text: String = sqlx::query_scalar("SELECT text FROM messages WHERE id = ? AND chat = ?").bind(id).bind(chat).fetch_one(&mut inner.conn).await?;
+                Some(serde_json::to_string(&protocol::Quoted { id: id.into(), text: excerpt(&text, 160) })?)
+            }
+            None => None,
+        };
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        sqlx::query("UPDATE chats SET pinned = ? WHERE id = ?").bind(pinned).bind(chat).execute(&mut *tx).await?;
+        let (made, event) = chat_changed(&mut tx, chat, running_turn).await?;
+        tx.commit().await?;
+        let _ = self.tx.send(Arc::new(event));
+        Ok(made)
     }
 
     /// Sends a change written with [`write_event`] to the connected clients, once it is committed.
@@ -1072,7 +1256,7 @@ impl Hub {
     /// Saves a person's message. With a nonce seen before in this chat it returns the saved one and
     /// `created: false`, so a retried send never starts a second turn.
     pub async fn add_person_message(&self, chat: &str, person: &Person, nonce: &str, text: &str) -> anyhow::Result<protocol::Sent> {
-        self.add_person_message_with(chat, person, nonce, text, &[]).await
+        self.add_person_message_with(chat, person, nonce, text, &[], None).await
     }
 
     /// A person's message with the files sent with it, after its text.
@@ -1083,6 +1267,7 @@ impl Hub {
         nonce: &str,
         text: &str,
         files: &[protocol::FileInfo],
+        reply_to: Option<protocol::Quoted>,
     ) -> anyhow::Result<protocol::Sent> {
         let mut inner = self.inner.lock().await;
         let existing = sqlx::query("SELECT id, rev FROM messages WHERE chat = ? AND client_nonce = ?")
@@ -1110,6 +1295,8 @@ impl Hub {
             client_nonce: Some(nonce.into()),
             status: MessageStatus::Done,
             error: None,
+            reaction: None,
+            reply_to,
         };
         let rev = self.commit_message(&mut inner, &message).await?;
         Ok(protocol::Sent { message, rev, created: true })
@@ -1128,6 +1315,8 @@ impl Hub {
             client_nonce: None,
             status: MessageStatus::Done,
             error: None,
+            reaction: None,
+            reply_to: None,
         };
         self.commit_message(&mut inner, &message).await?;
         Ok(message)
@@ -1554,6 +1743,64 @@ async fn insert_chat(tx: &mut SqliteConnection, owner: &str, chat: &protocol::Ch
     Ok(())
 }
 
+/// The chat as clients get it, read again after a change, and its change-log entry. The caller commits and
+/// broadcasts.
+async fn chat_changed(tx: &mut SqliteConnection, id: &str, running_turn: Option<String>) -> anyhow::Result<(protocol::Chat, ServerMsg)> {
+    let r = sqlx::query("SELECT id, title, bot, owner, from_bot, routine, task, pinned FROM chats WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+    let chat = protocol::Chat { id: r.get(0), title: r.get(1), bot: r.get(2), running_turn, from_bot: r.get(4), routine: r.get(5), task: r.get(6), pinned: pinned_of(r.get(7)) };
+    let owner: String = r.get(3);
+    let event = write_event(tx, Some(id), Some(&owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
+    Ok((chat, event))
+}
+
+/// Deletes messages `ids` of `chat` with their search rows and change-log entries, unpins the chat when its pin is
+/// among them, and writes the entry that tells clients. Gives the events to broadcast once committed.
+async fn delete_messages_in(tx: &mut SqliteConnection, chat: &str, ids: &[String], running_turn: Option<String>) -> anyhow::Result<Vec<ServerMsg>> {
+    let list = serde_json::to_string(ids)?;
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND id IN (SELECT value FROM json_each(?))")
+        .bind(chat)
+        .bind(&list)
+        .fetch_all(&mut *tx)
+        .await?;
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let list = serde_json::to_string(&ids)?;
+    sqlx::query("DELETE FROM messages_fts WHERE message IN (SELECT value FROM json_each(?))").bind(&list).execute(&mut *tx).await?;
+    sqlx::query(
+        "DELETE FROM events WHERE chat = ? AND json_extract(payload, '$.type') = 'message'
+           AND json_extract(payload, '$.message.id') IN (SELECT value FROM json_each(?))",
+    )
+    .bind(chat)
+    .bind(&list)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM messages WHERE id IN (SELECT value FROM json_each(?))").bind(&list).execute(&mut *tx).await?;
+    let owner: String = sqlx::query_scalar("SELECT owner FROM chats WHERE id = ?").bind(chat).fetch_one(&mut *tx).await?;
+    let mut events = vec![write_event(tx, Some(chat), Some(&owner), |rev| ServerMsg::MessagesDeleted { rev, chat: chat.into(), ids: ids.clone() }).await?];
+    let pinned: Option<String> = sqlx::query_scalar("SELECT pinned FROM chats WHERE id = ?").bind(chat).fetch_one(&mut *tx).await?;
+    if pinned_of(pinned).is_some_and(|p| ids.contains(&p.id)) {
+        sqlx::query("UPDATE chats SET pinned = NULL WHERE id = ?").bind(chat).execute(&mut *tx).await?;
+        events.push(chat_changed(tx, chat, running_turn).await?.1);
+    }
+    Ok(events)
+}
+
+fn pinned_of(json: Option<String>) -> Option<protocol::Quoted> {
+    json.and_then(|j| serde_json::from_str(&j).ok())
+}
+
+/// The first `max` characters of `text` on one line, with an ellipsis when cut.
+pub(crate) fn excerpt(text: &str, max: usize) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= max {
+        return line;
+    }
+    let mut out: String = line.chars().take(max).collect();
+    out.push('…');
+    out
+}
+
 async fn current_rev(conn: &mut SqliteConnection) -> anyhow::Result<u64> {
     let rev: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(rev), 0) FROM events").fetch_one(conn).await?;
     Ok(rev as u64)
@@ -1666,6 +1913,8 @@ fn bot_message(chat: &str, turn: &str, bot: &protocol::Bot, mut parts: Vec<Part>
         client_nonce: None,
         status,
         error,
+        reaction: None,
+        reply_to: None,
     }
 }
 
