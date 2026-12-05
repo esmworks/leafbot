@@ -1967,8 +1967,9 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
 
-/// The menu-bar icon: the logo's silhouette, black on clear, which macOS tints for light and dark menu bars. The
-/// 32 px one is drawn at the bar's height, so it stays sharp on a Retina screen.
+/// The menu-bar icon: the logo's face as a whole circle, black on clear, which macOS tints for light and dark menu
+/// bars. The image is drawn at the bar's height (22 pt), so the 44 px one lands pixel for pixel on a Retina screen; a
+/// smaller one would be scaled up and blur.
 fn tray_icon() -> rune::TrayIcon {
     let decoded = (|| {
         let png = include_bytes!("../../../assets/icon/trayTemplate@2x.png");
