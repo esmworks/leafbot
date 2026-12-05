@@ -67,7 +67,7 @@
   "notes_budget_bot": "Notes always given are at most {bytes} bytes for a bot; make another one searchable first.",
   "notes_budget_person": "Notes always given are at most {bytes} bytes for a person; make another one searchable first.",
   "notes_full": "There are {max} notes here already; forget some first.",
-  "owner_only_bot": "Only the bot's owner groups, archives or makes it a manager.",
+  "owner_only_bot": "Only the bot's owner groups, archives, gives a browser to or makes it a manager.",
   "owner_only_link": "Only the owner links the server to an account.",
   "owner_only_link_view": "Only the owner sees the server's link.",
   "owner_only_unlink": "Only the owner unlinks the server.",
@@ -197,5 +197,8 @@
   "push_no_device": "No such phone.",
   "push_test_body": "Notifications work.",
   "push_needs_you_title": "{bot} is waiting for you",
-  "push_failed_body": "Could not finish: {why}"
+  "push_failed_body": "Could not finish: {why}",
+  "browser_inside_app": "{path} is inside an app bundle, which would show an icon in the Dock; point OPENRUSTBOT_CHROMIUM at a headless build (chrome-headless-shell) instead.",
+  "browser_missing": "OPENRUSTBOT_CHROMIUM points at {path}, which is not a file.",
+  "browser_not_found": "No browser was found. Install chrome-headless-shell or Chromium, or set OPENRUSTBOT_CHROMIUM to its path."
 }

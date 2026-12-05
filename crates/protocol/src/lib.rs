@@ -404,6 +404,9 @@ pub struct Bot {
     /// Paused by its owner: it starts no turn and runs no routine until resumed.
     #[serde(default)]
     pub paused: Option<bool>,
+    /// The bot has a browser of its own to open pages with, driven by the server.
+    #[serde(default)]
+    pub browser: Option<bool>,
     /// The person whose bot it is; someone else's for a bot shared with the person.
     #[serde(default)]
     pub owner: Option<String>,
@@ -553,6 +556,22 @@ pub struct UpdateBot {
     /// Pauses (true) or resumes (false) the bot.
     #[serde(default)]
     pub paused: Option<bool>,
+    /// Gives the bot a browser (true) or takes it away (false); the owner's alone.
+    #[serde(default)]
+    pub browser: Option<bool>,
+}
+
+/// `GET /api/browser`: whether this server can run the browsers bots are given, and which program it would use.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserStatus {
+    pub available: bool,
+    /// The program that would run, when there is one.
+    #[serde(default)]
+    pub binary: Option<String>,
+    /// Why there is none, in the language asked for.
+    #[serde(default)]
+    pub reason: Option<String>,
 }
 
 /// `POST /api/groups` and `PATCH /api/groups/{group}`.
@@ -999,6 +1018,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Created>();
     generator.subschema_for::<DeletedChats>();
     generator.subschema_for::<UpdateBot>();
+    generator.subschema_for::<BrowserStatus>();
     generator.subschema_for::<EditGroup>();
     generator.subschema_for::<SetPlaces>();
     generator.subschema_for::<EditChat>();

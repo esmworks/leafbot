@@ -1,0 +1,200 @@
+//! A bot's own browser: the tools exist only while its owner has turned the browser on, refuse addresses that
+//! are not web pages, drive a real headless browser through a page of ours, and leave no process behind when the
+//! server stops.
+
+mod common;
+
+use common::*;
+use serde_json::{Value, json};
+
+async fn rpc(s: &Server, key: &str, method: &str, params: Value) -> Value {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+    let auth = format!("Bearer {key}");
+    let (status, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+    assert_eq!(status, 200, "{text}");
+    serde_json::from_str(&text).unwrap()
+}
+
+async fn call(s: &Server, key: &str, tool: &str, args: Value) -> (bool, String) {
+    let r = rpc(s, key, "tools/call", json!({ "name": tool, "arguments": args })).await;
+    (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+}
+
+async fn tool_names(s: &Server, key: &str) -> Vec<String> {
+    let r = rpc(s, key, "tools/list", json!({})).await;
+    r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect()
+}
+
+/// Gives the first chat's bot a process key, and returns it with the bot's id.
+async fn caller(s: &Server) -> (String, String, String, String) {
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    (key, chat, row.bot.id.clone(), row.owner.clone())
+}
+
+async fn turn_browser(s: &Server, bot: &str, on: bool) -> protocol::Bot {
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{bot}"), Some(&json!({ "browser": on }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+/// A site of ours: a page with a link, one with a form that answers in the page, and a plain second page.
+async fn site() -> String {
+    use axum::response::Html;
+    use axum::routing::get;
+    let app = axum::Router::new()
+        .route(
+            "/",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Home page</title></head><body><h1>Welcome home</h1>
+                       <a href="/second" target="_blank">Go to second</a>
+                       <form id="f" onsubmit="event.preventDefault(); document.getElementById('out').textContent = 'Hello ' + document.getElementById('name').value; document.getElementById('go').textContent = 'Sent';">
+                         <label for="name">Your name</label>
+                         <input id="name" type="text" placeholder="Name here">
+                         <button id="go" type="submit">Send it</button>
+                       </form>
+                       <p id="out">nobody yet</p></body></html>"#,
+                )
+            }),
+        )
+        .route("/second", get(|| async { Html("<html><head><title>Second page</title></head><body><p>This is the second page.</p></body></html>") }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    base
+}
+
+/// The number of the first element whose line in a page read contains `what`.
+fn number_of(page: &str, what: &str) -> u64 {
+    let line = page.lines().find(|l| l.starts_with('[') && l.contains(what)).unwrap_or_else(|| panic!("no element {what:?} in\n{page}"));
+    line[1..line.find(']').unwrap()].parse().unwrap()
+}
+
+fn process_alive(pid: u32) -> bool {
+    std::process::Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success()
+}
+
+#[tokio::test]
+async fn the_tools_come_only_with_the_setting_and_refuse_what_is_not_a_web_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, bot, _) = caller(&s).await;
+
+    let names = tool_names(&s, &key).await;
+    assert!(names.contains(&"memory_search".to_owned()) && !names.iter().any(|n| n.starts_with("browser_")), "{names:?}");
+    let (failed, said) = call(&s, &key, "browser_open", json!({ "url": "https://example.com" })).await;
+    assert!(failed && said.contains("no browser"), "{said}");
+
+    assert_eq!(turn_browser(&s, &bot, true).await.browser, Some(true));
+    let names = tool_names(&s, &key).await;
+    for n in ["browser_open", "browser_read", "browser_click", "browser_type", "browser_back", "browser_screenshot"] {
+        assert!(names.contains(&n.to_owned()), "{n} in {names:?}");
+    }
+    for url in ["file:///etc/passwd", "chrome://settings", "data:text/html,hi", "javascript:alert(1)", "about:config", "example.com"] {
+        let (failed, said) = call(&s, &key, "browser_open", json!({ "url": url })).await;
+        assert!(failed && (said.contains("Only http and https") || said.contains("is not an address")), "{url}: {said}");
+    }
+    // Nothing was started for them.
+    assert!(s.app.browsers.pids().await.is_empty());
+
+    assert_eq!(turn_browser(&s, &bot, false).await.browser, None);
+    assert!(!tool_names(&s, &key).await.iter().any(|n| n.starts_with("browser_")));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_outlives_the_server() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, chat, bot, owner) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": base })).await;
+    assert!(!failed, "{page}");
+    assert!(page.contains("Title: Home page") && page.contains(&format!("URL: {base}/")) && page.contains("Welcome home"), "{page}");
+    assert!(page.contains("link \"Go to second\"") && page.contains(&format!("-> {base}/second")), "{page}");
+    assert!(page.contains("input (text) \"Your name\" placeholder=\"Name here\"") && page.contains("button \"Send it\""), "{page}");
+    let pids = s.app.browsers.pids().await;
+    assert_eq!(pids.len(), 1, "one browser for the bot");
+
+    // Writing and pressing Enter runs the page's own handler.
+    let name = number_of(&page, "input (text)");
+    let (failed, after) = call(&s, &key, "browser_type", json!({ "n": name, "text": "Ada", "submit": true })).await;
+    assert!(!failed, "{after}");
+    assert!(after.contains("Hello Ada") && after.contains("button \"Sent\""), "{after}");
+    // Typing again replaces what is there; the button does the same as Enter.
+    let (_, after) = call(&s, &key, "browser_type", json!({ "n": number_of(&after, "input (text)"), "text": "Bora" })).await;
+    assert!(after.contains("value=\"Bora\"") && after.contains("Hello Ada"), "{after}");
+    let (failed, after) = call(&s, &key, "browser_click", json!({ "n": number_of(&after, "button") })).await;
+    assert!(!failed && after.contains("Hello Bora"), "{after}");
+
+    // A link that would open a new tab opens in this page, and back returns.
+    let (failed, second) = call(&s, &key, "browser_click", json!({ "n": number_of(&after, "link \"Go to second\"") })).await;
+    assert!(!failed, "{second}");
+    assert!(second.contains("Title: Second page") && second.contains("This is the second page."), "{second}");
+    let (failed, back) = call(&s, &key, "browser_back", json!({})).await;
+    assert!(!failed && back.contains("Title: Home page"), "{back}");
+    // The first page of a new browser is the blank one; before that there is nothing.
+    let (failed, blank) = call(&s, &key, "browser_back", json!({})).await;
+    assert!(!failed && blank.contains("URL: about:blank"), "{blank}");
+    let (failed, none) = call(&s, &key, "browser_back", json!({})).await;
+    assert!(failed && none.contains("no earlier page"), "{none}");
+    let (failed, _) = call(&s, &key, "browser_open", json!({ "url": base })).await;
+    assert!(!failed);
+    // The marks are dropped at a read: an old number that no longer exists is told, not clicked.
+    let (failed, gone) = call(&s, &key, "browser_click", json!({ "n": 99 })).await;
+    assert!(failed && gone.contains("not on the page"), "{gone}");
+    let (failed, read) = call(&s, &key, "browser_read", json!({})).await;
+    assert!(!failed && read.contains("Welcome home"), "{read}");
+    let (failed, bad) = call(&s, &key, "browser_open", json!({ "url": "http://127.0.0.1:1/" })).await;
+    assert!(failed && bad.contains("could not be opened"), "{bad}");
+
+    // The picture is a file of the person's, shown in the chat as the bot's message.
+    let (failed, said) = call(&s, &key, "browser_screenshot", json!({})).await;
+    assert!(!failed && said.contains("screenshot-") && said.contains("shown in the chat"), "{said}");
+    let parts: Vec<String> = sqlx::query_scalar("SELECT parts FROM messages WHERE chat = ? AND author_id = ?").bind(&chat).bind(&bot).fetch_all(&s.app.hub.read).await.unwrap();
+    let file: Value = parts.iter().filter_map(|p| serde_json::from_str::<Vec<Value>>(p).ok()).flatten().find(|p| p["kind"] == "file").expect("a file part");
+    assert_eq!(file["mime"], "image/png");
+    let (info, path) = server::files::get(&s.app, &owner, file["id"].as_str().unwrap()).await.unwrap().expect("the file is the person's");
+    let bytes = std::fs::read(path).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG") && bytes.len() as u64 == info.size && bytes.len() > 500);
+
+    // A crashed browser starts again on the next call.
+    for pid in &pids {
+        let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status();
+    }
+    for _ in 0..100 {
+        if !process_alive(pids[0]) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let (failed, again) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/second") })).await;
+    assert!(!failed && again.contains("Second page"), "{again}");
+    let now = s.app.browsers.pids().await;
+    assert_eq!(now.len(), 1);
+    assert_ne!(now, pids);
+
+    // Taking the browser away closes it.
+    turn_browser(&s, &bot, false).await;
+    assert!(s.app.browsers.pids().await.is_empty());
+    assert!(!process_alive(now[0]));
+    turn_browser(&s, &bot, true).await;
+    let (failed, _) = call(&s, &key, "browser_open", json!({ "url": base })).await;
+    assert!(!failed);
+    let last = s.app.browsers.pids().await;
+    assert_eq!(last.len(), 1);
+    s.shutdown().await;
+    for pid in last {
+        assert!(!process_alive(pid), "browser {pid} outlived the server");
+        let group = std::process::Command::new("pgrep").args(["-g", &pid.to_string()]).output().unwrap();
+        assert!(String::from_utf8_lossy(&group.stdout).trim().is_empty(), "the browser's helpers outlived the server");
+    }
+}

@@ -117,7 +117,8 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
         }
         (_, "ping") => json!({}),
         (Served::Own, "tools/list") => {
-            let tools: Vec<Value> = crate::tools::list()
+            let tools: Vec<Value> = crate::tools::list(&app, &caller)
+                .await
                 .into_iter()
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.input_schema }))
                 .collect();

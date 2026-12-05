@@ -7,7 +7,16 @@ use crate::notes::{self, Scope};
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
 
-pub fn list() -> Vec<Tool> {
+/// The tools offered to `caller`: the browser's only when its bot has one.
+pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
+    let mut tools = always();
+    if crate::browser::enabled(app, &caller.bot).await {
+        tools.extend(crate::browser::tools());
+    }
+    tools
+}
+
+fn always() -> Vec<Tool> {
     vec![Tool {
         name: "search_chats",
         description: "Search the saved messages of this bot's chats with the person you work for. Every word must \
@@ -313,6 +322,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
             };
             Ok(json!({ "card": card.id }).to_string())
         }
+        other if crate::browser::is_tool(other) => crate::browser::call(app, caller, other, &args).await,
         other => match crate::vault::call(app, caller, other, &args).await {
             Some(result) => result,
             None => bail!("unknown tool {other}"),

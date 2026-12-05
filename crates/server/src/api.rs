@@ -54,6 +54,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/today", get(today))
         .route("/api/usage", get(usage_report))
         .route("/api/settings", get(server_settings).patch(edit_server_settings))
+        .route("/api/browser", get(browser_status))
         .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))
         .route("/api/bots/{bot}/telegram", get(telegram_link).put(connect_telegram).delete(disconnect_telegram))
         .route("/api/bots/{bot}/telegram/pair", post(pair_telegram))
@@ -361,7 +362,7 @@ async fn update_bot(
     let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
-    let for_everyone = change.archived.is_some() || change.manager.is_some();
+    let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
@@ -392,7 +393,10 @@ async fn update_bot(
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
-    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some();
+    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some();
+    if change.browser == Some(false) {
+        app.browsers.close(&bot).await;
+    }
     if restarts || change.name.is_some() || paused.is_some() {
         for chat in app.hub.bot_chats(&bot).await? {
             if let Some(row) = app.hub.chat(&chat).await? {
@@ -1434,6 +1438,11 @@ async fn set_bot_limits(
     let limits = body(b)?;
     limited_bot(&app, &caller, &bot).await?;
     Ok(Json(crate::usage::set_bot(&app, &bot, limits).await?))
+}
+
+/// Whether this server can run the browsers bots are given.
+async fn browser_status(headers: HeaderMap) -> Json<protocol::BrowserStatus> {
+    Json(crate::browser::status(locale_of(&headers)))
 }
 
 /// A bot's Telegram link; only the bot's owner connects it, since the messages from there are theirs.

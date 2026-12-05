@@ -3,6 +3,7 @@
 pub mod access;
 pub mod api;
 pub mod backup;
+pub mod browser;
 pub mod catalog;
 pub mod cards;
 pub mod connections;
@@ -114,6 +115,8 @@ pub struct App {
     pub locales: std::sync::Mutex<std::collections::HashMap<String, i18n::Locale>>,
     /// Notices told already and the Live Activities followed.
     pub push: push::Push,
+    /// The browsers bots have been given, running now.
+    pub browsers: browser::Browsers,
 }
 
 impl App {
@@ -170,6 +173,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         connections,
         locales: Default::default(),
         push: Default::default(),
+        browsers: Default::default(),
     });
     access::load(&app).await?;
     Ok(app)
@@ -197,6 +201,7 @@ pub async fn serve_on(
     let telegram = telegram::spawn(app.clone());
     let chatapps = chatapp::spawn(app.clone());
     let notices = push::spawn(app.clone());
+    let reaper = browser::spawn_reaper(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
@@ -214,7 +219,9 @@ pub async fn serve_on(
     let _ = telegram.await;
     let _ = chatapps.await;
     let _ = notices.await;
+    let _ = reaper.await;
     app.runners.close_all().await;
+    app.browsers.close_all().await;
     Ok(())
 }
 

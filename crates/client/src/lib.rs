@@ -221,6 +221,11 @@ impl Api {
         self.call(self.http.put(self.url(&format!("/api/bots/{bot}/limits"))).json(limits)).await
     }
 
+    /// Whether the server can run the browsers bots are given, and which program it would use.
+    pub async fn browser_status(&self) -> anyhow::Result<protocol::BrowserStatus> {
+        self.call(self.http.get(self.url("/api/browser"))).await
+    }
+
     pub async fn telegram(&self, bot: &str) -> anyhow::Result<Option<protocol::TelegramLink>> {
         self.call(self.http.get(self.url(&format!("/api/bots/{bot}/telegram")))).await
     }

@@ -177,9 +177,9 @@ pub struct Written {
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
     (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id),
-    b.color, b.description, b.paused_at, b.effort";
+    b.color, b.description, b.paused_at, b.effort, b.browser";
 
-/// A bot from the fifteen columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the sixteen columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -197,6 +197,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         description: r.get(at + 12),
         paused: r.get::<Option<i64>, _>(at + 13).map(|_| true),
         effort: r.get(at + 14),
+        browser: (r.get::<i64, _>(at + 15) != 0).then_some(true),
     }
 }
 
@@ -669,6 +670,9 @@ impl Hub {
         }
         if let Some(manager) = change.manager {
             sqlx::query("UPDATE bots SET manager = ? WHERE id = ?").bind(manager).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(browser) = change.browser {
+            sqlx::query("UPDATE bots SET browser = ? WHERE id = ?").bind(browser).bind(id).execute(&mut *tx).await?;
         }
         if let Some(paused) = change.paused {
             // Paused again, it keeps when it was first paused.
@@ -1311,6 +1315,26 @@ impl Hub {
             chat: chat.into(),
             author: Author::Bot { id: author.id.clone(), name: author.name.clone() },
             parts: vec![Part::Text { text: text.into() }],
+            created_at: now_ms(),
+            turn: None,
+            client_nonce: None,
+            status: MessageStatus::Done,
+            error: None,
+            reaction: None,
+            reply_to: None,
+        };
+        self.commit_message(&mut inner, &message).await?;
+        Ok(message)
+    }
+
+    /// A message of the bot's with one file in it, such as a picture it took.
+    pub async fn add_bot_file(&self, chat: &str, author: &protocol::Bot, file: &protocol::FileInfo) -> anyhow::Result<ChatMessage> {
+        let mut inner = self.inner.lock().await;
+        let message = ChatMessage {
+            id: new_id(),
+            chat: chat.into(),
+            author: Author::Bot { id: author.id.clone(), name: author.name.clone() },
+            parts: vec![Part::File { id: file.id.clone(), name: file.name.clone(), mime: file.mime.clone(), size: file.size }],
             created_at: now_ms(),
             turn: None,
             client_nonce: None,

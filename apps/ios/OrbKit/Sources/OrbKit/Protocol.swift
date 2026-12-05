@@ -615,12 +615,14 @@ public struct Bot: Codable, Sendable, Equatable {
     public var manager: Bool?
     /// Paused by its owner: it starts no turn and runs no routine until resumed.
     public var paused: Bool?
+    /// The bot has a browser of its own to open pages with, driven by the server.
+    public var browser: Bool?
     /// The person whose bot it is; someone else's for a bot shared with the person.
     public var owner: String?
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -634,6 +636,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.archived = archived
         self.manager = manager
         self.paused = paused
+        self.browser = browser
         self.owner = owner
         self.shares = shares
     }
@@ -1677,8 +1680,10 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var manager: Bool?
     /// Pauses (true) or resumes (false) the bot.
     public var paused: Bool?
+    /// Gives the bot a browser (true) or takes it away (false); the owner's alone.
+    public var browser: Bool?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -1691,6 +1696,22 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.archived = archived
         self.manager = manager
         self.paused = paused
+        self.browser = browser
+    }
+}
+
+/// `GET /api/browser`: whether this server can run the browsers bots are given, and which program it would use.
+public struct BrowserStatus: Codable, Sendable, Equatable {
+    public var available: Bool
+    /// The program that would run, when there is one.
+    public var binary: String?
+    /// Why there is none, in the language asked for.
+    public var reason: String?
+
+    public init(available: Bool, binary: String? = nil, reason: String? = nil) {
+        self.available = available
+        self.binary = binary
+        self.reason = reason
     }
 }
 
