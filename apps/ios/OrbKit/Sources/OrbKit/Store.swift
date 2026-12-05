@@ -48,7 +48,17 @@ public final class ChatStore {
     /// A bot's chats, newest first as the server keeps them in order of making.
     /// A meeting's chat lives on the meetings page and a thread's as a line in the chat it came from, so neither is listed.
     public func chats(of bot: String) -> [Chat] {
-        chats.filter { $0.bot == bot && $0.meeting == nil && $0.threadOf == nil }.reversed()
+        chats.filter { $0.bot == bot && $0.meeting == nil && $0.threadOf == nil && $0.group == nil }.reversed()
+    }
+
+    /// The group chats the person is in, newest first. A group chat belongs to no single bot, so it is listed on its own.
+    public var groupChats: [Chat] {
+        chats.filter { $0.group != nil }.reversed()
+    }
+
+    /// The group the open chat is, if it is one.
+    public var openGroup: GroupInfo? {
+        chats.first { $0.id == chat }?.group
     }
 
     /// The threads a bot opened from `chat`, the ones working first, then the newest.

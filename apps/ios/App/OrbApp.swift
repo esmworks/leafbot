@@ -344,6 +344,28 @@ struct BotList: View {
 
     var body: some View {
         List {
+            if !store.groupChats.isEmpty {
+                Section("Grup sohbetleri") {
+                    ForEach(store.groupChats, id: \.id) { chat in
+                        NavigationLink(value: MainView.Route.chat(chat.id)) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "person.3.fill")
+                                    .frame(width: 32, height: 32)
+                                    .background(.tint.opacity(0.15), in: Circle())
+                                VStack(alignment: .leading) {
+                                    Text(chat.title)
+                                    if let group = chat.group {
+                                        Text(group.bots.map(\.name).joined(separator: ", "))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                if chat.runningTurn != nil { ProgressView().controlSize(.small) }
+                            }
+                        }
+                    }
+                }
+            }
             ForEach(store.groups, id: \.id) { group in
                 let bots = mine.filter { $0.group == group.id }
                 if !bots.isEmpty {
@@ -360,7 +382,7 @@ struct BotList: View {
             }
         }
         .overlay {
-            if store.bots.isEmpty {
+            if store.bots.isEmpty && store.groupChats.isEmpty {
                 ContentUnavailableView("Bot yok", systemImage: "person.crop.circle.badge.questionmark", description: Text("Botları masaüstünde oluşturun."))
             }
         }
@@ -591,7 +613,7 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(store.messages + store.pending, id: \.id) { m in
-                            MessageRow(message: m, store: store, api: api, opened: $opened, showAll: showAll)
+                            MessageRow(message: m, me: me.id, group: store.openGroup != nil, store: store, api: api, opened: $opened, showAll: showAll)
                             if store.resumableTurn != nil, m.id == store.messages.last?.id {
                                 Button("Devam ettir") { run { try await api.continueTurn(chat: m.chat) } }
                                     .buttonStyle(.bordered)
@@ -680,6 +702,24 @@ struct ChatView: View {
         return (card.id, q.questions[0].id)
     }
 
+    /// The word being written, when it starts with `@`: its text after the sign.
+    var mentionQuery: String? {
+        guard store.openGroup != nil, secretQuestion == nil, let word = draft.split(separator: " ", omittingEmptySubsequences: false).last,
+              word.hasPrefix("@"), !draft.hasSuffix("\n") else { return nil }
+        return String(word.dropFirst())
+    }
+
+    /// The group's bots the word being written could mean.
+    var mentions: [GroupBot] {
+        guard let query = mentionQuery, let group = store.openGroup else { return [] }
+        return group.bots.filter { query.isEmpty || $0.name.lowercased().hasPrefix(query.lowercased()) }
+    }
+
+    func mention(_ bot: GroupBot) {
+        guard mentionQuery != nil, let at = draft.lastIndex(of: "@") else { return }
+        draft = String(draft[..<at]) + "@\(bot.name) "
+    }
+
     var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !files.isEmpty {
@@ -697,6 +737,21 @@ struct ChatView: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
+            }
+            if !mentions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(mentions, id: \.id) { bot in
+                            Button { mention(bot) } label: {
+                                Text("@\(bot.name)").font(.footnote)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
+                                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                            }
+                            .tint(.primary)
                         }
                     }
                 }
@@ -722,6 +777,8 @@ struct ChatView: View {
 
     var field: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            // The server takes no files in a group chat, where a bot's tools are not the owner's.
+            if store.openGroup == nil {
             Menu {
                 Button("Dosya", systemImage: "doc") { importing = true }
                 // A picker inside a menu does not open; the menu's button opens it from the composer.
@@ -730,11 +787,12 @@ struct ChatView: View {
                 Image(systemName: "paperclip").padding(10)
             }
             .disabled(secretQuestion != nil)
+            }
             Group {
                 if secretQuestion != nil {
                     SecureField("Gizli yanıt", text: $draft)
                 } else {
-                    TextField("Mesaj", text: $draft, axis: .vertical)
+                    TextField(store.openGroup == nil ? "Mesaj" : "Mesaj · @ ile bir bot seçin", text: $draft, axis: .vertical)
                         .lineLimit(1...6)
                 }
             }
@@ -817,8 +875,10 @@ struct ChatView: View {
                 }
                 _ = try await api.send(chat: chat, nonce: nonce, text: text, files: ids)
                 error = nil
-                let bot = store.chats.first { $0.id == chat }.flatMap { c in store.bots.first { $0.id == c.bot } }
-                TurnActivity.start(chat: chat, bot: bot?.name ?? "Bot", api: api)
+                let open = store.chats.first { $0.id == chat }
+                let bot = open.flatMap { c in store.bots.first { $0.id == c.bot } }
+                // A group has no single bot to name; its title says whose turn it is.
+                TurnActivity.start(chat: chat, bot: open?.group != nil ? open?.title ?? "Grup" : bot?.name ?? "Bot", api: api)
             } catch {
                 store.dropPending(nonce: nonce)
                 self.error = "Mesaj gönderilemedi: \(error.localizedDescription)"
@@ -840,6 +900,9 @@ struct ChatView: View {
 
 struct MessageRow: View {
     let message: ChatMessage
+    let me: String
+    /// In a group chat every message names who wrote it.
+    let group: Bool
     let store: ChatStore
     let api: Api
     @Binding var opened: Set<String>
@@ -847,6 +910,15 @@ struct MessageRow: View {
 
     var body: some View {
         switch message.author {
+        case .person(let who) where who.id != me && group:
+            // Another person of the group: on the left, with their name.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(who.name).font(.caption.bold()).foregroundStyle(.secondary)
+                Text(plain(message.parts))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            }
         case .person:
             HStack {
                 Spacer(minLength: 48)
@@ -856,8 +928,15 @@ struct MessageRow: View {
                     .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
                     .opacity(message.id.hasPrefix("pending-") ? 0.6 : 1)
             }
+        case .system:
+            // The server's own line, such as why the bots stopped handing work to each other.
+            Text(plain(message.parts)).font(.footnote).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
         default:
             VStack(alignment: .leading, spacing: 6) {
+                if group, case .bot(let who) = message.author {
+                    Text(who.name).font(.caption.bold()).foregroundStyle(.secondary)
+                }
                 PartsView(turn: message.turn ?? message.id, parts: message.parts, writing: false, store: store, api: api, opened: $opened, showAll: showAll)
                 switch message.status {
                 case .interrupted: note("Tur kesildi: sunucu yeniden başladı.")
