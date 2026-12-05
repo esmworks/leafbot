@@ -13,7 +13,6 @@
   "main_continue": "متابعة",
   "main_copy_error": "نسخ التفاصيل",
   "main_disconnected": "انقطع الاتصال، جارٍ إعادة المحاولة ({{why}}).",
-  "main_disconnected_start": "انقطع الاتصال",
   "main_file_no_place": "لم يُعثر على مكان لـ {{name}}",
   "main_file_open_failed": "تعذّر فتح الملف: {{why}}",
   "main_file_pick_failed": "تعذّر اختيار الملف: {{why}}",

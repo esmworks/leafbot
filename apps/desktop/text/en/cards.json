@@ -4,6 +4,7 @@
   "cards_expired": "Closed before an answer came.",
   "cards_open_file": "Open {{name}}",
   "cards_other": "Write another answer",
+  "cards_refusal_words": "no cancel skip decline",
   "cards_save_file": "Download {{name}}",
   "cards_secret_given": "A secret answer was given",
   "cards_secret_pending": "Write the answer in the field below; it is not saved as a message.",

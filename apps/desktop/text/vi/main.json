@@ -13,7 +13,6 @@
   "main_continue": "Tiếp tục",
   "main_copy_error": "Sao chép chi tiết",
   "main_disconnected": "Mất kết nối, đang thử lại ({{why}}).",
-  "main_disconnected_start": "Mất kết nối",
   "main_file_no_place": "Không tìm thấy chỗ cho {{name}}",
   "main_file_open_failed": "Không thể mở tệp: {{why}}",
   "main_file_pick_failed": "Không thể chọn tệp: {{why}}",

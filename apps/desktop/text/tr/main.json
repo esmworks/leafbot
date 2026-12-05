@@ -13,7 +13,6 @@
   "main_continue": "Devam ettir",
   "main_copy_error": "Ayrıntıları kopyala",
   "main_disconnected": "Bağlantı koptu, yeniden deneniyor ({{why}}).",
-  "main_disconnected_start": "Bağlantı koptu",
   "main_file_no_place": "{{name}} için bir yer bulunamadı",
   "main_file_open_failed": "Dosya açılamadı: {{why}}",
   "main_file_pick_failed": "Dosya seçilemedi: {{why}}",

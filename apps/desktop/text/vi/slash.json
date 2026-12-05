@@ -28,5 +28,6 @@
   "slash_month_8": "tháng 8",
   "slash_month_9": "tháng 9",
   "slash_no_downloads": "Không tìm thấy thư mục Tải xuống",
-  "slash_skill_label": "Kỹ năng"
+  "slash_skill_label": "Kỹ năng",
+  "slash_skill_request": "Rút ra từ cuộc trò chuyện này một kỹ năng bạn có thể dùng lại và đề xuất cho tôi bằng công cụ skill_propose. Viết phần nội dung thành các bước bạn có thể làm theo lần sau; đừng dựa vào chi tiết của cuộc trò chuyện này. Không đưa vào mật khẩu, khóa, token hay dữ liệu cá nhân."
 }

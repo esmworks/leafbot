@@ -437,9 +437,11 @@ fn is_secret(card: &Card) -> bool {
 
 /// A choice that declines (No, Cancel) reads quieter than the ones that go ahead.
 fn refusal(label: &str) -> bool {
-    // Its first word decides: "Hayır, gerek yok" declines as "Hayır" does.
-    let first = label.trim().split([',', ' ', '.', '!']).next().unwrap_or_default().replace('İ', "i").to_lowercase();
+    // Its first word decides: "Hayır, gerek yok" declines as "Hayır" does. A bot may answer in Turkish or English
+    // whatever the app shows, so those words count beside the shown language's own.
+    let first = label.trim().split([',', ' ', '.', '!', '，', '、', '。', '！', '،']).next().unwrap_or_default().replace('İ', "i").to_lowercase();
     ["hayır", "iptal", "vazgeç", "reddet", "istemiyorum", "no", "cancel", "skip"].contains(&first.as_str())
+        || t!("cards_refusal_words").split_whitespace().any(|w| w == first)
 }
 
 fn badge(fill: Color, inner: El) -> El {

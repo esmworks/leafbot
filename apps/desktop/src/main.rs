@@ -141,6 +141,9 @@ struct Host {
     connected: bool,
     /// Problems to show under the chat (a failed command, a lost connection).
     notes: Vec<String>,
+    /// The lost-connection note among `notes`, kept as it was written: it is found by this, not by its words, which
+    /// are another language's once the person picks one while the connection is down.
+    disconnected: Option<String>,
     talk: Transcript,
     /// The chat as Find reads it: without the lines drawn as cards, whose ids and sizes no one sees.
     findable: Transcript,
@@ -292,8 +295,9 @@ impl Host {
     /// server makes a new one, so nothing of the last server's people, bots or chats stays behind.
     fn with(endpoint: Endpoint, local_data: Option<PathBuf>, notes: Vec<String>, servers: servers::Servers, open: servers::Open) -> Self {
         let prefs = prefs::Prefs::load();
-        // `--locale` (a scripted run's), else the person's pick, else the computer's own language.
-        let locale = text::choose(arg("--locale").as_deref().or(prefs.language));
+        // The language now shown: `from_args` chose it, and a pick in Settings since then stays when another server is
+        // opened, as a `--locale` given at start would not let it.
+        let locale = text::current().id();
         Host {
             servers,
             open,
@@ -316,6 +320,7 @@ impl Host {
             me: None,
             connected: false,
             notes,
+            disconnected: None,
             talk: Transcript { session: String::new(), messages: Vec::new() },
             findable: Transcript { session: String::new(), messages: Vec::new() },
             first_new: None,
@@ -733,7 +738,9 @@ impl Host {
                 }
                 Incoming::Update(Update::Connected) => {
                     self.connected = true;
-                    self.notes.retain(|n| !n.starts_with(t!("main_disconnected_start")));
+                    if let Some(note) = self.disconnected.take() {
+                        self.notes.retain(|n| *n != note);
+                    }
                 }
                 Incoming::Update(Update::Moved(endpoint)) => {
                     self.api.set_endpoint(endpoint.clone());
@@ -741,8 +748,12 @@ impl Host {
                 }
                 Incoming::Update(Update::Disconnected(why)) => {
                     if self.connected || self.notes.is_empty() {
-                        self.notes.retain(|n| !n.starts_with(t!("main_disconnected_start")));
-                        self.notes.push(t!("main_disconnected", why = why));
+                        if let Some(note) = self.disconnected.take() {
+                            self.notes.retain(|n| *n != note);
+                        }
+                        let note = t!("main_disconnected", why = why);
+                        self.notes.push(note.clone());
+                        self.disconnected = Some(note);
                     }
                     self.connected = false;
                 }

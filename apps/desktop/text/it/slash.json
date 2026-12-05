@@ -28,5 +28,6 @@
   "slash_month_8": "agosto",
   "slash_month_9": "settembre",
   "slash_no_downloads": "Cartella Download non trovata",
-  "slash_skill_label": "Competenza"
+  "slash_skill_label": "Competenza",
+  "slash_skill_request": "Ricava da questa chat un’abilità riutilizzabile e proponimela con lo strumento skill_propose. Scrivi il corpo come passi da seguire la prossima volta; non appoggiarti ai dettagli di questa chat. Non inserire password, chiavi, token o dati personali."
 }

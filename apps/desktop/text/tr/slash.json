@@ -28,5 +28,6 @@
   "slash_month_8": "Ağustos",
   "slash_month_9": "Eylül",
   "slash_no_downloads": "İndirilenler klasörü bulunamadı",
-  "slash_skill_label": "Beceri"
+  "slash_skill_label": "Beceri",
+  "slash_skill_request": "Bu sohbetten yeniden kullanabileceğin bir beceri çıkar ve skill_propose aracıyla bana öner. Gövdeyi bir dahaki sefere izleyebileceğin adımlar olarak yaz; bu sohbetin ayrıntılarına yaslanma. Parola, anahtar, token ya da kişisel veri koyma."
 }

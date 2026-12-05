@@ -28,5 +28,6 @@
   "slash_month_8": "8月",
   "slash_month_9": "9月",
   "slash_no_downloads": "未找到“下载”文件夹",
-  "slash_skill_label": "技能"
+  "slash_skill_label": "技能",
+  "slash_skill_request": "从这次对话中提炼一项可以重复使用的技能，并用 skill_propose 工具向我提议。把正文写成下次可以照做的步骤，不要依赖这次对话的细节。不要放入密码、密钥、令牌或个人数据。"
 }

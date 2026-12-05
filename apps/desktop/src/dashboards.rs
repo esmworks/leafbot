@@ -54,21 +54,12 @@ impl Host {
     }
 }
 
-/// A number the way Turkish writes it: 1.234,5, at most two decimals.
+/// A number the way the language shown writes it (1.234,5 in Turkish, 1,234.5 in English), at most two decimals.
 pub(crate) fn number(v: f64) -> String {
-    // `{:.2}` rounds an exact half to even (42.125 to 42.12); a person reads a half as rounding up.
-    let fixed = format!("{:.2}", (v.abs() * 100.0).round() / 100.0);
-    let (whole, frac) = fixed.split_once('.').unwrap_or((&fixed, "00"));
-    let mut grouped = String::new();
-    for (i, ch) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i) % 3 == 0 {
-            grouped.push('.');
-        }
-        grouped.push(ch);
-    }
-    let frac = frac.trim_end_matches('0');
-    let sign = if v < 0.0 && (whole != "0" || !frac.is_empty()) { "-" } else { "" };
-    if frac.is_empty() { format!("{sign}{grouped}") } else { format!("{sign}{grouped},{frac}") }
+    // Rounded here, half away from zero: a person reads a half as rounding up, and a rounding to even would not.
+    let rounded = (v * 100.0).round() / 100.0;
+    // A value that rounds to nothing is 0, never "-0".
+    crate::text::I18N.decimal(if rounded == 0.0 { 0.0 } else { rounded }, 2)
 }
 
 /// What a bar's label says: a day as `10.12.2026`, a month as `12.2026`, an empty group as "(boş)".
@@ -237,13 +228,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn numbers_are_written_the_turkish_way() {
+    fn numbers_are_written_the_way_the_language_shown_writes_them() {
+        crate::text::for_tests();
         assert_eq!(number(0.0), "0");
         assert_eq!(number(1234.5), "1.234,5");
         assert_eq!(number(1_234_567.0), "1.234.567");
         assert_eq!(number(-42.125), "-42,13");
         assert_eq!(number(3.0), "3");
         assert_eq!(number(0.004), "0");
+        assert_eq!(number(-0.004), "0");
+        // The same way of writing, read by an English reader.
+        assert_eq!(rune_i18n::LocaleFormats::new("en").decimal(1234.5, 2), "1,234.5");
     }
 
     #[test]

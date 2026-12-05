@@ -13,7 +13,6 @@
   "main_continue": "Продовжити",
   "main_copy_error": "Копіювати подробиці",
   "main_disconnected": "З’єднання втрачено, повторна спроба ({{why}}).",
-  "main_disconnected_start": "З’єднання втрачено",
   "main_file_no_place": "Не знайдено місця для {{name}}",
   "main_file_open_failed": "Не вдалося відкрити файл: {{why}}",
   "main_file_pick_failed": "Не вдалося вибрати файл: {{why}}",

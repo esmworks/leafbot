@@ -13,7 +13,6 @@
   "main_continue": "Продолжить",
   "main_copy_error": "Копировать подробности",
   "main_disconnected": "Соединение потеряно, повторная попытка ({{why}}).",
-  "main_disconnected_start": "Соединение потеряно",
   "main_file_no_place": "Не найдено место для {{name}}",
   "main_file_open_failed": "Не удалось открыть файл: {{why}}",
   "main_file_pick_failed": "Не удалось выбрать файл: {{why}}",

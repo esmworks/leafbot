@@ -13,7 +13,6 @@
   "main_continue": "Continuer",
   "main_copy_error": "Copier les détails",
   "main_disconnected": "Connexion perdue, nouvelle tentative ({{why}}).",
-  "main_disconnected_start": "Connexion perdue",
   "main_file_no_place": "Aucun emplacement trouvé pour {{name}}",
   "main_file_open_failed": "Impossible d’ouvrir le fichier : {{why}}",
   "main_file_pick_failed": "Impossible de choisir le fichier : {{why}}",

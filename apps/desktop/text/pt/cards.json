@@ -4,6 +4,7 @@
   "cards_expired": "Fechado antes de chegar uma resposta.",
   "cards_open_file": "Abrir {{name}}",
   "cards_other": "Escrever outra resposta",
+  "cards_refusal_words": "não cancelar pular ignorar recusar",
   "cards_save_file": "Baixar {{name}}",
   "cards_secret_given": "Resposta secreta fornecida",
   "cards_secret_pending": "Escreva a resposta no campo abaixo; ela não é salva como mensagem.",

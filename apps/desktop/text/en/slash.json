@@ -28,5 +28,6 @@
   "slash_month_8": "August",
   "slash_month_9": "September",
   "slash_no_downloads": "The Downloads folder was not found",
-  "slash_skill_label": "Skill"
+  "slash_skill_label": "Skill",
+  "slash_skill_request": "Draw a skill you could reuse out of this chat and propose it to me with the skill_propose tool. Write the body as steps you could follow next time; do not lean on this chat's details. Leave out passwords, keys, tokens and personal data."
 }

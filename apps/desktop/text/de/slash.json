@@ -28,5 +28,6 @@
   "slash_month_8": "August",
   "slash_month_9": "September",
   "slash_no_downloads": "Der Ordner „Downloads“ wurde nicht gefunden",
-  "slash_skill_label": "Skill"
+  "slash_skill_label": "Skill",
+  "slash_skill_request": "Leite aus diesem Chat einen wiederverwendbaren Skill ab und schlage ihn mir mit dem Werkzeug skill_propose vor. Schreibe den Inhalt als Schritte, denen du beim nächsten Mal folgen kannst; stütze dich nicht auf die Einzelheiten dieses Chats. Keine Passwörter, Schlüssel, Tokens oder persönlichen Daten."
 }

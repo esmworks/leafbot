@@ -28,5 +28,6 @@
   "slash_month_8": "agosto",
   "slash_month_9": "setembro",
   "slash_no_downloads": "A pasta Downloads não foi encontrada",
-  "slash_skill_label": "Habilidade"
+  "slash_skill_label": "Habilidade",
+  "slash_skill_request": "Tire desta conversa uma habilidade que você possa reutilizar e proponha-a para mim com a ferramenta skill_propose. Escreva o corpo como passos que você possa seguir da próxima vez; não se apoie nos detalhes desta conversa. Não inclua senhas, chaves, tokens nem dados pessoais."
 }

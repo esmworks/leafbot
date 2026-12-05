@@ -4,6 +4,7 @@
   "cards_expired": "Закрыто до получения ответа.",
   "cards_open_file": "Открыть {{name}}",
   "cards_other": "Написать другой ответ",
+  "cards_refusal_words": "нет отмена отменить пропустить отклонить",
   "cards_save_file": "Скачать {{name}}",
   "cards_secret_given": "Секретный ответ дан",
   "cards_secret_pending": "Напишите ответ в поле ниже; он не сохраняется как сообщение.",

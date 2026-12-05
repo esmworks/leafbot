@@ -28,5 +28,6 @@
   "slash_month_8": "sierpnia",
   "slash_month_9": "września",
   "slash_no_downloads": "Nie znaleziono folderu Pobrane",
-  "slash_skill_label": "Umiejętność"
+  "slash_skill_label": "Umiejętność",
+  "slash_skill_request": "Wyciągnij z tego czatu umiejętność, której możesz użyć ponownie, i zaproponuj mi ją narzędziem skill_propose. Napisz treść jako kroki, które możesz wykonać następnym razem; nie opieraj się na szczegółach tego czatu. Nie umieszczaj haseł, kluczy, tokenów ani danych osobowych."
 }

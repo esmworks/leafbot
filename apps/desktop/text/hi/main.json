@@ -13,7 +13,6 @@
   "main_continue": "जारी रखें",
   "main_copy_error": "विवरण कॉपी करें",
   "main_disconnected": "कनेक्शन टूट गया, दोबारा कोशिश कर रहे हैं ({{why}})।",
-  "main_disconnected_start": "कनेक्शन टूट गया",
   "main_file_no_place": "{{name}} के लिए कोई जगह नहीं मिली",
   "main_file_open_failed": "फ़ाइल खोली नहीं जा सकी: {{why}}",
   "main_file_pick_failed": "फ़ाइल चुनी नहीं जा सकी: {{why}}",

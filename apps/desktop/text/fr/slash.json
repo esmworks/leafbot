@@ -28,5 +28,6 @@
   "slash_month_8": "août",
   "slash_month_9": "septembre",
   "slash_no_downloads": "Le dossier Téléchargements est introuvable",
-  "slash_skill_label": "Compétence"
+  "slash_skill_label": "Compétence",
+  "slash_skill_request": "Tire de cette conversation une compétence réutilisable et propose-la-moi avec l’outil skill_propose. Écris le corps sous forme d’étapes à suivre la prochaine fois ; ne t’appuie pas sur les détails de cette conversation. N’y mets ni mot de passe, ni clé, ni jeton, ni donnée personnelle."
 }

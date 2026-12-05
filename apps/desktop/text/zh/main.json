@@ -13,7 +13,6 @@
   "main_continue": "继续",
   "main_copy_error": "复制详情",
   "main_disconnected": "连接已断开，正在重试（{{why}}）。",
-  "main_disconnected_start": "连接已断开",
   "main_file_no_place": "找不到放置 {{name}} 的位置",
   "main_file_open_failed": "无法打开文件：{{why}}",
   "main_file_pick_failed": "无法选择文件：{{why}}",

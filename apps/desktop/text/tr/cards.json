@@ -4,6 +4,7 @@
   "cards_expired": "Cevap gelmeden kapandı.",
   "cards_open_file": "{{name}} dosyasını aç",
   "cards_other": "Başka bir cevap yaz",
+  "cards_refusal_words": "hayır iptal vazgeç reddet istemiyorum",
   "cards_save_file": "{{name}} dosyasını indir",
   "cards_secret_given": "Gizli cevap verildi",
   "cards_secret_pending": "Cevabı aşağıdaki alana yazın; mesaj olarak kaydedilmez.",

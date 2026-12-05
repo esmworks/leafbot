@@ -28,5 +28,6 @@
   "slash_month_8": "agosto",
   "slash_month_9": "septiembre",
   "slash_no_downloads": "No se encontró la carpeta Descargas",
-  "slash_skill_label": "Habilidad"
+  "slash_skill_label": "Habilidad",
+  "slash_skill_request": "Extrae de este chat una habilidad que puedas reutilizar y propónmela con la herramienta skill_propose. Escribe el cuerpo como pasos que puedas seguir la próxima vez; no te apoyes en los detalles de este chat. No incluyas contraseñas, claves, tokens ni datos personales."
 }
