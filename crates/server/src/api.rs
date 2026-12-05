@@ -623,18 +623,33 @@ async fn send_message(
         return Err(bad(Text::with(Key::TooManyFiles, [("max", crate::files::MAX_PER_MESSAGE.to_string())])));
     }
     let chat = writable_chat(&app, &me, &chat).await?;
-    if chat.archived {
-        return Err(bad(Key::BotArchived));
-    }
     // Only the sender's own files go with a message.
     let mut files = vec![];
     for id in &body.files {
         let found = crate::files::get(&app, &me.id, id).await?;
         files.push(found.ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchFile.into()))?);
     }
+    deliver(&app, &me, &chat, &body.client_nonce, text, files, body.reply_to.as_deref()).await.map(Json)
+}
+
+/// Saves a person's message to a chat they may write to and hands it to the bot, the same way whichever way it
+/// came (the app, Telegram): an archived bot takes none, a waiting card takes the words, a reached spending limit
+/// refuses them, a paused bot keeps them, and a nonce seen before starts no second turn.
+pub(crate) async fn deliver(
+    app: &App,
+    me: &Person,
+    chat: &crate::hub::ChatRow,
+    nonce: &str,
+    text: &str,
+    files: Vec<(protocol::FileInfo, std::path::PathBuf)>,
+    reply_to: Option<&str>,
+) -> Result<protocol::Sent, Failure> {
+    if chat.archived {
+        return Err(bad(Key::BotArchived));
+    }
     let infos: Vec<protocol::FileInfo> = files.iter().map(|f| f.0.clone()).collect();
     // The copies are made before the message is saved: once it is, a retry with the same nonce starts no turn.
-    let handed = crate::files::hand_to_agent(&app, &chat.bot.id, &me.id, &files).await?;
+    let handed = crate::files::hand_to_agent(app, &chat.bot.id, &me.id, &files).await?;
     // While a card waits, the turn waits on it: words written without files answer the card, not a new turn.
     let waiting = app.hub.waiting_card(&chat.id).await?;
     // A secret written here would be saved as a message; it goes to its card.
@@ -643,11 +658,11 @@ async fn send_message(
     }
     let waiting = waiting.filter(|_| infos.is_empty());
     // Said at once, rather than as a failed turn after the message; the runner checks again for every turn.
-    if waiting.is_none() && chat.bot.paused != Some(true) && let Some(why) = crate::usage::reached(&app, &chat).await? {
+    if waiting.is_none() && chat.bot.paused != Some(true) && let Some(why) = crate::usage::reached(app, &chat).await? {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, why));
     }
     // The words answer a bot's message of this chat: the bot is shown which, since it may be far back.
-    let quoted = match &body.reply_to {
+    let quoted = match reply_to {
         Some(id) => match app.hub.message(id).await? {
             Some(m) if m.chat == chat.id && matches!(m.author, Author::Bot { .. }) => {
                 let words: Vec<&str> = m.parts.iter().filter_map(|p| match p {
@@ -660,10 +675,10 @@ async fn send_message(
         },
         None => None,
     };
-    let sent = app.hub.add_person_message_with(&chat.id, &me, &body.client_nonce, text, &infos, quoted.as_ref().map(|q| q.0.clone())).await?;
+    let sent = app.hub.add_person_message_with(&chat.id, me, nonce, text, &infos, quoted.as_ref().map(|q| q.0.clone())).await?;
     if sent.created {
         let answered = match &waiting {
-            Some(card) => crate::cards::answer_with_text(&app, card, text).await.unwrap_or_else(|e| {
+            Some(card) => crate::cards::answer_with_text(app, card, text).await.unwrap_or_else(|e| {
                 // The words are saved; they go to the bot as a message instead.
                 tracing::error!(card = card.id, "cannot answer a card with the words written: {e:#}");
                 false
@@ -677,10 +692,10 @@ async fn send_message(
                 Some((_, words)) => replying(words, &said),
                 None => said,
             };
-            app.runners.send(&chat, Command::Message(said)).await;
+            app.runners.send(chat, Command::Message(said)).await;
         }
     }
-    Ok(Json(sent))
+    Ok(sent)
 }
 
 /// The person's words answering one of the bot's earlier messages, `words`, quoted before them so the bot knows
