@@ -13,6 +13,7 @@ use crate::botpage::{input, labelled, round, section_title};
 use crate::panels::{self, Loaded, Screen};
 use crate::text::{plural, t};
 use crate::routine_flow as flow;
+use crate::routine_settings::{self as settings, Draft, Sheet};
 use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
 
@@ -134,6 +135,9 @@ pub struct RoutinePage {
     pub menu: Option<FlowMenu>,
     /// Zoom steps from 100%, each 1.2 times.
     pub zoom: i32,
+    /// Its settings besides what and when, as they are being written.
+    pub set: Draft,
+    pub sheet: Option<Sheet>,
 }
 
 impl RoutinePage {
@@ -190,6 +194,7 @@ impl RoutinePage {
             Schedule::Unknown => None,
         };
         f.steps = r.steps.clone();
+        f.set = Draft::of(&r.settings);
         f.saved = Some(r.clone());
         f
     }
@@ -244,19 +249,28 @@ impl RoutinePage {
         let saved = self.saved.as_ref();
         let (name, prompt) = (self.name.text.trim(), self.prompt.text.trim());
         let schedule = self.schedule()?;
+        let set = self.set.settings()?;
         Ok(protocol::EditRoutine {
             name: Some(name.to_owned()).filter(|n| saved.is_none_or(|r| r.name != *n)),
             prompt: Some(prompt.to_owned()).filter(|n| saved.is_none_or(|r| r.prompt != *n)),
             schedule: schedule.filter(|x| saved.is_none_or(|r| r.schedule != *x)),
             steps: Some(self.steps.clone()).filter(|x| saved.map_or(!x.is_empty(), |r| r.steps != *x)),
+            settings: Some(set).filter(|x| saved.map_or(*x != protocol::RoutineSettings::default(), |r| r.settings != *x)),
             ..Default::default()
         })
     }
 
     pub(crate) fn dirty(&self) -> bool {
         match &self.saved {
-            None => !self.name.text.trim().is_empty() || !self.prompt.text.trim().is_empty() || !self.steps.is_empty(),
-            Some(_) => self.change().map_or(true, |c| c.name.is_some() || c.prompt.is_some() || c.schedule.is_some() || c.steps.is_some()),
+            None => {
+                !self.name.text.trim().is_empty()
+                    || !self.prompt.text.trim().is_empty()
+                    || !self.steps.is_empty()
+                    || self.set.settings().map_or(true, |x| x != protocol::RoutineSettings::default())
+            }
+            Some(_) => self
+                .change()
+                .map_or(true, |c| c.name.is_some() || c.prompt.is_some() || c.schedule.is_some() || c.steps.is_some() || c.settings.is_some()),
         }
     }
 
@@ -548,6 +562,7 @@ impl Host {
                     timezone: panels::local_zone(),
                     enabled: None,
                     steps: change.steps,
+                    settings: change.settings,
                 };
                 let bot = self.routine_page.bot.clone();
                 self.job(async move { Ok(Loaded::RoutineSaved(api.new_routine(&bot, &new).await?)) });
@@ -564,6 +579,10 @@ impl Host {
         self.routine_page.health = old.health;
         self.routine_page.view = old.view;
         self.routine_page.zoom = old.zoom;
+        if let Some(Sheet::Versions(_)) = old.sheet {
+            // What was saved is a new version: read them again.
+            self.open_sheet(Sheet::Versions(None));
+        }
         if fresh {
             self.ask_runs(&r.id);
         }
@@ -681,7 +700,17 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         View::List => {
             sections.push(about);
             sections.push(labelled(p, "routine-name", t!("routine_name"), None).child(input(p, "routine-name", t!("routine_name"), t!("routine_name_example"), &f.name, false, |s| &mut s.routine_page.name)));
-            sections.push(labelled(p, "routine-prompt", t!("routine_what"), None).child(input(
+            let mut head = row().key("routine-prompt-head").w_full().center_y().child(text(t!("routine_what")).font(TextStyle::new(13.0, 500.0)).color(p.text));
+            if f.saved.is_some() {
+                head = head.child(spacer()).child(
+                        el().key("routine-versions")
+                            .role("button")
+                            .label(t!("routine_settings_versions"))
+                            .child(text(t!("routine_settings_versions")).font(TextStyle::new(13.0, 500.0)).color(p.muted))
+                            .on_press(|s: &mut Host| s.open_sheet(Sheet::Versions(None))),
+                );
+            }
+            sections.push(col().key("routine-prompt").w_full().gap(6.0).child(head).child(input(
                 p,
                 "routine-prompt",
                 t!("routine_what"),
@@ -690,11 +719,14 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
                 true,
                 |s| &mut s.routine_page.prompt,
             )));
-            let mut popups = Vec::new();
-            sections.push(when(s, p, &mut popups));
-            ui::mount(p, |_, layer| layer.extend(popups));
             sections.push(section_title(p, "t-steps", t!("routine_steps")));
             sections.push(step_list(s, p));
+            let mut popups = Vec::new();
+            sections.push(section_title(p, "t-when", t!("routine_settings_when_title")));
+            sections.push(when(s, p, &mut popups));
+            sections.push(settings::fields(s, p, f.kind == Some(5), &mut popups));
+            sections.extend(settings::outside(s, p));
+            ui::mount(p, |_, layer| layer.extend(popups));
         }
     }
     if f.saved.is_some() {
@@ -704,6 +736,7 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         sections.push(runs(s, p));
     }
     dialog(s, p);
+    settings::sheet(s, p, |popups| when(s, p, popups));
     frame(s, p, header, if f.view == View::Flow { FLOW_W } else { COLUMN_W }, sections)
 }
 
@@ -1229,6 +1262,8 @@ mod tests {
             next_run_at: None,
             last_run_at: None,
             steps: Vec::new(),
+            settings: Default::default(),
+            webhook: None,
         }
     }
 

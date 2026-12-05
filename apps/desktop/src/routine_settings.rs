@@ -1,0 +1,563 @@
+//! A routine's settings besides what it does and when: the last day it runs, the values its words name, what a time
+//! that came while the server was off does, the last report it builds on, a run as the server starts and the model
+//! its runs use. Also the saved versions of what it does, the address that starts it from outside and the command
+//! that starts it from a terminal. The list view shows the fields on the page; the flow view in a window.
+
+use protocol::{Missed, RoutineInput, RoutineSettings, RoutineVersion};
+use rune::tok::type_;
+use rune::{El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use rune_kit::{Dialog, Select, SelectAppearance};
+use session_view::dock::{Variant, button};
+use session_view::palette::Pal;
+
+use crate::botpage::{input, labelled};
+use crate::panels::{self, Loaded};
+use crate::text::{plural, t};
+use crate::ui::{self, Ask, YesFor};
+use crate::{Host, shell};
+
+/// The most inputs a routine has, as the server keeps them.
+pub const INPUTS_MAX: usize = 20;
+
+/// An input as it is being written.
+#[derive(Default)]
+pub struct InputRow {
+    pub name: TextEdit,
+    pub value: TextEdit,
+}
+
+/// The settings as they are being written.
+#[derive(Default)]
+pub struct Draft {
+    pub ends: bool,
+    pub ends_on: TextEdit,
+    pub inputs: Vec<InputRow>,
+    pub missed: Missed,
+    pub missed_open: bool,
+    pub carry_report: bool,
+    pub on_startup: bool,
+    pub model: TextEdit,
+    /// What an edit of a row that is gone writes into, so a late keystroke has somewhere to go.
+    spare: TextEdit,
+}
+
+impl Draft {
+    pub fn of(s: &RoutineSettings) -> Draft {
+        Draft {
+            ends: s.ends_on.is_some(),
+            ends_on: TextEdit::new(s.ends_on.as_deref().unwrap_or("")),
+            inputs: s.inputs.iter().map(|i| InputRow { name: TextEdit::new(&i.name), value: TextEdit::new(&i.value) }).collect(),
+            missed: s.missed,
+            carry_report: s.carry_report,
+            on_startup: s.on_startup,
+            model: TextEdit::new(s.model.as_deref().unwrap_or("")),
+            ..Default::default()
+        }
+    }
+
+    /// The settings as written, or why they cannot be. A row with neither a name nor a value is left out.
+    pub fn settings(&self) -> Result<RoutineSettings, String> {
+        let ends_on = if self.ends {
+            let d = self.ends_on.text.trim();
+            if !date_ok(d) {
+                return Err(t!("routine_settings_date_format").into());
+            }
+            Some(d.to_owned())
+        } else {
+            None
+        };
+        let mut inputs: Vec<RoutineInput> = Vec::new();
+        for r in &self.inputs {
+            let name = r.name.text.trim();
+            if name.is_empty() && r.value.text.trim().is_empty() {
+                continue;
+            }
+            if !name_ok(name) {
+                return Err(t!("routine_settings_input_name", name = name));
+            }
+            if inputs.iter().any(|i| i.name == name) {
+                return Err(t!("routine_settings_input_twice", name = name));
+            }
+            inputs.push(RoutineInput { name: name.to_owned(), value: r.value.text.clone() });
+        }
+        let model = Some(self.model.text.trim().to_owned()).filter(|m| !m.is_empty());
+        Ok(RoutineSettings {
+            ends_on,
+            inputs,
+            missed: self.missed,
+            carry_report: self.carry_report,
+            on_startup: self.on_startup,
+            model,
+        })
+    }
+}
+
+/// `2026-12-31`: a day that is on the calendar.
+fn date_ok(d: &str) -> bool {
+    let parts: Vec<&str> = d.split('-').collect();
+    let [y, m, day] = parts[..] else { return false };
+    let num = |s: &str, len: usize| (s.len() == len && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<u32>().ok()).flatten();
+    let (Some(y), Some(m), Some(day)) = (num(y, 4), num(m, 2), num(day, 2)) else { return false };
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let last = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=last).contains(&day)
+}
+
+/// A name the words can write as `{{name}}`: a letter or `_` first, then letters, digits and `_`, as the server
+/// takes it.
+fn name_ok(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && chars.all(|c| c.is_ascii_alphanumeric() || c == '_') && name.len() <= 40
+}
+
+/// A window open over the routine's page besides a box's.
+pub enum Sheet {
+    /// Its triggers and settings, from the flow view.
+    Settings,
+    /// Its saved versions, while they are read and after.
+    Versions(Option<Vec<RoutineVersion>>),
+}
+
+impl Host {
+    pub(crate) fn open_sheet(&mut self, sheet: Sheet) {
+        let f = &mut self.routine_page;
+        f.menu = None;
+        let versions = matches!(sheet, Sheet::Versions(_));
+        f.sheet = Some(sheet);
+        if versions && let Some(id) = f.saved.as_ref().map(|r| r.id.clone()) {
+            let api = self.api.clone();
+            self.job(async move {
+                let list = api.routine_versions(&id).await?.versions;
+                Ok(Loaded::Versions(id, list))
+            });
+        }
+    }
+
+    pub(crate) fn versions_loaded(&mut self, routine: String, list: Vec<RoutineVersion>) {
+        let f = &mut self.routine_page;
+        if f.saved.as_ref().is_some_and(|r| r.id == routine) && matches!(f.sheet, Some(Sheet::Versions(_))) {
+            f.sheet = Some(Sheet::Versions(Some(list)));
+        }
+    }
+
+    /// Writes a saved version's prompt, steps and model into the page; a save keeps them.
+    fn restore_version(&mut self, v: RoutineVersion) {
+        let f = &mut self.routine_page;
+        f.prompt = TextEdit::new(&v.prompt);
+        f.steps = v.steps;
+        f.set.model = TextEdit::new(v.model.as_deref().unwrap_or(""));
+        f.sheet = None;
+        self.said = Some(t!("routine_settings_restored").into());
+    }
+
+    /// Starts a run now with the values written in the inputs, saved or not.
+    fn run_with_inputs(&mut self) {
+        let Some(id) = self.routine_page.saved.as_ref().map(|r| r.id.clone()) else { return };
+        let inputs = match self.routine_page.set.settings() {
+            Ok(s) => s.inputs,
+            Err(why) => {
+                self.said = Some(why);
+                return;
+            }
+        };
+        // The server takes values only for the names the saved routine has: a name not saved yet would reach the
+        // run as written, so it is saved first.
+        let saved = self.routine_page.saved.as_ref().map(|r| r.settings.inputs.iter().map(|i| i.name.clone()).collect::<Vec<_>>()).unwrap_or_default();
+        if inputs.iter().any(|i| !saved.contains(&i.name)) {
+            self.said = Some(t!("routine_settings_save_first").into());
+            return;
+        }
+        let api = self.api.clone();
+        self.act(async move {
+            api.run_routine_with(&id, inputs).await?;
+            Ok(Loaded::Told(t!("panels_routine_started").into()))
+        });
+    }
+
+    /// Makes the address that starts the routine from outside, or makes it anew.
+    pub(crate) fn new_webhook(&mut self, routine: String) {
+        let api = self.api.clone();
+        self.act(async move { Ok(Loaded::Webhook(api.new_routine_webhook(&routine).await?)) });
+    }
+
+    pub(crate) fn drop_webhook(&mut self, routine: String) {
+        let api = self.api.clone();
+        self.act(async move { Ok(Loaded::Webhook(api.drop_routine_webhook(&routine).await?)) });
+    }
+
+    /// The address changed: only it is taken, so what is being written on the page stays.
+    pub(crate) fn webhook_changed(&mut self, r: protocol::Routine) {
+        if let Some(saved) = &mut self.routine_page.saved
+            && saved.id == r.id
+        {
+            saved.webhook = r.webhook.clone();
+        }
+        self.store.apply(protocol::ServerMsg::Routine { rev: 0, routine: Box::new(r) });
+    }
+
+    fn ask_webhook(&mut self, renew: bool) {
+        let Some(id) = self.routine_page.saved.as_ref().map(|r| r.id.clone()) else { return };
+        self.asking = Some(Ask::Yes {
+            title: if renew { t!("routine_settings_hook_renew_title") } else { t!("routine_settings_hook_drop_title") }.into(),
+            words: t!("routine_settings_hook_old_stops").into(),
+            yes: if renew { t!("routine_settings_hook_renew") } else { t!("routine_settings_hook_drop") },
+            then: if renew { YesFor::RenewWebhook(id) } else { YesFor::DropWebhook(id) },
+        });
+    }
+}
+
+/// A row's name or value, by its place; a row that is gone writes into the spare.
+fn row_edit(i: usize, value: bool) -> impl for<'a> Fn(&'a mut Host) -> &'a mut TextEdit + 'static {
+    move |s: &mut Host| {
+        let set = &mut s.routine_page.set;
+        if i < set.inputs.len() {
+            let r = &mut set.inputs[i];
+            if value { &mut r.value } else { &mut r.name }
+        } else {
+            &mut set.spare
+        }
+    }
+}
+
+/// A single-line field in the page's box.
+fn boxed(p: &Pal, key: String, label: &str, placeholder: &str, value: &TextEdit, edit: impl for<'a> Fn(&'a mut Host) -> &'a mut TextEdit + 'static) -> El {
+    let field = text_input(value, type_::BODY).key(format!("{key}-input")).label(label.to_owned()).color(p.text).placeholder(placeholder, p.faint).single_line().on_edit(edit);
+    el().key(format!("{key}-box")).w_full().px(12.0).py(9.0).radius(12.0).fill(p.layer1).border(1.0, p.border).child(field.grow(1.0))
+}
+
+/// A card with a title, a line under it and a switch; a press anywhere on it flips the switch.
+fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, on: bool, flip: fn(&mut Draft)) -> El {
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(title.to_owned())
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(16.0)
+        .radius(16.0)
+        .center_y()
+        .fill(shell::soft(p))
+        .child(
+            col()
+                .key("words")
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(title.to_owned()).font(TextStyle::new(14.0, 500.0)).color(p.text))
+                .child(text(hint.to_owned()).font(type_::LABEL).color(p.muted).wrap()),
+        )
+        .child(shell::switch(p, &format!("{key}-switch"), on))
+        .on_press(move |s: &mut Host| flip(&mut s.routine_page.set))
+}
+
+/// A quiet card, as the page's other groups.
+fn card(key: &str, p: &Pal) -> El {
+    col().key(key.to_owned()).w_full().px(16.0).py(12.0).gap(10.0).radius(16.0).fill(shell::soft(p))
+}
+
+fn card_head(p: &Pal, title: &str, hint: &str) -> El {
+    col()
+        .key("head")
+        .w_full()
+        .gap(2.0)
+        .child(text(title.to_owned()).font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(text(hint.to_owned()).font(type_::LABEL).color(p.muted).wrap())
+}
+
+fn small_button(p: &Pal, key: &str, words: &str, what: &'static rune::Icon, live: bool) -> El {
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(words.to_owned())
+        .h(32.0)
+        .px(10.0)
+        .gap(6.0)
+        .radius(10.0)
+        .center_y()
+        .opacity(if live { 1.0 } else { 0.4 })
+        .border(1.0, p.border)
+        .fill(p.layer1)
+        .hover(p.layer2)
+        .child(icon(what, 14.0).color(p.text))
+        .child(text(words.to_owned()).font(TextStyle::new(13.0, 500.0)).color(p.text))
+}
+
+/// The settings' fields. `interval` hides what a missed time does, as a routine every few minutes has no time to
+/// miss. Menus go into `popups`, for the caller to put over what they should open over.
+pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
+    let f = &s.routine_page;
+    let d = &f.set;
+    let mut out = col().key("routine-settings").w_full().gap(12.0);
+
+    out = out.child(switch_card(p, "set-ends", t!("routine_settings_ends"), t!("routine_settings_ends_hint"), d.ends, |d| d.ends = !d.ends));
+    if d.ends {
+        out = out.child(labelled(p, "set-ends-on", t!("routine_settings_ends_on"), Some(t!("routine_settings_ends_on_hint"))).w(220.0).child(input(
+            p,
+            "set-ends-on",
+            t!("routine_settings_ends_on"),
+            "2026-12-31",
+            &d.ends_on,
+            false,
+            |s| &mut s.routine_page.set.ends_on,
+        )));
+    }
+
+    out = out.child(inputs(s, p));
+
+    if !interval {
+        let labels = [t!("routine_settings_missed_run"), t!("routine_settings_missed_skip")];
+        let current = match d.missed {
+            Missed::Skip => labels[1],
+            _ => labels[0],
+        };
+        let select = Select::new("set-missed", &labels)
+            .label(t!("routine_settings_missed"))
+            .current(Some(current))
+            .appearance(SelectAppearance::Field)
+            .width(320.0)
+            .menu_width(320.0)
+            .open(d.missed_open)
+            .on_toggle(|s: &mut Host| s.routine_page.set.missed_open = !s.routine_page.set.missed_open)
+            .on_close(|s: &mut Host| s.routine_page.set.missed_open = false)
+            .on_choose(|s: &mut Host, chosen: &str, _: &mut Tx| {
+                let set = &mut s.routine_page.set;
+                set.missed = if chosen == t!("routine_settings_missed_skip") { Missed::Skip } else { Missed::Run };
+                set.missed_open = false;
+            });
+        out = out.child(labelled(p, "set-missed-field", t!("routine_settings_missed"), None).child(select.build(ui::kit(p), popups)));
+    }
+
+    out = out
+        .child(switch_card(p, "set-carry", t!("routine_settings_carry"), t!("routine_settings_carry_hint"), d.carry_report, |d| d.carry_report = !d.carry_report))
+        .child(switch_card(p, "set-startup", t!("routine_settings_startup"), t!("routine_settings_startup_hint"), d.on_startup, |d| d.on_startup = !d.on_startup));
+
+    let bot_model = s.store.bots().iter().find(|b| b.id == f.bot).and_then(|b| b.model.clone());
+    let placeholder = match &bot_model {
+        Some(m) => t!("routine_settings_model_bot", model = m),
+        None => t!("routine_settings_model_default").to_owned(),
+    };
+    out = out.child(
+        labelled(p, "set-model", t!("routine_settings_model"), Some(t!("routine_settings_model_hint")))
+            .child(input(p, "set-model", t!("routine_settings_model"), &placeholder, &d.model, false, |s| &mut s.routine_page.set.model)),
+    );
+    out
+}
+
+/// "Girdiler": a name and a value on each line, and a run with these values.
+fn inputs(s: &Host, p: &Pal) -> El {
+    let f = &s.routine_page;
+    let d = &f.set;
+    let mut c = card("set-inputs", p).child(card_head(p, t!("routine_settings_inputs"), &t!("routine_settings_inputs_hint", example = "{{ad}}")));
+    for (i, r) in d.inputs.iter().enumerate() {
+        c = c.child(
+            row()
+                .key(format!("set-input-{i}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(el().key("name").w(170.0).child(boxed(p, format!("set-input-{i}-name"), t!("routine_settings_input_name_label"), t!("routine_settings_input_name_example"), &r.name, row_edit(i, false))))
+                .child(el().key("value").grow(1.0).min_w(0.0).child(boxed(p, format!("set-input-{i}-value"), t!("routine_settings_input_value_label"), t!("routine_settings_input_value_example"), &r.value, row_edit(i, true))))
+                .child(
+                    el().key(format!("set-input-{i}-drop"))
+                        .role("button")
+                        .label(t!("routine_settings_input_drop"))
+                        .w(28.0)
+                        .h(28.0)
+                        .radius(8.0)
+                        .center()
+                        .hover(shell::soft(p))
+                        .child(icon(&shell::X, 14.0).color(p.muted))
+                        .on_press(move |s: &mut Host| {
+                            if i < s.routine_page.set.inputs.len() {
+                                s.routine_page.set.inputs.remove(i);
+                            }
+                        }),
+                ),
+        );
+    }
+    let full = d.inputs.len() >= INPUTS_MAX;
+    let mut buttons = row().key("set-input-buttons").w_full().gap(8.0).child(
+        small_button(p, "set-input-add", t!("routine_settings_input_add"), &shell::PLUS, !full).on_press(|s: &mut Host| {
+            if s.routine_page.set.inputs.len() < INPUTS_MAX {
+                s.routine_page.set.inputs.push(InputRow::default());
+            }
+        }),
+    );
+    if f.saved.is_some() && !d.inputs.is_empty() {
+        buttons = buttons.child(small_button(p, "set-run-with", t!("routine_settings_run_with"), &shell::PLAY, true).on_press(|s: &mut Host| s.run_with_inputs()));
+    }
+    c.child(buttons.child(spacer()))
+}
+
+/// The address that starts a run from outside, and the command that starts one from a terminal; a saved routine's.
+pub fn outside(s: &Host, p: &Pal) -> Option<El> {
+    let r = s.routine_page.saved.as_ref()?;
+    let base = s.api.endpoint().base;
+    let mut hook = card("set-hook", p).child(card_head(p, t!("routine_settings_hook"), t!("routine_settings_hook_hint")));
+    match &r.webhook {
+        None => {
+            let id = r.id.clone();
+            hook = hook.child(
+                row()
+                    .key("set-hook-buttons")
+                    .w_full()
+                    .child(small_button(p, "set-hook-new", t!("routine_settings_hook_new"), &shell::WEBHOOK, true).on_press(move |s: &mut Host| s.new_webhook(id.clone())))
+                    .child(spacer()),
+            );
+        }
+        Some(token) => {
+            let url = format!("{base}/api/hooks/routines/{}/{token}", r.id);
+            let example = format!("curl -X POST --data '{}' {url}", t!("routine_settings_hook_example_body"));
+            hook = hook
+                .child(
+                    el().key("set-hook-url")
+                        .w_full()
+                        .px(12.0)
+                        .py(9.0)
+                        .radius(12.0)
+                        .fill(p.layer1)
+                        .border(1.0, p.border)
+                        .min_w(0.0)
+                        .child(text(url.clone()).font(TextStyle::new(13.0, 400.0)).color(p.text).truncate().min_w(0.0).selectable(true)),
+                )
+                .child(text(t!("routine_settings_hook_body")).font(type_::LABEL).color(p.muted).wrap())
+                .child(
+                    row()
+                        .key("set-hook-buttons")
+                        .w_full()
+                        .gap(8.0)
+                        .child(small_button(p, "set-hook-copy", t!("routine_settings_copy"), &shell::COPY, true).on_press_tx(move |_: &mut Host, tx: &mut Tx| tx.copy(url.clone())))
+                        .child(small_button(p, "set-hook-example", t!("routine_settings_copy_example"), &shell::TERMINAL, true).on_press_tx(move |_: &mut Host, tx: &mut Tx| tx.copy(example.clone())))
+                        .child(spacer())
+                        .child(small_button(p, "set-hook-renew", t!("routine_settings_hook_renew"), &shell::HISTORY, true).on_press(|s: &mut Host| s.ask_webhook(true)))
+                        .child(small_button(p, "set-hook-drop", t!("routine_settings_hook_drop"), &shell::TRASH, true).on_press(|s: &mut Host| s.ask_webhook(false))),
+                );
+        }
+    }
+    // The key is never written into the command: it is read from where the person keeps it.
+    let command = format!("curl -X POST -H \"Authorization: Bearer $OPENRUSTBOT_ACCESS_KEY\" {base}/api/routines/{}/run", r.id);
+    let run = card("set-command", p).child(card_head(p, t!("routine_settings_command"), t!("routine_settings_command_hint"))).child(
+        row()
+            .key("set-command-buttons")
+            .w_full()
+            .child(small_button(p, "set-command-copy", t!("routine_settings_command_copy"), &shell::COPY, true).on_press_tx(move |_: &mut Host, tx: &mut Tx| tx.copy(command.clone())))
+            .child(spacer()),
+    );
+    Some(col().key("routine-outside").w_full().gap(12.0).child(hook).child(run))
+}
+
+/// The window over the page: the triggers and settings, or the saved versions.
+pub fn sheet(s: &Host, p: &Pal, when: impl FnOnce(&mut Vec<El>) -> El) {
+    let f = &s.routine_page;
+    let Some(sheet) = &f.sheet else { return };
+    let mut popups = Vec::new();
+    let (key, title, body) = match sheet {
+        Sheet::Settings => {
+            let mut body = col().key("sheet-settings").w_full().gap(16.0).child(when(&mut popups)).child(fields(s, p, f.kind == Some(5), &mut popups));
+            if let Some(more) = outside(s, p) {
+                body = body.child(more);
+            }
+            ("settings-dialog", t!("routine_settings_title"), body)
+        }
+        Sheet::Versions(list) => ("versions-dialog", t!("routine_settings_versions"), versions(s, p, list.as_deref())),
+    };
+    let body = col()
+        .key("sheet-window")
+        .w_full()
+        .px(20.0)
+        .pb(20.0)
+        .gap(16.0)
+        .child(col().key("sheet-scroll").w_full().max_h(560.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(body))
+        .child(
+            row()
+                .key("sheet-buttons")
+                .w_full()
+                .child(spacer())
+                .child(button(p, "sheet-done", t!("routine_ok"), Variant::Submit, None, true).on_press(|s: &mut Host| s.routine_page.sheet = None)),
+        );
+    let window = Dialog::new(key, title).open(true).fit().width(600.0).on_close(|s: &mut Host| s.routine_page.sheet = None).child(body);
+    ui::mount(p, |k, layer| window.build(k, layer));
+    ui::mount(p, |_, layer| layer.extend(popups));
+}
+
+/// The saved versions, the newest first; the newest is what the routine does now.
+fn versions(s: &Host, p: &Pal, list: Option<&[RoutineVersion]>) -> El {
+    let mut out = col().key("versions").w_full().gap(8.0);
+    let Some(list) = list else { return out.child(panels::faint(p, t!("routine_reading"))) };
+    if list.is_empty() {
+        return out.child(panels::faint(p, t!("routine_settings_versions_none")));
+    }
+    out = out.child(panels::faint(p, t!("routine_settings_versions_hint")));
+    for (n, v) in list.iter().enumerate() {
+        let first = v.prompt.lines().next().unwrap_or("").to_owned();
+        let mut about = vec![shell::short_time(v.at, s.now_ms)];
+        if !v.steps.is_empty() {
+            about.push(plural!("routine_settings_version_steps", v.steps.len()));
+        }
+        if let Some(m) = &v.model {
+            about.push(m.clone());
+        }
+        let mut line = row()
+            .key(format!("version-{}", v.id))
+            .w_full()
+            .px(12.0)
+            .py(10.0)
+            .gap(10.0)
+            .radius(14.0)
+            .border(1.0, p.border)
+            .fill(p.layer1)
+            .center_y()
+            .child(
+                col()
+                    .key("words")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(text(about.join(" · ")).font(TextStyle::new(13.0, 500.0)).color(p.muted))
+                    .child(text(first).font(TextStyle::new(14.0, 400.0)).color(p.text).truncate()),
+            );
+        line = if n == 0 {
+            line.child(text(t!("routine_settings_version_now")).font(TextStyle::new(13.0, 500.0)).color(p.muted))
+        } else {
+            let v = v.clone();
+            line.child(small_button(p, &format!("version-{}-restore", v.id), t!("routine_settings_version_restore"), &shell::HISTORY, true).on_press(move |s: &mut Host| s.restore_version(v.clone())))
+        };
+        out = out.child(line);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Draft, date_ok};
+    use protocol::{Missed, RoutineInput, RoutineSettings};
+
+    #[test]
+    fn a_routine_opened_and_untouched_gives_back_the_settings_it_came_with() {
+        let kept = RoutineSettings {
+            ends_on: Some("2027-01-31".into()),
+            inputs: vec![RoutineInput { name: "city".into(), value: " Ankara ".into() }],
+            missed: Missed::Skip,
+            carry_report: true,
+            on_startup: false,
+            model: Some("gpt-5".into()),
+        };
+        assert_eq!(Draft::of(&kept).settings().unwrap(), kept);
+        assert_eq!(Draft::of(&RoutineSettings::default()).settings().unwrap(), RoutineSettings::default());
+    }
+
+    #[test]
+    fn a_day_must_be_on_the_calendar() {
+        assert!(date_ok("2028-02-29"));
+        assert!(!date_ok("2027-02-29"));
+        assert!(!date_ok("2027-13-01"));
+        assert!(!date_ok("27-01-01"));
+    }
+}

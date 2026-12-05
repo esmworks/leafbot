@@ -481,7 +481,8 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         private_dir,
         session_id: chat.session_id.clone(),
         resume: chat.session_started,
-        model: chat.bot.model.clone(),
+        // A routine's chat runs on the routine's model when it has one.
+        model: crate::routines::model_of_chat(app, &chat.id).await.or_else(|| chat.bot.model.clone()),
         effort: chat.bot.effort.clone(),
         instructions: instructions(app, chat).await,
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),

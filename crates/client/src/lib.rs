@@ -396,6 +396,26 @@ impl Api {
         self.call_empty(self.http.post(self.url(&format!("/api/routines/{routine}/run")))).await
     }
 
+    /// Starts a run now with these values for the routine's `{{name}}` inputs.
+    pub async fn run_routine_with(&self, routine: &str, inputs: Vec<protocol::RoutineInput>) -> anyhow::Result<protocol::RoutineRun> {
+        let body = protocol::RunRoutine { inputs };
+        self.call(self.http.post(self.url(&format!("/api/routines/{routine}/run"))).json(&body)).await
+    }
+
+    /// What a routine did at each change of its prompt, steps or model, newest first.
+    pub async fn routine_versions(&self, routine: &str) -> anyhow::Result<protocol::RoutineVersions> {
+        self.call(self.http.get(self.url(&format!("/api/routines/{routine}/versions")))).await
+    }
+
+    /// Gives the routine a new address that starts a run from outside; the old one stops working.
+    pub async fn new_routine_webhook(&self, routine: &str) -> anyhow::Result<protocol::Routine> {
+        self.call(self.http.post(self.url(&format!("/api/routines/{routine}/webhook")))).await
+    }
+
+    pub async fn drop_routine_webhook(&self, routine: &str) -> anyhow::Result<protocol::Routine> {
+        self.call(self.http.delete(self.url(&format!("/api/routines/{routine}/webhook")))).await
+    }
+
     /// The model providers Pi can use, and whether the person has set each.
     pub async fn providers(&self) -> anyhow::Result<Vec<protocol::Provider>> {
         self.call(self.http.get(self.url("/api/providers"))).await

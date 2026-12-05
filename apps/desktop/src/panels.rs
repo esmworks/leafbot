@@ -213,6 +213,10 @@ pub enum Loaded {
     /// A routine's latest runs, and how its last 30 days went.
     Runs(String, Vec<protocol::RoutineRun>, protocol::RoutineHealth),
     RoutineSaved(protocol::Routine),
+    /// A routine whose outside address was made, made anew or taken away.
+    Webhook(protocol::Routine),
+    /// A routine's saved versions, the newest first.
+    Versions(String, Vec<protocol::RoutineVersion>),
     RoutineGone(String),
     Skills(String, Vec<protocol::Skill>),
     /// The skills bots proposed to the person.
@@ -357,6 +361,8 @@ impl Host {
             Loaded::Told(words) => self.say(words, None),
             Loaded::Runs(routine, runs, health) => self.runs_loaded(routine, runs, health),
             Loaded::RoutineSaved(r) => self.routine_saved(r),
+            Loaded::Webhook(r) => self.webhook_changed(r),
+            Loaded::Versions(id, list) => self.versions_loaded(id, list),
             Loaded::RoutineGone(id) => self.routine_gone(id),
             Loaded::Skills(bot, list) => self.skills_loaded(bot, list),
             Loaded::Suggestions(list) => {

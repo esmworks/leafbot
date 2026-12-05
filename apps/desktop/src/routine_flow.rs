@@ -745,6 +745,24 @@ fn toolbar(s: &Host, p: &Pal) -> El {
                 .child(b("zoom-fit", t!("routine_flow_fit"), &shell::SCAN, true).on_press(|s: &mut Host| s.fit_flow())),
         )
         .child(spacer())
+        .child(
+            row()
+                .key("flow-bar-right")
+                .gap(2.0)
+                .padding(2.0)
+                .radius(10.0)
+                .center_y()
+                .fill(p.layer1)
+                .border(1.0, p.border_muted)
+                .children(f.saved.is_some().then(|| {
+                    b("flow-versions", t!("routine_settings_versions"), &shell::HISTORY, true)
+                        .on_press(|s: &mut Host| s.open_sheet(crate::routine_settings::Sheet::Versions(None)))
+                }))
+                .child(
+                    b("flow-settings", t!("routine_settings_title"), &shell::SETTINGS_2, true)
+                        .on_press(|s: &mut Host| s.open_sheet(crate::routine_settings::Sheet::Settings)),
+                ),
+        )
 }
 
 /// The zoom at which every box of `count` fits a canvas `width` wide and `height` high, at most 100%.

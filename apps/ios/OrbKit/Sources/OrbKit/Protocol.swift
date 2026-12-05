@@ -866,8 +866,12 @@ public struct Routine: Codable, Sendable, Equatable {
     public var lastRunAt: Int64?
     /// What runs after its own prompt, in order.
     public var steps: [RoutineStep]?
+    public var settings: RoutineSettings?
+    /// The secret part of the address that starts a run from outside (`POST /api/hooks/routines/{id}/{token}`);
+    /// none when it has no such address. Only its owner is sent it.
+    public var webhook: String?
 
-    public init(id: String, bot: String, chat: String, name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool, nextRunAt: Int64? = nil, lastRunAt: Int64? = nil, steps: [RoutineStep]? = nil) {
+    public init(id: String, bot: String, chat: String, name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool, nextRunAt: Int64? = nil, lastRunAt: Int64? = nil, steps: [RoutineStep]? = nil, settings: RoutineSettings? = nil, webhook: String? = nil) {
         self.id = id
         self.bot = bot
         self.chat = chat
@@ -879,6 +883,8 @@ public struct Routine: Codable, Sendable, Equatable {
         self.nextRunAt = nextRunAt
         self.lastRunAt = lastRunAt
         self.steps = steps
+        self.settings = settings
+        self.webhook = webhook
     }
 }
 
@@ -1082,6 +1088,66 @@ public enum Otherwise: Codable, Sendable, Equatable {
         switch self {
         case .skip: try c.encode("skip")
         case .end: try c.encode("end")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// How a routine runs, besides what and when.
+public struct RoutineSettings: Codable, Sendable, Equatable {
+    /// The last day it runs on (`2026-12-31`), in its time zone; none runs on.
+    public var endsOn: String?
+    public var inputs: [RoutineInput]?
+    public var missed: Missed?
+    /// Each run is given what the last run that ended well reported, to say what changed.
+    public var carryReport: Bool?
+    /// It also runs once each time the server starts.
+    public var onStartup: Bool?
+    /// The model its runs use; none is the bot's.
+    public var model: String?
+
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil) {
+        self.endsOn = endsOn
+        self.inputs = inputs
+        self.missed = missed
+        self.carryReport = carryReport
+        self.onStartup = onStartup
+        self.model = model
+    }
+}
+
+/// A value the routine's prompt and steps name as `{{name}}`; a run started by hand may give another.
+public struct RoutineInput: Codable, Sendable, Equatable {
+    public var name: String
+    public var value: String?
+
+    public init(name: String, value: String? = nil) {
+        self.name = name
+        self.value = value
+    }
+}
+
+/// What a routine does when its time came while the server was off.
+public enum Missed: Codable, Sendable, Equatable {
+    case run
+    case skip
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "run": self = .run
+        case "skip": self = .skip
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .run: try c.encode("run")
+        case .skip: try c.encode("skip")
         case .unknown(let s): try c.encode(s)
         }
     }
@@ -2075,14 +2141,16 @@ public struct NewRoutine: Codable, Sendable, Equatable {
     public var timezone: String
     public var enabled: Bool?
     public var steps: [RoutineStep]?
+    public var settings: RoutineSettings?
 
-    public init(name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool? = nil, steps: [RoutineStep]? = nil) {
+    public init(name: String, prompt: String, schedule: Schedule, timezone: String, enabled: Bool? = nil, steps: [RoutineStep]? = nil, settings: RoutineSettings? = nil) {
         self.name = name
         self.prompt = prompt
         self.schedule = schedule
         self.timezone = timezone
         self.enabled = enabled
         self.steps = steps
+        self.settings = settings
     }
 }
 
@@ -2094,14 +2162,17 @@ public struct EditRoutine: Codable, Sendable, Equatable {
     public var timezone: String?
     public var enabled: Bool?
     public var steps: [RoutineStep]?
+    /// All of them at once.
+    public var settings: RoutineSettings?
 
-    public init(name: String? = nil, prompt: String? = nil, schedule: Schedule? = nil, timezone: String? = nil, enabled: Bool? = nil, steps: [RoutineStep]? = nil) {
+    public init(name: String? = nil, prompt: String? = nil, schedule: Schedule? = nil, timezone: String? = nil, enabled: Bool? = nil, steps: [RoutineStep]? = nil, settings: RoutineSettings? = nil) {
         self.name = name
         self.prompt = prompt
         self.schedule = schedule
         self.timezone = timezone
         self.enabled = enabled
         self.steps = steps
+        self.settings = settings
     }
 }
 

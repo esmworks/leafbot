@@ -88,6 +88,9 @@ pub(crate) enum YesFor {
     LeaveGroupChat(String),
     DeleteGroup(String),
     DeleteRoutine(String),
+    /// A routine's outside address, made anew so the old one stops working.
+    RenewWebhook(String),
+    DropWebhook(String),
     /// Leave the routine page without saving.
     LeaveRoutine,
     /// Leave the bot page without saving.
@@ -339,6 +342,8 @@ impl Host {
                 api.delete_group_chat(&chat).await?;
                 Ok(Loaded::Done)
             }),
+            YesFor::RenewWebhook(id) => self.new_webhook(id),
+            YesFor::DropWebhook(id) => self.drop_webhook(id),
             YesFor::LeaveRoutine => self.left_routine(),
             YesFor::LeaveBot => self.left_page(),
             YesFor::DeleteProvider(id) => self.delete_provider(id),

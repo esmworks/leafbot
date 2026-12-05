@@ -1325,6 +1325,25 @@
           },
           "description": "What runs after its own prompt, in order.",
           "default": []
+        },
+        "settings": {
+          "$ref": "#/$defs/RoutineSettings",
+          "default": {
+            "endsOn": null,
+            "inputs": [],
+            "missed": "run",
+            "carryReport": false,
+            "onStartup": false,
+            "model": null
+          }
+        },
+        "webhook": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The secret part of the address that starts a run from outside (`POST /api/hooks/routines/{id}/{token}`);\nnone when it has no such address. Only its owner is sent it.",
+          "default": null
         }
       },
       "required": [
@@ -1602,6 +1621,84 @@
         }
       ],
       "description": "What a step's condition does when it does not hold."
+    },
+    "RoutineSettings": {
+      "type": "object",
+      "properties": {
+        "endsOn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The last day it runs on (`2026-12-31`), in its time zone; none runs on.",
+          "default": null
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoutineInput"
+          },
+          "default": []
+        },
+        "missed": {
+          "$ref": "#/$defs/Missed",
+          "default": "run"
+        },
+        "carryReport": {
+          "type": "boolean",
+          "description": "Each run is given what the last run that ended well reported, to say what changed.",
+          "default": false
+        },
+        "onStartup": {
+          "type": "boolean",
+          "description": "It also runs once each time the server starts.",
+          "default": false
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The model its runs use; none is the bot's.",
+          "default": null
+        }
+      },
+      "description": "How a routine runs, besides what and when."
+    },
+    "RoutineInput": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "A value the routine's prompt and steps name as `{{name}}`; a run started by hand may give another."
+    },
+    "Missed": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": []
+        },
+        {
+          "type": "string",
+          "const": "run",
+          "description": "It runs once when the server is up again."
+        },
+        {
+          "type": "string",
+          "const": "skip",
+          "description": "The time is recorded as skipped and the next one is waited for."
+        }
+      ],
+      "description": "What a routine does when its time came while the server was off."
     },
     "Card": {
       "type": "object",
@@ -3091,6 +3188,17 @@
             "$ref": "#/$defs/RoutineStep"
           },
           "default": null
+        },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoutineSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -3151,6 +3259,18 @@
           "items": {
             "$ref": "#/$defs/RoutineStep"
           },
+          "default": null
+        },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RoutineSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "All of them at once.",
           "default": null
         }
       },

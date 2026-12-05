@@ -51,6 +51,7 @@ mod prefs;
 mod text;
 mod routine;
 mod routine_flow;
+mod routine_settings;
 mod servers;
 mod shell;
 mod skills;
@@ -1698,6 +1699,8 @@ impl Host {
             || self.routine_page.kind_open
             || self.routine_page.menu.is_some()
             || self.routine_page.editing.is_some()
+            || self.routine_page.set.missed_open
+            || self.routine_page.sheet.is_some()
             || self.model_menu.is_some();
         self.asking = None;
         self.model_menu = None;
@@ -1711,15 +1714,18 @@ impl Host {
         self.bot_panel.share_open = None;
         self.settings.select_open = None;
         self.form_open = None;
-        self.routine_page.kind_open = false;
         self.routine_page.menu = None;
+        // A menu open over a window closes alone; Escape again closes the window.
+        let menu_was_open = std::mem::take(&mut self.routine_page.kind_open) | std::mem::take(&mut self.routine_page.set.missed_open);
         // A menu open inside a box's window closes first; then the window.
         if let Some(e) = &mut self.routine_page.editing
             && e.open.is_some()
         {
             e.open = None;
-        } else if self.routine_page.editing.is_some() && !self.routine_page.kind_open {
+        } else if self.routine_page.editing.is_some() && !menu_was_open {
             self.drop_edit();
+        } else if self.routine_page.sheet.is_some() && !menu_was_open {
+            self.routine_page.sheet = None;
         }
         open
     }

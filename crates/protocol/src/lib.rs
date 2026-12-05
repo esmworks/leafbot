@@ -1390,6 +1390,86 @@ pub struct Routine {
     /// What runs after its own prompt, in order.
     #[serde(default)]
     pub steps: Vec<RoutineStep>,
+    #[serde(default)]
+    pub settings: RoutineSettings,
+    /// The secret part of the address that starts a run from outside (`POST /api/hooks/routines/{id}/{token}`);
+    /// none when it has no such address. Only its owner is sent it.
+    #[serde(default)]
+    pub webhook: Option<String>,
+}
+
+/// What a routine does when its time came while the server was off.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Missed {
+    /// It runs once when the server is up again.
+    #[default]
+    Run,
+    /// The time is recorded as skipped and the next one is waited for.
+    Skip,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// A value the routine's prompt and steps name as `{{name}}`; a run started by hand may give another.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineInput {
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+/// How a routine runs, besides what and when.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineSettings {
+    /// The last day it runs on (`2026-12-31`), in its time zone; none runs on.
+    #[serde(default)]
+    pub ends_on: Option<String>,
+    #[serde(default)]
+    pub inputs: Vec<RoutineInput>,
+    #[serde(default)]
+    pub missed: Missed,
+    /// Each run is given what the last run that ended well reported, to say what changed.
+    #[serde(default)]
+    pub carry_report: bool,
+    /// It also runs once each time the server starts.
+    #[serde(default)]
+    pub on_startup: bool,
+    /// The model its runs use; none is the bot's.
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+/// `POST /api/routines/{routine}/run`: values for `{{name}}` that this run uses instead of the routine's own.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRoutine {
+    #[serde(default)]
+    pub inputs: Vec<RoutineInput>,
+}
+
+/// A saved state of what a routine does, kept each time its prompt, steps or model changed.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineVersion {
+    pub id: String,
+    /// When it was saved, Unix milliseconds.
+    pub at: i64,
+    pub prompt: String,
+    #[serde(default)]
+    pub steps: Vec<RoutineStep>,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+/// `GET /api/routines/{routine}/versions`, newest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineVersions {
+    pub versions: Vec<RoutineVersion>,
 }
 
 /// What a step of a routine is.
@@ -1476,6 +1556,8 @@ pub struct NewRoutine {
     pub enabled: Option<bool>,
     #[serde(default)]
     pub steps: Option<Vec<RoutineStep>>,
+    #[serde(default)]
+    pub settings: Option<RoutineSettings>,
 }
 
 /// `PATCH /api/routines/{routine}`: the fields given change.
@@ -1494,6 +1576,9 @@ pub struct EditRoutine {
     pub enabled: Option<bool>,
     #[serde(default)]
     pub steps: Option<Vec<RoutineStep>>,
+    /// All of them at once.
+    #[serde(default)]
+    pub settings: Option<RoutineSettings>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]

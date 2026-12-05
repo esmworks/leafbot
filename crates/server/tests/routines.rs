@@ -108,7 +108,7 @@ async fn the_scheduler_runs_each_slot_once_and_skips_rather_than_piles_up() {
     let s = Server::start(dir.path()).await;
     let chat = s.chat().await;
     let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
-    let body = json!({ "name": "Nöbet", "prompt": "slow check", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC" });
+    let body = json!({ "name": "Nöbet", "prompt": "slow check", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC", "settings": { "missed": "skip" } });
     let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
     let r: Routine = serde_json::from_str(&body).unwrap();
     let slot = r.next_run_at.unwrap();
@@ -363,5 +363,152 @@ async fn steps_that_cannot_run_are_not_saved() {
     assert_eq!(status, 200, "{body}");
     assert!(serde_json::from_str::<Routine>(&body).unwrap().steps.is_empty());
     assert_eq!(routine(&s, &r.id).await.prompt, "B");
+    s.shutdown().await;
+}
+
+/// The full output a run's step at `position` gave, as the table keeps it.
+async fn output(s: &Server, run: &str, position: u32) -> String {
+    sqlx::query_scalar("SELECT output FROM routine_step_runs WHERE run = ? AND position = ?")
+        .bind(run)
+        .bind(position as i64)
+        .fetch_one(&s.app.hub.read)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn inputs_fill_a_run_and_a_run_by_hand_or_by_call_brings_its_own_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let path = format!("/api/bots/{bot}/routines");
+    let make = |settings: Value| {
+        json!({ "name": "Hava", "prompt": "Hava durumu {{sehir}} için, {{yok}} kalsın.", "schedule": { "type": "daily", "time": "09:00" },
+                "timezone": "UTC", "settings": settings, "steps": [{ "id": "s1", "kind": "notify", "text": "Rapor: {{sehir}}" }] })
+        .to_string()
+    };
+    for bad in [json!({ "inputs": [{ "name": "1a", "value": "x" }] }), json!({ "inputs": [{ "name": "a" }, { "name": "a" }] }), json!({ "endsOn": "31.12.2026" })] {
+        let (status, body) = s.http("POST", &path, Some(&make(bad)), &[]).await;
+        assert_eq!(status, 400, "{body}");
+    }
+    let (status, body) = s.http("POST", &path, Some(&make(json!({ "inputs": [{ "name": "sehir", "value": "Ankara" }], "carryReport": true }))), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    assert_eq!(r.settings.missed, protocol::Missed::Run, "a new routine runs a time the server was off for");
+
+    // Its own value, and in a step's words too; a name with no input stays as written.
+    let (_, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+    let first: RoutineRun = serde_json::from_str(&body).unwrap();
+    until_ended(&s, &r.id, &first.id).await;
+    let said = output(&s, &first.id, 0).await;
+    assert!(said.contains("Hava durumu Ankara için, {{yok}} kalsın."), "{said}");
+    assert!(!said.contains("<last-report>"), "the first run has no report to build on: {said}");
+    assert_eq!(output(&s, &first.id, 1).await, "Rapor: Ankara");
+
+    // A run by hand with another value for it; a name the routine does not have is dropped. It builds on the last report.
+    let ask = json!({ "inputs": [{ "name": "sehir", "value": "İzmir" }, { "name": "yok", "value": "sızdı" }] }).to_string();
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), Some(&ask), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let second: RoutineRun = serde_json::from_str(&body).unwrap();
+    until_ended(&s, &r.id, &second.id).await;
+    let said = output(&s, &second.id, 0).await;
+    assert!(said.contains("Hava durumu İzmir için, {{yok}} kalsın.") && !said.contains("sızdı"), "{said}");
+    assert!(said.contains("<last-report>") && said.contains("Rapor: Ankara"), "{said}");
+
+    // The outside address: none until made, the wrong token is not found, a call's words reach the run as data.
+    let hook = |token: &str| format!("/api/hooks/routines/{}/{token}", r.id);
+    assert_eq!(s.http("POST", &hook("nope"), Some("x"), &[("Authorization", "")]).await.0, 404);
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/webhook", r.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let token = serde_json::from_str::<Routine>(&body).unwrap().webhook.unwrap();
+    assert_eq!(s.http("POST", &hook("nope"), Some("x"), &[("Authorization", "")]).await.0, 404);
+    let (status, body) = s.http("POST", &hook(&token), Some("Sipariş 42 geldi"), &[("Authorization", ""), ("Content-Type", "text/plain")]).await;
+    assert_eq!(status, 202, "{body}");
+    let called: RoutineRun = serde_json::from_str(&body).unwrap();
+    until_ended(&s, &r.id, &called.id).await;
+    let said = output(&s, &called.id, 0).await;
+    assert!(said.contains("<given>\nSipariş 42 geldi\n</given>"), "{said}");
+    // Taken away, the address stops working.
+    let (status, body) = s.http("DELETE", &format!("/api/routines/{}/webhook", r.id), None, &[]).await;
+    assert!(status == 200 && serde_json::from_str::<Routine>(&body).unwrap().webhook.is_none(), "{body}");
+    assert_eq!(s.http("POST", &hook(&token), Some("x"), &[("Authorization", "")]).await.0, 404);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_time_the_server_was_off_runs_once_and_no_time_comes_after_the_last_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let body = json!({ "name": "Nöbet", "prompt": "Kontrol et.", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC" });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    let now = server::now_ms();
+    set_next(dir.path(), &r.id, now - 3 * 3_600_000).await;
+    server::routines::tick(&s.app, now).await.unwrap();
+    let list = runs(&s, &r.id).await;
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_ne!(list[0].status, RunStatus::Skipped, "{list:?}");
+    until_ended(&s, &r.id, &list[0].id).await;
+
+    // A last day already past: nothing more is planned, though it stays on.
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"settings":{"endsOn":"2020-01-01"}}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let ended: Routine = serde_json::from_str(&body).unwrap();
+    assert!(ended.enabled && ended.next_run_at.is_none(), "{ended:?}");
+    let (_, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"settings":{"endsOn":"2099-01-01"}}"#), &[]).await;
+    assert!(serde_json::from_str::<Routine>(&body).unwrap().next_run_at.is_some(), "{body}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn each_change_of_what_a_routine_does_is_kept_as_a_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let body = json!({ "name": "Özet", "prompt": "Birinci.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC" });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    let at = format!("/api/routines/{}", r.id);
+    for change in [r#"{"name":"Yeni ad"}"#, r#"{"prompt":"İkinci."}"#, r#"{"settings":{"model":"haiku"}}"#] {
+        assert_eq!(s.http("PATCH", &at, Some(change), &[]).await.0, 200);
+    }
+    let (status, body) = s.http("GET", &format!("/api/routines/{}/versions", r.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let v = serde_json::from_str::<protocol::RoutineVersions>(&body).unwrap().versions;
+    // A new name is not a change of what it does.
+    let seen: Vec<(&str, Option<&str>)> = v.iter().map(|v| (v.prompt.as_str(), v.model.as_deref())).collect();
+    assert_eq!(seen, [("İkinci.", Some("haiku")), ("İkinci.", None), ("Birinci.", None)]);
+    // Its chat's agent starts on the routine's model.
+    assert_eq!(server::routines::model_of_chat(&s.app, &r.chat).await.as_deref(), Some("haiku"));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_routine_that_asks_for_it_runs_once_as_the_server_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let mut ids = Vec::new();
+    for on_startup in [true, false] {
+        let body = json!({ "name": "Açılış", "prompt": "Kontrol et.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+                           "settings": { "onStartup": on_startup } });
+        let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+        ids.push(serde_json::from_str::<Routine>(&body).unwrap().id);
+    }
+    s.shutdown().await;
+    let s = Server::start(dir.path()).await;
+    for _ in 0..500 {
+        if !runs(&s, &ids[0]).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(runs(&s, &ids[0]).await.len(), 1);
+    assert!(runs(&s, &ids[1]).await.is_empty());
     s.shutdown().await;
 }

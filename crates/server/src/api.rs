@@ -53,6 +53,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/run", post(run_routine))
         .route("/api/routines/{routine}/runs", get(routine_runs))
         .route("/api/routines/{routine}/health", get(routine_health))
+        .route("/api/routines/{routine}/versions", get(routine_versions))
+        .route("/api/routines/{routine}/webhook", post(new_routine_webhook).delete(drop_routine_webhook))
         .route("/api/meetings", get(list_meetings).post(new_meeting))
         .route("/api/meetings/{id}", get(get_meeting).delete(delete_meeting))
         .route("/api/meetings/{id}/minutes", post(rewrite_meeting))
@@ -128,6 +130,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/sessions/ticket", post(ticket))
         // Azure Bot Service calls this; the Bot Framework's signed token stands for the access key.
         .route("/api/teams/{bot}/messages", post(crate::teams::messages))
+        // The token in the path stands for the access key, for one routine only.
+        .route("/api/hooks/routines/{routine}/{token}", post(routine_hook))
         .route(crate::mcp::PATH, post(crate::mcp::handle))
         .route(crate::mcp::CONNECTION_PATH, post(crate::mcp::handle_connection))
         // The browser comes back here from a sign-in; the single-use `state` it carries stands for the person.
@@ -371,7 +375,7 @@ async fn add_starter(
     }
     let timezone = given.timezone.filter(|t| crate::schedule::time_zone(t).is_ok()).unwrap_or_else(|| "UTC".into());
     for r in starter.routines {
-        let new = protocol::NewRoutine { name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: timezone.clone(), enabled: Some(false), steps: None };
+        let new = protocol::NewRoutine { name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: timezone.clone(), enabled: Some(false), steps: None, settings: None };
         crate::routines::create(&app, &me.id, &made.bot, &new).await?;
     }
     Ok(Json(made))
@@ -1495,13 +1499,72 @@ async fn delete_routine(State(app): State<AppState>, axum::Extension(me): axum::
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The body is optional: an empty one runs with the routine's own values.
 async fn run_routine(
     State(app): State<AppState>,
     axum::Extension(me): axum::Extension<Person>,
     Path(id): Path<String>,
+    body: axum::body::Bytes,
 ) -> Result<Json<protocol::RoutineRun>, Failure> {
     let routine = own_routine(&app, &me, &id).await?;
-    Ok(Json(crate::routines::run_now(&app, &me.id, &routine).await?))
+    let ask: protocol::RunRoutine = if body.iter().all(u8::is_ascii_whitespace) {
+        Default::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|e| bad(Text::with(Key::RoutineRunBody, [("why", e.to_string())])))?
+    };
+    Ok(Json(crate::routines::run_now(&app, &me.id, &routine, &ask.inputs).await?))
+}
+
+async fn routine_versions(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+) -> Result<Json<protocol::RoutineVersions>, Failure> {
+    own_routine(&app, &me, &id).await?;
+    Ok(Json(protocol::RoutineVersions { versions: crate::routines::versions(&app, &id).await? }))
+}
+
+async fn new_routine_webhook(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+) -> Result<Json<protocol::Routine>, Failure> {
+    let routine = own_routine(&app, &me, &id).await?;
+    Ok(Json(crate::routines::set_webhook(&app, &me.id, routine).await?))
+}
+
+async fn drop_routine_webhook(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+) -> Result<Json<protocol::Routine>, Failure> {
+    let routine = own_routine(&app, &me, &id).await?;
+    Ok(Json(crate::routines::clear_webhook(&app, &me.id, routine).await?))
+}
+
+/// A run started from outside: the token is checked before the body is read, and the body (plain words, at most
+/// [`crate::routines::GIVEN_MAX`] characters) goes to the run as data.
+async fn routine_hook(
+    State(app): State<AppState>,
+    Path((id, token)): Path<(String, String)>,
+    body: axum::body::Body,
+) -> Result<(StatusCode, Json<protocol::RoutineRun>), Failure> {
+    let gone = || Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchRoutine.into());
+    let Some((owner, routine)) = crate::routines::get(&app, &id).await? else { return Err(gone()) };
+    let Some(kept) = routine.webhook.as_deref() else { return Err(gone()) };
+    if !same(kept.as_bytes(), token.as_bytes()) {
+        return Err(gone());
+    }
+    let limit = crate::routines::GIVEN_MAX * 4;
+    let bytes = axum::body::to_bytes(body, limit)
+        .await
+        .map_err(|_| Failure(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::BadRequest, Text::with(Key::HookTooLong, [("max", crate::routines::GIVEN_MAX.to_string())])))?;
+    let given: String = String::from_utf8_lossy(&bytes).chars().take(crate::routines::GIVEN_MAX).collect();
+    match crate::routines::run_from_hook(&app, &owner, &routine, given).await {
+        Ok(run) => Ok((StatusCode::ACCEPTED, Json(run))),
+        Err(crate::notes::Error::Refused(why)) => Err(Failure(StatusCode::TOO_MANY_REQUESTS, ErrorCode::Busy, why)),
+        Err(e) => Err(e.into()),
+    }
 }
 
 async fn routine_runs(

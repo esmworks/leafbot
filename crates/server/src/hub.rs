@@ -1084,6 +1084,9 @@ impl Hub {
                 next_run_at: None,
                 last_run_at: r.last_run_at,
                 steps: Vec::new(),
+                // As the table keeps a routine saved without settings.
+                settings: protocol::RoutineSettings { missed: protocol::Missed::Skip, ..Default::default() },
+                webhook: None,
             };
             events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Routine { rev, routine: Box::new(routine) }).await?);
             written.routines += 1;
