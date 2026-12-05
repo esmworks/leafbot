@@ -1,0 +1,1013 @@
+//! The `codex` agent over its app-server protocol (`codex app-server`, JSON-RPC lines on standard input and
+//! output), one process per chat, for people signed in to Codex with their ChatGPT account or an OpenAI key.
+//!
+//! **Home and login.** Each chat's process gets a Codex home of its own (`CODEX_HOME`) inside the chat's private
+//! folder. The person's own `~/.codex` is never used as the home, because it holds their `config.toml` (servers,
+//! hooks, overrides), their global `AGENTS.md` and their plugins, none of which may reach bots, and no `-c` switch
+//! or thread parameter turns those off. Only the login comes from outside: `auth.json` in the home is a link to the
+//! login home's (the server user's `~/.codex` unless configured), so there is one login and a token Codex renews
+//! is renewed for everyone. Should Codex ever replace the link with a file of its own, that file holds the newest
+//! token and is moved back over the login before the link is made again, so renewing in a bot's home does not sign
+//! the person out of their own Codex. The home's `config.toml` is written by the server at every start: no
+//! plugins, apps, browser or computer tools, no memories, no project-root search above the bot's folder (so a
+//! `.git` and an `AGENTS.md` further up never apply), no history file, and the server's key kept out of the
+//! commands a bot runs. The person's own skills (`~/.agents/skills`, found through `HOME`) are switched off in that
+//! config when the process starts; the bot's own skills live in its folder and stay.
+//!
+//! **Tools without asking.** Threads run with the `workspace-write` sandbox on the bot's folder (network on) and
+//! approval policy `never`: what fits in the sandbox runs, what would need leaving it is refused by Codex itself.
+//! The server's MCP tools are approved in their server's configuration. Whatever still asks (a command that wants
+//! out of the sandbox, a patch outside the folder, a permission grant, a question) is answered with a refusal,
+//! since nobody is there to answer; the turn then goes on without it and never waits on a request.
+//!
+//! **MCP and its key.** The server's tools (and the person's connections) are given in the thread's `config` as
+//! HTTP servers whose bearer token Codex reads from the `ORB_MCP_KEY` environment variable of the process: the
+//! key is neither on a command line nor in a file.
+//!
+//! Codex names a thread itself. The chat keeps that name in its private folder and resumes the thread with it in
+//! the next process; a thread that is gone is started again.
+
+use crate::{ChatSetup, End, Event, MCP_TOOL_TIMEOUT, ModelUsage, PASSED_ENV, Usage, write_private};
+use serde_json::{Value, json};
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+/// How the server starts `codex`. Shared by every chat.
+#[derive(Debug, Clone)]
+pub struct CodexConfig {
+    pub bin: PathBuf,
+    /// Where the login is: a folder with Codex's `auth.json`. The server user's `~/.codex` when not set.
+    pub login_home: Option<PathBuf>,
+    /// When set, every line read from the agent and written to it is appended here as JSON
+    /// (`{"dir":"in"|"out","line":…}`), for recording fixtures.
+    pub transcript: Option<PathBuf>,
+}
+
+impl Default for CodexConfig {
+    fn default() -> Self {
+        CodexConfig { bin: "codex".into(), login_home: None, transcript: None }
+    }
+}
+
+impl CodexConfig {
+    fn login_home(&self) -> PathBuf {
+        self.login_home.clone().unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"))
+    }
+}
+
+/// The environment variable the MCP servers' bearer token is read from.
+const KEY_VAR: &str = "ORB_MCP_KEY";
+
+/// How long a new process may take to start and open its thread.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long a turn that was asked to stop may take to end before the process is closed instead.
+const STOP_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The home's `config.toml`: see the module comment.
+const HOME_CONFIG: &str = r#"# Written by the server at every start; the person's own Codex settings do not apply to bots.
+project_root_markers = []
+check_for_update_on_startup = false
+
+[history]
+persistence = "none"
+
+[features]
+plugins = false
+apps = false
+browser_use = false
+computer_use = false
+memories = false
+
+[shell_environment_policy]
+inherit = "all"
+exclude = ["ORB_*"]
+"#;
+
+/// Where a process is on its way to the first turn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Phase {
+    Initialize(u64),
+    /// Reading the skills the person has of their own, to switch them off.
+    Skills(u64),
+    /// Switching them off: answers still to come.
+    Switching(usize),
+    /// `thread/resume` (with `resuming`) or `thread/start`.
+    Thread { id: u64, resuming: bool },
+    /// Turns can be sent; the id of the running turn's `turn/start`, until it is answered.
+    Ready { start: Option<u64> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Deadline {
+    Setup,
+    Stop,
+}
+
+/// Token counts as Codex adds them up for a thread. Input includes what was read from and written to the cache.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Totals {
+    input: u64,
+    cached: u64,
+    cache_write: u64,
+    output: u64,
+}
+
+impl Totals {
+    fn of(v: &Value) -> Totals {
+        let n = |k: &str| v[k].as_u64().unwrap_or(0);
+        Totals { input: n("inputTokens"), cached: n("cachedInputTokens"), cache_write: n("cacheWriteInputTokens"), output: n("outputTokens") }
+    }
+
+    fn since(self, before: Totals) -> Totals {
+        Totals {
+            input: self.input.saturating_sub(before.input),
+            cached: self.cached.saturating_sub(before.cached),
+            cache_write: self.cache_write.saturating_sub(before.cache_write),
+            output: self.output.saturating_sub(before.output),
+        }
+    }
+}
+
+pub struct Codex {
+    config: CodexConfig,
+    setup: ChatSetup,
+    process: Option<Process>,
+    phase: Phase,
+    deadline: Option<(Instant, Deadline)>,
+    /// Codex's id of the chat's thread, once it is open.
+    thread: Option<String>,
+    /// The model the thread runs on, as Codex names it.
+    model: Option<String>,
+    next_id: u64,
+    queue: VecDeque<Event>,
+    running: bool,
+    stop_requested: bool,
+    /// The turn's text while the process gets ready for it.
+    waiting: Option<String>,
+    /// The running turn's id, once Codex names it, and whether a stop is to be sent when it does.
+    turn: Option<String>,
+    interrupt_due: bool,
+    /// Tool items of the turn that began, so one that is only reported done is still shown.
+    tools: HashSet<String>,
+    /// Whether the turn wrote text, and whether the next text starts a paragraph (it follows a tool or opens
+    /// another message).
+    wrote: bool,
+    separate_next: bool,
+    /// The turn's own totals so far, and the totals before it: the last the thread had reached (its previous turn,
+    /// or what Codex repeats when a thread is resumed).
+    ours: Option<Totals>,
+    before: Option<Totals>,
+    carried: Option<Totals>,
+    failure: Option<String>,
+}
+
+struct Process {
+    child: Child,
+    to_cli: mpsc::UnboundedSender<String>,
+    lines: mpsc::Receiver<String>,
+    stderr: Arc<Mutex<VecDeque<String>>>,
+}
+
+impl Codex {
+    pub fn new(config: CodexConfig, setup: ChatSetup) -> Self {
+        Codex {
+            config,
+            setup,
+            process: None,
+            phase: Phase::Ready { start: None },
+            deadline: None,
+            thread: None,
+            model: None,
+            next_id: 0,
+            queue: VecDeque::new(),
+            running: false,
+            stop_requested: false,
+            waiting: None,
+            turn: None,
+            interrupt_due: false,
+            tools: HashSet::new(),
+            wrote: false,
+            separate_next: false,
+            ours: None,
+            before: None,
+            carried: None,
+            failure: None,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.process.is_some()
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.process.as_ref().and_then(|p| p.child.id())
+    }
+
+    pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.running, "a turn is already running");
+        self.stop_requested = false;
+        self.turn = None;
+        self.interrupt_due = false;
+        self.tools.clear();
+        self.wrote = false;
+        self.separate_next = false;
+        self.ours = None;
+        self.failure = None;
+        self.forget_exited();
+        self.before = self.carried;
+        if self.process.is_none() {
+            self.process = Some(self.spawn()?);
+            self.carried = None;
+            self.before = None;
+            self.deadline = Some((Instant::now() + SETUP_TIMEOUT, Deadline::Setup));
+            let id = self.request(
+                "initialize",
+                json!({ "clientInfo": { "name": "openrustbot", "title": "Leaf Bot", "version": env!("CARGO_PKG_VERSION") }, "capabilities": { "experimentalApi": false } }),
+            );
+            self.phase = Phase::Initialize(id);
+            self.waiting = Some(text.to_owned());
+        } else {
+            self.send_turn(text);
+        }
+        self.running = true;
+        Ok(())
+    }
+
+    pub async fn next_event(&mut self) -> Option<Event> {
+        loop {
+            if let Some(event) = self.queue.pop_front() {
+                if matches!(event, Event::Ended(_)) {
+                    self.running = false;
+                    self.waiting = None;
+                    self.deadline = None;
+                }
+                return Some(event);
+            }
+            if !self.running {
+                return std::future::pending().await;
+            }
+            let Some(process) = self.process.as_mut() else {
+                self.queue.push_back(Event::Ended(End::Failed("The agent is not running.".into())));
+                continue;
+            };
+            let line = match self.deadline {
+                Some((at, kind)) => match tokio::time::timeout_at(at, process.lines.recv()).await {
+                    Ok(line) => line,
+                    Err(_) => {
+                        match kind {
+                            Deadline::Setup => self.fail_setup("Codex did not get ready in time.").await,
+                            // The turn did not end after the stop: the process goes, and so does the turn.
+                            Deadline::Stop => {
+                                self.close_process().await;
+                                self.queue.push_back(Event::Ended(End::Stopped));
+                            }
+                        }
+                        continue;
+                    }
+                },
+                None => process.lines.recv().await,
+            };
+            match line {
+                Some(line) => self.feed(&line).await,
+                None => {
+                    let mut process = self.process.take().unwrap();
+                    self.phase = Phase::Ready { start: None };
+                    self.carried = None;
+                    let status = tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await;
+                    let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
+                    tracing::warn!(?status, stderr = %tail.join("\n"), "codex exited during a turn");
+                    let reason = match tail.iter().rev().find(|l| !l.trim().is_empty()) {
+                        Some(last) => format!("The agent stopped unexpectedly: {last}"),
+                        None => "The agent stopped unexpectedly.".into(),
+                    };
+                    self.queue.push_back(Event::Ended(if self.stop_requested { End::Stopped } else { End::Failed(reason) }));
+                }
+            }
+        }
+    }
+
+    /// One line of output, in whatever phase the process is. Requests and notifications both carry a `method`;
+    /// only a request carries an id of the server's own, which is echoed back as it came.
+    async fn feed(&mut self, line: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            tracing::debug!(line, "codex printed a line that is not JSON");
+            return;
+        };
+        match (v.get("method").and_then(Value::as_str), v.get("id")) {
+            (Some(method), Some(id)) => self.answer(method, id.clone(), &v["params"]),
+            (Some(method), None) => self.notification(method, &v["params"]),
+            (None, Some(id)) => {
+                let id = id.as_u64().unwrap_or(u64::MAX);
+                self.response(id, &v).await;
+            }
+            (None, None) => {}
+        }
+    }
+
+    /// A request of the agent's. Every one is answered, so no turn waits on it; what asks for leaving the sandbox
+    /// or for a person is refused.
+    fn answer(&mut self, method: &str, id: Value, params: &Value) {
+        let result = match method {
+            "item/commandExecution/requestApproval" => {
+                tracing::info!(command = %params["command"], "codex asked to run a command outside its sandbox; refused");
+                Ok(json!({ "decision": "decline" }))
+            }
+            "item/fileChange/requestApproval" => {
+                tracing::info!(root = %params["grantRoot"], "codex asked to change files outside its folder; refused");
+                Ok(json!({ "decision": "decline" }))
+            }
+            "item/permissions/requestApproval" => {
+                tracing::info!(reason = %params["reason"], "codex asked for more permissions; refused");
+                Ok(json!({ "permissions": {}, "scope": "turn" }))
+            }
+            // The question has no one to answer it.
+            "item/tool/requestUserInput" => Ok(json!({ "answers": {} })),
+            // A tool of the server's own asking whether it may run is answered yes; anything else a server asks
+            // is a form for a person.
+            "mcpServer/elicitation/request" => {
+                let ours = params["serverName"].as_str().is_some_and(|s| self.server_names().iter().any(|n| n == s));
+                let approval = params["_meta"]["codex_approval_kind"].as_str() == Some("mcp_tool_call");
+                Ok(json!({ "action": if ours && approval { "accept" } else { "decline" } }))
+            }
+            "item/tool/call" => Ok(json!({ "success": false, "errorMessage": "This chat has no client tools." })),
+            "applyPatchApproval" | "execCommandApproval" => Ok(json!({ "decision": "denied" })),
+            _ => Err(json!({ "code": -32601, "message": format!("method not found: {method}") })),
+        };
+        let reply = match result {
+            Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+            Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+        };
+        self.send(reply);
+    }
+
+    fn server_names(&self) -> Vec<String> {
+        self.setup.mcp.iter().flat_map(|m| m.servers().into_iter().map(|(name, _)| name)).collect()
+    }
+
+    /// What the running turn reports. Events of other turns (Codex repeats the last usage of a thread when it is
+    /// resumed) are not this turn's.
+    fn notification(&mut self, method: &str, p: &Value) {
+        if !matches!(self.phase, Phase::Ready { .. }) {
+            return;
+        }
+        if method == "thread/tokenUsage/updated" {
+            if p["threadId"].as_str() != self.thread.as_deref() {
+                return;
+            }
+            let total = Totals::of(&p["tokenUsage"]["total"]);
+            if self.turn.is_some() && p["turnId"].as_str() == self.turn.as_deref() {
+                self.ours = Some(total);
+            } else if self.ours.is_none() {
+                self.before = Some(total);
+            }
+            return;
+        }
+        if method == "error" {
+            if p["turnId"].as_str() == self.turn.as_deref() && p["willRetry"].as_bool() == Some(false) {
+                self.failure = Some(error_text(&p["error"]));
+            }
+            return;
+        }
+        if method == "turn/started" {
+            if self.turn.is_none() && p["threadId"].as_str() == self.thread.as_deref() {
+                self.turn_known(p["turn"]["id"].as_str());
+            }
+            return;
+        }
+        let turn = p["turnId"].as_str().or_else(|| p["turn"]["id"].as_str());
+        if !self.running || self.turn.is_none() || turn != self.turn.as_deref() {
+            return;
+        }
+        match method {
+            "item/agentMessage/delta" => {
+                let Some(text) = p["delta"].as_str().filter(|t| !t.is_empty()) else { return };
+                let text = if self.separate_next && self.wrote { format!("\n\n{text}") } else { text.to_owned() };
+                self.separate_next = false;
+                self.wrote = true;
+                self.queue.push_back(Event::Text(text));
+            }
+            "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+                if let Some(text) = p["delta"].as_str().filter(|t| !t.is_empty()) {
+                    self.queue.push_back(Event::Thought(text.to_owned()));
+                }
+            }
+            "item/reasoning/summaryPartAdded" => {
+                if p["summaryIndex"].as_i64().unwrap_or(0) > 0 {
+                    self.queue.push_back(Event::Thought("\n\n".into()));
+                }
+            }
+            "item/started" => self.item(&p["item"], false),
+            "item/completed" => self.item(&p["item"], true),
+            "turn/completed" => self.completed(&p["turn"]),
+            _ => {}
+        }
+    }
+
+    fn item(&mut self, item: &Value, done: bool) {
+        let kind = item["type"].as_str().unwrap_or("");
+        let id = item["id"].as_str().unwrap_or_default().to_owned();
+        if kind == "agentMessage" {
+            // A message after tools, or after another message, is a paragraph of its own.
+            if !done {
+                self.separate_next = true;
+            }
+            return;
+        }
+        let name = match kind {
+            "commandExecution" => "bash".to_owned(),
+            "fileChange" => "edit".to_owned(),
+            "webSearch" => "websearch".to_owned(),
+            "imageView" => "read".to_owned(),
+            "mcpToolCall" => format!("mcp__{}__{}", item["server"].as_str().unwrap_or("mcp"), item["tool"].as_str().unwrap_or("tool")),
+            "dynamicToolCall" => item["tool"].as_str().unwrap_or("tool").to_owned(),
+            "collabAgentToolCall" => "agent".to_owned(),
+            _ => return,
+        };
+        if self.tools.insert(id.clone()) {
+            self.separate_next = true;
+            self.queue.push_back(Event::ToolStarted { id: id.clone(), name });
+        }
+        if done {
+            let failed = matches!(item["status"].as_str(), Some("failed" | "declined"));
+            self.queue.push_back(Event::ToolEnded { id, failed });
+        }
+    }
+
+    /// The turn's end: its usage, then how it ended.
+    fn completed(&mut self, turn: &Value) {
+        let end = match turn["status"].as_str() {
+            Some("interrupted") => End::Stopped,
+            Some("failed") => End::Failed(match turn["error"].as_object() {
+                Some(_) => error_text(&turn["error"]),
+                None => self.failure.take().unwrap_or_else(|| "The turn failed.".into()),
+            }),
+            _ if self.stop_requested => End::Stopped,
+            _ => End::Done,
+        };
+        if let Some(usage) = self.usage() {
+            self.queue.push_back(Event::Usage(usage));
+        }
+        self.carried = self.ours.or(self.carried);
+        self.phase = Phase::Ready { start: None };
+        self.deadline = None;
+        self.queue.push_back(Event::Ended(end));
+    }
+
+    /// The turn's tokens: what the thread's totals rose by. Codex counts cached input inside `inputTokens`; here it
+    /// is taken out, so the four counts do not overlap, as the other engines report them. Reasoning tokens are not
+    /// added to the output: they are taken to be part of it.
+    fn usage(&self) -> Option<Usage> {
+        let now = self.ours?;
+        let t = now.since(self.before.unwrap_or_default());
+        let m = ModelUsage {
+            model: self.setup.model.clone().filter(|m| !m.trim().is_empty()).or_else(|| self.model.clone()).unwrap_or_default(),
+            input_tokens: t.input.saturating_sub(t.cached + t.cache_write),
+            output_tokens: t.output,
+            cache_read_tokens: t.cached,
+            cache_write_tokens: t.cache_write,
+            cost_usd: None,
+        };
+        (!m.is_empty()).then(|| Usage { models: vec![m] })
+    }
+
+    async fn response(&mut self, id: u64, v: &Value) {
+        let error = v.get("error").filter(|e| !e.is_null());
+        match self.phase {
+            Phase::Initialize(want) if want == id => {
+                if let Some(e) = error {
+                    return self.fail_setup(&format!("Codex did not start: {}", error_text(e))).await;
+                }
+                self.send(json!({ "jsonrpc": "2.0", "method": "initialized" }));
+                let next = self.request("skills/list", json!({ "cwds": [self.setup.workdir.display().to_string()], "forceReload": true }));
+                self.phase = Phase::Skills(next);
+            }
+            Phase::Skills(want) if want == id => {
+                let paths: Vec<String> = v["result"]["data"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|d| d["skills"].as_array().into_iter().flatten())
+                    .filter(|s| s["scope"].as_str() == Some("user") && s["enabled"].as_bool() != Some(false))
+                    .filter_map(|s| s["path"].as_str().map(str::to_owned))
+                    .collect();
+                if let Some(e) = error {
+                    tracing::warn!("cannot list codex's skills: {}", error_text(e));
+                }
+                if paths.is_empty() {
+                    return self.open_thread();
+                }
+                for path in &paths {
+                    self.request("skills/config/write", json!({ "path": path, "enabled": false }));
+                }
+                self.phase = Phase::Switching(paths.len());
+            }
+            Phase::Switching(left) => {
+                if let Some(e) = error {
+                    tracing::warn!("cannot switch off a skill: {}", error_text(e));
+                }
+                if left <= 1 {
+                    self.open_thread();
+                } else {
+                    self.phase = Phase::Switching(left - 1);
+                }
+            }
+            Phase::Thread { id: want, resuming } if want == id => {
+                match error {
+                    // The thread is gone (its files were removed): the chat starts a new one.
+                    Some(e) if resuming => {
+                        tracing::info!("codex has no thread to resume ({}); starting a new one", error_text(e));
+                        self.forget_thread();
+                        return self.open_thread();
+                    }
+                    Some(e) => return self.fail_setup(&format!("Codex could not open the chat's thread: {}", error_text(e))).await,
+                    None => {}
+                }
+                let Some(thread) = v["result"]["thread"]["id"].as_str() else {
+                    return self.fail_setup("Codex opened a thread without an id.").await;
+                };
+                self.model = v["result"]["model"].as_str().map(str::to_owned);
+                if !resuming || self.thread.as_deref() != Some(thread) {
+                    if let Err(e) = self.keep_thread(thread) {
+                        tracing::warn!("cannot keep the codex thread's id: {e}");
+                    }
+                }
+                self.thread = Some(thread.to_owned());
+                self.ready();
+            }
+            Phase::Ready { start: Some(want) } if want == id => {
+                if let Some(e) = error {
+                    self.phase = Phase::Ready { start: None };
+                    self.queue.push_back(Event::Ended(End::Failed(error_text(e))));
+                    return;
+                }
+                self.phase = Phase::Ready { start: None };
+                if self.turn.is_none() {
+                    self.turn_known(v["result"]["turn"]["id"].as_str());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The running turn has its id: a stop asked for before is sent now.
+    fn turn_known(&mut self, id: Option<&str>) {
+        let Some(id) = id else { return };
+        self.turn = Some(id.to_owned());
+        if self.interrupt_due {
+            self.interrupt_due = false;
+            self.send_interrupt();
+        }
+    }
+
+    fn send_interrupt(&mut self) {
+        if let (Some(thread), Some(turn)) = (self.thread.clone(), self.turn.clone()) {
+            self.request("turn/interrupt", json!({ "threadId": thread, "turnId": turn }));
+        }
+    }
+
+    /// The thread is open: the turn waiting for it is sent.
+    fn ready(&mut self) {
+        self.deadline = None;
+        self.phase = Phase::Ready { start: None };
+        if self.stop_requested {
+            self.queue.push_back(Event::Ended(End::Stopped));
+        } else if let Some(text) = self.waiting.take() {
+            self.send_turn(&text);
+        }
+    }
+
+    /// Resumes the chat's thread when it has one, otherwise starts it. Either way with the bot's instructions and
+    /// the server's tools, which a resumed thread does not keep.
+    fn open_thread(&mut self) {
+        let cwd = self.setup.workdir.display().to_string();
+        let mut mcp = serde_json::Map::new();
+        for (name, url) in self.setup.mcp.iter().flat_map(|m| m.servers()) {
+            mcp.insert(
+                name,
+                json!({
+                    "url": url,
+                    "bearer_token_env_var": KEY_VAR,
+                    "tool_timeout_sec": MCP_TOOL_TIMEOUT.as_secs(),
+                    "startup_timeout_sec": 30,
+                    // The bot's own tools run without asking, as in the other engines.
+                    "default_tools_approval_mode": "approve",
+                }),
+            );
+        }
+        let mut params = json!({
+            "cwd": cwd,
+            "approvalPolicy": "never",
+            "sandbox": "workspace-write",
+            "config": { "mcp_servers": mcp, "sandbox_workspace_write": { "network_access": true } },
+        });
+        if let Some(text) = self.setup.instructions.as_deref().filter(|t| !t.trim().is_empty()) {
+            params["developerInstructions"] = json!(text);
+        }
+        if let Some(model) = self.setup.model.as_deref().filter(|m| !m.trim().is_empty()) {
+            params["model"] = json!(model);
+        }
+        match self.thread.clone().or_else(|| self.kept_thread()) {
+            Some(thread) => {
+                self.thread = Some(thread.clone());
+                params["threadId"] = json!(thread);
+                // Only the thread, not its turns: they are not needed and Codex deprecates sending them.
+                params["excludeTurns"] = json!(true);
+                let id = self.request("thread/resume", params);
+                self.phase = Phase::Thread { id, resuming: true };
+            }
+            None => {
+                let id = self.request("thread/start", params);
+                self.phase = Phase::Thread { id, resuming: false };
+            }
+        }
+    }
+
+    /// Where the chat keeps Codex's id of its thread, next to the server's id of the session it stands for: a chat
+    /// started over gets a new server id, and so a new thread.
+    fn thread_file(&self) -> PathBuf {
+        self.setup.private_dir.join("codex-thread")
+    }
+
+    fn kept_thread(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.thread_file()).ok()?;
+        let (ours, theirs) = text.trim().split_once(' ')?;
+        (ours == self.setup.session_id && !theirs.is_empty()).then(|| theirs.to_owned())
+    }
+
+    fn keep_thread(&self, thread: &str) -> std::io::Result<()> {
+        write_private(&self.thread_file(), &format!("{} {thread}\n", self.setup.session_id))
+    }
+
+    fn forget_thread(&mut self) {
+        self.thread = None;
+        self.carried = None;
+        let _ = std::fs::remove_file(self.thread_file());
+    }
+
+    /// The process could not get ready: it is closed and the turn fails.
+    async fn fail_setup(&mut self, why: &str) {
+        tracing::warn!("codex setup failed: {why}");
+        self.close_process().await;
+        self.queue.push_back(Event::Ended(End::Failed(why.into())));
+    }
+
+    /// Lets go of a process that ended between turns, so the turn starts a new one instead of writing to one that
+    /// is gone. Nothing reads the process's output while no turn runs, so its end is seen only here.
+    fn forget_exited(&mut self) {
+        let Some(process) = self.process.as_mut() else { return };
+        let Ok(Some(status)) = process.child.try_wait() else { return };
+        let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
+        tracing::warn!(?status, stderr = %tail.join("\n"), "codex exited between turns; starting it again");
+        self.process = None;
+        self.phase = Phase::Ready { start: None };
+        self.carried = None;
+    }
+
+    pub async fn stop(&mut self) -> anyhow::Result<()> {
+        if !self.running {
+            return Ok(());
+        }
+        self.stop_requested = true;
+        match self.phase {
+            Phase::Ready { .. } if self.waiting.is_none() => {
+                // The process is given a while to end the turn itself; after it, it is closed.
+                self.deadline = Some((Instant::now() + STOP_TIMEOUT, Deadline::Stop));
+                if self.turn.is_some() {
+                    self.send_interrupt();
+                } else {
+                    self.interrupt_due = true;
+                }
+            }
+            _ => {
+                // Still getting ready: the turn was never sent. The half-set-up process is not kept.
+                self.close_process().await;
+                self.queue.push_back(Event::Ended(End::Stopped));
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn close(&mut self) {
+        self.close_process().await;
+        if self.running {
+            self.running = false;
+            self.waiting = None;
+            self.queue.clear();
+        }
+    }
+
+    async fn close_process(&mut self) {
+        self.phase = Phase::Ready { start: None };
+        self.deadline = None;
+        self.carried = None;
+        let Some(mut process) = self.process.take() else { return };
+        end_process(&mut process).await;
+    }
+
+    fn send_turn(&mut self, text: &str) {
+        let Some(thread) = self.thread.clone() else {
+            self.queue.push_back(Event::Ended(End::Failed("The agent has no thread.".into())));
+            return;
+        };
+        let mut params = json!({ "threadId": thread, "input": [{ "type": "text", "text": text }] });
+        if let Some(effort) = self.setup.effort.as_deref().filter(|e| !e.is_empty()) {
+            params["effort"] = json!(effort);
+        }
+        let id = self.request("turn/start", params);
+        self.phase = Phase::Ready { start: Some(id) };
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        id
+    }
+
+    fn send(&mut self, value: Value) {
+        if let Some(p) = &self.process {
+            let _ = p.to_cli.send(value.to_string() + "\n");
+        }
+    }
+
+    fn spawn(&self) -> anyhow::Result<Process> {
+        let home = self.setup.private_dir.join("codex-home");
+        std::fs::create_dir_all(&self.setup.workdir)?;
+        spawn_process(&self.config, &home, &self.setup.workdir, self.setup.mcp.as_ref().map(|m| m.key.as_str()))
+    }
+}
+
+/// Makes the home a bot's Codex runs in: the server's config, no global instructions, and the login.
+fn prepare_home(config: &CodexConfig, home: &Path) -> anyhow::Result<()> {
+    let login = config.login_home().join("auth.json");
+    anyhow::ensure!(login.exists(), "Codex is not signed in: the server user has no {}; run `codex login` as that user.", login.display());
+    write_private(&home.join("config.toml"), HOME_CONFIG)?;
+    // Found before anything of the person's, and empty, so no global instructions apply.
+    write_private(&home.join("AGENTS.md"), "")?;
+    let link = home.join("auth.json");
+    if let Ok(meta) = std::fs::symlink_metadata(&link) {
+        if meta.file_type().is_symlink() {
+            if std::fs::read_link(&link).ok().as_deref() == Some(login.as_path()) {
+                return Ok(());
+            }
+        } else {
+            // Codex replaced the link with a file when it renewed the token: that file is the newest login.
+            tracing::warn!("codex replaced the login link; moving its login back");
+            let temp = login.with_extension("json.leafbot-tmp");
+            std::fs::copy(&link, &temp)?;
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))?;
+            }
+            std::fs::rename(&temp, &login)?;
+        }
+        std::fs::remove_file(&link)?;
+    }
+    std::os::unix::fs::symlink(&login, &link)?;
+    Ok(())
+}
+
+/// Starts `codex app-server` with the given home and working folder. The key, when given, is the only secret the
+/// process is given, in its environment.
+fn spawn_process(config: &CodexConfig, home: &Path, workdir: &Path, key: Option<&str>) -> anyhow::Result<Process> {
+    prepare_home(config, home)?;
+    let mut cmd = Command::new(&config.bin);
+    cmd.env_clear();
+    for name in PASSED_ENV {
+        if let Some(v) = std::env::var_os(name) {
+            cmd.env(name, v);
+        }
+    }
+    cmd.env("CODEX_HOME", home);
+    if let Some(key) = key {
+        cmd.env(KEY_VAR, key);
+    }
+    cmd.arg("app-server")
+        .current_dir(workdir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .kill_on_drop(true);
+    let mut child = cmd.spawn().map_err(|e| crate::cannot_start(&config.bin, e))?;
+    tracing::info!(pid = child.id(), "codex started");
+
+    let record = Recorder::open(config.transcript.as_deref());
+    let mut stdin = child.stdin.take().unwrap();
+    let (to_cli, mut from_driver) = mpsc::unbounded_channel::<String>();
+    let rec = record.clone();
+    tokio::spawn(async move {
+        while let Some(line) = from_driver.recv().await {
+            rec.write("in", line.trim_end());
+            if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+                break;
+            }
+        }
+    });
+    let (line_tx, lines) = mpsc::channel(1024);
+    let stdout = child.stdout.take().unwrap();
+    tokio::spawn(async move {
+        let mut reader = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = reader.next_line().await {
+            record.write("out", &line);
+            if line_tx.send(line).await.is_err() {
+                break;
+            }
+        }
+    });
+    let stderr = Arc::new(Mutex::new(VecDeque::new()));
+    let tail = stderr.clone();
+    let err = child.stderr.take().unwrap();
+    tokio::spawn(async move {
+        let mut reader = BufReader::new(err).lines();
+        while let Ok(Some(line)) = reader.next_line().await {
+            let mut t = tail.lock().unwrap();
+            if t.len() == 20 {
+                t.pop_front();
+            }
+            t.push_back(line);
+        }
+    });
+    Ok(Process { child, to_cli, lines, stderr })
+}
+
+/// Closes a process: its input first, then its process group, which also ends the commands it started.
+async fn end_process(process: &mut Process) {
+    process.to_cli = mpsc::unbounded_channel().0;
+    if tokio::time::timeout(Duration::from_secs(3), process.child.wait()).await.is_err() {
+        if let Some(pid) = process.child.id() {
+            unsafe { libc::killpg(pid as i32, libc::SIGTERM) };
+        }
+        if tokio::time::timeout(Duration::from_secs(2), process.child.wait()).await.is_err() {
+            let _ = process.child.kill().await;
+        }
+    }
+}
+
+/// A model Codex offers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+    pub efforts: Vec<String>,
+}
+
+/// The models Codex offers this login, from `model/list`, read by a process of its own in `scratch` (a folder the
+/// caller removes afterwards).
+pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<Model>> {
+    std::fs::create_dir_all(scratch)?;
+    let mut process = spawn_process(config, &scratch.join("codex-home"), scratch, None)?;
+    let read = tokio::time::timeout(Duration::from_secs(30), async {
+        let send = |process: &Process, id: u64, method: &str, params: Value| {
+            let _ = process.to_cli.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string() + "\n");
+        };
+        send(&process, 1, "initialize", json!({ "clientInfo": { "name": "openrustbot", "version": env!("CARGO_PKG_VERSION") } }));
+        loop {
+            let line = process.lines.recv().await.ok_or_else(|| anyhow::anyhow!("Codex ended before it answered"))?;
+            let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+            if v.get("method").is_some() {
+                continue;
+            }
+            if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
+                anyhow::bail!("{}", error_text(e));
+            }
+            match v["id"].as_u64() {
+                Some(1) => {
+                    let _ = process.to_cli.send(json!({ "jsonrpc": "2.0", "method": "initialized" }).to_string() + "\n");
+                    send(&process, 2, "model/list", json!({ "includeHidden": false }));
+                }
+                Some(2) => {
+                    let list = v["result"]["data"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|m| {
+                            let id = m["model"].as_str().or_else(|| m["id"].as_str())?.to_owned();
+                            Some(Model {
+                                name: m["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&id).to_owned(),
+                                is_default: m["isDefault"].as_bool().unwrap_or(false),
+                                efforts: m["supportedReasoningEfforts"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|e| e["reasoningEffort"].as_str().or_else(|| e.as_str()).map(str::to_owned))
+                                    .collect(),
+                                id,
+                            })
+                        })
+                        .collect();
+                    return Ok(list);
+                }
+                _ => {}
+            }
+        }
+    })
+    .await;
+    end_process(&mut process).await;
+    read.map_err(|_| anyhow::anyhow!("Codex did not list its models in time"))?
+}
+
+/// A JSON-RPC error or a turn's error in words: its details when Codex gives them.
+fn error_text(e: &Value) -> String {
+    let message = e["message"].as_str().unwrap_or("error");
+    match e["additionalDetails"].as_str().filter(|d| !d.is_empty()) {
+        Some(details) => format!("{message}: {details}"),
+        None => message.to_owned(),
+    }
+}
+
+/// Appends the lines of an agent conversation to a file, for fixtures.
+#[derive(Clone)]
+struct Recorder(Option<Arc<Mutex<std::fs::File>>>);
+
+impl Recorder {
+    fn open(path: Option<&Path>) -> Self {
+        let file = path.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+        Recorder(file.map(|f| Arc::new(Mutex::new(f))))
+    }
+
+    fn write(&self, dir: &str, line: &str) {
+        if let Some(f) = &self.0 {
+            let entry = json!({ "dir": dir, "line": serde_json::from_str::<Value>(line).unwrap_or_else(|_| Value::String(line.into())) });
+            let _ = std::io::Write::write_all(&mut *f.lock().unwrap(), format!("{entry}\n").as_bytes());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_is_charged_what_the_thread_total_rose_by_and_cached_input_is_taken_out() {
+        let mut c = Codex::new(CodexConfig::default(), ChatSetup { model: Some("gpt-x".into()), ..Default::default() });
+        c.phase = Phase::Ready { start: None };
+        c.thread = Some("t".into());
+        c.running = true;
+        let usage = |turn: &str, input: u64, cached: u64, output: u64| {
+            json!({ "threadId": "t", "turnId": turn, "tokenUsage": { "total": { "inputTokens": input, "cachedInputTokens": cached, "cacheWriteInputTokens": 0, "outputTokens": output, "totalTokens": input + output, "reasoningOutputTokens": 0 } } })
+        };
+        // A resumed thread repeats its last usage, under the turn that made it, before this turn has an id.
+        c.notification("thread/tokenUsage/updated", &usage("old", 13728, 10368, 5));
+        c.turn_known(Some("new"));
+        c.notification("thread/tokenUsage/updated", &usage("new", 27474, 20736, 10));
+        let m = &c.usage().unwrap().models[0];
+        assert_eq!(m.model, "gpt-x");
+        assert_eq!((m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens), (3_378, 5, 10_368, 0));
+    }
+
+    /// The lines Codex 0.174 sent for a turn in a resumed thread, as recorded: the previous turn's usage repeated
+    /// before the turn is answered, `idle` before `turn/completed`, answers without a `jsonrpc` field.
+    #[tokio::test]
+    async fn a_recorded_turn_of_a_resumed_thread_gives_its_text_and_its_own_usage() {
+        let mut c = Codex::new(CodexConfig::default(), ChatSetup::default());
+        c.thread = Some("01a2470e-596c-7801-a41e-d518da63482c".into());
+        c.running = true;
+        c.phase = Phase::Ready { start: Some(3) };
+        for line in include_str!("../tests/fixtures/codex-resumed-turn.jsonl").lines() {
+            c.feed(line).await;
+        }
+        let events: Vec<_> = c.queue.drain(..).collect();
+        let [Event::Text(text), Event::Usage(usage), Event::Ended(End::Done)] = events.as_slice() else { panic!("{events:?}") };
+        assert_eq!(text, "ok");
+        let m = &usage.models[0];
+        assert_eq!((m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens), (3_378, 5, 10_368, 0));
+    }
+
+    #[test]
+    fn tools_are_named_and_a_message_after_a_tool_starts_a_paragraph() {
+        let mut c = Codex::new(CodexConfig::default(), ChatSetup::default());
+        c.phase = Phase::Ready { start: None };
+        c.thread = Some("t".into());
+        c.running = true;
+        c.turn_known(Some("u"));
+        let at = |method: &str, params: Value| (method.to_owned(), json!({ "threadId": "t", "turnId": "u" }).as_object().unwrap().clone().into_iter().chain(params.as_object().unwrap().clone()).collect::<serde_json::Map<_, _>>());
+        for (method, params) in [
+            at("item/agentMessage/delta", json!({ "delta": "Looking." })),
+            at("item/started", json!({ "item": { "type": "mcpToolCall", "id": "i1", "server": "openrustbot", "tool": "ask", "status": "inProgress" } })),
+            at("item/completed", json!({ "item": { "type": "mcpToolCall", "id": "i1", "server": "openrustbot", "tool": "ask", "status": "failed" } })),
+            at("item/agentMessage/delta", json!({ "delta": "Done." })),
+        ] {
+            c.notification(&method, &Value::Object(params));
+        }
+        let events: Vec<_> = c.queue.drain(..).collect();
+        assert_eq!(
+            events,
+            [
+                Event::Text("Looking.".into()),
+                Event::ToolStarted { id: "i1".into(), name: "mcp__openrustbot__ask".into() },
+                Event::ToolEnded { id: "i1".into(), failed: true },
+                Event::Text("\n\nDone.".into()),
+            ]
+        );
+    }
+}

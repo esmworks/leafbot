@@ -3,6 +3,7 @@
 //! and their methods are async.
 
 pub mod claude;
+pub mod codex;
 pub mod codezal;
 pub mod script;
 
@@ -131,6 +132,7 @@ pub(crate) fn write_private(path: &std::path::Path, text: &str) -> std::io::Resu
 pub enum Driver {
     Claude(Box<claude::Claude>),
     Codezal(Box<codezal::Codezal>),
+    Codex(Box<codex::Codex>),
     Script(script::Script),
     /// The chat's agent cannot run, for the reason given (no key for its model provider, say). Every turn
     /// fails with it.
@@ -143,6 +145,7 @@ impl Driver {
         match self {
             Driver::Claude(d) => d.start_turn(text).await,
             Driver::Codezal(d) => d.start_turn(text).await,
+            Driver::Codex(d) => d.start_turn(text).await,
             Driver::Script(d) => d.start_turn(text).await,
             Driver::Unavailable(why) => Err(anyhow::anyhow!("{why}")),
         }
@@ -153,6 +156,7 @@ impl Driver {
         match self {
             Driver::Claude(d) => d.next_event().await,
             Driver::Codezal(d) => d.next_event().await,
+            Driver::Codex(d) => d.next_event().await,
             Driver::Script(d) => d.next_event().await,
             Driver::Unavailable(_) => std::future::pending().await,
         }
@@ -163,6 +167,7 @@ impl Driver {
         match self {
             Driver::Claude(d) => d.stop().await,
             Driver::Codezal(d) => d.stop().await,
+            Driver::Codex(d) => d.stop().await,
             Driver::Script(d) => d.stop().await,
             Driver::Unavailable(_) => Ok(()),
         }
@@ -173,6 +178,7 @@ impl Driver {
         match self {
             Driver::Claude(d) => d.close().await,
             Driver::Codezal(d) => d.close().await,
+            Driver::Codex(d) => d.close().await,
             Driver::Script(d) => d.close().await,
             Driver::Unavailable(_) => {}
         }
@@ -182,8 +188,8 @@ impl Driver {
     pub fn session_started(&self) -> bool {
         match self {
             Driver::Claude(d) => d.session_started(),
-            // Codezal keeps its session's id itself and starts a new session when it is gone.
-            Driver::Codezal(_) | Driver::Script(_) | Driver::Unavailable(_) => true,
+            // Codezal and Codex keep their session's id themselves and start a new one when it is gone.
+            Driver::Codezal(_) | Driver::Codex(_) | Driver::Script(_) | Driver::Unavailable(_) => true,
         }
     }
 
@@ -191,6 +197,7 @@ impl Driver {
         match self {
             Driver::Claude(d) => d.is_open(),
             Driver::Codezal(d) => d.is_open(),
+            Driver::Codex(d) => d.is_open(),
             Driver::Script(_) | Driver::Unavailable(_) => false,
         }
     }

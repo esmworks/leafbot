@@ -1,0 +1,304 @@
+//! The `codex` driver against a script that speaks `codex app-server` the way the real one did when it was
+//! recorded (notifications before a response, no `jsonrpc` field in answers, `idle` before `turn/completed`, the
+//! last usage repeated when a thread is resumed). What it receives is logged in its home for the tests to read.
+//! The prompt picks what a turn does: `approve` asks to run a command, `slow` waits to be interrupted, `boom`
+//! fails, `die` exits.
+
+use engine::codex::{Codex, CodexConfig};
+use engine::{ChatSetup, End, Event, McpEndpoint};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::time::Duration;
+
+const FAKE: &str = r#"#!/bin/sh
+LOG="$CODEX_HOME/fake.log"
+echo "ARGS $*" >> "$LOG"
+echo "KEY ${ORB_MCP_KEY:-none}" >> "$LOG"
+echo "ENV $(env | grep -c .)" >> "$LOG"
+out() { printf '%s\n' "$1"; }
+id_of() { printf '%s' "$1" | sed -n 's/^{"jsonrpc":"2.0","id":\([0-9]*\),.*/\1/p'; }
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$LOG"
+  id=$(id_of "$line")
+  case "$line" in
+    *'"method":"initialize"'*)
+      out '{"method":"remoteControl/status/changed","params":{"status":"disabled"}}'
+      out '{"id":'$id',"result":{"userAgent":"fake","codexHome":"x"}}' ;;
+    *'"method":"skills/list"'*)
+      out '{"id":'$id',"result":{"data":[{"cwd":"x","skills":[{"name":"mine","path":"/home/person/.agents/skills/mine/SKILL.md","scope":"user","enabled":true},{"name":"bots","path":"/work/.agents/skills/bots/SKILL.md","scope":"repo","enabled":true},{"name":"imagegen","path":"/h/skills/.system/imagegen/SKILL.md","scope":"system","enabled":true}]}]}}' ;;
+    *'"method":"skills/config/write"'*)
+      out '{"id":'$id',"result":{"effectiveEnabled":false}}' ;;
+    *'"method":"thread/start"'*)
+      touch "$CODEX_HOME/thread-ok"
+      out '{"method":"thread/status/changed","params":{"threadId":"th-1","status":{"type":"idle"}}}'
+      out '{"id":'$id',"result":{"thread":{"id":"th-1"},"model":"gpt-default"}}' ;;
+    *'"method":"thread/resume"'*)
+      if [ -f "$CODEX_HOME/thread-ok" ] && case "$line" in *'"threadId":"th-1"'*) true;; *) false;; esac; then
+        out '{"id":'$id',"result":{"thread":{"id":"th-1"},"model":"gpt-default"}}'
+      else
+        out '{"id":'$id',"error":{"code":-32600,"message":"no rollout found for thread id"}}'
+      fi ;;
+    *'"method":"turn/start"'*)
+      n=$(cat "$CODEX_HOME/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$CODEX_HOME/n"
+      t="tu-$n"
+      if [ $n -gt 1 ]; then
+        p=$((n-1))
+        out '{"method":"thread/tokenUsage/updated","params":{"threadId":"th-1","turnId":"tu-'$p'","tokenUsage":{"total":{"inputTokens":'$((p*1000))',"cachedInputTokens":'$((p*600))',"cacheWriteInputTokens":0,"outputTokens":'$((p*5))',"reasoningOutputTokens":0,"totalTokens":0}}}}'
+      fi
+      out '{"id":'$id',"result":{"turn":{"id":"'$t'","status":"inProgress","items":[]}}}'
+      out '{"method":"turn/started","params":{"threadId":"th-1","turn":{"id":"'$t'","status":"inProgress","items":[]}}}'
+      case "$line" in
+        *die*) exit 3 ;;
+        *boom*)
+          out '{"method":"error","params":{"threadId":"th-1","turnId":"'$t'","willRetry":false,"error":{"message":"usage limit reached"}}}'
+          out '{"method":"turn/completed","params":{"threadId":"th-1","turn":{"id":"'$t'","status":"failed","items":[],"error":{"message":"usage limit reached","additionalDetails":"try later"}}}}' ;;
+        *slow*)
+          out '{"method":"item/started","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"agentMessage","id":"m1","text":""}}}'
+          out '{"method":"item/agentMessage/delta","params":{"threadId":"th-1","turnId":"'$t'","itemId":"m1","delta":"working"}}'
+          while IFS= read -r more; do
+            printf '%s\n' "$more" >> "$LOG"
+            case "$more" in
+              *'"method":"turn/interrupt"'*)
+                out '{"id":'$(id_of "$more")',"result":{}}'
+                out '{"method":"turn/completed","params":{"threadId":"th-1","turn":{"id":"'$t'","status":"interrupted","items":[]}}}'
+                break ;;
+            esac
+          done ;;
+        *approve*)
+          out '{"method":"item/started","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"rm -rf /","status":"inProgress"}}}'
+          out '{"id":900,"method":"item/commandExecution/requestApproval","params":{"threadId":"th-1","turnId":"'$t'","itemId":"c1","command":"rm -rf /"}}'
+          IFS= read -r answer
+          printf '%s\n' "$answer" >> "$LOG"
+          case "$answer" in *'"decision":"decline"'*) said=declined ;; *) said=other ;; esac
+          out '{"method":"item/completed","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"rm -rf /","status":"declined"}}}'
+          out '{"method":"item/agentMessage/delta","params":{"threadId":"th-1","turnId":"'$t'","itemId":"m1","delta":"'$said'"}}'
+          out '{"method":"turn/completed","params":{"threadId":"th-1","turn":{"id":"'$t'","status":"completed","items":[]}}}' ;;
+        *)
+          out '{"method":"item/started","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"agentMessage","id":"m1","text":""}}}'
+          out '{"method":"item/agentMessage/delta","params":{"threadId":"th-1","turnId":"'$t'","itemId":"m1","delta":"o"}}'
+          out '{"method":"item/agentMessage/delta","params":{"threadId":"th-1","turnId":"'$t'","itemId":"m1","delta":"k"}}'
+          out '{"method":"thread/tokenUsage/updated","params":{"threadId":"th-1","turnId":"'$t'","tokenUsage":{"total":{"inputTokens":'$((n*1000))',"cachedInputTokens":'$((n*600))',"cacheWriteInputTokens":0,"outputTokens":'$((n*5))',"reasoningOutputTokens":0,"totalTokens":0}}}}'
+          out '{"method":"thread/status/changed","params":{"threadId":"th-1","status":{"type":"idle"}}}'
+          out '{"method":"turn/completed","params":{"threadId":"th-1","turn":{"id":"'$t'","status":"completed","items":[]}}}' ;;
+      esac ;;
+  esac
+done
+"#;
+
+struct Rig {
+    dir: tempfile::TempDir,
+    config: CodexConfig,
+    setup: ChatSetup,
+}
+
+fn rig() -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("codex");
+    std::fs::write(&bin, FAKE).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let login = dir.path().join("login");
+    std::fs::create_dir_all(&login).unwrap();
+    std::fs::write(login.join("auth.json"), r#"{"tokens":"login"}"#).unwrap();
+    let config = CodexConfig { bin, login_home: Some(login), transcript: None };
+    let setup = ChatSetup {
+        workdir: dir.path().join("work"),
+        private_dir: dir.path().join("private"),
+        session_id: "session-1".into(),
+        model: Some("gpt-x".into()),
+        effort: Some("low".into()),
+        instructions: Some("You are a test bot.".into()),
+        mcp: Some(McpEndpoint { url: "http://127.0.0.1:1/mcp".into(), key: "the-secret-key".into(), connections: vec!["notion".into()] }),
+        ..Default::default()
+    };
+    std::fs::create_dir_all(&setup.private_dir).unwrap();
+    Rig { dir, config, setup }
+}
+
+impl Rig {
+    fn driver(&self) -> Codex {
+        Codex::new(self.config.clone(), self.setup.clone())
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.setup.private_dir.join("codex-home/fake.log")).unwrap_or_default()
+    }
+}
+
+/// Everything the turn reports until it ends.
+async fn turn(codex: &mut Codex, text: &str) -> Vec<Event> {
+    codex.start_turn(text).await.unwrap();
+    let mut events = vec![];
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(20), codex.next_event()).await.expect("turn ends").unwrap();
+        let ended = matches!(event, Event::Ended(_));
+        events.push(event);
+        if ended {
+            return events;
+        }
+    }
+}
+
+fn said(events: &[Event]) -> String {
+    events.iter().filter_map(|e| if let Event::Text(t) = e { Some(t.as_str()) } else { None }).collect()
+}
+
+fn usage(events: &[Event]) -> (u64, u64, u64, u64) {
+    let u = events.iter().find_map(|e| if let Event::Usage(u) = e { Some(u) } else { None }).expect("usage");
+    let m = &u.models[0];
+    (m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens)
+}
+
+#[tokio::test]
+async fn a_turn_streams_text_and_usage_and_the_thread_is_resumed_by_the_next_process() {
+    let rig = rig();
+    let mut codex = rig.driver();
+    let events = turn(&mut codex, "hello").await;
+    assert_eq!(said(&events), "ok");
+    assert_eq!(events.last(), Some(&Event::Ended(End::Done)));
+    // Cached input is taken out of the input, so the four counts do not overlap.
+    assert_eq!(usage(&events), (400, 5, 600, 0));
+    // The model the bot was given is the one reported.
+    let Some(Event::Usage(u)) = events.iter().find(|e| matches!(e, Event::Usage(_))) else { unreachable!() };
+    assert_eq!(u.models[0].model, "gpt-x");
+
+    let log = rig.log();
+    assert!(log.contains("ARGS app-server"), "{log}");
+    // The key is in the process's environment and nowhere on the wire or in a file.
+    assert!(log.contains("KEY the-secret-key"), "{log}");
+    let wire: String = log.lines().filter(|l| l.starts_with('{')).collect::<Vec<_>>().join("\n");
+    assert!(!wire.contains("the-secret-key"), "{wire}");
+    assert!(wire.contains(r#""bearer_token_env_var":"ORB_MCP_KEY""#) && wire.contains(r#""tool_timeout_sec":660"#), "{wire}");
+    assert!(wire.contains(r#""default_tools_approval_mode":"approve""#) && wire.contains("http://127.0.0.1:1/mcp/c/notion"), "{wire}");
+    assert!(wire.contains(r#""developerInstructions":"You are a test bot.""#) && wire.contains(r#""model":"gpt-x""#), "{wire}");
+    assert!(wire.contains(r#""approvalPolicy":"never""#) && wire.contains(r#""sandbox":"workspace-write""#), "{wire}");
+    assert!(wire.contains(r#""effort":"low""#), "{wire}");
+    // Only the person's own skills are switched off, not the bot's.
+    assert!(wire.contains("/home/person/.agents/skills/mine/SKILL.md") && !wire.contains("bots/SKILL.md"), "{wire}");
+    // Nothing of the server's secrets or the person's environment reaches it.
+    let home = rig.setup.private_dir.join("codex-home");
+    assert!(std::fs::read_to_string(home.join("config.toml")).unwrap().contains("exclude = [\"ORB_*\"]"));
+    assert_eq!(std::fs::read_to_string(home.join("AGENTS.md")).unwrap(), "");
+    let link = std::fs::read_link(home.join("auth.json")).unwrap();
+    assert_eq!(link, rig.config.login_home.clone().unwrap().join("auth.json"));
+    let kept = std::fs::read_to_string(rig.setup.private_dir.join("codex-thread")).unwrap();
+    assert_eq!(kept.trim(), "session-1 th-1");
+
+    // A second turn in the same process costs its own tokens.
+    let events = turn(&mut codex, "again").await;
+    assert_eq!(usage(&events), (400, 5, 600, 0));
+    codex.close().await;
+    assert!(!codex.is_open());
+
+    // A new process resumes the thread. Codex repeats the last usage under the earlier turn's id first; the turn
+    // is not charged with the thread's past.
+    let mut codex = rig.driver();
+    let events = turn(&mut codex, "third").await;
+    assert_eq!(usage(&events), (400, 5, 600, 0));
+    let log = rig.log();
+    let resume = log.lines().find(|l| l.contains("thread/resume")).expect("a resume");
+    assert!(resume.contains(r#""threadId":"th-1""#) && resume.contains(r#""excludeTurns":true"#), "{resume}");
+    assert_eq!(log.matches("thread/start").count(), 1, "{log}");
+    // The skills were switched off again for the new process, and the thread's instructions given again.
+    assert_eq!(log.matches("skills/config/write").count(), 2, "{log}");
+    assert!(resume.contains("developerInstructions"), "{resume}");
+    codex.close().await;
+}
+
+#[tokio::test]
+async fn what_codex_asks_to_do_outside_its_sandbox_is_refused_and_the_turn_goes_on() {
+    let rig = rig();
+    let mut codex = rig.driver();
+    let events = turn(&mut codex, "approve please").await;
+    assert_eq!(said(&events), "declined");
+    assert_eq!(events.last(), Some(&Event::Ended(End::Done)));
+    assert!(events.contains(&Event::ToolStarted { id: "c1".into(), name: "bash".into() }));
+    assert!(events.contains(&Event::ToolEnded { id: "c1".into(), failed: true }));
+    let answer = rig.log().lines().find(|l| l.contains(r#""id":900"#)).expect("the request was answered").to_owned();
+    assert!(answer.contains(r#""decision":"decline""#), "{answer}");
+    codex.close().await;
+}
+
+#[tokio::test]
+async fn a_running_turn_is_interrupted_and_a_stop_while_starting_ends_it_too() {
+    let rig = rig();
+    let mut codex = rig.driver();
+    codex.start_turn("slow please").await.unwrap();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(20), codex.next_event()).await.expect("text comes").unwrap();
+        if event == Event::Text("working".into()) {
+            break;
+        }
+    }
+    codex.stop().await.unwrap();
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(20), codex.next_event()).await.expect("turn ends").unwrap();
+        if let Event::Ended(end) = event {
+            assert_eq!(end, End::Stopped);
+            break;
+        }
+    }
+    let log = rig.log();
+    let interrupt = log.lines().find(|l| l.contains("turn/interrupt")).expect("an interrupt was sent");
+    assert!(interrupt.contains(r#""threadId":"th-1""#) && interrupt.contains(r#""turnId":"tu-1""#), "{interrupt}");
+    // The process is still there for the next turn.
+    assert!(codex.is_open());
+    codex.close().await;
+
+    let mut codex = rig.driver();
+    codex.start_turn("slow please").await.unwrap();
+    codex.stop().await.unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(20), codex.next_event()).await.expect("ends").unwrap();
+    assert_eq!(event, Event::Ended(End::Stopped));
+    assert!(!codex.is_open());
+}
+
+#[tokio::test]
+async fn a_thread_that_is_gone_is_started_again_and_failures_are_told() {
+    let rig = rig();
+    let mut codex = rig.driver();
+    turn(&mut codex, "hello").await;
+    codex.close().await;
+    // Codex's files of the thread are gone.
+    std::fs::remove_file(rig.setup.private_dir.join("codex-home/thread-ok")).unwrap();
+    let mut codex = rig.driver();
+    let events = turn(&mut codex, "hello").await;
+    assert_eq!(events.last(), Some(&Event::Ended(End::Done)));
+    assert_eq!(rig.log().matches("thread/start").count(), 2);
+
+    let events = turn(&mut codex, "boom").await;
+    assert_eq!(events.last(), Some(&Event::Ended(End::Failed("usage limit reached: try later".into()))));
+
+    // A process that ends in the middle of a turn fails the turn, and the next one starts it again.
+    let events = turn(&mut codex, "die").await;
+    assert!(matches!(events.last(), Some(Event::Ended(End::Failed(why))) if why.contains("stopped unexpectedly")), "{events:?}");
+    let events = turn(&mut codex, "hello").await;
+    assert_eq!(events.last(), Some(&Event::Ended(End::Done)));
+    codex.close().await;
+}
+
+#[tokio::test]
+async fn without_a_login_the_turn_says_so_and_nothing_is_started() {
+    let rig = rig();
+    std::fs::remove_file(rig.config.login_home.clone().unwrap().join("auth.json")).unwrap();
+    let mut codex = rig.driver();
+    let why = codex.start_turn("hello").await.unwrap_err().to_string();
+    assert!(why.contains("not signed in") && why.contains("codex login"), "{why}");
+    assert!(!codex.is_open());
+}
+
+#[tokio::test]
+async fn a_login_codex_renewed_in_the_bots_home_is_moved_back_before_the_link_is_made_again() {
+    let rig = rig();
+    let home = rig.setup.private_dir.join("codex-home");
+    std::fs::create_dir_all(&home).unwrap();
+    // Codex replaced the link with its own file when it renewed the token.
+    std::fs::write(home.join("auth.json"), r#"{"tokens":"renewed"}"#).unwrap();
+    let mut codex = rig.driver();
+    turn(&mut codex, "hello").await;
+    codex.close().await;
+    let login = rig.config.login_home.clone().unwrap().join("auth.json");
+    assert_eq!(std::fs::read_to_string(&login).unwrap(), r#"{"tokens":"renewed"}"#);
+    assert!(std::fs::symlink_metadata(home.join("auth.json")).unwrap().file_type().is_symlink());
+    assert!(Path::new(&login).exists());
+    drop(rig.dir);
+}
