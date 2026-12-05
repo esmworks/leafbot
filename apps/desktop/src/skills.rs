@@ -83,9 +83,9 @@ impl Host {
     }
 
     /// Accepts a proposal as the bot wrote it, or as the person changed it. The server checks it again; a name the bot
-    /// has by now comes back as the note at the bottom, and the proposal stays.
+    /// has by now comes back as the note at the bottom, and the proposal stays, with the person's changes still in
+    /// the form; the form goes when the proposal leaves the list.
     fn accept_suggestion(&mut self, found: &SkillSuggestion, edited: Option<protocol::AcceptSkillSuggestion>) {
-        self.suggestion_form = None;
         let (api, id, bot) = (self.api.clone(), found.id.clone(), found.bot.clone());
         let edit = edited.unwrap_or_default();
         self.act(async move {

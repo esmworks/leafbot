@@ -358,7 +358,13 @@ impl Host {
             Loaded::RoutineSaved(r) => self.routine_saved(r),
             Loaded::RoutineGone(id) => self.routine_gone(id),
             Loaded::Skills(bot, list) => self.skills_loaded(bot, list),
-            Loaded::Suggestions(list) => self.suggestions = list,
+            Loaded::Suggestions(list) => {
+                // A form left open on a proposal that was answered has nothing to save any more.
+                if self.suggestion_form.as_ref().is_some_and(|f| !list.iter().any(|s| s.id == f.id)) {
+                    self.suggestion_form = None;
+                }
+                self.suggestions = list;
+            }
             Loaded::Today(day) => self.today = Some(day),
             Loaded::Usage(report, settings) => self.usage_loaded(report, settings),
             Loaded::BotLimits(bot, limits) => {
