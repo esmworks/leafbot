@@ -23,6 +23,7 @@ import {
   SHOWN_MESSAGES,
   SHOWN_REQUESTS,
 } from '../browser/logs';
+import { pageRequests } from '../browser/requests';
 import { browserErrorText } from '../browser/text';
 import { puzzlePicture, waitOutWall, type PageLook, type WallState } from '../browser/wall';
 import type { AppTool, ToolResult } from '../engine/types';
@@ -777,10 +778,32 @@ const layersOver = (): string[][] => {
   });
 };
 
-/** Lets the page settle after an action: navigation, scripts redrawing the page. */
+/** How long the page must make no request of the step's before it is read. */
+const QUIET_MS = 100;
+/** The longest a step waits on its requests: some pages fetch for as long as they are open. */
+const BUSY_MS = 1_000;
+/** The longest it waits for the page itself to move to another address. */
+const NAVIGATION_MS = 5_000;
+const LOOK_MS = 25;
+
+/**
+ * Lets the page settle after an action: navigation, scripts fetching what the page shows and
+ * redrawing it. It waits while the requests the step started are open, not for a fixed time: a
+ * step that loads nothing ends at once, and one that loads data is read once the data is there.
+ * Pictures and fonts go on loading.
+ */
 async function settle(page: Page) {
+  const requests = pageRequests(page);
+  const start = Date.now();
+  for (;;) {
+    if (page.isClosed()) return;
+    const now = Date.now();
+    const { pending, navigating, changedAt } = requests.state();
+    if (pending === 0 && now - Math.max(changedAt, start) >= QUIET_MS) break;
+    if (now - start >= (navigating ? NAVIGATION_MS : BUSY_MS)) break;
+    await new Promise((r) => setTimeout(r, LOOK_MS));
+  }
   await page.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
-  await page.waitForTimeout(400);
   // A page still drawing its content (grey placeholder boxes, a region marked busy) would read as
   // nearly empty: give it a little longer, only when it shows it is loading. A page whose script
   // never comes back does not answer the look either, so the look itself is bounded.
@@ -848,7 +871,16 @@ export function browserTools(opts: {
 }): AppTool[] {
   const { def, bot, dataDir, threadId, t, browser, vault, person, askLogin, signal } = opts;
   /** Runs on the bot's page; waits while a person has the browser, until the turn stops. */
-  const use = <R>(fn: (page: Page, waited: boolean) => Promise<R>) => browser.use(bot.id, fn, signal);
+  const use = <R>(fn: (page: Page, waited: boolean) => Promise<R>) =>
+    browser.use(
+      bot.id,
+      (page, waited) => {
+        // The page's requests from here on are this step's, which `settle` waits for.
+        pageRequests(page).begin();
+        return fn(page, waited);
+      },
+      signal,
+    );
   /**
    * The outline of each box shown over the page (see `layersOver`), each cut short; none when the
    * page cannot be looked at. A box that cannot be read is left out rather than holding the step.
@@ -2544,6 +2576,7 @@ export function browserTools(opts: {
           if (action === 'list') return list();
           if (action === 'new') {
             const page = await browser.newPage(bot.id);
+            pageRequests(page).begin();
             let wall: Awaited<ReturnType<typeof waitOutWall>> | null = null;
             if (url) {
               const res = await goto(page, url);
