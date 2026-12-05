@@ -307,7 +307,7 @@ async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Exte
 }
 
 /// Checks a new bot's fields and makes it, with its first chat.
-async fn make_bot(app: &AppState, me: &Person, mut new: CreateBot) -> Result<protocol::Created, Failure> {
+pub(crate) async fn make_bot(app: &App, me: &Person, mut new: CreateBot) -> Result<protocol::Created, Failure> {
     new.name = name(&new.name, Key::BotNameLength, 80)?;
     check_bot_fields(&new.avatar, &new.color, &new.description, &new.instructions, &new.model)?;
     own_group(&app, &me, &new.group)?;

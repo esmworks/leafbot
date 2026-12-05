@@ -4,6 +4,7 @@ pub mod access;
 pub mod api;
 pub mod approvals;
 pub mod backup;
+pub mod bot_making;
 pub mod browser;
 pub mod catalog;
 pub mod computer;

@@ -1,5 +1,6 @@
 //! Bots writing to bots: asking and waiting, giving work whose answer comes back later, the limits that keep bots
-//! from keeping each other busy, and who may read other bots' chats.
+//! from keeping each other busy, who may read other bots' chats, and a manager setting up bots once the person says
+//! yes.
 
 mod common;
 
@@ -142,5 +143,102 @@ async fn bots_writing_to_bots_stop_after_a_few_steps() {
     }
     let (failed, said) = call(&s, &first, "bot_send", json!({ "bot": "Cem", "message": "x" })).await;
     assert!(failed && said.contains("10 times already"), "{said}");
+    s.shutdown().await;
+}
+
+/// Calls a tool in the background, for one that waits on a card.
+fn call_later(s: &Server, key: &str, tool: &str, args: Value) -> tokio::task::JoinHandle<(bool, String)> {
+    let url = format!("http://{}/mcp", s.addr);
+    let key = key.to_owned();
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+    tokio::spawn(async move {
+        let r: Value = reqwest::Client::new().post(url).bearer_auth(key).json(&body).send().await.unwrap().json().await.unwrap();
+        (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+    })
+}
+
+async fn pending_card(feed: &mut Feed) -> protocol::Card {
+    loop {
+        if let protocol::ServerMsg::Card { card, .. } = feed.next().await
+            && card.state == protocol::CardState::Pending
+        {
+            return *card;
+        }
+    }
+}
+
+async fn press(s: &Server, card: &protocol::Card, value: &str) {
+    let body = json!({ "values": [{ "id": "confirm", "values": [value] }] }).to_string();
+    let (status, text) = s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+}
+
+#[tokio::test]
+async fn a_manager_sets_up_bots_only_when_the_person_says_yes() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let owner = row.owner.clone();
+    let me = row.bot.clone();
+    s.app.hub.start_turn(&row).await.unwrap();
+    let caller = server::mcp::Caller { chat: chat.clone(), bot: me.id.clone(), person: owner.clone() };
+    let key = s.app.mcp_keys.issue(caller.clone());
+    let offered = async || server::tools::list(&s.app, &caller).await.iter().any(|t| t.name == "bots_create");
+    let count = async || s.app.hub.bots(&owner).await.unwrap().len();
+    let plan = json!({ "bots": [{
+        "name": "Fatura Toplayıcı",
+        "description": "Gelen faturaları toplar.",
+        "instructions": "Görevin: faturaları toplamak.",
+        "skills": ["fact-check"],
+        "new_skills": [{ "name": "invoice-sum", "description": "Faturaları toplarken kullan.", "body": "1. Faturaları say.\n2. Topla." }],
+        "routines": [{ "name": "Haftalık özet", "prompt": "Bu haftanın faturalarını özetle.", "schedule": { "type": "weekly", "days": [1], "time": "09:00" } }]
+    }], "timezone": "Europe/Istanbul" });
+
+    // Only a manager is offered the tool, or may use it.
+    assert!(!offered().await);
+    let (failed, said) = call(&s, &key, "bots_create", plan.clone()).await;
+    assert!(failed && said.contains("Only a manager"), "{said}");
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{}", me.id), Some(&json!({ "manager": true }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(offered().await);
+
+    // What could not be set up is said before any card.
+    let before = count().await;
+    let mut wrong = plan.clone();
+    wrong["bots"][0]["skills"] = json!(["no-such-skill"]);
+    let (failed, said) = call(&s, &key, "bots_create", wrong).await;
+    assert!(failed && said.contains("no-such-skill"), "{said}");
+    let mut wrong = plan.clone();
+    wrong["bots"][0]["new_skills"][0]["name"] = json!("Fatura Toplama");
+    let (failed, _) = call(&s, &key, "bots_create", wrong).await;
+    assert!(failed);
+
+    // A no makes nothing.
+    let mut feed = s.connect(None).await;
+    let asked = call_later(&s, &key, "bots_create", plan.clone());
+    let card = pending_card(&mut feed).await;
+    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
+    let detail = questions[0].detail.clone().unwrap();
+    assert!(detail.contains("Fatura Toplayıcı") && detail.contains("invoice-sum") && detail.contains("Haftalık özet"), "{detail}");
+    press(&s, &card, "no").await;
+    let (failed, said) = asked.await.unwrap();
+    assert!(!failed && said.starts_with("No bot was set up"), "{said}");
+    assert_eq!(count().await, before);
+
+    // A yes makes the bot with its skills, never a manager, its routine switched off.
+    let asked = call_later(&s, &key, "bots_create", plan);
+    let card = pending_card(&mut feed).await;
+    press(&s, &card, "yes").await;
+    let (failed, said) = asked.await.unwrap();
+    assert!(!failed && said.contains("Fatura Toplayıcı (id"), "{said}");
+    let made = s.app.hub.bots(&owner).await.unwrap().into_iter().find(|b| b.name == "Fatura Toplayıcı").unwrap();
+    assert_ne!(made.manager, Some(true));
+    assert_ne!(made.browser, Some(true));
+    let skills: Vec<String> = server::skills::list(&s.app.config.data_dir, &made.id).unwrap().into_iter().map(|k| k.name).collect();
+    assert!(skills.contains(&"fact-check".to_owned()) && skills.contains(&"invoice-sum".to_owned()), "{skills:?}");
+    let routines: Vec<protocol::Routine> = server::routines::list(&s.app, &owner).await.unwrap().into_iter().filter(|r| r.bot == made.id).collect();
+    assert_eq!(routines.len(), 1);
+    assert!(!routines[0].enabled && routines[0].timezone == "Europe/Istanbul");
     s.shutdown().await;
 }

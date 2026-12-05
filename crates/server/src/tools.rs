@@ -7,7 +7,8 @@ use crate::notes::{self, Scope};
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
 
-/// The tools offered to `caller`: the browser's and the computer's only when its bot has one.
+/// The tools offered to `caller`: the browser's and the computer's only when its bot has one, and setting up bots
+/// only to a manager.
 pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     if app.hub.is_group_chat(&caller.chat) {
         return vec![];
@@ -20,6 +21,9 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
         tools.extend(crate::computer::tools());
     }
     tools.extend(crate::tables::tools(crate::tables::count(app, &caller.person, &caller.bot).await > 0));
+    if app.hub.bot(&caller.bot).await.ok().flatten().is_some_and(|(_, b)| b.manager == Some(true)) {
+        tools.extend(crate::bot_making::tools());
+    }
     tools
 }
 
@@ -432,6 +436,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         other if crate::browser::is_tool(other) => crate::browser::call(app, caller, other, &args).await,
         other if crate::computer::is_tool(other) => crate::computer::call(app, caller, other, &args).await,
         other if crate::tables::is_tool(other) => crate::tables::call(app, caller, other, &args).await,
+        other if crate::bot_making::is_tool(other) => crate::bot_making::call(app, caller, other, &args).await,
         other => match crate::vault::call(app, caller, other, &args).await {
             Some(result) => result,
             None => bail!("unknown tool {other}"),
