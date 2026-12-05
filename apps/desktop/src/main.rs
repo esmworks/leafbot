@@ -43,6 +43,7 @@ mod skills;
 mod slash;
 mod today;
 mod ui;
+mod telegram;
 mod usage;
 
 use std::collections::VecDeque;

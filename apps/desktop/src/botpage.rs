@@ -388,6 +388,9 @@ pub fn view(s: &Host, p: &Pal) -> El {
     if !creating && let Some(l) = &f.limits {
         sections.push(limits(p, f, l));
     }
+    if !creating && let Some(link) = &f.telegram {
+        sections.push(crate::telegram::section(p, f, link.as_ref()));
+    }
     if !creating {
         sections.push(section_title(p, "t-routines", "Rutinler"));
         sections.extend(routines(s, p));

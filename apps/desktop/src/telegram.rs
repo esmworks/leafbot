@@ -1,0 +1,137 @@
+//! The bot page's Telegram section: the owner pastes the token BotFather gave, then pairs their Telegram account by
+//! scanning the QR code with the phone (or opening the link) and pressing Start. Once paired, what they write to the
+//! Telegram bot reaches this bot and its answers come back there.
+
+use protocol::TelegramLink;
+use rune::tok::type_;
+use rune::{El, col, row, text};
+use session_view::dock::{Variant, button};
+use session_view::palette::Pal;
+
+use crate::Host;
+use crate::botpage::section_title;
+use crate::panels::{self, BotPanel, Loaded};
+
+/// A pairing link's QR code: its width and which boxes are dark.
+pub type Qr = (usize, Vec<bool>);
+
+pub fn qr_of(link: &TelegramLink) -> Option<Qr> {
+    let code = qrcode::QrCode::new(link.pair_link.as_deref()?.as_bytes()).ok()?;
+    let width = code.width();
+    Some((width, code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect()))
+}
+
+impl Host {
+    /// Read quietly: only the bot's owner has a link to see.
+    pub(crate) fn load_telegram(&self, bot: String) {
+        let api = self.api.clone();
+        self.job(async move {
+            Ok(match api.telegram(&bot).await {
+                Ok(link) => Loaded::Telegram(bot, link),
+                Err(_) => Loaded::Done,
+            })
+        });
+    }
+
+    pub(crate) fn telegram_loaded(&mut self, bot: String, link: Option<TelegramLink>) {
+        if self.bot_panel.bot != bot {
+            return;
+        }
+        self.bot_panel.telegram_qr = link.as_ref().and_then(qr_of);
+        if link.is_some() {
+            self.bot_panel.telegram_token = panels::edit("");
+        }
+        self.bot_panel.telegram = Some(link);
+        self.bot_panel.busy = false;
+    }
+
+    pub(crate) fn connect_telegram(&mut self) {
+        let token = self.bot_panel.telegram_token.text.trim().to_owned();
+        if token.is_empty() {
+            self.said = Some("Önce BotFather'ın verdiği jetonu yapıştırın.".into());
+            return;
+        }
+        let (api, bot) = (self.api.clone(), self.bot_panel.bot.clone());
+        self.bot_panel.busy = true;
+        self.job(async move { Ok(Loaded::Telegram(bot.clone(), Some(api.connect_telegram(&bot, &token).await?))) });
+    }
+
+    pub(crate) fn pair_telegram(&mut self) {
+        let (api, bot) = (self.api.clone(), self.bot_panel.bot.clone());
+        self.job(async move { Ok(Loaded::Telegram(bot.clone(), Some(api.pair_telegram(&bot).await?))) });
+    }
+
+    pub(crate) fn disconnect_telegram(&mut self) {
+        let (api, bot) = (self.api.clone(), self.bot_panel.bot.clone());
+        self.job(async move {
+            api.disconnect_telegram(&bot).await?;
+            Ok(Loaded::Telegram(bot, None))
+        });
+        self.said = Some("Telegram bağlantısı kesildi.".into());
+    }
+
+    fn open_pair_link(&mut self) {
+        if let Some(Some(link)) = &self.bot_panel.telegram
+            && let Some(url) = &link.pair_link
+            && let Err(e) = std::process::Command::new("open").arg(url).spawn()
+        {
+            self.said = Some(format!("Bağlantı açılamadı: {e}"));
+        }
+    }
+}
+
+pub fn section(p: &Pal, f: &BotPanel, link: Option<&TelegramLink>) -> El {
+    let hint = |words: &str| text(words.to_owned()).font(type_::LABEL).color(p.muted).wrap();
+    let mut c = col().key("telegram").w_full().gap(6.0).child(section_title(p, "t-telegram", "Telegram"));
+    let Some(link) = link else {
+        return c
+            .child(hint("Botla Telegram'dan konuşun: Telegram'da @BotFather'a /newbot yazın, verdiği jetonu buraya yapıştırın."))
+            .child(
+                row()
+                    .key("telegram-connect")
+                    .w_full()
+                    .gap(8.0)
+                    .child(rune::el().key("telegram-token").grow(1.0).child(panels::field(
+                        p,
+                        "telegram-token",
+                        "Jeton",
+                        &f.telegram_token,
+                        false,
+                        |s| &mut s.bot_panel.telegram_token,
+                    )))
+                    .child(
+                        rune::el().key("telegram-connect-btn").self_end().child(
+                            button(p, "telegram-connect", "Bağla", Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.connect_telegram()),
+                        ),
+                    ),
+            );
+    };
+    c = c.child(text(format!("@{} bağlı", link.username)).color(p.text));
+    if let Some(why) = &link.error {
+        c = c.child(text(format!("Dinlemiyor: {why}")).font(type_::LABEL).color(p.danger).wrap());
+    }
+    match (&link.paired, &f.telegram_qr) {
+        (Some(who), _) => {
+            c = c.child(hint(&format!(
+                "Eşlenen hesap: {who}. Ona yazdıklarınız bu bota gider; /new yeni sohbet açar, /stop işi durdurur."
+            )));
+        }
+        (None, Some((width, dark))) => {
+            c = c
+                .child(hint("Telefonla QR'ı okutun ya da bağlantıyı açın, Telegram'da Başlat'a basın. Bağlantı 15 dakika geçerli ve bir kez kullanılır."))
+                .child(rune::el().key("telegram-qr").child(panels::qr(*width, dark)));
+        }
+        (None, None) => {
+            c = c.child(hint("Eşleme bağlantısının süresi doldu; yenisini alın."));
+        }
+    }
+    let mut actions = row().key("telegram-actions").gap(8.0);
+    if link.paired.is_none() && link.pair_link.is_some() {
+        actions = actions.child(button(p, "telegram-open", "Bağlantıyı aç", Variant::Neutral, None, true).on_press(|s: &mut Host| s.open_pair_link()));
+    }
+    let renew = if link.paired.is_some() { "Başka hesap eşle" } else { "Yeni bağlantı" };
+    actions = actions
+        .child(button(p, "telegram-pair", renew, Variant::Neutral, None, true).on_press(|s: &mut Host| s.pair_telegram()))
+        .child(button(p, "telegram-disconnect", "Bağlantıyı kes", Variant::Neutral, None, true).on_press(|s: &mut Host| s.disconnect_telegram()));
+    c.child(actions)
+}

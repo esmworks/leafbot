@@ -64,6 +64,10 @@ pub struct BotPanel {
     pub limits: Option<protocol::Limits>,
     pub limit_day: TextEdit,
     pub limit_month: TextEdit,
+    /// The bot's Telegram link once read (`Some(None)`: not connected); only the bot's owner gets it.
+    pub telegram: Option<Option<protocol::TelegramLink>>,
+    pub telegram_token: TextEdit,
+    pub telegram_qr: Option<crate::telegram::Qr>,
 }
 
 /// A section of the settings.
@@ -159,6 +163,7 @@ pub enum Loaded {
     Skills(String, Vec<protocol::Skill>),
     Today(protocol::Today),
     BotLimits(String, protocol::Limits),
+    Telegram(String, Option<protocol::TelegramLink>),
     /// The usage report and the server's settings, for Settings › Kullanım.
     Usage(protocol::UsageReport, protocol::ServerSettings),
     Catalog(protocol::Catalog),
@@ -175,7 +180,7 @@ pub enum Loaded {
     ServerRefused(String),
 }
 
-fn edit(text: &str) -> TextEdit {
+pub(crate) fn edit(text: &str) -> TextEdit {
     TextEdit::new(text)
 }
 
@@ -273,6 +278,7 @@ impl Host {
                     self.bot_panel.limits = Some(limits);
                 }
             }
+            Loaded::Telegram(bot, link) => self.telegram_loaded(bot, link),
             Loaded::Catalog(c) => self.discover.catalog = Some(c),
             Loaded::StarterAdded(made) => self.starter_added(made),
             Loaded::SkillGiven(words) => self.skill_given(words),
@@ -312,6 +318,7 @@ impl Host {
         self.said = None;
         self.load_notes(Some(id.to_owned()));
         self.load_bot_limits(id.to_owned());
+        self.load_telegram(id.to_owned());
     }
 
     /// Read quietly: a bot that is someone else's has none to show, which is not worth a line.

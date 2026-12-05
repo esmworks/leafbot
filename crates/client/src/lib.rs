@@ -221,6 +221,23 @@ impl Api {
         self.call(self.http.put(self.url(&format!("/api/bots/{bot}/limits"))).json(limits)).await
     }
 
+    pub async fn telegram(&self, bot: &str) -> anyhow::Result<Option<protocol::TelegramLink>> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/telegram")))).await
+    }
+
+    pub async fn connect_telegram(&self, bot: &str, token: &str) -> anyhow::Result<protocol::TelegramLink> {
+        let body = protocol::ConnectTelegram { token: token.to_owned() };
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/telegram"))).json(&body)).await
+    }
+
+    pub async fn pair_telegram(&self, bot: &str) -> anyhow::Result<protocol::TelegramLink> {
+        self.call(self.http.post(self.url(&format!("/api/bots/{bot}/telegram/pair")))).await
+    }
+
+    pub async fn disconnect_telegram(&self, bot: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/bots/{bot}/telegram")))).await
+    }
+
     pub async fn set_person_limits(&self, person: &str, limits: &protocol::SetLimits) -> anyhow::Result<protocol::Limits> {
         self.call(self.http.put(self.url(&format!("/api/people/{person}/limits"))).json(limits)).await
     }
