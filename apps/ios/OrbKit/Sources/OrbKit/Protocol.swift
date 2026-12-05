@@ -2044,12 +2044,18 @@ public struct Today: Codable, Sendable, Equatable {
     public var runs: [RoutineRun]?
     /// The person's routines, switched on, whose last run failed, whenever it was.
     public var failing: [String]?
+    /// What the person's turns cost since then, in US dollars, as far as it is known.
+    public var costUsd: Double?
+    /// The seven days up to the time asked for and after it.
+    public var week: Week?
 
-    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil) {
+    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil, costUsd: Double? = nil, week: Week? = nil) {
         self.waiting = waiting
         self.bots = bots
         self.runs = runs
         self.failing = failing
+        self.costUsd = costUsd
+        self.week = week
     }
 }
 
@@ -2058,11 +2064,212 @@ public struct BotDay: Codable, Sendable, Equatable {
     public var bot: String
     public var turns: UInt32
     public var failed: UInt32
+    /// What those turns cost, in US dollars, as far as it is known.
+    public var costUsd: Double?
 
-    public init(bot: String, turns: UInt32, failed: UInt32) {
+    public init(bot: String, turns: UInt32, failed: UInt32, costUsd: Double? = nil) {
         self.bot = bot
         self.turns = turns
         self.failed = failed
+        self.costUsd = costUsd
+    }
+}
+
+/// The person's last seven days, today among them.
+public struct Week: Codable, Sendable, Equatable {
+    public var turns: UInt32
+    public var runsDone: UInt32
+    public var runsFailed: UInt32
+    public var costUsd: Double
+
+    public init(turns: UInt32, runsDone: UInt32, runsFailed: UInt32, costUsd: Double) {
+        self.turns = turns
+        self.runsDone = runsDone
+        self.runsFailed = runsFailed
+        self.costUsd = costUsd
+    }
+}
+
+/// `GET /api/usage?days=7|30|90&bot=…`: what turns used and cost. The owner and the admins see the whole server
+/// (`everyone`); anyone else sees the turns that worked for them. Amounts are US dollars as the engines report them
+/// or, when an engine does not, from the price list; with a subscription that is an estimate, not a bill.
+public struct UsageReport: Codable, Sendable, Equatable {
+    public var days: UInt32
+    /// The IANA time zone the days, today and this month are counted in.
+    public var timezone: String
+    public var everyone: Bool
+    public var total: UsageTotal
+    /// The costliest first.
+    public var bots: [BotUsage]?
+    public var models: [ModelUse]?
+    /// One per day, the oldest first, quiet days too.
+    public var daily: [DayUsage]?
+    /// What each person spent this month and their limit; only for `everyone`.
+    public var people: [PersonUsage]?
+    /// Today and this month, with the server's limits for `everyone` and the person's own otherwise.
+    public var today: Spend
+    public var month: Spend
+
+    public init(days: UInt32, timezone: String, everyone: Bool, total: UsageTotal, bots: [BotUsage]? = nil, models: [ModelUse]? = nil, daily: [DayUsage]? = nil, people: [PersonUsage]? = nil, today: Spend, month: Spend) {
+        self.days = days
+        self.timezone = timezone
+        self.everyone = everyone
+        self.total = total
+        self.bots = bots
+        self.models = models
+        self.daily = daily
+        self.people = people
+        self.today = today
+        self.month = month
+    }
+}
+
+public struct UsageTotal: Codable, Sendable, Equatable {
+    public var costUsd: Double
+    public var turns: UInt32
+    /// Turns whose cost is not known: an engine that does not price, a model no list has, a turn cut short.
+    public var unpriced: UInt32
+    public var tokens: Tokens
+
+    public init(costUsd: Double, turns: UInt32, unpriced: UInt32, tokens: Tokens) {
+        self.costUsd = costUsd
+        self.turns = turns
+        self.unpriced = unpriced
+        self.tokens = tokens
+    }
+}
+
+/// Input counts only what the prompt cache did not hold.
+public struct Tokens: Codable, Sendable, Equatable {
+    public var input: UInt64
+    public var output: UInt64
+    public var cacheRead: UInt64
+    public var cacheWrite: UInt64
+
+    public init(input: UInt64, output: UInt64, cacheRead: UInt64, cacheWrite: UInt64) {
+        self.input = input
+        self.output = output
+        self.cacheRead = cacheRead
+        self.cacheWrite = cacheWrite
+    }
+}
+
+public struct BotUsage: Codable, Sendable, Equatable {
+    public var bot: String
+    public var costUsd: Double
+    public var turns: UInt32
+    public var unpriced: UInt32
+
+    public init(bot: String, costUsd: Double, turns: UInt32, unpriced: UInt32) {
+        self.bot = bot
+        self.costUsd = costUsd
+        self.turns = turns
+        self.unpriced = unpriced
+    }
+}
+
+public struct ModelUse: Codable, Sendable, Equatable {
+    public var engine: String
+    public var model: String
+    public var costUsd: Double
+    public var turns: UInt32
+    public var unpriced: UInt32
+    public var tokens: Tokens
+
+    public init(engine: String, model: String, costUsd: Double, turns: UInt32, unpriced: UInt32, tokens: Tokens) {
+        self.engine = engine
+        self.model = model
+        self.costUsd = costUsd
+        self.turns = turns
+        self.unpriced = unpriced
+        self.tokens = tokens
+    }
+}
+
+public struct DayUsage: Codable, Sendable, Equatable {
+    /// `YYYY-MM-DD` in the report's time zone.
+    public var date: String
+    public var costUsd: Double
+    public var turns: UInt32
+
+    public init(date: String, costUsd: Double, turns: UInt32) {
+        self.date = date
+        self.costUsd = costUsd
+        self.turns = turns
+    }
+}
+
+public struct PersonUsage: Codable, Sendable, Equatable {
+    public var person: String
+    public var monthUsd: Double
+    public var monthlyLimitUsd: Double?
+
+    public init(person: String, monthUsd: Double, monthlyLimitUsd: Double? = nil) {
+        self.person = person
+        self.monthUsd = monthUsd
+        self.monthlyLimitUsd = monthlyLimitUsd
+    }
+}
+
+/// What was spent in a period, and the limit on it if there is one.
+public struct Spend: Codable, Sendable, Equatable {
+    public var costUsd: Double
+    public var limitUsd: Double?
+
+    public init(costUsd: Double, limitUsd: Double? = nil) {
+        self.costUsd = costUsd
+        self.limitUsd = limitUsd
+    }
+}
+
+/// `GET /api/settings`: the server's own settings. Changed by the owner and the admins.
+public struct ServerSettings: Codable, Sendable, Equatable {
+    /// The IANA time zone spending is counted in; the server's own clock's when not set.
+    public var timezone: String
+    public var dailyLimitUsd: Double?
+    public var monthlyLimitUsd: Double?
+
+    public init(timezone: String, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil) {
+        self.timezone = timezone
+        self.dailyLimitUsd = dailyLimitUsd
+        self.monthlyLimitUsd = monthlyLimitUsd
+    }
+}
+
+/// `PATCH /api/settings`: only what is given changes. A limit of 0 removes it; an empty time zone goes back to the
+/// server's clock's.
+public struct EditServerSettings: Codable, Sendable, Equatable {
+    public var timezone: String?
+    public var dailyLimitUsd: Double?
+    public var monthlyLimitUsd: Double?
+
+    public init(timezone: String? = nil, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil) {
+        self.timezone = timezone
+        self.dailyLimitUsd = dailyLimitUsd
+        self.monthlyLimitUsd = monthlyLimitUsd
+    }
+}
+
+/// `GET /api/bots/{bot}/limits` and `GET /api/people/{person}/limits`: the limits and what was spent against
+/// them. A person has only a monthly limit, and the owner none.
+public struct Limits: Codable, Sendable, Equatable {
+    public var today: Spend
+    public var month: Spend
+
+    public init(today: Spend, month: Spend) {
+        self.today = today
+        self.month = month
+    }
+}
+
+/// `PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: both limits at once; none or 0 is no limit.
+public struct SetLimits: Codable, Sendable, Equatable {
+    public var dailyLimitUsd: Double?
+    public var monthlyLimitUsd: Double?
+
+    public init(dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil) {
+        self.dailyLimitUsd = dailyLimitUsd
+        self.monthlyLimitUsd = monthlyLimitUsd
     }
 }
 

@@ -21,6 +21,8 @@ pub mod secrets;
 pub mod skills;
 pub mod tasks;
 pub mod today;
+pub mod usage;
+pub mod prices;
 pub mod tools;
 
 use std::net::SocketAddr;
@@ -88,6 +90,8 @@ pub struct App {
     pub port: std::sync::OnceLock<u16>,
     /// The model lists the picker was given lately.
     pub models: models::Kept,
+    /// What models cost, for turns their engine did not price.
+    pub prices: prices::Prices,
 }
 
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
@@ -111,6 +115,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     if runs > 0 {
         tracing::info!(runs, "closed routine runs of the previous run");
     }
+    let prices = prices::Prices::load(&config.data_dir);
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?;
     let app = Arc::new_cyclic(|weak| App {
         runners: runner::Runners::new(weak.clone()),
@@ -129,6 +134,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         http,
         port: Default::default(),
         models: Default::default(),
+        prices,
     });
     access::load(&app).await?;
     Ok(app)

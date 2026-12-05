@@ -997,6 +997,11 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();
     generator.subschema_for::<Today>();
+    generator.subschema_for::<UsageReport>();
+    generator.subschema_for::<ServerSettings>();
+    generator.subschema_for::<EditServerSettings>();
+    generator.subschema_for::<Limits>();
+    generator.subschema_for::<SetLimits>();
     generator.subschema_for::<Catalog>();
     generator.subschema_for::<Tasks>();
     generator.subschema_for::<NewTask>();
@@ -1384,6 +1389,12 @@ pub struct Today {
     /// The person's routines, switched on, whose last run failed, whenever it was.
     #[serde(default)]
     pub failing: Vec<String>,
+    /// What the person's turns cost since then, in US dollars, as far as it is known.
+    #[serde(default)]
+    pub cost_usd: f64,
+    /// The seven days up to the time asked for and after it.
+    #[serde(default)]
+    pub week: Week,
 }
 
 /// Where a task stands; the board has a column for each but `WontDo`, which folds under `Done`.
@@ -1635,4 +1646,155 @@ pub struct BotDay {
     pub bot: String,
     pub turns: u32,
     pub failed: u32,
+    /// What those turns cost, in US dollars, as far as it is known.
+    #[serde(default)]
+    pub cost_usd: f64,
+}
+
+/// The person's last seven days, today among them.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Week {
+    pub turns: u32,
+    pub runs_done: u32,
+    pub runs_failed: u32,
+    pub cost_usd: f64,
+}
+
+/// `GET /api/usage?days=7|30|90&bot=…`: what turns used and cost. The owner and the admins see the whole server
+/// (`everyone`); anyone else sees the turns that worked for them. Amounts are US dollars as the engines report them
+/// or, when an engine does not, from the price list; with a subscription that is an estimate, not a bill.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageReport {
+    pub days: u32,
+    /// The IANA time zone the days, today and this month are counted in.
+    pub timezone: String,
+    pub everyone: bool,
+    pub total: UsageTotal,
+    /// The costliest first.
+    #[serde(default)]
+    pub bots: Vec<BotUsage>,
+    #[serde(default)]
+    pub models: Vec<ModelUse>,
+    /// One per day, the oldest first, quiet days too.
+    #[serde(default)]
+    pub daily: Vec<DayUsage>,
+    /// What each person spent this month and their limit; only for `everyone`.
+    #[serde(default)]
+    pub people: Vec<PersonUsage>,
+    /// Today and this month, with the server's limits for `everyone` and the person's own otherwise.
+    pub today: Spend,
+    pub month: Spend,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageTotal {
+    pub cost_usd: f64,
+    pub turns: u32,
+    /// Turns whose cost is not known: an engine that does not price, a model no list has, a turn cut short.
+    pub unpriced: u32,
+    pub tokens: Tokens,
+}
+
+/// Input counts only what the prompt cache did not hold.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Tokens {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BotUsage {
+    pub bot: String,
+    pub cost_usd: f64,
+    pub turns: u32,
+    pub unpriced: u32,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUse {
+    pub engine: String,
+    pub model: String,
+    pub cost_usd: f64,
+    pub turns: u32,
+    pub unpriced: u32,
+    pub tokens: Tokens,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DayUsage {
+    /// `YYYY-MM-DD` in the report's time zone.
+    pub date: String,
+    pub cost_usd: f64,
+    pub turns: u32,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonUsage {
+    pub person: String,
+    pub month_usd: f64,
+    #[serde(default)]
+    pub monthly_limit_usd: Option<f64>,
+}
+
+/// What was spent in a period, and the limit on it if there is one.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Spend {
+    pub cost_usd: f64,
+    #[serde(default)]
+    pub limit_usd: Option<f64>,
+}
+
+/// `GET /api/settings`: the server's own settings. Changed by the owner and the admins.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerSettings {
+    /// The IANA time zone spending is counted in; the server's own clock's when not set.
+    pub timezone: String,
+    #[serde(default)]
+    pub daily_limit_usd: Option<f64>,
+    #[serde(default)]
+    pub monthly_limit_usd: Option<f64>,
+}
+
+/// `PATCH /api/settings`: only what is given changes. A limit of 0 removes it; an empty time zone goes back to the
+/// server's clock's.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditServerSettings {
+    #[serde(default)]
+    pub timezone: Option<String>,
+    #[serde(default)]
+    pub daily_limit_usd: Option<f64>,
+    #[serde(default)]
+    pub monthly_limit_usd: Option<f64>,
+}
+
+/// `GET /api/bots/{bot}/limits` and `GET /api/people/{person}/limits`: the limits and what was spent against
+/// them. A person has only a monthly limit, and the owner none.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Limits {
+    pub today: Spend,
+    pub month: Spend,
+}
+
+/// `PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: both limits at once; none or 0 is no limit.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SetLimits {
+    #[serde(default)]
+    pub daily_limit_usd: Option<f64>,
+    #[serde(default)]
+    pub monthly_limit_usd: Option<f64>,
 }

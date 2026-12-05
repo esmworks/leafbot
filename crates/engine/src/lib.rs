@@ -18,8 +18,39 @@ pub enum Event {
     Thought(String),
     ToolStarted { id: String, name: String },
     ToolEnded { id: String, failed: bool },
+    /// What the turn used, sent once just before it ends when the engine reports it.
+    Usage(Usage),
     /// The turn is over; no more events follow for it.
     Ended(End),
+}
+
+/// What one turn used, per model, as the engine reports it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Usage {
+    pub models: Vec<ModelUsage>,
+}
+
+/// One model's share of a turn. Input counts only what was not read from or written to the prompt cache, so the
+/// four token counts add up to everything the model took and gave, whichever engine reported them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ModelUsage {
+    pub model: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    /// In US dollars at the provider's list prices; none when the engine could not price it.
+    pub cost_usd: Option<f64>,
+}
+
+impl ModelUsage {
+    pub fn is_empty(&self) -> bool {
+        self.input_tokens == 0
+            && self.output_tokens == 0
+            && self.cache_read_tokens == 0
+            && self.cache_write_tokens == 0
+            && self.cost_usd.unwrap_or(0.0) <= 0.0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

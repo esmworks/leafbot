@@ -1,0 +1,163 @@
+//! What turns cost: the usage each turn reports is kept and added up by bot, model and day; limits on the server, a
+//! bot and a person stop new turns once spent, whoever asks for them; only the owner and the admins see everyone's
+//! spending and change the limits.
+
+mod common;
+
+use common::*;
+use protocol::{Limits, ServerSettings, Today, UsageReport};
+use serde_json::json;
+use sha2::Digest;
+
+async fn get<T: serde::de::DeserializeOwned>(s: &Server, path: &str, key: Option<&str>) -> T {
+    let (status, body) = call(s, "GET", path, None, key).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+async fn call(s: &Server, method: &str, path: &str, body: Option<serde_json::Value>, key: Option<&str>) -> (u16, String) {
+    let body = body.map(|b| b.to_string());
+    let auth = key.map(|k| format!("Bearer {k}"));
+    let mut extra = vec![("Accept-Language", "en")];
+    if let Some(a) = &auth {
+        extra.push(("Authorization", a.as_str()));
+    }
+    s.http(method, path, body.as_deref(), &extra).await
+}
+
+/// A second person, a member, signed in with a device session of their own.
+async fn member(s: &Server, data: &std::path::Path) -> String {
+    s.app.hub.add_imported_person("p-ada", "Ada", 0, None).await.unwrap();
+    let hash: String = sha2::Sha256::digest(b"ada-secret").iter().map(|b| format!("{b:02x}")).collect();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(data.join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("INSERT INTO device_sessions (id, person, secret_hash, device, created_at, last_seen_at) VALUES ('d-ada', 'p-ada', ?, 'Mac', 0, 0)")
+        .bind(hash)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    "d-ada.ada-secret".into()
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+#[tokio::test]
+async fn each_turn_is_counted_by_bot_model_and_day_and_shown_on_the_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "a", "hello").await;
+    feed.until_bot_message().await;
+    s.send(&chat, "b", "spend 0.25 please").await;
+    feed.until_bot_message().await;
+
+    let r: UsageReport = get(&s, "/api/usage?days=7", None).await;
+    assert!(r.everyone);
+    assert_eq!(r.days, 7);
+    assert_eq!(r.daily.len(), 7);
+    assert_eq!((r.total.turns, r.total.unpriced), (2, 0));
+    assert!(close(r.total.cost_usd, 0.26), "{r:?}");
+    assert_eq!(r.total.tokens.input, ("hello".len() + "spend 0.25 please".len()) as u64);
+    assert_eq!(r.bots.len(), 1);
+    assert_eq!((r.bots[0].bot.as_str(), r.bots[0].turns), (bot.as_str(), 2));
+    assert_eq!((r.models[0].engine.as_str(), r.models[0].model.as_str(), r.models[0].turns), ("script", "script", 2));
+    let today = r.daily.last().unwrap();
+    assert_eq!(today.turns, 2);
+    assert!(close(today.cost_usd, 0.26));
+    assert!(close(r.today.cost_usd, 0.26) && close(r.month.cost_usd, 0.26));
+    assert_eq!(r.people.len(), 1);
+    assert!(close(r.people[0].month_usd, 0.26));
+
+    let day: Today = get(&s, &format!("/api/today?since={}", server::now_ms() - 3_600_000), None).await;
+    assert!(close(day.cost_usd, 0.26));
+    assert!(close(day.bots[0].cost_usd, 0.26));
+    assert_eq!(day.week.turns, 2);
+    assert!(close(day.week.cost_usd, 0.26));
+
+    // Only these lengths.
+    assert_eq!(call(&s, "GET", "/api/usage?days=12", None, None).await.0, 400);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn limits_stop_new_turns_once_spent_whoever_asks() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let mut feed = s.connect(None).await;
+
+    // The server's monthly limit: the turn that passes it finishes; the next one does not start.
+    let (status, body) = call(&s, "PATCH", "/api/settings", Some(json!({ "monthlyLimitUsd": 0.1, "timezone": "Europe/Istanbul" })), None).await;
+    assert_eq!(status, 200, "{body}");
+    let set: ServerSettings = serde_json::from_str(&body).unwrap();
+    assert_eq!((set.monthly_limit_usd, set.timezone.as_str()), (Some(0.1), "Europe/Istanbul"));
+    s.send(&chat, "a", "spend 0.2").await;
+    feed.until_bot_message().await;
+    let body = json!({ "clientNonce": "b", "text": "more" }).to_string();
+    let (status, said) = s.http("POST", &format!("/api/chats/{chat}/messages"), Some(&body), &[("Accept-Language", "tr")]).await;
+    assert_eq!(status, 403, "{said}");
+    assert!(said.contains("bu ayki harcama sınırına ulaşıldı ($0.20 / $0.10)"), "{said}");
+
+    // A turn asked for by something other than the person (a routine, another bot) ends failed with the reason.
+    s.app.runners.send(&row, server::runner::Command::Message("from elsewhere".into())).await;
+    let (_, m) = feed.until_bot_message().await;
+    assert_eq!(m.status, protocol::MessageStatus::Failed);
+    assert!(m.error.as_deref().unwrap().contains("This month's spending limit for this server is reached"), "{m:?}");
+
+    // Lifted, then a bot's own daily limit.
+    assert_eq!(call(&s, "PATCH", "/api/settings", Some(json!({ "monthlyLimitUsd": 0 })), None).await.0, 200);
+    let (status, body) = call(&s, "PUT", &format!("/api/bots/{}/limits", row.bot.id), Some(json!({ "dailyLimitUsd": 0.2 })), None).await;
+    assert_eq!(status, 200, "{body}");
+    let l: Limits = serde_json::from_str(&body).unwrap();
+    assert_eq!(l.today.limit_usd, Some(0.2));
+    assert!(close(l.today.cost_usd, 0.2));
+    let body = json!({ "clientNonce": "c", "text": "more" }).to_string();
+    let (status, said) = s.http("POST", &format!("/api/chats/{chat}/messages"), Some(&body), &[]).await;
+    assert_eq!(status, 403, "{said}");
+    assert!(said.contains("spending limit for today is reached"), "{said}");
+    assert_eq!(call(&s, "PUT", &format!("/api/bots/{}/limits", row.bot.id), Some(json!({})), None).await.0, 200);
+    s.send(&chat, "d", "fine again").await;
+    let (_, m) = feed.until_bot_message().await;
+    assert_eq!(m.status, protocol::MessageStatus::Done);
+
+    // Wrong values.
+    assert_eq!(call(&s, "PATCH", "/api/settings", Some(json!({ "dailyLimitUsd": -1 })), None).await.0, 400);
+    assert_eq!(call(&s, "PATCH", "/api/settings", Some(json!({ "timezone": "Mars/Base" })), None).await.0, 400);
+    // The owner has no limit of their own.
+    let owner = s.app.owner.id.clone();
+    assert_eq!(call(&s, "PUT", &format!("/api/people/{owner}/limits"), Some(json!({ "monthlyLimitUsd": 5 })), None).await.0, 400);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_member_sees_only_their_own_spending_and_changes_no_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "a", "spend 1").await;
+    feed.until_bot_message().await;
+    let ada = member(&s, dir.path()).await;
+
+    let r: UsageReport = get(&s, "/api/usage?days=30", Some(&ada)).await;
+    assert!(!r.everyone);
+    assert_eq!((r.total.turns, r.total.cost_usd), (0, 0.0));
+    assert!(r.people.is_empty());
+    assert_eq!(call(&s, "PATCH", "/api/settings", Some(json!({ "monthlyLimitUsd": 1 })), Some(&ada)).await.0, 403);
+    assert_eq!(call(&s, "PUT", "/api/people/p-ada/limits", Some(json!({ "monthlyLimitUsd": 1 })), Some(&ada)).await.0, 403);
+    let owner = s.app.owner.id.clone();
+    assert_eq!(call(&s, "GET", &format!("/api/people/{owner}/limits"), None, Some(&ada)).await.0, 403);
+    // The owner sets the member's limit; the member sees it.
+    assert_eq!(call(&s, "PUT", "/api/people/p-ada/limits", Some(json!({ "monthlyLimitUsd": 2.5 })), None).await.0, 200);
+    let mine: Limits = get(&s, "/api/people/p-ada/limits", Some(&ada)).await;
+    assert_eq!(mine.month.limit_usd, Some(2.5));
+    let all: UsageReport = get(&s, "/api/usage?days=30", None).await;
+    let p = all.people.iter().find(|p| p.person == "p-ada").unwrap();
+    assert_eq!(p.monthly_limit_usd, Some(2.5));
+    s.shutdown().await;
+}

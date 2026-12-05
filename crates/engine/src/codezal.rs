@@ -11,7 +11,7 @@
 //! Codezal names a session itself. The chat keeps that name in its private folder and resumes the session with it
 //! in the next process; a session that is gone is started again.
 
-use crate::{ChatSetup, End, Event, PASSED_ENV, write_private};
+use crate::{ChatSetup, End, Event, ModelUsage, PASSED_ENV, Usage, write_private};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -153,6 +153,10 @@ pub struct Codezal {
     /// Whether the turn wrote text, and whether the next text follows a tool and so starts a paragraph.
     wrote: bool,
     separate_next: bool,
+    /// The session's cost so far as codezal last said it (US dollars), and what it was when the running turn was
+    /// sent: codezal reports the session's total, so a turn's cost is the difference. `None` until it names one.
+    spent: Option<f64>,
+    spent_at_prompt: Option<f64>,
 }
 
 struct Process {
@@ -179,6 +183,8 @@ impl Codezal {
             waiting: None,
             wrote: false,
             separate_next: false,
+            spent: None,
+            spent_at_prompt: None,
         }
     }
 
@@ -321,6 +327,12 @@ impl Codezal {
                     name: tool_name(u),
                 });
             }
+            // The session's total, also sent when a session is opened again, so it is known before a turn starts.
+            "usage_update" => {
+                if let Some(cost) = u["cost"].as_object().filter(|c| c.get("currency").and_then(Value::as_str) == Some("USD")) {
+                    self.spent = cost.get("amount").and_then(Value::as_f64);
+                }
+            }
             "tool_call_update" => match u["status"].as_str() {
                 Some(status @ ("completed" | "failed")) => self.queue.push_back(Event::ToolEnded {
                     id: u["toolCallId"].as_str().unwrap_or_default().into(),
@@ -397,6 +409,9 @@ impl Codezal {
                     (None, _) if self.stop_requested => End::Stopped,
                     (None, _) => End::Done,
                 };
+                if let Some(usage) = self.usage(&v["result"]["usage"]) {
+                    self.queue.push_back(Event::Usage(usage));
+                }
                 self.queue.push_back(Event::Ended(end));
             }
             _ => {}
@@ -460,6 +475,7 @@ impl Codezal {
 
     fn forget_session(&mut self) {
         self.session = None;
+        self.spent = None;
         let _ = std::fs::remove_file(self.session_file());
     }
 
@@ -487,6 +503,26 @@ impl Codezal {
 
     /// Lets go of a process that ended between turns, so the turn starts a new one instead of writing to one that
     /// is gone. Nothing reads the process's output while no turn runs, so its end is seen only here.
+    /// The turn's tokens from the prompt's answer and its cost from the session's totals. Codezal counts cached
+    /// input inside `inputTokens`; here it is taken out, as the other engines report it.
+    fn usage(&self, u: &Value) -> Option<Usage> {
+        let n = |k: &str| u[k].as_u64().unwrap_or(0);
+        let (cache_read, cache_write) = (n("cachedReadTokens"), n("cachedWriteTokens"));
+        let cost_usd = match (self.spent, self.spent_at_prompt) {
+            (Some(now), before) => Some((now - before.unwrap_or(0.0)).max(0.0)),
+            (None, _) => None,
+        };
+        let m = ModelUsage {
+            model: self.setup.model.clone().unwrap_or_default(),
+            input_tokens: n("inputTokens").saturating_sub(cache_read + cache_write),
+            output_tokens: n("outputTokens"),
+            cache_read_tokens: cache_read,
+            cache_write_tokens: cache_write,
+            cost_usd,
+        };
+        (!m.is_empty()).then(|| Usage { models: vec![m] })
+    }
+
     fn forget_exited(&mut self) {
         let Some(process) = self.process.as_mut() else { return };
         let Ok(Some(status)) = process.child.try_wait() else { return };
@@ -547,6 +583,7 @@ impl Codezal {
             self.queue.push_back(Event::Ended(End::Failed("The agent has no session.".into())));
             return;
         };
+        self.spent_at_prompt = self.spent;
         let id = self.request("session/prompt", json!({ "sessionId": session, "prompt": [{ "type": "text", "text": text }] }));
         self.phase = Phase::Ready { prompt: Some(id) };
     }
@@ -698,6 +735,29 @@ mod tests {
         assert_eq!(tool_name(&json!({ "kind": "search", "title": "Grep fn in src" })), "grep");
         assert_eq!(tool_name(&json!({ "kind": "fetch", "title": "Search the web: news" })), "websearch");
         assert_eq!(tool_name(&json!({ "kind": "fetch", "title": "Fetch https://example.com" })), "webfetch");
+    }
+
+    #[test]
+    fn a_turn_costs_what_the_session_total_rose_by() {
+        let setup = ChatSetup { model: Some("openrouter/m".into()), ..Default::default() };
+        let mut c = Codezal::new(CodezalConfig::default(), setup, Provider { id: "openrouter".into(), api_key: "k".into(), base_url: None });
+        let total = |amount: f64, currency: &str| json!({ "sessionUpdate": "usage_update", "used": 1, "size": 2, "cost": { "amount": amount, "currency": currency } });
+        // A session opened again says what it cost before.
+        c.update(&total(1.25, "USD"));
+        c.session = Some("s".into());
+        c.send_prompt("hi");
+        c.update(&total(1.5, "USD"));
+        c.update(&total(9.0, "EUR"));
+        c.update(&total(1.75, "USD"));
+        let tokens = json!({ "inputTokens": 1000, "outputTokens": 50, "totalTokens": 1050, "cachedReadTokens": 600, "cachedWriteTokens": 100 });
+        let m = &c.usage(&tokens).unwrap().models[0];
+        assert_eq!(m.model, "openrouter/m");
+        assert_eq!((m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens), (300, 50, 600, 100));
+        assert!((m.cost_usd.unwrap() - 0.5).abs() < 1e-9);
+        // Without prices only the tokens are known.
+        c.forget_session();
+        let m = &c.usage(&tokens).unwrap().models[0];
+        assert_eq!(m.cost_usd, None);
     }
 
     #[test]

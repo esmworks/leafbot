@@ -1414,6 +1414,11 @@ impl Hub {
         Ok(())
     }
 
+    /// The id of the chat's running turn, if one runs.
+    pub async fn running_turn(&self, chat: &str) -> Option<String> {
+        self.inner.lock().await.live.get(chat).map(|l| l.turn.clone())
+    }
+
     pub async fn text(&self, chat: &str, text: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
         let Inner { conn, live } = &mut *inner;

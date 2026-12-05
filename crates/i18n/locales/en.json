@@ -131,5 +131,14 @@
   "routine_step_bot": "Step {step} asks a bot that is not one of yours.",
   "routine_step_route": "Step {step} goes on to a step that does not come after it.",
   "routine_step_kind": "Step {step} is of a kind this server does not know.",
-  "routine_step_when": "Step {step}'s condition has no words to look for."
+  "routine_step_when": "Step {step}'s condition has no words to look for.",
+  "limit_server_day": "Today's spending limit for this server is reached ({spent} of {limit}). The bots work again tomorrow, or the owner or an admin raises it in Settings › Usage.",
+  "limit_server_month": "This month's spending limit for this server is reached ({spent} of {limit}). The bots work again next month, or the owner or an admin raises it in Settings › Usage.",
+  "limit_bot_day": "{bot}'s spending limit for today is reached ({spent} of {limit}). It works again tomorrow, or raise the limit on its page.",
+  "limit_bot_month": "{bot}'s spending limit for this month is reached ({spent} of {limit}). It works again next month, or raise the limit on its page.",
+  "limit_person_month": "Your spending limit for this month is reached ({spent} of {limit}). The owner or an admin can raise it.",
+  "limit_range": "A limit is between 0 and 1,000,000 US dollars; 0 is no limit.",
+  "owner_has_no_limit": "The server's owner has no spending limit.",
+  "settings_managers_only": "Only the owner and the admins change the server's settings and people's limits.",
+  "usage_days": "Usage is shown for 7, 30 or 90 days."
 }

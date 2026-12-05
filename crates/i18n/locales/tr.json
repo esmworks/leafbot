@@ -131,5 +131,14 @@
   "routine_step_bot": "{step}. adım sizin olmayan bir bota soruyor.",
   "routine_step_route": "{step}. adım kendinden sonra gelmeyen bir adıma gidiyor.",
   "routine_step_kind": "{step}. adım bu sunucunun bilmediği türde.",
-  "routine_step_when": "{step}. adımın koşulunda aranacak kelime yok."
+  "routine_step_when": "{step}. adımın koşulunda aranacak kelime yok.",
+  "limit_server_day": "Bu sunucunun bugünkü harcama sınırına ulaşıldı ({spent} / {limit}). Botlar yarın yeniden çalışır; ya da sahip veya bir yönetici sınırı Ayarlar › Kullanım'dan yükseltir.",
+  "limit_server_month": "Bu sunucunun bu ayki harcama sınırına ulaşıldı ({spent} / {limit}). Botlar gelecek ay yeniden çalışır; ya da sahip veya bir yönetici sınırı Ayarlar › Kullanım'dan yükseltir.",
+  "limit_bot_day": "{bot} botunun bugünkü harcama sınırına ulaşıldı ({spent} / {limit}). Yarın yeniden çalışır; ya da sınırı botun sayfasından yükseltin.",
+  "limit_bot_month": "{bot} botunun bu ayki harcama sınırına ulaşıldı ({spent} / {limit}). Gelecek ay yeniden çalışır; ya da sınırı botun sayfasından yükseltin.",
+  "limit_person_month": "Bu ayki harcama sınırınıza ulaşıldı ({spent} / {limit}). Sahip ya da bir yönetici yükseltebilir.",
+  "limit_range": "Sınır 0 ile 1.000.000 ABD doları arasında olur; 0 sınır yok demektir.",
+  "owner_has_no_limit": "Sunucunun sahibine harcama sınırı konmaz.",
+  "settings_managers_only": "Sunucunun ayarlarını ve kişilerin sınırlarını yalnızca sahip ve yöneticiler değiştirir.",
+  "usage_days": "Kullanım 7, 30 ya da 90 gün için gösterilir."
 }

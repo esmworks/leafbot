@@ -4,7 +4,7 @@
 //! stdio` and asks over stdout (`control_request` `can_use_tool`); the driver allows every request. A
 //! person's stop is a `control_request` `interrupt`; the CLI ends the turn and stays ready for the next.
 
-use crate::{ChatSetup, End, Event, PASSED_ENV, write_private};
+use crate::{ChatSetup, End, Event, ModelUsage, PASSED_ENV, Usage, write_private};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -92,6 +92,7 @@ impl Claude {
         self.forget_exited();
         if self.process.is_none() {
             self.process = Some(self.spawn()?);
+            self.parser.new_process();
         }
         self.parser.begin_turn();
         self.running = true;
@@ -144,6 +145,7 @@ impl Claude {
                         match self.spawn() {
                             Ok(p) => {
                                 self.process = Some(p);
+                                self.parser.new_process();
                                 let text = self.turn_text.clone();
                                 self.send(user_line(&text));
                             }
@@ -420,6 +422,9 @@ pub struct Parser {
     turns: u64,
     text_blocks: u32,
     separate_next: bool,
+    /// What this process had used per model at its last `result`. The CLI reports totals since the process
+    /// started, so a turn's share is the difference.
+    used: std::collections::HashMap<String, ModelUsage>,
 }
 
 impl Parser {
@@ -445,7 +450,14 @@ impl Parser {
                 self.session_reported = true;
                 vec![]
             }
-            "result" => vec![Output::Event(Event::Ended(self.end(&v)))],
+            "result" => {
+                let mut out = vec![];
+                if let Some(usage) = self.usage(&v) {
+                    out.push(Output::Event(Event::Usage(usage)));
+                }
+                out.push(Output::Event(Event::Ended(self.end(&v))));
+                out
+            }
             _ => vec![],
         }
     }
@@ -487,6 +499,51 @@ impl Parser {
             }
             _ => vec![],
         }
+    }
+
+    /// A new process reports its totals from zero.
+    pub fn new_process(&mut self) {
+        self.used.clear();
+    }
+
+    /// The turn's share of the totals in a `result` line: each model's totals less those at the last one. A total
+    /// smaller than the one kept means the counting started over, so it is the turn's share whole.
+    fn usage(&mut self, v: &Value) -> Option<Usage> {
+        let totals = v["modelUsage"].as_object()?;
+        let mut models = vec![];
+        for (model, t) in totals {
+            let n = |k: &str| t[k].as_u64().unwrap_or(0);
+            let now = ModelUsage {
+                model: model.clone(),
+                input_tokens: n("inputTokens"),
+                output_tokens: n("outputTokens"),
+                cache_read_tokens: n("cacheReadInputTokens"),
+                cache_write_tokens: n("cacheCreationInputTokens"),
+                cost_usd: t["costUSD"].as_f64(),
+            };
+            let before = self.used.insert(model.clone(), now.clone()).unwrap_or_default();
+            let started_over = now.input_tokens < before.input_tokens
+                || now.output_tokens < before.output_tokens
+                || now.cache_read_tokens < before.cache_read_tokens
+                || now.cache_write_tokens < before.cache_write_tokens
+                || now.cost_usd.unwrap_or(0.0) < before.cost_usd.unwrap_or(0.0) - 1e-9;
+            let share = if started_over {
+                now
+            } else {
+                ModelUsage {
+                    model: model.clone(),
+                    input_tokens: now.input_tokens - before.input_tokens,
+                    output_tokens: now.output_tokens - before.output_tokens,
+                    cache_read_tokens: now.cache_read_tokens - before.cache_read_tokens,
+                    cache_write_tokens: now.cache_write_tokens - before.cache_write_tokens,
+                    cost_usd: now.cost_usd.map(|c| (c - before.cost_usd.unwrap_or(0.0)).max(0.0)),
+                }
+            };
+            if !share.is_empty() {
+                models.push(share);
+            }
+        }
+        (!models.is_empty()).then_some(Usage { models })
     }
 
     fn end(&mut self, v: &Value) -> End {
@@ -546,6 +603,52 @@ mod tests {
         let mut p = Parser::default();
         p.begin_turn();
         RECORDED.lines().flat_map(|l| p.feed(l)).collect()
+    }
+
+    #[test]
+    fn each_turn_reports_its_own_share_of_the_process_totals() {
+        let costs: Vec<f64> = replay()
+            .into_iter()
+            .filter_map(|o| match o {
+                Output::Event(Event::Usage(u)) => Some(u.models.iter().filter_map(|m| m.cost_usd).sum()),
+                _ => None,
+            })
+            .take(5)
+            .collect();
+        // The CLI's totals after each of the first five turns: 0.0016023, 0.00261225, 0.00329826 in one process,
+        // then 0.0043854, 0.00468686 in a new one, whose token counts start lower.
+        let want = [0.0016023, 0.00100995, 0.00068601, 0.0043854, 0.00030146];
+        assert_eq!(costs.len(), want.len());
+        for (got, want) in costs.iter().zip(want) {
+            assert!((got - want).abs() < 1e-9, "{costs:?}");
+        }
+        let first = replay().into_iter().find_map(|o| match o {
+            Output::Event(Event::Usage(u)) => Some(u),
+            _ => None,
+        });
+        let m = &first.unwrap().models[0];
+        assert_eq!((m.model.as_str(), m.input_tokens, m.output_tokens), ("claude-haiku-5-5", 2, 10));
+        assert_eq!((m.cache_read_tokens, m.cache_write_tokens), (11950, 7388));
+    }
+
+    #[test]
+    fn a_new_process_counts_from_zero() {
+        let line = |cost: f64, out: u64| {
+            format!(
+                r#"{{"type":"result","subtype":"success","is_error":false,"modelUsage":{{"m":{{"inputTokens":1,"outputTokens":{out},"costUSD":{cost}}}}}}}"#
+            )
+        };
+        let mut p = Parser::default();
+        let cost = |p: &mut Parser, l: String| {
+            p.feed(&l).into_iter().find_map(|o| match o {
+                Output::Event(Event::Usage(u)) => u.models[0].cost_usd,
+                _ => None,
+            })
+        };
+        assert_eq!(cost(&mut p, line(0.5, 10)), Some(0.5));
+        assert_eq!(cost(&mut p, line(0.75, 20)), Some(0.25));
+        p.new_process();
+        assert_eq!(cost(&mut p, line(0.1, 5)), Some(0.1));
     }
 
     #[test]
@@ -617,9 +720,10 @@ mod tests {
         let line = RECORDED.lines().find(|l| l.contains("error_during_execution")).unwrap();
         let mut p = Parser::default();
         p.begin_turn();
-        assert!(matches!(p.feed(line)[..], [Output::Event(Event::Ended(End::Failed(_)))]));
+        let ended = |out: Vec<Output>| out.into_iter().find(|o| matches!(o, Output::Event(Event::Ended(_))));
+        assert!(matches!(ended(p.feed(line)), Some(Output::Event(Event::Ended(End::Failed(_))))));
         p.stop_requested = true;
-        assert_eq!(p.feed(line), vec![Output::Event(Event::Ended(End::Stopped))]);
+        assert_eq!(ended(p.feed(line)), Some(Output::Event(Event::Ended(End::Stopped))));
     }
 
     /// Both sides of a recorded chat: the driver's stdin decides where turns begin and stops are asked.

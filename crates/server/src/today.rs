@@ -2,7 +2,7 @@
 //! Everything is read from the person's own chats and routines, so a bot shared with them counts only for the
 //! chats they had with it, and another person's work never shows.
 
-use protocol::{BotDay, Today};
+use protocol::{BotDay, Today, Week};
 use sqlx::Row;
 
 use crate::App;
@@ -22,6 +22,7 @@ pub async fn of(app: &App, person: &str, since: i64) -> anyhow::Result<Today> {
         waiting.extend(app.hub.card(&id).await?);
     }
 
+    let (cost_usd, cost_by_bot) = crate::usage::person_costs(app, person, since).await?;
     let bots = sqlx::query(
         "SELECT t.bot, COUNT(*), SUM(t.status = 'failed') FROM turns t JOIN chats c ON c.id = t.chat
          WHERE c.owner = ? AND t.ended_at >= ? AND t.status != 'running'
@@ -32,7 +33,11 @@ pub async fn of(app: &App, person: &str, since: i64) -> anyhow::Result<Today> {
     .fetch_all(read)
     .await?
     .iter()
-    .map(|r| BotDay { bot: r.get(0), turns: r.get::<i64, _>(1) as u32, failed: r.get::<i64, _>(2) as u32 })
+    .map(|r| {
+        let bot: String = r.get(0);
+        let cost_usd = cost_by_bot.get(&bot).copied().unwrap_or(0.0);
+        BotDay { bot, turns: r.get::<i64, _>(1) as u32, failed: r.get::<i64, _>(2) as u32, cost_usd }
+    })
     .collect();
 
     let runs = sqlx::query(
@@ -60,5 +65,34 @@ pub async fn of(app: &App, person: &str, since: i64) -> anyhow::Result<Today> {
     .fetch_all(read)
     .await?;
 
-    Ok(Today { waiting, bots, runs, failing })
+    let week = week(app, person, since - 6 * 24 * 3600 * 1000).await?;
+    Ok(Today { waiting, bots, runs, failing, cost_usd, week })
+}
+
+/// The person's turns that ended, their routines' runs that ended done or failed, and what their turns cost, since
+/// `since`.
+async fn week(app: &App, person: &str, since: i64) -> anyhow::Result<Week> {
+    let read = &app.hub.read;
+    let turns: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM turns t JOIN chats c ON c.id = t.chat WHERE c.owner = ? AND t.ended_at >= ? AND t.status != 'running'",
+    )
+    .bind(person)
+    .bind(since)
+    .fetch_one(read)
+    .await?;
+    let runs = sqlx::query(
+        "SELECT SUM(r.status = 'done'), SUM(r.status = 'failed') FROM routine_runs r JOIN routines o ON o.id = r.routine
+         WHERE o.owner = ? AND r.started_at >= ?",
+    )
+    .bind(person)
+    .bind(since)
+    .fetch_one(read)
+    .await?;
+    let (cost_usd, _) = crate::usage::person_costs(app, person, since).await?;
+    Ok(Week {
+        turns: turns as u32,
+        runs_done: runs.get::<Option<i64>, _>(0).unwrap_or(0) as u32,
+        runs_failed: runs.get::<Option<i64>, _>(1).unwrap_or(0) as u32,
+        cost_usd,
+    })
 }

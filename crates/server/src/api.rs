@@ -52,6 +52,10 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/runs", get(routine_runs))
         .route("/api/routines/{routine}/health", get(routine_health))
         .route("/api/today", get(today))
+        .route("/api/usage", get(usage_report))
+        .route("/api/settings", get(server_settings).patch(edit_server_settings))
+        .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))
+        .route("/api/people/{person}/limits", get(person_limits).put(set_person_limits))
         .route("/api/tasks", get(list_tasks).post(new_task))
         .route("/api/tasks/{task}", axum::routing::patch(edit_task).delete(delete_task))
         .route("/api/tasks/{task}/comments", post(comment_task))
@@ -140,7 +144,7 @@ fn not_found() -> Failure {
     Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchChat.into())
 }
 
-fn bad(message: impl Into<Text>) -> Failure {
+pub(crate) fn bad(message: impl Into<Text>) -> Failure {
     Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, message.into())
 }
 
@@ -638,6 +642,10 @@ async fn send_message(
         return Err(bad(Key::CardSecret));
     }
     let waiting = waiting.filter(|_| infos.is_empty());
+    // Said at once, rather than as a failed turn after the message; the runner checks again for every turn.
+    if waiting.is_none() && chat.bot.paused != Some(true) && let Some(why) = crate::usage::reached(&app, &chat).await? {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, why));
+    }
     // The words answer a bot's message of this chat: the bot is shown which, since it may be far back.
     let quoted = match &body.reply_to {
         Some(id) => match app.hub.message(id).await? {
@@ -1319,6 +1327,93 @@ async fn today(
 ) -> Result<Json<protocol::Today>, Failure> {
     let since = query.since.unwrap_or_else(|| crate::now_ms() - 24 * 3600 * 1000);
     Ok(Json(crate::today::of(&app, &me.id, since).await?))
+}
+
+fn is_manager(caller: &Caller) -> bool {
+    matches!(caller.role, protocol::account::Role::Owner | protocol::account::Role::Admin)
+}
+
+#[derive(serde::Deserialize)]
+struct UsageQuery {
+    #[serde(default)]
+    days: Option<u32>,
+    #[serde(default)]
+    bot: Option<String>,
+}
+
+/// The owner and the admins see the whole server; anyone else the turns that worked for them.
+async fn usage_report(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    axum::extract::Query(q): axum::extract::Query<UsageQuery>,
+) -> Result<Json<protocol::UsageReport>, Failure> {
+    let days = q.days.unwrap_or(30);
+    if !crate::usage::REPORT_DAYS.contains(&days) {
+        return Err(bad(Key::UsageDays));
+    }
+    let bot = q.bot.as_deref().filter(|b| !b.is_empty());
+    Ok(Json(crate::usage::report(&app, &caller.person.id, is_manager(&caller), days, bot).await?))
+}
+
+async fn server_settings(State(app): State<AppState>) -> Result<Json<protocol::ServerSettings>, Failure> {
+    Ok(Json(crate::usage::settings(&app).await?))
+}
+
+async fn edit_server_settings(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    b: Body<protocol::EditServerSettings>,
+) -> Result<Json<protocol::ServerSettings>, Failure> {
+    let edit = body(b)?;
+    if !is_manager(&caller) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
+    }
+    Ok(Json(crate::usage::edit_settings(&app, edit).await?))
+}
+
+/// A bot's limits are for its owner, and for the server's owner and admins, who answer for what it spends.
+async fn limited_bot(app: &App, caller: &Caller, bot: &str) -> Result<(), Failure> {
+    match app.hub.bot(bot).await? {
+        Some((owner, _)) if owner == caller.person.id || is_manager(caller) => Ok(()),
+        _ => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchBot.into())),
+    }
+}
+
+async fn bot_limits(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(bot): Path<String>) -> Result<Json<protocol::Limits>, Failure> {
+    limited_bot(&app, &caller, &bot).await?;
+    Ok(Json(crate::usage::of_bot(&app, &bot).await?))
+}
+
+async fn set_bot_limits(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(bot): Path<String>,
+    b: Body<protocol::SetLimits>,
+) -> Result<Json<protocol::Limits>, Failure> {
+    let limits = body(b)?;
+    limited_bot(&app, &caller, &bot).await?;
+    Ok(Json(crate::usage::set_bot(&app, &bot, limits).await?))
+}
+
+/// A person sees their own limit; the owner and the admins see and set everyone's.
+async fn person_limits(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(person): Path<String>) -> Result<Json<protocol::Limits>, Failure> {
+    if person != caller.person.id && !is_manager(&caller) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
+    }
+    Ok(Json(crate::usage::of_person(&app, &person).await?))
+}
+
+async fn set_person_limits(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(person): Path<String>,
+    b: Body<protocol::SetLimits>,
+) -> Result<Json<protocol::Limits>, Failure> {
+    let limits = body(b)?;
+    if !is_manager(&caller) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
+    }
+    Ok(Json(crate::usage::set_person(&app, &person, limits).await?))
 }
 
 #[derive(serde::Deserialize)]

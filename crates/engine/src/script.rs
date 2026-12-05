@@ -2,9 +2,10 @@
 //! The server and both clients are tested with it, so no real turn is spent on them.
 //!
 //! Text with the word `think` starts with a thought, `blank` with one without words, as Claude Code gives them; `tool` adds one tool call; `fail` ends the turn failed; `hush` answers only `NO_REPLY`, as a
-//! routine's bot with nothing to report; `slow` writes slowly, `slowest` takes minutes.
+//! routine's bot with nothing to report; `slow` writes slowly, `slowest` takes minutes. A turn that ends reports one
+//! token per character and costs a cent, or what follows `spend ` (`spend 2.5`).
 
-use crate::{End, Event};
+use crate::{End, Event, ModelUsage, Usage};
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -52,6 +53,15 @@ impl Script {
         for chunk in rest.chunks(4) {
             self.queue.push_back(Event::Text(chunk.iter().collect()));
         }
+        self.queue.push_back(Event::Usage(Usage {
+            models: vec![ModelUsage {
+                model: "script".into(),
+                input_tokens: text.chars().count() as u64,
+                output_tokens: chars.len() as u64,
+                cost_usd: Some(spend(text).unwrap_or(0.01)),
+                ..Default::default()
+            }],
+        }));
         let end = if text.contains("fail") { End::Failed("The script was asked to fail.".into()) } else { End::Done };
         self.queue.push_back(Event::Ended(end));
         Ok(())
@@ -80,6 +90,12 @@ impl Script {
     pub async fn close(&mut self) {}
 }
 
+/// The amount after `spend ` in the text.
+fn spend(text: &str) -> Option<f64> {
+    let rest = &text[text.find("spend ")? + 6..];
+    rest.split_whitespace().next()?.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +111,7 @@ mod tests {
                 Event::Text(t) => text.push_str(&t),
                 Event::ToolStarted { .. } => tools += 1,
                 Event::ToolEnded { .. } | Event::Thought(_) => {}
+                Event::Usage(u) => assert_eq!(u.models[0].cost_usd, Some(0.01)),
                 Event::Ended(end) => {
                     assert_eq!(end, End::Done);
                     break;
@@ -103,6 +120,13 @@ mod tests {
         }
         assert_eq!(text.replace("\n\n", ""), "You wrote: hi tool");
         assert_eq!(tools, 1);
+    }
+
+    #[test]
+    fn the_text_sets_what_a_turn_costs() {
+        assert_eq!(spend("please spend 2.5 now"), Some(2.5));
+        assert_eq!(spend("spend"), None);
+        assert_eq!(spend("hello"), None);
     }
 
     #[tokio::test]

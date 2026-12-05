@@ -332,6 +332,8 @@ async fn serve(args: Args) -> anyhow::Result<()> {
             }
         });
     }
+    // Fetched by the server program only, so tests and imports never reach the network for it.
+    server::prices::spawn_refresh(app.clone());
     tracing::info!(file = %args.data_dir.join("access-key").display(), "access key");
     server::serve(app).await
 }

@@ -332,7 +332,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             },
             event = driver.next_event(), if running => {
                 if let Some(event) = event
-                    && let Some(message) = apply(&app, &chat.id, event).await
+                    && let Some(message) = apply(&app, &chat, event).await
                 {
                     running = false;
                     app.runners.turns.lock().unwrap().remove(&chat.id);
@@ -489,6 +489,16 @@ async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Re
         tracing::error!(chat = chat.id, "cannot open a turn: {e:#}");
         return Err(None);
     }
+    // A limit holds every turn back, whoever or whatever asked for it; one that runs already finishes. The text is
+    // saved with the turn, so it is written once, in English, like the other reasons a turn fails.
+    match crate::usage::reached(app, chat).await {
+        Ok(Some(why)) => {
+            let why = why.render(i18n::Locale::En);
+            return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
+        }
+        Ok(None) => {}
+        Err(e) => tracing::error!(chat = chat.id, "cannot check the spending limits: {e:#}"),
+    }
     // A bot brought over from elsewhere may use an engine this server does not run (yet).
     if !RUNNABLE_ENGINES.contains(&chat.engine.as_str()) {
         let why = format!("This bot uses the {} engine, which this server cannot run yet.", chat.engine);
@@ -565,8 +575,10 @@ pub fn answer_text(m: &protocol::ChatMessage) -> String {
 }
 
 /// Applies one event. When it ends the turn: `Some`, with the saved message when it could be saved.
-async fn apply(app: &App, chat: &str, event: Event) -> Option<Option<protocol::ChatMessage>> {
+async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Option<protocol::ChatMessage>> {
+    let chat = row.id.as_str();
     let result = match &event {
+        Event::Usage(usage) => crate::usage::record(app, row, usage).await,
         Event::Text(t) => app.hub.text(chat, t).await,
         Event::Thought(t) => app.hub.thought(chat, t).await,
         Event::ToolStarted { id, name } => app.hub.tool(chat, id, Some(name), ToolStatus::Running).await,

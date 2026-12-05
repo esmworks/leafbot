@@ -2989,6 +2989,22 @@
           },
           "description": "The person's routines, switched on, whose last run failed, whenever it was.",
           "default": []
+        },
+        "costUsd": {
+          "type": "number",
+          "format": "double",
+          "description": "What the person's turns cost since then, in US dollars, as far as it is known.",
+          "default": 0.0
+        },
+        "week": {
+          "$ref": "#/$defs/Week",
+          "description": "The seven days up to the time asked for and after it.",
+          "default": {
+            "turns": 0,
+            "runsDone": 0,
+            "runsFailed": 0,
+            "costUsd": 0.0
+          }
         }
       },
       "description": "`GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may\nkeep another clock), and what waits for them now. Only the person's own chats and routines are counted."
@@ -3008,6 +3024,12 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "costUsd": {
+          "type": "number",
+          "format": "double",
+          "description": "What those turns cost, in US dollars, as far as it is known.",
+          "default": 0.0
         }
       },
       "required": [
@@ -3016,6 +3038,393 @@
         "failed"
       ],
       "description": "What one bot did in the person's chats since the time asked for: the turns that ended, and how many of them failed."
+    },
+    "Week": {
+      "type": "object",
+      "properties": {
+        "turns": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "runsDone": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "runsFailed": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "costUsd": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "turns",
+        "runsDone",
+        "runsFailed",
+        "costUsd"
+      ],
+      "description": "The person's last seven days, today among them."
+    },
+    "UsageReport": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "timezone": {
+          "type": "string",
+          "description": "The IANA time zone the days, today and this month are counted in."
+        },
+        "everyone": {
+          "type": "boolean"
+        },
+        "total": {
+          "$ref": "#/$defs/UsageTotal"
+        },
+        "bots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BotUsage"
+          },
+          "description": "The costliest first.",
+          "default": []
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModelUse"
+          },
+          "default": []
+        },
+        "daily": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DayUsage"
+          },
+          "description": "One per day, the oldest first, quiet days too.",
+          "default": []
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PersonUsage"
+          },
+          "description": "What each person spent this month and their limit; only for `everyone`.",
+          "default": []
+        },
+        "today": {
+          "$ref": "#/$defs/Spend",
+          "description": "Today and this month, with the server's limits for `everyone` and the person's own otherwise."
+        },
+        "month": {
+          "$ref": "#/$defs/Spend"
+        }
+      },
+      "required": [
+        "days",
+        "timezone",
+        "everyone",
+        "total",
+        "today",
+        "month"
+      ],
+      "description": "`GET /api/usage?days=7|30|90&bot=…`: what turns used and cost. The owner and the admins see the whole server\n(`everyone`); anyone else sees the turns that worked for them. Amounts are US dollars as the engines report them\nor, when an engine does not, from the price list; with a subscription that is an estimate, not a bill."
+    },
+    "UsageTotal": {
+      "type": "object",
+      "properties": {
+        "costUsd": {
+          "type": "number",
+          "format": "double"
+        },
+        "turns": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "unpriced": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Turns whose cost is not known: an engine that does not price, a model no list has, a turn cut short."
+        },
+        "tokens": {
+          "$ref": "#/$defs/Tokens"
+        }
+      },
+      "required": [
+        "costUsd",
+        "turns",
+        "unpriced",
+        "tokens"
+      ]
+    },
+    "Tokens": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "output": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "cacheRead": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "cacheWrite": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "input",
+        "output",
+        "cacheRead",
+        "cacheWrite"
+      ],
+      "description": "Input counts only what the prompt cache did not hold."
+    },
+    "BotUsage": {
+      "type": "object",
+      "properties": {
+        "bot": {
+          "type": "string"
+        },
+        "costUsd": {
+          "type": "number",
+          "format": "double"
+        },
+        "turns": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "unpriced": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "bot",
+        "costUsd",
+        "turns",
+        "unpriced"
+      ]
+    },
+    "ModelUse": {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "costUsd": {
+          "type": "number",
+          "format": "double"
+        },
+        "turns": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "unpriced": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tokens": {
+          "$ref": "#/$defs/Tokens"
+        }
+      },
+      "required": [
+        "engine",
+        "model",
+        "costUsd",
+        "turns",
+        "unpriced",
+        "tokens"
+      ]
+    },
+    "DayUsage": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "description": "`YYYY-MM-DD` in the report's time zone."
+        },
+        "costUsd": {
+          "type": "number",
+          "format": "double"
+        },
+        "turns": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "date",
+        "costUsd",
+        "turns"
+      ]
+    },
+    "PersonUsage": {
+      "type": "object",
+      "properties": {
+        "person": {
+          "type": "string"
+        },
+        "monthUsd": {
+          "type": "number",
+          "format": "double"
+        },
+        "monthlyLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        }
+      },
+      "required": [
+        "person",
+        "monthUsd"
+      ]
+    },
+    "Spend": {
+      "type": "object",
+      "properties": {
+        "costUsd": {
+          "type": "number",
+          "format": "double"
+        },
+        "limitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        }
+      },
+      "required": [
+        "costUsd"
+      ],
+      "description": "What was spent in a period, and the limit on it if there is one."
+    },
+    "ServerSettings": {
+      "type": "object",
+      "properties": {
+        "timezone": {
+          "type": "string",
+          "description": "The IANA time zone spending is counted in; the server's own clock's when not set."
+        },
+        "dailyLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "monthlyLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        }
+      },
+      "required": [
+        "timezone"
+      ],
+      "description": "`GET /api/settings`: the server's own settings. Changed by the owner and the admins."
+    },
+    "EditServerSettings": {
+      "type": "object",
+      "properties": {
+        "timezone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "dailyLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "monthlyLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        }
+      },
+      "description": "`PATCH /api/settings`: only what is given changes. A limit of 0 removes it; an empty time zone goes back to the\nserver's clock's."
+    },
+    "Limits": {
+      "type": "object",
+      "properties": {
+        "today": {
+          "$ref": "#/$defs/Spend"
+        },
+        "month": {
+          "$ref": "#/$defs/Spend"
+        }
+      },
+      "required": [
+        "today",
+        "month"
+      ],
+      "description": "`GET /api/bots/{bot}/limits` and `GET /api/people/{person}/limits`: the limits and what was spent against\nthem. A person has only a monthly limit, and the owner none."
+    },
+    "SetLimits": {
+      "type": "object",
+      "properties": {
+        "dailyLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "monthlyLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        }
+      },
+      "description": "`PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: both limits at once; none or 0 is no limit."
     },
     "Catalog": {
       "type": "object",
