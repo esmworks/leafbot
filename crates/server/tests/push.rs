@@ -198,6 +198,11 @@ async fn answers_cards_and_failures_reach_the_phone_sealed_for_it_alone() {
     let end = seen.lock().unwrap().iter().find(|d| d.push_type == "liveactivity").cloned().unwrap();
     assert_eq!((end.token.as_str(), end.payload["aps"]["content-state"]["phase"].as_str()), ("cd".repeat(32).as_str(), Some("done")));
 
+    // A token that arrives after its turn already ended ends the activity at once.
+    let ended = |token: &str| seen.lock().unwrap().iter().any(|d| d.token == token && d.payload["aps"]["event"] == "end");
+    call(&base, "PUT", &format!("/api/chats/{chat}/activity"), key, Some(json!({ "token": "ef".repeat(32), "since": 1 }))).await;
+    until("the late activity's end", async || ended(&"ef".repeat(32))).await;
+
     // The phone is removed; the relay forgets it too.
     let (status, _) = call(&base, "DELETE", &format!("/api/push/devices/{}", device.id), key, None).await;
     assert_eq!(status, 204);

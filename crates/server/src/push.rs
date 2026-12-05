@@ -370,15 +370,39 @@ pub async fn start_activity(app: &App, caller: &Caller, chat: &str, given: Activ
         return Ok(ActivityStarted { pushing: false });
     }
     let now = now_ms();
-    let mut all = app.push.activities.lock().unwrap();
-    let list = all.entry(chat.to_owned()).or_default();
-    list.retain(|a| now - a.started_at < ACTIVITY_FOR_MS && a.token != token);
-    // The phone gives a new token for the same activity now and then; one per person and start.
-    list.retain(|a| !(a.person == caller.person.id && a.since == given.since));
-    if list.len() >= ACTIVITIES_PER_CHAT {
-        list.remove(0);
+    {
+        let mut all = app.push.activities.lock().unwrap();
+        let list = all.entry(chat.to_owned()).or_default();
+        list.retain(|a| now - a.started_at < ACTIVITY_FOR_MS && a.token != token);
+        // The phone gives a new token for the same activity now and then; one per person and start.
+        list.retain(|a| !(a.person == caller.person.id && a.since == given.since));
+        if list.len() >= ACTIVITIES_PER_CHAT {
+            list.remove(0);
+        }
+        list.push(Activity { person: caller.person.id.clone(), token, since: given.since, phase: ActivityPhase::Working, started_at: now });
     }
-    list.push(Activity { person: caller.person.id.clone(), token, since: given.since, phase: ActivityPhase::Working, started_at: now });
+    // The phone hands its token over only after its message is sent; a quick turn may have ended by then, and nothing
+    // would move the activity on again.
+    if !app.hub.running(chat).await {
+        let ended: Option<String> = sqlx::query_scalar(
+            "SELECT status FROM messages WHERE chat = ? AND author_kind = 'bot' AND turn IS NOT NULL AND created_at >= ?
+             ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(chat)
+        .bind(given.since)
+        .fetch_optional(&app.hub.read)
+        .await
+        .ok()
+        .flatten();
+        if let Some(status) = ended {
+            let phase = match status.as_str() {
+                "done" => ActivityPhase::Done,
+                "failed" => ActivityPhase::Failed,
+                _ => ActivityPhase::Stopped,
+            };
+            move_activities(app, chat, phase, true).await;
+        }
+    }
     Ok(ActivityStarted { pushing: true })
 }
 

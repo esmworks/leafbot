@@ -1717,7 +1717,7 @@ async fn push_remove(State(app): State<AppState>, axum::Extension(caller): axum:
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `PUT /api/push/mutes/{bot}` with `{"until": ms}`, or no body to mute for good.
+/// `PUT /api/push/mutes/{bot}` with a `PushMute` (`until` in ms), or no body to mute for good.
 async fn push_mute(
     State(app): State<AppState>,
     axum::Extension(caller): axum::Extension<Caller>,
