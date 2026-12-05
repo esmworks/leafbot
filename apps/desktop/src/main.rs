@@ -1600,10 +1600,14 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     s.now_ms = now_ms();
     let drained = s.drain();
     let mut changed = drained != Drained::Nothing;
-    // A change that resets what is shown lands at once; a running turn's news moves on its springs.
+    // A commit no input caused lands at once unless asked to animate, so a running turn's news would jump into
+    // place instead of growing; a change that resets what is shown should land at once. Asked first, so any
+    // step below that snaps its own change still wins (in one handler the last call does).
     let mut snap = drained == Drained::Other;
     if snap {
         tx.instant();
+    } else if drained == Drained::Stream && s.smooth_timeline() {
+        tx.animated();
     }
     if let Some(until) = s.toast.as_ref().map(|n| n.until) {
         if s.now_ms >= until {
@@ -1630,16 +1634,15 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
-    // `session_view::poll` step by step, to ask for motion right after the text is paced in: a commit no
-    // input caused lands at once otherwise, so the stream's text, and each step the timeline paces it in by,
-    // would jump instead of growing. In one handler the last call wins, so this goes after anything that
-    // snaps the change and before the steps that may snap their own (a diagram closing, an image landing).
+    // `session_view::poll` step by step, to ask for motion right after the timeline paces the text in by a
+    // step, which would jump otherwise, and before the steps that may snap their own change (a diagram
+    // closing, an image landing).
     let mut polled = session_view::turn_errors::poll(s, tx);
     polled |= session_view::working::sync(s, tx);
     polled |= session_view::disclosure::poll(s, now, tx);
     polled |= session_view::timeline::projection_poll(s, tx);
     let revealed = session_view::line_reveal::poll(s, now, tx);
-    if !snap && s.smooth_timeline() && (drained == Drained::Stream || revealed) {
+    if revealed && !snap && s.smooth_timeline() {
         tx.animated();
     }
     polled |= revealed;
