@@ -219,6 +219,7 @@
   "no_such_meeting": "Böyle bir toplantı yok.",
   "group_chat_bots": "Grup sohbetinde en az bir, en çok {max} bot olur.",
   "group_chat_people": "Grup sohbetinde en çok {max} başka kişi olur.",
+  "group_chat_bot_not_theirs": "{person} {bot} botunu kullanamıyor, bu yüzden onunla aynı sohbette olamaz: önce botu bu kişiyle paylaş.",
   "group_chat_name_clash": "Bir grup sohbetindeki iki botun adı aynı olamaz ({name}); @Ad ile bot seçilir.",
   "group_chat_no_files": "Grup sohbetinde henüz dosya gönderilemez.",
   "group_chat_not_for_group": "Grup sohbeti geri alınamaz ya da kopyalanamaz.",

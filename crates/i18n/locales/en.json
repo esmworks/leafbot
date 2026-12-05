@@ -219,6 +219,7 @@
   "no_such_meeting": "No such meeting.",
   "group_chat_bots": "A group chat needs at least one bot and at most {max}.",
   "group_chat_people": "A group chat holds at most {max} other people.",
+  "group_chat_bot_not_theirs": "{person} cannot use the bot {bot}, so they cannot be in a chat with it: share the bot with them first.",
   "group_chat_name_clash": "Two bots of a group chat cannot share a name ({name}), since @Name picks one.",
   "group_chat_no_files": "Files cannot be sent in a group chat yet.",
   "group_chat_not_for_group": "A group chat cannot be taken back or copied.",

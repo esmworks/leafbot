@@ -726,6 +726,16 @@ impl Hub {
                         .execute(&mut *tx)
                         .await?;
                 }
+                // The bot's seats in group chats have sessions of their own; a new one is told the chat again.
+                let seats: Vec<String> = sqlx::query_scalar("SELECT chat FROM group_chat_bots WHERE bot = ?").bind(id).fetch_all(&mut *tx).await?;
+                for chat in seats {
+                    sqlx::query("UPDATE group_chat_bots SET session_id = ?, session_started = 0, read_upto = 0 WHERE chat = ? AND bot = ?")
+                        .bind(uuid::Uuid::new_v4().to_string())
+                        .bind(&chat)
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await?;
+                }
             }
         }
         if let Some(manager) = change.manager {

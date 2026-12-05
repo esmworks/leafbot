@@ -197,7 +197,15 @@ async fn members_see_and_write_in_the_chat_others_do_not_and_only_the_owner_chan
     people(&s, &data).await;
     let owner = owner_id(&s).await;
     let (ada_bot, kodcu) = (bot(&s, &owner, "Ada").await, bot(&s, &owner, "Kodcu").await);
+    // The bots run their engines' shells as the server's user: someone they are not shared with is not let in.
+    let new = CreateGroupChat { title: "Ekip".into(), bots: vec![ada_bot.clone(), kodcu.clone()], people: vec!["p-ada".into()] };
+    let (status, body) = s.http("POST", "/api/group-chats", Some(&serde_json::to_string(&new).unwrap()), &[]).await;
+    assert_eq!(status, 403, "{body}");
+    for b in [&ada_bot, &kodcu] {
+        s.app.hub.set_shares(b, &[("p-ada".into(), protocol::ShareLevel::Talk), ("p-bo".into(), protocol::ShareLevel::Talk)]).await.unwrap();
+    }
     let chat = make(&s, "Ekip", &[&ada_bot, &kodcu], &["p-ada", "p-ada"]).await;
+    let hidden = bot(&s, &owner, "Gizli").await;
 
     // The member has it in the chat list, with who is in it; the person outside does not.
     let seen = state_as(&s, Some(ADA)).await;
@@ -205,7 +213,7 @@ async fn members_see_and_write_in_the_chat_others_do_not_and_only_the_owner_chan
     let info = mine.group.as_ref().unwrap();
     assert_eq!((info.owner.id.as_str(), info.people.iter().map(|p| p.name.as_str()).collect::<Vec<_>>()), (owner.as_str(), vec!["Ada"]));
     assert!(state_as(&s, Some(BO)).await.chats.iter().all(|c| c.id != chat.id));
-    assert!(seen.bots.iter().all(|b| b.id != kodcu), "seeing the chat does not give the member the owner's bots");
+    assert!(seen.bots.iter().all(|b| b.id != hidden), "seeing the chat does not give the member the owner's other bots");
 
     // The member gets it live and writes in it as themselves.
     let mut feed = s.connect_as(ADA.trim_start_matches("Bearer "), None).await;

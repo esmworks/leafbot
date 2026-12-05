@@ -13,7 +13,9 @@
 //! memory, no tables, vault, browser or computer, no other bots, tasks, routines or follow-ups, no cards) and none of
 //! the owner's connections, and its instructions leave out the owner's notes. It works in a folder of the chat's own.
 //! What it spends counts against the owner's limits. The engines' own file and shell tools are not confined to that
-//! folder (they are not for any chat); that is the one thing this does not close.
+//! folder (they are not for any chat), and they run as the server's user: so a person may be in a group chat only with
+//! bots they could talk to on their own (theirs, or shared with them), and a bot answers a run of turns only when the
+//! person who began it may use it. A group chat then lets nobody do through a bot more than sharing already let them.
 
 use crate::api::{Failure, bad};
 use crate::hub::{ChatRow, Seat};
@@ -29,6 +31,8 @@ use tokio::sync::mpsc;
 pub const MAX_HOPS: u32 = MAX_DEPTH;
 /// Bots a single answer may hand over to.
 const HANDOVERS_PER_ANSWER: usize = 2;
+/// Turns waiting at most: what comes beyond is not answered, so one person cannot pile up the owner's spending.
+const QUEUE_MAX: usize = 16;
 /// How many messages a session is told at most when it has missed many.
 const CATCH_UP: i64 = 60;
 /// The longest a message is told in a catch-up, in characters.
@@ -118,14 +122,26 @@ async fn check(app: &App, owner: &str, bots: &[String], people: &[String]) -> Re
             _ => return Err(failure(StatusCode::NOT_FOUND, protocol::ErrorCode::NotFound, Key::NoSuchBot)),
         }
     }
-    let known: Vec<String> = crate::access::people(app).await?.into_iter().map(|p| p.id).collect();
+    let known: Vec<(String, String)> = crate::access::people(app).await?.into_iter().map(|p| (p.id, p.name)).collect();
     let mut who: Vec<String> = vec![];
     for id in people {
         if id == owner || who.contains(id) {
             continue;
         }
-        if !known.contains(id) {
+        let Some((_, person)) = known.iter().find(|(k, _)| k == id) else {
             return Err(failure(StatusCode::NOT_FOUND, protocol::ErrorCode::NotFound, Key::NoSuchPersonHere));
+        };
+        // Each bot runs its engine's own shell as the server's user: only someone who may already talk to it alone
+        // is let talk to it here.
+        for bot in &ids {
+            if app.hub.use_of(id, bot).is_none() {
+                let name = app.hub.bot(bot).await?.map(|(_, b)| b.name).unwrap_or_default();
+                return Err(failure(
+                    StatusCode::FORBIDDEN,
+                    protocol::ErrorCode::Forbidden,
+                    Text::with(Key::GroupChatBotNotTheirs, [("person", person.clone()), ("bot", name)]),
+                ));
+            }
         }
         who.push(id.clone());
     }
@@ -179,6 +195,8 @@ struct Turn {
     depth: u32,
     /// The person's message the run of turns began with, so the limit is said once per run.
     chain: String,
+    /// Who wrote that message: every bot of the run must be one they may use.
+    author: String,
 }
 
 /// A bot's agent in the chat, kept between its turns.
@@ -193,6 +211,7 @@ struct Running {
     bot: String,
     depth: u32,
     chain: String,
+    author: String,
 }
 
 pub fn boxed_run(app: Arc<App>, chat: ChatRow, rx: mpsc::UnboundedReceiver<Command>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
@@ -210,17 +229,24 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
             && let Some(turn) = queue.pop_front()
         {
             match begin(&app, &room, &mut open, &turn).await {
-                Ok(()) => running = Some(Running { bot: turn.bot, depth: turn.depth, chain: turn.chain }),
+                Ok(()) => running = Some(Running { bot: turn.bot, depth: turn.depth, chain: turn.chain, author: turn.author }),
                 Err(why) => tracing::info!(chat = room.id, bot = turn.bot, "a bot does not answer in the group chat: {why}"),
             }
         }
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(Command::GroupSaid(message)) => {
+                    let Author::Person { id: author, .. } = &message.author else { continue };
                     let bots = bots_of(&app, &room.id).await;
                     let text = text_of(&message);
                     for bot in addressed(&text, &bots) {
-                        queue.push_back(Turn { bot, chain: message.id.clone(), message: (*message).clone(), depth: 0 });
+                        // A share taken back since the person joined: that bot no longer answers them.
+                        if app.hub.use_of(author, &bot).is_none() {
+                            continue;
+                        }
+                        if !enqueue(&app, &room, &mut queue, Turn { bot, chain: message.id.clone(), message: (*message).clone(), depth: 0, author: author.clone() }).await {
+                            break;
+                        }
                     }
                 }
                 Some(Command::Stop) => {
@@ -315,8 +341,27 @@ async fn hand_over(app: &App, room: &ChatRow, done: &Running, answer: &ChatMessa
         return;
     }
     for bot in named {
-        queue.push_back(Turn { bot, message: answer.clone(), depth: done.depth + 1, chain: done.chain.clone() });
+        if app.hub.use_of(&done.author, &bot).is_none() {
+            continue;
+        }
+        if !enqueue(app, room, queue, Turn { bot, message: answer.clone(), depth: done.depth + 1, chain: done.chain.clone(), author: done.author.clone() }).await {
+            return;
+        }
     }
+}
+
+/// Queues a turn unless [`QUEUE_MAX`] wait already; then the chat is told and `false` (the callers stop at the first,
+/// so one message or answer says it once).
+async fn enqueue(app: &App, room: &ChatRow, queue: &mut VecDeque<Turn>, turn: Turn) -> bool {
+    if queue.len() >= QUEUE_MAX {
+        let note = format!("{QUEUE_MAX} answers are already waiting, so the bots do not answer this one. Write again once they are done.");
+        if let Err(e) = app.hub.add_system_message(&room.id, &note).await {
+            tracing::error!(chat = room.id, "cannot say that the queue is full: {e:#}");
+        }
+        return false;
+    }
+    queue.push_back(turn);
+    true
 }
 
 /// Starts the turn: reads the bot again (it may have changed), opens its agent if it is not open, tells it what it

@@ -499,11 +499,13 @@ pub(crate) async fn remove_chats(app: &crate::App, person: &str, chats: &[String
     let chats = &chats[..];
     let hashes = app.hub.delete_chats(person, chats).await?;
     for chat in chats {
-        let dir = app.config.data_dir.join("private").join(chat);
-        if let Err(e) = tokio::fs::remove_dir_all(&dir).await
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::warn!(chat, "cannot remove a deleted chat's folder: {e}");
+        // A group chat's bots also worked in a folder of the chat's own.
+        for dir in [app.config.data_dir.join("private").join(chat), app.config.data_dir.join("group-workspaces").join(chat)] {
+            if let Err(e) = tokio::fs::remove_dir_all(&dir).await
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(chat, "cannot remove a deleted chat's folder: {e}");
+            }
         }
     }
     for sha in hashes {
