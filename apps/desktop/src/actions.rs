@@ -37,6 +37,8 @@ pub struct Actions {
     /// The reply, as the timeline names it, whose emoji are offered in place of its own.
     picker: Option<String>,
     pub replying: Option<Replying>,
+    /// Prompts left last in their chat because the reply after them was deleted: they wait on nothing.
+    pub answered: HashSet<String>,
     /// Moves whenever any button would draw differently, so the rows that hold them are built again.
     pub version: u64,
 }

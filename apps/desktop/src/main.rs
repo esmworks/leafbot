@@ -688,11 +688,24 @@ impl Host {
                     };
                     // The day shown changes with what bots ask and finish, and with routines' runs.
                     let day_moved = matches!(event, ServerMsg::Card { .. } | ServerMsg::Message { .. } | ServerMsg::Routine { .. });
-                    // A message's emoji, a pin or a deletion changes what a message's buttons show.
-                    if matches!(event, ServerMsg::Message { .. } | ServerMsg::MessagesDeleted { .. } | ServerMsg::Chat { .. }) {
+                    // A message's emoji, a pin, a deletion or a turn starting changes what a message's buttons show.
+                    if matches!(
+                        event,
+                        ServerMsg::Message { .. } | ServerMsg::MessagesDeleted { .. } | ServerMsg::Chat { .. } | ServerMsg::TurnStarted { .. } | ServerMsg::TurnSnapshot { .. } | ServerMsg::Hello { .. }
+                    ) {
                         self.actions.version += 1;
                     }
+                    let deleted_in = match &event {
+                        ServerMsg::MessagesDeleted { chat, .. } => Some(chat.clone()),
+                        _ => None,
+                    };
                     self.store.apply(event);
+                    // A prompt whose reply was deleted is not waiting for one, though nothing follows it.
+                    if let Some(chat) = deleted_in
+                        && let Some(last) = self.store.messages(&chat).last().filter(|m| matches!(m.author, Author::Person { .. }))
+                    {
+                        self.actions.answered.insert(last.id.clone());
+                    }
                     if day_moved && self.screen == panels::Screen::Tool(today::Tool::Today) {
                         self.ask_today();
                     }
@@ -1179,6 +1192,10 @@ impl TimelineHost for Host {
     }
     fn reduced_motion(&self) -> bool {
         std::env::args().any(|a| a == "--reduced-motion")
+    }
+    fn timeline_busy(&self, t: &Transcript) -> bool {
+        let quiet = matches!(t.messages.iter().rev().find(|m| !matches!(m, Message::Notice(_))), Some(Message::User { id, .. }) if self.actions.answered.contains(id));
+        if quiet { self.is_session_live(&t.session) } else { t.busy() }
     }
     fn is_session_live(&self, session: &str) -> bool {
         self.chat.as_deref() == Some(session) && self.live()

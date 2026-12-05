@@ -149,3 +149,28 @@ async fn a_reply_is_quoted_and_a_rewind_or_fork_tells_the_new_session_what_was_s
     assert_eq!(status, 400, "only the person's own message is taken back");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn while_a_turn_runs_its_prompt_stays_and_nothing_is_taken_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let mut feed = s.connect(None).await;
+    let earlier = s.send(&chat, "n1", "önce").await.message;
+    feed.until_bot_message().await;
+    let asked = s.send(&chat, "n2", "slowest please").await.message;
+    loop {
+        if let ServerMsg::TurnStarted { .. } = feed.next().await {
+            break;
+        }
+    }
+    let (status, body) = s.http("DELETE", &format!("/api/messages/{}", asked.id), None, &[]).await;
+    assert_eq!(status, 409, "the prompt the turn answers stays: {body}");
+    let (status, body) = s.http("POST", &format!("/api/messages/{}/rewind", earlier.id), None, &[]).await;
+    assert_eq!(status, 409, "nothing is taken back mid-turn: {body}");
+    // A prompt already answered can go.
+    let (status, body) = s.http("DELETE", &format!("/api/messages/{}", earlier.id), None, &[]).await;
+    assert_eq!(status, 204, "{body}");
+    s.http("POST", &format!("/api/chats/{chat}/stop"), None, &[]).await;
+    s.shutdown().await;
+}
