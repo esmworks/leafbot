@@ -345,7 +345,7 @@ async fn a_command_that_overruns_is_killed_in_the_container() {
 #[tokio::test]
 async fn files_are_written_read_and_sent_to_the_chat() {
     let dir = tempfile::tempdir().unwrap();
-    let (s, _fake, key, chat, bot, owner) = setup(dir.path()).await;
+    let (s, fake, key, chat, bot, owner) = setup(dir.path()).await;
     turn_computer(&s, &bot, true).await;
 
     let (failed, said) = call(
@@ -410,6 +410,8 @@ async fn files_are_written_read_and_sent_to_the_chat() {
         !failed && sent.contains("a.txt") && sent.contains("to the chat"),
         "{sent}"
     );
+    // Read by the container's own `cat`: `docker cp` would bring a link out as a link onto the server's disk.
+    assert_eq!(fake.count("cp "), 0, "no file is copied out onto the server's disk");
     let parts: Vec<String> =
         sqlx::query_scalar("SELECT parts FROM messages WHERE chat = ? AND author_id = ?")
             .bind(&chat)

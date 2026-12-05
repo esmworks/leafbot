@@ -934,20 +934,22 @@ async fn send_file(app: &App, caller: &Caller, path: &str) -> anyhow::Result<Str
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|n| !n.is_empty())
         .context("The path names no file.")?;
-    let temp = tempfile::tempdir().context("no room to copy the file to")?;
-    let copy = temp.path().join("file");
-    let bin = computers.bin()?;
-    let from = format!("{}:{path}", container_name(&caller.bot)?);
-    let copied = Run::new(&bin, &["cp", &from, &copy.display().to_string()], CREATE)
-        .go()
+    // Streamed out by the container's own `cat`, so a link in the container resolves inside it. `docker cp` would
+    // bring a link out as a link, and reading that here would follow it onto the server's own disk.
+    let read = computers
+        .in_container(app, &caller.bot, |bin, container| {
+            let mut run = Run::new(bin, &["exec", "-w", "/root", container, "cat", "--", path], CREATE);
+            run.out = Keep::Head(crate::files::MAX_BYTES as usize + 1);
+            run
+        })
         .await?;
-    if !copied.ok() {
-        bail!(
-            "The file could not be copied out: {}",
-            brief(&copied.stderr.text())
-        );
+    if !read.ok() {
+        bail!("The file could not be copied out: {}", brief(&read.stderr.text()));
     }
-    let bytes = tokio::fs::read(&copy).await?;
+    if read.stdout.dropped > 0 || read.stdout.bytes.len() as u64 > crate::files::MAX_BYTES {
+        bail!("The file is too large to send.");
+    }
+    let bytes = read.stdout.bytes;
     let info = match crate::files::save(
         app,
         &caller.person,
