@@ -91,6 +91,7 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         instructions: changed(&f.instructions.text, bot.instructions.as_deref()),
         group: changed(f.group.as_deref().unwrap_or(""), bot.group.as_deref()).filter(|_| mine),
         manager: (f.manager != (bot.manager == Some(true)) && mine).then_some(f.manager),
+        browser: (f.browser != (bot.browser == Some(true)) && mine).then_some(f.browser),
         ..Default::default()
     }
 }
@@ -249,6 +250,7 @@ impl Host {
             self.bot_panel.group = bot.group.clone();
             self.bot_panel.new_group = TextEdit::new("");
             self.bot_panel.manager = bot.manager == Some(true);
+            self.bot_panel.browser = bot.browser == Some(true);
         }
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
         self.said = Some("Kaydedildi.".into());
@@ -384,6 +386,9 @@ pub fn view(s: &Host, p: &Pal) -> El {
     }
     if mine {
         sections.push(advanced(p, f));
+    }
+    if mine && !creating {
+        sections.push(browser_section(p, f));
     }
     if !creating && let Some(l) = &f.limits {
         sections.push(limits(p, f, l));
@@ -860,6 +865,59 @@ fn advanced(p: &Pal, f: &BotPanel) -> El {
         );
     }
     out
+}
+
+/// The bot's own browser: the owner's switch, and whether this server can run one (which program, or why not).
+fn browser_section(p: &Pal, f: &BotPanel) -> El {
+    let (line, color) = match &f.browser_status {
+        None => (String::new(), p.muted),
+        Some(st) if st.available => (format!("Kullanılacak program: {}", st.binary.as_deref().unwrap_or("")), p.muted),
+        Some(st) => (format!("Tarayıcı kullanılamıyor: {}", st.reason.as_deref().unwrap_or("")), p.danger),
+    };
+    let mut words = col()
+        .key("browser-words")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(text("Bot kendi tarayıcısını kullansın").font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(
+            text("Bot sayfaları açar, okur, tıklar ve yazar; girişleri bu bota özel kalır. Başsız çalışır, ekranda pencere açmaz.")
+                .font(type_::LABEL)
+                .color(p.muted)
+                .wrap(),
+        );
+    if !line.is_empty() {
+        words = words.child(text(line).key("browser-status").font(type_::LABEL).color(color).wrap());
+    }
+    col().key("browser").w_full().gap(6.0).child(section_title(p, "t-browser", "Tarayıcı")).child(
+        row()
+            .key("browser-row")
+            .role("switch")
+            .label("Tarayıcı")
+            .w_full()
+            .px(16.0)
+            .py(12.0)
+            .gap(16.0)
+            .radius(16.0)
+            .center_y()
+            .fill(shell::soft(p))
+            .child(words)
+            .child(shell::switch(p, "browser-switch", f.browser))
+            .on_press(|s: &mut Host| s.bot_panel.browser = !s.bot_panel.browser),
+    )
+}
+
+impl Host {
+    /// Read quietly: the answer is the same for every bot, and a server that does not know it has nothing to say.
+    pub(crate) fn load_browser_status(&self, bot: String) {
+        let api = self.api.clone();
+        self.job(async move {
+            Ok(match api.browser_status().await {
+                Ok(status) => Loaded::BrowserStatus(bot, status),
+                Err(_) => Loaded::Done,
+            })
+        });
+    }
 }
 
 /// The bot's routines, each on or off, run now or deleted, then one to add, daily at a time.

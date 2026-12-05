@@ -47,6 +47,10 @@ pub struct BotPanel {
     /// What runs it; none takes the server's default. Chosen only when the bot is made.
     pub engine: Option<String>,
     pub manager: bool,
+    /// The bot has a browser of its own (the switch on the page, saved with it).
+    pub browser: bool,
+    /// Whether the server can run a browser, once read.
+    pub browser_status: Option<protocol::BrowserStatus>,
     /// The advanced settings are unfolded.
     pub advanced: bool,
     /// Which way of giving the bot a face is shown: 0 the drawn faces, 1 a picture, 2 a description.
@@ -192,6 +196,7 @@ pub enum Loaded {
     Today(protocol::Today),
     BotLimits(String, protocol::Limits),
     Telegram(String, Option<protocol::TelegramLink>),
+    BrowserStatus(String, protocol::BrowserStatus),
     ChatApp(String, crate::chatapps::App, Option<protocol::ChatAppLink>),
     /// The usage report and the server's settings, for Settings › Kullanım.
     Usage(protocol::UsageReport, protocol::ServerSettings),
@@ -324,6 +329,11 @@ impl Host {
                 }
             }
             Loaded::Telegram(bot, link) => self.telegram_loaded(bot, link),
+            Loaded::BrowserStatus(bot, status) => {
+                if self.bot_panel.bot == bot {
+                    self.bot_panel.browser_status = Some(status);
+                }
+            }
             Loaded::ChatApp(bot, app, link) => self.chat_app_loaded(bot, app, link),
             Loaded::Catalog(c) => self.discover.catalog = Some(c),
             Loaded::StarterAdded(made) => self.starter_added(made),
@@ -352,6 +362,7 @@ impl Host {
             group: bot.group.clone().filter(|g| self.store.groups().iter().any(|x| x.id == *g)),
             engine: bot.engine.clone(),
             manager: bot.manager == Some(true),
+            browser: bot.browser == Some(true),
             model: edit(bot.model.as_deref().unwrap_or("")),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
             shares: bot.shares.clone(),
@@ -365,6 +376,7 @@ impl Host {
         self.load_notes(Some(id.to_owned()));
         self.load_bot_limits(id.to_owned());
         self.load_telegram(id.to_owned());
+        self.load_browser_status(id.to_owned());
         for app in crate::chatapps::App::ALL {
             self.load_chat_app(id.to_owned(), app);
         }
