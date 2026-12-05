@@ -530,6 +530,29 @@
             "ids"
           ],
           "description": "Messages of `chat` were deleted, or taken back with all that came after them."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "person": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "skill_suggestions.changed"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "person"
+          ],
+          "description": "The skills bots proposed to `person` changed (one came, or one was answered); only that person is sent it. A\nclient reads `GET /api/skill-suggestions` again."
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -2337,6 +2360,75 @@
         "body"
       ],
       "description": "`PUT /api/bots/{bot}/skills/{name}`: the name is lowercase letters and digits joined by hyphens."
+    },
+    "SkillSuggestion": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat the bot proposed it in, if that chat still exists.",
+          "default": null
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Unix milliseconds."
+        }
+      },
+      "required": [
+        "id",
+        "bot",
+        "name",
+        "description",
+        "body",
+        "createdAt"
+      ],
+      "description": "A skill a bot proposed (`GET /api/skill-suggestions`). Nothing is in the bot's folder until the person accepts."
+    },
+    "AcceptSkillSuggestion": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "`POST /api/skill-suggestions/{id}/accept`: what the person changed in the proposal; a field left out stays as the bot\nwrote it."
     },
     "AnswerCard": {
       "type": "object",

@@ -33,6 +33,7 @@ pub mod schedule;
 pub mod search;
 pub mod tables;
 pub mod secrets;
+pub mod skill_suggestions;
 pub mod skills;
 pub mod tasks;
 pub mod today;

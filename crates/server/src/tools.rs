@@ -196,6 +196,19 @@ fn always() -> Vec<Tool> {
         }),
     },
     Tool {
+        name: "skill_propose",
+        description: crate::skill_suggestions::TOOL_DESCRIPTION,
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "name": { "type": "string", "description": "Lowercase letters and digits joined by hyphens, at most 64." },
+                "description": { "type": "string", "description": "One line: when you should use the skill, at most 1024 characters." },
+                "body": { "type": "string", "description": "The steps to follow, in Markdown." }
+            },
+            "required": ["name", "description", "body"]
+        }),
+    },
+    Tool {
         name: "thread_list",
         description: "List your threads, the ones working first, with how each stands.",
         input_schema: json!({ "type": "object", "properties": {} }),
@@ -387,6 +400,10 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "followup_add" => followup_add(app, caller, &args).await,
         "thread_start" => thread_start(app, caller, &args).await,
         "thread_list" => thread_list(app, caller).await,
+        "skill_propose" => {
+            let text = |key: &str| args[key].as_str().map(str::to_owned).with_context(|| format!("{key} is needed"));
+            crate::skill_suggestions::propose(app, caller, text("name")?.trim(), &text("description")?, &text("body")?).await
+        }
         "followup_list" => followup_list(app, caller).await,
         "followup_drop" => followup_drop(app, caller, &args).await,
         "tasks_list" => tasks_list(app, caller, &args).await,

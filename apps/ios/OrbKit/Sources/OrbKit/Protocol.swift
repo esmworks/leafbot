@@ -235,6 +235,16 @@ public struct ServerMsgMessagesDeleted: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgSkillSuggestionsChanged: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var person: String
+
+    public init(rev: UInt64, person: String) {
+        self.rev = rev
+        self.person = person
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -278,6 +288,9 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     case taskDeleted(ServerMsgTaskDeleted)
     /// Messages of `chat` were deleted, or taken back with all that came after them.
     case messagesDeleted(ServerMsgMessagesDeleted)
+    /// The skills bots proposed to `person` changed (one came, or one was answered); only that person is sent it. A
+    /// client reads `GET /api/skill-suggestions` again.
+    case skillSuggestionsChanged(ServerMsgSkillSuggestionsChanged)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -306,6 +319,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "task": self = .task(try ServerMsgTask(from: decoder))
         case "task.deleted": self = .taskDeleted(try ServerMsgTaskDeleted(from: decoder))
         case "messages.deleted": self = .messagesDeleted(try ServerMsgMessagesDeleted(from: decoder))
+        case "skill_suggestions.changed": self = .skillSuggestionsChanged(try ServerMsgSkillSuggestionsChanged(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -333,6 +347,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .task(let v): try c.encode("task", forKey: .tag); try v.encode(to: encoder)
         case .taskDeleted(let v): try c.encode("task.deleted", forKey: .tag); try v.encode(to: encoder)
         case .messagesDeleted(let v): try c.encode("messages.deleted", forKey: .tag); try v.encode(to: encoder)
+        case .skillSuggestionsChanged(let v): try c.encode("skill_suggestions.changed", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -1656,6 +1671,43 @@ public struct PutSkill: Codable, Sendable, Equatable {
     public var body: String
 
     public init(description: String, body: String) {
+        self.description = description
+        self.body = body
+    }
+}
+
+/// A skill a bot proposed (`GET /api/skill-suggestions`). Nothing is in the bot's folder until the person accepts.
+public struct SkillSuggestion: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String
+    /// The chat the bot proposed it in, if that chat still exists.
+    public var chat: String?
+    public var name: String
+    public var description: String
+    public var body: String
+    /// Unix milliseconds.
+    public var createdAt: Int64
+
+    public init(id: String, bot: String, chat: String? = nil, name: String, description: String, body: String, createdAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.chat = chat
+        self.name = name
+        self.description = description
+        self.body = body
+        self.createdAt = createdAt
+    }
+}
+
+/// `POST /api/skill-suggestions/{id}/accept`: what the person changed in the proposal; a field left out stays as the bot
+/// wrote it.
+public struct AcceptSkillSuggestion: Codable, Sendable, Equatable {
+    public var name: String?
+    public var description: String?
+    public var body: String?
+
+    public init(name: String? = nil, description: String? = nil, body: String? = nil) {
+        self.name = name
         self.description = description
         self.body = body
     }

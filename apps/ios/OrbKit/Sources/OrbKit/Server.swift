@@ -109,6 +109,35 @@ public struct Api: Sendable {
         _ = try await raw("POST", "/api/routines/\(id)/run", body: nil)
     }
 
+    /// The ready-made bots and the catalog's skills, in the app's language.
+    public func catalog() async throws -> Catalog {
+        try await call("GET", "/api/catalog", body: Optional<EditChat>.none)
+    }
+
+    /// The names and descriptions of the skills in a bot's folder.
+    public func skills(bot: String) async throws -> [Skill] {
+        try await call("GET", "/api/bots/\(bot)/skills", body: Optional<EditChat>.none)
+    }
+
+    /// Writes a skill into the bot's folder; `name` is lowercase letters and digits joined by hyphens.
+    public func putSkill(bot: String, name: String, description: String, body: String) async throws -> SkillText {
+        try await call("PUT", "/api/bots/\(bot)/skills/\(name)", body: PutSkill(description: description, body: body))
+    }
+
+    /// The skills bots proposed to the person, which wait for their answer.
+    public func skillSuggestions() async throws -> [SkillSuggestion] {
+        try await call("GET", "/api/skill-suggestions", body: Optional<EditChat>.none)
+    }
+
+    /// Accepts a proposed skill, with the changes the person made to it.
+    public func acceptSkillSuggestion(_ id: String, _ edit: AcceptSkillSuggestion = AcceptSkillSuggestion()) async throws -> SkillText {
+        try await call("POST", "/api/skill-suggestions/\(id)/accept", body: edit)
+    }
+
+    public func dismissSkillSuggestion(_ id: String) async throws {
+        _ = try await raw("POST", "/api/skill-suggestions/\(id)/dismiss", body: nil)
+    }
+
     public func providers() async throws -> [Provider] {
         try await call("GET", "/api/providers", body: Optional<EditChat>.none)
     }

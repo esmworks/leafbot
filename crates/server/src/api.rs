@@ -104,6 +104,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/models/{agent}", get(agent_models))
         .route("/api/agents", get(list_agents))
         .route("/api/people", get(list_people))
+        .route("/api/skill-suggestions", get(list_skill_suggestions))
+        .route("/api/skill-suggestions/{id}/accept", post(accept_skill_suggestion))
+        .route("/api/skill-suggestions/{id}/dismiss", post(dismiss_skill_suggestion))
         .route("/api/bots/{bot}/skills", get(list_skills))
         .route("/api/bots/{bot}/skills/{name}", get(get_skill).put(put_skill).delete(delete_skill))
         .route("/api/files", post(upload_file))
@@ -1006,22 +1009,39 @@ async fn put_skill(
 ) -> Result<Json<protocol::SkillText>, Failure> {
     let skill = body(skill)?;
     let bot = usable_bot(&app, &me, &bot, Use::Edit).await?;
-    match crate::skills::folder_name(&name) {
-        Some(folder) if folder == name => {}
-        other => return Err(bad(Text::with(Key::SkillName, [("example", other.unwrap_or_else(|| "weekly-report".into()))]))),
-    }
-    let description = crate::skills::clean_description(&skill.description);
-    if description.is_empty() || skill.description.chars().count() > crate::skills::DESCRIPTION_MAX {
-        return Err(bad(Key::SkillDescription));
-    }
-    let body_len = skill.body.trim().chars().count();
-    if body_len == 0 || body_len > crate::skills::BODY_MAX {
-        return Err(bad(Key::SkillBody));
-    }
+    let description = crate::skills::check(&name, &skill.description, &skill.body).map_err(bad)?;
     let data = app.config.data_dir.clone();
     let (id, n, d, b) = (bot.id.clone(), name.clone(), description.clone(), skill.body.clone());
     tokio::task::spawn_blocking(move || crate::skills::put(&data, &id, &n, &d, &b)).await.map_err(anyhow::Error::from)??;
     Ok(Json(protocol::SkillText { name, description, body: skill.body.trim_end().to_owned() }))
+}
+
+/// `GET /api/skill-suggestions`: the skills bots proposed to the person, which wait for their answer.
+async fn list_skill_suggestions(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<Vec<protocol::SkillSuggestion>>, Failure> {
+    Ok(Json(crate::skill_suggestions::list(&app, &me.id).await?))
+}
+
+/// `POST /api/skill-suggestions/{id}/accept`: writes the proposed skill, as the person changed it if they did (the body
+/// may be empty). It is checked again as a direct write is, so a proposal cannot do what the person could not.
+async fn accept_skill_suggestion(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    given: axum::body::Bytes,
+) -> Result<Json<protocol::SkillText>, Failure> {
+    let edit: protocol::AcceptSkillSuggestion =
+        if given.iter().all(u8::is_ascii_whitespace) { Default::default() } else { serde_json::from_slice(&given).map_err(|e| bad(Text::Raw(e.to_string())))? };
+    let Some(found) = crate::skill_suggestions::get(&app, &me.id, &id).await? else {
+        return Err(crate::skill_suggestions::failure(crate::skill_suggestions::Refused::NotFound));
+    };
+    usable_bot(&app, &me, &found.bot, Use::Edit).await?;
+    crate::skill_suggestions::accept(&app, &me.id, &found, edit).await.map(Json).map_err(crate::skill_suggestions::failure)
+}
+
+/// `POST /api/skill-suggestions/{id}/dismiss`.
+async fn dismiss_skill_suggestion(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    crate::skill_suggestions::dismiss(&app, &me.id, &id).await.map_err(crate::skill_suggestions::failure)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn delete_skill(

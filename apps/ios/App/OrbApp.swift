@@ -228,6 +228,8 @@ struct MainView: View {
     @State private var people: [PersonInfo] = []
     @State private var path: [Route] = []
     @State private var showSettings = false
+    @State private var showSkills = false
+    @State private var suggestions: [SkillSuggestion] = []
 
     enum Route: Hashable {
         case bot(String)
@@ -263,8 +265,24 @@ struct MainView: View {
             }
             .navigationTitle("Botlar")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showSkills = true } label: {
+                        // The count of skills bots proposed, which wait for the person's answer.
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                            if !suggestions.isEmpty { Text("\(suggestions.count)").font(.footnote.bold()) }
+                        }
+                    }
+                    .accessibilityLabel(suggestions.isEmpty ? "Beceriler" : "Beceriler, \(suggestions.count) öneri bekliyor")
+                    .disabled(api == nil)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Ayarlar", systemImage: "gearshape") { showSettings = true }
+                }
+            }
+            .sheet(isPresented: $showSkills) {
+                if let api, let me {
+                    SkillsView(store: store, api: api, me: me, suggestions: suggestions) { await refreshSuggestions() }
                 }
             }
             .sheet(isPresented: $showSettings) {
@@ -280,6 +298,7 @@ struct MainView: View {
             if let api { Task { await Notices.shared.register(with: api) } }
         }
         .onChange(of: Notices.shared.opened) { openTapped() }
+        .onChange(of: store.skillSuggestionsChanges) { Task { await refreshSuggestions() } }
         // The socket's task outlives the view; a phone paired again must not keep the old key's connection.
         .onDisappear { connection?.stop() }
     }
@@ -298,6 +317,7 @@ struct MainView: View {
                 people = state.people ?? []
                 self.api = api
                 restart()
+                Task { await refreshSuggestions() }
                 Task {
                     await Notices.shared.ask()
                     await Notices.shared.register(with: api)
@@ -312,6 +332,12 @@ struct MainView: View {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
+    }
+
+    /// The skills bots proposed, read again; a server that does not know them has nothing to show.
+    func refreshSuggestions() async {
+        guard let api else { return }
+        if let list = try? await api.skillSuggestions() { suggestions = list }
     }
 
     /// A tapped notice's chat, once the bot list is up; until then it waits.

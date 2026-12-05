@@ -27,6 +27,9 @@ pub struct Discover {
     pub giving: Option<String>,
     /// What is being added now: a starter's id, or a skill's name.
     pub busy: Option<String>,
+    /// The names of the skills each of the person's bots has, by bot, as last read; a skill a bot has is not given
+    /// again, which would write over its own copy.
+    pub have: std::collections::HashMap<String, Vec<String>>,
 }
 
 impl Host {
@@ -72,16 +75,32 @@ impl Host {
         let (name, description, body) = (skill.name.clone(), skill.description.clone(), skill.body.clone());
         self.job(async move {
             Ok(match api.put_skill(&id, &name, &description, &body).await {
-                Ok(_) => Loaded::SkillGiven(format!("{title} becerisi {bot_name} botuna eklendi")),
+                Ok(_) => Loaded::SkillGiven(format!("{title} becerisi {bot_name} botuna eklendi"), id.clone()),
                 Err(e) => Loaded::DiscoverFailed(format!("Beceri eklenemedi: {e:#}")),
             })
         });
     }
 
-    pub(crate) fn skill_given(&mut self, words: String) {
+    pub(crate) fn skill_given(&mut self, words: String, bot: String) {
         self.discover.busy = None;
         self.discover.giving = None;
         self.say(words, None);
+        self.load_skills(bot);
+    }
+
+    /// Opens or closes the list of bots a skill can be given to; opening reads what each bot has.
+    fn toggle_giving(&mut self, name: &str) {
+        if self.discover.giving.as_deref() == Some(name) {
+            self.discover.giving = None;
+            return;
+        }
+        self.discover.giving = Some(name.to_owned());
+        let me = self.me.as_ref().map(|m| m.id.clone());
+        let bots: Vec<String> =
+            self.store.bots().iter().filter(|b| b.archived != Some(true) && b.owner.as_deref() == me.as_deref()).map(|b| b.id.clone()).collect();
+        for bot in bots {
+            self.load_skills(bot);
+        }
     }
 
     pub(crate) fn discover_failed(&mut self, why: String) {
@@ -194,9 +213,7 @@ fn skill_row(s: &Host, p: &Pal, skill: &CatalogSkill) -> El {
             )
             .child(
                 button(p, &format!("give-skill-{}", skill.name), if open { "Vazgeç" } else { "Ekle" }, Variant::Neutral, None, s.discover.busy.is_none())
-                    .on_press(move |s: &mut Host| {
-                        s.discover.giving = if s.discover.giving.as_deref() == Some(name.as_str()) { None } else { Some(name.clone()) };
-                    }),
+                    .on_press(move |s: &mut Host| s.toggle_giving(&name)),
             ),
     );
     if open {
@@ -208,6 +225,27 @@ fn skill_row(s: &Host, p: &Pal, skill: &CatalogSkill) -> El {
         }
         for bot in bots {
             let (taken, b) = (skill.clone(), bot.clone());
+            let known = s.discover.have.get(&bot.id);
+            // Read first: until then the bot may have it, and giving it would write over its own copy.
+            let has = known.is_some_and(|have| have.contains(&skill.name));
+            if has || known.is_none() {
+                let words = if has { "zaten var" } else { "okunuyor…" };
+                chips = chips.child(
+                    row()
+                        .key(format!("has-{}-{}", skill.name, bot.id))
+                        .label(format!("{} botunda {words}", bot.name))
+                        .h(32.0)
+                        .pl(4.0)
+                        .pr(10.0)
+                        .gap(6.0)
+                        .radius(8.0)
+                        .center_y()
+                        .border(1.0, p.border_muted)
+                        .child(shell::avatar(bot, 24.0))
+                        .child(text(format!("{} · {words}", bot.name)).font(type_::LABEL).color(p.faint)),
+                );
+                continue;
+            }
             chips = chips.child(
                 row()
                     .key(format!("give-{}-{}", skill.name, bot.id))

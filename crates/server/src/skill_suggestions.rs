@@ -1,0 +1,184 @@
+//! Skills a bot proposes with `skill_propose`. A proposal is only text kept for the person until they answer it:
+//! nothing is written into the bot's folder before they accept, and they can change the name, description and body
+//! first. The person asked is always the one the bot works for in that chat, and only if they may change the bot's
+//! skills themselves; the bot's owner is never asked in their place, since that would show them this person's
+//! conversation. A proposal is deleted when it is accepted or dismissed, so a row is always an open one.
+
+use crate::hub::Use;
+use crate::mcp::Caller;
+use crate::{App, new_id, now_ms};
+use anyhow::bail;
+use i18n::{Key, Text};
+use protocol::{AcceptSkillSuggestion, ServerMsg, SkillSuggestion, SkillText};
+use sqlx::Row;
+
+/// Open proposals of one person for one bot, so a bot cannot bury the person in them.
+pub const OPEN_MAX: i64 = 5;
+
+const COLUMNS: &str = "id, bot, chat, name, description, body, created_at";
+
+fn suggestion_of(r: &sqlx::sqlite::SqliteRow) -> SkillSuggestion {
+    SkillSuggestion { id: r.get(0), bot: r.get(1), chat: r.get(2), name: r.get(3), description: r.get(4), body: r.get(5), created_at: r.get(6) }
+}
+
+/// Why an answer was not carried out.
+pub enum Refused {
+    NotFound,
+    /// The bot has a skill of this name now.
+    Exists(String),
+    Invalid(Text),
+    Other(anyhow::Error),
+}
+
+impl From<anyhow::Error> for Refused {
+    fn from(e: anyhow::Error) -> Self {
+        Refused::Other(e)
+    }
+}
+
+impl From<sqlx::Error> for Refused {
+    fn from(e: sqlx::Error) -> Self {
+        Refused::Other(e.into())
+    }
+}
+
+/// The person's open proposals, the newest first.
+pub async fn list(app: &App, person: &str) -> anyhow::Result<Vec<SkillSuggestion>> {
+    let rows = sqlx::query(&format!("SELECT {COLUMNS} FROM skill_suggestions WHERE person = ? ORDER BY created_at DESC, rowid DESC"))
+        .bind(person)
+        .fetch_all(&app.hub.read)
+        .await?;
+    Ok(rows.iter().map(suggestion_of).collect())
+}
+
+/// One of the person's open proposals; another person's is not found.
+pub async fn get(app: &App, person: &str, id: &str) -> anyhow::Result<Option<SkillSuggestion>> {
+    let row = sqlx::query(&format!("SELECT {COLUMNS} FROM skill_suggestions WHERE id = ? AND person = ?"))
+        .bind(id)
+        .bind(person)
+        .fetch_optional(&app.hub.read)
+        .await?;
+    Ok(row.as_ref().map(suggestion_of))
+}
+
+/// Tells the person's clients to read their proposals again.
+async fn announce(app: &App, person: &str) {
+    let mut conn = app.hub.writer().await;
+    match crate::hub::write_event(&mut conn, None, Some(person), |rev| ServerMsg::SkillSuggestionsChanged { rev, person: person.into() }).await {
+        Ok(event) => {
+            drop(conn);
+            app.hub.publish(event);
+        }
+        Err(e) => tracing::warn!("cannot tell clients about a skill suggestion: {e:#}"),
+    }
+}
+
+/// The bot's proposal, for the person the caller works for. The refusals are for the bot to read.
+pub async fn propose(app: &App, caller: &Caller, name: &str, description: &str, body: &str) -> anyhow::Result<String> {
+    if app.hub.use_of(&caller.person, &caller.bot) < Some(Use::Edit) {
+        bail!(
+            "The person you work for may not change this bot's skills, so a skill cannot be proposed to them. \
+             Do not look for someone else to ask; tell the person what the steps are in your answer instead."
+        );
+    }
+    // What looks like a secret never reaches the person's screen or the bot's folder through a proposal.
+    let description = crate::approvals::redact(description, &[]);
+    let body = crate::approvals::redact(body, &[]);
+    let description = crate::skills::check(name, &description, &body).map_err(|t| anyhow::anyhow!("{}", t.render(i18n::Locale::En)))?;
+    if crate::skills::exists(&app.config.data_dir, &caller.bot, name) {
+        bail!("You already have a skill named {name}. Propose it again under another name.");
+    }
+    let id = new_id();
+    {
+        // Counted and written under the one writer, so two calls at once cannot pass the limit together.
+        let mut conn = app.hub.writer().await;
+        let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM skill_suggestions WHERE person = ? AND bot = ?").bind(&caller.person).bind(&caller.bot).fetch_one(&mut *conn).await?;
+        if open >= OPEN_MAX {
+            bail!("{OPEN_MAX} skills you proposed are waiting for the person already. Do not propose more until they have answered some.");
+        }
+        let same: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM skill_suggestions WHERE person = ? AND bot = ? AND name = ?")
+            .bind(&caller.person)
+            .bind(&caller.bot)
+            .bind(name)
+            .fetch_one(&mut *conn)
+            .await?;
+        if same > 0 {
+            bail!("A skill named {name} is waiting for the person already. Wait for their answer, or propose a different skill.");
+        }
+        sqlx::query("INSERT INTO skill_suggestions (id, person, bot, chat, name, description, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&id)
+            .bind(&caller.person)
+            .bind(&caller.bot)
+            .bind(&caller.chat)
+            .bind(name)
+            .bind(&description)
+            .bind(body.trim_end())
+            .bind(now_ms())
+            .execute(&mut *conn)
+            .await?;
+    }
+    announce(app, &caller.person).await;
+    Ok(format!(
+        "Proposed the skill {name} to the person. It is not in your skills until they accept it, and they may change it first. \
+         Tell them briefly that you proposed it; do not use it as if you had it."
+    ))
+}
+
+/// Accepts a proposal with the person's changes: checks it as a direct write is checked, refuses a name the bot has,
+/// writes the skill and closes the proposal. The caller has already checked that the person may change the bot.
+pub async fn accept(app: &App, person: &str, found: &SkillSuggestion, edit: AcceptSkillSuggestion) -> Result<SkillText, Refused> {
+    let name = edit.name.map(|n| n.trim().to_owned()).unwrap_or_else(|| found.name.clone());
+    let description = edit.description.unwrap_or_else(|| found.description.clone());
+    let body = edit.body.unwrap_or_else(|| found.body.clone());
+    let description = crate::skills::check(&name, &description, &body).map_err(Refused::Invalid)?;
+    let data = app.config.data_dir.clone();
+    let (bot, n, d, b) = (found.bot.clone(), name.clone(), description.clone(), body.clone());
+    // Checked and written in one step, so two answers at once cannot both pass the check and overwrite each other.
+    let written = tokio::task::spawn_blocking(move || {
+        if crate::skills::exists(&data, &bot, &n) {
+            return Ok(false);
+        }
+        crate::skills::put(&data, &bot, &n, &d, &b).map(|_| true)
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    if !written {
+        return Err(Refused::Exists(name));
+    }
+    close(app, person, &found.id).await?;
+    Ok(SkillText { name, description, body: body.trim_end().to_owned() })
+}
+
+/// Dismisses a proposal.
+pub async fn dismiss(app: &App, person: &str, id: &str) -> Result<(), Refused> {
+    if close(app, person, id).await? { Ok(()) } else { Err(Refused::NotFound) }
+}
+
+async fn close(app: &App, person: &str, id: &str) -> Result<bool, Refused> {
+    let done = sqlx::query("DELETE FROM skill_suggestions WHERE id = ? AND person = ?").bind(id).bind(person).execute(&mut *app.hub.writer().await).await?;
+    if done.rows_affected() > 0 {
+        announce(app, person).await;
+    }
+    Ok(done.rows_affected() > 0)
+}
+
+/// The refusal as the API words it.
+pub fn failure(r: Refused) -> crate::api::Failure {
+    use axum::http::StatusCode;
+    use protocol::ErrorCode;
+    match r {
+        Refused::NotFound => crate::api::Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchSkillSuggestion.into()),
+        Refused::Exists(name) => crate::api::Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Text::with(Key::SkillExists, [("name", name)])),
+        Refused::Invalid(why) => crate::api::bad(why),
+        Refused::Other(e) => e.into(),
+    }
+}
+
+/// The tool's description: when a bot should propose a skill, kept here and not in every turn's prompt.
+pub const TOOL_DESCRIPTION: &str = "Propose a skill (a reusable set of instructions) to the person you work for. Do it after you \
+    finished a task of many steps that the person is likely to ask for again, or when the person asks you to turn this \
+    conversation into a skill; do not propose one for a one-off task. Nothing is saved until the person accepts, and \
+    they can change it first. name: lowercase letters and digits joined by hyphens, at most 64 (weekly-report). \
+    description: one line saying when you should use the skill. body: the steps you can follow next time, written so \
+    they stand on their own, without this conversation's details. Never put secrets, passwords, tokens or personal \
+    data in it. A few proposals may wait at once, and a name you already have is refused.";

@@ -214,6 +214,8 @@ pub enum Loaded {
     RoutineSaved(protocol::Routine),
     RoutineGone(String),
     Skills(String, Vec<protocol::Skill>),
+    /// The skills bots proposed to the person.
+    Suggestions(Vec<protocol::SkillSuggestion>),
     Today(protocol::Today),
     BotLimits(String, protocol::Limits),
     Telegram(String, Option<protocol::TelegramLink>),
@@ -225,7 +227,8 @@ pub enum Loaded {
     Catalog(protocol::Catalog),
     StarterAdded(protocol::Created),
     /// What giving a skill to a bot did, for the note at the bottom.
-    SkillGiven(String),
+    /// What giving a skill did, and the bot it went to.
+    SkillGiven(String, String),
     DiscoverFailed(String),
     Tasks(Vec<protocol::Task>),
     Meetings(Vec<protocol::Meeting>),
@@ -355,6 +358,7 @@ impl Host {
             Loaded::RoutineSaved(r) => self.routine_saved(r),
             Loaded::RoutineGone(id) => self.routine_gone(id),
             Loaded::Skills(bot, list) => self.skills_loaded(bot, list),
+            Loaded::Suggestions(list) => self.suggestions = list,
             Loaded::Today(day) => self.today = Some(day),
             Loaded::Usage(report, settings) => self.usage_loaded(report, settings),
             Loaded::BotLimits(bot, limits) => {
@@ -379,7 +383,7 @@ impl Host {
             Loaded::ChatApp(bot, app, link) => self.chat_app_loaded(bot, app, link),
             Loaded::Catalog(c) => self.discover.catalog = Some(c),
             Loaded::StarterAdded(made) => self.starter_added(made),
-            Loaded::SkillGiven(words) => self.skill_given(words),
+            Loaded::SkillGiven(words, bot) => self.skill_given(words, bot),
             Loaded::DiscoverFailed(why) => self.discover_failed(why),
             Loaded::Tasks(list) => self.tasks_loaded(list),
             Loaded::Meetings(list) => self.meetings_loaded(list),

@@ -33,6 +33,9 @@ pub struct ChatStore {
     cards: HashMap<String, Card>,
     /// Where the person keeps bots in their sidebar, by bot.
     places: HashMap<String, BotPlace>,
+    /// How many times the skills bots proposed changed since this copy began; a screen that shows them reads
+    /// `GET /api/skill-suggestions` again when it moves.
+    suggestions_seen: u64,
 }
 
 impl ChatStore {
@@ -88,6 +91,10 @@ impl ChatStore {
 
     pub fn tasks(&self) -> &[Task] {
         &self.tasks
+    }
+
+    pub fn skill_suggestions_changes(&self) -> u64 {
+        self.suggestions_seen
     }
 
     pub fn messages(&self, chat: &str) -> &[ChatMessage] {
@@ -229,6 +236,7 @@ impl ChatStore {
                     list.retain(|m| !ids.contains(&m.id));
                 }
             }
+            ServerMsg::SkillSuggestionsChanged { .. } => self.suggestions_seen += 1,
             ServerMsg::Unknown => {}
         }
     }

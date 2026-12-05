@@ -29,6 +29,9 @@ public final class ChatStore {
     public private(set) var routines: [Routine] = []
     /// The cards of the chat, by id; a `card` part names one.
     public private(set) var cards: [String: Card] = [:]
+    /// How many times the skills bots proposed changed since this store began; a screen that shows them reads
+    /// `GET /api/skill-suggestions` again when it moves.
+    public private(set) var skillSuggestionsChanges = 0
     public var connected = false
     public var problem: String?
 
@@ -196,6 +199,9 @@ public final class ChatStore {
             lastRev = max(lastRev ?? 0, d.rev)
             guard d.chat == chat else { return }
             messages.removeAll { d.ids.contains($0.id) }
+        case .skillSuggestionsChanged(let s):
+            lastRev = max(lastRev ?? 0, s.rev)
+            skillSuggestionsChanges += 1
         case .thought:
             // The phone does not show what a bot thinks yet; its answer follows as text.
             break

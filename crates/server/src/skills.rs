@@ -33,6 +33,31 @@ pub fn clean_description(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(DESCRIPTION_MAX).collect()
 }
 
+/// Checks what a person or a bot gives for a skill: the name must already be a folder name, the description one
+/// short line's worth, the body not empty. Returns the description as it is kept. The one rule for every way a skill
+/// comes into a bot's folder, so a proposal cannot hold what a direct write would refuse.
+pub fn check(name: &str, description: &str, body: &str) -> Result<String, i18n::Text> {
+    use i18n::Key;
+    match folder_name(name) {
+        Some(folder) if folder == name => {}
+        other => return Err(i18n::Text::with(Key::SkillName, [("example", other.unwrap_or_else(|| "weekly-report".into()))])),
+    }
+    let clean = clean_description(description);
+    if clean.is_empty() || description.chars().count() > DESCRIPTION_MAX {
+        return Err(Key::SkillDescription.into());
+    }
+    let body_len = body.trim().chars().count();
+    if body_len == 0 || body_len > BODY_MAX {
+        return Err(Key::SkillBody.into());
+    }
+    Ok(clean)
+}
+
+/// Whether the bot has a skill with this folder name.
+pub fn exists(data_dir: &Path, bot: &str, folder: &str) -> bool {
+    path(data_dir, bot, PLACES[0], folder).exists()
+}
+
 /// The `SKILL.md` text. JSON strings are YAML double-quoted strings, so nothing in a description breaks the header.
 pub fn text(name: &str, description: &str, body: &str) -> String {
     format!(

@@ -22,10 +22,12 @@ pub(crate) enum Command {
     Panel,
     Export,
     Shortcuts,
+    /// Asks the bot to propose a skill from this conversation.
+    Skill,
 }
 
 /// Each command with the name typed after `/` and what it does.
-const COMMANDS: [(Command, &str, &str); 9] = [
+const COMMANDS: [(Command, &str, &str); 10] = [
     (Command::New, "new", "Yeni sohbet"),
     (Command::Find, "find", "Bu sohbette bul"),
     (Command::Stop, "stop", "Yanıtı durdur"),
@@ -35,7 +37,13 @@ const COMMANDS: [(Command, &str, &str); 9] = [
     (Command::Panel, "panel", "Bot panelini göster ya da gizle"),
     (Command::Export, "export", "Sohbeti Markdown dosyası olarak kaydet"),
     (Command::Shortcuts, "shortcuts", "Klavye kısayolları"),
+    (Command::Skill, "skill", "Bu sohbetten beceri öner"),
 ];
+
+/// What the bot is asked when the person wants a skill out of the conversation.
+const SKILL_REQUEST: &str = "Bu sohbetten yeniden kullanabileceğin bir beceri çıkar ve skill_propose aracıyla bana öner. \
+    Gövdeyi bir dahaki sefere izleyebileceğin adımlar olarak yaz; bu sohbetin ayrıntılarına yaslanma. \
+    Parola, anahtar, token ya da kişisel veri koyma.";
 
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) enum Choice {
@@ -223,6 +231,8 @@ impl Host {
             Command::Stop => busy,
             Command::New | Command::Routine | Command::Settings => bot.is_some(),
             Command::Export => has_messages,
+            // Asks the bot to write; with nothing said yet, or while it answers, there is nothing to learn from.
+            Command::Skill => bot.is_some() && has_messages && !busy,
             _ => true,
         })
         .into_iter()
@@ -344,6 +354,8 @@ impl Host {
             Command::Panel => self.panel_open = !self.panel_open,
             Command::Export => self.export_chat(),
             Command::Shortcuts => self.shortcuts_open = true,
+            // A message like any the person writes: it works with a bot whose model never proposes on its own.
+            Command::Skill => self.send(SKILL_REQUEST.into()),
         }
         // What stays in the chat gives the box its focus back, which a press on the menu took.
         if matches!(c, Command::Stop | Command::Panel | Command::Export) {

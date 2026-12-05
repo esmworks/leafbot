@@ -541,6 +541,20 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/bots/{bot}/skills/{name}")))).await
     }
 
+    /// The skills bots proposed to the person, which wait for their answer.
+    pub async fn skill_suggestions(&self) -> anyhow::Result<Vec<protocol::SkillSuggestion>> {
+        self.call(self.http.get(self.url("/api/skill-suggestions"))).await
+    }
+
+    /// Accepts a proposed skill, with the changes the person made to it.
+    pub async fn accept_skill_suggestion(&self, id: &str, edit: &protocol::AcceptSkillSuggestion) -> anyhow::Result<protocol::SkillText> {
+        self.call(self.http.post(self.url(&format!("/api/skill-suggestions/{id}/accept"))).json(edit)).await
+    }
+
+    pub async fn dismiss_skill_suggestion(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url(&format!("/api/skill-suggestions/{id}/dismiss")))).await
+    }
+
     /// Answers a card: for each question or field, the chosen option ids or the one text written.
     pub async fn answer_card(&self, card: &str, values: Vec<protocol::CardValue>) -> anyhow::Result<protocol::Card> {
         let body = protocol::AnswerCard { values };

@@ -241,6 +241,11 @@ struct Host {
     panel_skills: Option<(String, Vec<protocol::Skill>)>,
     skills_open: bool,
     skill_form: Option<skills::SkillForm>,
+    /// The skills bots proposed to the person, and the one being changed before it is accepted.
+    suggestions: Vec<protocol::SkillSuggestion>,
+    suggestion_form: Option<skills::SuggestionForm>,
+    /// Which count of "proposals changed" events the list above was read at; none before the first read.
+    suggestions_version: Option<u64>,
     /// The panel's "Yer" list, while open.
     place_open: bool,
     /// What the buttons under messages show between presses.
@@ -371,6 +376,9 @@ impl Host {
             panel_skills: None,
             skills_open: false,
             skill_form: None,
+            suggestions: Vec::new(),
+            suggestion_form: None,
+            suggestions_version: None,
             place_open: false,
             actions: actions::Actions::default(),
         }
@@ -800,6 +808,12 @@ impl Host {
 
     /// The panel shows the open bot's notes: asks for them whenever another bot's chat comes up.
     fn ask_panel_notes(&mut self) {
+        // The proposals are read again whenever the server says they changed.
+        let version = self.store.skill_suggestions_changes();
+        if self.suggestions_version != Some(version) {
+            self.suggestions_version = Some(version);
+            self.load_suggestions();
+        }
         let open = self.open_bot_id().map(str::to_owned);
         if open != self.notes_asked {
             self.panel_notes = None;
@@ -808,6 +822,7 @@ impl Host {
             if self.notes_asked.is_some() {
                 self.skills_open = false;
                 self.skill_form = None;
+                self.suggestion_form = None;
             }
             if let Some(bot) = &open {
                 self.load_notes(Some(bot.clone()));
@@ -1674,6 +1689,7 @@ impl Host {
         self.shortcuts_open = false;
         self.skills_open = false;
         self.skill_form = None;
+        self.suggestion_form = None;
         self.place_open = false;
         self.bot_panel.place_open = false;
         self.bot_panel.share_open = None;

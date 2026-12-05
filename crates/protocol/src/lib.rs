@@ -93,6 +93,10 @@ pub enum ServerMsg {
     /// Messages of `chat` were deleted, or taken back with all that came after them.
     #[serde(rename = "messages.deleted")]
     MessagesDeleted { rev: u64, chat: String, ids: Vec<String> },
+    /// The skills bots proposed to `person` changed (one came, or one was answered); only that person is sent it. A
+    /// client reads `GET /api/skill-suggestions` again.
+    #[serde(rename = "skill_suggestions.changed")]
+    SkillSuggestionsChanged { rev: u64, person: String },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -117,6 +121,7 @@ impl ServerMsg {
             | ServerMsg::Task { rev, .. }
             | ServerMsg::TaskDeleted { rev, .. }
             | ServerMsg::MessagesDeleted { rev, .. }
+            | ServerMsg::SkillSuggestionsChanged { rev, .. }
             | ServerMsg::Chat { rev, .. } => Some(*rev),
             ServerMsg::TurnStarted { .. }
             | ServerMsg::Delta { .. }
@@ -905,6 +910,35 @@ pub struct PutSkill {
     pub body: String,
 }
 
+/// A skill a bot proposed (`GET /api/skill-suggestions`). Nothing is in the bot's folder until the person accepts.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillSuggestion {
+    pub id: String,
+    pub bot: String,
+    /// The chat the bot proposed it in, if that chat still exists.
+    #[serde(default)]
+    pub chat: Option<String>,
+    pub name: String,
+    pub description: String,
+    pub body: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
+}
+
+/// `POST /api/skill-suggestions/{id}/accept`: what the person changed in the proposal; a field left out stays as the bot
+/// wrote it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptSkillSuggestion {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
 /// Answer to `POST /api/files?name=<name>` (the body is the file, its type in `Content-Type`).
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -1143,6 +1177,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Skill>();
     generator.subschema_for::<SkillText>();
     generator.subschema_for::<PutSkill>();
+    generator.subschema_for::<SkillSuggestion>();
+    generator.subschema_for::<AcceptSkillSuggestion>();
     generator.subschema_for::<AnswerCard>();
     generator.subschema_for::<ApiError>();
     generator.subschema_for::<CreateBot>();
