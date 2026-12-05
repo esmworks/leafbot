@@ -324,8 +324,10 @@ pub struct ServerSessions {
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkAccount {
-    /// The account service, like `https://account.openrustbot.com`.
+    /// The account service, like `https://account.openrustbot.com`. Empty with an install code: leafbot.app's.
+    #[serde(default)]
     pub service: String,
+    /// A link token from the server's own account service, or an install code from leafbot.app.
     pub token: String,
 }
 
@@ -1013,6 +1015,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<account::EditMember>();
     generator.subschema_for::<account::NewInvite>();
     generator.subschema_for::<account::Invites>();
+    generator.subschema_for::<account::HostInvites>();
+    generator.subschema_for::<account::HostInviteMade>();
     generator.subschema_for::<account::Ticket>();
     generator.subschema_for::<account::PairCode>();
     generator.subschema_for::<PairDevice>();

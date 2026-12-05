@@ -71,6 +71,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions/{session}", axum::routing::delete(end_session))
         .route("/api/link", get(link_status).post(link).delete(unlink))
+        .route("/api/account/invites", get(list_invites).post(new_invite))
+        .route("/api/account/invites/{invite}", axum::routing::delete(revoke_invite))
+        .route("/api/account/members/{person}", axum::routing::patch(set_member_role).delete(remove_member))
         .route(protocol::WS_PATH, get(ws))
         .route_layer(middleware::from_fn_with_state(app.clone(), authenticate));
     Router::new()
@@ -1386,6 +1389,41 @@ async fn link(State(app): State<AppState>, axum::Extension(caller): axum::Extens
 
 async fn unlink(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<StatusCode, Failure> {
     crate::access::unlink(&app, &caller).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_invites(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<protocol::account::HostInvites>, Failure> {
+    Ok(Json(crate::hosted::invites(&app, &caller).await?))
+}
+
+/// The invite's mail comes in the language the person who sends it reads the app in.
+async fn new_invite(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    headers: axum::http::HeaderMap,
+    b: Body<protocol::account::NewInvite>,
+) -> Result<(StatusCode, Json<protocol::account::HostInviteMade>), Failure> {
+    let lang = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()).map(|v| if v.trim_start().starts_with("tr") { "tr" } else { "en" });
+    Ok((StatusCode::CREATED, Json(crate::hosted::invite(&app, &caller, &body(b)?, lang).await?)))
+}
+
+async fn revoke_invite(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(invite): Path<String>) -> Result<StatusCode, Failure> {
+    crate::hosted::revoke_invite(&app, &caller, &invite).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn set_member_role(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(person): Path<String>,
+    b: Body<protocol::account::EditMember>,
+) -> Result<StatusCode, Failure> {
+    crate::hosted::set_role(&app, &caller, &person, &body(b)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_member(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(person): Path<String>) -> Result<StatusCode, Failure> {
+    crate::hosted::remove(&app, &caller, &person).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

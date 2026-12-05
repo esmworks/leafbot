@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod cards;
 pub mod db;
 pub mod files;
+pub mod hosted;
 pub mod hub;
 pub mod leafbot;
 pub mod mcp;

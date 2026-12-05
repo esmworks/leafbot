@@ -13,6 +13,10 @@ pub const TICKET_ALG: &str = "ES256";
 pub const TICKET_TTL_S: i64 = 60;
 /// Clock difference tolerated when checking `iat` and `exp`.
 pub const TICKET_SKEW_S: i64 = 30;
+/// On the leafbot.app account, a connection that has not shown a fresh ticket for this long is closed; a session
+/// made from one of its tickets lasts as long, so a signed-out device loses the server within it even when no
+/// access counter rose.
+pub const TICKET_REFRESH_S: i64 = 600;
 /// A pairing code shown as a QR code lives two minutes.
 pub const PAIR_TTL_S: i64 = 120;
 /// A server's own session for a device lasts at most this long without a new ticket, and the account service lists
@@ -292,6 +296,19 @@ pub struct TicketClaims {
     /// The server's own id for the person, when the membership names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person: Option<String>,
+    /// The device key the client proves it holds (RFC 7800), on the leafbot.app account's tickets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnf: Option<Confirmation>,
+    /// The server's own Ed25519 public key (raw, base64url) as it registered it when it was linked, on the leafbot.app
+    /// account's tickets: a ticket made for a key the server no longer holds is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hkey: Option<String>,
+}
+
+/// `cnf` of a ticket: the base64url SHA-256 thumbprint of the device's public key.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct Confirmation {
+    pub jkt: String,
 }
 
 /// What a pairing QR code holds: where the server is and a one-time code it redeems for a device session, so a
@@ -361,6 +378,39 @@ fn decode(s: &str) -> Option<String> {
         }
     }
     String::from_utf8(out).ok()
+}
+
+/// An invite the leafbot.app account keeps for the server (`GET /api/account/invites`), as its host routes give it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostInvite {
+    pub id: String,
+    pub role: Role,
+    /// None for a link that anyone may accept.
+    #[serde(default)]
+    pub email: Option<String>,
+    pub created_at: i64,
+    pub expires_at: i64,
+    /// The mail with the invite did not arrive.
+    #[serde(default)]
+    pub undelivered: bool,
+    /// The person on the server it is for.
+    #[serde(default)]
+    pub person: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostInvites {
+    pub invites: Vec<HostInvite>,
+}
+
+/// The answer to `POST /api/account/invites`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostInviteMade {
+    pub id: String,
+    pub expires_at: i64,
 }
 
 #[cfg(test)]

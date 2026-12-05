@@ -192,15 +192,29 @@ The iPhone app is in `apps/ios`: run `xcodegen` there and open `OrbPhone.xcodepr
 the same `openrustbot://pair?...` link opened or pasted, and keeps its session in the Keychain. Typing the address
 and the access key is the fallback.
 
-To let other people in, link the server to an openrustbot.com account with the token from the account's server list:
+To let other people in, link the server to a Leaf Bot account on leafbot.app. On the site's "Add a server" page the
+owner gets an install code, which the running server redeems:
 
 ```sh
-openrustbot-server link --account https://account.example.com --token "$LINK_TOKEN"
+OPENRUSTBOT_LINK_TOKEN=XXXXX-XXXXX-XXXXX-XXXXX openrustbot-server link
 ```
 
-The owner then invites people by email there. Each person signs in with their account, has their own bots, chats,
-notes and routines, and sees nobody else's. Removing someone there, or signing out one of their devices, signs them
-out of the server within a minute.
+The server gives itself an id, makes an Ed25519 key and signs the code with it; leafbot.app keeps the key and gives
+the server a token for its own calls. The id outlives an unlink, so a server linked again by the same owner comes
+back as the same server. People then come with short tickets leafbot.app signs for this server (checked against
+`https://api.leafbot.app/.well-known/jwks.json`, for the key the server holds now), and the person a ticket names is
+made on first sight. The owner and the admins invite people by address and change or end their access through the
+server (`/api/account/invites`, `/api/account/members/{person}`), which passes it on to leafbot.app; only the owner
+brings in an admin. leafbot.app tells a server of access changes only by raising an access counter, which the server
+reads once a minute: every session made from a ticket signed before the counter rose ends, and a session from a
+ticket lasts at most ten minutes, so a signed-out device loses the server within that. How the apps reach a server
+linked this way is not settled yet; for now they reach it at its own address.
+
+The server's own account service (below) still works the same way, with the token from its server list:
+`openrustbot-server link --account https://account.example.com --token "$LINK_TOKEN"`. The owner then invites people
+by email there. Each person signs in with their account, has their own bots, chats, notes and routines, and sees
+nobody else's. Removing someone there, or signing out one of their devices, signs them out of the server within a
+minute.
 
 A bot's owner can share it with some people or with everyone (`PUT /api/bots/<bot>/shares`), to talk with or also
 to edit. Each person talks with a shared bot in chats of their own, and what the bot remembers about them stays

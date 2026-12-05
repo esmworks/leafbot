@@ -40,18 +40,19 @@ enum Command {
     /// Bring the owner's bots, groups, conversations and messages over from a Leaf Bot backup. Stop the server
     /// first. Running it again adds only what is new.
     ImportLeafbot(ImportArgs),
-    /// Link the running server to an openrustbot.com account, with the token from the account's server list. People
-    /// the owner invites there can then sign in to this server.
+    /// Link the running server to an account: to leafbot.app with an install code from its "Add a server" page, or to
+    /// the server's own account service with the token from its server list. People the owner invites can then sign
+    /// in to this server.
     Link {
         #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
         data_dir: PathBuf,
         /// The running server, as this machine reaches it.
         #[arg(long, default_value = "http://127.0.0.1:7420")]
         server: String,
-        /// The account service.
+        /// The account service. Left out with an install code, leafbot.app's (https://api.leafbot.app).
         #[arg(long, env = "OPENRUSTBOT_ACCOUNT_URL")]
-        account: String,
-        /// The link token. Kept out of the command line when given as `OPENRUSTBOT_LINK_TOKEN`.
+        account: Option<String>,
+        /// The install code or link token. Kept out of the command line when given as `OPENRUSTBOT_LINK_TOKEN`.
         #[arg(long, env = "OPENRUSTBOT_LINK_TOKEN", hide_env_values = true)]
         token: String,
     },
@@ -233,7 +234,7 @@ async fn main() -> anyhow::Result<()> {
             let response = reqwest::Client::new()
                 .post(format!("{}/api/link", server.trim_end_matches('/')))
                 .bearer_auth(key.trim())
-                .json(&protocol::LinkAccount { service: account, token })
+                .json(&protocol::LinkAccount { service: account.unwrap_or_default(), token })
                 .send()
                 .await?;
             if !response.status().is_success() {

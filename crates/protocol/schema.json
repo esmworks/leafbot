@@ -3412,6 +3412,84 @@
       ],
       "description": "An invite to a server, for one address. The person accepts it signed in with that address."
     },
+    "HostInvites": {
+      "type": "object",
+      "properties": {
+        "invites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostInvite"
+          }
+        }
+      },
+      "required": [
+        "invites"
+      ]
+    },
+    "HostInvite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "None for a link that anyone may accept.",
+          "default": null
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "expiresAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "undelivered": {
+          "type": "boolean",
+          "description": "The mail with the invite did not arrive.",
+          "default": false
+        },
+        "person": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The person on the server it is for.",
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "createdAt",
+        "expiresAt"
+      ],
+      "description": "An invite the leafbot.app account keeps for the server (`GET /api/account/invites`), as its host routes give it."
+    },
+    "HostInviteMade": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "expiresAt"
+      ],
+      "description": "The answer to `POST /api/account/invites`."
+    },
     "Ticket": {
       "type": "object",
       "properties": {
@@ -3573,14 +3651,15 @@
       "properties": {
         "service": {
           "type": "string",
-          "description": "The account service, like `https://account.openrustbot.com`."
+          "description": "The account service, like `https://account.openrustbot.com`. Empty with an install code: leafbot.app's.",
+          "default": ""
         },
         "token": {
-          "type": "string"
+          "type": "string",
+          "description": "A link token from the server's own account service, or an install code from leafbot.app."
         }
       },
       "required": [
-        "service",
         "token"
       ],
       "description": "`POST /api/link`: the owner links the server to an account service with the token it gave."

@@ -228,6 +228,8 @@ mod tests {
             epoch: 3,
             name: Some("Ada".into()),
             person: None,
+            cnf: None,
+            hkey: None,
         }
     }
 

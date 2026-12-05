@@ -1,0 +1,314 @@
+//! A server linked to the leafbot.app account: claimed with an install code it signs with a key of its own, people
+//! coming in with the account's tickets, invites and role changes passed on to the account, and access ending when
+//! the account's access counter rises or it forgets the server. The account is played by a stand-in that answers its
+//! host routes as the real one does.
+
+mod common;
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{delete, get, patch, post};
+use axum::{Json, Router};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use common::*;
+use ed25519_dalek::{Signature, Verifier as _, VerifyingKey};
+use protocol::account::{Confirmation, Role, TICKET_TTL_S, TicketClaims, TicketKind};
+use protocol::{DeviceToken, LinkStatus};
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const CODE: &str = "ABCDE-FGHJK-MNPQR-STUVW";
+const SECOND_CODE: &str = "WXYZ2-34567-89ABC-DEFGH";
+const ADA: &str = "account-ada-0001";
+const BOB: &str = "account-bob-0001";
+
+#[derive(Default)]
+struct Host {
+    id: String,
+    public_key: String,
+    token: String,
+    epoch: u64,
+}
+
+#[derive(Default)]
+struct Account {
+    codes: Vec<String>,
+    host: Option<Host>,
+    invites: Vec<Value>,
+    /// What the server asked of the member routes, `METHOD account [role]`.
+    member_calls: Vec<String>,
+}
+
+struct Stand {
+    url: String,
+    state: Arc<Mutex<Account>>,
+    signer: Arc<ticket::Signer>,
+}
+
+type Shared = (Arc<Mutex<Account>>, Arc<ticket::Signer>);
+
+fn refusal(status: StatusCode, code: &str) -> (StatusCode, Json<Value>) {
+    (status, Json(json!({ "error": code })))
+}
+
+fn host_of(state: &Account, headers: &HeaderMap) -> bool {
+    let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    state.host.as_ref().is_some_and(|h| Some(h.token.as_str()) == bearer)
+}
+
+async fn claim(State((state, _)): State<Shared>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
+    let mut state = state.lock().unwrap();
+    let (code, id, key, signature) = (body["code"].as_str().unwrap_or(""), body["hostId"].as_str().unwrap_or(""), body["publicKey"].as_str().unwrap_or(""), body["signature"].as_str().unwrap_or(""));
+    let message = format!("leafbot-claim:{id}:{}", code.replace(['-', ' '], "").to_uppercase());
+    let checked = (|| {
+        let key = VerifyingKey::from_bytes(&B64.decode(key).ok()?.try_into().ok()?).ok()?;
+        let signature = Signature::from_slice(&B64.decode(signature).ok()?).ok()?;
+        key.verify(message.as_bytes(), &signature).ok()
+    })();
+    if checked.is_none() {
+        return refusal(StatusCode::BAD_REQUEST, "bad_request");
+    }
+    let Some(at) = state.codes.iter().position(|c| c.replace('-', "") == code.replace('-', "").to_uppercase()) else {
+        return refusal(StatusCode::BAD_REQUEST, "invalid_code");
+    };
+    if state.host.as_ref().is_some_and(|h| h.id != id) {
+        return refusal(StatusCode::CONFLICT, "host_taken");
+    }
+    state.codes.remove(at);
+    let epoch = state.host.as_ref().map_or(0, |h| h.epoch + 1);
+    let token = format!("machine-token-{}", B64.encode(rand::random::<[u8; 16]>()));
+    state.host = Some(Host { id: id.to_owned(), public_key: key.to_owned(), token: token.clone(), epoch });
+    (StatusCode::CREATED, Json(json!({ "hostId": id, "machineToken": token, "credentialId": "credential-0001", "ownerId": ADA })))
+}
+
+async fn host_ticket(State((state, _)): State<Shared>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    let state = state.lock().unwrap();
+    if !host_of(&state, &headers) {
+        return refusal(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let epoch = state.host.as_ref().unwrap().epoch;
+    (StatusCode::OK, Json(json!({ "ticket": "host-ticket", "expiresAt": 0, "epoch": epoch })))
+}
+
+async fn jwks(State((_, signer)): State<Shared>) -> Json<ticket::Jwks> {
+    Json(ticket::Jwks { keys: vec![signer.jwk()] })
+}
+
+async fn list_invites(State((state, _)): State<Shared>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    let state = state.lock().unwrap();
+    if !host_of(&state, &headers) {
+        return refusal(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    (StatusCode::OK, Json(json!({ "invites": state.invites })))
+}
+
+async fn new_invite(State((state, _)): State<Shared>, headers: HeaderMap, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
+    let mut state = state.lock().unwrap();
+    if !host_of(&state, &headers) {
+        return refusal(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let id = format!("invite-{:04}", state.invites.len() + 1);
+    state.invites.push(json!({
+        "id": id, "role": body["role"], "email": body["email"], "createdAt": 1, "expiresAt": 2, "undelivered": false,
+        "person": body.get("person").cloned().unwrap_or(Value::Null), "lang": body.get("lang").cloned().unwrap_or(Value::Null),
+    }));
+    (StatusCode::CREATED, Json(json!({ "id": id, "expiresAt": 2 })))
+}
+
+async fn revoke_invite(State((state, _)): State<Shared>, headers: HeaderMap, Path(id): Path<String>) -> (StatusCode, Json<Value>) {
+    let mut state = state.lock().unwrap();
+    if !host_of(&state, &headers) {
+        return refusal(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let before = state.invites.len();
+    state.invites.retain(|i| i["id"] != id.as_str());
+    if state.invites.len() == before {
+        return refusal(StatusCode::NOT_FOUND, "not_found");
+    }
+    (StatusCode::NO_CONTENT, Json(Value::Null))
+}
+
+async fn member(State((state, _)): State<Shared>, headers: HeaderMap, method: axum::http::Method, Path(account): Path<String>, body: Option<Json<Value>>) -> (StatusCode, Json<Value>) {
+    let mut state = state.lock().unwrap();
+    if !host_of(&state, &headers) {
+        return refusal(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let role = body.map(|Json(b)| b["role"].as_str().unwrap_or("").to_owned()).unwrap_or_default();
+    state.member_calls.push(format!("{method} {account} {role}").trim().to_owned());
+    // Every change of someone's access raises the counter.
+    state.host.as_mut().unwrap().epoch += 1;
+    (StatusCode::NO_CONTENT, Json(Value::Null))
+}
+
+impl Stand {
+    async fn start() -> Stand {
+        let state = Arc::new(Mutex::new(Account { codes: vec![CODE.into(), SECOND_CODE.into()], ..Default::default() }));
+        let signer = Arc::new(ticket::Signer::generate());
+        let app = Router::new()
+            .route("/v1/host/claim", post(claim))
+            .route("/v1/host/ticket", post(host_ticket))
+            .route("/.well-known/jwks.json", get(jwks))
+            .route("/v1/host/invites", get(list_invites).post(new_invite))
+            .route("/v1/host/invites/{id}", delete(revoke_invite))
+            .route("/v1/host/members/{account}", patch(member).delete(member))
+            .with_state((state.clone(), signer.clone()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        Stand { url, state, signer }
+    }
+
+    fn host_key(&self) -> String {
+        self.state.lock().unwrap().host.as_ref().unwrap().public_key.clone()
+    }
+
+    fn epoch(&self) -> u64 {
+        self.state.lock().unwrap().host.as_ref().unwrap().epoch
+    }
+
+    /// A ticket the account would sign for this server, as `account` with `role`.
+    fn ticket(&self, account: &str, role: Role, change: impl FnOnce(&mut TicketClaims)) -> String {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let host = self.state.lock().unwrap().host.as_ref().map(|h| (h.id.clone(), h.epoch, h.public_key.clone())).unwrap();
+        let mut claims = TicketClaims {
+            iss: self.url.clone(),
+            aud: host.0,
+            sub: account.into(),
+            kind: TicketKind::Client,
+            sid: format!("session-{account}"),
+            jti: format!("ticket-{}", B64.encode(rand::random::<[u8; 12]>())),
+            iat: now,
+            exp: now + TICKET_TTL_S,
+            role,
+            mid: format!("membership-{account}"),
+            epoch: host.1,
+            name: Some(if account == BOB { "Bob" } else { "Ada" }.into()),
+            person: None,
+            cnf: Some(Confirmation { jkt: B64.encode([1u8; 32]) }),
+            hkey: Some(host.2),
+        };
+        change(&mut claims);
+        self.signer.sign(&claims)
+    }
+}
+
+async fn as_(s: &Server, token: &str, method: &str, path: &str, body: Option<Value>) -> (u16, String) {
+    let auth = if token.is_empty() { String::new() } else { format!("Bearer {token}") };
+    let body = body.map(|b| b.to_string());
+    s.http(method, path, body.as_deref(), &[("Authorization", &auth), ("Accept-Language", "tr-TR")]).await
+}
+
+async fn exchange(s: &Server, ticket: &str) -> (u16, String) {
+    as_(s, "", "POST", "/api/sessions/ticket", Some(json!({ "ticket": ticket, "device": "Phone" }))).await
+}
+
+async fn device(s: &Server, ticket: &str) -> DeviceToken {
+    let (status, text) = exchange(s, ticket).await;
+    assert_eq!(status, 200, "{text}");
+    serde_json::from_str(&text).unwrap()
+}
+
+async fn until<F: AsyncFnMut() -> bool>(what: &str, mut check: F) {
+    for _ in 0..100 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{what} did not happen in time");
+}
+
+#[tokio::test]
+async fn a_server_claimed_on_leafbot_app_lets_its_people_in_and_out() {
+    let a = Stand::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start_with(dir.path(), |c| c.access_poll = Duration::from_millis(100)).await;
+
+    // A wrong code is refused before anything is kept.
+    let (status, text) = as_(&s, KEY, "POST", "/api/link", Some(json!({ "service": a.url, "token": "ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ" }))).await;
+    assert_eq!(status, 400, "{text}");
+    assert!(text.contains("Kurulum kodu"), "{text}");
+
+    // The install code links it; the stand-in checked the signature over the code with the key the server named.
+    let (status, text) = as_(&s, KEY, "POST", "/api/link", Some(json!({ "service": a.url, "token": CODE.to_lowercase() }))).await;
+    assert_eq!(status, 200, "{text}");
+    let st: LinkStatus = serde_json::from_str(&text).unwrap();
+    let host_id = a.state.lock().unwrap().host.as_ref().unwrap().id.clone();
+    assert!(st.linked && st.server.as_deref() == Some(host_id.as_str()), "{st:?}");
+
+    // The account's owner is the server's owner; someone new comes in as a person of their own, with their name.
+    let ada = device(&s, &a.ticket(ADA, Role::Owner, |_| {})).await;
+    assert_eq!(ada.me.id, s.app.owner.id);
+    let lease = ada.expires_at.unwrap() - server::now_ms();
+    assert!(lease > 500_000 && lease <= 600_000, "a session lasts as long as a connection goes without a fresh ticket: {lease}");
+    let bob = device(&s, &a.ticket(BOB, Role::Member, |_| {})).await;
+    assert_eq!(bob.me.name, "Bob");
+    assert_ne!(bob.me.id, s.app.owner.id);
+
+    // A ticket for another key, one without a device key, and one used twice are refused.
+    assert_eq!(exchange(&s, &a.ticket(BOB, Role::Member, |c| c.hkey = Some(B64.encode([9u8; 32])))).await.0, 401);
+    assert_eq!(exchange(&s, &a.ticket(BOB, Role::Member, |c| c.cnf = None)).await.0, 401);
+    let once = a.ticket(BOB, Role::Member, |_| {});
+    assert_eq!(exchange(&s, &once).await.0, 200);
+    assert_eq!(exchange(&s, &once).await.0, 401);
+
+    // Invites go to the account in the sender's language; a member may not invite, and only the owner brings an admin.
+    let (status, text) = as_(&s, &ada.token, "POST", "/api/account/invites", Some(json!({ "email": "carol@example.com", "role": "member" }))).await;
+    assert_eq!(status, 201, "{text}");
+    let (status, text) = as_(&s, &ada.token, "GET", "/api/account/invites", None).await;
+    assert_eq!(status, 200, "{text}");
+    let invites: protocol::account::HostInvites = serde_json::from_str(&text).unwrap();
+    assert_eq!(invites.invites.len(), 1);
+    assert_eq!(invites.invites[0].email.as_deref(), Some("carol@example.com"));
+    assert_eq!(a.state.lock().unwrap().invites[0]["lang"], "tr");
+    assert_eq!(as_(&s, &bob.token, "POST", "/api/account/invites", Some(json!({ "email": "dan@example.com", "role": "member" }))).await.0, 403);
+    let (status, _) = as_(&s, &ada.token, "DELETE", &format!("/api/account/invites/{}", invites.invites[0].id), None).await;
+    assert_eq!(status, 204);
+    assert!(a.state.lock().unwrap().invites.is_empty());
+
+    // The owner's role is not changed here; Bob's is, on the account first.
+    let owner_path = format!("/api/account/members/{}", s.app.owner.id);
+    assert_eq!(as_(&s, &ada.token, "PATCH", &owner_path, Some(json!({ "role": "member" }))).await.0, 403);
+    let bob_path = format!("/api/account/members/{}", bob.me.id);
+    let (status, text) = as_(&s, &ada.token, "PATCH", &bob_path, Some(json!({ "role": "admin" }))).await;
+    assert_eq!(status, 204, "{text}");
+    assert_eq!(a.state.lock().unwrap().member_calls, vec![format!("PATCH {BOB} admin")]);
+
+    // The counter rose with the change: every session from a ticket signed before it ends, and a ticket from before
+    // it is refused. A fresh ticket lets Bob back in, as an admin.
+    until("sessions from the old counter end", async || as_(&s, &bob.token, "GET", "/api/people", None).await.0 == 401).await;
+    assert_eq!(as_(&s, &ada.token, "GET", "/api/people", None).await.0, 401);
+    let stale = a.ticket(BOB, Role::Member, |c| c.epoch = 0);
+    assert_eq!(exchange(&s, &stale).await.0, 401);
+    let ada = device(&s, &a.ticket(ADA, Role::Owner, |_| {})).await;
+    let bob = device(&s, &a.ticket(BOB, Role::Admin, |_| {})).await;
+    let (_, text) = as_(&s, &ada.token, "GET", "/api/people", None).await;
+    let people: Vec<protocol::PersonInfo> = serde_json::from_str(&text).unwrap();
+    assert!(people.iter().any(|p| p.id == bob.me.id && p.role == Role::Admin), "{people:?}");
+
+    // Removing Bob takes him off the account and signs him out here at once.
+    let (status, text) = as_(&s, &ada.token, "DELETE", &bob_path, None).await;
+    assert_eq!(status, 204, "{text}");
+    assert_eq!(as_(&s, &bob.token, "GET", "/api/people", None).await.0, 401);
+    assert_eq!(a.state.lock().unwrap().member_calls.last().unwrap(), &format!("DELETE {BOB}"));
+
+    // The account forgets the server: the link goes, the server keeps its id, and a new code brings it back as itself.
+    let before = a.epoch();
+    a.state.lock().unwrap().host.as_mut().unwrap().token = "forgotten".into();
+    until("the link goes", async || !s.app.link.lock().await.link.is_some()).await;
+    let (status, text) = as_(&s, KEY, "POST", "/api/link", Some(json!({ "service": a.url, "token": SECOND_CODE }))).await;
+    assert_eq!(status, 200, "{text}");
+    assert_eq!(a.state.lock().unwrap().host.as_ref().unwrap().id, host_id);
+    assert!(a.epoch() > before);
+    assert_ne!(a.host_key(), "", "a new key with the new code");
+    let again = device(&s, &a.ticket(ADA, Role::Owner, |_| {})).await;
+    assert_eq!(again.me.id, s.app.owner.id);
+}
+
+#[test]
+fn a_link_token_is_not_taken_for_an_install_code() {
+    assert!(server::hosted::is_install_code(CODE));
+    assert!(!server::hosted::is_install_code(&B64.encode([3u8; 32])));
+}

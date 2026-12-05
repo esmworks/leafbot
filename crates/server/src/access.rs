@@ -1,6 +1,7 @@
 //! Who reaches the server: the owner with the access key, a device paired with a QR code, and the people of the
-//! linked openrustbot.com account, who come with a ticket the account service signed. Also the link itself, and the
-//! member list the server reads from the account service, since in this version nothing tells it of a change.
+//! linked account, who come with a ticket the account service signed. Also the link itself, and the member list the
+//! server reads from its own account service, since in this version nothing tells it of a change. A link to the
+//! leafbot.app account works its own way (`hosted`).
 
 use crate::api::Failure;
 use i18n::{Key, Text};
@@ -18,10 +19,10 @@ use std::time::{Duration, Instant};
 const SEEN_EVERY_MS: i64 = 5 * 60_000;
 /// Keys for an unknown `kid` are fetched again at most this often, so bad tickets cannot make the server hammer
 /// the account service.
-const JWKS_RETRY: Duration = Duration::from_secs(60);
+pub(crate) const JWKS_RETRY: Duration = Duration::from_secs(60);
 /// The keys are read again this often anyway, so a replaced key is known before it is needed.
-const JWKS_EVERY: Duration = Duration::from_secs(3600);
-const SEAL_BOUND: &[u8] = b"account-link";
+pub(crate) const JWKS_EVERY: Duration = Duration::from_secs(3600);
+pub(crate) const SEAL_BOUND: &[u8] = b"account-link";
 
 /// Who a request comes from.
 #[derive(Clone, Debug)]
@@ -34,15 +35,28 @@ pub struct Caller {
     pub expires_at: Option<i64>,
 }
 
+/// Which account service a link is to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The server's own account service (`apps/account`), which lists the members.
+    Own,
+    /// The leafbot.app account, which tells of access changes only by its counter (`hosted`).
+    Leafbot,
+}
+
 /// The link while the server has one.
 pub struct Link {
+    pub kind: Kind,
     pub service: String,
     pub issuer: String,
     pub server: String,
-    secret: String,
-    verifier: Arc<ticket::Verifier>,
-    keys_read: Option<Instant>,
-    reported: Option<String>,
+    /// The bearer token for the service's host routes.
+    pub(crate) secret: String,
+    /// The Ed25519 key the server registered; leafbot.app links only.
+    pub(crate) host_key: Option<ed25519_dalek::SigningKey>,
+    pub(crate) verifier: Arc<ticket::Verifier>,
+    pub(crate) keys_read: Option<Instant>,
+    pub(crate) reported: Option<String>,
 }
 
 /// What the server knows of its link; kept in [`App`].
@@ -131,11 +145,11 @@ pub async fn still_valid(app: &App, caller: &Caller) -> anyhow::Result<bool> {
 }
 
 /// Tells open WebSockets to check whether they may stay.
-fn access_changed(app: &App) {
+pub(crate) fn access_changed(app: &App) {
     app.access_changed.send_modify(|n| *n += 1);
 }
 
-async fn new_session(app: &App, person: &str, device: &str, sid: Option<&str>, expires_at: Option<i64>) -> Result<DeviceToken, Failure> {
+pub(crate) async fn new_session(app: &App, person: &str, device: &str, sid: Option<&str>, expires_at: Option<i64>, epoch: Option<i64>) -> Result<DeviceToken, Failure> {
     let device = device.trim();
     if device.is_empty() || device.chars().count() > 100 {
         return Err(bad(Key::DeviceName));
@@ -144,7 +158,7 @@ async fn new_session(app: &App, person: &str, device: &str, sid: Option<&str>, e
     {
         let mut w = app.hub.writer().await;
         sqlx::query(
-            "INSERT INTO device_sessions (id, person, secret_hash, device, sid, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO device_sessions (id, person, secret_hash, device, sid, created_at, expires_at, last_seen_at, epoch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&id)
         .bind(person)
@@ -154,6 +168,7 @@ async fn new_session(app: &App, person: &str, device: &str, sid: Option<&str>, e
         .bind(now)
         .bind(expires_at)
         .bind(now)
+        .bind(epoch)
         .execute(&mut *w)
         .await
         .map_err(anyhow::Error::from)?;
@@ -261,12 +276,15 @@ pub async fn pair(app: &App, given: &PairDevice) -> Result<DeviceToken, Failure>
     let Some(person) = person else {
         return Err(unauthorized(Key::PairCodeRefused));
     };
-    new_session(app, &person, &given.device, None, None).await
+    new_session(app, &person, &given.device, None, None, None).await
 }
 
 /// Trades a ticket from the account service for a device session, which lasts until the lease ends.
 pub async fn exchange(app: &App, given: &TicketDevice) -> Result<DeviceToken, Failure> {
     let claims = verify(app, &given.ticket).await?;
+    if app.link.lock().await.link.as_ref().is_some_and(|l| l.kind == Kind::Leafbot) {
+        return crate::hosted::exchange(app, claims, given).await;
+    }
     // A ticket written after the last list the server read: read it now, so a new member gets in at once.
     let epoch: Option<i64> = sqlx::query_scalar("SELECT epoch FROM account_link").fetch_optional(&app.hub.read).await.map_err(anyhow::Error::from)?;
     if epoch.is_some_and(|e| (claims.epoch as i64) > e)
@@ -285,7 +303,7 @@ pub async fn exchange(app: &App, given: &TicketDevice) -> Result<DeviceToken, Fa
     let Some(person) = person else {
         return Err(forbidden(Key::NotInvited));
     };
-    new_session(app, &person, &given.device, Some(&claims.sid), Some(now_ms() + DEVICE_LEASE_S * 1000)).await
+    new_session(app, &person, &given.device, Some(&claims.sid), Some(now_ms() + DEVICE_LEASE_S * 1000), None).await
 }
 
 async fn verify(app: &App, token: &str) -> Result<protocol::account::TicketClaims, Failure> {
@@ -303,7 +321,7 @@ async fn verify(app: &App, token: &str) -> Result<protocol::account::TicketClaim
 }
 
 /// Reads the service's keys again unless they were read within `not_within`; whether it did.
-async fn read_keys(app: &App, not_within: Duration) -> bool {
+pub(crate) async fn read_keys(app: &App, not_within: Duration) -> bool {
     let (service, verifier) = {
         let mut state = app.link.lock().await;
         let Some(link) = state.link.as_mut() else { return false };
@@ -327,20 +345,29 @@ async fn read_keys(app: &App, not_within: Duration) -> bool {
     }
 }
 
-async fn fetch_keys(app: &App, service: &str) -> anyhow::Result<(ticket::Jwks, String)> {
+pub(crate) async fn fetch_keys(app: &App, service: &str) -> anyhow::Result<(ticket::Jwks, String)> {
     let text = app.http.get(format!("{service}{JWKS_PATH}")).send().await?.error_for_status()?.text().await?;
     Ok((serde_json::from_str(&text)?, text))
 }
 
 /// Reads the link from the database when the server starts.
 pub async fn load(app: &App) -> anyhow::Result<()> {
-    let row = sqlx::query("SELECT service, issuer, server, secret, jwks FROM account_link").fetch_optional(&app.hub.read).await?;
+    let row = sqlx::query("SELECT service, issuer, server, secret, jwks, kind, host_key FROM account_link").fetch_optional(&app.hub.read).await?;
     let Some(row) = row else { return Ok(()) };
     let secret = app.secrets.open(row.get::<&[u8], _>(3), SEAL_BOUND).ok_or_else(|| anyhow::anyhow!("the account link's secret cannot be read"))?;
     let jwks: ticket::Jwks = serde_json::from_str(row.get(4))?;
     let (issuer, server): (String, String) = (row.get(1), row.get(2));
+    let kind = if row.get::<&str, _>(5) == "leafbot" { Kind::Leafbot } else { Kind::Own };
+    let host_key = match row.get::<Option<&[u8]>, _>(6) {
+        Some(sealed) => {
+            let text = app.secrets.open(sealed, SEAL_BOUND).ok_or_else(|| anyhow::anyhow!("the server's leafbot.app key cannot be read"))?;
+            let bytes: [u8; 32] = B64.decode(text)?.try_into().map_err(|_| anyhow::anyhow!("the server's leafbot.app key is not 32 bytes"))?;
+            Some(ed25519_dalek::SigningKey::from_bytes(&bytes))
+        }
+        None => None,
+    };
     let verifier = Arc::new(ticket::Verifier::new(&issuer, &server, &jwks));
-    app.link.lock().await.link = Some(Link { service: row.get(0), issuer, server, secret, verifier, keys_read: None, reported: None });
+    app.link.lock().await.link = Some(Link { kind, service: row.get(0), issuer, server, secret, host_key, verifier, keys_read: None, reported: None });
     Ok(())
 }
 
@@ -361,12 +388,18 @@ pub async fn link(app: &App, caller: &Caller, given: &LinkAccount) -> Result<Lin
     if caller.role != Role::Owner {
         return Err(forbidden(Key::OwnerOnlyLink));
     }
-    let service = given.service.trim().trim_end_matches('/').to_owned();
+    let code = crate::hosted::is_install_code(&given.token);
+    let given_service = given.service.trim().trim_end_matches('/');
+    // An install code is from leafbot.app unless another of its account services is named.
+    let service = if given_service.is_empty() && code { crate::hosted::DEFAULT_SERVICE.to_owned() } else { given_service.to_owned() };
     if !(service.starts_with("https://") || service.starts_with("http://")) {
         return Err(bad(Key::AccountServiceAddress));
     }
     if app.link.lock().await.link.is_some() {
         return Err(bad(Key::LinkedAlready));
+    }
+    if code {
+        return crate::hosted::link(app, &service, &given.token).await;
     }
     let request = LinkServer { token: given.token.trim().to_owned(), url: public_url(app), owner_person: app.owner.id.clone() };
     let response = app.http.post(format!("{service}/v1/host/link")).json(&request).send().await.map_err(|e| bad(Text::with(Key::AccountServiceUnreachable, [("why", e.to_string())])))?;
@@ -392,10 +425,12 @@ pub async fn link(app: &App, caller: &Caller, given: &LinkAccount) -> Result<Lin
     let verifier = Arc::new(ticket::Verifier::new(&linked.issuer, &linked.server, &jwks));
     *app.link.lock().await = LinkState {
         link: Some(Link {
+            kind: Kind::Own,
             service,
             issuer: linked.issuer,
             server: linked.server,
             secret: linked.secret,
+            host_key: None,
             verifier,
             keys_read: Some(Instant::now()),
             reported: public_url(app),
@@ -419,7 +454,7 @@ pub async fn unlink(app: &App, caller: &Caller) -> Result<(), Failure> {
     Ok(())
 }
 
-async fn forget_link(app: &App) -> anyhow::Result<()> {
+pub(crate) async fn forget_link(app: &App) -> anyhow::Result<()> {
     let now = now_ms();
     {
         let mut w = app.hub.writer().await;
@@ -446,6 +481,10 @@ pub async fn poll(app: &App) -> anyhow::Result<()> {
     let (service, secret, keys_old) = {
         let state = app.link.lock().await;
         let Some(link) = &state.link else { return Ok(()) };
+        if link.kind == Kind::Leafbot {
+            drop(state);
+            return crate::hosted::poll(app).await;
+        }
         (link.service.clone(), link.secret.clone(), link.keys_read.is_none_or(|t| t.elapsed() > JWKS_EVERY))
     };
     // The secret is the whole key the service gave, `<server>.<secret>`.

@@ -733,6 +733,8 @@ async fn new_ticket(State(app): State<Arc<App>>, Extension(me): Extension<Me>, P
         epoch: row.get::<i64, _>(3) as u64,
         name: me.account.name.clone(),
         person: row.get(2),
+        cnf: None,
+        hkey: None,
     };
     Ok(Json(Ticket { token: app.signer.sign(&claims), expires_at: claims.exp * 1000 }))
 }

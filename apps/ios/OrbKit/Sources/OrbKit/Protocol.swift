@@ -2231,6 +2231,49 @@ public struct Invite: Codable, Sendable, Equatable {
     }
 }
 
+public struct HostInvites: Codable, Sendable, Equatable {
+    public var invites: [HostInvite]
+
+    public init(invites: [HostInvite]) {
+        self.invites = invites
+    }
+}
+
+/// An invite the leafbot.app account keeps for the server (`GET /api/account/invites`), as its host routes give it.
+public struct HostInvite: Codable, Sendable, Equatable {
+    public var id: String
+    public var role: Role
+    /// None for a link that anyone may accept.
+    public var email: String?
+    public var createdAt: Int64
+    public var expiresAt: Int64
+    /// The mail with the invite did not arrive.
+    public var undelivered: Bool?
+    /// The person on the server it is for.
+    public var person: String?
+
+    public init(id: String, role: Role, email: String? = nil, createdAt: Int64, expiresAt: Int64, undelivered: Bool? = nil, person: String? = nil) {
+        self.id = id
+        self.role = role
+        self.email = email
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+        self.undelivered = undelivered
+        self.person = person
+    }
+}
+
+/// The answer to `POST /api/account/invites`.
+public struct HostInviteMade: Codable, Sendable, Equatable {
+    public var id: String
+    public var expiresAt: Int64
+
+    public init(id: String, expiresAt: Int64) {
+        self.id = id
+        self.expiresAt = expiresAt
+    }
+}
+
 /// `POST /v1/servers/{server}/tickets`: a ticket to show the server.
 public struct Ticket: Codable, Sendable, Equatable {
     public var token: String
@@ -2326,11 +2369,12 @@ public struct ServerSession: Codable, Sendable, Equatable {
 
 /// `POST /api/link`: the owner links the server to an account service with the token it gave.
 public struct LinkAccount: Codable, Sendable, Equatable {
-    /// The account service, like `https://account.openrustbot.com`.
-    public var service: String
+    /// The account service, like `https://account.openrustbot.com`. Empty with an install code: leafbot.app's.
+    public var service: String?
+    /// A link token from the server's own account service, or an install code from leafbot.app.
     public var token: String
 
-    public init(service: String, token: String) {
+    public init(service: String? = nil, token: String) {
         self.service = service
         self.token = token
     }
