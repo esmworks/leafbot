@@ -179,7 +179,7 @@ async fn the_panels_change_a_bot_its_notes_routines_and_providers() {
     assert_eq!(api.notes(None).await.unwrap().notes.len(), 1);
 
     let daily = protocol::Schedule::Daily { time: "08:30".into() };
-    let routine = protocol::NewRoutine { name: "Özet".into(), prompt: "Özetle".into(), schedule: daily, timezone: "Europe/Istanbul".into(), enabled: Some(true) };
+    let routine = protocol::NewRoutine { name: "Özet".into(), prompt: "Özetle".into(), schedule: daily, timezone: "Europe/Istanbul".into(), enabled: Some(true), steps: None };
     let routine = api.new_routine(&bot, &routine).await.unwrap();
     let off = api.edit_routine(&routine.id, &protocol::EditRoutine { enabled: Some(false), ..Default::default() }).await.unwrap();
     assert!(!off.enabled);

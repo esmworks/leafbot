@@ -36,6 +36,7 @@ mod settings;
 mod palette;
 mod prefs;
 mod routine;
+mod routine_flow;
 mod servers;
 mod shell;
 mod skills;
@@ -207,6 +208,8 @@ struct Host {
     bot_search: Option<TextEdit>,
     only_unread: bool,
     routine_page: routine::RoutinePage,
+    /// The room a routine's canvas has on screen, width and height, as the last frame laid it out.
+    flow_room: std::cell::Cell<(f32, f32)>,
     /// ⌘/: the list of keys.
     shortcuts_open: bool,
     /// The `/` menu's highlighted line, and whether Escape closed it until the text changes.
@@ -335,6 +338,7 @@ impl Host {
             bot_search: None,
             only_unread: false,
             routine_page: Default::default(),
+            flow_room: Default::default(),
             shortcuts_open: false,
             slash_pick: 0,
             slash_closed: false,
@@ -705,6 +709,10 @@ impl Host {
                     };
                     // The day shown changes with what bots ask and finish, and with routines' runs.
                     let day_moved = matches!(event, ServerMsg::Card { .. } | ServerMsg::Message { .. } | ServerMsg::Routine { .. });
+                    // A routine's run moved on: the page open on it shows where.
+                    if let ServerMsg::Routine { routine, .. } = &event {
+                        self.routine_moved(&routine.id);
+                    }
                     // A message's emoji, a pin, a deletion or a turn starting changes what a message's buttons show.
                     if matches!(
                         event,
@@ -1562,6 +1570,8 @@ impl Host {
             || self.settings.select_open.is_some()
             || self.form_open.is_some()
             || self.routine_page.kind_open
+            || self.routine_page.menu.is_some()
+            || self.routine_page.editing.is_some()
             || self.model_menu.is_some();
         self.asking = None;
         self.model_menu = None;
@@ -1575,6 +1585,15 @@ impl Host {
         self.settings.select_open = None;
         self.form_open = None;
         self.routine_page.kind_open = false;
+        self.routine_page.menu = None;
+        // A menu open inside a box's window closes first; then the window.
+        if let Some(e) = &mut self.routine_page.editing
+            && e.open.is_some()
+        {
+            e.open = None;
+        } else if self.routine_page.editing.is_some() && !self.routine_page.kind_open {
+            self.drop_edit();
+        }
         open
     }
 }
@@ -1735,7 +1754,11 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     let stage = match &s.screen {
         panels::Screen::Bot(_) | panels::Screen::NewBot => botpage::view(s, p),
         panels::Screen::Settings => el(),
-        panels::Screen::Routine => routine::view(s, p),
+        panels::Screen::Routine => {
+            let (w, h) = (cx.window_size().0 / s.prefs.zoom.max(0.5) - s.prefs.sidebar - 2.0, cx.window_size().1 / s.prefs.zoom.max(0.5));
+            s.flow_room.set((w, h));
+            routine::view(s, p, w)
+        }
         panels::Screen::Tool(tool) => today::view(s, p, *tool),
         panels::Screen::Chat => {
             let chat = s.chat.clone().unwrap_or_default();
