@@ -1,0 +1,481 @@
+//! Connections to remote MCP servers, Gmail and the vault, against fake servers: an agent reaches a connection's
+//! tools through the server and never holds its token; an OAuth sign-in finds its server, registers, uses PKCE and
+//! refreshes; mail goes only when the person presses Send; a vault key goes to its own origin only and never back.
+
+mod common;
+
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use base64::Engine;
+use common::*;
+use protocol::{Card, CardState, ServerMsg};
+use serde_json::{Value, json};
+use sha2::Digest;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct Fake {
+    base: String,
+    /// The access tokens the MCP server takes.
+    valid: Vec<String>,
+    challenge: Option<String>,
+    redirect: Option<String>,
+    resource: Option<String>,
+    refreshed: usize,
+    registered: usize,
+    calls: Vec<Value>,
+    sent: Vec<Value>,
+    drafts: Vec<Value>,
+    api_seen: Vec<(String, Option<String>)>,
+}
+
+type Shared = Arc<Mutex<Fake>>;
+
+fn sse(v: Value) -> Response {
+    ([("content-type", "text/event-stream")], format!("event: message\ndata: {}\n\n", v)).into_response()
+}
+
+async fn mcp(State(f): State<Shared>, headers: HeaderMap, body: String) -> Response {
+    let auth = headers.get("authorization").and_then(|h| h.to_str().ok()).unwrap_or("").to_owned();
+    let msg: Value = serde_json::from_str(&body).unwrap();
+    let base = f.lock().unwrap().base.clone();
+    let ok = f.lock().unwrap().valid.iter().any(|t| auth == format!("Bearer {t}"));
+    if !ok {
+        let header = format!(r#"Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/mcp", scope="tools.read""#);
+        return (StatusCode::UNAUTHORIZED, [("www-authenticate", header)]).into_response();
+    }
+    let id = msg["id"].clone();
+    let team = headers.get("x-team").and_then(|h| h.to_str().ok()).unwrap_or("-").to_owned();
+    match msg["method"].as_str().unwrap() {
+        "initialize" => (
+            [("mcp-session-id", "s1"), ("content-type", "application/json")],
+            json!({ "jsonrpc": "2.0", "id": id, "result": { "protocolVersion": "2025-06-18", "capabilities": { "tools": {} }, "serverInfo": { "name": "fake" } } }).to_string(),
+        )
+            .into_response(),
+        "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
+        "tools/list" => {
+            assert_eq!(headers.get("mcp-session-id").unwrap(), "s1");
+            assert_eq!(headers.get("mcp-protocol-version").unwrap(), "2025-06-18");
+            let tools = json!([
+                { "name": "echo", "description": "Says it back.", "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } } } },
+                { "name": "search_threads", "description": "Finds mail.", "inputSchema": { "type": "object" } },
+                { "name": "send_message", "description": "The server's own sending.", "inputSchema": { "type": "object" } },
+            ]);
+            axum::Json(json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } })).into_response()
+        }
+        "tools/call" => {
+            f.lock().unwrap().calls.push(msg["params"].clone());
+            let text = format!("{} via {team} with {auth}", msg["params"]["arguments"]["text"].as_str().unwrap_or(""));
+            // A progress notice first, then the answer, as a stream.
+            let note = json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progress": 1 } });
+            let answer = json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": text }] } });
+            ([("content-type", "text/event-stream")], format!("data: {note}\n\ndata: {answer}\n\n")).into_response()
+        }
+        _ => sse(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "no" } })),
+    }
+}
+
+async fn prm(State(f): State<Shared>) -> axum::Json<Value> {
+    let base = f.lock().unwrap().base.clone();
+    axum::Json(json!({ "resource": format!("{base}/mcp"), "authorization_servers": [base], "scopes_supported": ["tools.read"] }))
+}
+
+async fn as_meta(State(f): State<Shared>) -> axum::Json<Value> {
+    let base = f.lock().unwrap().base.clone();
+    axum::Json(json!({
+        "issuer": base,
+        "authorization_endpoint": format!("{base}/authorize"),
+        "token_endpoint": format!("{base}/token"),
+        "registration_endpoint": format!("{base}/register"),
+        "revocation_endpoint": format!("{base}/revoke"),
+        "code_challenge_methods_supported": ["S256"],
+    }))
+}
+
+async fn register(State(f): State<Shared>, axum::Json(v): axum::Json<Value>) -> axum::Json<Value> {
+    f.lock().unwrap().registered += 1;
+    assert_eq!(v["token_endpoint_auth_method"], "none");
+    axum::Json(json!({ "client_id": "dyn-1" }))
+}
+
+async fn authorize(State(f): State<Shared>, Query(q): Query<HashMap<String, String>>) -> Response {
+    assert_eq!(q["code_challenge_method"], "S256");
+    let mut fake = f.lock().unwrap();
+    fake.challenge = Some(q["code_challenge"].clone());
+    fake.redirect = Some(q["redirect_uri"].clone());
+    fake.resource = q.get("resource").cloned();
+    let to = format!("{}?code=c1&state={}", q["redirect_uri"], q["state"]);
+    (StatusCode::FOUND, [("location", to)]).into_response()
+}
+
+async fn token(State(f): State<Shared>, axum::Form(form): axum::Form<HashMap<String, String>>) -> Response {
+    let mut fake = f.lock().unwrap();
+    match form["grant_type"].as_str() {
+        "authorization_code" => {
+            let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(form["code_verifier"].as_bytes()));
+            if Some(challenge) != fake.challenge || form["code"] != "c1" || Some(&form["redirect_uri"]) != fake.redirect.as_ref() {
+                return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "invalid_grant" }))).into_response();
+            }
+            fake.valid = vec!["at-one-0001".into()];
+            axum::Json(json!({ "access_token": "at-one-0001", "refresh_token": "rt-one-0001", "expires_in": 3600, "token_type": "Bearer" })).into_response()
+        }
+        "refresh_token" if form["refresh_token"] == "rt-one-0001" => {
+            fake.refreshed += 1;
+            fake.valid = vec!["at-two-0002".into()];
+            axum::Json(json!({ "access_token": "at-two-0002", "refresh_token": "rt-two-0002", "expires_in": 3600 })).into_response()
+        }
+        _ => (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": "invalid_grant" }))).into_response(),
+    }
+}
+
+async fn gmail_profile() -> axum::Json<Value> {
+    axum::Json(json!({ "emailAddress": "me@example.com" }))
+}
+
+async fn gmail_send(State(f): State<Shared>, axum::Json(v): axum::Json<Value>) -> axum::Json<Value> {
+    f.lock().unwrap().sent.push(v);
+    axum::Json(json!({ "id": "m9", "threadId": "t9" }))
+}
+
+async fn gmail_draft(State(f): State<Shared>, axum::Json(v): axum::Json<Value>) -> axum::Json<Value> {
+    f.lock().unwrap().drafts.push(v);
+    axum::Json(json!({ "id": "d1" }))
+}
+
+async fn gmail_message() -> axum::Json<Value> {
+    axum::Json(json!({ "id": "m1", "threadId": "t1", "payload": { "headers": [
+        { "name": "Message-ID", "value": "<orig@example.com>" }, { "name": "Subject", "value": "Fiyat" } ] } }))
+}
+
+/// An API that tells what it was sent, key included, and points away with a redirect.
+async fn api_echo(State(f): State<Shared>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, method: axum::http::Method) -> Response {
+    let auth = headers.get("authorization").and_then(|h| h.to_str().ok()).map(str::to_owned);
+    f.lock().unwrap().api_seen.push((method.to_string(), auth.clone()));
+    if q.contains_key("away") {
+        return (StatusCode::FOUND, [("location", "https://elsewhere.example.com/")]).into_response();
+    }
+    axum::Json(json!({ "youSent": auth })).into_response()
+}
+
+async fn fake() -> (Shared, String) {
+    let shared: Shared = Default::default();
+    let app = axum::Router::new()
+        .route("/mcp", post(mcp))
+        .route("/gmail-mcp", post(mcp))
+        .route("/.well-known/oauth-protected-resource/mcp", get(prm))
+        .route("/.well-known/oauth-authorization-server", get(as_meta))
+        .route("/register", post(register))
+        .route("/authorize", get(authorize))
+        .route("/token", post(token))
+        .route("/revoke", post(|| async { StatusCode::OK }))
+        .route("/gmail/profile", get(gmail_profile))
+        .route("/gmail/messages/send", post(gmail_send))
+        .route("/gmail/drafts", post(gmail_draft))
+        .route("/gmail/messages/{id}", get(gmail_message))
+        .route("/api/echo", get(api_echo).post(api_echo))
+        .with_state(shared.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    shared.lock().unwrap().base = base.clone();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (shared, base)
+}
+
+/// Calls a tool of `server` (`/mcp` or `/mcp/c/<slug>`) as the agent would.
+fn call_tool(s: &Server, key: &str, server: &str, name: &str, args: Value) -> tokio::task::JoinHandle<Value> {
+    let url = format!("http://{}{server}", s.addr);
+    let key = key.to_owned();
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } });
+    tokio::spawn(async move {
+        let v: Value = reqwest::Client::new().post(url).bearer_auth(key).json(&body).send().await.unwrap().json().await.unwrap();
+        let text = v["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned();
+        if v["result"]["isError"] == true {
+            return json!({ "error": text });
+        }
+        serde_json::from_str(&text).unwrap_or(Value::String(text))
+    })
+}
+
+async fn list_tools(s: &Server, key: &str, server: &str) -> Value {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    reqwest::Client::new().post(format!("http://{}{server}", s.addr)).bearer_auth(key).json(&body).send().await.unwrap().json().await.unwrap()
+}
+
+async fn running_turn(s: &Server) -> (server::hub::ChatRow, String) {
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    s.app.hub.start_turn(&row).await.unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    (row, key)
+}
+
+async fn asked_card(feed: &mut Feed) -> Card {
+    loop {
+        if let ServerMsg::Card { card, .. } = feed.next().await
+            && card.state == CardState::Pending
+        {
+            return *card;
+        }
+    }
+}
+
+async fn press(s: &Server, card: &Card, question: &str, value: &str) {
+    let body = json!({ "values": [{ "id": question, "values": [value] }] }).to_string();
+    let (status, text) = s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+}
+
+/// Signs a connection in through the fake: follows the sign-in address to the callback, as the browser does.
+async fn sign_in(s: &Server, id: &str) -> String {
+    let (status, text) = s.http("POST", &format!("/api/connections/{id}/signin"), None, &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let url = serde_json::from_str::<Value>(&text).unwrap()["url"].as_str().unwrap().to_owned();
+    let browser = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let back = browser.get(&url).send().await.unwrap();
+    let callback = back.headers()["location"].to_str().unwrap().to_owned();
+    assert!(callback.starts_with(&format!("http://127.0.0.1:{}/api/connections/oauth/callback", s.addr.port())), "{callback}");
+    let page = browser.get(&callback).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    page.text().await.unwrap()
+}
+
+#[tokio::test]
+async fn a_token_connection_is_used_through_the_server_and_only_by_its_person() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+    f.lock().unwrap().valid = vec!["tok-123456".into()];
+
+    let body = json!({ "url": format!("{base}/mcp"), "name": "Team Tools", "auth": "token", "token": "tok-123456",
+                       "headers": [{ "name": "X-Team", "value": "blue" }] }).to_string();
+    let (status, text) = s.http("POST", "/api/connections", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    assert!(!text.contains("tok-123456") && !text.contains("blue"), "secrets never go back: {text}");
+    let c: protocol::Connection = serde_json::from_str(&text).unwrap();
+    assert_eq!(c.status, protocol::ConnectionStatus::Connected, "{text}");
+    assert_eq!(c.slug, "team_tools");
+    assert_eq!(c.header_names, ["X-Team"]);
+    assert!(c.has_token);
+
+    // A header the transport or the sign-in owns is refused.
+    let bad = json!({ "url": format!("{base}/mcp"), "headers": [{ "name": "Authorization", "value": "x" }] }).to_string();
+    assert_eq!(s.http("POST", "/api/connections", Some(&bad), &[]).await.0, 400);
+
+    let (row, key) = running_turn(&s).await;
+    assert_eq!(server::connections::for_chat(&s.app, &row.owner, &row.bot.id).await, ["team_tools"]);
+    let listed = list_tools(&s, &key, "/mcp/c/team_tools").await;
+    let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["echo", "search_threads", "send_message"]);
+    let got = call_tool(&s, &key, "/mcp/c/team_tools", "echo", json!({ "text": "merhaba" })).await.unwrap();
+    assert_eq!(got, "merhaba via blue with Bearer [secret]", "the answer reached the agent with the token masked");
+    assert_eq!(f.lock().unwrap().calls.len(), 1);
+
+    // A tool turned off is not listed and not passed on.
+    let off = json!({ "tools": [{ "name": "echo", "enabled": false }] }).to_string();
+    assert_eq!(s.http("PATCH", &format!("/api/connections/{}", c.id), Some(&off), &[]).await.0, 200);
+    let got = call_tool(&s, &key, "/mcp/c/team_tools", "echo", json!({ "text": "x" })).await.unwrap();
+    assert!(got["error"].as_str().unwrap().contains("no tool echo"), "{got}");
+
+    // Another person, on the same bot, has no such connection; their key opens nothing of it.
+    let other = s.app.mcp_keys.issue(server::mcp::Caller { chat: row.id.clone(), bot: row.bot.id.clone(), person: "someone-else".into() });
+    let listed = list_tools(&s, &other, "/mcp/c/team_tools").await;
+    assert!(listed["error"]["message"].as_str().unwrap().contains("no connection"), "{listed}");
+    assert!(server::connections::for_chat(&s.app, "someone-else", &row.bot.id).await.is_empty());
+    let got = call_tool(&s, &other, "/mcp/c/team_tools", "search_threads", json!({})).await.unwrap();
+    assert!(got.to_string().contains("no connection"), "{got}");
+    assert_eq!(f.lock().unwrap().calls.len(), 1);
+
+    // Only the server's owner reaches private addresses.
+    let stranger = protocol::Person { id: "someone-else".into(), name: "Eve".into() };
+    let new = protocol::NewConnection { url: Some(format!("{base}/mcp")), ..Default::default() };
+    assert!(server::connections::create(&s.app, &stranger, new).await.is_err());
+
+    // The process key alone opens it: no key, no tools.
+    let listed = reqwest::Client::new().post(format!("http://{}/mcp/c/team_tools", s.addr)).json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).send().await.unwrap();
+    assert_eq!(listed.status(), 401);
+
+    // Nothing of the token is in the database unsealed.
+    let raw: Vec<u8> = sqlx::query_scalar("SELECT secrets FROM connections").fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("tok-123456"));
+
+    assert_eq!(s.http("DELETE", &format!("/api/connections/{}", c.id), None, &[]).await.0, 204);
+    assert!(server::connections::for_chat(&s.app, &row.owner, &row.bot.id).await.is_empty());
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_oauth_connection_signs_in_with_pkce_and_refreshes() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+
+    let body = json!({ "url": format!("{base}/mcp"), "auth": "oauth" }).to_string();
+    let (status, text) = s.http("POST", "/api/connections", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let c: protocol::Connection = serde_json::from_str(&text).unwrap();
+    assert_eq!(c.status, protocol::ConnectionStatus::SignedOut);
+
+    let page = sign_in(&s, &c.id).await;
+    assert!(page.contains("is connected"), "{page}");
+    {
+        let fake = f.lock().unwrap();
+        assert_eq!(fake.registered, 1, "the app registered itself");
+        assert_eq!(fake.resource.as_deref(), Some(format!("{base}/mcp").as_str()));
+    }
+    let (_, text) = s.http("GET", "/api/connections", None, &[]).await;
+    let all: protocol::Connections = serde_json::from_str(&text).unwrap();
+    assert_eq!(all.connections[0].status, protocol::ConnectionStatus::Connected, "{text}");
+    assert!(!text.contains("at-one-0001") && !text.contains("rt-one-0001"));
+
+    // A state used once does not sign in again.
+    let again = reqwest::get(format!("http://{}/api/connections/oauth/callback?code=c1&state=nope", s.addr)).await.unwrap();
+    assert_eq!(again.status(), 400);
+
+    // The server stops taking the access token: the next call refreshes it once and goes through.
+    let (_, key) = running_turn(&s).await;
+    f.lock().unwrap().valid = vec!["at-two-0002".into()];
+    let got = call_tool(&s, &key, &format!("/mcp/c/{}", c.slug), "echo", json!({ "text": "hi" })).await.unwrap();
+    assert_eq!(got, "hi via - with Bearer [secret]", "{got}");
+    assert_eq!(f.lock().unwrap().refreshed, 1);
+
+    // When the refresh is refused too, the connection is signed out and says so.
+    f.lock().unwrap().valid = vec![];
+    let got = call_tool(&s, &key, &format!("/mcp/c/{}", c.slug), "echo", json!({ "text": "hi" })).await.unwrap();
+    assert!(got["error"].as_str().unwrap().contains("sign"), "{got}");
+    let (_, text) = s.http("GET", "/api/connections", None, &[]).await;
+    assert!(text.contains("signed_out"), "{text}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn mail_goes_only_when_the_person_presses_send() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+    s.app.connections.set_gmail(server::connections::GmailAddresses {
+        mcp: format!("{base}/gmail-mcp"),
+        authorize: format!("{base}/authorize"),
+        token: format!("{base}/token"),
+        revoke: format!("{base}/revoke"),
+        api: format!("{base}/gmail"),
+    });
+    // Gmail needs the person's own OAuth app.
+    let (status, _) = s.http("POST", "/api/connections", Some(&json!({ "catalog": "gmail" }).to_string()), &[]).await;
+    assert_eq!(status, 400);
+    let body = json!({ "catalog": "gmail", "clientId": "own-app", "clientSecret": "own-secret-value" }).to_string();
+    let (status, text) = s.http("POST", "/api/connections", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let c: protocol::Connection = serde_json::from_str(&text).unwrap();
+    assert!(c.own_client && c.slug == "gmail");
+    sign_in(&s, &c.id).await;
+    assert_eq!(f.lock().unwrap().registered, 0, "an own app is not registered");
+
+    let (row, key) = running_turn(&s).await;
+    let listed = list_tools(&s, &key, "/mcp/c/gmail").await;
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["echo", "search_threads", "send_message", "create_draft"]);
+    assert!(tools[2]["description"].as_str().unwrap().contains("press Send"), "ours, not Gmail's own");
+
+    let mut feed = s.connect(None).await;
+    let mail = json!({ "to": ["Ada <ada@example.com>"], "subject": "Teklif", "body": "Merhaba Ada, ekte teklif var." });
+
+    // Pressed: it goes.
+    let sent = call_tool(&s, &key, "/mcp/c/gmail", "send_message", mail.clone());
+    let card = asked_card(&mut feed).await;
+    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
+    assert!(questions[0].detail.as_ref().unwrap().contains("Merhaba Ada"), "the person sees the mail");
+    press(&s, &card, "confirm", "yes").await;
+    assert_eq!(sent.await.unwrap()["status"], "sent");
+    let raw = f.lock().unwrap().sent[0]["raw"].as_str().unwrap().to_owned();
+    let raw = String::from_utf8(base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(raw).unwrap()).unwrap();
+    assert!(raw.contains("To: Ada <ada@example.com>") && raw.contains("From: me@example.com") && raw.contains("Subject: Teklif"), "{raw}");
+
+    // Not pressed: nothing goes.
+    let sent = call_tool(&s, &key, "/mcp/c/gmail", "send_message", mail.clone());
+    let card = asked_card(&mut feed).await;
+    press(&s, &card, "confirm", "no").await;
+    assert_eq!(sent.await.unwrap()["status"], "not sent");
+
+    // Words in the chat are not a yes.
+    let sent = call_tool(&s, &key, "/mcp/c/gmail", "send_message", mail.clone());
+    asked_card(&mut feed).await;
+    s.send(&row.id, "n-yes", "evet gönder").await;
+    let got = sent.await.unwrap();
+    assert_eq!(got["status"], "not sent", "{got}");
+    assert_eq!(f.lock().unwrap().sent.len(), 1);
+
+    // A reply joins the thread; a draft is made without asking.
+    let draft = call_tool(&s, &key, "/mcp/c/gmail", "create_draft", json!({ "to": ["ada@example.com"], "body": "Tamam", "replyToMessageId": "m1" })).await.unwrap();
+    assert_eq!(draft["status"], "draft saved", "{draft}");
+    let d = f.lock().unwrap().drafts[0].clone();
+    assert_eq!(d["message"]["threadId"], "t1");
+    let raw = String::from_utf8(base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(d["message"]["raw"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(raw.contains("In-Reply-To: <orig@example.com>") && raw.contains("Subject: Re: Fiyat"), "{raw}");
+
+    // With nobody reading the chat (a routine, another bot), nothing is sent.
+    s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap();
+    let alone = s.app.mcp_keys.issue(server::mcp::Caller { chat: row.id.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_message", mail).await.unwrap();
+    assert_eq!(got["status"], "not sent", "{got}");
+    assert_eq!(f.lock().unwrap().sent.len(), 1);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_vault_key_goes_to_its_own_origin_and_never_to_the_bot() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+    let (_row, key) = running_turn(&s).await;
+    let mut feed = s.connect(None).await;
+
+    // The bot asks; the person answers on a masked card; the bot hears only that it was kept.
+    let asked = call_tool(&s, &key, "/mcp", "credential_request", json!({ "name": "crm", "origin": format!("{base}/api"), "why": "Müşteri listesini okumak için" }));
+    let card = asked_card(&mut feed).await;
+    press(&s, &card, "secret", "sk-live-SECRET-0042").await;
+    let got = asked.await.unwrap();
+    assert_eq!(got["status"], "kept", "{got}");
+    assert!(!got.to_string().contains("SECRET"));
+
+    let (_, text) = s.http("GET", "/api/vault/keys", None, &[]).await;
+    assert!(text.contains("\"crm\"") && !text.contains("SECRET"), "{text}");
+    let listed = call_tool(&s, &key, "/mcp", "api_keys_list", json!({})).await.unwrap();
+    assert_eq!(listed["keys"][0]["origin"], base);
+
+    // Sent to its origin, and taken out of the answer.
+    let got = call_tool(&s, &key, "/mcp", "api_request", json!({ "key": "crm", "url": format!("{base}/api/echo") })).await.unwrap();
+    assert_eq!(got["status"], 200, "{got}");
+    assert!(got["body"].as_str().unwrap().contains("Bearer [key]"), "{got}");
+    assert_eq!(f.lock().unwrap().api_seen[0].1.as_deref(), Some("Bearer sk-live-SECRET-0042"));
+
+    // Not to another origin, not through a redirect, not in a header the bot sets.
+    let got = call_tool(&s, &key, "/mcp", "api_request", json!({ "key": "crm", "url": "https://elsewhere.example.com/" })).await.unwrap();
+    assert!(got["error"].as_str().unwrap().contains("only"), "{got}");
+    let got = call_tool(&s, &key, "/mcp", "api_request", json!({ "key": "crm", "url": format!("{base}/api/echo?away=1") })).await.unwrap();
+    assert_eq!(got["status"], 302);
+    assert_eq!(f.lock().unwrap().api_seen.len(), 2, "the redirect was not followed");
+    let got = call_tool(&s, &key, "/mcp", "api_request", json!({ "key": "crm", "url": format!("{base}/api/echo"), "headers": { "Authorization": "x" } })).await.unwrap();
+    assert!(got["error"].is_string(), "{got}");
+
+    // A request that can change something asks first.
+    let posted = call_tool(&s, &key, "/mcp", "api_request", json!({ "key": "crm", "method": "POST", "url": format!("{base}/api/echo"), "body": "{}" }));
+    let card = asked_card(&mut feed).await;
+    press(&s, &card, "confirm", "no").await;
+    assert_eq!(posted.await.unwrap()["status"], "not sent");
+    let posted = call_tool(&s, &key, "/mcp", "api_request", json!({ "key": "crm", "method": "POST", "url": format!("{base}/api/echo"), "body": "{}" }));
+    let card = asked_card(&mut feed).await;
+    press(&s, &card, "confirm", "yes").await;
+    assert_eq!(posted.await.unwrap()["status"], 200);
+    assert_eq!(f.lock().unwrap().api_seen.last().unwrap().0, "POST");
+
+    // The key is sealed in the database, and nowhere else in it.
+    let saved: String = sqlx::query_scalar("SELECT group_concat(coalesce(answer, ''), ' ') FROM cards").fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(!saved.contains("SECRET"));
+    let raw: Vec<u8> = sqlx::query_scalar("SELECT secret FROM vault_keys").fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(!String::from_utf8_lossy(&raw).contains("SECRET"));
+    s.shutdown().await;
+}

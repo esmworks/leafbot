@@ -281,6 +281,9 @@ pub fn list() -> Vec<Tool> {
             "required": ["title"]
         }),
     }]
+    .into_iter()
+    .chain(crate::vault::tools())
+    .collect()
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow::Result<String> {
@@ -310,7 +313,10 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
             };
             Ok(json!({ "card": card.id }).to_string())
         }
-        other => bail!("unknown tool {other}"),
+        other => match crate::vault::call(app, caller, other, &args).await {
+            Some(result) => result,
+            None => bail!("unknown tool {other}"),
+        },
     }
 }
 

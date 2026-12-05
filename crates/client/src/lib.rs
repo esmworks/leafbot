@@ -303,6 +303,50 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/providers/{provider}")))).await
     }
 
+    /// The person's connections to remote MCP servers, the services that can be connected by name, and where an
+    /// OAuth sign-in comes back to.
+    pub async fn connections(&self) -> anyhow::Result<protocol::Connections> {
+        self.call(self.http.get(self.url("/api/connections"))).await
+    }
+
+    pub async fn new_connection(&self, new: &protocol::NewConnection) -> anyhow::Result<protocol::Connection> {
+        self.call(self.http.post(self.url("/api/connections")).json(new)).await
+    }
+
+    pub async fn edit_connection(&self, id: &str, change: &protocol::EditConnection) -> anyhow::Result<protocol::Connection> {
+        self.call(self.http.patch(self.url(&format!("/api/connections/{id}"))).json(change)).await
+    }
+
+    pub async fn delete_connection(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/connections/{id}")))).await
+    }
+
+    pub async fn refresh_connection(&self, id: &str) -> anyhow::Result<protocol::Connection> {
+        self.call(self.http.post(self.url(&format!("/api/connections/{id}/refresh")))).await
+    }
+
+    /// The address to open in the browser to sign the connection in.
+    pub async fn connection_sign_in(&self, id: &str) -> anyhow::Result<protocol::SignInUrl> {
+        self.call(self.http.post(self.url(&format!("/api/connections/{id}/signin")))).await
+    }
+
+    pub async fn connection_sign_out(&self, id: &str) -> anyhow::Result<protocol::Connection> {
+        self.call(self.http.post(self.url(&format!("/api/connections/{id}/signout")))).await
+    }
+
+    /// The API keys in the person's vault (never their values).
+    pub async fn vault_keys(&self) -> anyhow::Result<protocol::VaultKeys> {
+        self.call(self.http.get(self.url("/api/vault/keys"))).await
+    }
+
+    pub async fn new_vault_key(&self, new: &protocol::NewVaultKey) -> anyhow::Result<protocol::VaultKey> {
+        self.call(self.http.post(self.url("/api/vault/keys")).json(new)).await
+    }
+
+    pub async fn delete_vault_key(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/vault/keys/{id}")))).await
+    }
+
     /// A short-lived code a phone trades for a session of its own; its link goes in a QR code.
     pub async fn pair_code(&self) -> anyhow::Result<protocol::account::PairCode> {
         self.call(self.http.post(self.url("/api/pair"))).await

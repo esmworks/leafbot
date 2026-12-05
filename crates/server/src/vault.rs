@@ -1,0 +1,381 @@
+//! A person's vault: API keys that their bots use without reading them.
+//!
+//! A bot sees a key's name, origin and note. It asks the server to make a request with a key, and the server puts
+//! the key in only when the request goes to that key's own origin, follows no redirect, and takes the key out of
+//! the answer. A request that can change something (anything but GET and HEAD) asks the person first on a card.
+//! When a bot needs a key the person has not kept, `credential_request` asks for it on a masked card; the key goes
+//! into the vault and never to the bot.
+
+use crate::api::Failure;
+use crate::cards::{self, Confirmed};
+use crate::mcp::Caller;
+use crate::outbound::{self, Outbound};
+use crate::App;
+use anyhow::{Context, bail};
+use axum::http::StatusCode;
+use i18n::{Key, Text};
+use protocol::{ErrorCode, KeyPlacement, NewVaultKey, Person, VaultKey};
+use serde_json::{Value, json};
+use sqlx::Row;
+
+const NAME_MAX: usize = 64;
+const SECRET_MAX: usize = 8000;
+const NOTE_MAX: usize = 500;
+const REQUEST_BODY_MAX: usize = 1024 * 1024;
+const ANSWER_MAX: usize = 100_000;
+/// Headers a bot may not set on a request: the key's own place, and the ones that carry other sign-ins.
+const BLOCKED_HEADERS: &[&str] = &["authorization", "cookie", "proxy-authorization", "host", "content-length", "transfer-encoding", "connection"];
+
+struct Stored {
+    view: VaultKey,
+    secret: String,
+}
+
+fn bound(id: &str, owner: &str, origin: &str) -> Vec<u8> {
+    format!("vault-key:{id}:{owner}:{origin}").into_bytes()
+}
+
+fn placement_str(p: KeyPlacement) -> &'static str {
+    match p {
+        KeyPlacement::Header => "header",
+        KeyPlacement::Query => "query",
+        _ => "bearer",
+    }
+}
+
+fn view(r: &sqlx::sqlite::SqliteRow) -> VaultKey {
+    VaultKey {
+        id: r.get("id"),
+        name: r.get("name"),
+        origin: r.get("origin"),
+        placement: serde_json::from_value(json!(r.get::<String, _>("kind"))).unwrap_or_default(),
+        param: r.get("param"),
+        note: r.get("note"),
+        created_at: r.get("created_at"),
+        last_used_at: r.get("last_used_at"),
+    }
+}
+
+const COLUMNS: &str = "id, owner, name, origin, kind, param, secret, note, created_at, last_used_at";
+
+async fn keys(app: &App, owner: &str) -> anyhow::Result<Vec<VaultKey>> {
+    let rows = sqlx::query(&format!("SELECT {COLUMNS} FROM vault_keys WHERE owner = ? ORDER BY name")).bind(owner).fetch_all(&app.hub.read).await?;
+    Ok(rows.iter().map(view).collect())
+}
+
+async fn by_name(app: &App, owner: &str, name: &str) -> anyhow::Result<Option<Stored>> {
+    let row = sqlx::query(&format!("SELECT {COLUMNS} FROM vault_keys WHERE owner = ? AND name = ?")).bind(owner).bind(name).fetch_optional(&app.hub.read).await?;
+    let Some(r) = row else { return Ok(None) };
+    let v = view(&r);
+    let sealed: Vec<u8> = r.get("secret");
+    let secret = app.secrets.open(&sealed, &bound(&v.id, owner, &v.origin)).context("a vault key cannot be opened with this server's secret key")?;
+    Ok(Some(Stored { view: v, secret }))
+}
+
+/// `https://api.example.com` from what was given; the scheme, host and port only.
+fn origin_of(given: &str, private_allowed: bool) -> Result<String, &'static str> {
+    let url: reqwest::Url = given.trim().parse().map_err(|_| "not an address")?;
+    Outbound::check(&url, private_allowed)?;
+    if url.scheme() != "https" && !private_allowed {
+        return Err("a key is sent over https only");
+    }
+    let origin = url.origin();
+    if !origin.is_tuple() {
+        return Err("not an address");
+    }
+    Ok(origin.ascii_serialization())
+}
+
+fn check_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= NAME_MAX && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+}
+
+fn check_param(placement: KeyPlacement, param: Option<&str>) -> Result<Option<String>, ()> {
+    match placement {
+        KeyPlacement::Bearer => Ok(None),
+        KeyPlacement::Header => match param.map(str::trim) {
+            Some(p) if !p.is_empty() && p.len() <= 100 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) && !BLOCKED_HEADERS.contains(&p.to_ascii_lowercase().as_str()) => Ok(Some(p.to_owned())),
+            _ => Err(()),
+        },
+        KeyPlacement::Query => match param.map(str::trim) {
+            Some(p) if !p.is_empty() && p.len() <= 100 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) => Ok(Some(p.to_owned())),
+            _ => Err(()),
+        },
+        KeyPlacement::Unknown => Err(()),
+    }
+}
+
+/// Keeps a key, in place of one of the same name.
+async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text> {
+    let name = new.name.trim();
+    if !check_name(name) {
+        return Err(Key::VaultKeyName.into());
+    }
+    let origin = origin_of(&new.origin, crate::connections::private_allowed(app, owner)).map_err(|why| Text::with(Key::VaultKeyOrigin, [("why", why.to_owned())]))?;
+    let param = check_param(new.placement, new.param.as_deref()).map_err(|_| Text::from(Key::VaultKeyParam))?;
+    let secret = new.secret.trim();
+    if secret.is_empty() || secret.len() > SECRET_MAX || secret.contains(['\r', '\n']) {
+        return Err(Key::VaultKeySecret.into());
+    }
+    let note = new.note.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().take(NOTE_MAX).collect::<String>());
+    let id = uuid::Uuid::now_v7().to_string();
+    let sealed = app.secrets.seal(secret, &bound(&id, owner, &origin));
+    let now = crate::now_ms();
+    let mut w = app.hub.writer().await;
+    let done = async {
+        sqlx::query("DELETE FROM vault_keys WHERE owner = ? AND name = ?").bind(owner).bind(name).execute(&mut *w).await?;
+        sqlx::query("INSERT INTO vault_keys (id, owner, name, origin, kind, param, secret, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&id)
+            .bind(owner)
+            .bind(name)
+            .bind(&origin)
+            .bind(placement_str(new.placement))
+            .bind(&param)
+            .bind(sealed)
+            .bind(&note)
+            .bind(now)
+            .execute(&mut *w)
+            .await?;
+        anyhow::Ok(())
+    }
+    .await;
+    if let Err(e) = done {
+        tracing::error!("cannot keep a vault key: {e:#}");
+        return Err(Key::Internal.into());
+    }
+    Ok(VaultKey { id, name: name.to_owned(), origin, placement: new.placement, param, note, created_at: now, last_used_at: None })
+}
+
+// ---- The API --------------------------------------------------------------------------------------------------
+
+pub async fn list(app: &App, me: &Person) -> Result<protocol::VaultKeys, Failure> {
+    Ok(protocol::VaultKeys { keys: keys(app, &me.id).await? })
+}
+
+pub async fn add(app: &App, me: &Person, new: NewVaultKey) -> Result<VaultKey, Failure> {
+    put(app, &me.id, &new).await.map_err(crate::api::bad)
+}
+
+pub async fn delete(app: &App, me: &Person, id: &str) -> Result<(), Failure> {
+    let mut w = app.hub.writer().await;
+    let done = sqlx::query("DELETE FROM vault_keys WHERE id = ? AND owner = ?").bind(id).bind(&me.id).execute(&mut *w).await.map_err(anyhow::Error::from)?;
+    if done.rows_affected() == 0 {
+        return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::VaultKeyNotFound.into()));
+    }
+    Ok(())
+}
+
+// ---- The bots' tools ------------------------------------------------------------------------------------------
+
+pub fn tools() -> Vec<crate::mcp::Tool> {
+    use crate::mcp::Tool;
+    vec![
+        Tool {
+            name: "api_keys_list",
+            description: "Lists the API keys the person keeps in their vault for you to use: name, the origin each is sent to, and a note. You never \
+                          see a key itself; call an API with one through api_request.",
+            input_schema: json!({ "type": "object", "properties": {} }),
+        },
+        Tool {
+            name: "api_request",
+            description: "Makes an HTTP request with one of the person's API keys. The server adds the key, only when the address is on the key's \
+                          origin, and takes it out of the answer. GET and HEAD go at once; any other method shows the person a card and goes only if \
+                          they allow it (so only while they read this chat). Redirects are not followed. The answer gives the status, the content \
+                          type and up to 100 kB of the body.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "key": { "type": "string", "description": "The key's name, from api_keys_list." },
+                    "method": { "type": "string", "description": "GET, HEAD, POST, PUT, PATCH or DELETE; GET when left out." },
+                    "url": { "type": "string", "description": "The full address, on the key's origin." },
+                    "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Other request headers; not Authorization or Cookie." },
+                    "body": { "type": "string", "description": "The request body, e.g. JSON text." },
+                },
+                "required": ["key", "url"],
+            }),
+        },
+        Tool {
+            name: "credential_request",
+            description: "Asks the person for an API key you need and do not have, on a masked card. The key goes into their vault, never to you; \
+                          the answer says whether it was kept, and you then use it by name with api_request. Only while the person reads this chat.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "The name to keep it under, like github (letters, digits, - _ .)." },
+                    "origin": { "type": "string", "description": "The https origin the key is for, like https://api.github.com." },
+                    "placement": { "type": "string", "enum": ["bearer", "header", "query"], "description": "How the API takes it; bearer when left out." },
+                    "param": { "type": "string", "description": "The header or query parameter name, for header and query." },
+                    "why": { "type": "string", "description": "What you need it for, shown to the person." },
+                },
+                "required": ["name", "origin", "why"],
+            }),
+        },
+    ]
+}
+
+pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> Option<anyhow::Result<String>> {
+    Some(match name {
+        "api_keys_list" => list_tool(app, caller).await,
+        "api_request" => request(app, caller, args).await,
+        "credential_request" => credential_request(app, caller, args).await,
+        _ => return None,
+    })
+}
+
+async fn list_tool(app: &App, caller: &Caller) -> anyhow::Result<String> {
+    let list: Vec<Value> = keys(app, &caller.person)
+        .await?
+        .into_iter()
+        .map(|k| json!({ "name": k.name, "origin": k.origin, "note": k.note }))
+        .collect();
+    Ok(json!({ "keys": list }).to_string())
+}
+
+async fn bot_name(app: &App, caller: &Caller) -> String {
+    app.hub.bot(&caller.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default()
+}
+
+async fn credential_request(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let name = args["name"].as_str().context("name is needed")?.trim().to_owned();
+    if !check_name(&name) {
+        bail!("name has letters, digits, - _ and . only, at most {NAME_MAX}");
+    }
+    let private = crate::connections::private_allowed(app, &caller.person);
+    let origin = origin_of(args["origin"].as_str().context("origin is needed")?, private).map_err(|e| anyhow::anyhow!("origin: {e}"))?;
+    let placement: KeyPlacement = serde_json::from_value(args.get("placement").cloned().unwrap_or(json!("bearer"))).unwrap_or(KeyPlacement::Unknown);
+    let param = check_param(placement, args["param"].as_str()).map_err(|_| anyhow::anyhow!("param: give the header or query parameter's name"))?;
+    let why = args["why"].as_str().unwrap_or("").chars().take(500).collect::<String>();
+    let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+    let question = Text::with(Key::VaultAsk, [("bot", bot_name(app, caller).await), ("name", name.clone()), ("origin", origin.clone())]).render(locale);
+    let Some(secret) = cards::ask_secret(app, caller, &question, &why).await? else {
+        return Ok(json!({ "status": "not given", "note": "The person did not give the key." }).to_string());
+    };
+    let new = NewVaultKey { name: name.clone(), origin, placement, param, secret, note: Some(why).filter(|w| !w.is_empty()) };
+    match put(app, &caller.person, &new).await {
+        Ok(_) => Ok(json!({ "status": "kept", "key": name, "note": "Use it by this name with api_request." }).to_string()),
+        Err(why) => bail!("the key was not kept: {}", why.render(i18n::Locale::En)),
+    }
+}
+
+async fn request(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let key_name = args["key"].as_str().context("key is needed")?;
+    let Some(key) = by_name(app, &caller.person, key_name).await? else {
+        bail!("No key called {key_name}; see api_keys_list, or ask for one with credential_request.");
+    };
+    let mut url: reqwest::Url = args["url"].as_str().context("url is needed")?.trim().parse().context("url is not an address")?;
+    if url.origin().ascii_serialization() != key.view.origin {
+        bail!("The key {key_name} is sent to {} only.", key.view.origin);
+    }
+    let private = crate::connections::private_allowed(app, &caller.person);
+    Outbound::check(&url, private).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let method: reqwest::Method = args["method"].as_str().unwrap_or("GET").to_ascii_uppercase().parse().context("method is not an HTTP method")?;
+    if !matches!(method.as_str(), "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE") {
+        bail!("method is GET, HEAD, POST, PUT, PATCH or DELETE");
+    }
+    let body = args["body"].as_str().map(str::to_owned);
+    if body.as_ref().is_some_and(|b| b.len() > REQUEST_BODY_MAX) {
+        bail!("the body is at most {REQUEST_BODY_MAX} bytes");
+    }
+    let mut headers = Vec::new();
+    if let Some(h) = args["headers"].as_object() {
+        for (k, v) in h {
+            let lower = k.to_ascii_lowercase();
+            if BLOCKED_HEADERS.contains(&lower.as_str()) || key.view.param.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(k)) && key.view.placement == KeyPlacement::Header {
+                bail!("the {k} header cannot be set");
+            }
+            let v = v.as_str().context("header values are text")?;
+            if v.contains(&key.secret) {
+                bail!("a header holds the key");
+            }
+            headers.push((k.clone(), v.to_owned()));
+        }
+    }
+    if !matches!(method.as_str(), "GET" | "HEAD") {
+        let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+        let question = Text::with(
+            Key::VaultConfirm,
+            [("bot", bot_name(app, caller).await), ("method", method.to_string()), ("key", key_name.to_owned())],
+        )
+        .render(locale);
+        let mut detail = url.to_string();
+        if let Some(b) = &body {
+            detail.push_str("\n\n");
+            detail.push_str(b);
+        }
+        let answer = match cards::confirm(app, caller, &question, &detail, Key::VaultAllow.into(), Key::VaultDeny.into()).await {
+            Ok(a) => a,
+            Err(e) => return Ok(json!({ "status": "not sent", "note": format!("Nothing was sent. {e:#}") }).to_string()),
+        };
+        let why = match answer {
+            Confirmed::Yes => None,
+            Confirmed::No => Some("The person did not allow it.".to_owned()),
+            Confirmed::Expired => Some("Nobody answered the card in time.".to_owned()),
+            Confirmed::Wrote(w) => Some(format!("The person wrote in the chat instead of pressing Allow: {w:?}. Call again for a new card if they want it sent.")),
+        };
+        if let Some(why) = why {
+            return Ok(json!({ "status": "not sent", "note": format!("Nothing was sent. {why}") }).to_string());
+        }
+    }
+    if key.view.placement == KeyPlacement::Query {
+        url.query_pairs_mut().append_pair(key.view.param.as_deref().unwrap_or("key"), &key.secret);
+    }
+    let client = app.connections.outbound.client(private);
+    let mut req = client.request(method, url);
+    for (k, v) in &headers {
+        req = req.header(k.as_str(), v.as_str());
+    }
+    req = match key.view.placement {
+        KeyPlacement::Header => req.header(key.view.param.as_deref().unwrap_or("X-Api-Key"), key.secret.as_str()),
+        KeyPlacement::Query => req,
+        _ => req.bearer_auth(&key.secret),
+    };
+    if let Some(b) = body {
+        req = req.body(b);
+    }
+    let resp = req.send().await.map_err(|e| anyhow::anyhow!("the request failed: {}", outbound::why(e).replace(&key.secret, "[key]")))?;
+    {
+        let mut w = app.hub.writer().await;
+        let _ = sqlx::query("UPDATE vault_keys SET last_used_at = ? WHERE id = ?").bind(crate::now_ms()).bind(&key.view.id).execute(&mut *w).await;
+    }
+    let status = resp.status().as_u16();
+    let content_type = resp.headers().get("content-type").and_then(|h| h.to_str().ok()).map(str::to_owned);
+    let location = resp.headers().get("location").and_then(|h| h.to_str().ok()).map(|l| l.replace(&key.secret, "[key]"));
+    let mut bytes = Vec::new();
+    let mut resp = resp;
+    let mut cut = false;
+    while let Some(chunk) = resp.chunk().await.map_err(|e| anyhow::anyhow!("reading the answer: {}", outbound::why(e)))? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > ANSWER_MAX {
+            bytes.truncate(ANSWER_MAX);
+            cut = true;
+            break;
+        }
+    }
+    let text = String::from_utf8_lossy(&bytes).replace(&key.secret, "[key]");
+    let mut out = json!({ "status": status, "contentType": content_type, "body": text });
+    if cut {
+        out["note"] = json!("The body was cut at 100 kB.");
+    }
+    if let Some(l) = location {
+        out["location"] = json!(l);
+        out["redirectNote"] = json!("Redirects are not followed; call again with that address if it is on the key's origin.");
+    }
+    Ok(out.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_is_kept_for_an_origin_and_a_place() {
+        assert_eq!(origin_of("https://api.example.com/v1/x?y=1", false).unwrap(), "https://api.example.com");
+        assert!(origin_of("http://api.example.com", false).is_err());
+        assert!(origin_of("http://127.0.0.1:9", false).is_err());
+        assert_eq!(origin_of("http://127.0.0.1:9/a", true).unwrap(), "http://127.0.0.1:9");
+        assert!(check_param(KeyPlacement::Header, Some("Authorization")).is_err());
+        assert_eq!(check_param(KeyPlacement::Header, Some("X-Api-Key")).unwrap().as_deref(), Some("X-Api-Key"));
+        assert!(check_param(KeyPlacement::Query, None).is_err());
+        assert!(check_name("github") && !check_name("a b") && !check_name(""));
+    }
+}

@@ -57,6 +57,13 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))
         .route("/api/bots/{bot}/telegram", get(telegram_link).put(connect_telegram).delete(disconnect_telegram))
         .route("/api/bots/{bot}/telegram/pair", post(pair_telegram))
+        .route("/api/connections", get(list_connections).post(new_connection))
+        .route("/api/connections/{connection}", axum::routing::patch(edit_connection).delete(delete_connection))
+        .route("/api/connections/{connection}/refresh", post(refresh_connection))
+        .route("/api/connections/{connection}/signin", post(connection_sign_in))
+        .route("/api/connections/{connection}/signout", post(connection_sign_out))
+        .route("/api/vault/keys", get(vault_keys).post(new_vault_key))
+        .route("/api/vault/keys/{key}", axum::routing::delete(delete_vault_key))
         .route("/api/people/{person}/limits", get(person_limits).put(set_person_limits))
         .route("/api/tasks", get(list_tasks).post(new_task))
         .route("/api/tasks/{task}", axum::routing::patch(edit_task).delete(delete_task))
@@ -88,6 +95,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/sessions/pair", post(pair))
         .route("/api/sessions/ticket", post(ticket))
         .route(crate::mcp::PATH, post(crate::mcp::handle))
+        .route(crate::mcp::CONNECTION_PATH, post(crate::mcp::handle_connection))
+        // The browser comes back here from a sign-in; the single-use `state` it carries stands for the person.
+        .route(crate::connections::CALLBACK_PATH, get(connection_callback))
         .merge(api)
         .layer(middleware::from_fn_with_state(app.clone(), check_host))
         .layer(middleware::from_fn(localize))
@@ -572,6 +582,10 @@ async fn authenticate(State(app): State<AppState>, mut req: Request, next: Next)
         Ok(c) => c,
         Err(e) => return Failure::from(e).into_response(),
     };
+    // The language the person's app speaks, for what the server says to them outside a request (card buttons).
+    if let Some(lang) = req.headers().get(header::ACCEPT_LANGUAGE).and_then(|h| h.to_str().ok()) {
+        app.locales.lock().unwrap().insert(caller.person.id.clone(), Locale::from_accept_language(lang));
+    }
     req.extensions_mut().insert(caller.person.clone());
     req.extensions_mut().insert(caller);
     next.run(req).await
@@ -1597,4 +1611,79 @@ mod tests {
         assert!(!same(b"abc", b"abd"));
         assert!(!same(b"abc", b"ab"));
     }
+}
+
+// ---- Connections and the vault --------------------------------------------------------------------------------
+
+async fn list_connections(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::Connections>, Failure> {
+    Ok(Json(crate::connections::list(&app, &me).await?))
+}
+
+async fn new_connection(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    b: Body<protocol::NewConnection>,
+) -> Result<Json<protocol::Connection>, Failure> {
+    Ok(Json(crate::connections::create(&app, &me, body(b)?).await?))
+}
+
+async fn edit_connection(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(id): Path<String>,
+    b: Body<protocol::EditConnection>,
+) -> Result<Json<protocol::Connection>, Failure> {
+    Ok(Json(crate::connections::edit(&app, &me, &id, body(b)?).await?))
+}
+
+async fn delete_connection(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    crate::connections::delete(&app, &me, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn refresh_connection(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::Connection>, Failure> {
+    Ok(Json(crate::connections::refresh(&app, &me, &id).await?))
+}
+
+async fn connection_sign_in(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::SignInUrl>, Failure> {
+    Ok(Json(crate::connections::sign_in(&app, &me, &id).await?))
+}
+
+async fn connection_sign_out(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::Connection>, Failure> {
+    Ok(Json(crate::connections::sign_out(&app, &me, &id).await?))
+}
+
+async fn connection_callback(
+    State(app): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let (status, text) = match crate::connections::finish_sign_in(&app, &query).await {
+        Ok(text) => (StatusCode::OK, text),
+        Err(text) => (StatusCode::BAD_REQUEST, text),
+    };
+    let escaped = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let page = format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>openrustbot</title>\
+         <style>body{{font:16px -apple-system,system-ui,sans-serif;margin:15vh auto;max-width:28rem;padding:0 1rem;color:#222}}\
+         @media(prefers-color-scheme:dark){{body{{background:#1c1c1e;color:#eee}}}}</style></head><body><p>{escaped}</p></body></html>"
+    );
+    let mut response = (status, axum::response::Html(page)).into_response();
+    // The page holds nothing to keep, and no other page may frame it.
+    response.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    response.headers_mut().insert("content-security-policy", axum::http::HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"));
+    response.headers_mut().insert("referrer-policy", axum::http::HeaderValue::from_static("no-referrer"));
+    response
+}
+
+async fn vault_keys(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::VaultKeys>, Failure> {
+    Ok(Json(crate::vault::list(&app, &me).await?))
+}
+
+async fn new_vault_key(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewVaultKey>) -> Result<Json<protocol::VaultKey>, Failure> {
+    Ok(Json(crate::vault::add(&app, &me, body(b)?).await?))
+}
+
+async fn delete_vault_key(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    crate::vault::delete(&app, &me, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -2318,6 +2318,313 @@ public struct ConnectTelegram: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/connections`: a person's connection to a remote MCP server. Its secrets are never sent back.
+public struct Connection: Codable, Sendable, Equatable {
+    public var id: String
+    /// The bots' name for it: its tools are `mcp__<slug>__<tool>`.
+    public var slug: String
+    public var name: String
+    /// The catalog entry it was made from.
+    public var catalog: String?
+    public var url: String
+    public var auth: ConnectionAuth
+    public var status: ConnectionStatus
+    /// Why it is not connected, in English.
+    public var error: String?
+    public var tools: [ConnectionTool]
+    /// Every bot of the person sees it; otherwise only `bots`.
+    public var allBots: Bool
+    public var bots: [String]?
+    /// Whether a token, headers or an own OAuth app are kept (never their values).
+    public var hasToken: Bool?
+    public var headerNames: [String]?
+    public var ownClient: Bool?
+    /// Unix milliseconds.
+    public var createdAt: Int64
+
+    public init(id: String, slug: String, name: String, catalog: String? = nil, url: String, auth: ConnectionAuth, status: ConnectionStatus, error: String? = nil, tools: [ConnectionTool], allBots: Bool, bots: [String]? = nil, hasToken: Bool? = nil, headerNames: [String]? = nil, ownClient: Bool? = nil, createdAt: Int64) {
+        self.id = id
+        self.slug = slug
+        self.name = name
+        self.catalog = catalog
+        self.url = url
+        self.auth = auth
+        self.status = status
+        self.error = error
+        self.tools = tools
+        self.allBots = allBots
+        self.bots = bots
+        self.hasToken = hasToken
+        self.headerNames = headerNames
+        self.ownClient = ownClient
+        self.createdAt = createdAt
+    }
+}
+
+/// How a connection signs in to its server.
+public enum ConnectionAuth: Codable, Sendable, Equatable {
+    case none
+    case token
+    case oauth
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "none": self = .none
+        case "token": self = .token
+        case "oauth": self = .oauth
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .none: try c.encode("none")
+        case .token: try c.encode("token")
+        case .oauth: try c.encode("oauth")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public enum ConnectionStatus: Codable, Sendable, Equatable {
+    case connected
+    case signedOut
+    case error
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "connected": self = .connected
+        case "signed_out": self = .signedOut
+        case "error": self = .error
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .connected: try c.encode("connected")
+        case .signedOut: try c.encode("signed_out")
+        case .error: try c.encode("error")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// A tool of a connection, as its server lists it.
+public struct ConnectionTool: Codable, Sendable, Equatable {
+    public var name: String
+    public var title: String?
+    public var description: String?
+    /// Bots see only the tools that are on.
+    public var enabled: Bool
+    /// Run by this server rather than by the connection's (Gmail's sending and drafts); sending asks the person
+    /// first on a card.
+    public var here: Bool?
+
+    public init(name: String, title: String? = nil, description: String? = nil, enabled: Bool, here: Bool? = nil) {
+        self.name = name
+        self.title = title
+        self.description = description
+        self.enabled = enabled
+        self.here = here
+    }
+}
+
+public struct Connections: Codable, Sendable, Equatable {
+    public var connections: [Connection]
+    /// Where an OAuth sign-in comes back to, for registering an own app.
+    public var redirectUrl: String
+    public var catalog: [CatalogConnection]
+
+    public init(connections: [Connection], redirectUrl: String, catalog: [CatalogConnection]) {
+        self.connections = connections
+        self.redirectUrl = redirectUrl
+        self.catalog = catalog
+    }
+}
+
+/// A service a connection can be made to by name.
+public struct CatalogConnection: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var description: String
+    /// The person gives their own OAuth app's client id and secret (the service registers none).
+    public var needsClient: Bool
+    /// Where to make that app.
+    public var clientHelp: String?
+
+    public init(id: String, name: String, description: String, needsClient: Bool, clientHelp: String? = nil) {
+        self.id = id
+        self.name = name
+        self.description = description
+        self.needsClient = needsClient
+        self.clientHelp = clientHelp
+    }
+}
+
+/// `POST /api/connections`: a connection to a server's address, or to a catalog entry.
+public struct NewConnection: Codable, Sendable, Equatable {
+    /// The catalog entry; `url` and `auth` then come from it.
+    public var catalog: String?
+    public var name: String?
+    public var url: String?
+    public var auth: ConnectionAuth?
+    public var token: String?
+    public var headers: [RequestHeader]?
+    /// An own OAuth app.
+    public var clientId: String?
+    public var clientSecret: String?
+
+    public init(catalog: String? = nil, name: String? = nil, url: String? = nil, auth: ConnectionAuth? = nil, token: String? = nil, headers: [RequestHeader]? = nil, clientId: String? = nil, clientSecret: String? = nil) {
+        self.catalog = catalog
+        self.name = name
+        self.url = url
+        self.auth = auth
+        self.token = token
+        self.headers = headers
+        self.clientId = clientId
+        self.clientSecret = clientSecret
+    }
+}
+
+/// A request header sent to a connection's server.
+public struct RequestHeader: Codable, Sendable, Equatable {
+    public var name: String
+    public var value: String
+
+    public init(name: String, value: String) {
+        self.name = name
+        self.value = value
+    }
+}
+
+/// `PATCH /api/connections/{id}`: only what is given changes.
+public struct EditConnection: Codable, Sendable, Equatable {
+    public var name: String?
+    public var allBots: Bool?
+    public var bots: [String]?
+    /// Tools turned on or off, by name.
+    public var tools: [ToolSwitch]?
+    /// A new token (for `token` auth).
+    public var token: String?
+
+    public init(name: String? = nil, allBots: Bool? = nil, bots: [String]? = nil, tools: [ToolSwitch]? = nil, token: String? = nil) {
+        self.name = name
+        self.allBots = allBots
+        self.bots = bots
+        self.tools = tools
+        self.token = token
+    }
+}
+
+public struct ToolSwitch: Codable, Sendable, Equatable {
+    public var name: String
+    public var enabled: Bool
+
+    public init(name: String, enabled: Bool) {
+        self.name = name
+        self.enabled = enabled
+    }
+}
+
+/// `POST /api/connections/{id}/signin`: the address to open in the browser.
+public struct SignInUrl: Codable, Sendable, Equatable {
+    public var url: String
+
+    public init(url: String) {
+        self.url = url
+    }
+}
+
+/// `GET /api/vault/keys`: an API key a person keeps; its value is never sent back.
+public struct VaultKey: Codable, Sendable, Equatable {
+    public var id: String
+    /// What bots call it.
+    public var name: String
+    /// The only origin it is sent to, like `https://api.example.com`.
+    public var origin: String
+    public var placement: KeyPlacement
+    public var param: String?
+    public var note: String?
+    public var createdAt: Int64
+    public var lastUsedAt: Int64?
+
+    public init(id: String, name: String, origin: String, placement: KeyPlacement, param: String? = nil, note: String? = nil, createdAt: Int64, lastUsedAt: Int64? = nil) {
+        self.id = id
+        self.name = name
+        self.origin = origin
+        self.placement = placement
+        self.param = param
+        self.note = note
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+/// How a vault key is put into a request.
+public enum KeyPlacement: Codable, Sendable, Equatable {
+    case bearer
+    case header
+    case query
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "bearer": self = .bearer
+        case "header": self = .header
+        case "query": self = .query
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .bearer: try c.encode("bearer")
+        case .header: try c.encode("header")
+        case .query: try c.encode("query")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public struct VaultKeys: Codable, Sendable, Equatable {
+    public var keys: [VaultKey]
+
+    public init(keys: [VaultKey]) {
+        self.keys = keys
+    }
+}
+
+/// `POST /api/vault/keys`: keeps a key, in place of one of the same name.
+public struct NewVaultKey: Codable, Sendable, Equatable {
+    public var name: String
+    public var origin: String
+    public var placement: KeyPlacement?
+    public var param: String?
+    public var secret: String
+    public var note: String?
+
+    public init(name: String, origin: String, placement: KeyPlacement? = nil, param: String? = nil, secret: String, note: String? = nil) {
+        self.name = name
+        self.origin = origin
+        self.placement = placement
+        self.param = param
+        self.secret = secret
+        self.note = note
+    }
+}
+
 /// `GET /api/catalog`: the ready-made bots and the skills any bot can take, in the language the app asks in.
 public struct Catalog: Codable, Sendable, Equatable {
     /// The ready-made bots shown first.

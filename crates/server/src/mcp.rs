@@ -6,7 +6,7 @@
 //! open `/mcp`, and a process key opens nothing else.
 
 use crate::App;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -16,6 +16,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 pub const PATH: &str = "/mcp";
+/// Under [`PATH`]: one of the person's connections, by its slug.
+pub const CONNECTION_PATH: &str = "/mcp/c/{slug}";
 
 /// Whom a process key speaks for.
 #[derive(Debug, Clone)]
@@ -63,7 +65,22 @@ pub struct Tool {
     pub input_schema: Value,
 }
 
+/// Which tools a request is for: the server's own, or those of one of the person's connections.
+enum Served {
+    Own,
+    Connection(String),
+}
+
 pub async fn handle(State(app): State<Arc<App>>, headers: HeaderMap, body: String) -> Response {
+    serve(app, headers, body, Served::Own).await
+}
+
+/// `/mcp/c/{slug}`: a connection's tools, passed on by the server (see `connections`).
+pub async fn handle_connection(State(app): State<Arc<App>>, Path(slug): Path<String>, headers: HeaderMap, body: String) -> Response {
+    serve(app, headers, body, Served::Connection(slug)).await
+}
+
+async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) -> Response {
     let given = headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer "));
     let Some(caller) = given.and_then(|k| app.mcp_keys.find(k)) else {
         return (StatusCode::UNAUTHORIZED, "A process key is needed.").into_response();
@@ -82,26 +99,43 @@ pub async fn handle(State(app): State<Arc<App>>, headers: HeaderMap, body: Strin
     }
     let method = msg["method"].as_str().unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
-    let result = match method {
-        "initialize" => json!({
-            "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "openrustbot", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Tools of the openrustbot server this bot runs on.",
-        }),
-        "ping" => json!({}),
-        "tools/list" => {
+    let result = match (&served, method) {
+        (_, "initialize") => {
+            let (name, instructions) = match &served {
+                Served::Own => ("openrustbot".to_owned(), "Tools of the openrustbot server this bot runs on.".to_owned()),
+                Served::Connection(slug) => match crate::connections::describe(&app, &caller, slug).await {
+                    Ok(text) => (slug.clone(), text),
+                    Err(e) => return rpc_error(id, -32002, &format!("{e:#}")),
+                },
+            };
+            json!({
+                "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": name, "version": env!("CARGO_PKG_VERSION") },
+                "instructions": instructions,
+            })
+        }
+        (_, "ping") => json!({}),
+        (Served::Own, "tools/list") => {
             let tools: Vec<Value> = crate::tools::list()
                 .into_iter()
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.input_schema }))
                 .collect();
             json!({ "tools": tools })
         }
-        "tools/call" => {
+        (Served::Connection(slug), "tools/list") => match crate::connections::tools(&app, &caller, slug).await {
+            Ok(tools) => json!({ "tools": tools }),
+            Err(e) => return rpc_error(id, -32002, &format!("{e:#}")),
+        },
+        (_, "tools/call") => {
             let name = params["name"].as_str().unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            match crate::tools::call(&app, &caller, name, args).await {
-                Ok(text) => json!({ "content": [{ "type": "text", "text": text }] }),
+            let done = match &served {
+                Served::Own => crate::tools::call(&app, &caller, name, args).await.map(|text| json!({ "content": [{ "type": "text", "text": text }] })),
+                Served::Connection(slug) => crate::connections::call(&app, &caller, slug, name, args).await,
+            };
+            match done {
+                Ok(result) => result,
                 Err(e) => {
                     tracing::info!(tool = name, chat = caller.chat, "tool failed: {e:#}");
                     json!({ "content": [{ "type": "text", "text": format!("{e:#}") }], "isError": true })
@@ -109,7 +143,7 @@ pub async fn handle(State(app): State<Arc<App>>, headers: HeaderMap, body: Strin
             }
         }
         // `server/discover` and anything newer: the CLI falls back to `initialize` on "method not found".
-        other => return rpc_error(id, -32601, &format!("method not found: {other}")),
+        (_, other) => return rpc_error(id, -32601, &format!("method not found: {other}")),
     };
     Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
 }

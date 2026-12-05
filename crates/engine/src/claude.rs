@@ -279,16 +279,18 @@ impl Claude {
         .to_vec();
         args.push(settings.display().to_string());
         // Our tools: the key sits in a 0600 file, so it never shows on the command line.
-        let servers = match &self.setup.mcp {
-            Some(m) => json!({ crate::MCP_SERVER_NAME: {
-                "type": "http",
-                "url": m.url,
-                "headers": { "Authorization": format!("Bearer {}", m.key) },
-                // Milliseconds.
-                "timeout": crate::MCP_TOOL_TIMEOUT.as_millis() as u64
-            }}),
-            None => json!({}),
-        };
+        let mut servers = serde_json::Map::new();
+        if let Some(m) = &self.setup.mcp {
+            for (name, url) in m.servers() {
+                servers.insert(name, json!({
+                    "type": "http",
+                    "url": url,
+                    "headers": { "Authorization": format!("Bearer {}", m.key) },
+                    // Milliseconds.
+                    "timeout": crate::MCP_TOOL_TIMEOUT.as_millis() as u64
+                }));
+            }
+        }
         let mcp_config = self.setup.private_dir.join("mcp.json");
         write_private(&mcp_config, &json!({ "mcpServers": servers }).to_string())?;
         args.extend(["--mcp-config".into(), mcp_config.display().to_string()]);

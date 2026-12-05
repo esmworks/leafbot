@@ -3507,6 +3507,491 @@
       ],
       "description": "`PUT /api/bots/{bot}/telegram`: connects the bot to the Telegram bot of this token (BotFather's), replacing any."
     },
+    "Connection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string",
+          "description": "The bots' name for it: its tools are `mcp__<slug>__<tool>`."
+        },
+        "name": {
+          "type": "string"
+        },
+        "catalog": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The catalog entry it was made from."
+        },
+        "url": {
+          "type": "string"
+        },
+        "auth": {
+          "$ref": "#/$defs/ConnectionAuth"
+        },
+        "status": {
+          "$ref": "#/$defs/ConnectionStatus"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it is not connected, in English."
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConnectionTool"
+          }
+        },
+        "allBots": {
+          "type": "boolean",
+          "description": "Every bot of the person sees it; otherwise only `bots`."
+        },
+        "bots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "hasToken": {
+          "type": "boolean",
+          "description": "Whether a token, headers or an own OAuth app are kept (never their values).",
+          "default": false
+        },
+        "headerNames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ownClient": {
+          "type": "boolean",
+          "default": false
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Unix milliseconds."
+        }
+      },
+      "required": [
+        "id",
+        "slug",
+        "name",
+        "url",
+        "auth",
+        "status",
+        "tools",
+        "allBots",
+        "createdAt"
+      ],
+      "description": "`GET /api/connections`: a person's connection to a remote MCP server. Its secrets are never sent back."
+    },
+    "ConnectionAuth": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": []
+        },
+        {
+          "type": "string",
+          "const": "none",
+          "description": "Nothing, or only the headers given."
+        },
+        {
+          "type": "string",
+          "const": "token",
+          "description": "A token sent as `Authorization: Bearer`."
+        },
+        {
+          "type": "string",
+          "const": "oauth",
+          "description": "An OAuth sign-in in the browser."
+        }
+      ],
+      "description": "How a connection signs in to its server."
+    },
+    "ConnectionStatus": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "connected"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "signed_out",
+          "description": "Waits for a sign-in, or the sign-in ended."
+        },
+        {
+          "type": "string",
+          "const": "error",
+          "description": "The server cannot be used; `error` says why."
+        }
+      ]
+    },
+    "ConnectionTool": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Bots see only the tools that are on."
+        },
+        "here": {
+          "type": "boolean",
+          "description": "Run by this server rather than by the connection's (Gmail's sending and drafts); sending asks the person\nfirst on a card."
+        }
+      },
+      "required": [
+        "name",
+        "enabled"
+      ],
+      "description": "A tool of a connection, as its server lists it."
+    },
+    "Connections": {
+      "type": "object",
+      "properties": {
+        "connections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Connection"
+          }
+        },
+        "redirectUrl": {
+          "type": "string",
+          "description": "Where an OAuth sign-in comes back to, for registering an own app."
+        },
+        "catalog": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CatalogConnection"
+          }
+        }
+      },
+      "required": [
+        "connections",
+        "redirectUrl",
+        "catalog"
+      ]
+    },
+    "CatalogConnection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "needsClient": {
+          "type": "boolean",
+          "description": "The person gives their own OAuth app's client id and secret (the service registers none)."
+        },
+        "clientHelp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where to make that app."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "needsClient"
+      ],
+      "description": "A service a connection can be made to by name."
+    },
+    "NewConnection": {
+      "type": "object",
+      "properties": {
+        "catalog": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The catalog entry; `url` and `auth` then come from it."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "auth": {
+          "$ref": "#/$defs/ConnectionAuth",
+          "default": "none"
+        },
+        "token": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RequestHeader"
+          }
+        },
+        "clientId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "An own OAuth app."
+        },
+        "clientSecret": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "description": "`POST /api/connections`: a connection to a server's address, or to a catalog entry."
+    },
+    "RequestHeader": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "description": "A request header sent to a connection's server."
+    },
+    "EditConnection": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allBots": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bots": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ToolSwitch"
+          },
+          "description": "Tools turned on or off, by name."
+        },
+        "token": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A new token (for `token` auth)."
+        }
+      },
+      "description": "`PATCH /api/connections/{id}`: only what is given changes."
+    },
+    "ToolSwitch": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "enabled"
+      ]
+    },
+    "SignInUrl": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "description": "`POST /api/connections/{id}/signin`: the address to open in the browser."
+    },
+    "VaultKey": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "What bots call it."
+        },
+        "origin": {
+          "type": "string",
+          "description": "The only origin it is sent to, like `https://api.example.com`."
+        },
+        "placement": {
+          "$ref": "#/$defs/KeyPlacement"
+        },
+        "param": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "lastUsedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "origin",
+        "placement",
+        "createdAt"
+      ],
+      "description": "`GET /api/vault/keys`: an API key a person keeps; its value is never sent back."
+    },
+    "KeyPlacement": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": []
+        },
+        {
+          "type": "string",
+          "const": "bearer",
+          "description": "`Authorization: Bearer <key>`."
+        },
+        {
+          "type": "string",
+          "const": "header",
+          "description": "In the header named `param`."
+        },
+        {
+          "type": "string",
+          "const": "query",
+          "description": "In the query parameter named `param`."
+        }
+      ],
+      "description": "How a vault key is put into a request."
+    },
+    "VaultKeys": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultKey"
+          }
+        }
+      },
+      "required": [
+        "keys"
+      ]
+    },
+    "NewVaultKey": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "placement": {
+          "$ref": "#/$defs/KeyPlacement",
+          "default": "bearer"
+        },
+        "param": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "secret": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "origin",
+        "secret"
+      ],
+      "description": "`POST /api/vault/keys`: keeps a key, in place of one of the same name."
+    },
     "Catalog": {
       "type": "object",
       "properties": {

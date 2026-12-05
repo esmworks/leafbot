@@ -190,7 +190,7 @@ fn setup(dir: &std::path::Path, model: &str, port: u16) -> ChatSetup {
         model: Some(model.into()),
         effort: None,
         instructions: Some("Answer briefly.".into()),
-        mcp: Some(McpEndpoint { url: format!("http://127.0.0.1:{port}/mcp"), key: MCP_KEY.into() }),
+        mcp: Some(McpEndpoint { url: format!("http://127.0.0.1:{port}/mcp"), key: MCP_KEY.into(), connections: vec![] }),
     }
 }
 

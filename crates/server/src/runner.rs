@@ -401,6 +401,7 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         return (Driver::Script(engine::script::Script::new()), None);
     }
     let data = &app.config.data_dir;
+    let connections = crate::connections::for_chat(app, &chat.owner, &chat.bot.id).await;
     let key = app.mcp_url.get().map(|url| {
         let caller = crate::mcp::Caller { chat: chat.id.clone(), bot: chat.bot.id.clone(), person: chat.owner.clone() };
         (url.clone(), McpKey(app, app.mcp_keys.issue(caller)))
@@ -413,7 +414,7 @@ async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey
         model: chat.bot.model.clone(),
         effort: chat.bot.effort.clone(),
         instructions: instructions(app, chat).await,
-        mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone() }),
+        mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
     };
     let driver = match (codezal, claude) {
         (Some(provider), _) => Driver::Codezal(Box::new(engine::codezal::Codezal::new(app.config.codezal.clone(), setup, provider))),

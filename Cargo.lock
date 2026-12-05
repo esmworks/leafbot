@@ -2287,6 +2287,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
@@ -2698,6 +2699,7 @@ dependencies = [
  "hkdf",
  "i18n",
  "jiff",
+ "lettre",
  "openrustbot-account",
  "protocol",
  "rand 0.9.5",
@@ -2715,6 +2717,7 @@ dependencies = [
  "tokio-tungstenite 0.28.0",
  "tracing",
  "unicode-normalization",
+ "url",
  "uuid",
 ]
 

@@ -1,0 +1,355 @@
+//! Signing in to a remote MCP server with OAuth 2.1, as its authorization spec asks of a client.
+//!
+//! Discovery: the protected resource metadata (from the `resource_metadata` of the server's 401, else its
+//! well-known addresses), then the authorization server's metadata (OAuth, then OpenID, in the spec's order).
+//! The client is the person's own app when they gave one, otherwise one registered dynamically. The sign-in uses
+//! PKCE (S256) and names the MCP server as the `resource`. Every address learned this way is checked like the
+//! server's own: https unless the owner reaches a private one, and never followed through a redirect.
+
+use crate::outbound::{self, Outbound};
+use anyhow::{Context, bail};
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::Digest;
+
+/// Where to sign in and how, as found for one MCP server, with the client and the tokens once there are some.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct State {
+    /// The MCP server as the sign-in names it (`resource`).
+    pub resource: String,
+    pub authorization_endpoint: String,
+    pub token_endpoint: String,
+    #[serde(default)]
+    pub revocation_endpoint: Option<String>,
+    /// The scopes asked for; none leaves them to the server.
+    #[serde(default)]
+    pub scope: Option<String>,
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: Option<String>,
+    /// Whether the client's secret goes in a Basic header rather than in the form.
+    #[serde(default)]
+    pub secret_basic: bool,
+    /// Added to the sign-in address, e.g. Google's `access_type=offline`.
+    #[serde(default)]
+    pub extra: Vec<(String, String)>,
+    #[serde(default)]
+    pub access_token: Option<String>,
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+    /// When the access token stops working (Unix milliseconds); none when the server did not say.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+}
+
+/// What a catalog entry knows in advance about its sign-in.
+#[derive(Clone, Debug, Default)]
+pub struct Known {
+    pub authorization_endpoint: Option<String>,
+    pub token_endpoint: Option<String>,
+    pub revocation_endpoint: Option<String>,
+    pub scope: Option<String>,
+    pub extra: Vec<(String, String)>,
+}
+
+/// The person's own OAuth app, when they gave one.
+#[derive(Clone, Debug)]
+pub struct OwnClient {
+    pub id: String,
+    pub secret: Option<String>,
+}
+
+/// Finds where to sign in for the MCP server at `mcp_url`, and the client to sign in as.
+pub async fn prepare(
+    client: &reqwest::Client,
+    mcp_url: &reqwest::Url,
+    private_allowed: bool,
+    resource_metadata: Option<&str>,
+    asked_scope: Option<&str>,
+    known: &Known,
+    own: Option<&OwnClient>,
+    redirect_uri: &str,
+) -> anyhow::Result<State> {
+    let resource = canonical(mcp_url);
+    let (mut auth_ep, mut token_ep, mut revoke_ep) =
+        (known.authorization_endpoint.clone(), known.token_endpoint.clone(), known.revocation_endpoint.clone());
+    let mut registration = None;
+    let mut scope = asked_scope.map(str::to_owned).or(known.scope.clone());
+    if auth_ep.is_none() || token_ep.is_none() {
+        let prm = protected_resource(client, mcp_url, private_allowed, resource_metadata).await;
+        let issuer = match &prm {
+            Some(p) => {
+                if let Some(r) = p["resource"].as_str() {
+                    let r: reqwest::Url = r.parse().context("the server's resource metadata names an invalid resource")?;
+                    if r.origin() != mcp_url.origin() {
+                        bail!("the server's resource metadata is for another server");
+                    }
+                }
+                if scope.is_none() {
+                    scope = p["scopes_supported"].as_array().map(|s| s.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).filter(|s| !s.is_empty());
+                }
+                p["authorization_servers"][0].as_str().context("the server's resource metadata names no authorization server")?.to_owned()
+            }
+            // Servers older than the protected resource metadata are their own authorization server.
+            None => mcp_url.origin().ascii_serialization(),
+        };
+        let meta = authorization_server(client, &issuer, private_allowed).await?;
+        auth_ep = meta["authorization_endpoint"].as_str().map(str::to_owned);
+        token_ep = meta["token_endpoint"].as_str().map(str::to_owned);
+        revoke_ep = revoke_ep.or(meta["revocation_endpoint"].as_str().map(str::to_owned));
+        registration = meta["registration_endpoint"].as_str().map(str::to_owned);
+        let methods: Vec<String> = meta["code_challenge_methods_supported"].as_array().map(|m| m.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+        if !methods.is_empty() && !methods.iter().any(|m| m == "S256") {
+            bail!("the authorization server does not support PKCE with S256, which signing in needs");
+        }
+    }
+    let auth_ep = auth_ep.context("the authorization server names no sign-in address")?;
+    let token_ep = token_ep.context("the authorization server names no token address")?;
+    for ep in [Some(&auth_ep), Some(&token_ep), revoke_ep.as_ref(), registration.as_ref()].into_iter().flatten() {
+        check_endpoint(ep, private_allowed)?;
+    }
+    let (client_id, client_secret) = match own {
+        Some(c) => (c.id.clone(), c.secret.clone()),
+        None => {
+            let ep = registration.context("the server lets no app register itself; give the connection your own app's client id")?;
+            register(client, &ep, redirect_uri).await?
+        }
+    };
+    Ok(State {
+        resource,
+        authorization_endpoint: auth_ep,
+        token_endpoint: token_ep,
+        revocation_endpoint: revoke_ep,
+        scope,
+        client_id,
+        client_secret,
+        secret_basic: false,
+        extra: known.extra.clone(),
+        access_token: None,
+        refresh_token: None,
+        expires_at: None,
+    })
+}
+
+/// The MCP server's address as a resource: no fragment, no query.
+fn canonical(url: &reqwest::Url) -> String {
+    let mut u = url.clone();
+    u.set_fragment(None);
+    u.set_query(None);
+    u.to_string()
+}
+
+fn check_endpoint(ep: &str, private_allowed: bool) -> anyhow::Result<()> {
+    let url: reqwest::Url = ep.parse().context("the authorization server gave an invalid address")?;
+    Outbound::check(&url, private_allowed).map_err(|e| anyhow::anyhow!("the authorization server's address: {e}"))?;
+    let loopback = matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+        || matches!(url.host(), Some(url::Host::Ipv6(ip)) if ip.is_loopback())
+        || matches!(url.host(), Some(url::Host::Domain("localhost")));
+    if url.scheme() != "https" && !loopback {
+        bail!("the authorization server's addresses must be https");
+    }
+    Ok(())
+}
+
+async fn get_json(client: &reqwest::Client, url: &str) -> Option<Value> {
+    let resp = client.get(url).header("Accept", "application/json").send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    resp.json::<Value>().await.ok().filter(Value::is_object)
+}
+
+async fn protected_resource(client: &reqwest::Client, mcp_url: &reqwest::Url, private_allowed: bool, given: Option<&str>) -> Option<Value> {
+    let origin = mcp_url.origin().ascii_serialization();
+    let path = mcp_url.path().trim_end_matches('/');
+    let mut tries: Vec<String> = Vec::new();
+    if let Some(g) = given {
+        tries.push(g.to_owned());
+    }
+    if !path.is_empty() {
+        tries.push(format!("{origin}/.well-known/oauth-protected-resource{path}"));
+    }
+    tries.push(format!("{origin}/.well-known/oauth-protected-resource"));
+    for t in tries {
+        let Ok(url) = t.parse::<reqwest::Url>() else { continue };
+        if Outbound::check(&url, private_allowed).is_err() {
+            continue;
+        }
+        if let Some(v) = get_json(client, &t).await {
+            return Some(v);
+        }
+    }
+    None
+}
+
+async fn authorization_server(client: &reqwest::Client, issuer: &str, private_allowed: bool) -> anyhow::Result<Value> {
+    let url: reqwest::Url = issuer.parse().context("the authorization server's address is invalid")?;
+    check_endpoint(issuer, private_allowed)?;
+    let origin = url.origin().ascii_serialization();
+    let path = url.path().trim_end_matches('/');
+    let tries = if path.is_empty() {
+        vec![format!("{origin}/.well-known/oauth-authorization-server"), format!("{origin}/.well-known/openid-configuration")]
+    } else {
+        vec![
+            format!("{origin}/.well-known/oauth-authorization-server{path}"),
+            format!("{origin}/.well-known/openid-configuration{path}"),
+            format!("{origin}{path}/.well-known/openid-configuration"),
+        ]
+    };
+    for t in tries {
+        if let Some(v) = get_json(client, &t).await {
+            return Ok(v);
+        }
+    }
+    bail!("the authorization server's metadata cannot be found")
+}
+
+async fn register(client: &reqwest::Client, endpoint: &str, redirect_uri: &str) -> anyhow::Result<(String, Option<String>)> {
+    let body = serde_json::json!({
+        "client_name": "openrustbot",
+        "redirect_uris": [redirect_uri],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    });
+    let resp = client.post(endpoint).json(&body).send().await.map_err(|e| anyhow::anyhow!("registering with the authorization server: {}", outbound::why(e)))?;
+    let status = resp.status();
+    let v: Value = resp.json().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!("the authorization server refused to register the app: {}", v["error_description"].as_str().or(v["error"].as_str()).unwrap_or(status.as_str()));
+    }
+    let id = v["client_id"].as_str().context("the authorization server registered no client id")?.to_owned();
+    Ok((id, v["client_secret"].as_str().map(str::to_owned)))
+}
+
+/// A new PKCE verifier and its challenge.
+pub fn pkce() -> (String, String) {
+    let verifier = random_token();
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+    (verifier, challenge)
+}
+
+/// 32 random bytes, base64url.
+pub fn random_token() -> String {
+    let bytes: [u8; 32] = rand::random();
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// The address the person opens to sign in.
+pub fn sign_in_url(state: &State, redirect_uri: &str, nonce: &str, challenge: &str) -> anyhow::Result<String> {
+    let mut url: reqwest::Url = state.authorization_endpoint.parse()?;
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("response_type", "code")
+            .append_pair("client_id", &state.client_id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("state", nonce)
+            .append_pair("code_challenge", challenge)
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("resource", &state.resource);
+        if let Some(s) = &state.scope {
+            q.append_pair("scope", s);
+        }
+        for (k, v) in &state.extra {
+            q.append_pair(k, v);
+        }
+    }
+    Ok(url.to_string())
+}
+
+/// Trades the code the sign-in gave for tokens.
+pub async fn exchange(client: &reqwest::Client, state: &mut State, code: &str, verifier: &str, redirect_uri: &str) -> anyhow::Result<()> {
+    let form = vec![
+        ("grant_type", "authorization_code".to_owned()),
+        ("code", code.to_owned()),
+        ("redirect_uri", redirect_uri.to_owned()),
+        ("code_verifier", verifier.to_owned()),
+        ("resource", state.resource.clone()),
+    ];
+    token_request(client, state, form).await
+}
+
+/// A new access token from the refresh token. Fails when there is none or the server refuses it.
+pub async fn refresh(client: &reqwest::Client, state: &mut State) -> anyhow::Result<()> {
+    let token = state.refresh_token.clone().context("there is no refresh token; sign in again")?;
+    let form = vec![("grant_type", "refresh_token".to_owned()), ("refresh_token", token), ("resource", state.resource.clone())];
+    token_request(client, state, form).await
+}
+
+async fn token_request(client: &reqwest::Client, state: &mut State, mut form: Vec<(&'static str, String)>) -> anyhow::Result<()> {
+    let mut req = client.post(&state.token_endpoint).header("Accept", "application/json");
+    match (&state.client_secret, state.secret_basic) {
+        (Some(secret), true) => req = req.basic_auth(&state.client_id, Some(secret)),
+        (Some(secret), false) => {
+            form.push(("client_id", state.client_id.clone()));
+            form.push(("client_secret", secret.clone()));
+        }
+        (None, _) => form.push(("client_id", state.client_id.clone())),
+    }
+    let resp = req.form(&form).send().await.map_err(|e| anyhow::anyhow!("asking for a token: {}", outbound::why(e)))?;
+    let status = resp.status();
+    let v: Value = resp.json().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!("the authorization server refused: {}", v["error_description"].as_str().or(v["error"].as_str()).unwrap_or(status.as_str()));
+    }
+    let access = v["access_token"].as_str().context("the authorization server gave no access token")?;
+    state.access_token = Some(access.to_owned());
+    // A server that rotates refresh tokens gives a new one; one that does not keeps the old one valid.
+    if let Some(r) = v["refresh_token"].as_str() {
+        state.refresh_token = Some(r.to_owned());
+    }
+    state.expires_at = v["expires_in"].as_i64().map(|s| crate::now_ms() + s * 1000);
+    Ok(())
+}
+
+/// Asks the authorization server to forget the tokens; best effort.
+pub async fn revoke(client: &reqwest::Client, state: &State) {
+    let Some(ep) = &state.revocation_endpoint else { return };
+    for token in [&state.refresh_token, &state.access_token].into_iter().flatten() {
+        let mut form = vec![("token", token.clone()), ("client_id", state.client_id.clone())];
+        if let Some(s) = &state.client_secret {
+            form.push(("client_secret", s.clone()));
+        }
+        if let Err(e) = client.post(ep).form(&form).send().await {
+            tracing::info!("revoking a token: {}", outbound::why(e));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sign_in_address_carries_pkce_and_the_resource() {
+        let state = State {
+            resource: "https://mcp.example.com/mcp".into(),
+            authorization_endpoint: "https://auth.example.com/authorize?tenant=a".into(),
+            token_endpoint: "https://auth.example.com/token".into(),
+            client_id: "abc".into(),
+            scope: Some("mail.read mail.send".into()),
+            extra: vec![("access_type".into(), "offline".into())],
+            ..Default::default()
+        };
+        let (verifier, challenge) = pkce();
+        assert_ne!(verifier, challenge);
+        let url: reqwest::Url = sign_in_url(&state, "http://127.0.0.1:1/cb", "n1", &challenge).unwrap().parse().unwrap();
+        let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(q["tenant"], "a");
+        assert_eq!(q["code_challenge_method"], "S256");
+        assert_eq!(q["code_challenge"], challenge);
+        assert_eq!(q["resource"], "https://mcp.example.com/mcp");
+        assert_eq!(q["scope"], "mail.read mail.send");
+        assert_eq!(q["access_type"], "offline");
+        assert_eq!(q["state"], "n1");
+    }
+
+    #[test]
+    fn plain_http_is_refused_for_a_public_authorization_server() {
+        assert!(check_endpoint("http://auth.example.com/token", true).is_err());
+        assert!(check_endpoint("https://auth.example.com/token", false).is_ok());
+        assert!(check_endpoint("http://127.0.0.1:9/token", true).is_ok());
+        assert!(check_endpoint("http://127.0.0.1:9/token", false).is_err());
+    }
+}

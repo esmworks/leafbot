@@ -1,0 +1,270 @@
+//! A small client for remote MCP servers over Streamable HTTP: initialize, list the tools, call one.
+//!
+//! It speaks the 2025-06-18 handshake, which servers of that version and later answer, and keeps the version and
+//! the session id the server gives. An answer may come as one JSON object or as an event stream; either is read
+//! until the answer to the request arrives, at most [`ANSWER_MAX`] bytes.
+
+use crate::outbound;
+use serde_json::{Value, json};
+
+/// The version asked for in `initialize`; the server answers with the one it speaks.
+pub const VERSION: &str = "2025-06-18";
+/// The most read of one answer.
+const ANSWER_MAX: usize = 8 * 1024 * 1024;
+
+/// Where a remote server is and what goes with every request to it.
+#[derive(Clone)]
+pub struct Remote {
+    pub url: reqwest::Url,
+    /// The `Authorization` header's value, if any.
+    pub authorization: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub private_allowed: bool,
+}
+
+/// What an earlier `initialize` gave; kept between calls.
+#[derive(Clone, Debug, Default)]
+pub struct Session {
+    pub id: Option<String>,
+    pub version: String,
+}
+
+#[derive(Debug)]
+pub enum Failure {
+    /// The server wants a sign-in or a token, or more scopes: the parts of its `WWW-Authenticate` header.
+    Unauthorized { resource_metadata: Option<String>, scope: Option<String>, insufficient_scope: bool },
+    /// The session the server gave is over; a new `initialize` starts another.
+    SessionGone,
+    /// The server answered the request with a JSON-RPC error.
+    Rpc(String),
+    Other(String),
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Failure::Unauthorized { insufficient_scope: true, .. } => f.write_str("the server wants more permissions; sign in again"),
+            Failure::Unauthorized { .. } => f.write_str("the server refused the sign-in or token"),
+            Failure::SessionGone => f.write_str("the server ended the session"),
+            Failure::Rpc(m) | Failure::Other(m) => f.write_str(m),
+        }
+    }
+}
+
+/// Starts a session: `initialize`, then `notifications/initialized`.
+pub async fn initialize(client: &reqwest::Client, remote: &Remote) -> Result<Session, Failure> {
+    let params = json!({
+        "protocolVersion": VERSION,
+        "capabilities": {},
+        "clientInfo": { "name": "openrustbot", "version": env!("CARGO_PKG_VERSION") },
+    });
+    let (result, id) = post(client, remote, None, "initialize", Some(params)).await?;
+    let result = result.ok_or_else(|| Failure::Other("the server did not answer initialize".into()))?;
+    let version = result["protocolVersion"].as_str().unwrap_or(VERSION).to_owned();
+    let session = Session { id, version };
+    post(client, remote, Some(&session), "notifications/initialized", None).await?;
+    Ok(session)
+}
+
+/// Every tool the server lists, following its pages.
+pub async fn list_tools(client: &reqwest::Client, remote: &Remote, session: &Session) -> Result<Vec<Value>, Failure> {
+    let mut tools = Vec::new();
+    let mut cursor: Option<String> = None;
+    for _ in 0..20 {
+        let params = cursor.as_ref().map(|c| json!({ "cursor": c }));
+        let (result, _) = post(client, remote, Some(session), "tools/list", params).await?;
+        let result = result.unwrap_or_default();
+        if let Some(list) = result["tools"].as_array() {
+            tools.extend(list.iter().cloned());
+        }
+        match result["nextCursor"].as_str() {
+            Some(c) if !c.is_empty() => cursor = Some(c.to_owned()),
+            _ => break,
+        }
+    }
+    Ok(tools)
+}
+
+/// Calls a tool; the server's result as it gave it (`content`, `isError`, …).
+pub async fn call_tool(client: &reqwest::Client, remote: &Remote, session: &Session, name: &str, args: Value) -> Result<Value, Failure> {
+    let (result, _) = post(client, remote, Some(session), "tools/call", Some(json!({ "name": name, "arguments": args }))).await?;
+    result.ok_or_else(|| Failure::Other("the server gave no result".into()))
+}
+
+/// Sends one message. A request returns its result and the session id the server gave; a notification returns
+/// nothing.
+async fn post(
+    client: &reqwest::Client,
+    remote: &Remote,
+    session: Option<&Session>,
+    method: &str,
+    params: Option<Value>,
+) -> Result<(Option<Value>, Option<String>), Failure> {
+    let notification = method.starts_with("notifications/");
+    let mut body = json!({ "jsonrpc": "2.0", "method": method });
+    if let Some(p) = params {
+        body["params"] = p;
+    }
+    let id = rand::random::<u32>() as u64;
+    if !notification {
+        body["id"] = json!(id);
+    }
+    let mut req = client
+        .post(remote.url.clone())
+        .header("Accept", "application/json, text/event-stream")
+        .header("Content-Type", "application/json");
+    for (k, v) in &remote.headers {
+        req = req.header(k.as_str(), v.as_str());
+    }
+    if let Some(a) = &remote.authorization {
+        req = req.header("Authorization", a.as_str());
+    }
+    if let Some(s) = session {
+        req = req.header("MCP-Protocol-Version", s.version.as_str());
+        if let Some(sid) = &s.id {
+            req = req.header("Mcp-Session-Id", sid.as_str());
+        }
+    }
+    let resp = req.body(body.to_string()).send().await.map_err(|e| Failure::Other(outbound::why(e)))?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        let header = resp.headers().get("www-authenticate").and_then(|h| h.to_str().ok()).unwrap_or("");
+        let parts = auth_params(header);
+        let insufficient_scope = parts.iter().any(|(k, v)| k == "error" && v == "insufficient_scope");
+        // A 403 without a reason to sign in again is the server's own refusal.
+        if status == reqwest::StatusCode::UNAUTHORIZED || insufficient_scope {
+            let get = |key: &str| parts.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+            return Err(Failure::Unauthorized { resource_metadata: get("resource_metadata"), scope: get("scope"), insufficient_scope });
+        }
+    }
+    if status == reqwest::StatusCode::NOT_FOUND && session.and_then(|s| s.id.as_ref()).is_some() {
+        return Err(Failure::SessionGone);
+    }
+    if notification {
+        return if status.is_success() { Ok((None, None)) } else { Err(Failure::Other(format!("the server answered {status}"))) };
+    }
+    if !status.is_success() {
+        let text = read_text(resp, 2000).await.unwrap_or_default();
+        return Err(Failure::Other(format!("the server answered {status}{}", if text.trim().is_empty() { String::new() } else { format!(": {}", text.trim()) })));
+    }
+    let session_id = resp.headers().get("mcp-session-id").and_then(|h| h.to_str().ok()).map(str::to_owned);
+    let stream = resp.headers().get("content-type").and_then(|h| h.to_str().ok()).is_some_and(|c| c.starts_with("text/event-stream"));
+    let answer = if stream { read_stream(resp, id).await? } else { read_json(resp).await? };
+    if answer.get("id").and_then(Value::as_u64) != Some(id) {
+        return Err(Failure::Other("the server answered another request".into()));
+    }
+    if let Some(e) = answer.get("error") {
+        return Err(Failure::Rpc(e["message"].as_str().unwrap_or("the server refused the request").to_owned()));
+    }
+    Ok((answer.get("result").cloned(), session_id))
+}
+
+async fn read_json(mut resp: reqwest::Response) -> Result<Value, Failure> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| Failure::Other(outbound::why(e)))? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > ANSWER_MAX {
+            return Err(Failure::Other("the server's answer is too long".into()));
+        }
+    }
+    serde_json::from_slice(&bytes).map_err(|e| Failure::Other(format!("the server's answer cannot be read: {e}")))
+}
+
+/// Reads events until the one answering `id`; the server may send its own requests and notifications first.
+async fn read_stream(mut resp: reqwest::Response, id: u64) -> Result<Value, Failure> {
+    let mut buf = String::new();
+    let mut read = 0usize;
+    let mut data = String::new();
+    loop {
+        let Some(chunk) = resp.chunk().await.map_err(|e| Failure::Other(outbound::why(e)))? else {
+            return Err(Failure::Other("the server's event stream ended before its answer".into()));
+        };
+        read += chunk.len();
+        if read > ANSWER_MAX {
+            return Err(Failure::Other("the server's answer is too long".into()));
+        }
+        buf.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(end) = buf.find('\n') {
+            let line: String = buf.drain(..=end).collect();
+            let line = line.trim_end_matches(['\r', '\n']);
+            if line.is_empty() {
+                // The event is complete.
+                if !data.is_empty() {
+                    if let Ok(v) = serde_json::from_str::<Value>(&data)
+                        && v.get("id").and_then(Value::as_u64) == Some(id)
+                        && (v.get("result").is_some() || v.get("error").is_some())
+                    {
+                        return Ok(v);
+                    }
+                    data.clear();
+                }
+            } else if let Some(d) = line.strip_prefix("data:") {
+                if !data.is_empty() {
+                    data.push('\n');
+                }
+                data.push_str(d.strip_prefix(' ').unwrap_or(d));
+            }
+        }
+    }
+}
+
+async fn read_text(mut resp: reqwest::Response, max: usize) -> Option<String> {
+    let mut bytes = Vec::new();
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() >= max {
+            break;
+        }
+    }
+    bytes.truncate(max);
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The `key="value"` parameters of a `WWW-Authenticate: Bearer …` header.
+pub fn auth_params(header: &str) -> Vec<(String, String)> {
+    let rest = header.trim();
+    let rest = rest.strip_prefix("Bearer").or_else(|| rest.strip_prefix("bearer")).unwrap_or(rest);
+    let mut out = Vec::new();
+    let mut chars = rest.chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| c.is_whitespace() || *c == ',') {
+            chars.next();
+        }
+        let key: String = std::iter::from_fn(|| chars.next_if(|c| *c != '=' && *c != ',' && !c.is_whitespace())).collect();
+        if key.is_empty() {
+            break;
+        }
+        if chars.next_if_eq(&'=').is_none() {
+            continue;
+        }
+        let value: String = if chars.next_if_eq(&'"').is_some() {
+            let mut v = String::new();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => v.extend(chars.next()),
+                    '"' => break,
+                    c => v.push(c),
+                }
+            }
+            v
+        } else {
+            std::iter::from_fn(|| chars.next_if(|c| *c != ',' && !c.is_whitespace())).collect()
+        };
+        out.push((key.to_ascii_lowercase(), value));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_www_authenticate_parameters_are_read() {
+        let p = auth_params(r#"Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource", scope="files:read files:write", error=insufficient_scope"#);
+        assert_eq!(p[0], ("resource_metadata".into(), "https://mcp.example.com/.well-known/oauth-protected-resource".into()));
+        assert_eq!(p[1], ("scope".into(), "files:read files:write".into()));
+        assert_eq!(p[2], ("error".into(), "insufficient_scope".into()));
+        assert!(auth_params("").is_empty());
+    }
+}

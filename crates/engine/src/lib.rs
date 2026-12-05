@@ -88,6 +88,22 @@ pub struct ChatSetup {
 pub struct McpEndpoint {
     pub url: String,
     pub key: String,
+    /// The person's connections the server passes on, by slug: each is one more MCP server at `<url>/c/<slug>`,
+    /// opened with the same key, whose tools the agent sees as `mcp__<slug>__<tool>`.
+    pub connections: Vec<String>,
+}
+
+impl McpEndpoint {
+    /// Every server the agent is given, by name: the server's own tools first.
+    pub fn servers(&self) -> Vec<(String, String)> {
+        let mut out = vec![(MCP_SERVER_NAME.to_owned(), self.url.clone())];
+        for slug in &self.connections {
+            if slug != MCP_SERVER_NAME {
+                out.push((slug.clone(), format!("{}/c/{slug}", self.url.trim_end_matches('/'))));
+            }
+        }
+        out
+    }
 }
 
 /// The MCP server's name as the agents see it; tool names become `mcp__openrustbot__<tool>`.

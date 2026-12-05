@@ -442,9 +442,11 @@ impl Codezal {
             .setup
             .mcp
             .iter()
-            .map(|m| {
-                json!({ "type": "http", "name": crate::MCP_SERVER_NAME, "url": m.url,
-                        "headers": [{ "name": "Authorization", "value": format!("Bearer {}", m.key) }] })
+            .flat_map(|m| {
+                m.servers().into_iter().map(|(name, url)| {
+                    json!({ "type": "http", "name": name, "url": url,
+                            "headers": [{ "name": "Authorization", "value": format!("Bearer {}", m.key) }] })
+                })
             })
             .collect();
         let meta = json!({ "codezal": { "instructions": self.setup.instructions.clone().filter(|t| !t.trim().is_empty()) } });

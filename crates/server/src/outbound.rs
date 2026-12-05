@@ -1,0 +1,170 @@
+//! Requests to services outside the server on a person's behalf: remote MCP servers, their sign-in servers, Gmail
+//! and the origins of vault keys.
+//!
+//! Redirects are never followed, so a token sent to one address is never carried to another. Only the server's
+//! owner may reach the loopback address, the local network and other private addresses: anyone else could
+//! otherwise make the server read services that only it can reach. The address is checked on every connection
+//! the request makes, after the name is resolved, so a name that resolves to a public address at first and a
+//! private one later is still refused. An error never carries the address, which may hold a secret.
+
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// The longest any one request to another service takes.
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The two clients: one that reaches public addresses only, and one that reaches any.
+pub struct Outbound {
+    public: reqwest::Client,
+    any: reqwest::Client,
+}
+
+impl Outbound {
+    pub fn new() -> anyhow::Result<Self> {
+        let build = |public: bool| {
+            let b = reqwest::Client::builder()
+                .timeout(TIMEOUT)
+                .connect_timeout(Duration::from_secs(15))
+                .redirect(reqwest::redirect::Policy::none())
+                // A proxy would resolve the name itself and pass by the check below.
+                .no_proxy()
+                .user_agent(concat!("openrustbot/", env!("CARGO_PKG_VERSION")));
+            let b = if public { b.dns_resolver(Arc::new(PublicOnly)) } else { b };
+            b.build()
+        };
+        Ok(Outbound { public: build(true)?, any: build(false)? })
+    }
+
+    /// The client for a request made for a person: the owner may reach private addresses, nobody else may.
+    pub fn client(&self, private_allowed: bool) -> &reqwest::Client {
+        if private_allowed { &self.any } else { &self.public }
+    }
+
+    /// Checks an address before a request: http or https, and when private addresses are not allowed, a host that
+    /// is not a private address written as such (a name is checked when it is resolved).
+    pub fn check(url: &reqwest::Url, private_allowed: bool) -> Result<(), &'static str> {
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err("only http and https addresses are reached");
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("an address with a user name or password in it is not used");
+        }
+        if private_allowed {
+            return Ok(());
+        }
+        match url.host() {
+            Some(url::Host::Ipv4(ip)) if !is_public(IpAddr::V4(ip)) => Err("a private address is reached only by the server's owner"),
+            Some(url::Host::Ipv6(ip)) if !is_public(IpAddr::V6(ip)) => Err("a private address is reached only by the server's owner"),
+            Some(url::Host::Domain(d)) if d.eq_ignore_ascii_case("localhost") || d.ends_with(".localhost") => {
+                Err("a private address is reached only by the server's owner")
+            }
+            Some(_) => Ok(()),
+            None => Err("the address has no host"),
+        }
+    }
+}
+
+/// Why a request failed, without its address.
+pub fn why(e: reqwest::Error) -> String {
+    let e = e.without_url();
+    if e.is_timeout() {
+        return "it did not answer in time".into();
+    }
+    if e.is_connect() {
+        return "it cannot be reached".into();
+    }
+    let mut text = e.to_string();
+    let mut source = std::error::Error::source(&e);
+    while let Some(s) = source {
+        text = format!("{text}: {s}");
+        source = s.source();
+    }
+    text
+}
+
+/// Resolves names to public addresses only.
+struct PublicOnly;
+
+impl Resolve for PublicOnly {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            let public: Vec<SocketAddr> = found.into_iter().filter(|a| is_public(a.ip())).collect();
+            if public.is_empty() {
+                return Err("the name resolves to no public address; only the server's owner may reach private ones".into());
+            }
+            let addrs: Addrs = Box::new(public.into_iter());
+            Ok(addrs)
+        })
+    }
+}
+
+/// Whether an address is on the public internet: not loopback, the local network, link-local, shared, documentation,
+/// multicast or otherwise reserved.
+pub fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            !(v4.is_unspecified()
+                || v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_multicast()
+                || o[0] == 0
+                // Shared address space (carrier NAT) and the benchmarking and reserved ranges.
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                || (o[0] == 198 && (o[1] & 0xfe) == 18)
+                || o[0] >= 240
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0))
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_public(IpAddr::V4(v4));
+            }
+            let s = v6.segments();
+            !(v6.is_unspecified()
+                || v6.is_loopback()
+                || v6.is_multicast()
+                // Unique local (fc00::/7) and link-local (fe80::/10).
+                || (s[0] & 0xfe00) == 0xfc00
+                || (s[0] & 0xffc0) == 0xfe80
+                // Documentation.
+                || (s[0] == 0x2001 && s[1] == 0x0db8)
+                // IPv4-compatible and NAT64 forms of an IPv4 address are judged by it.
+                || (s[0] == 0x0064 && s[1] == 0xff9b && !is_public(IpAddr::V4(std::net::Ipv4Addr::new(
+                    (s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8)))))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_addresses_are_told_from_public_ones() {
+        for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1", "64:ff9b::a00:1"] {
+            assert!(!is_public(ip.parse().unwrap()), "{ip} is private");
+        }
+        for ip in ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "64:ff9b::808:808"] {
+            assert!(is_public(ip.parse().unwrap()), "{ip} is public");
+        }
+    }
+
+    #[test]
+    fn an_address_is_checked_before_it_is_resolved() {
+        let check = |u: &str, private| Outbound::check(&u.parse().unwrap(), private);
+        assert!(check("https://example.com/mcp", false).is_ok());
+        assert!(check("http://127.0.0.1:8080/mcp", false).is_err());
+        assert!(check("http://[::1]/mcp", false).is_err());
+        assert!(check("http://localhost/mcp", false).is_err());
+        assert!(check("http://127.0.0.1:8080/mcp", true).is_ok());
+        assert!(check("file:///etc/passwd", true).is_err());
+        assert!(check("https://user:pw@example.com/", true).is_err());
+    }
+}

@@ -1020,6 +1020,14 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<SetLimits>();
     generator.subschema_for::<TelegramLink>();
     generator.subschema_for::<ConnectTelegram>();
+    generator.subschema_for::<Connection>();
+    generator.subschema_for::<Connections>();
+    generator.subschema_for::<NewConnection>();
+    generator.subschema_for::<EditConnection>();
+    generator.subschema_for::<SignInUrl>();
+    generator.subschema_for::<VaultKey>();
+    generator.subschema_for::<VaultKeys>();
+    generator.subschema_for::<NewVaultKey>();
     generator.subschema_for::<Catalog>();
     generator.subschema_for::<Tasks>();
     generator.subschema_for::<NewTask>();
@@ -1849,4 +1857,227 @@ pub struct TelegramLink {
 pub struct ConnectTelegram {
     /// The token, or text holding it.
     pub token: String,
+}
+
+/// How a connection signs in to its server.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionAuth {
+    /// Nothing, or only the headers given.
+    #[default]
+    None,
+    /// A token sent as `Authorization: Bearer`.
+    Token,
+    /// An OAuth sign-in in the browser.
+    Oauth,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionStatus {
+    Connected,
+    /// Waits for a sign-in, or the sign-in ended.
+    #[default]
+    SignedOut,
+    /// The server cannot be used; `error` says why.
+    Error,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// A tool of a connection, as its server lists it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionTool {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Bots see only the tools that are on.
+    pub enabled: bool,
+    /// Run by this server rather than by the connection's (Gmail's sending and drafts); sending asks the person
+    /// first on a card.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub here: bool,
+}
+
+/// `GET /api/connections`: a person's connection to a remote MCP server. Its secrets are never sent back.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Connection {
+    pub id: String,
+    /// The bots' name for it: its tools are `mcp__<slug>__<tool>`.
+    pub slug: String,
+    pub name: String,
+    /// The catalog entry it was made from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<String>,
+    pub url: String,
+    pub auth: ConnectionAuth,
+    pub status: ConnectionStatus,
+    /// Why it is not connected, in English.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub tools: Vec<ConnectionTool>,
+    /// Every bot of the person sees it; otherwise only `bots`.
+    pub all_bots: bool,
+    #[serde(default)]
+    pub bots: Vec<String>,
+    /// Whether a token, headers or an own OAuth app are kept (never their values).
+    #[serde(default)]
+    pub has_token: bool,
+    #[serde(default)]
+    pub header_names: Vec<String>,
+    #[serde(default)]
+    pub own_client: bool,
+    /// Unix milliseconds.
+    pub created_at: i64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Connections {
+    pub connections: Vec<Connection>,
+    /// Where an OAuth sign-in comes back to, for registering an own app.
+    pub redirect_url: String,
+    pub catalog: Vec<CatalogConnection>,
+}
+
+/// A service a connection can be made to by name.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogConnection {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// The person gives their own OAuth app's client id and secret (the service registers none).
+    pub needs_client: bool,
+    /// Where to make that app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_help: Option<String>,
+}
+
+/// A request header sent to a connection's server.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestHeader {
+    pub name: String,
+    pub value: String,
+}
+
+/// `POST /api/connections`: a connection to a server's address, or to a catalog entry.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NewConnection {
+    /// The catalog entry; `url` and `auth` then come from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub auth: ConnectionAuth,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<RequestHeader>,
+    /// An own OAuth app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+}
+
+/// `PATCH /api/connections/{id}`: only what is given changes.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditConnection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub all_bots: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bots: Option<Vec<String>>,
+    /// Tools turned on or off, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolSwitch>,
+    /// A new token (for `token` auth).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolSwitch {
+    pub name: String,
+    pub enabled: bool,
+}
+
+/// `POST /api/connections/{id}/signin`: the address to open in the browser.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SignInUrl {
+    pub url: String,
+}
+
+/// How a vault key is put into a request.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyPlacement {
+    /// `Authorization: Bearer <key>`.
+    #[default]
+    Bearer,
+    /// In the header named `param`.
+    Header,
+    /// In the query parameter named `param`.
+    Query,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// `GET /api/vault/keys`: an API key a person keeps; its value is never sent back.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultKey {
+    pub id: String,
+    /// What bots call it.
+    pub name: String,
+    /// The only origin it is sent to, like `https://api.example.com`.
+    pub origin: String,
+    pub placement: KeyPlacement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub param: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultKeys {
+    pub keys: Vec<VaultKey>,
+}
+
+/// `POST /api/vault/keys`: keeps a key, in place of one of the same name.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NewVaultKey {
+    pub name: String,
+    pub origin: String,
+    #[serde(default)]
+    pub placement: KeyPlacement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub param: Option<String>,
+    pub secret: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }

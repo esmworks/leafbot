@@ -5,14 +5,19 @@ pub mod api;
 pub mod backup;
 pub mod catalog;
 pub mod cards;
+pub mod connections;
 pub mod db;
 pub mod files;
+pub mod gmail;
 pub mod hosted;
 pub mod hub;
 pub mod leafbot;
 pub mod mcp;
+pub mod mcp_client;
 pub mod models;
 pub mod notes;
+pub mod oauth;
+pub mod outbound;
 pub mod routines;
 pub mod runner;
 pub mod schedule;
@@ -22,6 +27,7 @@ pub mod skills;
 pub mod tasks;
 pub mod today;
 pub mod usage;
+pub mod vault;
 pub mod prices;
 pub mod telegram;
 pub mod tools;
@@ -95,6 +101,10 @@ pub struct App {
     pub prices: prices::Prices,
     /// The Telegram pollers and "typing" signs running now.
     pub telegram: telegram::Telegram,
+    /// The remote MCP connections' sessions and sign-ins under way.
+    pub connections: connections::Connections,
+    /// The language each person's app last asked for, in memory.
+    pub locales: std::sync::Mutex<std::collections::HashMap<String, i18n::Locale>>,
 }
 
 /// Opens the data folder and the database, closes turns a previous run left open, and returns the app.
@@ -119,6 +129,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         tracing::info!(runs, "closed routine runs of the previous run");
     }
     let prices = prices::Prices::load(&config.data_dir);
+    let connections = connections::Connections::new()?;
     let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?;
     let app = Arc::new_cyclic(|weak| App {
         runners: runner::Runners::new(weak.clone()),
@@ -139,6 +150,8 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         models: Default::default(),
         prices,
         telegram: Default::default(),
+        connections,
+        locales: Default::default(),
     });
     access::load(&app).await?;
     Ok(app)

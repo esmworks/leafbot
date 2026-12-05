@@ -426,6 +426,91 @@ pub async fn wait(app: &App, caller: &Caller, id: &str) -> anyhow::Result<String
     Ok(result(&card, outcome))
 }
 
+// ---- Cards the server asks itself -----------------------------------------------------------------------------
+
+/// The longest the server waits on a card it asked itself: under the agents' 11 minutes for one tool call.
+const SERVER_WAIT_MAX: Duration = Duration::from_secs(10 * 60);
+
+/// Shows a card the server itself needs answered (a confirmation, a secret to keep) and waits for it in one go.
+/// Its outcome, secrets included, goes to the caller here only and is never given to the bot. Needs a person
+/// reading the chat during this turn.
+async fn ask_here(app: &App, caller: &Caller, spec: CardSpec) -> anyhow::Result<Outcome> {
+    if !app.runners.asked_by_person(&caller.chat) {
+        bail!("No person reads this chat during this turn (another bot, a routine or a task started it), so nobody can answer.");
+    }
+    let card = app.hub.add_card(&caller.chat, spec).await?;
+    let Some(mut rx) = app.hub.cards.subscribe(&card.id, &caller.chat) else { return Ok(Outcome::Expired) };
+    let limit = app.config.card_waits.in_all.min(SERVER_WAIT_MAX);
+    let got = tokio::time::timeout(limit, rx.wait_for(Option::is_some)).await.map(|r| r.map(|v| v.clone()));
+    let outcome = match got {
+        Ok(Ok(Some(outcome))) => outcome,
+        Ok(_) => Outcome::Expired,
+        Err(_) => match app.hub.settle_card(&card.id, CardState::Expired, None).await? {
+            Some(_) => Outcome::Expired,
+            None => rx.borrow().clone().unwrap_or(Outcome::Expired),
+        },
+    };
+    app.hub.cards.forget(&card.id);
+    Ok(outcome)
+}
+
+/// How a confirmation ended.
+pub enum Confirmed {
+    Yes,
+    No,
+    /// The person wrote in the chat rather than pressing a button; their words, which do not count as yes.
+    Wrote(String),
+    /// Nobody answered in time.
+    Expired,
+}
+
+/// Asks the person to allow something the bot wants done, on a card with two buttons. Only the first button is a
+/// yes: words written in the chat are not, since a bot's message could have put them there.
+pub async fn confirm(app: &App, caller: &Caller, question: &str, detail: &str, yes: Text, no: Text) -> anyhow::Result<Confirmed> {
+    let detail: String = if detail.chars().count() > DETAIL_MAX { format!("{}…", detail.chars().take(DETAIL_MAX - 1).collect::<String>()) } else { detail.to_owned() };
+    let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+    let spec = CardSpec::Question {
+        questions: vec![CardQuestion {
+            id: "confirm".into(),
+            question: question.chars().take(QUESTION_MAX).collect(),
+            detail: Some(detail).filter(|d| !d.is_empty()),
+            options: vec![
+                CardOption { id: "yes".into(), label: yes.render(locale), ..Default::default() },
+                CardOption { id: "no".into(), label: no.render(locale), ..Default::default() },
+            ],
+            multiple: false,
+            secret: false,
+        }],
+    };
+    Ok(match ask_here(app, caller, spec).await? {
+        Outcome::Answered(a) => match a.text {
+            Some(t) => Confirmed::Wrote(t),
+            None if a.values.iter().any(|v| v.id == "confirm" && v.values.iter().any(|x| x == "yes")) => Confirmed::Yes,
+            None => Confirmed::No,
+        },
+        Outcome::Skipped => Confirmed::No,
+        Outcome::Expired => Confirmed::Expired,
+    })
+}
+
+/// Asks the person for a secret on a masked card; the secret comes back here only. `None` when they did not give it.
+pub async fn ask_secret(app: &App, caller: &Caller, question: &str, detail: &str) -> anyhow::Result<Option<String>> {
+    let spec = CardSpec::Question {
+        questions: vec![CardQuestion {
+            id: "secret".into(),
+            question: question.chars().take(QUESTION_MAX).collect(),
+            detail: Some(detail.chars().take(DETAIL_MAX).collect::<String>()).filter(|d| !d.is_empty()),
+            options: vec![],
+            multiple: false,
+            secret: true,
+        }],
+    };
+    Ok(match ask_here(app, caller, spec).await? {
+        Outcome::Answered(a) => a.values.into_iter().find(|v| v.id == "secret").and_then(|v| v.values.into_iter().next()).filter(|s| !s.trim().is_empty()),
+        _ => None,
+    })
+}
+
 /// The outcome of a card no call waits on, from what was saved.
 fn card_outcome(card: &protocol::Card) -> Outcome {
     match card.state {
