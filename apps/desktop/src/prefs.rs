@@ -46,6 +46,8 @@ pub struct Prefs {
     pub zoom: f32,
     /// The bot list's width, from [`SIDEBAR_MIN`] to [`SIDEBAR_MAX`].
     pub sidebar: f32,
+    /// Every turn shows its tool calls, thinking and in-between words, not only its answer.
+    pub all: bool,
 }
 
 pub const SIDEBAR: f32 = 340.0;
@@ -54,7 +56,7 @@ pub const SIDEBAR_MAX: f32 = 480.0;
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR }
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false }
     }
 }
 
@@ -78,6 +80,7 @@ impl Prefs {
                 ("width", "full") => prefs.width = ChatWidth::Full,
                 ("send", "mod") => prefs.send = SendKey::Mod,
                 ("density", "compact") => prefs.density = Density::Compact,
+                ("all", "yes") => prefs.all = true,
                 ("zoom", z) => {
                     if let Some(z) = z.parse::<f32>().ok().filter(|z| ZOOMS.iter().any(|k| (k - z).abs() < 0.001)) {
                         prefs.zoom = z;
@@ -102,7 +105,7 @@ impl Prefs {
         };
         let send = if self.send == SendKey::Mod { "mod" } else { "enter" };
         let density = if self.density == Density::Compact { "compact" } else { "comfortable" };
-        format!("width={width}\nsend={send}\ndensity={density}\nzoom={}\nsidebar={}\n", self.zoom, self.sidebar)
+        format!("width={width}\nsend={send}\ndensity={density}\nzoom={}\nsidebar={}\nall={}\n", self.zoom, self.sidebar, if self.all { "yes" } else { "no" })
     }
 
     /// The choices saved on this computer, or the defaults.
@@ -135,7 +138,7 @@ mod tests {
 
     #[test]
     fn saved_choices_come_back_as_they_were_written() {
-        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0 };
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true };
         assert_eq!(Prefs::parse(&prefs.render()), prefs);
         assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
     }

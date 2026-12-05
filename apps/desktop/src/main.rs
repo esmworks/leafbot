@@ -43,6 +43,7 @@ mod places;
 mod settings;
 mod tables;
 mod palette;
+mod focus;
 mod prefs;
 mod routine;
 mod routine_flow;
@@ -877,7 +878,8 @@ impl Host {
         let chat = self.chat.clone().unwrap_or_default();
         let first_new = self.first_new.as_ref().filter(|(c, _)| *c == chat).map(|(_, m)| m.clone());
         let marks = Marks { now: self.now_ms, first_new };
-        self.talk = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()), Some(&marks));
+        let (all, turns) = (self.prefs.all, &self.actions);
+        self.talk = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()), Some(&marks), &|turn| all || turns.whole(turn));
         self.findable = find::findable(&self.talk);
         self.version += 1;
         self.sync_secret();
@@ -949,7 +951,7 @@ fn needs_day(before: Option<i64>, at: i64) -> bool {
     before.is_none_or(|b| at - b > 3_600_000)
 }
 
-fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>, marks: Option<&Marks>) -> Transcript {
+fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>, marks: Option<&Marks>, open: &dyn Fn(&str) -> bool) -> Transcript {
     let saved: Vec<&protocol::ChatMessage> = store.messages(chat).iter().chain(store.pending(chat)).collect();
     let live = store.live(chat);
     let mut bots: Vec<&str> = saved.iter().filter_map(|m| match &m.author {
@@ -1002,7 +1004,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
                     completed,
                     error,
                     agent: Some(name.clone()),
-                    parts: parts(&m.parts, store, Some(m.created_at)),
+                    parts: parts(&m.parts, store, Some(m.created_at), open(&id)),
                     ..Default::default()
                 }));
                 after = Some(m.status);
@@ -1025,7 +1027,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
             id: live.turn.clone(),
             created: now_ms(),
             agent: Some(live.bot.clone()),
-            parts: parts(&live.parts, store, None),
+            parts: parts(&live.parts, store, None, open(&live.turn)),
             ..Default::default()
         }));
     }
@@ -1035,23 +1037,42 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
     Transcript { session: chat.to_owned(), messages }
 }
 
-/// `ended` is when the message was saved, for a finished turn; `None` for the turn running now.
-fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>) -> Vec<Part> {
+/// `ended` is when the message was saved, for a finished turn; `None` for the turn running now. A turn shows only
+/// its answer, its cards and its files unless `open` (see `focus`).
+fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>, open: bool) -> Vec<Part> {
     let last = parts.len().saturating_sub(1);
+    let keep = focus::kept(parts, ended.is_none());
     parts
         .iter()
         .enumerate()
         .filter_map(|(i, p)| match p {
-            protocol::Part::Text { text } => Some(Part::Text { text: text.clone() }),
-            // What the model thinks is its own working, not part of what the bot says, so its words stay out of the
-            // chat. While the running turn is thinking, a thought without words says so, as a status that goes once
-            // the next part arrives; only the running turn's last thought can still be going.
-            protocol::Part::Thought { started_at, ended_at: None, .. } if ended.is_none() && i == last => {
-                Some(Part::Reasoning { text: String::new(), started: *started_at, completed: None })
+            protocol::Part::Text { text } if open || keep[i] => Some(Part::Text { text: text.clone() }),
+            protocol::Part::Text { .. } => None,
+            // The running turn's last thought says it is still thinking, as a status that goes once the next part
+            // arrives, with its words when the whole turn is open.
+            protocol::Part::Thought { started_at, ended_at: None, text } if ended.is_none() && i == last => {
+                let text = if open { text.clone() } else { String::new() };
+                Some(Part::Reasoning { text, started: *started_at, completed: None })
+            }
+            protocol::Part::Thought { text, started_at, ended_at } if open && !text.trim().is_empty() => {
+                Some(Part::Reasoning { text: text.clone(), started: *started_at, completed: Some(ended_at.unwrap_or(*started_at)) })
             }
             protocol::Part::Thought { .. } => None,
-            // The commands and tools a bot runs are how it works, not what it says: the chat shows only its answer,
-            // and a running turn says it is working on the status line under it.
+            // The commands and tools a bot runs are how it works: folded away, and drawn as the timeline draws a
+            // tool call once the person opens the turn. A running turn says it is working on the line under it.
+            protocol::Part::Tool { id, name, status, title } if open => Some(Part::Tool {
+                id: id.clone(),
+                name: name.clone(),
+                status: match status {
+                    protocol::ToolStatus::Running => opencode_kit::model::ToolStatus::Running,
+                    protocol::ToolStatus::Failed => opencode_kit::model::ToolStatus::Error,
+                    _ => opencode_kit::model::ToolStatus::Completed,
+                },
+                title: title.clone().unwrap_or_default(),
+                input: serde_json::json!({}),
+                files: Vec::new(),
+                metadata: serde_json::json!({}),
+            }),
             protocol::Part::Tool { .. } => None,
             // Until the timeline draws files, a line naming each.
             // Drawn as cards of their own (`cards::part`); their lines are what a copy of the reply takes.
@@ -1994,16 +2015,16 @@ mod tests {
             |parts: &[Part]| parts.iter().any(|p| matches!(p, Part::Reasoning { text, .. } if !text.is_empty()));
 
         // Saved: the thought is gone, the answer stays.
-        let saved = parts(&[thought(Some(2)), answer.clone()], &store, Some(3));
+        let saved = parts(&[thought(Some(2)), answer.clone()], &store, Some(3), false);
         assert!(matches!(saved.as_slice(), [Part::Text { .. }]));
 
         // Running, still thinking: a thought with no words, so the chat says it is thinking and nothing more.
-        let thinking = parts(&[thought(None)], &store, None);
+        let thinking = parts(&[thought(None)], &store, None, false);
         assert!(matches!(thinking.as_slice(), [Part::Reasoning { completed: None, .. }]) && !words(&thinking));
 
         // Running, the thought over or followed by the answer: nothing of it is left.
-        assert!(parts(&[thought(Some(2))], &store, None).is_empty());
-        assert!(matches!(parts(&[thought(None), answer], &store, None).as_slice(), [Part::Text { .. }]));
+        assert!(parts(&[thought(Some(2))], &store, None, false).is_empty());
+        assert!(matches!(parts(&[thought(None), answer], &store, None, false).as_slice(), [Part::Text { .. }]));
     }
 
     #[test]
@@ -2013,12 +2034,27 @@ mod tests {
         let answer = protocol::Part::Text { text: "Disk %96 dolu".into() };
 
         // Saved: only the answer is left of a turn that ran a command first.
-        let saved = parts(&[tool(protocol::ToolStatus::Completed), answer], &store, Some(3));
+        let saved = parts(&[tool(protocol::ToolStatus::Completed), answer], &store, Some(3), false);
         assert!(matches!(saved.as_slice(), [Part::Text { text }] if text == "Disk %96 dolu"));
 
         // Running a command, or one that failed: nothing of it shows.
-        assert!(parts(&[tool(protocol::ToolStatus::Running)], &store, None).is_empty());
-        assert!(parts(&[tool(protocol::ToolStatus::Failed)], &store, Some(3)).is_empty());
+        assert!(parts(&[tool(protocol::ToolStatus::Running)], &store, None, false).is_empty());
+        assert!(parts(&[tool(protocol::ToolStatus::Failed)], &store, Some(3), false).is_empty());
+    }
+
+    #[test]
+    fn an_opened_turn_shows_its_tool_calls_thinking_and_in_between_words() {
+        let store = ChatStore::default();
+        let all = [
+            protocol::Part::Thought { text: "düşünüyor".into(), started_at: 1, ended_at: Some(2) },
+            protocol::Part::Text { text: "Bakıyorum.".into() },
+            protocol::Part::Tool { id: "t".into(), name: "bash".into(), status: protocol::ToolStatus::Completed, title: Some("df".into()) },
+            protocol::Part::Text { text: "Disk %96 dolu".into() },
+        ];
+        let folded = parts(&all, &store, Some(3), false);
+        assert!(matches!(folded.as_slice(), [Part::Text { text }] if text == "Disk %96 dolu"));
+        let open = parts(&all, &store, Some(3), true);
+        assert!(matches!(open.as_slice(), [Part::Reasoning { .. }, Part::Text { .. }, Part::Tool { .. }, Part::Text { .. }]));
     }
 
     fn said(id: &str, author: Author, status: MessageStatus) -> protocol::ChatMessage {
@@ -2092,7 +2128,7 @@ mod tests {
         ] {
             store.add_pending(m);
         }
-        let t = transcript(&store, "c", &[], Some("me"), None);
+        let t = transcript(&store, "c", &[], Some("me"), None, &|_| false);
         assert_eq!(lines(&t), ["user ask", "bot cut !", "line Devamı", "bot rest", "line Yeni cevap", "bot run"]);
     }
 
@@ -2107,7 +2143,7 @@ mod tests {
         ] {
             store.add_pending(m);
         }
-        let t = transcript(&store, "c", &[], Some("me"), None);
+        let t = transcript(&store, "c", &[], Some("me"), None, &|_| false);
         assert_eq!(lines(&t), ["user Ada:\nhi", "line Claude", "bot one", "line Muhasebe", "bot two", "user mine"]);
     }
 
@@ -2123,7 +2159,7 @@ mod tests {
             store.add_pending(m);
         }
         let marks = Marks { now: 2 * 3_600_000, first_new: Some("later".into()) };
-        let t = transcript(&store, "c", &[], Some("me"), Some(&marks));
+        let t = transcript(&store, "c", &[], Some("me"), Some(&marks), &|_| false);
         let shown: Vec<String> = lines(&t).into_iter().map(|l| l.replace(session_view::HOST_PART, "")).collect();
         let day = |ms| format!("line day:{}", shell::day_label(ms, 2 * 3_600_000));
         assert_eq!(shown, [day(0), "user ask".into(), "bot soon".into(), day(2 * 3_600_000), "line new".into(), "line Yeni cevap".into(), "bot later".into()]);

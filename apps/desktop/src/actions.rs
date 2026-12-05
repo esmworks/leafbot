@@ -30,6 +30,8 @@ pub struct Replying {
 pub struct Actions {
     /// Replies shown as their markdown is written.
     raw: HashSet<String>,
+    /// Turns opened to show their tool calls, thinking and in-between words, by the turn as the timeline names it.
+    whole: HashSet<String>,
     /// The reply being read aloud, and the process reading it.
     speaking: Option<(String, Child)>,
     /// The voice for the app's language, once looked up (`None` inside: the computer's own).
@@ -46,6 +48,17 @@ pub struct Actions {
 impl Actions {
     pub fn raw(&self, id: &str) -> bool {
         self.raw.contains(id)
+    }
+
+    pub fn whole(&self, id: &str) -> bool {
+        self.whole.contains(id)
+    }
+
+    fn toggle_whole(&mut self, id: &str) {
+        if !self.whole.remove(id) {
+            self.whole.insert(id.to_owned());
+        }
+        self.version += 1;
     }
 
     fn toggle_raw(&mut self, id: &str) {
@@ -140,6 +153,35 @@ fn button_with(p: &Pal, key: String, label: &str, glyph: El) -> El {
 pub fn reply_buttons(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
     let words = reply_words(s, id);
     let mut out = Vec::new();
+    if turn_hides(s, id) {
+        let open = s.actions.whole(id) || s.prefs.all;
+        let key = id.to_owned();
+        let label = if open { "Yalnızca cevap" } else { "Tüm konuşma" };
+        let help = if open { "Komutları, düşünceyi ve aradaki sözleri gizle" } else { "Komutları, düşünceyi ve aradaki sözleri göster" };
+        // With the preference on, every turn is open and the button has nothing to close.
+        if !s.prefs.all {
+            out.push(
+                row()
+                    .key(format!("whole-{id}"))
+                    .role("button")
+                    .label(help.to_owned())
+                    .help(help.to_owned())
+                    .help_above()
+                    .h(20.0)
+                    .px(6.0)
+                    .center_y()
+                    .radius(4.0)
+                    .hover(p.hover)
+                    .press(p.pressed)
+                    .child(text(label).font(TextStyle::new(12.0, 400.0)).color(p.icon_muted))
+                    .on_press_tx(move |s: &mut Host, tx: &mut Tx| {
+                        s.actions.toggle_whole(&key);
+                        s.rebuild();
+                        tx.instant();
+                    }),
+            );
+        }
+    }
     if let Some(words) = &words {
         let raw = s.actions.raw(id);
         let key = id.to_owned();
@@ -365,6 +407,15 @@ pub(crate) fn take_reply(s: &mut Host, chat: &str) -> Option<Replying> {
 }
 
 /// The saved bot message the timeline shows as reply `id`, in the chat on screen.
+/// Whether the turn `id`, saved or running, has anything folded away.
+fn turn_hides(s: &Host, id: &str) -> bool {
+    let Some(chat) = s.chat.as_deref() else { return false };
+    match stored(s, id) {
+        Some(m) => crate::focus::hides(&m.parts, false),
+        None => s.store.live(chat).filter(|l| l.turn == id).is_some_and(|l| crate::focus::hides(&l.parts, true)),
+    }
+}
+
 fn stored<'a>(s: &'a Host, id: &str) -> Option<&'a ChatMessage> {
     let chat = s.chat.as_deref()?;
     s.store.messages(chat).iter().find(|m| matches!(m.author, Author::Bot { .. }) && m.turn.as_deref().unwrap_or(&m.id) == id)

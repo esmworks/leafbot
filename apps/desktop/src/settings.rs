@@ -465,6 +465,12 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
         s.prefs.send = if chosen == SEND_KEYS[1] { SendKey::Mod } else { SendKey::Enter };
         s.save_prefs();
     });
+    const TURNS: [&str; 2] = ["Yalnızca cevap", "Her şeyi göster"];
+    let turns = choose(s, p, "turns", "Bot çalışırken", &TURNS, TURNS[prefs.all as usize], |s, chosen| {
+        s.prefs.all = chosen == TURNS[1];
+        s.save_prefs();
+        s.rebuild();
+    });
     vec![
         card(
             p,
@@ -499,6 +505,17 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
                     "Arayüz boyutu",
                     Some("Bu cihazda tüm uygulamayı büyütür ya da küçültür.".into()),
                     vec![zoom],
+                ),
+                item(
+                    p,
+                    "turns",
+                    None,
+                    "Botun çalışması",
+                    Some(
+                        "Her cevabın altındaki Tüm konuşma, komutları, düşünceyi ve aradaki sözleri açar. Burada hepsi her zaman açık olur. Bu cihazda."
+                            .into(),
+                    ),
+                    vec![turns],
                 ),
             ],
         ),

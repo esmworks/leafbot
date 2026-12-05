@@ -575,6 +575,10 @@ struct ChatView: View {
     @State private var importing = false
     @State private var choosingPhotos = false
     @State private var photos: [PhotosPickerItem] = []
+    /// The turns opened to show their tool calls and thinking, kept while this chat is open.
+    @State private var opened: Set<String> = []
+    /// A person's choice to always see everything, kept on this phone.
+    @AppStorage("showWholeTurns") private var showAll = false
 
     /// The largest file the server takes.
     static let maxFile = 25 << 20
@@ -585,7 +589,7 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(store.messages + store.pending, id: \.id) { m in
-                            MessageRow(message: m, store: store, api: api)
+                            MessageRow(message: m, store: store, api: api, opened: $opened, showAll: showAll)
                             if store.resumableTurn != nil, m.id == store.messages.last?.id {
                                 Button("Devam ettir") { run { try await api.continueTurn(chat: m.chat) } }
                                     .buttonStyle(.bordered)
@@ -593,7 +597,7 @@ struct ChatView: View {
                             }
                         }
                         if let live = store.live {
-                            PartsView(parts: live.parts, writing: true, store: store, api: api)
+                            PartsView(turn: live.turn, parts: live.parts, writing: true, store: store, api: api, opened: $opened, showAll: showAll)
                         }
                         if let error {
                             Text(error).font(.footnote).foregroundStyle(.red)
@@ -614,6 +618,13 @@ struct ChatView: View {
         }
         .navigationTitle(store.chats.first { $0.id == store.chat }?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(showAll ? "Yalnızca cevaplar" : "Her şeyi göster", systemImage: showAll ? "text.bubble" : "list.bullet.rectangle") {
+                    showAll.toggle()
+                }
+            }
+        }
     }
 
     /// A card asking one secret question takes the message field's place: what is written goes to the card only.
@@ -785,6 +796,8 @@ struct MessageRow: View {
     let message: ChatMessage
     let store: ChatStore
     let api: Api
+    @Binding var opened: Set<String>
+    let showAll: Bool
 
     var body: some View {
         switch message.author {
@@ -799,7 +812,7 @@ struct MessageRow: View {
             }
         default:
             VStack(alignment: .leading, spacing: 6) {
-                PartsView(parts: message.parts, writing: false, store: store, api: api)
+                PartsView(turn: message.turn ?? message.id, parts: message.parts, writing: false, store: store, api: api, opened: $opened, showAll: showAll)
                 switch message.status {
                 case .interrupted: note("Tur kesildi: sunucu yeniden başladı.")
                 case .stopped: note("Durduruldu.")
@@ -816,21 +829,41 @@ struct MessageRow: View {
 }
 
 struct PartsView: View {
+    let turn: String
     let parts: [Part]
     let writing: Bool
     let store: ChatStore
     let api: Api
+    @Binding var opened: Set<String>
+    let showAll: Bool
+
+    var open: Bool { showAll || opened.contains(turn) }
 
     var body: some View {
+        let keep = Focus.kept(parts, running: writing)
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+            if !showAll, Focus.hides(parts, running: writing) {
+                Button(open ? "Yalnızca cevap" : "Tüm konuşma", systemImage: open ? "chevron.up" : "chevron.down") {
+                    if open { opened.remove(turn) } else { opened.insert(turn) }
+                }
+                .font(.footnote)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle)
+            }
+            ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
                 switch part {
                 case .text(let t):
-                    Text(LocalizedStringKey(t.text))
+                    if open || keep[i] { Text(LocalizedStringKey(t.text)) }
                 case .tool(let t):
-                    Label(t.name, systemImage: icon(t.status))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    if open {
+                        Label(t.title.flatMap { $0.isEmpty ? nil : $0 } ?? t.name, systemImage: icon(t.status))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                case .thought(let t):
+                    if open, !t.text.isEmpty {
+                        Text(t.text).font(.footnote).foregroundStyle(.secondary)
+                    }
                 case .file(let f):
                     Label("\(f.name) (\(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)))", systemImage: "paperclip")
                         .font(.footnote)
@@ -838,12 +871,18 @@ struct PartsView: View {
                     if let card = store.cards[c.id] {
                         CardView(card: card, api: api)
                     }
-                case .thought, .unknown:
+                case .unknown:
                     EmptyView()
                 }
             }
             if writing {
-                ProgressView().controlSize(.small)
+                // The step is all a folded running turn shows of its work.
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    if !open, let step = Focus.step(parts) {
+                        Text("Çalışıyor: \(step)").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
