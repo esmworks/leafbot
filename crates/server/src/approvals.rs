@@ -410,6 +410,7 @@ const READING_OWN: &[&str] = &[
     "apps_list",
     "app_data",
     "table_rows",
+    "web_fetch",
     "browser_open",
     "browser_read",
     "browser_screenshot",

@@ -175,6 +175,41 @@ async fn the_tools_come_only_with_the_setting_and_refuse_what_is_not_a_web_page(
     s.shutdown().await;
 }
 
+/// The description `tools/list` gives a tool.
+async fn description(s: &Server, key: &str, tool: &str) -> String {
+    let r = rpc(s, key, "tools/list", json!({})).await;
+    r["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == tool).map(|t| t["description"].as_str().unwrap().to_owned()).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn pages_are_read_without_a_browser_only_on_the_desktop_apps_server_and_never_from_a_private_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = Server::start(&dir.path().join("elsewhere")).await;
+    let (key, _, bot, _) = caller(&elsewhere).await;
+    turn_browser(&elsewhere, &bot, true).await;
+    assert!(!tool_names(&elsewhere, &key).await.contains(&"web_fetch".to_owned()));
+    assert!(!description(&elsewhere, &key, "browser_open").await.contains("web_fetch"));
+    let (failed, said) = call(&elsewhere, &key, "web_fetch", json!({ "url": "https://example.com" })).await;
+    assert!(failed && said.contains("cannot read pages here"), "{said}");
+    elsewhere.shutdown().await;
+
+    let local = Server::start_with(&dir.path().join("local"), |c| c.local = true).await;
+    let (key, _, bot, _) = caller(&local).await;
+    assert!(!tool_names(&local, &key).await.contains(&"web_fetch".to_owned()), "not without the browser");
+    turn_browser(&local, &bot, true).await;
+    assert!(tool_names(&local, &key).await.contains(&"web_fetch".to_owned()));
+    assert!(description(&local, &key, "browser_open").await.contains("use web_fetch instead"));
+
+    // The owner's own computer and network stay out of reach, though the owner asks.
+    let ours = site().await;
+    for url in [format!("{ours}/"), "http://localhost:9/".into(), "http://192.168.1.1/".into(), "file:///etc/passwd".into()] {
+        let (failed, said) = call(&local, &key, "web_fetch", json!({ "url": url })).await;
+        assert!(failed && (said.contains("private address") || said.contains("only http and https") || said.contains("cannot be read")), "{url}: {said}");
+    }
+    assert!(local.app.browsers.pids().await.is_empty(), "no browser was started for it");
+    local.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_outlives_the_server() {
     if let Err(why) = server::browser::find_binary() {

@@ -565,14 +565,26 @@ async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&mut Session)
 
 // ---- The tools ----------------------------------------------------------------------------------------------------
 
-pub fn tools() -> Vec<Tool> {
+const OPEN: &str = "Open an http or https address in your browser and wait for it to load. Returns the page's title, \
+                    final address, its visible text and a numbered list of what can be clicked or typed into. Your \
+                    browser keeps its logins between uses.";
+
+/// On the desktop app's own server, where `web_fetch` reads pages for next to nothing and a browser takes hundreds of
+/// megabytes of the person's computer.
+const OPEN_LOCAL: &str = "Open an http or https address in your browser and wait for it to load. Returns the page's \
+                          title, final address, its visible text and a numbered list of what can be clicked or typed \
+                          into. Your browser keeps its logins between uses. The browser is heavy on the person's \
+                          computer: to only read a page, look something up or follow links, use web_fetch instead, and \
+                          open the browser when you must sign in, click or fill in a form, or when web_fetch says the \
+                          page needs it.";
+
+/// The browser's tools; `local` is the desktop app's own server (`Config::local`).
+pub fn tools(local: bool) -> Vec<Tool> {
     let n = json!({ "type": "integer", "minimum": 1, "description": "The element's number from the last browser_read or browser_open." });
     vec![
         Tool {
             name: "browser_open",
-            description: "Open an http or https address in your browser and wait for it to load. Returns the page's title, \
-                          final address, its visible text and a numbered list of what can be clicked or typed into. Your \
-                          browser keeps its logins between uses.",
+            description: if local { OPEN_LOCAL } else { OPEN },
             input_schema: json!({
                 "type": "object",
                 "properties": { "url": { "type": "string", "description": "The full address, starting with http:// or https://." } },
@@ -618,7 +630,7 @@ pub fn tools() -> Vec<Tool> {
 }
 
 pub fn is_tool(name: &str) -> bool {
-    name.starts_with("browser_") && tools().iter().any(|t| t.name == name)
+    name.starts_with("browser_") && tools(false).iter().any(|t| t.name == name)
 }
 
 /// Whether the bot has a browser: one of its own on the server, or the one on its computer's desktop.

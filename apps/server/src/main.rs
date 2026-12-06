@@ -227,6 +227,7 @@ async fn main() -> anyhow::Result<()> {
                 public_url: None,
                 access_poll: std::time::Duration::from_secs(60),
                 card_waits: Default::default(),
+                local: false,
             })
             .await?;
             let r = server::leafbot::import(&app, &a.backup, &password).await?;
@@ -347,6 +348,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         public_url: args.public_url,
         access_poll: std::time::Duration::from_secs(60),
         card_waits: Default::default(),
+        local: std::env::var_os(server::STARTED_BY_DESKTOP).is_some(),
     })
     .await?;
     // After the server has made its data folder, and only once it starts.
