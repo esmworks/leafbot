@@ -37,6 +37,7 @@ mod actions;
 mod apps;
 mod board;
 mod botpage;
+mod bot_form;
 mod cards;
 mod chat_menu;
 mod side_chat;

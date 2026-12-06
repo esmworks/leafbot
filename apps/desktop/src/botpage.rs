@@ -21,21 +21,6 @@ const FACE_MAX: usize = 32;
 const GROUP_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
-/// The engines a new bot can be made on; none is the server's default.
-fn engines() -> [(&'static str, Option<&'static str>); 4] {
-    [(t!("botpage_engine_default"), None), ("Claude", Some("claude")), ("Codex", Some("codex")), ("Codezal", Some("codezal"))]
-}
-
-fn engine_name(engine: Option<&str>) -> &str {
-    match engine {
-        Some("claude") | None => "Claude",
-        Some("codezal") => "Codezal",
-        Some("codex") => "Codex",
-        Some("script") => t!("botpage_engine_script"),
-        Some(other) => protocol::agent_name(other).unwrap_or(other),
-    }
-}
-
 /// What the avatar becomes: the emoji written, else the face picked, else nothing.
 fn avatar_value(f: &BotPanel) -> String {
     let emoji = f.emoji.text.trim();
@@ -98,6 +83,7 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         browser: (f.browser != (bot.browser == Some(true)) && mine).then_some(f.browser),
         computer: (f.computer != (bot.computer == Some(true)) && mine).then_some(f.computer),
         computer_image: changed(&f.computer_image.text, bot.computer_image.as_deref()).filter(|_| mine),
+        effort: changed(f.effort.as_deref().unwrap_or(""), bot.effort.as_deref()),
         ..Default::default()
     }
 }
@@ -110,6 +96,7 @@ impl Host {
             BotPanel { face: Some("circle".into()), color: Some(shell::COLORS[0].into()), ..Default::default() };
         self.screen = Screen::NewBot;
         self.read_agents();
+        self.read_form_models();
         self.account_menu = false;
         self.chats_menu = false;
         self.model_menu = None;
@@ -178,7 +165,8 @@ impl Host {
         let (new_group, api) = (filled(&f.new_group.text), self.api.clone());
 
         if self.screen == Screen::NewBot {
-            let (mut new, manager) = (create_for(f), f.manager);
+            let (mut new, settings) = (create_for(f), crate::bot_form::after_making(f));
+            let asked_first = settings.as_ref().is_some_and(|c| c.approval.is_some());
             self.bot_panel.busy = true;
             self.said = None;
             self.spawn(async move {
@@ -198,13 +186,20 @@ impl Host {
                         return Some(Incoming::Panel(Loaded::Refused(t!("botpage_create_failed", error = format!("{e:#}")), folder)));
                     }
                 };
-                // A bot is made without the manager mark; it is given right after.
+                // A bot is made with full access and without the rest of its advanced settings; they are given right
+                // after, in one change. One that fails is said, the loudest when the bot was to ask first.
                 let mut warning = None;
-                if manager {
-                    let change = protocol::UpdateBot { manager: Some(true), ..Default::default() };
+                if let Some(change) = settings {
                     match api.update_bot(&made.bot.id, &change).await {
                         Ok(bot) => made.bot = bot,
-                        Err(e) => warning = Some(t!("botpage_manager_failed", error = format!("{e:#}"))),
+                        Err(e) => {
+                            let error = format!("{e:#}");
+                            warning = Some(if asked_first {
+                                t!("bot_form_made_without_asking", error = error)
+                            } else {
+                                t!("bot_form_made_without_settings", error = error)
+                            });
+                        }
                     }
                 }
                 Some(Incoming::Made(made, warning))
@@ -260,6 +255,7 @@ impl Host {
             self.bot_panel.browser = bot.browser == Some(true);
             self.bot_panel.computer = bot.computer == Some(true);
             self.bot_panel.computer_image = TextEdit::new(bot.computer_image.as_deref().unwrap_or(""));
+            self.bot_panel.effort = bot.effort.clone();
         }
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
         self.said = Some(t!("botpage_saved").into());
@@ -388,19 +384,13 @@ pub fn view(s: &Host, p: &Pal) -> El {
         true,
         |s| &mut s.bot_panel.instructions,
     )));
-    sections.push(engine_and_model(p, f, creating, s.settings.agents.as_deref().unwrap_or_default()));
+    sections.push(crate::bot_form::engine_and_model(s, p, f, creating));
+    sections.extend(crate::bot_form::effort(s, p, f));
     if mine && !creating {
         sections.push(shares(s, p));
     }
     if mine {
-        sections.push(advanced(p, f));
-    }
-    if mine && !creating {
-        sections.push(browser_section(p, f));
-        sections.push(computer_section(p, f));
-        if let Some(bot) = s.store.bots().iter().find(|b| b.id == f.bot) {
-            sections.push(approvals_section(p, f, bot));
-        }
+        sections.push(crate::bot_form::advanced(p, f, bot.filter(|_| !creating)));
     }
     if !creating && let Some(l) = &f.limits {
         sections.push(limits(p, f, l));
@@ -692,52 +682,6 @@ fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
     ))
 }
 
-/// What runs the bot, chosen when it is made, and its model.
-fn engine_and_model(p: &Pal, f: &BotPanel, creating: bool, agents: &[protocol::AgentInfo]) -> El {
-    let engine = if creating {
-        let mut pills = row().key("engines").w_full().flex_wrap().gaps(6.0, 6.0);
-        for (label, id) in engines() {
-            pills = pills.child(
-                panels::choice(p, &format!("engine-{label}"), label, f.engine.as_deref() == id)
-                    .on_press(move |s: &mut Host| s.bot_panel.engine = id.map(str::to_owned)),
-            );
-        }
-        // The other coding agents, each marked when the server does not have it; one it lacks cannot be picked.
-        for agent in agents {
-            let id = agent.id.clone();
-            let label = if agent.installed { agent.name.clone() } else { t!("botpage_engine_not_installed", name = agent.name) };
-            let pill = panels::choice(p, &format!("engine-{}", agent.id), &label, f.engine.as_deref() == Some(agent.id.as_str()));
-            pills = pills.child(if agent.installed { pill.on_press(move |s: &mut Host| s.bot_panel.engine = Some(id.clone())) } else { pill });
-        }
-        labelled(p, "engine", t!("botpage_engine"), None).child(pills)
-    } else {
-        labelled(p, "engine", t!("botpage_engine"), None).child(
-            el().key("engine-box")
-                .w_full()
-                .px(12.0)
-                .py(9.0)
-                .radius(12.0)
-                .border(1.0, p.border_muted)
-                .child(text(engine_name(f.engine.as_deref())).color(p.muted)),
-        )
-    };
-    let hint = if f.engine.as_deref() == Some("codezal") {
-        t!("botpage_model_hint_codezal")
-    } else {
-        t!("botpage_model_hint")
-    };
-    let model = labelled(p, "model", t!("botpage_model"), None)
-        .child(input(p, "bot-model", t!("botpage_model"), t!("botpage_engine_default"), &f.model, false, |s| &mut s.bot_panel.model))
-        .child(text(hint).font(type_::LABEL).color(p.muted));
-    row()
-        .key("engine-model")
-        .w_full()
-        .gap(16.0)
-        .items_start()
-        .child(engine.w(0.0).grow(1.0).min_w(0.0))
-        .child(model.w(0.0).grow(1.0).min_w(0.0))
-}
-
 /// Who else may use the bot: everyone first, then each person, who either follows everyone or has a level of
 /// their own.
 fn shares(s: &Host, p: &Pal) -> El {
@@ -833,106 +777,6 @@ fn person_face(p: &Pal, name: &str) -> El {
         .child(text(initials).font(TextStyle::new(11.0, 600.0)).color(p.text))
 }
 
-/// Settings most bots leave alone, folded away until asked for.
-fn advanced(p: &Pal, f: &BotPanel) -> El {
-    let toggle = row()
-        .key("advanced-toggle")
-        .role("button")
-        .label(t!("botpage_advanced"))
-        .w_full()
-        .py(4.0)
-        .gap(12.0)
-        .center_y()
-        .child(
-            col()
-                .key("advanced-words")
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(t!("botpage_advanced")).font(TextStyle::new(14.0, 500.0)).color(p.text))
-                .child(text(t!("botpage_manager")).font(type_::LABEL).color(p.muted)),
-        )
-        .child(icon(&shell::CHEVRON_DOWN, 16.0).color(p.muted).rotate(if f.advanced {
-            std::f32::consts::PI
-        } else {
-            0.0
-        }))
-        .on_press(|s: &mut Host| s.bot_panel.advanced = !s.bot_panel.advanced);
-    let mut out = col().key("advanced").w_full().gap(12.0).child(toggle);
-    if f.advanced {
-        out = out.child(
-            row()
-                .key("manager")
-                .role("switch")
-                .label(t!("botpage_manager"))
-                .w_full()
-                .px(16.0)
-                .py(12.0)
-                .gap(16.0)
-                .radius(16.0)
-                .center_y()
-                .fill(shell::soft(p))
-                .child(
-                    col()
-                        .key("manager-words")
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text(t!("botpage_manager")).font(TextStyle::new(14.0, 500.0)).color(p.text))
-                        .child(
-                            text(t!("botpage_manager_hint"))
-                                .font(type_::LABEL)
-                                .color(p.muted)
-                                .wrap(),
-                        ),
-                )
-                .child(shell::switch(p, "manager-switch", f.manager))
-                .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
-        );
-    }
-    out
-}
-
-/// The bot's own browser: the owner's switch, and whether this server can run one (which program, or why not).
-fn browser_section(p: &Pal, f: &BotPanel) -> El {
-    let (line, color) = match &f.browser_status {
-        None => (String::new(), p.muted),
-        Some(st) if st.available => (t!("botpage_program_used", program = st.binary.as_deref().unwrap_or("")), p.muted),
-        Some(st) => (t!("botpage_browser_unavailable", reason = st.reason.as_deref().unwrap_or("")), p.danger),
-    };
-    let mut words = col()
-        .key("browser-words")
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(t!("botpage_browser_use")).font(TextStyle::new(14.0, 500.0)).color(p.text))
-        .child(
-            text(t!("botpage_browser_hint"))
-                .font(type_::LABEL)
-                .color(p.muted)
-                .wrap(),
-        );
-    if !line.is_empty() {
-        words = words.child(text(line).key("browser-status").font(type_::LABEL).color(color).wrap());
-    }
-    col().key("browser").w_full().gap(6.0).child(section_title(p, "t-browser", t!("botpage_browser"))).child(
-        row()
-            .key("browser-row")
-            .role("switch")
-            .label(t!("botpage_browser"))
-            .w_full()
-            .px(16.0)
-            .py(12.0)
-            .gap(16.0)
-            .radius(16.0)
-            .center_y()
-            .fill(shell::soft(p))
-            .child(words)
-            .child(shell::switch(p, "browser-switch", f.browser))
-            .on_press(|s: &mut Host| s.bot_panel.browser = !s.bot_panel.browser),
-    )
-}
-
 /// Which approval list a rule belongs to.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Rules {
@@ -959,116 +803,7 @@ pub(crate) fn rules_after(bot: &Bot, which: Rules, rule: &str, add: bool) -> Opt
     (add || list.len() != before).then_some(list)
 }
 
-/// What the bot may do without asking and what it always asks about. The switch and each rule are sent at once: a
-/// permission is not something to leave half-saved behind the Save button.
-fn approvals_section(p: &Pal, f: &BotPanel, bot: &Bot) -> El {
-    let asking = bot.approval.as_deref() == Some("ask");
-    let words = col()
-        .key("approval-words")
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(t!("botpage_ask_first")).font(TextStyle::new(14.0, 500.0)).color(p.text))
-        .child(
-            text(t!("botpage_ask_first_hint"))
-                .font(type_::LABEL)
-                .color(p.muted)
-                .wrap(),
-        );
-    let mut out = col().key("approvals").w_full().gap(6.0).child(section_title(p, "t-approvals", t!("botpage_approvals"))).child(
-        row()
-            .key("approval-row")
-            .role("switch")
-            .label(t!("botpage_ask_first"))
-            .w_full()
-            .px(16.0)
-            .py(12.0)
-            .gap(16.0)
-            .radius(16.0)
-            .center_y()
-            .fill(shell::soft(p))
-            .child(words)
-            .child(shell::switch(p, "approval-switch", asking))
-            .on_press(move |s: &mut Host| s.set_approval(!asking)),
-    );
-    if asking {
-        out = out
-            .child(rule_list(
-                p,
-                "allow",
-                t!("botpage_allow_title"),
-                t!("botpage_allow_hint"),
-                &bot.allow_rules,
-                &f.allow_rule,
-                |s| &mut s.bot_panel.allow_rule,
-                Rules::Allow,
-            ))
-            .child(rule_list(
-                p,
-                "ask",
-                t!("botpage_ask_title"),
-                t!("botpage_ask_hint"),
-                &bot.ask_rules,
-                &f.ask_rule,
-                |s| &mut s.bot_panel.ask_rule,
-                Rules::Ask,
-            ));
-    }
-    out
-}
-
-#[allow(clippy::too_many_arguments)]
-fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit: &TextEdit, get: fn(&mut Host) -> &mut TextEdit, which: Rules) -> El {
-    let mut list = col().key(format!("rules-{key}")).w_full().gap(0.0).radius(16.0).fill(shell::soft(p));
-    for (i, rule) in rules.iter().enumerate() {
-        let gone = rule.clone();
-        list = list.child(
-            row()
-                .key(format!("rule-{key}-{i}"))
-                .w_full()
-                .min_h(44.0)
-                .px(16.0)
-                .py(6.0)
-                .gap(12.0)
-                .center_y()
-                .child(text(rule.clone()).color(p.text).truncate().grow(1.0).min_w(0.0))
-                .child(
-                    button(p, &format!("rule-{key}-drop-{i}"), t!("botpage_rule_remove"), Variant::Neutral, None, true)
-                        .on_press(move |s: &mut Host| s.change_rules(which, gone.clone(), false)),
-                ),
-        );
-    }
-    if rules.is_empty() {
-        list = list.child(
-            row().key(format!("rules-{key}-empty")).w_full().px(16.0).py(12.0).child(text(t!("botpage_no_rules")).font(type_::LABEL).color(p.muted)),
-        );
-    }
-    let adding = row()
-        .key(format!("rule-{key}-add"))
-        .w_full()
-        .gap(8.0)
-        .items_start()
-        .child(input(p, &format!("rule-{key}"), title, t!("botpage_rule_placeholder"), edit, false, get).w(0.0).grow(1.0).min_w(0.0))
-        .child(button(p, &format!("rule-{key}-add-button"), t!("botpage_rule_add"), Variant::Neutral, None, true).on_press(move |s: &mut Host| {
-            let edit = match which {
-                Rules::Allow => &mut s.bot_panel.allow_rule,
-                Rules::Ask => &mut s.bot_panel.ask_rule,
-            };
-            let written = edit.text.clone();
-            *edit = TextEdit::new("");
-            s.change_rules(which, written, true);
-        }));
-    labelled(p, &format!("rules-{key}-box"), title, Some(hint)).child(list).child(adding)
-}
-
 impl Host {
-    /// Switches the bot between full access and asking first, at once.
-    pub(crate) fn set_approval(&mut self, ask: bool) {
-        let (api, id) = (self.api.clone(), self.bot_panel.bot.clone());
-        let change = protocol::UpdateBot { approval: Some(if ask { "ask" } else { "full" }.into()), ..Default::default() };
-        self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
-    }
-
     /// Adds `rule` to a list or takes it off, at once; the server says which rules it cannot take.
     pub(crate) fn change_rules(&mut self, which: Rules, rule: String, add: bool) {
         let Some(bot) = self.store.bots().iter().find(|b| b.id == self.bot_panel.bot) else { return };
@@ -1095,66 +830,6 @@ impl Host {
     }
 }
 
-/// The bot's own computer: the owner's switch, the image it is made from, whether this server can run one, and a
-/// reset that removes it together with its files.
-fn computer_section(p: &Pal, f: &BotPanel) -> El {
-    let default_image = f.computer_status.as_ref().map(|st| st.default_image.clone()).unwrap_or_else(|| "debian:stable-slim".into());
-    let (line, color) = match &f.computer_status {
-        None => (String::new(), p.muted),
-        Some(st) if st.available => (t!("botpage_program_used", program = st.binary.as_deref().unwrap_or("")), p.muted),
-        Some(st) => (t!("botpage_computer_unavailable", reason = st.reason.as_deref().unwrap_or("")), p.danger),
-    };
-    let mut words = col()
-        .key("computer-words")
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(2.0)
-        .child(text(t!("botpage_computer_use")).font(TextStyle::new(14.0, 500.0)).color(p.text))
-        .child(
-            text(t!("botpage_computer_hint"))
-                .font(type_::LABEL)
-                .color(p.muted)
-                .wrap(),
-        );
-    if !line.is_empty() {
-        words = words.child(text(line).key("computer-status").font(type_::LABEL).color(color).wrap());
-    }
-    let mut out = col().key("computer").w_full().gap(6.0).child(section_title(p, "t-computer", t!("botpage_computer"))).child(
-        row()
-            .key("computer-row")
-            .role("switch")
-            .label(t!("botpage_computer"))
-            .w_full()
-            .px(16.0)
-            .py(12.0)
-            .gap(16.0)
-            .radius(16.0)
-            .center_y()
-            .fill(shell::soft(p))
-            .child(words)
-            .child(shell::switch(p, "computer-switch", f.computer))
-            .on_press(|s: &mut Host| s.bot_panel.computer = !s.bot_panel.computer),
-    );
-    if f.computer {
-        out = out
-            .child(labelled(p, "computer-image", t!("botpage_image"), Some(t!("botpage_image_hint"))).child(input(
-                p,
-                "computer-image",
-                t!("botpage_image"),
-                &default_image,
-                &f.computer_image,
-                false,
-                |s| &mut s.bot_panel.computer_image,
-            )))
-            .child(
-                row().key("computer-reset-row").w_full().child(
-                    button(p, "computer-reset", t!("botpage_computer_reset"), Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.ask_reset_computer()),
-                ),
-            );
-    }
-    out
-}
-
 impl Host {
     /// Read quietly: the answer is the same for every bot, and a server that does not know it has nothing to say.
     pub(crate) fn load_computer_status(&self, bot: String) {
@@ -1164,16 +839,6 @@ impl Host {
                 Ok(status) => Loaded::ComputerStatus(bot, status),
                 Err(_) => Loaded::Done,
             })
-        });
-    }
-
-    /// Removing the computer takes its files with it, so the owner is asked first.
-    pub(crate) fn ask_reset_computer(&mut self) {
-        self.asking = Some(Ask::Yes {
-            title: t!("botpage_computer_reset").into(),
-            words: t!("botpage_computer_reset_words").into(),
-            yes: t!("botpage_reset"),
-            then: YesFor::ResetComputer(self.bot_panel.bot.clone()),
         });
     }
 }
@@ -1272,6 +937,17 @@ mod tests {
         assert_eq!(rules_after(&bot, Rules::Allow, "Edit", false), Some(vec![]));
         assert_eq!(rules_after(&bot, Rules::Allow, "Write", false), None, "nothing to remove");
         assert_eq!(rules_after(&bot, Rules::Ask, "Edit", true), Some(vec!["Bash".into(), "Edit".into()]), "the lists are apart");
+    }
+
+    #[test]
+    fn an_effort_picked_is_sent_and_one_put_back_to_the_models_is_sent_empty() {
+        let b = Bot { effort: Some("high".into()), ..bot() };
+        let mut f = BotPanel { effort: b.effort.clone(), ..page_of(&b) };
+        assert_eq!(update_for(&f, &b, true).effort, None, "unchanged");
+        f.effort = Some("max".into());
+        assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some("max"));
+        f.effort = None;
+        assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some(""), "left to the model");
     }
 
     #[test]

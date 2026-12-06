@@ -70,6 +70,15 @@ pub struct BotPanel {
     pub table_open: Option<crate::tables::TableOpen>,
     /// The advanced settings are unfolded.
     pub advanced: bool,
+    /// How hard its model thinks, one of [`protocol::EFFORTS`]; none leaves it to the model.
+    pub effort: Option<String>,
+    /// A bot being made asks before a step; one that exists sends its mode as it is picked.
+    pub ask_first: bool,
+    /// Which of the page's lists is open.
+    pub engine_open: bool,
+    pub model_open: bool,
+    pub effort_open: bool,
+    pub approval_open: bool,
     /// Which way of giving the bot a face is shown: 0 the drawn faces, 1 a picture, 2 a description.
     pub avatar_tab: usize,
     /// The place list is open.
@@ -480,6 +489,7 @@ impl Host {
             computer: bot.computer == Some(true),
             computer_image: edit(bot.computer_image.as_deref().unwrap_or("")),
             model: edit(bot.model.as_deref().unwrap_or("")),
+            effort: bot.effort.clone(),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
             shares: bot.shares.clone(),
             ..Default::default()
@@ -494,6 +504,7 @@ impl Host {
         self.load_telegram(id.to_owned());
         self.load_browser_status(id.to_owned());
         self.load_computer_status(id.to_owned());
+        self.read_form_models();
         self.load_follow_ups(id.to_owned());
         self.load_tables(id.to_owned());
         for app in crate::chatapps::App::ALL {

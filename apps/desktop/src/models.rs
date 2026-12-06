@@ -37,7 +37,7 @@ pub struct ModelMenu {
 }
 
 /// The effort choices, in [`protocol::EFFORTS`]' order, by name.
-fn effort_names() -> [(&'static str, &'static str); 5] {
+pub(crate) fn effort_names() -> [(&'static str, &'static str); 5] {
     [
         ("low", t!("models_effort_low")),
         ("medium", t!("models_effort_medium")),
@@ -116,7 +116,7 @@ impl Host {
         }
     }
 
-    fn read_models(&mut self, source: &str) {
+    pub(crate) fn read_models(&mut self, source: &str) {
         if source.is_empty() || self.model_lists.contains_key(source) {
             return;
         }

@@ -1,0 +1,18 @@
+{
+  "bot_form_advanced_hint": "Permissions, browser, computer, manager bot",
+  "bot_form_effort": "How hard should it think? (effort)",
+  "bot_form_engine_hint_agent": "A coding agent installed on the server, with its own login there.",
+  "bot_form_engine_hint_claude": "Uses the Claude login in Settings → Providers.",
+  "bot_form_engine_hint_codex": "Uses the Codex login on the server, through Settings → Providers.",
+  "bot_form_engine_hint_codezal": "Runs on a provider's API key from Settings → Providers; write the model with its provider.",
+  "bot_form_engine_hint_default": "The connection this server uses by default: Claude, through the Claude login in Settings → Providers.",
+  "bot_form_engine_hint_script": "A scripted bot for trying the app; it writes back what it is sent.",
+  "bot_form_made_without_asking": "The bot was made with full access: asking first could not be set. Set it on the bot's page before using it. {{error}}",
+  "bot_form_made_without_settings": "The bot was made, but its advanced settings could not be saved: {{error}}",
+  "bot_form_mode": "Permission mode",
+  "bot_form_mode_ask": "Ask first",
+  "bot_form_mode_ask_hint": "Shows an approval card before a step and waits for your answer; the rules below say what it may do without asking. A change applies at once.",
+  "bot_form_mode_full": "Full access",
+  "bot_form_mode_full_hint": "Works without asking. A step a rule says to always ask about still waits for you.",
+  "bot_form_models_reading": "Reading the models…"
+}

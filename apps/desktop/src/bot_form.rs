@@ -1,0 +1,508 @@
+//! The parts of a bot's page that say how it runs: what runs it and its model, how hard it thinks, and its advanced
+//! settings, folded away until asked for. Those are what the bot may do without asking, its own browser and computer,
+//! and the manager mark, each a card with what it means.
+//!
+//! The approval mode of a bot that exists is sent as soon as it is picked, like each rule: a permission is not
+//! something to leave half-saved behind the Save button. On a bot still to be made it goes with the rest, right after
+//! the bot is made, since the server makes a bot with full access.
+
+use crate::botpage::{Rules, input, labelled};
+use crate::models::{CLAUDE, CODEX};
+use crate::panels::{BotPanel, Loaded};
+use crate::text::t;
+use crate::ui::{self, Ask, YesFor};
+use crate::{Host, shell};
+use protocol::Bot;
+use rune::tok::type_;
+use rune::{El, TextEdit, TextStyle, Tx, col, el, icon, row, text};
+use rune_kit::{Select, SelectAppearance};
+use session_view::dock::{Variant, button};
+use session_view::palette::Pal;
+
+/// A list as wide as half the page's column, and one as wide as all of it.
+const HALF_W: f32 = 304.0;
+const FULL_W: f32 = 624.0;
+
+/// The engines every server offers a new bot; none is the server's default.
+fn engines() -> [(&'static str, Option<&'static str>); 4] {
+    [(t!("botpage_engine_default"), None), ("Claude", Some("claude")), ("Codex", Some("codex")), ("Codezal", Some("codezal"))]
+}
+
+pub(crate) fn engine_name(engine: Option<&str>) -> &str {
+    match engine {
+        Some("claude") | None => "Claude",
+        Some("codezal") => "Codezal",
+        Some("codex") => "Codex",
+        Some("script") => t!("botpage_engine_script"),
+        Some(other) => protocol::agent_name(other).unwrap_or(other),
+    }
+}
+
+/// Where the models of a bot on `engine` are listed; none for Codezal, whose model is written with its provider.
+pub(crate) fn model_source(engine: Option<&str>) -> Option<&str> {
+    match engine {
+        None | Some("claude") => Some(CLAUDE),
+        Some("codex") => Some(CODEX),
+        Some("codezal" | "script") => None,
+        Some(agent) => Some(agent),
+    }
+}
+
+/// Whether a bot on `engine` can ask before a step; the server's default engine is Claude.
+pub(crate) fn can_ask(engine: Option<&str>) -> bool {
+    matches!(engine, None | Some("claude" | "codex" | "script"))
+}
+
+/// The efforts the model picked takes: from its list once read, every effort while that is not known, none when
+/// the model takes none.
+fn efforts_for(s: &Host, f: &BotPanel) -> Vec<String> {
+    let all = || protocol::EFFORTS.iter().map(|e| (*e).to_owned()).collect();
+    let Some(source) = model_source(f.engine.as_deref()) else { return all() };
+    let model = f.model.text.trim();
+    s.model_lists
+        .get(source)
+        .and_then(|l| l.as_ref())
+        .and_then(|l| l.models.iter().find(|m| m.id == model))
+        .and_then(|m| m.efforts.clone())
+        .unwrap_or_else(all)
+}
+
+/// A list built on the page's layer, as its trigger.
+fn mounted(p: &Pal, select: Select) -> El {
+    let mut trigger = el();
+    ui::mount(p, |k, layer| trigger = select.build(k, layer));
+    trigger
+}
+
+/// What runs the bot, chosen when it is made, and its model, picked from what that connection lists.
+pub(crate) fn engine_and_model(s: &Host, p: &Pal, f: &BotPanel, creating: bool) -> El {
+    let agents = s.settings.agents.as_deref().unwrap_or_default();
+    let engine = if creating {
+        // The other coding agents the server has; one it lacks cannot run a bot.
+        let mut choices: Vec<(String, Option<String>)> = engines().iter().map(|(l, id)| ((*l).to_owned(), id.map(str::to_owned))).collect();
+        choices.extend(agents.iter().filter(|a| a.installed).map(|a| (a.name.clone(), Some(a.id.clone()))));
+        let options: Vec<String> = choices.iter().map(|(l, _)| l.clone()).collect();
+        let current = choices.iter().find(|(_, id)| *id == f.engine).map_or(options[0].clone(), |(l, _)| l.clone());
+        let select = Select::new("bot-engine", &options)
+            .label(t!("botpage_engine"))
+            .current(Some(current.as_str()))
+            .appearance(SelectAppearance::Field)
+            .width(HALF_W)
+            .menu_width(HALF_W)
+            .open(f.engine_open)
+            .on_toggle(|s: &mut Host| s.bot_panel.engine_open = !s.bot_panel.engine_open)
+            .on_close(|s: &mut Host| s.bot_panel.engine_open = false)
+            .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+                s.bot_panel.engine_open = false;
+                let id = choices.iter().find(|(l, _)| l == chosen).and_then(|(_, id)| id.clone());
+                s.pick_engine(id);
+            });
+        labelled(p, "engine", t!("botpage_engine"), None).child(mounted(p, select))
+    } else {
+        labelled(p, "engine", t!("botpage_engine"), None).child(
+            el().key("engine-box")
+                .w_full()
+                .px(12.0)
+                .py(9.0)
+                .radius(12.0)
+                .border(1.0, p.border_muted)
+                .child(text(engine_name(f.engine.as_deref())).color(p.muted)),
+        )
+    };
+    let engine = engine.child(text(connection_hint(f.engine.as_deref())).font(type_::LABEL).color(p.muted).wrap());
+    let model = match model_source(f.engine.as_deref()) {
+        Some(source) => model_list(s, p, f, source),
+        None => labelled(p, "model", t!("botpage_model"), None)
+            .child(input(p, "bot-model", t!("botpage_model"), t!("botpage_engine_default"), &f.model, false, |s| &mut s.bot_panel.model))
+            .child(
+                text(if f.engine.as_deref() == Some("codezal") { t!("botpage_model_hint_codezal") } else { t!("botpage_model_hint") })
+                    .font(type_::LABEL)
+                    .color(p.muted)
+                    .wrap(),
+            ),
+    };
+    row()
+        .key("engine-model")
+        .w_full()
+        .gap(16.0)
+        .items_start()
+        .child(engine.w(0.0).grow(1.0).min_w(0.0))
+        .child(model.w(0.0).grow(1.0).min_w(0.0))
+}
+
+/// What the connection picked is: the server's Claude login, an account of its own, or an agent on the server.
+fn connection_hint(engine: Option<&str>) -> &'static str {
+    match engine {
+        None => t!("bot_form_engine_hint_default"),
+        Some("claude") => t!("bot_form_engine_hint_claude"),
+        Some("codex") => t!("bot_form_engine_hint_codex"),
+        Some("codezal") => t!("bot_form_engine_hint_codezal"),
+        Some("script") => t!("bot_form_engine_hint_script"),
+        Some(_) => t!("bot_form_engine_hint_agent"),
+    }
+}
+
+/// The models `source` lists, the connection's default first; a model written before that the list lacks stays.
+fn model_list(s: &Host, p: &Pal, f: &BotPanel, source: &str) -> El {
+    let list = s.model_lists.get(source).and_then(|l| l.as_ref());
+    let mut choices: Vec<(String, String)> = vec![(String::new(), t!("botpage_engine_default").to_owned())];
+    choices.extend(list.into_iter().flat_map(|l| &l.models).filter(|m| !m.id.is_empty()).map(|m| (m.id.clone(), m.name.clone())));
+    let written = f.model.text.trim().to_owned();
+    if !written.is_empty() && !choices.iter().any(|(id, _)| *id == written) {
+        choices.push((written.clone(), written.clone()));
+    }
+    let options: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
+    let current = choices.iter().find(|(id, _)| *id == written).map_or(options[0].clone(), |(_, name)| name.clone());
+    let select = Select::new("bot-model", &options)
+        .label(t!("botpage_model"))
+        .current(Some(current.as_str()))
+        .appearance(SelectAppearance::Field)
+        .width(HALF_W)
+        .menu_width(HALF_W)
+        .open(f.model_open)
+        .on_toggle(|s: &mut Host| s.bot_panel.model_open = !s.bot_panel.model_open)
+        .on_close(|s: &mut Host| s.bot_panel.model_open = false)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.bot_panel.model_open = false;
+            let id = choices.iter().find(|(_, name)| name == chosen).map_or(String::new(), |(id, _)| id.clone());
+            s.bot_panel.model = TextEdit::new(&id);
+            // An effort the new model does not take is left to it.
+            let takes = efforts_for(s, &s.bot_panel);
+            if s.bot_panel.effort.as_ref().is_some_and(|e| !takes.contains(e)) {
+                s.bot_panel.effort = None;
+            }
+        });
+    let mut out = labelled(p, "model", t!("botpage_model"), None).child(mounted(p, select));
+    let hint = match list {
+        None => t!("bot_form_models_reading").to_owned(),
+        Some(l) => l.error.clone().unwrap_or_else(|| t!("botpage_model_hint").to_owned()),
+    };
+    out = out.child(text(hint).font(type_::LABEL).color(p.muted).wrap());
+    out
+}
+
+/// How hard the model thinks; nothing when the model picked takes no effort.
+pub(crate) fn effort(s: &Host, p: &Pal, f: &BotPanel) -> Option<El> {
+    let takes = efforts_for(s, f);
+    if takes.is_empty() {
+        return None;
+    }
+    let names = crate::models::effort_names();
+    let mut choices: Vec<(Option<&'static str>, &'static str)> = vec![(None, t!("models_effort_default"))];
+    choices.extend(names.iter().filter(|(e, _)| takes.iter().any(|t| t == e)).map(|(e, name)| (Some(*e), *name)));
+    let options: Vec<String> = choices.iter().map(|(_, name)| (*name).to_owned()).collect();
+    let current = choices.iter().find(|(e, _)| e.map(str::to_owned) == f.effort).map_or(options[0].clone(), |(_, name)| (*name).to_owned());
+    let select = Select::new("bot-effort", &options)
+        .label(t!("bot_form_effort"))
+        .current(Some(current.as_str()))
+        .appearance(SelectAppearance::Field)
+        .width(FULL_W)
+        .menu_width(FULL_W)
+        .open(f.effort_open)
+        .on_toggle(|s: &mut Host| s.bot_panel.effort_open = !s.bot_panel.effort_open)
+        .on_close(|s: &mut Host| s.bot_panel.effort_open = false)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.bot_panel.effort_open = false;
+            s.bot_panel.effort = choices.iter().find(|(_, name)| *name == chosen).and_then(|(e, _)| e.map(str::to_owned));
+        });
+    Some(labelled(p, "effort", t!("bot_form_effort"), None).child(mounted(p, select)))
+}
+
+/// A card with a setting's name, what it means and its switch; a press anywhere on it flips the switch.
+fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, status: Option<(String, rune::Color)>, on: bool) -> El {
+    let mut words = col()
+        .key(format!("{key}-words"))
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(text(title.to_owned()).font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(text(hint.to_owned()).font(type_::LABEL).color(p.muted).wrap());
+    if let Some((line, color)) = status.filter(|(l, _)| !l.is_empty()) {
+        words = words.child(text(line).key(format!("{key}-status")).font(type_::LABEL).color(color).wrap());
+    }
+    row()
+        .key(format!("{key}-row"))
+        .role("switch")
+        .label(title.to_owned())
+        .w_full()
+        .px(16.0)
+        .py(12.0)
+        .gap(16.0)
+        .radius(16.0)
+        .center_y()
+        .fill(shell::soft(p))
+        .child(words)
+        .child(shell::switch(p, &format!("{key}-switch"), on))
+}
+
+/// Settings most bots leave alone, folded away until asked for.
+pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> El {
+    let toggle = row()
+        .key("advanced-toggle")
+        .role("button")
+        .label(t!("botpage_advanced"))
+        .w_full()
+        .py(4.0)
+        .gap(12.0)
+        .center_y()
+        .child(
+            col()
+                .key("advanced-words")
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(t!("botpage_advanced")).font(TextStyle::new(14.0, 500.0)).color(p.text))
+                .child(text(t!("bot_form_advanced_hint")).font(type_::LABEL).color(p.muted)),
+        )
+        .child(icon(&shell::CHEVRON_DOWN, 16.0).color(p.muted).rotate(if f.advanced { std::f32::consts::PI } else { 0.0 }))
+        .on_press(|s: &mut Host| s.bot_panel.advanced = !s.bot_panel.advanced);
+    let mut out = col().key("advanced").w_full().gap(12.0).child(toggle);
+    if !f.advanced {
+        return out;
+    }
+    if let Some(mode) = approval(p, f, bot) {
+        out = out.child(mode);
+    }
+    if let Some(bot) = bot.filter(|b| b.approval.as_deref() == Some("ask")) {
+        out = out
+            .child(rule_list(p, "allow", t!("botpage_allow_title"), t!("botpage_allow_hint"), &bot.allow_rules, &f.allow_rule, |s| &mut s.bot_panel.allow_rule, Rules::Allow))
+            .child(rule_list(p, "ask", t!("botpage_ask_title"), t!("botpage_ask_hint"), &bot.ask_rules, &f.ask_rule, |s| &mut s.bot_panel.ask_rule, Rules::Ask));
+    }
+    out = out.child(browser(p, f)).children(computer(p, f, bot.is_some()));
+    out.child(
+        switch_card(p, "manager", t!("botpage_manager"), t!("botpage_manager_hint"), None, f.manager)
+            .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
+    )
+}
+
+/// Whether the bot works on its own or asks before a step, with what that means; nothing on an engine that cannot
+/// ask.
+fn approval(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
+    if !can_ask(f.engine.as_deref()) {
+        return None;
+    }
+    let asking = match bot {
+        Some(b) => b.approval.as_deref() == Some("ask"),
+        None => f.ask_first,
+    };
+    let modes = [(false, t!("bot_form_mode_full")), (true, t!("bot_form_mode_ask"))];
+    let options: Vec<String> = modes.iter().map(|(_, name)| (*name).to_owned()).collect();
+    let current = if asking { modes[1].1 } else { modes[0].1 };
+    let made = bot.is_some();
+    let select = Select::new("bot-approval", &options)
+        .label(t!("bot_form_mode"))
+        .current(Some(current))
+        .appearance(SelectAppearance::Field)
+        .width(HALF_W)
+        .menu_width(HALF_W)
+        .open(f.approval_open)
+        .on_toggle(|s: &mut Host| s.bot_panel.approval_open = !s.bot_panel.approval_open)
+        .on_close(|s: &mut Host| s.bot_panel.approval_open = false)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.bot_panel.approval_open = false;
+            let ask = modes.iter().any(|(ask, name)| *ask && *name == chosen);
+            if made {
+                if ask != asking {
+                    s.set_approval(ask);
+                }
+            } else {
+                s.bot_panel.ask_first = ask;
+            }
+        });
+    let hint = if asking { t!("bot_form_mode_ask_hint") } else { t!("bot_form_mode_full_hint") };
+    Some(
+        labelled(p, "approval", t!("bot_form_mode"), None)
+            .w(HALF_W)
+            .child(mounted(p, select))
+            .child(text(hint).font(type_::LABEL).color(p.muted).wrap()),
+    )
+}
+
+/// The bot's own browser: the switch, and whether this server can run one (which program, or why not).
+fn browser(p: &Pal, f: &BotPanel) -> El {
+    let status = f.browser_status.as_ref().map(|st| {
+        if st.available {
+            (t!("botpage_program_used", program = st.binary.as_deref().unwrap_or("")), p.muted)
+        } else {
+            (t!("botpage_browser_unavailable", reason = st.reason.as_deref().unwrap_or("")), p.danger)
+        }
+    });
+    switch_card(p, "browser", t!("botpage_browser_use"), t!("botpage_browser_hint"), status, f.browser)
+        .on_press(|s: &mut Host| s.bot_panel.browser = !s.bot_panel.browser)
+}
+
+/// The bot's own computer: the switch, whether this server can run one, the image it is made from, and for a bot
+/// that has one a reset that removes it together with its files.
+fn computer(p: &Pal, f: &BotPanel, made: bool) -> Vec<El> {
+    let status = f.computer_status.as_ref().map(|st| {
+        if st.available {
+            (t!("botpage_program_used", program = st.binary.as_deref().unwrap_or("")), p.muted)
+        } else {
+            (t!("botpage_computer_unavailable", reason = st.reason.as_deref().unwrap_or("")), p.danger)
+        }
+    });
+    let mut out = vec![
+        switch_card(p, "computer", t!("botpage_computer_use"), t!("botpage_computer_hint"), status, f.computer)
+            .on_press(|s: &mut Host| s.bot_panel.computer = !s.bot_panel.computer),
+    ];
+    if f.computer {
+        let default_image = f.computer_status.as_ref().map(|st| st.default_image.clone()).unwrap_or_else(|| "debian:stable-slim".into());
+        out.push(labelled(p, "computer-image", t!("botpage_image"), Some(t!("botpage_image_hint"))).child(input(
+            p,
+            "computer-image",
+            t!("botpage_image"),
+            &default_image,
+            &f.computer_image,
+            false,
+            |s| &mut s.bot_panel.computer_image,
+        )));
+        if made {
+            out.push(row().key("computer-reset-row").w_full().child(
+                button(p, "computer-reset", t!("botpage_computer_reset"), Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.ask_reset_computer()),
+            ));
+        }
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit: &TextEdit, get: fn(&mut Host) -> &mut TextEdit, which: Rules) -> El {
+    let mut list = col().key(format!("rules-{key}")).w_full().gap(0.0).radius(16.0).fill(shell::soft(p));
+    for (i, rule) in rules.iter().enumerate() {
+        let gone = rule.clone();
+        list = list.child(
+            row()
+                .key(format!("rule-{key}-{i}"))
+                .w_full()
+                .min_h(44.0)
+                .px(16.0)
+                .py(6.0)
+                .gap(12.0)
+                .center_y()
+                .child(text(rule.clone()).color(p.text).truncate().grow(1.0).min_w(0.0))
+                .child(
+                    button(p, &format!("rule-{key}-drop-{i}"), t!("botpage_rule_remove"), Variant::Neutral, None, true)
+                        .on_press(move |s: &mut Host| s.change_rules(which, gone.clone(), false)),
+                ),
+        );
+    }
+    if rules.is_empty() {
+        list = list.child(row().key(format!("rules-{key}-empty")).w_full().px(16.0).py(12.0).child(text(t!("botpage_no_rules")).font(type_::LABEL).color(p.muted)));
+    }
+    let adding = row()
+        .key(format!("rule-{key}-add"))
+        .w_full()
+        .gap(8.0)
+        .items_start()
+        .child(input(p, &format!("rule-{key}"), title, t!("botpage_rule_placeholder"), edit, false, get).w(0.0).grow(1.0).min_w(0.0))
+        .child(button(p, &format!("rule-{key}-add-button"), t!("botpage_rule_add"), Variant::Neutral, None, true).on_press(move |s: &mut Host| {
+            let edit = match which {
+                Rules::Allow => &mut s.bot_panel.allow_rule,
+                Rules::Ask => &mut s.bot_panel.ask_rule,
+            };
+            let written = edit.text.clone();
+            *edit = TextEdit::new("");
+            s.change_rules(which, written, true);
+        }));
+    labelled(p, &format!("rules-{key}-box"), title, Some(hint)).child(list).child(adding)
+}
+
+/// What is sent right after a bot is made: the settings the server makes a bot without. None when the page left
+/// them all as a new bot has them.
+pub(crate) fn after_making(f: &BotPanel) -> Option<protocol::UpdateBot> {
+    let image = f.computer_image.text.trim();
+    let change = protocol::UpdateBot {
+        manager: f.manager.then_some(true),
+        effort: f.effort.clone(),
+        approval: (f.ask_first && can_ask(f.engine.as_deref())).then(|| "ask".to_owned()),
+        browser: f.browser.then_some(true),
+        computer: f.computer.then_some(true),
+        computer_image: (f.computer && !image.is_empty()).then(|| image.to_owned()),
+        ..Default::default()
+    };
+    (change != protocol::UpdateBot::default()).then_some(change)
+}
+
+impl Host {
+    /// Another engine for the bot being made: the model written for the old one goes, and the new one's list is read.
+    pub(crate) fn pick_engine(&mut self, engine: Option<String>) {
+        if self.bot_panel.engine == engine {
+            return;
+        }
+        self.bot_panel.model = TextEdit::new("");
+        self.bot_panel.effort = None;
+        if !can_ask(engine.as_deref()) {
+            self.bot_panel.ask_first = false;
+        }
+        self.bot_panel.engine = engine;
+        self.read_form_models();
+    }
+
+    /// Reads the model list of the page's engine, once.
+    pub(crate) fn read_form_models(&mut self) {
+        if let Some(source) = model_source(self.bot_panel.engine.as_deref()) {
+            let source = source.to_owned();
+            self.read_models(&source);
+        }
+    }
+
+    /// Switches the bot between full access and asking first, at once.
+    pub(crate) fn set_approval(&mut self, ask: bool) {
+        let (api, id) = (self.api.clone(), self.bot_panel.bot.clone());
+        let change = protocol::UpdateBot { approval: Some(if ask { "ask" } else { "full" }.into()), ..Default::default() };
+        self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
+    }
+
+    /// Removing the computer takes its files with it, so the owner is asked first.
+    pub(crate) fn ask_reset_computer(&mut self) {
+        self.asking = Some(Ask::Yes {
+            title: t!("botpage_computer_reset").into(),
+            words: t!("botpage_computer_reset_words").into(),
+            yes: t!("botpage_reset"),
+            then: YesFor::ResetComputer(self.bot_panel.bot.clone()),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_bot_left_as_it_comes_sends_nothing_after_it_is_made() {
+        assert_eq!(after_making(&BotPanel::default()), None);
+    }
+
+    #[test]
+    fn what_a_new_bot_is_given_after_it_is_made_goes_in_one_change() {
+        let f = BotPanel {
+            manager: true,
+            effort: Some("high".into()),
+            ask_first: true,
+            browser: true,
+            computer: true,
+            computer_image: TextEdit::new(" ubuntu:24.04 "),
+            ..Default::default()
+        };
+        let change = after_making(&f).unwrap();
+        assert_eq!(change.manager, Some(true));
+        assert_eq!(change.effort.as_deref(), Some("high"));
+        assert_eq!(change.approval.as_deref(), Some("ask"));
+        assert_eq!((change.browser, change.computer), (Some(true), Some(true)));
+        assert_eq!(change.computer_image.as_deref(), Some("ubuntu:24.04"));
+    }
+
+    #[test]
+    fn asking_first_is_not_sent_for_an_engine_that_cannot_ask() {
+        let f = BotPanel { ask_first: true, engine: Some("codezal".into()), ..Default::default() };
+        assert_eq!(after_making(&f), None);
+        assert!(can_ask(None) && can_ask(Some("codex")) && !can_ask(Some("gemini")));
+    }
+
+    #[test]
+    fn a_bot_on_codezal_writes_its_model_and_one_on_an_agent_picks_from_its_list() {
+        assert_eq!(model_source(None), Some(CLAUDE));
+        assert_eq!(model_source(Some("codezal")), None);
+        assert_eq!(model_source(Some("gemini")), Some("gemini"));
+    }
+}
