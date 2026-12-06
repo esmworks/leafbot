@@ -229,3 +229,32 @@ async fn a_server_not_at_the_relay_is_offline() {
     assert!(matches!(refused.downcast_ref::<Refused>(), Some(Refused::Offline)), "{refused:#}");
     assert!(started.elapsed() >= Duration::from_secs(19));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_kept_tunnel_comes_back_after_the_server_restarts() {
+    use relay::keeper::{self, State};
+    let url = stand_in_relay().await;
+    let (gate, stop) = server(&url).await;
+    let device = SigningKey::from_bytes(&[9; 32]);
+    let tickets = Arc::new(TestTickets {
+        ticket: format!("good:{}", proof::thumbprint(&proof::public_key(&device))),
+        host_key: proof::public_key(&gate.key),
+    });
+    let kept = keeper::keep(url.clone(), device, "test".into(), tickets, loopback());
+    let (first, _) = tokio::time::timeout(Duration::from_secs(30), kept.first()).await.unwrap().unwrap();
+
+    // The server goes away; the same server, with the same key, comes back to the relay.
+    stop.send_replace(true);
+    let mut states = kept.watch();
+    tokio::time::timeout(Duration::from_secs(60), states.wait_for(|s| matches!(s, State::Down(_)))).await.unwrap().unwrap();
+    let (_again, _stop) = server(&url).await;
+    let up = tokio::time::timeout(Duration::from_secs(90), states.wait_for(|s| matches!(s, State::Up { .. }))).await.unwrap().unwrap().clone();
+    let State::Up { base, .. } = up else { unreachable!() };
+    assert_ne!(base, first, "a new tunnel listens on a port of its own");
+    let port: u16 = base.rsplit(':').next().unwrap().parse().unwrap();
+    let mut tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    tcp.write_all(b"back\n").await.unwrap();
+    let mut got = [0u8; 5];
+    tokio::time::timeout(Duration::from_secs(10), tcp.read_exact(&mut got)).await.unwrap().unwrap();
+    assert_eq!(&got, b"back\n");
+}

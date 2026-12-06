@@ -445,6 +445,20 @@ async fn a_linked_server_is_reached_through_the_relay_with_the_accounts_tickets(
     let (_, text) = as_(&s, &tunnel.token(), "GET", "/api/sessions", None).await;
     assert!(text.contains("Laptop"), "{text}");
 
+    // The app's own client works through it as through any address: requests on kept-alive connections, and the
+    // live feed's WebSocket.
+    let endpoint = client::Endpoint { base: tunnel.base(), key: tunnel.token() };
+    let api = client::Api::new(endpoint.clone());
+    for _ in 0..3 {
+        assert_eq!(api.state().await.unwrap().me.id, s.app.owner.id);
+    }
+    let mut feed = client::connect(endpoint, None);
+    let first = tokio::time::timeout(Duration::from_secs(20), feed.recv()).await.unwrap().unwrap();
+    assert!(matches!(first, client::Update::Connected), "{first:?}");
+    let event = tokio::time::timeout(Duration::from_secs(20), feed.recv()).await.unwrap().unwrap();
+    assert!(matches!(event, client::Update::Event(_)), "{event:?}");
+    drop(feed);
+
     // A ticket for another device key, or for a key the server no longer holds, gets no tunnel.
     let other_key = connect(&a, &relay_url, BOB, Role::Member, |c| c.cnf = Some(Confirmation { jkt: B64.encode([1u8; 32]) })).await.err().unwrap();
     assert!(matches!(other_key.downcast_ref::<relay::client::Refused>(), Some(relay::client::Refused::Denied(relay::proof::Denial::Proof))), "{other_key:#}");

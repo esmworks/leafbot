@@ -43,6 +43,9 @@ pub enum Refused {
     /// The other end did not prove it holds the server's key: someone between the two.
     #[error("the other end is not the server")]
     NotTheServer,
+    /// The connection came up but the other end does not speak this tunnel: another program, or an older version.
+    #[error("the server does not answer on the tunnel")]
+    Silent,
 }
 
 /// A live connection to the server. `base` is where the app sends its requests; `token` the session they carry.
@@ -226,7 +229,7 @@ async fn next_challenge(ctl: &Arc<dyn DataChannel>) -> anyhow::Result<String> {
             }
         }
     };
-    tokio::time::timeout(Duration::from_secs(15), wait).await.context("the server sent no challenge")?
+    tokio::time::timeout(Duration::from_secs(15), wait).await.map_err(|_| Refused::Silent)?
 }
 
 /// Sends a proof for `nonce` and waits for the server's: the time until the next one is due and the session.

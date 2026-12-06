@@ -209,10 +209,36 @@ pub struct Socket {
     out: mpsc::Sender<Inbound>,
 }
 
+/// TLS for the relay with the crypto named here: a program that links more than one provider (the server does,
+/// through its HTTP client) has no default for rustls to take, and would fail at the first `wss://` connection.
+pub(crate) fn tls() -> anyhow::Result<std::sync::Arc<rustls::ClientConfig>> {
+    static CONFIG: std::sync::OnceLock<std::sync::Arc<rustls::ClientConfig>> = std::sync::OnceLock::new();
+    if let Some(c) = CONFIG.get() {
+        return Ok(c.clone());
+    }
+    let mut roots = rustls::RootCertStore::empty();
+    for cert in rustls_native_certs::load_native_certs().certs {
+        let _ = roots.add(cert);
+    }
+    // ring, which WebRTC already brings, rather than a second C-built provider. It has no post-quantum key exchange,
+    // which rustls now warns of; the socket carries only the handshake, and the connection it sets up is DTLS of
+    // its own.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(provider))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(CONFIG.get_or_init(|| std::sync::Arc::new(config)).clone())
+}
+
 impl Socket {
     /// Opens a socket to `url` and says hello with a ticket or a resume token.
     pub async fn open(url: &str, role: Role, ticket: Option<String>, resume: Option<String>) -> anyhow::Result<Socket> {
-        let (ws, _) = tokio_tungstenite::connect_async(url).await.with_context(|| format!("connecting to {url}"))?;
+        let connector = tokio_tungstenite::Connector::Rustls(tls()?);
+        let (ws, _) = tokio_tungstenite::connect_async_tls_with_config(url, None, false, Some(connector))
+            .await
+            .with_context(|| format!("connecting to {url}"))?;
         let (mut sink, mut stream) = ws.split();
         let hello = serde_json::to_string(&Inbound::Hello { role, ticket, resume })?;
         sink.send(Message::text(hello)).await?;

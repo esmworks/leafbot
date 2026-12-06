@@ -3,9 +3,11 @@
 //! WebRTC connection that carries the device's TCP connections to the server's API. Neither end trusts the relay:
 //! each proves itself over the DTLS fingerprints of the connection they actually have (see [`proof`]).
 
+pub mod account;
 mod channel;
 pub mod client;
 pub mod host;
+pub mod keeper;
 pub mod peer;
 pub mod proof;
 pub mod signal;
