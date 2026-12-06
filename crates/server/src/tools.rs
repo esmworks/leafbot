@@ -25,8 +25,11 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     if !remembers(app, &caller.bot).await {
         tools.retain(|t| !MEMORY_TOOLS.contains(&t.name));
     }
+    if crate::web_fetch::offered(app, &caller.bot).await {
+        tools.push(crate::web_fetch::tool());
+    }
     if crate::browser::enabled(app, &caller.bot).await {
-        tools.extend(crate::browser::tools());
+        tools.extend(crate::browser::tools(app.config.local));
     }
     if crate::computer::enabled(app, &caller.bot).await {
         tools.extend(crate::computer::offered(app, &caller.bot).await);
@@ -471,6 +474,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
             };
             Ok(json!({ "card": card.id }).to_string())
         }
+        crate::web_fetch::NAME => crate::web_fetch::call(app, caller, &args).await,
         other if crate::browser::is_tool(other) => crate::browser::call(app, caller, other, &args).await,
         other if crate::computer::is_tool(other) => crate::computer::call(app, caller, other, &args).await,
         other if crate::tables::is_tool(other) => crate::tables::call(app, caller, other, &args).await,

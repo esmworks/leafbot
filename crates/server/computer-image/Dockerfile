@@ -35,9 +35,13 @@ RUN printf 'path-include /usr/share/locale/tr/*\n' > /etc/dpkg/dpkg.cfg.d/zz-orb
 # the same profile would hand its pages to the first anyway. Chrome registers itself as the default browser at priority
 # 200, so the launcher takes it at 300. The policy hides the bar Chrome puts over every page for --no-sandbox, turns
 # printing off (a print preview would hold the page under it until the bot's step times out) and keeps pages from
-# asking for the location, a question nobody answers on this screen.
+# asking for the location, a question nobody answers on this screen. It turns the offer to translate off too: Chrome
+# opens it over every page whose language differs from its own (a Turkish Chrome on an English page, or a Turkish page
+# that says it is English), covering the page the bot is looking at, and it comes back on the next such page.
+# pack-extensions.sh installs the browser's extensions through the same policy; it says why there.
 COPY rootfs/ /
-RUN sed -i '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' /usr/share/applications/google-chrome.desktop \
+RUN sh /opt/orb/pack-extensions.sh \
+ && sed -i '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' /usr/share/applications/google-chrome.desktop \
  && update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/local/bin/orb-browser 300 \
  && update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser /usr/local/bin/orb-browser 300
 

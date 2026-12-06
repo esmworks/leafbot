@@ -22,7 +22,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 type AppState = Arc<App>;
 
 /// The bot's computer, when the bot is the caller's own and has one.
-async fn own_computer(app: &App, caller: &Caller, bot: &str) -> Result<protocol::Bot, Failure> {
+pub(super) async fn own_computer(app: &App, caller: &Caller, bot: &str) -> Result<protocol::Bot, Failure> {
     let b = own_bot(app, &caller.person, bot).await?;
     if b.computer != Some(true) {
         return Err(bad(Key::ComputerOff));

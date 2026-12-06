@@ -1,0 +1,17 @@
+{
+  "keys_ask_create": "{{site}} wants to add your security key, on {{bot}}'s computer.",
+  "keys_ask_get": "{{site}} wants to sign in with your security key, on {{bot}}'s computer.",
+  "keys_ask_hint": "Allow it only if you or the bot are signing in to this site now.",
+  "keys_cancel": "Cancel",
+  "keys_deny": "Don't allow",
+  "keys_failed": "The security key request from {{site}} did not go through: {{why}}",
+  "keys_more": "More requests waiting: {{count}}",
+  "keys_ok": "Continue",
+  "keys_pin": "Enter your security key's PIN.",
+  "keys_pin_label": "PIN",
+  "keys_pin_tries": "Wrong PIN. Tries left: {{tries}}.",
+  "keys_pin_wrong": "Wrong PIN. Try again.",
+  "keys_title": "Security key",
+  "keys_touch": "Plug in your security key and touch it.",
+  "keys_use": "Use key"
+}

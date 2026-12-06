@@ -5,5 +5,6 @@
   "BrowserSignin": 0,
   "PromotionsEnabled": false,
   "MetricsReportingEnabled": false,
-  "DefaultBrowserSettingEnabled": false
+  "DefaultBrowserSettingEnabled": false,
+  "TranslateEnabled": false
 }

@@ -1,0 +1,17 @@
+{
+  "keys_ask_create": "{{site}}, {{bot}} adlı botun bilgisayarında güvenlik anahtarınızı eklemek istiyor.",
+  "keys_ask_get": "{{site}}, {{bot}} adlı botun bilgisayarında güvenlik anahtarınızla giriş yapmak istiyor.",
+  "keys_ask_hint": "Yalnızca siz ya da bot şu anda bu siteye giriş yapıyorsanız izin verin.",
+  "keys_cancel": "Vazgeç",
+  "keys_deny": "İzin verme",
+  "keys_failed": "{{site}} sitesinin güvenlik anahtarı isteği tamamlanmadı: {{why}}",
+  "keys_more": "Bekleyen başka istek: {{count}}",
+  "keys_ok": "Devam",
+  "keys_pin": "Güvenlik anahtarınızın PIN'ini girin.",
+  "keys_pin_label": "PIN",
+  "keys_pin_tries": "PIN yanlış. Kalan deneme: {{tries}}.",
+  "keys_pin_wrong": "PIN yanlış. Tekrar deneyin.",
+  "keys_title": "Güvenlik anahtarı",
+  "keys_touch": "Güvenlik anahtarınızı takın ve dokunun.",
+  "keys_use": "Anahtarı kullan"
+}

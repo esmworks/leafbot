@@ -67,3 +67,65 @@ pub fn screen_path(bot: &str) -> String {
 pub fn valid_viewer(viewer: &str) -> bool {
     (8..=64).contains(&viewer.len()) && viewer.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
+
+/// The WebSocket the owner's app keeps open while the computer runs, to answer the sites in the computer's browser that
+/// ask for a security key (WebAuthn) with the key plugged into the owner's own machine. JSON text frames: [`KeyAsk`]
+/// from the server, [`KeyAnswer`] from the app. The latest app to open it is the one asked.
+pub fn keys_path(bot: &str) -> String {
+    format!("/api/bots/{bot}/computer/keys")
+}
+
+/// From the server on the keys WebSocket.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum KeyAsk {
+    /// A site asks for the key; the app asks the owner first.
+    Request(KeyRequest),
+    /// The site stopped waiting (its page closed, or it timed out): the app stops asking.
+    Cancel { id: i64 },
+    #[serde(other)]
+    Unknown,
+}
+
+/// Whether a site makes a new credential on the key or signs in with one.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyCeremony {
+    /// `navigator.credentials.create()`
+    Create,
+    /// `navigator.credentials.get()`
+    Get,
+}
+
+/// One request of a site. `origin` and `rp_id` are the browser's, checked by the server to belong together.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyRequest {
+    pub id: i64,
+    pub kind: KeyCeremony,
+    /// The page's origin, `https://host[:port]`.
+    pub origin: String,
+    /// The relying party the credential belongs to: the origin's host or a domain above it.
+    pub rp_id: String,
+    /// The options the page passed, as WebAuthn's JSON form (`PublicKeyCredentialCreationOptionsJSON` or
+    /// `PublicKeyCredentialRequestOptionsJSON`).
+    pub options: String,
+}
+
+/// The app's answer to a [`KeyRequest`]: the credential as `PublicKeyCredential.toJSON()` gives it, or why not.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyAnswer {
+    pub id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<KeyError>,
+}
+
+/// A `DOMException` for the page: `name` is one of WebAuthn's (`NotAllowedError`, `InvalidStateError`, ...).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct KeyError {
+    pub name: String,
+    pub message: String,
+}

@@ -22,6 +22,7 @@ fn config(dir: &std::path::Path) -> server::Config {
         public_url: None,
         access_poll: Duration::from_secs(60),
         card_waits: Default::default(),
+        local: false,
     }
 }
 

@@ -8,6 +8,7 @@ pub mod bot_making;
 pub mod browser;
 pub mod browser_check;
 pub mod browser_requests;
+pub mod browser_upkeep;
 pub mod catalog;
 pub mod computer;
 pub mod cards;
@@ -49,6 +50,7 @@ pub mod tasks;
 pub mod today;
 pub mod usage;
 pub mod vault;
+pub mod web_fetch;
 pub mod prices;
 pub mod telegram;
 pub mod chatapp;
@@ -100,6 +102,10 @@ pub struct Config {
     pub access_poll: std::time::Duration,
     /// How long a bot's call waits on a card, each time and in all.
     pub card_waits: cards::Waits,
+    /// The desktop app's own server, on the computer the person sits at (`STARTED_BY_DESKTOP`). There the bots read
+    /// pages without a browser where they can, and browse in the Chrome on this computer rather than waking their own
+    /// computer for it; a server elsewhere is left as it is.
+    pub local: bool,
 }
 
 pub struct App {

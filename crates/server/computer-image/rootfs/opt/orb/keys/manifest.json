@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "openrustbot security keys",
+  "description": "Uses the security key plugged into the owner's own machine when a site in this browser asks for one.",
+  "version": "1",
+  "minimum_chrome_version": "118",
+  "background": { "service_worker": "worker.js" },
+  "permissions": ["webAuthenticationProxy", "nativeMessaging"]
+}

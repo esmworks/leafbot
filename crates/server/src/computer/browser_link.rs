@@ -74,13 +74,18 @@ pub async fn open(app: &App, bot: &str) -> anyhow::Result<(String, Pipe)> {
     ))
 }
 
-/// The DevTools address of the page to drive: the first ordinary tab (Chrome lists the one used last first).
+/// The DevTools address of the page to drive: the first ordinary tab (Chrome lists the one used last first). An
+/// extension's own page is passed over: the extensions here are installed by policy, and Chrome refuses DevTools on
+/// their pages (as on the welcome tab 1Password opens when it is first installed).
 fn page_of(targets: &Value) -> Option<String> {
     targets
         .as_array()?
         .iter()
         .filter(|t| t["type"] == "page")
-        .find(|t| !t["url"].as_str().unwrap_or("").starts_with("devtools://"))
+        .find(|t| {
+            let url = t["url"].as_str().unwrap_or("");
+            !url.starts_with("devtools://") && !url.starts_with("chrome-extension://")
+        })
         .and_then(|t| t["webSocketDebuggerUrl"].as_str())
         .map(str::to_owned)
 }
@@ -95,6 +100,7 @@ mod tests {
         let targets = json!([
             { "type": "service_worker", "url": "https://a/", "webSocketDebuggerUrl": "ws://x/sw" },
             { "type": "page", "url": "devtools://devtools/inspector.html", "webSocketDebuggerUrl": "ws://x/dt" },
+            { "type": "page", "url": "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/app/app.html", "webSocketDebuggerUrl": "ws://x/ext" },
             { "type": "page", "url": "https://example.com/", "webSocketDebuggerUrl": "ws://x/page" }
         ]);
         assert_eq!(page_of(&targets).as_deref(), Some("ws://x/page"));

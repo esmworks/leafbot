@@ -9,6 +9,7 @@
 pub mod browser_link;
 pub mod desk;
 pub mod image;
+pub mod keys;
 pub mod pipe;
 pub mod rfb_filter;
 pub mod screen;
@@ -317,6 +318,8 @@ pub struct Computers {
     changed: tokio::sync::watch::Sender<u64>,
     /// The screens each chat's bot looked at lately, to stop a bot going round in circles.
     watches: StdMutex<HashMap<String, screen_tools::ScreenWatch>>,
+    /// The security-key link of each bot's computer that is the one asked; an older one ends.
+    pub(super) key_links: keys::Links,
     pub image: image::Image,
 }
 
@@ -329,6 +332,7 @@ impl Default for Computers {
             screens: Default::default(),
             changed: tokio::sync::watch::Sender::new(0),
             watches: Default::default(),
+            key_links: Default::default(),
             image: Default::default(),
         }
     }
@@ -527,6 +531,7 @@ impl Computers {
     pub async fn stop_idle(&self, app: &App, idle: Duration) {
         let bots: Vec<String> = self.desks.lock().unwrap().keys().cloned().collect();
         for bot in bots {
+            self.forget_ended_jobs(&bot, idle).await;
             if !self.sleepy(&bot, idle) {
                 continue;
             }
@@ -534,8 +539,59 @@ impl Computers {
             let lock = self.start_lock(&bot).await;
             let Ok(_one) = lock.try_lock() else { continue };
             if self.sleepy(&bot, idle) {
+                tracing::info!(bot, "the computer was left alone for {} minutes and is put to sleep", idle.as_secs() / 60);
                 self.stop_running(app, &bot).await;
             }
+        }
+    }
+
+    /// A background command keeps the computer awake until the bot reads that it ended; one the bot never asks about
+    /// again would hold an idle computer awake for hours after it ended. Asks the computer about those still holding it.
+    async fn forget_ended_jobs(&self, bot: &str, idle: Duration) {
+        let jobs = self.jobs_holding(bot, idle);
+        if jobs.is_empty() {
+            return;
+        }
+        let (Ok(bin), Ok(name)) = (self.bin(), container_name(bot)) else { return };
+        for job in jobs {
+            let Ok(out) = Run::new(&bin, &["exec", &name, "orb-job", "status", &job], QUICK).go().await else { continue };
+            let gone = out.code == Some(3);
+            if gone || (out.ok() && out.stdout.text().starts_with("exit")) {
+                self.job_ended(bot, &job);
+            }
+        }
+    }
+
+    /// Takes on the computers of this server's bots that run though this server did not start them: a server that was
+    /// killed or crashed left them on, and nothing else would ever put them to sleep. Another server's computers on
+    /// the same Docker are not its bots' and are left alone.
+    pub async fn take_on_leftovers(&self, app: &App) {
+        let Ok(bin) = self.bin() else { return };
+        let bots: Vec<String> = match sqlx::query_scalar("SELECT id FROM bots WHERE computer != 0").fetch_all(&app.hub.read).await {
+            Ok(bots) => bots,
+            Err(e) => {
+                tracing::warn!("the bots with a computer could not be listed: {e:#}");
+                return;
+            }
+        };
+        for bot in bots {
+            let Ok(name) = container_name(&bot) else { continue };
+            if !self.never_seen(&bot) {
+                continue;
+            }
+            let lock = self.start_lock(&bot).await;
+            let Ok(_one) = lock.try_lock() else { continue };
+            let Ok(seen) = Run::new(&bin, &["inspect", "--type", "container", "--format", "{{.State.Running}} {{.Config.Image}}", &name], QUICK).go().await else {
+                continue;
+            };
+            let text = seen.stdout.text();
+            let Some(("true", image)) = text.trim().split_once(' ') else { continue };
+            if !seen.ok() || !self.never_seen(&bot) {
+                continue;
+            }
+            let desktop = has_desktop(&bin, image).await;
+            tracing::info!(bot, "the computer was found running from before the server started");
+            self.found_running(app, &bot, desktop);
         }
     }
 
@@ -689,10 +745,12 @@ fn describe(out: &Out, seconds: u64) -> String {
     text
 }
 
-/// Closes computers that sat unused, once in a while, until the server stops.
+/// Closes computers that sat unused, once in a while, until the server stops. The first round also takes on those
+/// left running by a server before this one.
 pub fn spawn_reaper(app: Arc<App>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut stopping = app.stopping.subscribe();
+        let mut first = true;
         loop {
             let stop = tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(60)) => false,
@@ -700,6 +758,9 @@ pub fn spawn_reaper(app: Arc<App>) -> tokio::task::JoinHandle<()> {
             };
             if stop {
                 return;
+            }
+            if std::mem::take(&mut first) {
+                app.computers.take_on_leftovers(&app).await;
             }
             app.computers.stop_idle(&app, IDLE).await;
         }
