@@ -3,6 +3,8 @@
 //! it into the chat's place and one that closes it. Files, replies to a message and the slash menu stay with the main
 //! chat; moving the side chat there gives them back.
 //!
+//! A chat opened beside and closed with nothing said in it is deleted, so trying the pane leaves no empty chats behind.
+//!
 //! It is offered only when the window has room for both: the chat keeps at least [`CHAT_MIN`] points beside the list
 //! and the pane takes [`SIDE_W`]. It closes itself once its chat is deleted, put away, or opened in the chat's place.
 
@@ -50,6 +52,11 @@ pub(crate) fn shown(s: &Host) -> Option<&Side> {
     s.side.as_ref().filter(|_| s.screen == crate::panels::Screen::Chat && fits(s))
 }
 
+/// Whether `chat` has nothing in it: no message, not even one on its way, and no turn running.
+fn unused(store: &client::ChatStore, chat: &str) -> bool {
+    store.messages(chat).is_empty() && store.pending(chat).next().is_none() && store.live(chat).is_none()
+}
+
 /// Whether the pane stays open on `chat` (none once it is gone) while `main` is the chat on screen.
 fn stays(chat: Option<&protocol::Chat>, main: Option<&str>, now: i64) -> bool {
     chat.is_some_and(|c| !away(c, now) && main != Some(c.id.as_str()))
@@ -87,8 +94,7 @@ pub(crate) fn pane(s: &Host, p: &Pal) -> Option<El> {
                 .child(icon(&X, 16.0).color(p.muted))
                 .on_press(|s: &mut Host| s.close_side()),
         );
-    let said = !s.store.messages(&side.chat).is_empty() || s.store.live(&side.chat).is_some();
-    let body = if said {
+    let body = if !unused(&s.store, &side.chat) {
         session_view::side_timeline_area(s, p, &side.chat, Some(&side.talk), SIDE_W)
     } else {
         col().key("side-empty")
@@ -164,7 +170,7 @@ impl Host {
             return;
         }
         if let Some(old) = self.side.take() {
-            self.seen_until_now(old.chat);
+            self.let_go(old.chat);
         }
         self.side = Some(Side { chat, edit: TextEdit::new(""), talk: Transcript { session: String::new(), messages: Vec::new() } });
         self.focus_soon = Some(PROMPT);
@@ -187,9 +193,20 @@ impl Host {
 
     pub(crate) fn close_side(&mut self) {
         if let Some(side) = self.side.take() {
-            // What it showed was read there.
-            self.seen_until_now(side.chat);
+            self.let_go(side.chat);
         }
+    }
+
+    /// The chat the pane leaves: deleted when nothing was said in it, else what it showed was read there.
+    fn let_go(&mut self, chat: String) {
+        if !unused(&self.store, &chat) {
+            self.seen_until_now(chat);
+            return;
+        }
+        self.store.apply(protocol::ServerMsg::ChatsDeleted { rev: 0, person: String::new(), chats: vec![chat.clone()] });
+        let api = self.api.clone();
+        // Quietly: the person never saw it as a chat of its own. One the server keeps comes back with the next update.
+        self.spawn(async move { api.delete_chat(&chat).await.err().map(|e| crate::Incoming::Failed(format!("{e:#}"))) });
     }
 
     /// The side chat takes the chat's place, with what was written in its box.
@@ -234,6 +251,27 @@ mod tests {
         assert!(room(340.0 + CHAT_MIN + SIDE_W, 340.0));
         assert!(!room(340.0 + CHAT_MIN + SIDE_W - 1.0, 340.0));
         assert!(!room(1200.0, 340.0), "a laptop's narrow window keeps one chat");
+    }
+
+    #[test]
+    fn a_chat_is_unused_until_something_is_said_in_it() {
+        let mut store = client::ChatStore::default();
+        assert!(unused(&store, "side"));
+        store.add_pending(protocol::ChatMessage {
+            id: "pending-1".into(),
+            chat: "side".into(),
+            author: protocol::Author::Person { id: "me".into(), name: "Me".into() },
+            parts: vec![protocol::Part::Text { text: "selam".into() }],
+            created_at: 1,
+            turn: None,
+            client_nonce: Some("1".into()),
+            status: protocol::MessageStatus::Done,
+            error: None,
+            reaction: None,
+            reply_to: None,
+        });
+        assert!(!unused(&store, "side"), "a message on its way counts");
+        assert!(unused(&store, "other"));
     }
 
     #[test]
