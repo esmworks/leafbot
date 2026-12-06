@@ -1,0 +1,114 @@
+#!/usr/bin/python3
+"""The native messaging host of the security-key extension: Chrome starts it and talks to it over its input and output.
+
+It carries the extension's requests to the server over /run/orb/key.sock, where the server listens (`orb-pipe key`)
+while the owner's app is open and can use a key, and carries the answers back. While nobody listens a request is
+refused at once, so a site's sign-in does not wait for a key nobody can touch. The server sends a line at least every
+ten seconds; a connection silent for longer than QUIET is taken for dead (its other end may have gone without closing
+it) and made again.
+"""
+import json, socket, struct, sys, threading, time
+
+SOCKET = "/run/orb/key.sock"
+QUIET = 30
+lock = threading.Lock()
+out_lock = threading.Lock()
+server = None
+pending = set()
+
+
+def to_chrome(message):
+    data = json.dumps(message).encode()
+    with out_lock:
+        sys.stdout.buffer.write(struct.pack("=I", len(data)) + data)
+        sys.stdout.buffer.flush()
+
+
+def refuse(rid, message):
+    to_chrome({"id": rid, "error": {"name": "NotAllowedError", "message": message}})
+
+
+def from_chrome():
+    head = sys.stdin.buffer.read(4)
+    if len(head) < 4:
+        return None
+    (n,) = struct.unpack("=I", head)
+    body = sys.stdin.buffer.read(n)
+    if len(body) < n:
+        return None
+    return json.loads(body)
+
+
+def listen():
+    global server
+    while True:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.connect(SOCKET)
+            s.settimeout(QUIET)
+        except OSError:
+            s.close()
+            time.sleep(1)
+            continue
+        with lock:
+            server = s
+        try:
+            for line in s.makefile("rb"):
+                try:
+                    message = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(message, dict) or "id" not in message:
+                    continue
+                with lock:
+                    if message.get("id") not in pending:
+                        continue
+                    pending.discard(message.get("id"))
+                to_chrome(message)
+        except OSError:
+            pass
+        with lock:
+            server = None
+            gone = list(pending)
+            pending.clear()
+        for rid in gone:
+            refuse(rid, "The owner's app stopped answering.")
+        s.close()
+        time.sleep(1)
+
+
+def main():
+    threading.Thread(target=listen, daemon=True).start()
+    while True:
+        try:
+            message = from_chrome()
+        except ValueError:
+            continue
+        if message is None:
+            return
+        if not isinstance(message, dict):
+            continue
+        rid = message.get("id")
+        line = (json.dumps(message) + "\n").encode()
+        with lock:
+            s = server
+            if message.get("cancel"):
+                if rid not in pending:
+                    continue
+                pending.discard(rid)
+            elif s is not None:
+                pending.add(rid)
+        if s is None:
+            if not message.get("cancel"):
+                refuse(rid, "No app of the bot's owner is open to use a security key.")
+            continue
+        try:
+            s.sendall(line)
+        except OSError:
+            with lock:
+                pending.discard(rid)
+            if not message.get("cancel"):
+                refuse(rid, "The owner's app stopped answering.")
+
+
+main()

@@ -340,6 +340,45 @@ impl Api {
         }
     }
 
+    /// Answers the computer's security-key requests until the link closes, `answers` closes, or the connection drops:
+    /// `on` hears each request and each request its site stopped waiting for; what comes on `answers` goes back to the
+    /// site. The server asks only the app that opened the link last. `answers` stays the caller's, so a link opened
+    /// again goes on with it.
+    pub async fn serve_keys(
+        &self,
+        bot: &str,
+        answers: &mut mpsc::UnboundedReceiver<protocol::computer::KeyAnswer>,
+        mut on: impl FnMut(protocol::computer::KeyAsk) + Send,
+    ) -> anyhow::Result<()> {
+        let endpoint = self.endpoint();
+        let base = endpoint.base.replacen("http", "ws", 1);
+        let mut req = format!("{base}{}", protocol::computer::keys_path(bot)).into_client_request()?;
+        req.headers_mut().insert("Authorization", format!("Bearer {}", endpoint.key).parse()?);
+        let (ws, _) = tokio_tungstenite::connect_async(req).await?;
+        let (mut tx, mut rx) = ws.split();
+        loop {
+            tokio::select! {
+                msg = rx.next() => match msg {
+                    Some(Ok(tungstenite::Message::Text(text))) => {
+                        if let Ok(ask) = serde_json::from_str(&text) {
+                            on(ask);
+                        }
+                    }
+                    Some(Ok(tungstenite::Message::Close(_))) | None => return Ok(()),
+                    Some(Err(e)) => return Err(e.into()),
+                    Some(Ok(_)) => {}
+                },
+                answer = answers.recv() => match answer {
+                    Some(answer) => tx.send(tungstenite::Message::Text(serde_json::to_string(&answer)?.into())).await?,
+                    None => {
+                        let _ = tx.send(tungstenite::Message::Close(None)).await;
+                        return Ok(());
+                    }
+                },
+            }
+        }
+    }
+
     /// Opens the computer's live screen as `viewer`: RFB in binary WebSocket frames, for [`rfb::Viewer`].
     pub async fn open_screen(&self, bot: &str, viewer: &str) -> anyhow::Result<ScreenSocket> {
         let endpoint = self.endpoint();

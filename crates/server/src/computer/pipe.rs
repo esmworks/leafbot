@@ -15,6 +15,8 @@ pub enum Part {
     Screen,
     /// The browser's DevTools port: HTTP and its WebSocket.
     Browser,
+    /// The browser's security-key requests, one JSON object a line (see `keys`).
+    Key,
 }
 
 impl Part {
@@ -22,6 +24,7 @@ impl Part {
         match self {
             Part::Screen => "vnc",
             Part::Browser => "cdp",
+            Part::Key => "key",
         }
     }
 }
