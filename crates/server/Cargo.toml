@@ -44,6 +44,8 @@ tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
 lettre = { version = "0.11", default-features = false, features = ["builder"] }
 # Checks the RS256 signature of the Bot Framework's token for Teams.
 rsa = "0.9"
+# Knows the public suffixes (co.uk, github.io) a site may not claim credentials for.
+psl = "2.1.273"
 
 [dev-dependencies]
 client = { path = "../client" }

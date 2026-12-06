@@ -19,8 +19,8 @@ use axum::response::{IntoResponse, Response};
 use i18n::Key;
 use protocol::computer::{KeyAnswer, KeyAsk, KeyCeremony, KeyRequest};
 use serde_json::{Value, json};
-use std::collections::HashSet;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
@@ -36,6 +36,45 @@ const LINE_MAX: usize = 64 * 1024;
 /// The errors a page may be given, as WebAuthn names them; any other becomes `NotAllowedError`.
 const ERRORS: &[&str] =
     &["NotAllowedError", "InvalidStateError", "SecurityError", "NotSupportedError", "AbortError", "ConstraintError", "UnknownError"];
+
+/// Which link of each bot's computer is the one asked. A link opened again (the app's machine woke from sleep, its
+/// network came back) takes over at once: the older one ends, so its `orb-pipe key` goes and `orb-key-host`, which
+/// was still connected to it, connects to the new one. Left alone, the older link would hold the host until the
+/// server noticed its connection was dead, minutes later, and the requests meanwhile would go nowhere.
+pub struct Links {
+    latest: StdMutex<HashMap<String, u64>>,
+    changed: tokio::sync::watch::Sender<u64>,
+}
+
+impl Default for Links {
+    fn default() -> Self {
+        Links { latest: StdMutex::default(), changed: tokio::sync::watch::Sender::new(0) }
+    }
+}
+
+impl Links {
+    /// Makes a new link the bot's one; its number.
+    fn claim(&self, bot: &str) -> u64 {
+        let mut number = 0;
+        self.changed.send_modify(|n| {
+            *n += 1;
+            number = *n;
+        });
+        self.latest.lock().unwrap().insert(bot.to_owned(), number);
+        number
+    }
+
+    fn is_latest(&self, bot: &str, number: u64) -> bool {
+        self.latest.lock().unwrap().get(bot) == Some(&number)
+    }
+
+    fn release(&self, bot: &str, number: u64) {
+        let mut latest = self.latest.lock().unwrap();
+        if latest.get(bot) == Some(&number) {
+            latest.remove(bot);
+        }
+    }
+}
 
 /// `GET /api/bots/{bot}/computer/keys`: the owner's app answers the computer's security-key requests, as a WebSocket.
 pub async fn keys(
@@ -55,9 +94,11 @@ pub async fn keys(
     let pipe = Pipe::open(&bin, &container_name(&bot)?, Part::Key)?;
     Ok(upgrade
         .on_upgrade(move |socket| async move {
-            if let Err(e) = relay(&app, &caller, &bot, socket, pipe).await {
+            let number = app.computers.key_links.claim(&bot);
+            if let Err(e) = relay(&app, &caller, &bot, number, socket, pipe).await {
                 tracing::debug!(bot, "a computer's security-key link closed: {e:#}");
             }
+            app.computers.key_links.release(&bot, number);
         })
         .into_response())
 }
@@ -74,9 +115,10 @@ struct FromBox {
     cancel: bool,
 }
 
-/// Carries requests and answers until either end closes, the computer stops, the server stops, or the caller may no
-/// longer stay. Requests still open then are refused by `orb-key-host` itself, which sees its connection end.
-async fn relay(app: &App, caller: &Caller, bot: &str, mut socket: WebSocket, pipe: Pipe) -> anyhow::Result<()> {
+/// Carries requests and answers until either end closes, the computer stops, the server stops, a newer link of the
+/// bot takes over, or the caller may no longer stay. Requests still open then are refused by `orb-key-host` itself,
+/// which sees its connection end.
+async fn relay(app: &App, caller: &Caller, bot: &str, number: u64, mut socket: WebSocket, pipe: Pipe) -> anyhow::Result<()> {
     let (read, mut write) = tokio::io::split(pipe);
     let mut lines = BufReader::new(read);
     let mut line = Vec::new();
@@ -84,6 +126,7 @@ async fn relay(app: &App, caller: &Caller, bot: &str, mut socket: WebSocket, pip
     let mut stopping = app.stopping.subscribe();
     let mut access = app.access_changed.subscribe();
     let mut changed = app.computers.changed.subscribe();
+    let mut links = app.computers.key_links.changed.subscribe();
     let lease = caller.expires_at.map(|at| Duration::from_millis((at - crate::now_ms()).max(0) as u64));
     let lease_end = tokio::time::sleep(lease.unwrap_or(Duration::from_secs(86_400 * 365)));
     tokio::pin!(lease_end);
@@ -101,6 +144,11 @@ async fn relay(app: &App, caller: &Caller, bot: &str, mut socket: WebSocket, pip
             }
             Ok(()) = changed.changed() => {
                 if !app.computers.is_running(bot) {
+                    break;
+                }
+            }
+            Ok(()) = links.changed() => {
+                if !app.computers.key_links.is_latest(bot, number) {
                     break;
                 }
             }
@@ -193,8 +241,9 @@ fn for_box(answer: KeyAnswer) -> Value {
 }
 
 /// A request of the extension as the app is shown it, once its origin (filled in by the browser) and relying party are
-/// found to belong together: the relying party is the origin's host or a domain above it, and the origin is https (or
-/// http on `localhost`, as browsers allow).
+/// found to belong together: the relying party is the origin's host or a domain above it that is not a public suffix
+/// (`evil.co.uk` may not claim `co.uk`, which every `.co.uk` site shares), and the origin is https (or http on
+/// `localhost`, as browsers allow).
 fn check(id: i64, kind: Option<&str>, options: Option<&str>) -> Result<KeyRequest, String> {
     let kind = match kind {
         Some("create") => KeyCeremony::Create,
@@ -218,7 +267,8 @@ fn check(id: i64, kind: Option<&str>, options: Option<&str>) -> Result<KeyReques
         KeyCeremony::Get => v.get("rpId"),
     };
     let rp_id = rp.and_then(Value::as_str).map(str::to_ascii_lowercase).unwrap_or_else(|| host.clone());
-    let belongs = rp_id == host || (host.ends_with(&format!(".{rp_id}")) && rp_id.contains('.'));
+    let shared = psl::suffix(rp_id.as_bytes()).is_some_and(|s| s.is_known() && s.as_bytes() == rp_id.as_bytes());
+    let belongs = rp_id == host || (host.ends_with(&format!(".{rp_id}")) && rp_id.contains('.') && !shared);
     if !belongs {
         return Err(format!("{rp_id} is not the site's own domain."));
     }
@@ -248,6 +298,9 @@ mod tests {
         assert!(check(1, Some("create"), Some(&create("https://evil.com", "example.com"))).is_err());
         assert!(check(1, Some("create"), Some(&create("https://notexample.com", "example.com"))).is_err());
         assert!(check(1, Some("create"), Some(&create("https://example.com", "com"))).is_err());
+        assert!(check(1, Some("create"), Some(&create("https://evil.co.uk", "co.uk"))).is_err());
+        assert!(check(1, Some("create"), Some(&create("https://evil.github.io", "github.io"))).is_err());
+        assert!(check(1, Some("create"), Some(&create("https://login.example.co.uk", "example.co.uk"))).is_ok());
         assert!(check(1, Some("create"), Some(&create("http://example.com", "example.com"))).is_err());
     }
 

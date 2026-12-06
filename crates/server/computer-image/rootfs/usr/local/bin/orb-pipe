@@ -2,10 +2,11 @@
 # One stream between the server and a part of this computer, over this command's own input and output: `vnc`, the
 # screen (RFB); `cdp`, the browser's DevTools port; `key`, the browser's security-key requests (orb-key-host connects to
 # the socket this one listens on, one connection at a time, while the owner's app is open). Started by the server with
-# `docker exec -i`.
+# `docker exec -i`. A `key` stream started again replaces the socket of the one before; that one, ending, leaves the
+# socket file alone (unlink-close=0), or it would remove its successor's.
 case "$1" in
   vnc) exec socat - UNIX-CONNECT:/run/orb/vnc.sock ;;
   cdp) exec socat - TCP:127.0.0.1:9222 ;;
-  key) exec socat - UNIX-LISTEN:/run/orb/key.sock,unlink-early,mode=600 ;;
+  key) exec socat - UNIX-LISTEN:/run/orb/key.sock,unlink-early,unlink-close=0,mode=600 ;;
   *) echo "usage: orb-pipe vnc|cdp|key" >&2; exit 2 ;;
 esac

@@ -318,6 +318,8 @@ pub struct Computers {
     changed: tokio::sync::watch::Sender<u64>,
     /// The screens each chat's bot looked at lately, to stop a bot going round in circles.
     watches: StdMutex<HashMap<String, screen_tools::ScreenWatch>>,
+    /// The security-key link of each bot's computer that is the one asked; an older one ends.
+    pub(super) key_links: keys::Links,
     pub image: image::Image,
 }
 
@@ -330,6 +332,7 @@ impl Default for Computers {
             screens: Default::default(),
             changed: tokio::sync::watch::Sender::new(0),
             watches: Default::default(),
+            key_links: Default::default(),
             image: Default::default(),
         }
     }
