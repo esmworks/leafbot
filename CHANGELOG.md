@@ -5,6 +5,8 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+## 0.17.0 — 2026-12-06
+
 ### Added
 
 - Gemini on a Google account's plan: Antigravity, Google's own coding agent, is a built-in agent. Leaf Bot installs it
@@ -20,9 +22,23 @@ version is 0.x, a minor release may change the data format or the API; the serve
   leave the conversation, the bot forgets them and its text goes back into the message box, for a message sent by
   mistake. The bot's next turn starts a new session that is handed the recent messages. Not offered in rooms or while
   the bot is working.
+- "Rewind to here" on the phone as well, under the person's own message while the bot is idle in a conversation of its
+  own.
+- A bot's skill window names and marks skills as the catalog does, puts the bot's own first, then the person's other
+  skills, then the catalog's not added yet, each added and turned on for this bot in one press; the phone's bot panel
+  names them the same way and links to the catalog.
 - Codezal can run a bot as a coding agent beside Gemini CLI, Codex, OpenCode, Kimi Code and Pi. Its sessions are put
   in its asking mode each time they open, so its commands, file changes and calls outside its folder come as cards,
   and the bot's effort sets how hard its model thinks.
+
+### Changed
+
+- A bot's command that names the owner's access key file, the file with the server's address, the server's port or
+  the command-line client always asks with a card, so a bot outside the sandbox cannot answer its own cards as the
+  owner. On macOS a bot using the person's computer is also kept off Leaf Bot's page open in a browser, and told to ask
+  the person to move that window or switch tabs.
+- A browser step waits for the page's own requests it started and reads the page 100 ms after the last, instead of a
+  fixed 400 ms, so a step that loads nothing is faster and data a page fetches late is in what the bot reads.
 
 ### Removed
 
