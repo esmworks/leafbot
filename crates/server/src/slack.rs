@@ -141,7 +141,7 @@ async fn session(app: &Arc<App>, link: &Link, stopping: &mut tokio::sync::watch:
     loop {
         let frame = tokio::select! {
             frame = tokio::time::timeout(IDLE, ws.next()) => frame,
-            _ = stopping.changed() => return Ok(()),
+            _ = crate::stopped(stopping) => return Ok(()),
         };
         let Ok(Some(Ok(frame))) = frame else { return Ok(()) };
         let text = match frame {

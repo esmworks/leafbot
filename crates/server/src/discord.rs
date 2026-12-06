@@ -131,7 +131,7 @@ where
     loop {
         let got = tokio::select! {
             got = tokio::time::timeout(IDLE, ws.next()) => got,
-            _ = stopping.changed() => return None,
+            _ = crate::stopped(stopping) => return None,
         };
         match got {
             Ok(Some(Ok(Message::Text(t)))) => return Some(serde_json::from_str(&t).map_err(|_| ())),

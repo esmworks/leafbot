@@ -426,7 +426,7 @@ pub(crate) async fn set_error(app: &App, bot: &str, kind: Kind, error: Option<&s
 pub(crate) async fn nap(stopping: &mut tokio::sync::watch::Receiver<bool>, secs: u64) -> bool {
     tokio::select! {
         _ = tokio::time::sleep(Duration::from_secs(secs)) => false,
-        _ = stopping.changed() => true,
+        _ = crate::stopped(stopping) => true,
     }
 }
 
@@ -627,7 +627,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => catch_up(&app).await,
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 },
-                _ = stopping.changed() => break,
+                _ = crate::stopped(&mut stopping) => break,
             }
         }
         let typing: Vec<AbortHandle> = app.chatapps.typing.lock().unwrap().drain().map(|(_, t)| t).collect();
