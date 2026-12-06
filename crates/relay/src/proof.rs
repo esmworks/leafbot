@@ -20,8 +20,16 @@ pub enum Ctl {
     /// Sign this nonce with the next ticket.
     Challenge { nonce: String },
     /// A ticket for this server and person, the device's Ed25519 public key (raw, base64url) whose thumbprint is the
-    /// ticket's `cnf.jkt`, that key's signature over [`proof_message`], and a nonce for the server to sign.
-    Auth { ticket: String, key: String, sig: String, cnonce: String },
+    /// ticket's `cnf.jkt`, that key's signature over [`proof_message`], a nonce for the server to sign, and the name
+    /// the server lists the device's session under.
+    Auth {
+        ticket: String,
+        key: String,
+        sig: String,
+        cnonce: String,
+        #[serde(default)]
+        device: String,
+    },
     /// The proof was accepted. `sig` is the server's signature over [`host_proof_message`]; `token` is the device
     /// session the tunnelled requests carry; the next proof is due within `refresh_in` seconds.
     Ok {

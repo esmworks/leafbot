@@ -312,6 +312,171 @@ async fn a_server_claimed_on_leafbot_app_lets_its_people_in_and_out() {
     assert_eq!(again.me.id, s.app.owner.id);
 }
 
+/// A relay that passes offers, answers and candidates between one server and its devices, as leafbot.app's does.
+/// Whether a server is connected is in the returned flag.
+async fn stand_in_relay() -> (String, Arc<Mutex<bool>>) {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use tokio_tungstenite::tungstenite::Message;
+    type Routes = (Option<tokio::sync::mpsc::UnboundedSender<String>>, std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/v1/signal", listener.local_addr().unwrap());
+    let routes: Arc<Mutex<Routes>> = Default::default();
+    let online = Arc::new(Mutex::new(false));
+    let flag = online.clone();
+    tokio::spawn(async move {
+        let mut next = 0;
+        while let Ok((tcp, _)) = listener.accept().await {
+            next += 1;
+            let (routes, online) = (routes.clone(), flag.clone());
+            tokio::spawn(async move {
+                let Ok(ws) = tokio_tungstenite::accept_async(tcp).await else { return };
+                let (mut sink, mut stream) = ws.split();
+                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+                tokio::spawn(async move {
+                    while let Some(text) = rx.recv().await {
+                        if sink.send(Message::text(text)).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+                let Some(Ok(Message::Text(hello))) = stream.next().await else { return };
+                let hello: Value = serde_json::from_str(&hello).unwrap();
+                let host = hello["role"] == "host";
+                // The server says hello with the ticket the account gave it.
+                assert!(!host || hello["ticket"] == "host-ticket", "{hello}");
+                let id = format!("connection-{next:08}");
+                let mut welcome = json!({"type": "welcome", "role": hello["role"], "resumeToken": "r", "resumeExpiresAt": 4_000_000_000i64, "iceServers": [], "iceServersExpireAt": 4_000_000_000i64});
+                if host {
+                    routes.lock().unwrap().0 = Some(tx.clone());
+                    *online.lock().unwrap() = true;
+                } else {
+                    welcome["connectionId"] = json!(id);
+                    welcome["hostOnline"] = json!(routes.lock().unwrap().0.is_some());
+                    routes.lock().unwrap().1.insert(id.clone(), tx.clone());
+                }
+                tx.send(welcome.to_string()).unwrap();
+                while let Some(Ok(Message::Text(text))) = stream.next().await {
+                    let mut message: Value = serde_json::from_str(&text).unwrap();
+                    let routes = routes.lock().unwrap();
+                    if host {
+                        let Some(to) = message["connectionId"].as_str().and_then(|c| routes.1.get(c)) else { continue };
+                        message.as_object_mut().unwrap().remove("connectionId");
+                        let _ = to.send(message.to_string());
+                    } else if let Some(h) = &routes.0 {
+                        message["connectionId"] = json!(id);
+                        let _ = h.send(message.to_string());
+                    }
+                }
+                if host {
+                    routes.lock().unwrap().0 = None;
+                    *online.lock().unwrap() = false;
+                }
+            });
+        }
+    });
+    (url, online)
+}
+
+/// The device's tickets: signed by the stand-in account for the device key, as `account`.
+struct Tickets {
+    stand: Arc<Stand>,
+    account: &'static str,
+    role: Role,
+    change: fn(&mut TicketClaims),
+}
+
+#[async_trait::async_trait]
+impl relay::client::Tickets for Tickets {
+    async fn ticket(&self) -> anyhow::Result<relay::client::Issued> {
+        let change = self.change;
+        let ticket = self.stand.ticket(self.account, self.role, move |c| {
+            c.cnf = Some(Confirmation { jkt: relay::proof::thumbprint(&relay::proof::public_key(&device_key())) });
+            change(c);
+        });
+        Ok(relay::client::Issued { ticket, host_key: self.stand.host_key() })
+    }
+}
+
+fn device_key() -> relay::SigningKey {
+    relay::SigningKey::from_bytes(&[9; 32])
+}
+
+/// A request through the tunnel's port, as the app makes it; the status.
+async fn through(port: u16, token: &str, path: &str) -> u16 {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let mut tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n");
+    tcp.write_all(req.as_bytes()).await.unwrap();
+    let mut out = String::new();
+    tokio::time::timeout(Duration::from_secs(20), tcp.read_to_string(&mut out)).await.unwrap().unwrap();
+    out[9..12].parse().unwrap()
+}
+
+async fn connect(stand: &Arc<Stand>, relay: &str, account: &'static str, role: Role, change: fn(&mut TicketClaims)) -> anyhow::Result<relay::client::Tunnel> {
+    let tickets = Arc::new(Tickets { stand: stand.clone(), account, role, change });
+    relay::client::connect(relay, device_key(), "Laptop", tickets, &Default::default()).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_linked_server_is_reached_through_the_relay_with_the_accounts_tickets() {
+    let a = Arc::new(Stand::start().await);
+    let (relay_url, online) = stand_in_relay().await;
+    let dir = tempfile::tempdir().unwrap();
+    let url = relay_url.clone();
+    let s = Server::start_with(dir.path(), move |c| {
+        c.access_poll = Duration::from_millis(100);
+        c.relay = Some(url);
+    })
+    .await;
+    let (status, text) = as_(&s, KEY, "POST", "/api/link", Some(json!({ "service": a.url, "token": CODE }))).await;
+    assert_eq!(status, 200, "{text}");
+    for _ in 0..200 {
+        if *online.lock().unwrap() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(*online.lock().unwrap(), "the linked server did not come to the relay");
+
+    // The owner's device gets a session through the relay, listed under the name it gave, and its requests reach the
+    // server's API.
+    let tunnel = tokio::time::timeout(Duration::from_secs(40), connect(&a, &relay_url, ADA, Role::Owner, |_| {})).await.unwrap().unwrap();
+    assert_eq!(through(tunnel.port, &tunnel.token(), "/api/people").await, 200);
+    let (_, text) = as_(&s, &tunnel.token(), "GET", "/api/sessions", None).await;
+    assert!(text.contains("Laptop"), "{text}");
+
+    // A ticket for another device key, or for a key the server no longer holds, gets no tunnel.
+    let other_key = connect(&a, &relay_url, BOB, Role::Member, |c| c.cnf = Some(Confirmation { jkt: B64.encode([1u8; 32]) })).await.err().unwrap();
+    assert!(matches!(other_key.downcast_ref::<relay::client::Refused>(), Some(relay::client::Refused::Denied(relay::proof::Denial::Proof))), "{other_key:#}");
+    let other_server = connect(&a, &relay_url, BOB, Role::Member, |c| c.hkey = Some(B64.encode([9u8; 32]))).await.err().unwrap();
+    assert!(matches!(other_server.downcast_ref::<relay::client::Refused>(), Some(relay::client::Refused::Denied(relay::proof::Denial::Ticket))), "{other_server:#}");
+
+    // The account raises its counter: the session from the older ticket ends, through the relay as anywhere.
+    a.state.lock().unwrap().host.as_mut().unwrap().epoch += 1;
+    let token = tunnel.token();
+    let mut ended = false;
+    for _ in 0..100 {
+        if through(tunnel.port, &token, "/api/people").await == 401 {
+            ended = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(ended, "the session outlived the counter");
+
+    // The account forgets the server: the link goes and the server leaves the relay.
+    a.state.lock().unwrap().host.as_mut().unwrap().token = "forgotten".into();
+    for _ in 0..200 {
+        if !*online.lock().unwrap() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!*online.lock().unwrap(), "the server stayed at the relay after the link went");
+    drop(tunnel);
+    s.shutdown().await;
+}
+
 #[test]
 fn a_link_token_is_not_taken_for_an_install_code() {
     assert!(server::hosted::is_install_code(CODE));

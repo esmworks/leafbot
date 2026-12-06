@@ -35,6 +35,7 @@ pub mod oauth;
 pub mod outbound;
 pub mod project_dir;
 pub mod push;
+pub mod relay_host;
 pub mod routine_trials;
 pub mod reviewer;
 pub mod routines;
@@ -106,6 +107,10 @@ pub struct Config {
     /// pages without a browser where they can, and browse in the Chrome on this computer rather than waking their own
     /// computer for it; a server elsewhere is left as it is.
     pub local: bool,
+    /// The signalling relay devices reach the server through when it is linked to leafbot.app and has no address
+    /// of its own. Without it, leafbot.app's relay, and only for a link to leafbot.app's account service: a link to
+    /// another account service has no relay that knows its tickets.
+    pub relay: Option<String>,
 }
 
 pub struct App {
@@ -246,6 +251,7 @@ pub async fn serve_on(
     let router = api::router(app.clone());
     let scheduler = routines::spawn_scheduler(app.clone());
     let poller = access::spawn_poller(app.clone());
+    let relay = relay_host::spawn(app.clone());
     let telegram = telegram::spawn(app.clone());
     let chatapps = chatapp::spawn(app.clone());
     let notices = push::spawn(app.clone());
@@ -266,6 +272,7 @@ pub async fn serve_on(
     }
     let _ = scheduler.await;
     let _ = poller.await;
+    let _ = relay.await;
     let _ = telegram.await;
     let _ = chatapps.await;
     let _ = notices.await;

@@ -41,6 +41,7 @@ impl Server {
             access_poll: Duration::from_secs(60),
             card_waits: Default::default(),
             local: false,
+            relay: None,
         };
         change(&mut config);
         let app = server::open(config).await.unwrap();

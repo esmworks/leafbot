@@ -306,7 +306,7 @@ pub async fn exchange(app: &App, given: &TicketDevice) -> Result<DeviceToken, Fa
     new_session(app, &person, &given.device, Some(&claims.sid), Some(now_ms() + DEVICE_LEASE_S * 1000), None).await
 }
 
-async fn verify(app: &App, token: &str) -> Result<protocol::account::TicketClaims, Failure> {
+pub(crate) async fn verify(app: &App, token: &str) -> Result<protocol::account::TicketClaims, Failure> {
     let verifier = {
         let state = app.link.lock().await;
         let Some(link) = &state.link else { return Err(bad(Key::NotLinked)) };

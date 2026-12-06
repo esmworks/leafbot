@@ -43,8 +43,8 @@ pub trait Gate: Send + Sync + 'static {
     /// The key the account registered for this server; the device checks the server's proof against it.
     async fn host_key(&self) -> Option<SigningKey>;
     /// Checks a device's ticket, whose key (`jkt`) the proof has shown the device holds, and gives the session its
-    /// requests carry: a new one, or `current` again with a later end.
-    async fn admit(&self, ticket: &str, jkt: &str, current: Option<&str>) -> Result<Admitted, Denial>;
+    /// requests carry: a new one, listed under `device`, or `current` again with a later end.
+    async fn admit(&self, ticket: &str, jkt: &str, device: &str, current: Option<&str>) -> Result<Admitted, Denial>;
     /// Whether a session still holds, after access changed.
     async fn holds(&self, token: &str) -> bool;
     /// The account raised the server's access counter to `epoch`.
@@ -284,14 +284,14 @@ async fn ctl(
                     challenged = send(Ctl::Challenge { nonce: nonce.clone() }).await;
                 }
                 Some(DataChannelEvent::OnMessage(message)) => {
-                    let Ok(Ctl::Auth { ticket, key, sig, cnonce }) = serde_json::from_slice::<Ctl>(&message.data) else {
+                    let Ok(Ctl::Auth { ticket, key, sig, cnonce, device }) = serde_json::from_slice::<Ctl>(&message.data) else {
                         break Some(Denial::Proof);
                     };
                     if !proof::verify(&key, &proof::proof_message(&ticket, &client_fp, &server_fp, &nonce), &sig) {
                         break Some(Denial::Proof);
                     }
                     let current = token_tx.borrow().clone();
-                    let admitted = match gate.admit(&ticket, &proof::thumbprint(&key), current.as_deref()).await {
+                    let admitted = match gate.admit(&ticket, &proof::thumbprint(&key), &device, current.as_deref()).await {
                         Ok(a) => a,
                         Err(d) => break Some(d),
                     };

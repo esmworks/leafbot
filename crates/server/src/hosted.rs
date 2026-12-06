@@ -171,15 +171,23 @@ pub async fn link(app: &App, service: &str, code: &str) -> Result<LinkStatus, Fa
 
 #[derive(Deserialize)]
 struct HostTicket {
+    /// The ticket itself, which the server shows the relay to say hello as itself.
+    #[serde(default)]
+    ticket: String,
     epoch: u64,
 }
 
 /// Takes a ticket for the server itself, which carries the access counter, and ends what an older counter let in.
 /// A refusal of the token means the account no longer knows the server, so the link goes; the server keeps its id.
 pub async fn poll(app: &App) -> anyhow::Result<()> {
+    host_ticket(app).await.map(|_| ())
+}
+
+/// [`poll`], and the ticket it took: `None` when the server is not linked or the link just went.
+pub(crate) async fn host_ticket(app: &App) -> anyhow::Result<Option<String>> {
     let (service, token, keys_old) = {
         let state = app.link.lock().await;
-        let Some(link) = &state.link else { return Ok(()) };
+        let Some(link) = &state.link else { return Ok(None) };
         (link.service.clone(), link.secret.clone(), link.keys_read.is_none_or(|t| t.elapsed() > crate::access::JWKS_EVERY))
     };
     let result = app.http.post(format!("{service}/v1/host/ticket")).bearer_auth(&token).json(&serde_json::json!({})).send().await;
@@ -196,7 +204,7 @@ pub async fn poll(app: &App) -> anyhow::Result<()> {
             tracing::warn!("leafbot.app no longer knows this server; unlinking");
             forget_link(app).await?;
             app.link.lock().await.error = Some("leafbot.app no longer knows this server; link it again with a new install code.".into());
-            return Ok(());
+            return Ok(None);
         }
         app.link.lock().await.error = Some("The account service answered 401 in a way it does not; is something in front of it?".into());
         anyhow::bail!("unexpected 401 from the account service");
@@ -217,7 +225,7 @@ pub async fn poll(app: &App) -> anyhow::Result<()> {
     if keys_old {
         crate::access::read_keys(app, crate::access::JWKS_RETRY).await;
     }
-    Ok(())
+    Ok(Some(host.ticket))
 }
 
 /// Takes a higher access counter: the sessions made from tickets signed before it end. Whether it rose.
@@ -249,6 +257,32 @@ async fn sync_epoch(app: &App, epoch: u64) -> anyhow::Result<bool> {
 /// access counter it knows or a later one; the person is the one the account names, made on first sight. The session
 /// lasts as long as a connection may go without a fresh ticket.
 pub async fn exchange(app: &App, claims: TicketClaims, given: &TicketDevice) -> Result<DeviceToken, Failure> {
+    let person = admit(app, &claims).await?;
+    let session = new_session(app, &person, &given.device, Some(&claims.sid), Some(now_ms() + TICKET_REFRESH_S * 1000), Some(claims.epoch as i64)).await?;
+    access_changed(app);
+    Ok(session)
+}
+
+/// Extends the session a connection through the relay holds, with a fresh ticket for the same person, so the
+/// connection keeps its token. False when the session is gone or someone else's: then a new one is made.
+pub(crate) async fn renew(app: &App, claims: &TicketClaims, token: &str) -> Result<bool, Failure> {
+    let person = admit(app, claims).await?;
+    let Some(caller) = crate::access::by_token(app, token).await? else { return Ok(false) };
+    let Some(session) = caller.session.filter(|_| caller.person.id == person) else { return Ok(false) };
+    let mut w = app.hub.writer().await;
+    let done = sqlx::query("UPDATE device_sessions SET expires_at = ?, epoch = ? WHERE id = ? AND ended_at IS NULL")
+        .bind(now_ms() + TICKET_REFRESH_S * 1000)
+        .bind(claims.epoch as i64)
+        .bind(&session)
+        .execute(&mut *w)
+        .await
+        .map_err(anyhow::Error::from)?
+        .rows_affected();
+    Ok(done == 1)
+}
+
+/// The person a ticket lets in, after the checks every leafbot.app ticket passes.
+async fn admit(app: &App, claims: &TicketClaims) -> Result<String, Failure> {
     let own = {
         let state = app.link.lock().await;
         state.link.as_ref().and_then(|l| l.host_key.as_ref()).map(public_key)
@@ -264,10 +298,7 @@ pub async fn exchange(app: &App, claims: TicketClaims, given: &TicketDevice) -> 
         return Err(unauthorized(Key::TicketRevoked));
     }
     sync_epoch(app, claims.epoch).await?;
-    let person = person_for(app, &claims).await?;
-    let session = new_session(app, &person, &given.device, Some(&claims.sid), Some(now_ms() + TICKET_REFRESH_S * 1000), Some(claims.epoch as i64)).await?;
-    access_changed(app);
-    Ok(session)
+    person_for(app, claims).await
 }
 
 fn role_text(role: Role) -> &'static str {

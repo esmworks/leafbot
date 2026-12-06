@@ -97,8 +97,10 @@ impl Drop for Tunnel {
     }
 }
 
-/// Connects to the server the tickets are for, through the relay at `url`, proving the device holds `key`.
-pub async fn connect(url: &str, key: SigningKey, tickets: Arc<dyn Tickets>, options: &Options) -> anyhow::Result<Tunnel> {
+/// Connects to the server the tickets are for, through the relay at `url`, proving the device holds `key`. The server
+/// lists the session under `device`.
+pub async fn connect(url: &str, key: SigningKey, device: &str, tickets: Arc<dyn Tickets>, options: &Options) -> anyhow::Result<Tunnel> {
+    let device = device.to_owned();
     let issued = tickets.ticket().await?;
     let mut socket = Socket::open(url, Role::Client, Some(issued.ticket.clone()), None).await?;
     if !socket.welcome.host_online {
@@ -143,7 +145,7 @@ pub async fn connect(url: &str, key: SigningKey, tickets: Arc<dyn Tickets>, opti
     let (client_fp, server_fp) = peer.fingerprints().await.context("no DTLS fingerprints")?;
 
     let mut nonce = next_challenge(&ctl).await?;
-    let (refresh_in, token) = prove(&ctl, &key, &issued, &client_fp, &server_fp, &nonce).await?;
+    let (refresh_in, token) = prove(&ctl, &key, &device, &issued, &client_fp, &server_fp, &nonce).await?;
     // Spent: the server sends the next challenge after its answer.
     nonce = String::new();
     let (token_tx, token_rx) = watch::channel(token);
@@ -185,7 +187,7 @@ pub async fn connect(url: &str, key: SigningKey, tickets: Arc<dyn Tickets>, opti
                 Ok(i) => i,
                 Err(e) => break format!("no fresh ticket: {e:#}"),
             };
-            match prove(&ctl, &key, &issued, &client_fp, &server_fp, &nonce).await {
+            match prove(&ctl, &key, &device, &issued, &client_fp, &server_fp, &nonce).await {
                 Ok((next, token)) => {
                     refresh_in = next;
                     token_tx.send_replace(token);
@@ -231,6 +233,7 @@ async fn next_challenge(ctl: &Arc<dyn DataChannel>) -> anyhow::Result<String> {
 async fn prove(
     ctl: &Arc<dyn DataChannel>,
     key: &SigningKey,
+    device: &str,
     issued: &Issued,
     client_fp: &str,
     server_fp: &str,
@@ -242,6 +245,7 @@ async fn prove(
         key: proof::public_key(key),
         sig: proof::sign(key, &proof::proof_message(&issued.ticket, client_fp, server_fp, nonce)),
         cnonce: cnonce.clone(),
+        device: device.to_owned(),
     };
     ctl.send_text(&serde_json::to_string(&auth)?).await?;
     let answer = async {

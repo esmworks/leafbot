@@ -23,6 +23,7 @@ async fn open(dir: &Path, key: Option<&str>) -> std::sync::Arc<server::App> {
             access_poll: Duration::from_secs(60),
             card_waits: Default::default(),
             local: false,
+            relay: None,
     })
     .await
     .unwrap()

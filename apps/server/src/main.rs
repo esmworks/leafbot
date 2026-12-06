@@ -165,6 +165,10 @@ struct Args {
     /// service. Its host name is accepted like `--allow-host`.
     #[arg(long, env = "OPENRUSTBOT_PUBLIC_URL")]
     public_url: Option<String>,
+    /// The signalling relay devices reach this server through once it is linked to leafbot.app, like
+    /// `wss://signal.example.com/v1/signal`. Without it, leafbot.app's own.
+    #[arg(long, env = "OPENRUSTBOT_RELAY_URL")]
+    relay_url: Option<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -228,6 +232,7 @@ async fn main() -> anyhow::Result<()> {
                 access_poll: std::time::Duration::from_secs(60),
                 card_waits: Default::default(),
                 local: false,
+                relay: None,
             })
             .await?;
             let r = server::leafbot::import(&app, &a.backup, &password).await?;
@@ -349,6 +354,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         access_poll: std::time::Duration::from_secs(60),
         card_waits: Default::default(),
         local: std::env::var_os(server::STARTED_BY_DESKTOP).is_some(),
+        relay: args.relay_url,
     })
     .await?;
     // After the server has made its data folder, and only once it starts.

@@ -103,7 +103,7 @@ impl Gate for TestGate {
     async fn host_key(&self) -> Option<SigningKey> {
         Some(self.key.clone())
     }
-    async fn admit(&self, ticket: &str, jkt: &str, current: Option<&str>) -> Result<Admitted, Denial> {
+    async fn admit(&self, ticket: &str, jkt: &str, _device: &str, current: Option<&str>) -> Result<Admitted, Denial> {
         // The ticket names the device key it was made for, as the account's does in `cnf.jkt`.
         let Some(for_key) = ticket.strip_prefix("good:") else { return Err(Denial::Ticket) };
         if for_key != jkt {
@@ -155,7 +155,7 @@ async fn a_device_reaches_the_servers_api_through_the_relay() {
         ticket: format!("good:{}", proof::thumbprint(&proof::public_key(&device))),
         host_key: proof::public_key(&gate.key),
     });
-    let tunnel = tokio::time::timeout(Duration::from_secs(30), client::connect(&url, device, tickets, &loopback())).await.unwrap().unwrap();
+    let tunnel = tokio::time::timeout(Duration::from_secs(30), client::connect(&url, device, "test", tickets, &loopback())).await.unwrap().unwrap();
     assert_eq!(tunnel.token(), "session-0");
 
     // A large body comes back whole and in order, whatever the channel's message size.
@@ -189,7 +189,7 @@ async fn a_ticket_the_server_refuses_gets_no_tunnel() {
     let url = stand_in_relay().await;
     let (gate, _stop) = server(&url).await;
     let tickets = Arc::new(TestTickets { ticket: "spent".into(), host_key: proof::public_key(&gate.key) });
-    let refused = client::connect(&url, SigningKey::from_bytes(&[9; 32]), tickets, &loopback()).await.err().unwrap();
+    let refused = client::connect(&url, SigningKey::from_bytes(&[9; 32]), "test", tickets, &loopback()).await.err().unwrap();
     assert!(matches!(refused.downcast_ref::<Refused>(), Some(Refused::Denied(Denial::Ticket))), "{refused:#}");
 }
 
@@ -202,7 +202,7 @@ async fn a_ticket_for_another_device_key_is_refused() {
         ticket: format!("good:{}", proof::thumbprint(&proof::public_key(&other))),
         host_key: proof::public_key(&gate.key),
     });
-    let refused = client::connect(&url, SigningKey::from_bytes(&[9; 32]), tickets, &loopback()).await.err().unwrap();
+    let refused = client::connect(&url, SigningKey::from_bytes(&[9; 32]), "test", tickets, &loopback()).await.err().unwrap();
     assert!(matches!(refused.downcast_ref::<Refused>(), Some(Refused::Denied(Denial::Proof))), "{refused:#}");
 }
 
@@ -216,7 +216,7 @@ async fn an_end_without_the_servers_key_is_not_trusted() {
         ticket: format!("good:{}", proof::thumbprint(&proof::public_key(&device))),
         host_key: proof::public_key(&SigningKey::from_bytes(&[4; 32])),
     });
-    let refused = client::connect(&url, device, tickets, &loopback()).await.err().unwrap();
+    let refused = client::connect(&url, device, "test", tickets, &loopback()).await.err().unwrap();
     assert!(matches!(refused.downcast_ref::<Refused>(), Some(Refused::NotTheServer)), "{refused:#}");
 }
 
@@ -225,7 +225,7 @@ async fn a_server_not_at_the_relay_is_offline() {
     let url = stand_in_relay().await;
     let tickets = Arc::new(TestTickets { ticket: "good:x".into(), host_key: String::new() });
     let started = tokio::time::Instant::now();
-    let refused = client::connect(&url, SigningKey::from_bytes(&[9; 32]), tickets, &loopback()).await.err().unwrap();
+    let refused = client::connect(&url, SigningKey::from_bytes(&[9; 32]), "test", tickets, &loopback()).await.err().unwrap();
     assert!(matches!(refused.downcast_ref::<Refused>(), Some(Refused::Offline)), "{refused:#}");
     assert!(started.elapsed() >= Duration::from_secs(19));
 }

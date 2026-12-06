@@ -38,6 +38,8 @@ base64 = "0.22"
 png = "0.18"
 jiff = { version = "1", features = ["tzdb-bundle-always"] }
 ticket.workspace = true
+relay.workspace = true
+async-trait = "0.1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "form"] }
 url = "2"
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"] }
