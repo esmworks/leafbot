@@ -506,6 +506,8 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         workdir: place.workdir,
         extra_dirs: place.extra,
         project,
+        tools_only: chat.bot.tools.as_ref().filter(|t| t.only).map(|t| t.allow.clone()),
+        tools_exclude: chat.bot.tools.as_ref().map(|t| t.exclude.clone()).unwrap_or_default(),
         private_dir,
         session_id: chat.session_id.clone(),
         resume: chat.session_started,

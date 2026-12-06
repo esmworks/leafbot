@@ -288,6 +288,13 @@ impl Claude {
         .map(String::from)
         .to_vec();
         args.push(settings.display().to_string());
+        let (only, never) = own_tools(&self.setup);
+        if let Some(only) = only {
+            args.extend(["--tools".into(), only.join(",")]);
+        }
+        if !never.is_empty() {
+            args.extend(["--disallowedTools".into(), never.join(",")]);
+        }
         for dir in &self.setup.extra_dirs {
             std::fs::create_dir_all(dir)?;
             args.extend(["--add-dir".into(), dir.display().to_string()]);
@@ -649,6 +656,32 @@ fn ask(v: &Value) -> Option<Output> {
     Some(Output::Ask { id: v["request_id"].clone(), request: PermissionRequest { tool, command, input, summary } })
 }
 
+/// Claude Code's own tools, to read a name with `*` against.
+const BUILT_IN: &[&str] = &[
+    "Agent", "Bash", "BashOutput", "Edit", "ExitPlanMode", "Glob", "Grep", "KillShell", "LS", "MultiEdit", "NotebookEdit", "Read",
+    "Skill", "SlashCommand", "Task", "TodoWrite", "ToolSearch", "WebFetch", "WebSearch", "Write",
+];
+
+/// The built-in tools the bot is given (none to leave the CLI's default) and those it is never given. The MCP servers'
+/// tools are left out by the server.
+fn own_tools(setup: &ChatSetup) -> (Option<Vec<String>>, Vec<String>) {
+    let names = |patterns: &[String]| -> Vec<String> {
+        let mut out = vec![];
+        for p in patterns.iter().filter(|p| !p.starts_with("mcp__")) {
+            match p.strip_suffix('*') {
+                Some(stem) => out.extend(BUILT_IN.iter().filter(|b| b.starts_with(stem)).map(|b| b.to_string())),
+                None => out.push(p.clone()),
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    };
+    let never = names(&setup.tools_exclude);
+    let only = setup.tools_only.as_deref().map(|allow| names(allow).into_iter().filter(|n| !never.contains(n)).collect());
+    (only, never)
+}
+
 /// The tools Claude Code asks about in its default mode, which a project's own allow rules could let through unasked.
 const ASKED_TOOLS: &[&str] = &["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"];
 
@@ -864,5 +897,20 @@ mod tests {
         assert!(settings_for(&full).get("permissions").is_none(), "with full access nothing is asked");
         let asks = ChatSetup { project: true, permissions: Some(crate::Gate(std::sync::Arc::new(Yes))), ..Default::default() };
         assert_eq!(settings_for(&asks)["permissions"]["ask"], json!(ASKED_TOOLS));
+    }
+
+    #[test]
+    fn the_bots_own_tools_are_named_to_the_cli_and_the_servers_left_to_the_server() {
+        assert_eq!(own_tools(&ChatSetup::default()), (None, vec![]));
+        let setup = ChatSetup {
+            tools_only: Some(vec!["Read".into(), "Web*".into(), "mcp__gmail__*".into(), "Bash".into()]),
+            tools_exclude: vec!["Bash".into(), "mcp__openrustbot__browser_*".into()],
+            ..Default::default()
+        };
+        let (only, never) = own_tools(&setup);
+        assert_eq!(only.unwrap(), ["Read", "WebFetch", "WebSearch"]);
+        assert_eq!(never, ["Bash"]);
+        let none = ChatSetup { tools_only: Some(vec!["mcp__gmail__*".into()]), ..Default::default() };
+        assert_eq!(own_tools(&none).0.unwrap(), Vec::<String>::new(), "only another server's tools: none of its own");
     }
 }

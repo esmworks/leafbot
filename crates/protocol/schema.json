@@ -1021,6 +1021,17 @@
           ],
           "description": "`false` when the bot keeps no notes and reads none, its person's included; none when it does (the default)."
         },
+        "tools": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which tools the bot is given; none for every tool."
+        },
         "approval": {
           "type": [
             "string",
@@ -1064,6 +1075,28 @@
         "id",
         "name"
       ]
+    },
+    "ToolSelection": {
+      "type": "object",
+      "properties": {
+        "only": {
+          "type": "boolean",
+          "default": false
+        },
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Which tools a bot is given. Fewer tools leave a small model room to work and keep a bot to its job.\n\nTools are named as approval cards name them: an agent's own tool by its name (`Read`, `Bash`), a connection's as\n`mcp__<slug>__<tool>`, and the server's own as `mcp__openrustbot__<tool>`. A name ending in `*` takes every tool it\nstarts (`mcp__gmail__*`). With `only`, the bot gets just the tools in `allow`; without it, every tool but those in\n`exclude`. `exclude` wins over `allow`."
     },
     "BotShare": {
       "type": "object",
@@ -3136,6 +3169,18 @@
             "null"
           ],
           "description": "Turns the bot's notes on (true) or off (false). Anyone who may edit the bot.",
+          "default": null
+        },
+        "tools": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolSelection"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Replaces which tools the bot is given; one that selects nothing gives it every tool again. The owner's alone.",
           "default": null
         },
         "approval": {

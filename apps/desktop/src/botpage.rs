@@ -85,6 +85,8 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         computer_image: changed(&f.computer_image.text, bot.computer_image.as_deref()).filter(|_| mine),
         project_dir: changed(&f.project_dir.text, bot.project_dir.as_deref()).filter(|_| mine),
         memory: (f.memory_off != (bot.memory == Some(false))).then_some(!f.memory_off),
+        tools: Some(crate::bot_form::tool_selection(f))
+            .filter(|t| *t != bot.tools.clone().unwrap_or_default() && mine),
         effort: changed(f.effort.as_deref().unwrap_or(""), bot.effort.as_deref()),
         ..Default::default()
     }
@@ -258,6 +260,10 @@ impl Host {
             self.bot_panel.computer_image = TextEdit::new(bot.computer_image.as_deref().unwrap_or(""));
             self.bot_panel.project_dir = TextEdit::new(bot.project_dir.as_deref().unwrap_or(""));
             self.bot_panel.memory_off = bot.memory == Some(false);
+            self.bot_panel.tools_only = bot.tools.as_ref().is_some_and(|t| t.only);
+            self.bot_panel.tools_allow = TextEdit::new(&bot.tools.as_ref().map(|t| t.allow.join("\n")).unwrap_or_default());
+            self.bot_panel.tools_exclude =
+                TextEdit::new(&bot.tools.as_ref().map(|t| t.exclude.join("\n")).unwrap_or_default());
             self.bot_panel.effort = bot.effort.clone();
         }
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
@@ -917,6 +923,9 @@ mod tests {
             instructions: TextEdit::new(bot.instructions.as_deref().unwrap_or("")),
             color: bot.color.clone(),
             description: TextEdit::new(bot.description.as_deref().unwrap_or("")),
+            tools_only: bot.tools.as_ref().is_some_and(|t| t.only),
+            tools_allow: TextEdit::new(&bot.tools.as_ref().map(|t| t.allow.join("\n")).unwrap_or_default()),
+            tools_exclude: TextEdit::new(&bot.tools.as_ref().map(|t| t.exclude.join("\n")).unwrap_or_default()),
             ..Default::default()
         }
     }
@@ -951,6 +960,20 @@ mod tests {
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some("max"));
         f.effort = None;
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some(""), "left to the model");
+    }
+
+    #[test]
+    fn the_tool_lists_are_sent_when_changed_and_cleared_by_emptying_them() {
+        let b = bot();
+        assert_eq!(update_for(&page_of(&b), &b, true).tools, None, "a bot as it is sends no lists");
+        let f = BotPanel { tools_exclude: TextEdit::new("Bash"), ..page_of(&b) };
+        assert_eq!(update_for(&f, &b, true).tools.map(|t| t.exclude), Some(vec!["Bash".to_owned()]));
+        assert_eq!(update_for(&f, &b, false).tools, None, "the owner's alone");
+        let picked = Bot { tools: Some(protocol::ToolSelection { exclude: vec!["Bash".into()], ..Default::default() }), ..bot() };
+        let mut f = page_of(&picked);
+        assert_eq!(update_for(&f, &picked, true).tools, None, "unchanged");
+        f.tools_exclude = TextEdit::new("");
+        assert_eq!(update_for(&f, &picked, true).tools, Some(protocol::ToolSelection::default()));
     }
 
     #[test]

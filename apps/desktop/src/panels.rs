@@ -61,6 +61,10 @@ pub struct BotPanel {
     pub project_dir: TextEdit,
     /// The bot keeps and reads no notes (its memory is off).
     pub memory_off: bool,
+    /// The bot gets only the tools in `tools_allow`; and never those in `tools_exclude`. One name per line.
+    pub tools_only: bool,
+    pub tools_allow: TextEdit,
+    pub tools_exclude: TextEdit,
     /// What is being written to add to the bot's allow list and to its always-ask list (Approvals; each add or
     /// remove is sent at once, so there is no copy of the lists here to go stale).
     pub allow_rule: TextEdit,
@@ -494,6 +498,9 @@ impl Host {
             computer_image: edit(bot.computer_image.as_deref().unwrap_or("")),
             project_dir: edit(bot.project_dir.as_deref().unwrap_or("")),
             memory_off: bot.memory == Some(false),
+            tools_only: bot.tools.as_ref().is_some_and(|t| t.only),
+            tools_allow: edit(&bot.tools.as_ref().map(|t| t.allow.join("\n")).unwrap_or_default()),
+            tools_exclude: edit(&bot.tools.as_ref().map(|t| t.exclude.join("\n")).unwrap_or_default()),
             model: edit(bot.model.as_deref().unwrap_or("")),
             effort: bot.effort.clone(),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),

@@ -664,6 +664,8 @@ public struct Bot: Codable, Sendable, Equatable {
     public var projectDir: String?
     /// `false` when the bot keeps no notes and reads none, its person's included; none when it does (the default).
     public var memory: Bool?
+    /// Which tools the bot is given; none for every tool.
+    public var tools: ToolSelection?
     /// `ask` when the bot asks its person before a step (an approval card); none when it has full access.
     public var approval: String?
     /// What the bot does without asking in `ask` mode: tool names, and `Bash(command words)` for a command.
@@ -675,7 +677,7 @@ public struct Bot: Codable, Sendable, Equatable {
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -694,11 +696,30 @@ public struct Bot: Codable, Sendable, Equatable {
         self.computerImage = computerImage
         self.projectDir = projectDir
         self.memory = memory
+        self.tools = tools
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
         self.owner = owner
         self.shares = shares
+    }
+}
+
+/// Which tools a bot is given. Fewer tools leave a small model room to work and keep a bot to its job.
+/// 
+/// Tools are named as approval cards name them: an agent's own tool by its name (`Read`, `Bash`), a connection's as
+/// `mcp__<slug>__<tool>`, and the server's own as `mcp__openrustbot__<tool>`. A name ending in `*` takes every tool it
+/// starts (`mcp__gmail__*`). With `only`, the bot gets just the tools in `allow`; without it, every tool but those in
+/// `exclude`. `exclude` wins over `allow`.
+public struct ToolSelection: Codable, Sendable, Equatable {
+    public var only: Bool?
+    public var allow: [String]?
+    public var exclude: [String]?
+
+    public init(only: Bool? = nil, allow: [String]? = nil, exclude: [String]? = nil) {
+        self.only = only
+        self.allow = allow
+        self.exclude = exclude
     }
 }
 
@@ -2167,6 +2188,8 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var projectDir: String?
     /// Turns the bot's notes on (true) or off (false). Anyone who may edit the bot.
     public var memory: Bool?
+    /// Replaces which tools the bot is given; one that selects nothing gives it every tool again. The owner's alone.
+    public var tools: ToolSelection?
     /// `full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a
     /// card. The owner's alone.
     public var approval: String?
@@ -2175,7 +2198,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     /// Replaces the bot's always-ask rules. The owner's alone.
     public var askRules: [String]?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2193,6 +2216,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.computerImage = computerImage
         self.projectDir = projectDir
         self.memory = memory
+        self.tools = tools
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules

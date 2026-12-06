@@ -290,5 +290,7 @@
   "project_dir_too_wide": "This folder cannot be a project folder: it holds the root or the home folder, and the bot would read and write everything in it. Choose the project's own folder.",
   "project_dir_data": "The server's data folder, or a folder holding it, cannot be a project folder.",
   "project_dir_private": "A home folder that keeps keys, sign-ins or settings (such as .ssh, .aws or .config), or a folder inside one, cannot be a project folder.",
-  "project_dir_admin_only": "Only the person who runs the server, or one of its admins, gives a bot a project folder."
+  "project_dir_admin_only": "Only the person who runs the server, or one of its admins, gives a bot a project folder.",
+  "tools_too_many": "A tool list holds at most {most} names.",
+  "tools_bad_name": "{name} is not a tool name: one name a line, of letters, digits, _ . - and at most one * at the end."
 }

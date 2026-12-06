@@ -206,9 +206,9 @@ const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b
     b.color, b.description, b.paused_at, b.effort, b.browser, b.computer, b.computer_image, b.approval,
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'allow' ORDER BY position)),
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'ask' ORDER BY position)),
-    b.project_dir, b.memory";
+    b.project_dir, b.memory, b.tool_selection";
 
-/// A bot from the twenty-three columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the twenty-four columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -234,6 +234,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         ask_rules: serde_json::from_str(r.get::<&str, _>(at + 20)).unwrap_or_default(),
         project_dir: r.get::<Option<String>, _>(at + 21).filter(|d| !d.is_empty()),
         memory: (r.get::<i64, _>(at + 22) == 0).then_some(false),
+        tools: r.get::<Option<&str>, _>(at + 23).and_then(|t| serde_json::from_str(t).ok()),
     }
 }
 
@@ -768,6 +769,10 @@ impl Hub {
         }
         if let Some(browser) = change.browser {
             sqlx::query("UPDATE bots SET browser = ? WHERE id = ?").bind(browser).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(tools) = &change.tools {
+            let kept = tools.selects().then(|| serde_json::to_string(tools)).transpose()?;
+            sqlx::query("UPDATE bots SET tool_selection = ? WHERE id = ?").bind(kept).bind(id).execute(&mut *tx).await?;
         }
         if let Some(memory) = change.memory {
             sqlx::query("UPDATE bots SET memory = ? WHERE id = ?").bind(memory).bind(id).execute(&mut *tx).await?;

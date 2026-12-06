@@ -1,5 +1,5 @@
 {
-  "bot_form_advanced_hint": "Permissions, project folder, browser, computer, manager bot",
+  "bot_form_advanced_hint": "Permissions, project folder, browser, computer, manager bot, memory, tools",
   "bot_form_effort": "How hard should it think? (effort)",
   "bot_form_engine_hint_agent": "A coding agent installed on the server, with its own login there.",
   "bot_form_engine_hint_claude": "Uses the Claude login in Settings → Providers.",
@@ -21,5 +21,10 @@
   "bot_form_project_dir_hint": "In your own chats the bot works in this folder; empty, it works in its own. The folder is on the computer the server runs on.",
   "bot_form_project_dir_pick": "Choose…",
   "bot_form_project_dir_pick_failed": "The folder could not be chosen: {{why}}",
-  "bot_form_project_dir_placeholder": "/Users/…/project"
+  "bot_form_project_dir_placeholder": "/Users/…/project",
+  "bot_form_tools_allow": "Tools it gets",
+  "bot_form_tools_exclude": "Tools it never gets",
+  "bot_form_tools_exclude_hint": "On Codex, Codezal and the other agents only the tools named mcp__… are left out; their own tools stay.",
+  "bot_form_tools_hint": "Fewer tools leave a small model room to work, and keep a bot to its job. Name tools as approval cards do, one per line; a * at the end takes every tool it starts, such as mcp__gmail__*.",
+  "bot_form_tools_only": "Only the tools listed"
 }
