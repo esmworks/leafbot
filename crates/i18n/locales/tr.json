@@ -279,5 +279,10 @@
   "routine_flow_notes": "Bir akış görünümünde en çok {max} not olabilir.",
   "routine_flow_note": "Bir not kanvasın içinde, 160 ile 480 nokta arası geniş, 96 ile 480 arası yüksek olmalı ve en çok 2000 karakter içermeli.",
   "routine_nothing_waiting": "Bu rutinin bekleyen bir çalışması yok.",
-  "routine_off": "Rutin kapalı; dışarıdan başlatmak için önce açın."
+  "routine_off": "Rutin kapalı; dışarıdan başlatmak için önce açın.",
+  "chat_icon": "Sohbet simgesi tek bir emoji olmalı.",
+  "snooze_in_past": "Sohbet ancak ileride bir zamana kadar ertelenebilir.",
+  "chat_not_for_group": "Grup sohbeti ortaktır; üstte tutulamaz, ertelenemez, arşivlenemez ya da baştan başlatılamaz.",
+  "chat_kept": "Bu sohbet bir rutine, göreve, toplantıya ya da iş parçacığına ait; onlarla birlikte gider.",
+  "context_reset": "Baştan başlandı: bot buradan sonrasını yeni bir başlangıç olarak okur. Yukarıdaki mesajlar burada kalır."
 }

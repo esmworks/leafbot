@@ -535,12 +535,13 @@ impl Hub {
     }
 
     /// `person`'s main chat with `bot`: the first of their own, never one a routine runs in, a task is worked on in,
-    /// or another bot, a meeting or a thread opened. None when they have no chat of their own with it.
+    /// or another bot, a meeting or a thread opened. One they put in the archive is taken only when all are there.
+    /// None when they have no chat of their own with it.
     pub async fn main_chat(&self, person: &str, bot: &str) -> anyhow::Result<Option<String>> {
         Ok(sqlx::query_scalar(
             "SELECT c.id FROM chats c WHERE c.owner = ? AND c.bot = ? AND c.routine IS NULL AND c.task IS NULL AND c.meeting IS NULL AND c.thread_of IS NULL AND c.from_bot IS NULL AND c.group_chat = 0
                AND c.id NOT IN (SELECT chat FROM routines)
-             ORDER BY c.created_at, c.rowid
+             ORDER BY c.archived_at IS NOT NULL, c.created_at, c.rowid
              LIMIT 1",
         )
         .bind(person)
@@ -556,7 +557,9 @@ impl Hub {
         let Some(kept) = self.main_chat(person, bot).await? else { return Ok(vec![]) };
         Ok(sqlx::query_scalar(
             "SELECT id FROM chats WHERE owner = ? AND bot = ? AND id != ? AND routine IS NULL AND task IS NULL AND meeting IS NULL AND thread_of IS NULL AND group_chat = 0
-               AND id NOT IN (SELECT chat FROM routines) ORDER BY created_at",
+               AND id NOT IN (SELECT chat FROM routines)
+               AND id NOT IN (SELECT chat FROM routine_runs WHERE chat IS NOT NULL AND status IN ('running', 'waiting'))
+             ORDER BY created_at",
         )
         .bind(person)
         .bind(bot)
@@ -1318,22 +1321,12 @@ impl Hub {
         Ok(())
     }
 
-    /// Tells clients a chat again, after something it shows but does not keep itself changed (its thread ended).
-    pub async fn chat_touched(&self, id: &str) -> anyhow::Result<()> {
+    /// Tells clients a chat again, after something it shows changed (its thread ended, or its place in the list);
+    /// gives it as they now have it.
+    pub async fn chat_touched(&self, id: &str) -> anyhow::Result<protocol::Chat> {
         let mut inner = self.inner.lock().await;
         let running_turn = inner.live.get(id).map(|l| l.turn.clone());
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
-        let (_, event) = chat_changed(&mut tx, id, running_turn).await?;
-        tx.commit().await?;
-        let _ = self.tx.send(Arc::new(event));
-        Ok(())
-    }
-
-    pub async fn rename_chat(&self, id: &str, title: &str) -> anyhow::Result<protocol::Chat> {
-        let mut inner = self.inner.lock().await;
-        let running_turn = inner.live.get(id).map(|l| l.turn.clone());
-        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
-        sqlx::query("UPDATE chats SET title = ? WHERE id = ?").bind(title).bind(id).execute(&mut *tx).await?;
         let (chat, event) = chat_changed(&mut tx, id, running_turn).await?;
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
@@ -1461,14 +1454,17 @@ impl Hub {
         Ok(())
     }
 
-    /// The person's and the bots' words in `chat`, oldest first, the last `limit` of them: who wrote, and what.
+    /// The person's and the bots' words in `chat`, oldest first, the last `limit` of them: who wrote, and what. A
+    /// chat started over gives only what came after its note; the server's own notes are no one's words.
     pub async fn handoff_lines(&self, chat: &str, limit: i64) -> anyhow::Result<Vec<(bool, String)>> {
         let rows: Vec<(String, String)> = sqlx::query_as(
             "SELECT author_kind, text FROM (
-                SELECT author_kind, text, created_at, id FROM messages WHERE chat = ? AND text <> ''
+                SELECT author_kind, text, created_at, id FROM messages WHERE chat = ? AND text <> '' AND author_kind <> 'system'
+                  AND rowid > COALESCE((SELECT m.rowid FROM chats c JOIN messages m ON m.id = c.fresh_from WHERE c.id = ?), 0)
                 ORDER BY created_at DESC, id DESC LIMIT ?
              ) ORDER BY created_at, id",
         )
+        .bind(chat)
         .bind(chat)
         .bind(limit)
         .fetch_all(&self.read)
@@ -1624,6 +1620,19 @@ impl Hub {
             reply_to,
         };
         let rev = self.commit_message(&mut inner, &message).await?;
+        // Writing in a chat put away or out of the list brings it back to the list.
+        let back = sqlx::query("UPDATE chats SET archived_at = NULL, snoozed_until = NULL WHERE id = ? AND owner = ? AND (archived_at IS NOT NULL OR snoozed_until IS NOT NULL)")
+            .bind(chat)
+            .bind(&person.id)
+            .execute(&mut inner.conn)
+            .await?;
+        if back.rows_affected() > 0 {
+            let running_turn = inner.live.get(chat).map(|l| l.turn.clone());
+            let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+            let (_, event) = chat_changed(&mut tx, chat, running_turn).await?;
+            tx.commit().await?;
+            let _ = self.tx.send(Arc::new(event));
+        }
         Ok(protocol::Sent { message, rev, created: true })
     }
 
@@ -2151,13 +2160,15 @@ async fn chat_changed(tx: &mut SqliteConnection, id: &str, running_turn: Option<
     if r.get::<i64, _>(10) != 0 {
         chat.group = group_info(&mut *tx, id).await?;
     }
-    let owner: String = r.get(11);
+    let owner: String = r.get(CHAT_COLUMN_COUNT);
     let event = write_event(tx, Some(id), Some(&owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
     Ok((chat, event))
 }
 
-/// What the clients read of a chat, from the first ten columns of [`CHAT_COLUMNS`]; the group is added by the caller.
-const CHAT_COLUMNS: &str = "id, title, bot, from_bot, routine, task, pinned, meeting, thread_of, (SELECT status FROM threads t WHERE t.chat = chats.id), group_chat";
+/// What the clients read of a chat, from [`CHAT_COLUMNS`]; the group is added by the caller, whose own columns follow.
+const CHAT_COLUMNS: &str = "id, title, bot, from_bot, routine, task, pinned, meeting, thread_of, (SELECT status FROM threads t WHERE t.chat = chats.id), group_chat, icon, on_top, snoozed_until, archived_at";
+/// How many columns [`CHAT_COLUMNS`] has.
+const CHAT_COLUMN_COUNT: usize = 15;
 
 fn chat_from(r: &sqlx::sqlite::SqliteRow, running_turn: Option<String>) -> protocol::Chat {
     protocol::Chat {
@@ -2173,6 +2184,10 @@ fn chat_from(r: &sqlx::sqlite::SqliteRow, running_turn: Option<String>) -> proto
         thread_of: r.get(8),
         thread_status: r.get::<Option<String>, _>(9).map(|t| crate::threads::status_of(&t)),
         group: None,
+        icon: r.get(11),
+        on_top: r.get::<i64, _>(12) != 0,
+        snoozed_until: r.get(13),
+        archived: r.get::<Option<i64>, _>(14).is_some(),
     }
 }
 

@@ -770,8 +770,17 @@ public struct Chat: Codable, Sendable, Equatable {
     public var pinned: Quoted?
     /// Set for a group chat: who is in it. `bot` is then only the first bot added and means nothing else.
     public var group: GroupInfo?
+    /// An emoji the person put before the chat's name in their list.
+    public var icon: String?
+    /// Kept above the person's other chats with the bot.
+    public var onTop: Bool?
+    /// Until when, in milliseconds since the epoch, the chat is out of the list. Clients show it again once the
+    /// time has passed; the person's next message in it brings it back at once.
+    public var snoozedUntil: Int64?
+    /// Put away in the archive. The person's next message in it brings it back.
+    public var archived: Bool?
 
-    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil, meeting: String? = nil, threadOf: String? = nil, threadStatus: ThreadStatus? = nil, pinned: Quoted? = nil, group: GroupInfo? = nil) {
+    public init(id: String, title: String, bot: String, runningTurn: String? = nil, fromBot: String? = nil, routine: String? = nil, task: String? = nil, meeting: String? = nil, threadOf: String? = nil, threadStatus: ThreadStatus? = nil, pinned: Quoted? = nil, group: GroupInfo? = nil, icon: String? = nil, onTop: Bool? = nil, snoozedUntil: Int64? = nil, archived: Bool? = nil) {
         self.id = id
         self.title = title
         self.bot = bot
@@ -784,6 +793,10 @@ public struct Chat: Codable, Sendable, Equatable {
         self.threadStatus = threadStatus
         self.pinned = pinned
         self.group = group
+        self.icon = icon
+        self.onTop = onTop
+        self.snoozedUntil = snoozedUntil
+        self.archived = archived
     }
 }
 
@@ -2237,12 +2250,23 @@ public struct SetPlaces: Codable, Sendable, Equatable {
     }
 }
 
-/// `POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`.
+/// `POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`. A new chat takes only `title`; a change sets what it
+/// names and leaves the rest. Only `title` applies to a group chat.
 public struct EditChat: Codable, Sendable, Equatable {
     public var title: String?
+    /// One emoji; empty takes the icon away.
+    public var icon: String?
+    public var onTop: Bool?
+    public var archived: Bool?
+    /// Puts the chat out of the list until this time, in milliseconds since the epoch; 0 brings it back now.
+    public var snoozedUntil: Int64?
 
-    public init(title: String? = nil) {
+    public init(title: String? = nil, icon: String? = nil, onTop: Bool? = nil, archived: Bool? = nil, snoozedUntil: Int64? = nil) {
         self.title = title
+        self.icon = icon
+        self.onTop = onTop
+        self.archived = archived
+        self.snoozedUntil = snoozedUntil
     }
 }
 

@@ -1,0 +1,121 @@
+//! What a person does to one of their chats from its menu: an icon, a place on top, the archive, a snooze, starting
+//! over and deleting it.
+
+mod common;
+
+use common::*;
+use protocol::Chat;
+use serde_json::json;
+use std::time::Duration;
+
+async fn patch(s: &Server, chat: &str, body: serde_json::Value) -> (u16, String) {
+    s.http("PATCH", &format!("/api/chats/{chat}"), Some(&body.to_string()), &[]).await
+}
+
+async fn changed(s: &Server, chat: &str, body: serde_json::Value) -> Chat {
+    let (status, body) = patch(s, chat, body).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+async fn new_chat(s: &Server, bot: &str) -> String {
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/chats"), Some("{}"), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str::<Chat>(&body).unwrap().id
+}
+
+#[tokio::test]
+async fn a_chat_takes_an_icon_a_place_on_top_the_archive_and_a_snooze_and_the_persons_message_brings_it_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let (bot, me) = (row.bot.id, row.owner);
+
+    let c = changed(&s, &chat, json!({ "icon": "📌", "onTop": true })).await;
+    assert_eq!((c.icon.as_deref(), c.on_top), (Some("📌"), true));
+    assert!(!c.title.is_empty(), "a change that names no title keeps it");
+    let c = changed(&s, &chat, json!({ "icon": "" })).await;
+    assert_eq!((c.icon, c.on_top), (None, true), "an empty icon takes it away and leaves the rest");
+    for wrong in [json!({ "icon": "ab" }), json!({ "snoozedUntil": 1000 }), json!({})] {
+        let (status, body) = patch(&s, &chat, wrong.clone()).await;
+        assert_eq!(status, 400, "{wrong}: {body}");
+    }
+
+    let later = server::now_ms() + 3_600_000;
+    let c = changed(&s, &chat, json!({ "snoozedUntil": later, "archived": true })).await;
+    assert_eq!((c.snoozed_until, c.archived), (Some(later), true));
+    // The main chat is one not in the archive while there is one.
+    let other = new_chat(&s, &bot).await;
+    assert_eq!(s.app.hub.main_chat(&me, &bot).await.unwrap().as_deref(), Some(other.as_str()));
+
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "Merhaba").await;
+    let back = loop {
+        match feed.next().await {
+            protocol::ServerMsg::Chat { chat: c, .. } if c.id == chat => break c,
+            _ => {}
+        }
+    };
+    assert_eq!((back.snoozed_until, back.archived), (None, false), "writing in it brings it back");
+    assert_eq!(s.app.hub.main_chat(&me, &bot).await.unwrap().as_deref(), Some(chat.as_str()));
+    let c = changed(&s, &chat, json!({ "snoozedUntil": later })).await;
+    let c2 = changed(&s, &c.id, json!({ "snoozedUntil": 0 })).await;
+    assert_eq!(c2.snoozed_until, None, "0 brings it back now");
+}
+
+#[tokio::test]
+async fn starting_over_leaves_a_note_and_a_recap_reads_only_what_came_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "eski konu").await;
+    feed.until_bot_message().await;
+    let before = s.app.hub.chat(&chat).await.unwrap().unwrap().session_id;
+
+    let (status, body) = s.http("POST", &format!("/api/chats/{chat}/fresh"), None, &[("Accept-Language", "tr")]).await;
+    assert_eq!(status, 204, "{body}");
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    assert_ne!(row.session_id, before, "the bot's session begins again");
+    assert!(!row.handoff, "and is told nothing of before");
+    let note: String = sqlx::query_scalar("SELECT fresh_from FROM chats WHERE id = ?").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+    let note = s.app.hub.message(&note).await.unwrap().unwrap();
+    assert!(matches!(note.author, protocol::Author::System));
+    assert!(text_of(&note).starts_with("Baştan başlandı"), "in the person's language: {}", text_of(&note));
+    assert!(s.app.hub.handoff_lines(&chat, 50).await.unwrap().is_empty(), "nothing before the note, and not the note");
+
+    s.send(&chat, "n2", "yeni konu").await;
+    feed.until_bot_message().await;
+    let lines = s.app.hub.handoff_lines(&chat, 50).await.unwrap();
+    assert_eq!(lines.first(), Some(&(false, "yeni konu".to_owned())), "{lines:?}");
+    assert!(lines.iter().all(|(_, t)| !t.contains("eski")), "{lines:?}");
+
+    // Not while a turn runs, which would go on in the old session.
+    s.send(&chat, "n3", "slowest please").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (status, _) = s.http("POST", &format!("/api/chats/{chat}/fresh"), None, &[]).await;
+    assert_eq!(status, 409);
+}
+
+#[tokio::test]
+async fn a_chat_is_deleted_alone_but_a_routines_chat_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let other = new_chat(&s, &bot).await;
+
+    let (status, body) = s.http("DELETE", &format!("/api/chats/{chat}"), None, &[]).await;
+    assert_eq!(status, 204, "{body}");
+    assert!(s.app.hub.chat(&chat).await.unwrap().is_none());
+    assert!(s.app.hub.chat(&other).await.unwrap().is_some(), "only that one goes");
+
+    let body = json!({ "name": "Nöbet", "prompt": "check", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC" });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    let routine: protocol::Routine = serde_json::from_str(&body).unwrap();
+    let (status, _) = s.http("DELETE", &format!("/api/chats/{}", routine.chat), None, &[]).await;
+    assert_eq!(status, 400, "a routine writes in its chat");
+    let (status, _) = s.http("DELETE", "/api/chats/nope", None, &[]).await;
+    assert_eq!(status, 404);
+}

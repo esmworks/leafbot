@@ -121,14 +121,30 @@ impl Api {
 
     /// Opens a new chat with `bot`; without a title the server names it.
     pub async fn new_chat(&self, bot: &str, title: Option<&str>) -> anyhow::Result<protocol::Chat> {
-        let body = protocol::EditChat { title: title.map(str::to_owned) };
+        let body = protocol::EditChat { title: title.map(str::to_owned), ..Default::default() };
         self.call(self.http.post(self.url(&format!("/api/bots/{bot}/chats"))).json(&body)).await
     }
 
     /// Gives a chat the person can see a new title.
     pub async fn rename_chat(&self, chat: &str, title: &str) -> anyhow::Result<protocol::Chat> {
-        let body = protocol::EditChat { title: Some(title.to_owned()) };
-        self.call(self.http.patch(self.url(&format!("/api/chats/{chat}"))).json(&body)).await
+        let body = protocol::EditChat { title: Some(title.to_owned()), ..Default::default() };
+        self.edit_chat(chat, &body).await
+    }
+
+    /// Changes what `change` names of one of the person's own chats: its title, icon, place on top, archive or
+    /// snooze.
+    pub async fn edit_chat(&self, chat: &str, change: &protocol::EditChat) -> anyhow::Result<protocol::Chat> {
+        self.call(self.http.patch(self.url(&format!("/api/chats/{chat}"))).json(change)).await
+    }
+
+    /// Deletes one of the person's own chats with all it holds.
+    pub async fn delete_chat(&self, chat: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/chats/{chat}")))).await
+    }
+
+    /// Starts the chat's bot session over: the messages stay, the bot reads only what follows.
+    pub async fn start_chat_over(&self, chat: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url(&format!("/api/chats/{chat}/fresh")))).await
     }
 
     /// A group chat of bots the person may use and other people of the server.

@@ -1199,6 +1199,29 @@
             }
           ],
           "description": "Set for a group chat: who is in it. `bot` is then only the first bot added and means nothing else."
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "An emoji the person put before the chat's name in their list."
+        },
+        "onTop": {
+          "type": "boolean",
+          "description": "Kept above the person's other chats with the bot."
+        },
+        "snoozedUntil": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Until when, in milliseconds since the epoch, the chat is out of the list. Clients show it again once the\ntime has passed; the person's next message in it brings it back at once."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Put away in the archive. The person's next message in it brings it back."
         }
       },
       "required": [
@@ -3239,9 +3262,36 @@
             "null"
           ],
           "default": null
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "One emoji; empty takes the icon away."
+        },
+        "onTop": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "archived": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "snoozedUntil": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Puts the chat out of the list until this time, in milliseconds since the epoch; 0 brings it back now."
         }
       },
-      "description": "`POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`."
+      "description": "`POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`. A new chat takes only `title`; a change sets what it\nnames and leaves the rest. Only `title` applies to a group chat."
     },
     "Provider": {
       "type": "object",

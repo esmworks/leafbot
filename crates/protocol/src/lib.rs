@@ -642,11 +642,23 @@ pub struct EditGroup {
     pub position: Option<i64>,
 }
 
-/// `POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`.
+/// `POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`. A new chat takes only `title`; a change sets what it
+/// names and leaves the rest. Only `title` applies to a group chat.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct EditChat {
     #[serde(default)]
     pub title: Option<String>,
+    /// One emoji; empty takes the icon away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_top: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
+    /// Puts the chat out of the list until this time, in milliseconds since the epoch; 0 brings it back now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<i64>,
 }
 
 /// A note a bot keeps. With `bot` it is about that bot's work; without, about the person, for all their bots.
@@ -801,6 +813,19 @@ pub struct Chat {
     /// Set for a group chat: who is in it. `bot` is then only the first bot added and means nothing else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<GroupInfo>,
+    /// An emoji the person put before the chat's name in their list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Kept above the person's other chats with the bot.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_top: bool,
+    /// Until when, in milliseconds since the epoch, the chat is out of the list. Clients show it again once the
+    /// time has passed; the person's next message in it brings it back at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<i64>,
+    /// Put away in the archive. The person's next message in it brings it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 
 /// Who is in a group chat. Members may not be able to see the owner's bots otherwise, so the bots come with what a

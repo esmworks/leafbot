@@ -29,7 +29,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/chats/{chat}/messages", post(send_message))
         .route("/api/chats/{chat}/stop", post(stop))
         .route("/api/chats/{chat}/continue", post(continue_turn))
-        .route("/api/chats/{chat}", axum::routing::patch(rename_chat).delete(delete_group_chat))
+        .route("/api/chats/{chat}", axum::routing::patch(edit_chat).delete(delete_chat))
+        .route("/api/chats/{chat}/fresh", post(start_chat_over))
         .route("/api/group-chats", post(create_group_chat))
         .route("/api/chats/{chat}/members", axum::routing::put(set_group_members))
         .route("/api/chats/{chat}/pin", axum::routing::put(set_pin))
@@ -536,6 +537,11 @@ pub(crate) async fn remove_chats(app: &crate::App, person: &str, chats: &[String
         chats.push(thread);
     }
     let chats = &chats[..];
+    // A finished run that wrote in a chat that goes is shown in its routine's own chat instead.
+    sqlx::query("UPDATE routine_runs SET chat = NULL WHERE chat IN (SELECT value FROM json_each(?))")
+        .bind(serde_json::to_string(chats)?)
+        .execute(&mut *app.hub.writer().await)
+        .await?;
     let hashes = app.hub.delete_chats(person, chats).await?;
     for chat in chats {
         // A group chat's bots also worked in a folder of the chat's own.
@@ -573,16 +579,20 @@ async fn create_chat(
     Ok(Json(app.hub.create_chat(&me.id, &bot.id, &title).await?))
 }
 
-async fn rename_chat(
+/// `PATCH /api/chats/{chat}`: a new title, icon, place on top, archive or snooze for one of the person's chats.
+async fn edit_chat(
     State(app): State<AppState>,
     axum::Extension(me): axum::Extension<Person>,
     Path(chat): Path<String>,
     b: Body<EditChat>,
 ) -> Result<Json<protocol::Chat>, Failure> {
-    let edit = body(b)?;
-    let chat = visible_chat(&app, &me, &chat).await?;
-    let title = name(edit.title.as_deref().unwrap_or(""), Key::ChatTitleLength, 120)?;
-    Ok(Json(app.hub.rename_chat(&chat.id, &title).await?))
+    Ok(Json(crate::chats::edit(&app, &me, &chat, body(b)?).await?))
+}
+
+/// `POST /api/chats/{chat}/fresh`: the chat's bot starts over, its messages stay.
+async fn start_chat_over(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<StatusCode, Failure> {
+    crate::chats::start_over(&app, &me, &chat).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Pins, unpins and orders bots in the person's own sidebar; any bot they may use, theirs or shared with them.
@@ -726,7 +736,7 @@ async fn state(State(app): State<AppState>, axum::Extension(me): axum::Extension
     }))
 }
 
-async fn visible_chat(app: &App, me: &Person, chat: &str) -> Result<crate::hub::ChatRow, Failure> {
+pub(crate) async fn visible_chat(app: &App, me: &Person, chat: &str) -> Result<crate::hub::ChatRow, Failure> {
     match app.hub.chat(chat).await? {
         Some(c) if c.owner == me.id => Ok(c),
         _ => Err(not_found()),
@@ -758,11 +768,13 @@ async fn set_group_members(
     Ok(Json(crate::group_chats::set_members(&app, &me, &chat, body(b)?).await?))
 }
 
-/// `DELETE /api/chats/{chat}`, for a group chat: its owner deletes it for everyone, a member leaves it.
-async fn delete_group_chat(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<StatusCode, Failure> {
+/// `DELETE /api/chats/{chat}`. The person's own chat goes with all it holds. A group chat's owner deletes it for
+/// everyone, a member leaves it.
+async fn delete_chat(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<StatusCode, Failure> {
     let chat = member_chat(&app, &me, &chat).await?;
     if !chat.group {
-        return Err(bad(Key::NotAGroupChat));
+        crate::chats::delete(&app, &me, &chat.id).await?;
+        return Ok(StatusCode::NO_CONTENT);
     }
     if chat.owner == me.id {
         app.runners.close(&chat.id).await;
@@ -886,7 +898,7 @@ async fn visible_message(app: &App, me: &Person, id: &str) -> Result<(ChatMessag
     Ok((message, chat))
 }
 
-fn busy(key: Key) -> Failure {
+pub(crate) fn busy(key: Key) -> Failure {
     Failure(StatusCode::CONFLICT, ErrorCode::Busy, key.into())
 }
 

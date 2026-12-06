@@ -50,6 +50,7 @@ pub mod vault;
 pub mod prices;
 pub mod telegram;
 pub mod chatapp;
+pub mod chats;
 mod discord;
 mod slack;
 mod teams;
