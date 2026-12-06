@@ -4,10 +4,15 @@
 //! named (the server checked it against the relying party), hands its hash to the key, and puts the key's answer into
 //! that JSON form. Only keys answer: there is no built-in authenticator (Touch ID) a program outside a browser may use
 //! for any site.
+//!
+//! The library hands back the key's authenticator data parsed, not as the bytes the key signed, and writing it out
+//! again need not give those bytes (it keeps three extensions and re-encodes the public key). So nothing signed over it
+//! is passed on unless the bytes are sure to be the same: a new credential always comes with no attestation (as
+//! WebAuthn lets a browser do), and a sign-in whose data carries extensions is refused.
 
 use authenticator::authenticatorservice::{AuthenticatorService, RegisterArgs, SignArgs};
 use authenticator::crypto::COSEAlgorithm;
-use authenticator::ctap2::attestation::{AAGuid, AttestationStatement};
+use authenticator::ctap2::attestation::{AAGuid, AttestationStatement, AuthenticatorDataFlags};
 use authenticator::ctap2::server::{
     AuthenticationExtensionsClientInputs, PublicKeyCredentialDescriptor, PublicKeyCredentialParameters, PublicKeyCredentialUserEntity,
     RelyingParty, ResidentKeyRequirement, Transport, UserVerificationRequirement,
@@ -75,9 +80,9 @@ pub fn start(
     });
     let client_data = prepared.client_data.clone();
     let started = match prepared.ceremony {
-        Ceremony::Create { args, attestation, cred_props } => {
+        Ceremony::Create { args, cred_props } => {
             let callback = StateCallback::new(Box::new(move |result: authenticator::Result<authenticator::RegisterResult>| {
-                done(result.map_err(failed).and_then(|r| created(r, &client_data, attestation, cred_props)));
+                done(result.map_err(failed).and_then(|r| created(r, &client_data, cred_props)));
             }));
             service.register(prepared.timeout_ms, args, status, callback)
         }
@@ -93,9 +98,7 @@ pub fn start(
 }
 
 enum Ceremony {
-    /// `attestation`: the key's own statement is kept (the page asked for it); otherwise it is left out, as browsers
-    /// do, so the page cannot tell which make of key this is.
-    Create { args: RegisterArgs, attestation: bool, cred_props: bool },
+    Create { args: RegisterArgs, cred_props: bool },
     /// `only`: the one credential the page allowed, for a key that does not name the credential it signed with.
     Get { args: SignArgs, only: Option<Vec<u8>> },
 }
@@ -201,7 +204,6 @@ fn prepare(r: &KeyRequest) -> Result<Prepared, KeyError> {
                 return Err(error("NotSupportedError", "None of the site's algorithms is one a security key knows."));
             }
             let cred_props = o.pointer("/extensions/credProps").and_then(Value::as_bool) == Some(true);
-            let attestation = matches!(o.get("attestation").and_then(Value::as_str), Some("direct" | "enterprise" | "indirect"));
             let args = RegisterArgs {
                 client_data_hash: hash,
                 relying_party: RelyingParty {
@@ -222,7 +224,7 @@ fn prepare(r: &KeyRequest) -> Result<Prepared, KeyError> {
                 pin: None,
                 use_ctap1_fallback: false,
             };
-            Ceremony::Create { args, attestation, cred_props }
+            Ceremony::Create { args, cred_props }
         }
         KeyCeremony::Get => {
             let allow_list = descriptors(o.get("allowCredentials"))?;
@@ -258,13 +260,18 @@ fn failed(e: AuthenticatorError) -> KeyError {
     }
 }
 
-fn created(result: authenticator::RegisterResult, client_data: &[u8], attestation: bool, cred_props: bool) -> Outcome {
+/// The new credential, with no attestation whatever the page asked: the key's statement signs its authenticator data,
+/// which cannot be passed on as the key wrote it (see the top). Nothing then signs that data, and the make of the key
+/// stays the owner's.
+fn created(result: authenticator::RegisterResult, client_data: &[u8], cred_props: bool) -> Outcome {
     let mut att = result.att_obj;
-    if !attestation {
-        att.att_stmt = AttestationStatement::None;
-        if let Some(data) = att.auth_data.credential_data.as_mut() {
-            data.aaguid = AAGuid([0; 16]);
-        }
+    att.att_stmt = AttestationStatement::None;
+    if let Some(data) = att.auth_data.credential_data.as_mut() {
+        data.aaguid = AAGuid([0; 16]);
+    }
+    // Extensions the library did not keep would be written as an empty map under this flag.
+    if !att.auth_data.extensions.has_some() {
+        att.auth_data.flags.remove(AuthenticatorDataFlags::EXTENSION_DATA);
     }
     let data = att.auth_data.credential_data.as_ref().ok_or_else(|| refused("The security key made no credential."))?;
     let id = B64.encode(&data.credential_id);
@@ -296,6 +303,11 @@ fn created(result: authenticator::RegisterResult, client_data: &[u8], attestatio
 
 fn signed(result: authenticator::SignResult, client_data: &[u8], only: Option<&[u8]>) -> Outcome {
     let a = result.assertion;
+    // The signature covers the authenticator data: with extensions in it, the data written out again may not be what
+    // the key signed. None were asked for, so a key that adds some is refused rather than sending a broken signature.
+    if a.auth_data.flags.contains(AuthenticatorDataFlags::EXTENSION_DATA) {
+        return Err(error("NotSupportedError", "The security key answered with data this app cannot pass on unchanged."));
+    }
     let credential = a.credentials.map(|c| c.id).or_else(|| only.map(<[u8]>::to_vec)).ok_or_else(|| refused("The security key did not say which credential it used."))?;
     let id = B64.encode(&credential);
     let mut response = json!({
@@ -347,7 +359,7 @@ mod tests {
                    "extensions": {"remoteDesktopClientOverride": {"origin": "https://login.example.com", "sameOriginWithAncestors": true}}}),
         );
         let p = prepare(&r).unwrap();
-        let Ceremony::Create { args, attestation, .. } = p.ceremony else { panic!("not a create") };
+        let Ceremony::Create { args, .. } = p.ceremony else { panic!("not a create") };
         assert_eq!(args.user.id, vec![1, 2, 3]);
         assert_eq!(args.pub_cred_params.len(), 1, "an algorithm no key knows is left out");
         assert_eq!(args.exclude_list[0].id, vec![4, 5, 6]);
@@ -355,7 +367,6 @@ mod tests {
         assert_eq!(args.resident_key_req, ResidentKeyRequirement::Required);
         assert_eq!(args.user_verification_req, UserVerificationRequirement::Required);
         assert_eq!(args.relying_party.id, "example.com");
-        assert!(!attestation, "no attestation unless the page asks");
         assert_eq!(args.client_data_hash, <[u8; 32]>::from(Sha256::digest(&p.client_data)));
         assert!(String::from_utf8(p.client_data).unwrap().contains(r#""origin":"https://login.example.com","crossOrigin":false"#));
     }
@@ -388,13 +399,43 @@ mod tests {
             attachment: authenticator::ctap2::server::AuthenticatorAttachment::CrossPlatform,
             extensions: Default::default(),
         };
-        let json: Value = serde_json::from_str(&created(result, b"{}", false, false).unwrap()).unwrap();
+        let json: Value = serde_json::from_str(&created(result, b"{}", false).unwrap()).unwrap();
         assert_eq!(json["id"], "QPf8WGwc0dEVXZWTCFRdig");
         assert_eq!(json["rawId"], json["id"]);
         assert_eq!(json["response"]["attestationObject"], att, "the same bytes as before");
         assert_eq!(json["response"]["publicKeyAlgorithm"], -7);
         assert!(json["response"]["publicKey"].as_str().is_some_and(|k| k.starts_with("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE")));
         assert!(json["response"].get("userHandle").is_none());
+    }
+
+    fn assertion(flags: AuthenticatorDataFlags) -> authenticator::SignResult {
+        authenticator::SignResult {
+            assertion: authenticator::Assertion {
+                credentials: None,
+                auth_data: authenticator::ctap2::attestation::AuthenticatorData {
+                    rp_id_hash: authenticator::ctap2::server::RpIdHash([7; 32]),
+                    flags,
+                    counter: 5,
+                    credential_data: None,
+                    extensions: Default::default(),
+                },
+                signature: vec![1, 2, 3],
+                user: None,
+            },
+            attachment: authenticator::ctap2::server::AuthenticatorAttachment::CrossPlatform,
+            extensions: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_sign_in_passes_on_the_bytes_the_key_signed_or_nothing() {
+        let plain: Value = serde_json::from_str(&signed(assertion(AuthenticatorDataFlags::USER_PRESENT), b"{}", Some(&[9])).unwrap()).unwrap();
+        let mut expected = vec![7u8; 32];
+        expected.extend([0x01, 0, 0, 0, 5]);
+        assert_eq!(plain["response"]["authenticatorData"], B64.encode(&expected));
+        assert_eq!(plain["id"], B64.encode([9]));
+        let with_extensions = assertion(AuthenticatorDataFlags::USER_PRESENT | AuthenticatorDataFlags::EXTENSION_DATA);
+        assert_eq!(signed(with_extensions, b"{}", Some(&[9])).err().unwrap().name, "NotSupportedError");
     }
 
     #[test]
