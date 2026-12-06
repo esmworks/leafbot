@@ -58,6 +58,7 @@ async fn a_concern_shows_on_the_waiting_card_and_stays_once_answered() {
     s.send(&chat, "n1", "clean up permit Bash \"rm -rf build\"").await;
     let card = pending(&mut feed).await;
     assert_eq!(card.review, None, "the card shows before the look");
+    assert_eq!(s.app.hub.last_person_text(&chat).await.unwrap(), "clean up permit Bash \"rm -rf build\"", "what the reviewer reads as the request");
     let looked = pending(&mut feed).await;
     assert_eq!(looked.id, card.id);
     let note = looked.review.clone().expect("a line from the reviewer");
