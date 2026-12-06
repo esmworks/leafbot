@@ -519,6 +519,7 @@ fn limits(p: &Pal, f: &BotPanel, l: &protocol::Limits) -> El {
             .gap(8.0)
             .child(el().key("limit-day").grow(1.0).child(panels::field(p, "limit-day", t!("botpage_limit_day"), &f.limit_day, false, |s| &mut s.bot_panel.limit_day)))
             .child(el().key("limit-month").grow(1.0).child(panels::field(p, "limit-month", t!("botpage_limit_month"), &f.limit_month, false, |s| &mut s.bot_panel.limit_month)))
+            .child(el().key("limit-turn").grow(1.0).child(panels::field(p, "limit-turn", t!("botpage_limit_turn"), &f.limit_turn, false, |s| &mut s.bot_panel.limit_turn)))
             .child(
                 el().key("limit-save").self_end().child(
                     session_view::dock::button(p, "limit-save", t!("botpage_save"), session_view::dock::Variant::Neutral, None, true)
@@ -526,6 +527,7 @@ fn limits(p: &Pal, f: &BotPanel, l: &protocol::Limits) -> El {
                 ),
             ),
     )
+    .child(text(t!("botpage_limit_turn_hint")).font(type_::LABEL).color(p.muted).wrap())
 }
 
 /// A field's label, and under it whatever the field is.

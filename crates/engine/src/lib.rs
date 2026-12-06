@@ -25,6 +25,9 @@ pub enum Event {
     ToolEnded { id: String, failed: bool },
     /// What the turn used, sent once just before it ends when the engine reports it.
     Usage(Usage),
+    /// What the turn has used so far, all of it each time, from an engine that reports it as the turn goes (Claude);
+    /// what keeps a turn to a spending limit. Not recorded: the turn's `Usage` holds it all.
+    Spent(Usage),
     /// The turn is over; no more events follow for it.
     Ended(End),
 }

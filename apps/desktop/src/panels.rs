@@ -105,6 +105,7 @@ pub struct BotPanel {
     pub limits: Option<protocol::Limits>,
     pub limit_day: TextEdit,
     pub limit_month: TextEdit,
+    pub limit_turn: TextEdit,
     /// The bot's Telegram link once read (`Some(None)`: not connected); only the bot's owner gets it.
     pub telegram: Option<Option<protocol::TelegramLink>>,
     pub telegram_token: TextEdit,
@@ -434,6 +435,7 @@ impl Host {
                     let text = |v: Option<f64>| edit(&v.map(|v| format!("{v:.2}")).unwrap_or_default());
                     self.bot_panel.limit_day = text(limits.today.limit_usd);
                     self.bot_panel.limit_month = text(limits.month.limit_usd);
+                    self.bot_panel.limit_turn = text(limits.turn_limit_usd);
                     self.bot_panel.limits = Some(limits);
                 }
             }
@@ -549,16 +551,17 @@ impl Host {
             }
             v.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0).ok_or_else(|| t!("panels_not_an_amount", value = t.text.trim()))
         };
-        let (daily, monthly) = match (read(&f.limit_day), read(&f.limit_month)) {
-            (Ok(d), Ok(m)) => (d, m),
-            (Err(e), _) | (_, Err(e)) => {
+        let (daily, monthly, turn) = match (read(&f.limit_day), read(&f.limit_month), read(&f.limit_turn)) {
+            (Ok(d), Ok(m), Ok(t)) => (d, m, t),
+            (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
                 self.said = Some(e);
                 return;
             }
         };
         let (api, bot) = (self.api.clone(), f.bot.clone());
         self.job(async move {
-            let l = api.set_bot_limits(&bot, &protocol::SetLimits { daily_limit_usd: Some(daily), monthly_limit_usd: Some(monthly) }).await?;
+            let limits = protocol::SetLimits { daily_limit_usd: Some(daily), monthly_limit_usd: Some(monthly), turn_limit_usd: Some(turn) };
+            let l = api.set_bot_limits(&bot, &limits).await?;
             Ok(Loaded::BotLimits(bot, l))
         });
         self.said = Some(t!("panels_limit_saved").into());

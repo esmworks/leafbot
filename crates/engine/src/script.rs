@@ -8,7 +8,8 @@
 //! fixed minutes, and a request for advice on a routine (it asks for "one JSON object and nothing else") with fixed advice, unless it holds `[plain]`, which is answered as any text is, so the fallback for an answer without JSON can be tried; `slow` writes slowly, `slowest` takes minutes. A turn that ends reports one
 //! token per character and costs a cent, or what follows `spend ` (`spend 2.5`). `permit Bash "git status"` (or `permit Edit
 //! "src/a.rs"`) asks the chat's permission gate for that step mid-turn and writes back what it decided; without a gate
-//! the step is allowed, as an agent with full access would have it.
+//! the step is allowed, as an agent with full access would have it. `spending 0.5` tells halfway that the turn has spent
+//! that much so far.
 
 use crate::{Decision, End, Event, Gate, ModelUsage, PermissionRequest, Usage};
 use std::collections::VecDeque;
@@ -90,6 +91,11 @@ impl Script {
         }
         for chunk in first.chunks(4) {
             self.queue.push_back(Event::Text(chunk.iter().collect()));
+        }
+        // `spending 0.5`: what the turn has spent so far, told halfway, as Claude tells it.
+        if let Some(usd) = text.split_once("spending ").and_then(|(_, rest)| rest.split_whitespace().next()?.parse::<f64>().ok()) {
+            let models = vec![ModelUsage { model: "script".into(), output_tokens: 1, cost_usd: Some(usd), ..Default::default() }];
+            self.queue.push_back(Event::Spent(Usage { models }));
         }
         let step = permit(asked);
         let mark = step.is_some().then(|| {
@@ -199,7 +205,7 @@ mod tests {
             match s.next_event().await.unwrap() {
                 Event::Text(t) => text.push_str(&t),
                 Event::ToolStarted { .. } => tools += 1,
-                Event::ToolEnded { .. } | Event::ToolTitled { .. } | Event::Thought(_) => {}
+                Event::ToolEnded { .. } | Event::ToolTitled { .. } | Event::Thought(_) | Event::Spent(_) => {}
                 Event::Usage(u) => assert_eq!(u.models[0].cost_usd, Some(0.01)),
                 Event::Ended(end) => {
                     assert_eq!(end, End::Done);

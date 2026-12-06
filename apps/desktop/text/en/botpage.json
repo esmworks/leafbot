@@ -50,6 +50,8 @@
   "botpage_level_talk": "Can talk",
   "botpage_limit_day": "Daily ($)",
   "botpage_limit_month": "Monthly ($)",
+  "botpage_limit_turn": "Per turn ($)",
+  "botpage_limit_turn_hint": "A turn that spends past its limit stops, and Continue carries it on. Only Claude tells what a turn spends as it goes, so on the other engines a turn is not stopped midway.",
   "botpage_limits": "Spending limit",
   "botpage_limits_hint": "When the limit is reached the bot starts no new work; work in progress finishes. Empty or 0 means no limit.",
   "botpage_manager": "Manager bot",

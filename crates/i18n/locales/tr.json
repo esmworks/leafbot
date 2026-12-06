@@ -138,6 +138,7 @@
   "routine_step_when": "{step}. adımın koşulunda aranacak kelime yok.",
   "limit_server_day": "Bu sunucunun bugünkü harcama sınırına ulaşıldı ({spent} / {limit}). Botlar yarın yeniden çalışır; ya da sahip veya bir yönetici sınırı Ayarlar › Kullanım'dan yükseltir.",
   "limit_server_month": "Bu sunucunun bu ayki harcama sınırına ulaşıldı ({spent} / {limit}). Botlar gelecek ay yeniden çalışır; ya da sahip veya bir yönetici sınırı Ayarlar › Kullanım'dan yükseltir.",
+  "limit_bot_turn": "{bot} botunun bu turu tur başına {limit} sınırına ulaştı ({spent} harcandı), bu yüzden durduruldu. Devam ettirirseniz yine o kadar harcayabilir; ya da sınırı botun sayfasından yükseltin.",
   "limit_bot_day": "{bot} botunun bugünkü harcama sınırına ulaşıldı ({spent} / {limit}). Yarın yeniden çalışır; ya da sınırı botun sayfasından yükseltin.",
   "limit_bot_month": "{bot} botunun bu ayki harcama sınırına ulaşıldı ({spent} / {limit}). Gelecek ay yeniden çalışır; ya da sınırı botun sayfasından yükseltin.",
   "limit_person_month": "Bu ayki harcama sınırınıza ulaşıldı ({spent} / {limit}). Sahip ya da bir yönetici yükseltebilir.",

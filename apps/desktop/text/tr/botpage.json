@@ -50,6 +50,8 @@
   "botpage_level_talk": "Konuşabilir",
   "botpage_limit_day": "Günlük ($)",
   "botpage_limit_month": "Aylık ($)",
+  "botpage_limit_turn": "Tur başına ($)",
+  "botpage_limit_turn_hint": "Sınırını aşan tur durur; Devam ile sürdürülür. Turun harcamasını tur sürerken yalnız Claude bildirir, öteki bağlantılarda tur yarıda durdurulamaz.",
   "botpage_limits": "Harcama sınırı",
   "botpage_limits_hint": "Sınıra ulaşınca bot yeni iş başlatmaz; süren iş biter. Boş ya da 0 sınır yok demektir.",
   "botpage_manager": "Yönetici bot",

@@ -286,6 +286,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     let mut answering = Origin::Person;
     let mut running = false;
     let mut session_saved = chat.session_started;
+    // Keeps the running turn to the bot's limit on one turn.
+    let mut watch = crate::turn_limit::Watch::default();
     let mut reload: Option<Box<ChatRow>> = None;
     let idle = app.config.idle_close;
     loop {
@@ -372,6 +374,10 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
             },
             event = driver.next_event(), if running => {
+                let event = match event {
+                    Some(event) => watch.pass(&app, &chat, &mut driver, event).await,
+                    None => None,
+                };
                 if let Some(event) = event
                     && let Some(message) = apply(&app, &chat, event).await
                 {
@@ -706,6 +712,8 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
     let chat = row.id.as_str();
     let result = match &event {
         Event::Usage(usage) => crate::usage::record(app, row, usage).await,
+        // Checked against the turn's limit before it gets here.
+        Event::Spent(_) => Ok(()),
         Event::Text(t) => app.hub.text(chat, t).await,
         Event::Thought(t) => app.hub.thought(chat, t).await,
         Event::ToolStarted { id, name } => app.hub.tool(chat, id, Some(name), ToolStatus::Running).await,

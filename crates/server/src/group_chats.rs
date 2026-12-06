@@ -223,6 +223,8 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
     let mut queue: VecDeque<Turn> = VecDeque::new();
     let mut running: Option<Running> = None;
     let mut said_limit: Option<String> = None;
+    // Keeps the running turn to its bot's limit on one turn.
+    let mut watch = crate::turn_limit::Watch::default();
     let idle = app.config.idle_close;
     loop {
         if running.is_none()
@@ -269,6 +271,10 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
             event = next_event(&mut open, running.as_ref()), if running.is_some() => {
                 let Some(r) = running.as_ref() else { continue };
                 let Some(o) = open.get_mut(&r.bot) else { running = None; continue };
+                let event = match event {
+                    Some(event) => watch.pass(&app, &o.row, &mut o.driver, event).await,
+                    None => None,
+                };
                 if let Some(event) = event
                     && let Some(message) = crate::runner::apply(&app, &o.row, event).await
                 {

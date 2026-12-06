@@ -2802,9 +2802,14 @@ pub struct EditServerSettings {
 pub struct Limits {
     pub today: Spend,
     pub month: Spend,
+    /// A bot's limit on one turn, in US dollars; a turn that passes it stops. Kept only to engines that tell what a
+    /// turn spends as it goes (Claude).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_limit_usd: Option<f64>,
 }
 
-/// `PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: both limits at once; none or 0 is no limit.
+/// `PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: the limits at once; none or 0 is no limit. A
+/// person has no turn limit.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SetLimits {
@@ -2812,6 +2817,8 @@ pub struct SetLimits {
     pub daily_limit_usd: Option<f64>,
     #[serde(default)]
     pub monthly_limit_usd: Option<f64>,
+    #[serde(default)]
+    pub turn_limit_usd: Option<f64>,
 }
 
 /// `GET`, `PUT` and `POST .../pair` on `/api/bots/{bot}/telegram`: the Telegram bot a bot answers through. The token

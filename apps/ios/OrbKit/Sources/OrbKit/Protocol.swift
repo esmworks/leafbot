@@ -3390,21 +3390,28 @@ public struct EditServerSettings: Codable, Sendable, Equatable {
 public struct Limits: Codable, Sendable, Equatable {
     public var today: Spend
     public var month: Spend
+    /// A bot's limit on one turn, in US dollars; a turn that passes it stops. Kept only to engines that tell what a
+    /// turn spends as it goes (Claude).
+    public var turnLimitUsd: Double?
 
-    public init(today: Spend, month: Spend) {
+    public init(today: Spend, month: Spend, turnLimitUsd: Double? = nil) {
         self.today = today
         self.month = month
+        self.turnLimitUsd = turnLimitUsd
     }
 }
 
-/// `PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: both limits at once; none or 0 is no limit.
+/// `PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: the limits at once; none or 0 is no limit. A
+/// person has no turn limit.
 public struct SetLimits: Codable, Sendable, Equatable {
     public var dailyLimitUsd: Double?
     public var monthlyLimitUsd: Double?
+    public var turnLimitUsd: Double?
 
-    public init(dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil) {
+    public init(dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, turnLimitUsd: Double? = nil) {
         self.dailyLimitUsd = dailyLimitUsd
         self.monthlyLimitUsd = monthlyLimitUsd
+        self.turnLimitUsd = turnLimitUsd
     }
 }
 

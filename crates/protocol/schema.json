@@ -5197,6 +5197,14 @@
         },
         "month": {
           "$ref": "#/$defs/Spend"
+        },
+        "turnLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "A bot's limit on one turn, in US dollars; a turn that passes it stops. Kept only to engines that tell what a\nturn spends as it goes (Claude)."
         }
       },
       "required": [
@@ -5223,9 +5231,17 @@
           ],
           "format": "double",
           "default": null
+        },
+        "turnLimitUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
         }
       },
-      "description": "`PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: both limits at once; none or 0 is no limit."
+      "description": "`PUT /api/bots/{bot}/limits` and `PUT /api/people/{person}/limits`: the limits at once; none or 0 is no limit. A\nperson has no turn limit."
     },
     "TelegramLink": {
       "type": "object",

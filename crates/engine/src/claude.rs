@@ -452,12 +452,16 @@ pub struct Parser {
     /// What this process had used per model at its last `result`. The CLI reports totals since the process
     /// started, so a turn's share is the difference.
     used: std::collections::HashMap<String, ModelUsage>,
+    /// What each model call of this turn used, by the call's message id: the CLI can repeat a message, with its
+    /// usage, once for each of its blocks.
+    spent: std::collections::HashMap<String, ModelUsage>,
 }
 
 impl Parser {
     pub fn begin_turn(&mut self) {
         self.turns += 1;
         self.stop_requested = false;
+        self.spent.clear();
         self.text_blocks = 0;
         self.separate_next = false;
     }
@@ -472,7 +476,14 @@ impl Parser {
         match v["type"].as_str().unwrap_or("") {
             "stream_event" if top_level => self.stream_event(&v["event"]),
             "user" if top_level => tool_results(&v),
-            "assistant" if top_level => tool_titles(&v),
+            // A sub-agent's calls cost the turn too.
+            "assistant" => {
+                let mut out = self.spending(&v["message"]);
+                if top_level {
+                    out.extend(tool_titles(&v));
+                }
+                out
+            }
             "control_request" if self.gated => ask(&v).into_iter().collect(),
             "control_request" => allow(&v).into_iter().collect(),
             "system" if v["subtype"] == "init" => {
@@ -537,6 +548,39 @@ impl Parser {
 
     /// The turn's share of the totals in a `result` line: each model's totals less those at the last one. A total
     /// smaller than the one kept means the counting started over, so it is the turn's share whole.
+    /// What the turn has used so far, once a model call's message tells more of it.
+    fn spending(&mut self, message: &Value) -> Vec<Output> {
+        let (Some(id), Some(model)) = (message["id"].as_str(), message["model"].as_str()) else { return vec![] };
+        let u = &message["usage"];
+        let n = |k: &str| u[k].as_u64().unwrap_or(0);
+        let call = ModelUsage {
+            model: model.to_owned(),
+            input_tokens: n("input_tokens"),
+            output_tokens: n("output_tokens"),
+            cache_read_tokens: n("cache_read_input_tokens"),
+            cache_write_tokens: n("cache_creation_input_tokens"),
+            cost_usd: None,
+        };
+        if call.is_empty() || self.spent.get(id) == Some(&call) {
+            return vec![];
+        }
+        self.spent.insert(id.to_owned(), call);
+        let mut models: Vec<ModelUsage> = vec![];
+        for c in self.spent.values() {
+            match models.iter_mut().find(|m| m.model == c.model) {
+                Some(m) => {
+                    m.input_tokens += c.input_tokens;
+                    m.output_tokens += c.output_tokens;
+                    m.cache_read_tokens += c.cache_read_tokens;
+                    m.cache_write_tokens += c.cache_write_tokens;
+                }
+                None => models.push(c.clone()),
+            }
+        }
+        models.sort_by(|a, b| a.model.cmp(&b.model));
+        vec![Output::Event(Event::Spent(Usage { models }))]
+    }
+
     fn usage(&mut self, v: &Value) -> Option<Usage> {
         let totals = v["modelUsage"].as_object()?;
         let mut models = vec![];
@@ -912,5 +956,27 @@ mod tests {
         assert_eq!(never, ["Bash"]);
         let none = ChatSetup { tools_only: Some(vec!["mcp__gmail__*".into()]), ..Default::default() };
         assert_eq!(own_tools(&none).0.unwrap(), Vec::<String>::new(), "only another server's tools: none of its own");
+    }
+
+    #[test]
+    fn a_turn_tells_what_it_has_spent_once_for_each_model_call_its_sub_agents_too() {
+        let mut p = Parser::default();
+        p.begin_turn();
+        let line = |id: &str, model: &str, out: u64, parent: &str| {
+            format!(
+                r#"{{"type":"assistant","parent_tool_use_id":{parent},"message":{{"id":"{id}","model":"{model}","content":[],"usage":{{"input_tokens":10,"output_tokens":{out},"cache_read_input_tokens":100,"cache_creation_input_tokens":5}}}}}}"#
+            )
+        };
+        let spent = |out: Vec<Output>| match out.as_slice() {
+            [Output::Event(Event::Spent(u))] => u.models.iter().map(|m| (m.model.clone(), m.input_tokens, m.output_tokens, m.cache_read_tokens)).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(spent(p.feed(&line("m1", "claude-a", 3, "null"))), [("claude-a".into(), 10, 3, 100)]);
+        assert!(p.feed(&line("m1", "claude-a", 3, "null")).is_empty(), "a message repeated for its next block counts once");
+        assert_eq!(spent(p.feed(&line("m1", "claude-a", 7, "null"))), [("claude-a".into(), 10, 7, 100)], "a later copy tells more");
+        assert_eq!(spent(p.feed(&line("m2", "claude-a", 1, "\"tool-1\""))), [("claude-a".into(), 20, 8, 200)]);
+        assert_eq!(spent(p.feed(&line("m3", "claude-b", 1, "null"))).len(), 2);
+        p.begin_turn();
+        assert_eq!(spent(p.feed(&line("m4", "claude-a", 1, "null"))), [("claude-a".into(), 10, 1, 100)], "each turn its own");
     }
 }

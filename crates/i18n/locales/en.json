@@ -138,6 +138,7 @@
   "routine_step_when": "Step {step}'s condition has no words to look for.",
   "limit_server_day": "Today's spending limit for this server is reached ({spent} of {limit}). The bots work again tomorrow, or the owner or an admin raises it in Settings › Usage.",
   "limit_server_month": "This month's spending limit for this server is reached ({spent} of {limit}). The bots work again next month, or the owner or an admin raises it in Settings › Usage.",
+  "limit_bot_turn": "This turn of {bot} reached its limit of {limit} a turn ({spent} spent), so it was stopped. Carry it on to let it spend that much again, or raise the limit on its page.",
   "limit_bot_day": "{bot}'s spending limit for today is reached ({spent} of {limit}). It works again tomorrow, or raise the limit on its page.",
   "limit_bot_month": "{bot}'s spending limit for this month is reached ({spent} of {limit}). It works again next month, or raise the limit on its page.",
   "limit_person_month": "Your spending limit for this month is reached ({spent} of {limit}). The owner or an admin can raise it.",

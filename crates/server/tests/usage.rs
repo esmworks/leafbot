@@ -161,3 +161,35 @@ async fn a_member_sees_only_their_own_spending_and_changes_no_limits() {
     assert_eq!(p.monthly_limit_usd, Some(2.5));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_turn_that_spends_past_its_bots_turn_limit_is_stopped_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let mut feed = s.connect(None).await;
+    let (status, body) = call(&s, "PUT", &format!("/api/bots/{bot}/limits"), Some(json!({ "turnLimitUsd": 0.5 })), None).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(serde_json::from_str::<Limits>(&body).unwrap().turn_limit_usd, Some(0.5));
+
+    s.send(&chat, "a", "a long one, spending 0.4 so far").await;
+    let (_, m) = feed.until_bot_message().await;
+    assert_eq!(m.status, protocol::MessageStatus::Done, "within its limit: {m:?}");
+
+    s.send(&chat, "b", "a long one, spending 0.6 so far").await;
+    let (_, m) = feed.until_bot_message().await;
+    assert_eq!(m.status, protocol::MessageStatus::Failed, "{m:?}");
+    assert!(m.error.as_deref().unwrap().contains("reached its limit of $0.50 a turn ($0.60 spent)"), "{m:?}");
+
+    // The next turn starts: the limit is on one turn, not on the day.
+    s.send(&chat, "c", "short").await;
+    let (_, m) = feed.until_bot_message().await;
+    assert_eq!(m.status, protocol::MessageStatus::Done);
+
+    assert_eq!(call(&s, "PUT", &format!("/api/bots/{bot}/limits"), Some(json!({ "turnLimitUsd": -1 })), None).await.0, 400);
+    let (status, body) = call(&s, "PUT", &format!("/api/bots/{bot}/limits"), Some(json!({ "dailyLimitUsd": 3 })), None).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(serde_json::from_str::<Limits>(&body).unwrap().turn_limit_usd, None, "the limits are set together");
+    s.shutdown().await;
+}

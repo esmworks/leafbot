@@ -107,7 +107,7 @@ impl Host {
         let api = self.api.clone();
         let days = self.settings.usage.days();
         self.job(async move {
-            api.set_person_limits(&person, &SetLimits { monthly_limit_usd: Some(monthly), daily_limit_usd: None }).await?;
+            api.set_person_limits(&person, &SetLimits { monthly_limit_usd: Some(monthly), daily_limit_usd: None, turn_limit_usd: None }).await?;
             Ok(Loaded::Usage(api.usage(days, None).await?, api.server_settings().await?))
         });
     }

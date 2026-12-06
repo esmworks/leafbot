@@ -74,8 +74,8 @@ pub fn check_limit(usd: Option<f64>) -> Result<Option<f64>, Text> {
         None => Ok(None),
         Some(v) if !v.is_finite() || !(0.0..=MAX_LIMIT_USD).contains(&v) => Err(Key::LimitRange.into()),
         Some(v) if v == 0.0 => Ok(None),
-        // Kept to the cent, as it is shown.
-        Some(v) => Ok(Some((v * 100.0).round() / 100.0)),
+        // Kept to the cent, as it is shown; one under a cent is a cent, not a limit of nothing that stops everything.
+        Some(v) => Ok(Some(((v * 100.0).round() / 100.0).max(0.01))),
     }
 }
 
@@ -248,15 +248,18 @@ pub async fn of_bot(app: &App, bot: &str) -> anyhow::Result<Limits> {
     Ok(Limits {
         today: Spend { cost_usd: spent(app, day, Some(bot), None).await?, limit_usd: daily },
         month: Spend { cost_usd: spent(app, month, Some(bot), None).await?, limit_usd: monthly },
+        turn_limit_usd: crate::turn_limit::of_bot(app, bot).await?,
     })
 }
 
 pub async fn set_bot(app: &App, bot: &str, l: SetLimits) -> Result<Limits, crate::api::Failure> {
     let daily = check_limit(l.daily_limit_usd).map_err(crate::api::bad)?;
     let monthly = check_limit(l.monthly_limit_usd).map_err(crate::api::bad)?;
-    sqlx::query("UPDATE bots SET daily_limit_usd = ?, monthly_limit_usd = ? WHERE id = ?")
+    let turn = check_limit(l.turn_limit_usd).map_err(crate::api::bad)?;
+    sqlx::query("UPDATE bots SET daily_limit_usd = ?, monthly_limit_usd = ?, turn_limit_usd = ? WHERE id = ?")
         .bind(daily)
         .bind(monthly)
+        .bind(turn)
         .bind(bot)
         .execute(&mut *app.hub.writer().await)
         .await
@@ -272,6 +275,7 @@ pub async fn of_person(app: &App, person: &str) -> anyhow::Result<Limits> {
     Ok(Limits {
         today: Spend { cost_usd: spent(app, day, None, Some(person)).await?, limit_usd: None },
         month: Spend { cost_usd: spent(app, month, None, Some(person)).await?, limit_usd: limit },
+        turn_limit_usd: None,
     })
 }
 
@@ -456,6 +460,7 @@ mod tests {
     fn limits_are_kept_to_the_cent_and_zero_is_none() {
         assert_eq!(check_limit(Some(12.345)).unwrap(), Some(12.35));
         assert_eq!(check_limit(Some(0.0)).unwrap(), None);
+        assert_eq!(check_limit(Some(0.004)).unwrap(), Some(0.01));
         assert_eq!(check_limit(None).unwrap(), None);
         assert!(check_limit(Some(-1.0)).is_err());
         assert!(check_limit(Some(f64::NAN)).is_err());
