@@ -86,6 +86,18 @@ async fn site() -> String {
                 ([("content-type", "image/svg+xml")], r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#)
             }),
         )
+        // Suggestions fetched once typing pauses, as search fields do.
+        .route(
+            "/search",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Search</title></head><body><label for="q">Search</label><input id="q"><p id="hint"></p>
+                       <script>let timer; document.getElementById('q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() =>
+                         fetch('/suggest').then(r => r.text()).then(t => { document.getElementById('hint').textContent = 'Suggestion ' + t + ' ' + e.target.value; }), 300); };</script></body></html>"#,
+                )
+            }),
+        )
+        .route("/suggest", get(|| async { "kettle" }))
         .route("/shop", get(|| async { Html(r#"<html><head><title>Shop</title></head><body><a href="/kettle">Blue kettle</a></body></html>"#) }))
         // A page that keeps a request open for as long as it is shown and asks again every moment, as live feeds do.
         .route(
@@ -243,6 +255,9 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     }
 }
 
+/// Well under the 8 seconds the slow picture takes and the 30 the open request is kept, with room for a slow machine.
+const PICTURE_HELD: std::time::Duration = std::time::Duration::from_secs(6);
+
 #[tokio::test]
 async fn a_step_reads_what_the_page_fetches_after_it_and_waits_neither_for_pictures_nor_for_a_request_kept_open() {
     if let Err(why) = server::browser::find_binary() {
@@ -258,17 +273,21 @@ async fn a_step_reads_what_the_page_fetches_after_it_and_waits_neither_for_pictu
     let started = std::time::Instant::now();
     let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/kettle") })).await;
     assert!(!failed && page.contains("Price 39 EUR"), "{page}");
-    assert!(started.elapsed() < std::time::Duration::from_secs(4), "the picture held the step: {:?}", started.elapsed());
+    assert!(started.elapsed() < PICTURE_HELD, "the picture held the step: {:?}", started.elapsed());
 
     let (_, shop) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/shop") })).await;
     let started = std::time::Instant::now();
     let (failed, page) = call(&s, &key, "browser_click", json!({ "n": number_of(&shop, "link \"Blue kettle\"") })).await;
     assert!(!failed && page.contains("Price 39 EUR"), "{page}");
-    assert!(started.elapsed() < std::time::Duration::from_secs(4), "the picture held the step: {:?}", started.elapsed());
+    assert!(started.elapsed() < PICTURE_HELD, "the picture held the step: {:?}", started.elapsed());
 
     let started = std::time::Instant::now();
     let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/live") })).await;
     assert!(!failed && page.contains("Live score"), "{page}");
-    assert!(started.elapsed() < std::time::Duration::from_secs(4), "an open request held the step: {:?}", started.elapsed());
+    assert!(started.elapsed() < PICTURE_HELD, "an open request held the step: {:?}", started.elapsed());
+
+    let (_, search) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/search") })).await;
+    let (failed, page) = call(&s, &key, "browser_type", json!({ "n": number_of(&search, "input"), "text": "blue" })).await;
+    assert!(!failed && page.contains("Suggestion kettle blue"), "{page}");
     s.shutdown().await;
 }

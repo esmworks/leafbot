@@ -5,7 +5,7 @@
 //! desktop instead (`computer::browser_link`), where the person can watch it and take over.
 
 use crate::App;
-use crate::browser_requests::{BUSY, StepRequests, Wait};
+use crate::browser_requests::{BUSY, REACT, StepRequests, Wait};
 use crate::mcp::{Caller, Tool};
 use anyhow::{Context, bail};
 use futures_util::{SinkExt, StreamExt};
@@ -272,13 +272,14 @@ impl Session {
     }
 
     /// After a step: waits while the requests it started are open and, when it sent the page elsewhere, until the new
-    /// page is shown (`browser_requests`). Pictures go on loading. False when the new page had not come within `LOAD`.
-    async fn settle(&mut self) -> anyhow::Result<bool> {
+    /// page is shown (`browser_requests`), and for at least `floor`. Pictures go on loading. False when the new page
+    /// had not come within `LOAD`.
+    async fn settle(&mut self, floor: Duration) -> anyhow::Result<bool> {
         let start = Instant::now();
         let shown = loop {
             let Some(step) = &self.step else { break true };
             let now = Instant::now();
-            let wait = step.wait(start, now);
+            let wait = step.wait(start, floor, now);
             let limit = match wait {
                 Wait::Done => break true,
                 Wait::Moving => LOAD,
@@ -653,7 +654,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                     s.wait_loaded(Duration::from_secs(5)).await?;
                     bail!("The page could not be opened: {e}");
                 }
-                let shown = s.settle().await?;
+                let shown = s.settle(Duration::ZERO).await?;
                 page(s, shown).await
             })
             .await
@@ -676,7 +677,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                     s.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
                     s.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
                 }
-                let loaded = s.settle().await?;
+                let loaded = s.settle(REACT).await?;
                 page(s, loaded).await
             })
             .await
@@ -707,7 +708,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                     s.call("Input.dispatchKeyEvent", key("keyDown")).await?;
                     s.call("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13 })).await?;
                 }
-                let loaded = s.settle().await?;
+                let loaded = s.settle(REACT).await?;
                 page(s, loaded).await
             })
             .await
@@ -721,7 +722,8 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 };
                 s.quiet().await?;
                 s.call("Page.navigateToHistoryEntry", json!({ "entryId": entry })).await?;
-                let loaded = s.settle().await?;
+                // Going back starts at once, with nothing on a timer to give time to.
+                let loaded = s.settle(Duration::ZERO).await?;
                 page(s, loaded).await
             })
             .await
