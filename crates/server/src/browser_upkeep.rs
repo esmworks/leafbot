@@ -1,0 +1,143 @@
+//! Keeping the bots' browsers small on the desktop app's own server, where they share the person's computer: a
+//! browser left alone is closed after a few minutes rather than ten, after half a minute while the computer runs low
+//! on memory, and the windows a site opens on its own are closed, since the bot drives only its one page and nobody
+//! sees the others. A server elsewhere keeps its browsers as before.
+
+use std::collections::HashSet;
+use std::time::Duration;
+
+/// How long a browser left alone stays open on the desktop app's own server.
+pub const LOCAL_IDLE: Duration = Duration::from_secs(3 * 60);
+/// The same while the computer runs low on memory.
+pub const LOW_MEMORY_IDLE: Duration = Duration::from_secs(30);
+
+/// How long a browser left alone stays open, now.
+pub async fn idle(app: &crate::App) -> Duration {
+    if !app.config.local {
+        return crate::browser::IDLE;
+    }
+    idle_for(memory_low().await)
+}
+
+fn idle_for(low: bool) -> Duration {
+    if low { LOW_MEMORY_IDLE } else { LOCAL_IDLE }
+}
+
+/// Whether the computer runs low on memory: the system says so on a Mac, and less than a tenth is available on Linux.
+async fn memory_low() -> bool {
+    if cfg!(target_os = "macos") {
+        let asked = tokio::process::Command::new("/usr/sbin/sysctl").args(["-n", "kern.memorystatus_vm_pressure_level"]).kill_on_drop(true).output();
+        match tokio::time::timeout(Duration::from_secs(5), asked).await {
+            Ok(Ok(out)) if out.status.success() => mac_pressed(&String::from_utf8_lossy(&out.stdout)),
+            _ => false,
+        }
+    } else {
+        tokio::fs::read_to_string("/proc/meminfo").await.is_ok_and(|text| linux_low(&text))
+    }
+}
+
+/// The Mac's pressure level: 1 normal, 2 warning, 4 critical.
+fn mac_pressed(level: &str) -> bool {
+    level.trim().parse::<u32>().is_ok_and(|l| l >= 2)
+}
+
+fn linux_low(meminfo: &str) -> bool {
+    let field = |name: &str| {
+        meminfo.lines().find_map(|l| l.strip_prefix(name)?.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+    };
+    match (field("MemAvailable:"), field("MemTotal:")) {
+        (Some(available), Some(total)) if total > 0 => available * 10 < total,
+        _ => false,
+    }
+}
+
+/// The pages of a browser the server started besides the one the bot drives. One that a site opened in a step is
+/// closed at the end of the next, so a window that finishes its work and closes itself is given that long.
+pub struct Strays {
+    port: u16,
+    driven: String,
+    seen: HashSet<String>,
+}
+
+impl Strays {
+    /// For the browser listening on `port`, whose page `driven` (its DevTools address) the bot drives.
+    pub fn new(port: u16, driven: &str) -> Self {
+        Strays { port, driven: driven.rsplit('/').next().unwrap_or_default().to_owned(), seen: HashSet::new() }
+    }
+
+    /// Closes the other pages seen at the last sweep and still open. A failure leaves them for the browser's own end.
+    pub async fn sweep(&mut self, http: &reqwest::Client) {
+        let listed = async {
+            let r = http.get(format!("http://127.0.0.1:{}/json/list", self.port)).timeout(Duration::from_secs(5)).send().await?;
+            r.json::<serde_json::Value>().await
+        };
+        let Ok(targets) = listed.await else { return };
+        let others: HashSet<String> = targets
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| t["type"] == "page")
+            .filter_map(|t| t["id"].as_str())
+            .filter(|id| *id != self.driven)
+            .map(str::to_owned)
+            .collect();
+        for id in others.intersection(&self.seen) {
+            let _ = http.get(format!("http://127.0.0.1:{}/json/close/{id}", self.port)).timeout(Duration::from_secs(5)).send().await;
+        }
+        self.seen = others.difference(&self.seen).cloned().collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn low_memory_is_read_from_the_system() {
+        assert!(!mac_pressed("1\n") && mac_pressed("2\n") && mac_pressed("4") && !mac_pressed("garbage"));
+        assert!(linux_low("MemTotal:       16000000 kB\nMemFree: 1 kB\nMemAvailable:    1000000 kB\n"));
+        assert!(!linux_low("MemTotal:       16000000 kB\nMemAvailable:    8000000 kB\n"));
+        assert!(!linux_low("nothing here"));
+        assert_eq!((idle_for(false), idle_for(true)), (LOCAL_IDLE, LOW_MEMORY_IDLE));
+        assert!(LOCAL_IDLE < crate::browser::IDLE);
+    }
+
+    #[tokio::test]
+    async fn a_page_a_site_opened_is_closed_at_the_end_of_the_next_step_and_the_drivens_never() {
+        use axum::extract::{Path, State};
+        use axum::routing::get;
+        type Shared = Arc<Mutex<(Vec<&'static str>, Vec<String>)>>;
+        let state: Shared = Arc::new(Mutex::new((vec!["driven", "popup"], vec![])));
+        let router = axum::Router::new()
+            .route(
+                "/json/list",
+                get(|State(s): State<Shared>| async move {
+                    let open = s.lock().unwrap().0.clone();
+                    let mut list: Vec<serde_json::Value> = open.iter().map(|id| serde_json::json!({ "id": id, "type": "page" })).collect();
+                    list.push(serde_json::json!({ "id": "worker", "type": "service_worker" }));
+                    axum::Json(serde_json::Value::Array(list))
+                }),
+            )
+            .route(
+                "/json/close/{id}",
+                get(|State(s): State<Shared>, Path(id): Path<String>| async move {
+                    let mut s = s.lock().unwrap();
+                    s.0.retain(|o| *o != id);
+                    s.1.push(id);
+                }),
+            )
+            .with_state(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let http = reqwest::Client::new();
+        let mut strays = Strays::new(port, "ws://127.0.0.1:1/devtools/page/driven");
+        strays.sweep(&http).await;
+        assert!(state.lock().unwrap().1.is_empty(), "the step that opened it keeps it");
+        strays.sweep(&http).await;
+        assert_eq!(state.lock().unwrap().1, vec!["popup".to_owned()]);
+        assert_eq!(state.lock().unwrap().0, vec!["driven"]);
+    }
+}

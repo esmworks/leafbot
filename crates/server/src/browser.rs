@@ -178,6 +178,8 @@ struct Session {
     /// The connection failed or a call hung: the browser is not trusted any more and is started anew.
     broken: bool,
     last_used: Instant,
+    /// The windows a site opened, closed on the desktop app's own server (`browser_upkeep`).
+    strays: Option<crate::browser_upkeep::Strays>,
 }
 
 impl Session {
@@ -371,14 +373,15 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     command.kill_on_drop(true).process_group(0);
     let mut child = command.spawn().with_context(|| format!("Cannot start {}", binary.display()))?;
     let pid = child.id().context("The browser ended at once.")?;
-    let ws = match connect(app, &mut child).await {
-        Ok(ws) => ws,
+    let (ws, port, page) = match connect(app, &mut child).await {
+        Ok(found) => found,
         Err(e) => {
             stop(&mut child, pid).await;
             return Err(e);
         }
     };
-    let mut session = Session { local: Some((child, pid)), ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now() };
+    let strays = app.config.local.then(|| crate::browser_upkeep::Strays::new(port, &page));
+    let mut session = Session { local: Some((child, pid)), ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now(), strays };
     let ready = async {
         session.call("Page.enable", json!({})).await?;
         session.call("Emulation.setDeviceMetricsOverride", json!({ "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false })).await?;
@@ -396,8 +399,8 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     }
 }
 
-/// Waits for the browser to say where it listens, and connects to its page.
-async fn connect(app: &App, child: &mut Child) -> anyhow::Result<Socket> {
+/// Waits for the browser to say where it listens, and connects to its page; gives the port and the page's address too.
+async fn connect(app: &App, child: &mut Child) -> anyhow::Result<(Socket, u16, String)> {
     let stderr = child.stderr.take().context("no browser output")?;
     let mut lines = BufReader::new(stderr).lines();
     let mut seen = vec![];
@@ -426,7 +429,7 @@ async fn connect(app: &App, child: &mut Child) -> anyhow::Result<Socket> {
     let page = targets.as_array().and_then(|t| t.iter().find(|t| t["type"] == "page")).and_then(|t| t["webSocketDebuggerUrl"].as_str()).context("The browser has no page")?.to_owned();
     let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
     let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::client_async(page.as_str(), Box::new(tcp) as Box<dyn Wire>)).await.context("The page did not answer")??;
-    Ok(ws)
+    Ok((ws, port, page))
 }
 
 /// Connects to the Chrome on the bot's computer. Its window is the person's to size; files it is asked to keep go to
@@ -434,7 +437,7 @@ async fn connect(app: &App, child: &mut Child) -> anyhow::Result<Socket> {
 async fn launch_desktop(app: &App, bot: &str) -> anyhow::Result<Session> {
     let (url, pipe) = crate::computer::browser_link::open(app, bot).await?;
     let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::client_async(url.as_str(), Box::new(pipe) as Box<dyn Wire>)).await.context("The browser's page did not answer")??;
-    let mut session = Session { local: None, ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now() };
+    let mut session = Session { local: None, ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now(), strays: None };
     let ready = async {
         session.call("Page.enable", json!({})).await?;
         let _ = session.call("Page.bringToFront", json!({})).await;
@@ -528,7 +531,7 @@ pub fn spawn_reaper(app: Arc<App>) -> tokio::task::JoinHandle<()> {
             if stop {
                 return;
             }
-            app.browsers.close_idle(IDLE).await;
+            app.browsers.close_idle(crate::browser_upkeep::idle(&app).await).await;
         }
     })
 }
@@ -553,6 +556,9 @@ async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&mut Session)
     let done = work(session).await;
     // A step that failed part way still stops watching the page's requests.
     session.unwatch().await;
+    if let Some(strays) = session.strays.as_mut() {
+        strays.sweep(&app.http).await;
+    }
     session.last_used = Instant::now();
     if session.broken
         && let Some(dead) = slot.session.take()

@@ -39,6 +39,9 @@ async fn turn_browser(s: &Server, bot: &str, on: bool) -> protocol::Bot {
     serde_json::from_str(&body).unwrap()
 }
 
+/// How often a window the site opened has asked it something.
+static PINGS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// A site of ours: a page with a link, one with a form that answers in the page, and a plain second page.
 async fn site() -> String {
     use axum::response::Html;
@@ -98,6 +101,19 @@ async fn site() -> String {
             }),
         )
         .route("/suggest", get(|| async { "kettle" }))
+        // A button that opens a window of the site's own, which asks the site something every moment while it is open.
+        .route("/opener", get(|| async { Html(r#"<html><head><title>Opener</title></head><body><button onclick="window.open('/beacon')">Open window</button></body></html>"#) }))
+        .route(
+            "/beacon",
+            get(|| async { Html(r#"<html><head><title>Beacon</title></head><body><script>setInterval(() => fetch('/ping').catch(() => {}), 100);</script></body></html>"#) }),
+        )
+        .route(
+            "/ping",
+            get(|| async {
+                PINGS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                "-"
+            }),
+        )
         .route("/shop", get(|| async { Html(r#"<html><head><title>Shop</title></head><body><a href="/kettle">Blue kettle</a></body></html>"#) }))
         // A page that keeps a request open for as long as it is shown and asks again every moment, as live feeds do.
         .route(
@@ -208,6 +224,39 @@ async fn pages_are_read_without_a_browser_only_on_the_desktop_apps_server_and_ne
     }
     assert!(local.app.browsers.pids().await.is_empty(), "no browser was started for it");
     local.shutdown().await;
+}
+
+#[tokio::test]
+async fn on_the_desktop_apps_server_a_window_the_site_opened_is_closed_within_two_steps() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    use std::sync::atomic::Ordering::SeqCst;
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start_with(dir.path(), |c| c.local = true).await;
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/opener") })).await;
+    assert!(!failed, "{page}");
+    let (failed, said) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Open window") })).await;
+    assert!(!failed, "{said}");
+    let opened = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while PINGS.load(SeqCst) == 0 {
+        assert!(std::time::Instant::now() < opened, "the window opened and asks the site");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    for _ in 0..2 {
+        let (failed, page) = call(&s, &key, "browser_read", json!({})).await;
+        assert!(!failed && page.contains("Title: Opener"), "the bot's own page stays: {page}");
+    }
+    // A closed window asks no more; an open one asks ten times a second.
+    let before = PINGS.load(SeqCst);
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    assert!(PINGS.load(SeqCst) <= before + 1, "the window was closed: {before} then {}", PINGS.load(SeqCst));
+    s.shutdown().await;
 }
 
 #[tokio::test]
