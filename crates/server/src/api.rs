@@ -86,9 +86,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/computer/screen", get(crate::computer::screen::screen))
         .route("/api/bots/{bot}/computer/keys", get(crate::computer::keys::keys))
         .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))
-        .route("/api/bots/{bot}/instructions/check", post(check_instructions))
-        .route("/api/bots/{bot}/instructions/accept", post(accept_instructions))
-        .route("/api/bots/{bot}/instructions/decline", post(decline_instructions))
+        .route("/api/bots/{bot}/instructions/check", post(crate::instructions_doc::check_now))
+        .route("/api/bots/{bot}/instructions/accept", post(crate::instructions_doc::accept_waiting))
+        .route("/api/bots/{bot}/instructions/decline", post(crate::instructions_doc::decline_waiting))
         .route("/api/bots/{bot}/telegram", get(telegram_link).put(connect_telegram).delete(disconnect_telegram))
         .route("/api/bots/{bot}/telegram/pair", post(pair_telegram))
         .route("/api/bots/{bot}/chat-apps/{kind}", get(chat_app_link).put(connect_chat_app).delete(disconnect_chat_app))
@@ -216,9 +216,9 @@ pub(crate) fn bad(message: impl Into<Text>) -> Failure {
     Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, message.into())
 }
 
-type Body<T> = Result<Json<T>, axum::extract::rejection::JsonRejection>;
+pub(crate) type Body<T> = Result<Json<T>, axum::extract::rejection::JsonRejection>;
 
-fn body<T>(b: Body<T>) -> Result<T, Failure> {
+pub(crate) fn body<T>(b: Body<T>) -> Result<T, Failure> {
     // The JSON reader's own words, which have no catalog entry.
     b.map(|Json(v)| v).map_err(|e| bad(Text::Raw(e.body_text())))
 }
@@ -284,7 +284,7 @@ fn check_codezal_model(engine: &str, model: &Option<String>) -> Result<(), Failu
 }
 
 /// A bot the person may use at least as `need` asks: their own, or one shared with them.
-async fn usable_bot(app: &App, me: &Person, bot: &str, need: Use) -> Result<protocol::Bot, Failure> {
+pub(crate) async fn usable_bot(app: &App, me: &Person, bot: &str, need: Use) -> Result<protocol::Bot, Failure> {
     let found = app.hub.bot(bot).await?;
     match (found, app.hub.use_of(&me.id, bot)) {
         (Some((_, b)), Some(u)) if u >= need => Ok(b),
@@ -577,41 +577,8 @@ async fn update_bot(
 }
 
 /// A bot as `me` sees it: where it works on its owner's computer, and the owner's sidebar, are the owner's.
-fn seen_by(me: &Person, bot: protocol::Bot) -> protocol::Bot {
+pub(crate) fn seen_by(me: &Person, bot: protocol::Bot) -> protocol::Bot {
     if bot.owner.as_deref() == Some(me.id.as_str()) { bot } else { protocol::Bot { group: None, project_dir: None, ..bot } }
-}
-
-/// Reads the bot's instructions document now.
-async fn check_instructions(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<protocol::Bot>, Failure> {
-    usable_bot(&app, &me, &bot, Use::Edit).await?;
-    match crate::instructions_doc::check(&app, &bot).await? {
-        Some(read) => Ok(Json(seen_by(&me, read))),
-        None => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::InstructionsDocAddress.into())),
-    }
-}
-
-/// Takes the document's waiting text as the bot's instructions.
-async fn accept_instructions(
-    State(app): State<AppState>,
-    axum::Extension(me): axum::Extension<Person>,
-    Path(bot): Path<String>,
-    b: Body<protocol::AcceptInstructions>,
-) -> Result<Json<protocol::Bot>, Failure> {
-    let given = body(b)?;
-    usable_bot(&app, &me, &bot, Use::Edit).await?;
-    match crate::instructions_doc::accept(&app, &bot, &given.expected).await? {
-        crate::instructions_doc::Settled::Done(updated) => Ok(Json(seen_by(&me, updated))),
-        crate::instructions_doc::Settled::Changed => Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::InstructionsDocMoved.into())),
-    }
-}
-
-/// Turns the document's waiting text down.
-async fn decline_instructions(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<protocol::Bot>, Failure> {
-    usable_bot(&app, &me, &bot, Use::Edit).await?;
-    match crate::instructions_doc::decline(&app, &bot).await? {
-        crate::instructions_doc::Settled::Done(updated) => Ok(Json(seen_by(&me, updated))),
-        crate::instructions_doc::Settled::Changed => Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::InstructionsDocMoved.into())),
-    }
 }
 
 /// Gives a resumed bot what was written to it in a chat while it was paused, each message as a turn of its own.

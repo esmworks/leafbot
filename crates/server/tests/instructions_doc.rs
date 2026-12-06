@@ -86,3 +86,54 @@ async fn a_documents_changed_text_waits_for_a_yes_before_the_bot_follows_it() {
     assert_eq!((unlinked.instructions_doc, unlinked.instructions.as_deref()), (None, Some("Uzun yaz.")));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_read_that_ends_after_the_address_changed_keeps_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    // A document that answers only once let go, so the address can change while it is read; each reading says
+    // something new.
+    let (asked, go) = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
+    let reads = Arc::new(Mutex::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}/BOT.md", listener.local_addr().unwrap().port());
+    let (a, g, r) = (asked.clone(), go.clone(), reads.clone());
+    let slow = axum::Router::new().route("/BOT.md", axum::routing::get(move || {
+        let (a, g, r) = (a.clone(), g.clone(), r.clone());
+        async move {
+            a.notify_one();
+            g.notified().await;
+            let mut n = r.lock().unwrap();
+            *n += 1;
+            format!("Belge {n}.")
+        }
+    }));
+    tokio::spawn(async move { axum::serve(listener, slow).await.unwrap() });
+
+    // Given, it is read at once.
+    go.notify_one();
+    let (status, body) = patch(&s, &bot, json!({ "instructionsUrl": url })).await;
+    assert_eq!(status, 200, "{body}");
+    asked.notified().await;
+
+    let app = s.app.clone();
+    let reading = tokio::spawn({
+        let bot = bot.clone();
+        async move { server::instructions_doc::check(&app, &bot).await }
+    });
+    asked.notified().await;
+    let (status, body) = patch(&s, &bot, json!({ "instructionsUrl": "" })).await;
+    assert_eq!(status, 200, "{body}");
+    go.notify_one();
+    assert!(reading.await.unwrap().unwrap().is_none(), "the read is about an address the bot no longer has");
+
+    assert_eq!(*reads.lock().unwrap(), 2);
+    assert_eq!(s.app.hub.bot(&bot).await.unwrap().unwrap().1.instructions_doc, None);
+    let pending: Option<String> = sqlx::query_scalar("SELECT instructions_pending FROM bots WHERE id = ?").bind(&bot).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(pending, None, "nothing from the old document waits");
+    let notes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE chat = ? AND author_kind = 'system'").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(notes, 1, "told of the first reading only");
+    s.shutdown().await;
+}
