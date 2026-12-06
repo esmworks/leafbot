@@ -8,8 +8,13 @@
 //! file's page is read as its raw text.
 
 use crate::App;
+use crate::api::{Body, Failure, body, seen_by, usable_bot};
+use crate::hub::Use;
+use axum::Json;
+use axum::extract::{Extension, Path, State};
+use axum::http::StatusCode;
 use i18n::{Key, Text};
-use protocol::Bot;
+use protocol::{Bot, ErrorCode, Person};
 use sha2::Digest;
 use sqlx::Row;
 use std::sync::Arc;
@@ -68,23 +73,37 @@ pub async fn check(app: &App, bot: &str) -> anyhow::Result<Option<Bot>> {
     });
     let mut told = false;
     {
+        // Kept only while the bot still reads this address: it may have been changed or removed during the read,
+        // and what this one said is then not about the bot's document.
         let mut w = app.hub.writer().await;
-        match &read {
+        let kept = match &read {
             Err(why) => {
-                sqlx::query("UPDATE bots SET instructions_checked_at = ?, instructions_error = ? WHERE id = ?").bind(now).bind(why).bind(bot).execute(&mut *w).await?;
+                sqlx::query("UPDATE bots SET instructions_checked_at = ?, instructions_error = ? WHERE id = ? AND instructions_url = ?")
+                    .bind(now)
+                    .bind(why)
+                    .bind(bot)
+                    .bind(&url)
+                    .execute(&mut *w)
+                    .await?
             }
             Ok(text) => {
                 // What the bot follows already, or was taken or turned down before, waits for nothing.
                 let settled = instructions.as_deref().map(str::trim) == Some(text.as_str()) || taken.as_deref() == Some(digest(text).as_str());
                 let waiting = (!settled).then_some(text.as_str());
                 told = waiting.is_some() && pending.as_deref() != waiting;
-                sqlx::query("UPDATE bots SET instructions_checked_at = ?, instructions_error = NULL, instructions_pending = ? WHERE id = ?")
-                    .bind(now)
-                    .bind(waiting)
-                    .bind(bot)
-                    .execute(&mut *w)
-                    .await?;
+                sqlx::query(
+                    "UPDATE bots SET instructions_checked_at = ?, instructions_error = NULL, instructions_pending = ? WHERE id = ? AND instructions_url = ?",
+                )
+                .bind(now)
+                .bind(waiting)
+                .bind(bot)
+                .bind(&url)
+                .execute(&mut *w)
+                .await?
             }
+        };
+        if kept.rows_affected() == 0 {
+            return Ok(None);
         }
     }
     if told && let Some(chat) = app.hub.main_chat(&owner, bot).await? {
@@ -135,6 +154,44 @@ pub async fn decline(app: &App, bot: &str) -> anyhow::Result<Settled> {
         sqlx::query("UPDATE bots SET instructions_pending = NULL, instructions_doc_hash = ? WHERE id = ?").bind(digest(&text)).bind(bot).execute(&mut *w).await?;
     }
     Ok(Settled::Done(app.hub.update_bot(bot, &protocol::UpdateBot::default()).await?))
+}
+
+// ---------- requests ----------
+
+type Answer = Result<Json<Bot>, Failure>;
+
+/// Reads the bot's document now.
+pub(crate) async fn check_now(State(app): State<Arc<App>>, Extension(me): Extension<Person>, Path(bot): Path<String>) -> Answer {
+    usable_bot(&app, &me, &bot, Use::Edit).await?;
+    match check(&app, &bot).await? {
+        Some(read) => Ok(Json(seen_by(&me, read))),
+        None => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::InstructionsDocAddress.into())),
+    }
+}
+
+/// Takes the document's waiting text as the bot's instructions.
+pub(crate) async fn accept_waiting(
+    State(app): State<Arc<App>>,
+    Extension(me): Extension<Person>,
+    Path(bot): Path<String>,
+    b: Body<protocol::AcceptInstructions>,
+) -> Answer {
+    let given = body(b)?;
+    usable_bot(&app, &me, &bot, Use::Edit).await?;
+    settled(&me, accept(&app, &bot, &given.expected).await?)
+}
+
+/// Turns the document's waiting text down.
+pub(crate) async fn decline_waiting(State(app): State<Arc<App>>, Extension(me): Extension<Person>, Path(bot): Path<String>) -> Answer {
+    usable_bot(&app, &me, &bot, Use::Edit).await?;
+    settled(&me, decline(&app, &bot).await?)
+}
+
+fn settled(me: &Person, s: Settled) -> Answer {
+    match s {
+        Settled::Done(updated) => Ok(Json(seen_by(me, updated))),
+        Settled::Changed => Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::InstructionsDocMoved.into())),
+    }
 }
 
 /// Reads, once an hour, the documents last read a day ago or more, of the bots that are not archived.

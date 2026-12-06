@@ -63,7 +63,14 @@ async fn a_concern_shows_on_the_waiting_card_and_stays_once_answered() {
     assert_eq!(looked.id, card.id);
     let note = looked.review.clone().expect("a line from the reviewer");
     assert!(note.contains("deletes files"), "{note}");
-    assert!(reviewer_cost(&s).await > 0.0, "the look is counted on the turn");
+    assert!(reviewer_cost(&s).await > 0.0, "the look is counted");
+    let on_turn: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM turn_usage WHERE model = 'script-reviewer' AND turn = ?")
+        .bind(&card.turn)
+        .fetch_one(&s.app.hub.read)
+        .await
+        .unwrap();
+    assert_eq!(on_turn, 1, "on the card's own turn");
+    assert!(server::reviewer::spent_on(&card.turn) > 0.0, "and toward the turn's limit while it runs");
 
     // The reviewer decides nothing: the step waits for the person, and the line stays on the answered card.
     answer(&s, &card, "allow").await;
@@ -71,6 +78,7 @@ async fn a_concern_shows_on_the_waiting_card_and_stays_once_answered() {
     assert!(said.contains("permit: allowed"), "{said}");
     let saved = s.app.hub.card(&card.id).await.unwrap().unwrap();
     assert_eq!((saved.state, saved.review.as_deref()), (CardState::Answered, Some(note.as_str())));
+    assert_eq!(server::reviewer::spent_on(&card.turn), 0.0, "forgotten once the turn ended");
     assert_eq!(s.app.hub.set_card_review(&card.id, "late").await.unwrap(), None, "an answered card takes no line");
     s.shutdown().await;
 }

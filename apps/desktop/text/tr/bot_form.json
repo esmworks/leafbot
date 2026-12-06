@@ -42,6 +42,7 @@
   "bot_form_reviewer": "Denetçi",
   "bot_form_reviewer_claude": "Claude (küçük model)",
   "bot_form_reviewer_hint": "Bir adımın onay kartı beklerken başka bir model ona bakar; bir şey ters görünürse karta bir satır ekler. Hiçbir zaman karar vermez, botu bekletmez. Adım ve son mesajınız bu sunucunun Claude girişiyle Claude'a gider; her bakış kısa bir mesaj kadar tutar ve botun sınırlarına sayılır.",
+  "bot_form_reviewer_idle": "Yalnızca bot önce sorarken bakar; tam yetkide kart beklemediği için önce sorma yeniden açılana kadar bir şey yapmaz.",
   "bot_form_reviewer_off": "Yok",
   "bot_form_sleep_hours.one": "{{count}} saat",
   "bot_form_sleep_hours.other": "{{count}} saat",

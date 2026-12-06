@@ -456,10 +456,11 @@ fn approval(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
     )
 }
 
-/// Who looks at a step while its approval card waits; offered while the bot asks first, the only time a card waits.
+/// Who looks at a step while its approval card waits; offered while the bot asks first, the only time a card waits,
+/// and kept in sight while one is set, so it can be turned off before it starts again with asking.
 fn reviewer(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
     let asking = bot.map_or(f.ask_first, |b| b.approval.as_deref() == Some("ask"));
-    if !asking {
+    if !asking && f.reviewer.is_none() {
         return None;
     }
     let choices = [(None, t!("bot_form_reviewer_off")), (Some(REVIEWER_CLAUDE), t!("bot_form_reviewer_claude"))];
@@ -478,7 +479,8 @@ fn reviewer(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
             s.bot_panel.reviewer_open = false;
             s.bot_panel.reviewer = choices.iter().find(|(_, name)| *name == chosen).and_then(|(id, _)| id.map(str::to_owned));
         });
-    Some(labelled(p, "reviewer", t!("bot_form_reviewer"), Some(t!("bot_form_reviewer_hint"))).w(HALF_W).child(mounted(p, select)))
+    let hint = if asking { t!("bot_form_reviewer_hint") } else { t!("bot_form_reviewer_idle") };
+    Some(labelled(p, "reviewer", t!("bot_form_reviewer"), Some(hint)).w(HALF_W).child(mounted(p, select)))
 }
 
 /// The reviewer setting for Claude's small model.
@@ -655,7 +657,7 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         computer_image: (f.computer && !image.is_empty()).then(|| image.to_owned()),
         memory: f.memory_off.then_some(false),
         reports_to: f.reports_to.clone().filter(|_| !f.manager),
-        reviewer: f.reviewer.clone().filter(|_| f.ask_first),
+        reviewer: f.reviewer.clone(),
         tools: Some(tool_selection(f)).filter(|t| t.selects()),
         voice: f.voice.clone(),
         ..Default::default()

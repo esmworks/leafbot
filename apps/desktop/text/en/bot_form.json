@@ -42,6 +42,7 @@
   "bot_form_reviewer": "Reviewer",
   "bot_form_reviewer_claude": "Claude (small model)",
   "bot_form_reviewer_hint": "While a step's approval card waits, another model looks at it and adds a line to the card when something looks wrong. It never decides and never holds the bot up. The step and your last message go to Claude on this server's Claude sign-in; each look costs about as much as a short message and counts toward the bot's limits.",
+  "bot_form_reviewer_idle": "It looks only while the bot asks first; with full access no card waits, so it does nothing until asking is turned on again.",
   "bot_form_reviewer_off": "None",
   "bot_form_sleep_hours.one": "{{count}} hour",
   "bot_form_sleep_hours.other": "{{count}} hours",
