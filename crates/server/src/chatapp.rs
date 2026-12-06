@@ -637,6 +637,12 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
     })
 }
 
+/// The chat app a paired link writes into `chat` from, if one does: cards other than questions and forms do not show
+/// there.
+pub(crate) async fn linked(app: &App, chat: &str) -> Option<&'static str> {
+    link_of(app, chat).await.map(|l| l.kind.label())
+}
+
 /// The paired link writing into `chat`, if one does.
 async fn link_of(app: &App, chat: &str) -> Option<Link> {
     let (bot, kind): (String, String) = sqlx::query_as("SELECT bot, kind FROM chat_app_links WHERE chat = ? AND paired_user IS NOT NULL AND dm IS NOT NULL")

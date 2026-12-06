@@ -252,6 +252,8 @@ pub enum Loaded {
     TableOpened(protocol::TableRows),
     Dashboards(Vec<protocol::Dashboard>),
     Apps(Vec<protocol::PageApp>),
+    /// The apps after one was saved: the list, and a word that it was.
+    AppSaved(Vec<protocol::PageApp>),
     TaskSaved(protocol::Task),
     TaskGone(String),
     /// A server that answered with the key it was given, and the name it knows the person by.
@@ -416,6 +418,10 @@ impl Host {
             Loaded::TableOpened(rows) => self.table_opened(rows),
             Loaded::Dashboards(list) => self.dashboards_loaded(list),
             Loaded::Apps(list) => self.apps_loaded(list),
+            Loaded::AppSaved(list) => {
+                self.apps_loaded(list);
+                self.say(t!("apps_saved"), None);
+            }
             Loaded::TaskSaved(task) => self.task_saved(task),
             Loaded::TaskGone(id) => self.task_gone(id),
             Loaded::ServerAdded(remote, me) => self.server_added(remote, me),

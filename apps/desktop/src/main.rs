@@ -780,10 +780,11 @@ impl Host {
                     // The day shown changes with what bots ask and finish, and with routines' runs.
                     let day_moved = matches!(event, ServerMsg::Card { .. } | ServerMsg::Message { .. } | ServerMsg::Routine { .. });
                     // A page card says whether its page is kept among the apps: the list is read on connecting and
-                    // again when a bot shows a page.
+                    // again when a bot shows a page. The cards the catch-up brings back are covered by the read on
+                    // connecting.
                     let pages_moved = match &event {
                         ServerMsg::Hello { .. } => true,
-                        ServerMsg::Card { card, .. } => matches!(card.spec, protocol::CardSpec::Page { .. }),
+                        ServerMsg::Card { card, .. } => self.first_catch_up.is_none() && matches!(card.spec, protocol::CardSpec::Page { .. }),
                         _ => false,
                     };
                     // A routine's run moved on: the page open on it shows where.
