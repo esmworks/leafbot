@@ -153,6 +153,7 @@ impl Stand {
             .route("/v1/host/invites", get(list_invites).post(new_invite))
             .route("/v1/host/invites/{id}", delete(revoke_invite))
             .route("/v1/host/members/{account}", patch(member).delete(member))
+            .route("/v1/servers/{id}/ticket", post(client_ticket))
             .with_state((state.clone(), signer.clone()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -170,10 +171,17 @@ impl Stand {
 
     /// A ticket the account would sign for this server, as `account` with `role`.
     fn ticket(&self, account: &str, role: Role, change: impl FnOnce(&mut TicketClaims)) -> String {
+        sign_ticket(&self.url, &self.state, &self.signer, account, role, change)
+    }
+}
+
+/// A ticket the account at `url` signs for its server, as `account` with `role`.
+fn sign_ticket(url: &str, state: &Mutex<Account>, signer: &ticket::Signer, account: &str, role: Role, change: impl FnOnce(&mut TicketClaims)) -> String {
+    {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-        let host = self.state.lock().unwrap().host.as_ref().map(|h| (h.id.clone(), h.epoch, h.public_key.clone())).unwrap();
+        let host = state.lock().unwrap().host.as_ref().map(|h| (h.id.clone(), h.epoch, h.public_key.clone())).unwrap();
         let mut claims = TicketClaims {
-            iss: self.url.clone(),
+            iss: url.to_owned(),
             aud: host.0,
             sub: account.into(),
             kind: TicketKind::Client,
@@ -190,8 +198,24 @@ impl Stand {
             hkey: Some(host.2),
         };
         change(&mut claims);
-        self.signer.sign(&claims)
+        signer.sign(&claims)
     }
+}
+
+/// `POST /v1/servers/{id}/ticket` for a device signed in as Ada (`Bearer user-ada`): a ticket bound to the device key
+/// it names, and the server's key.
+async fn client_ticket(State((state, signer)): State<Shared>, headers: HeaderMap, Path(id): Path<String>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
+    if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer user-ada") {
+        return refusal(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let Some(host) = state.lock().unwrap().host.as_ref().map(|h| (h.id.clone(), h.public_key.clone())) else { return refusal(StatusCode::NOT_FOUND, "not_found") };
+    if host.0 != id {
+        return refusal(StatusCode::NOT_FOUND, "not_found");
+    }
+    let jkt = body["jkt"].as_str().unwrap_or("").to_owned();
+    let url = format!("http://{}", headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or(""));
+    let ticket = sign_ticket(&url, &state, &signer, ADA, Role::Owner, |c| c.cnf = Some(Confirmation { jkt }));
+    (StatusCode::OK, Json(json!({ "ticket": ticket, "expiresAt": 0, "epoch": 0, "publicKey": host.1 })))
 }
 
 async fn as_(s: &Server, token: &str, method: &str, path: &str, body: Option<Value>) -> (u16, String) {
@@ -458,6 +482,20 @@ async fn a_linked_server_is_reached_through_the_relay_with_the_accounts_tickets(
     let event = tokio::time::timeout(Duration::from_secs(20), feed.recv()).await.unwrap().unwrap();
     assert!(matches!(event, client::Update::Event(_)), "{event:?}");
     drop(feed);
+
+    // The app's own way in: its sign-in asks the account for each ticket, and the tunnel is kept.
+    let host_id = a.state.lock().unwrap().host.as_ref().unwrap().id.clone();
+    let account = relay::account::Account::new(&a.url, Some("user-ada".into())).unwrap();
+    let tickets = Arc::new(relay::account::ServerTickets::new(account, &host_id, &device_key()));
+    let kept = relay::keeper::keep(relay_url.clone(), device_key(), "Laptop".into(), tickets, Default::default());
+    let (base, token) = tokio::time::timeout(Duration::from_secs(40), kept.first()).await.unwrap().unwrap();
+    let state = client::Api::new(client::Endpoint { base, key: token }).state().await.unwrap();
+    assert_eq!(state.me.id, s.app.owner.id);
+    drop(kept);
+    let signed_out = relay::account::Account::new(&a.url, Some("someone-else".into())).unwrap();
+    let kept = relay::keeper::keep(relay_url.clone(), device_key(), "Laptop".into(), Arc::new(relay::account::ServerTickets::new(signed_out, &host_id, &device_key())), Default::default());
+    assert_eq!(kept.first().await, Err(relay::keeper::Trouble::SignedOut), "a sign-in the account no longer takes");
+    assert!(matches!(kept.state(), relay::keeper::State::Over(_)), "and the keeper stops trying");
 
     // A ticket for another device key, or for a key the server no longer holds, gets no tunnel.
     let other_key = connect(&a, &relay_url, BOB, Role::Member, |c| c.cnf = Some(Confirmation { jkt: B64.encode([1u8; 32]) })).await.err().unwrap();

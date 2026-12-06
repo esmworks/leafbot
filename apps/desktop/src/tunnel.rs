@@ -26,7 +26,7 @@ fn relay_url() -> String {
 /// Opens a tunnel to the account's server `server`, or takes the one already up to it; where requests go once it
 /// is up, or why it is not, in words for the person.
 pub(crate) async fn open(server: String) -> Result<Endpoint, String> {
-    if let Some(endpoint) = current_for(&server) {
+    if let Some(endpoint) = current(&server) {
         return Ok(endpoint);
     }
     let mut saved = crate::leafbot::saved();
@@ -42,36 +42,38 @@ pub(crate) async fn open(server: String) -> Result<Endpoint, String> {
     let account = saved.account().map_err(|e| t!("leafbot_unreachable", why = format!("{e:#}")))?;
     let device = crate::servers::device_name();
     let to = server.clone();
-    let state = RUNTIME
+    // The new tunnel is held aside until it is up: the window stays on the server it shows until then, and that
+    // server's tunnel with it, also when this one fails.
+    let kept = RUNTIME
         .spawn(async move {
             let tickets = std::sync::Arc::new(ServerTickets::new(account, &to, &key));
-            let kept = keeper::keep(relay_url(), key, device, tickets, Default::default());
-            let state = kept.watch();
-            // The one before goes here, on this runtime, where its connection can close.
-            let _before = KEPT.lock().unwrap().replace((to, kept));
-            state
+            keeper::keep(relay_url(), key, device, tickets, Default::default())
         })
         .await
         .map_err(|e| e.to_string())?;
-    match keeper::first(state).await {
+    let first = keeper::first(kept.watch()).await;
+    let up = first.is_ok();
+    RUNTIME.spawn(async move {
+        // What goes, the one before or the one that failed, goes here, on this runtime, where its connection can close.
+        let _gone = match up {
+            true => KEPT.lock().unwrap().replace((server, kept)).map(|(_, k)| k),
+            false => Some(kept),
+        };
+    });
+    match first {
         Ok((base, token)) => Ok(Endpoint { base, key: token }),
-        Err(trouble) => {
-            close_for(&server);
-            Err(trouble_text(&trouble))
-        }
+        Err(trouble) => Err(trouble_text(&trouble)),
     }
 }
 
-/// Where the tunnel's requests go now, while it is up.
-pub(crate) fn current() -> Option<Endpoint> {
-    match KEPT.lock().unwrap().as_ref()?.1.state() {
-        State::Up { base, token } => Some(Endpoint { base, key: token }),
+/// Where requests to the account's server `server` go now, while its tunnel is up.
+pub(crate) fn current(server: &str) -> Option<Endpoint> {
+    let kept = KEPT.lock().unwrap();
+    let (to, kept) = kept.as_ref()?;
+    match kept.state() {
+        State::Up { base, token } if to == server => Some(Endpoint { base, key: token }),
         _ => None,
     }
-}
-
-fn current_for(server: &str) -> Option<Endpoint> {
-    if KEPT.lock().unwrap().as_ref().is_some_and(|(s, _)| s == server) { current() } else { None }
 }
 
 /// Ends the tunnel; the window has moved to a server that does not need it.
@@ -79,13 +81,6 @@ pub(crate) fn close() {
     let taken = KEPT.lock().unwrap().take();
     if let Some(kept) = taken {
         RUNTIME.spawn(async move { drop(kept) });
-    }
-}
-
-fn close_for(server: &str) {
-    let mine = KEPT.lock().unwrap().as_ref().is_some_and(|(s, _)| s == server);
-    if mine {
-        close();
     }
 }
 

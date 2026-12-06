@@ -220,6 +220,8 @@ pub(crate) fn tls() -> anyhow::Result<std::sync::Arc<rustls::ClientConfig>> {
     for cert in rustls_native_certs::load_native_certs().certs {
         let _ = roots.add(cert);
     }
+    // Said here rather than as every connection failing: a container image without its CA bundle has none.
+    anyhow::ensure!(!roots.is_empty(), "no root certificates were found on this machine (is ca-certificates installed?)");
     // ring, which WebRTC already brings, rather than a second C-built provider. It has no post-quantum key exchange,
     // which rustls now warns of; the socket carries only the handshake, and the connection it sets up is DTLS of
     // its own.

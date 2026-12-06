@@ -49,9 +49,10 @@ impl Trouble {
         }
     }
 
-    /// Whether trying again cannot help until the person does something.
+    /// Whether trying again cannot help until the person does something. A silent end or one that is not the
+    /// server is tried again: a slow answer or a relay having a bad moment looks the same at first.
     fn lasting(&self) -> bool {
-        matches!(self, Trouble::SignedOut | Trouble::NoAccess | Trouble::NotTheServer | Trouble::Silent)
+        matches!(self, Trouble::SignedOut | Trouble::NoAccess)
     }
 }
 

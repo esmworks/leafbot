@@ -1633,7 +1633,7 @@ fn setup(s: &mut Host, waker: Waker) {
     });
     let endpoint = s.endpoint.clone();
     let local_data = s.local_data.clone();
-    let relayed = s.servers.relayed(&s.open);
+    let relayed = s.servers.relayed_id(&s.open);
     let inbox = s.inbox.clone();
     if let Some(rt) = &s.runtime {
         let notes = (inbox.clone(), waker.clone());
@@ -1660,9 +1660,11 @@ fn setup(s: &mut Host, waker: Waker) {
                     let (data, notes) = (data.clone(), notes.clone());
                     async move { find_local_server(&data, headless, notes).await }
                 }),
-                // A tunnel made again listens on another port and may carry another session.
-                None if relayed => client::connect_following(endpoint, None, || std::future::ready(crate::tunnel::current())),
-                None => client::connect(endpoint, None),
+                None => match relayed {
+                    // A tunnel made again listens on another port and may carry another session.
+                    Some(server) => client::connect_following(endpoint, None, move || std::future::ready(crate::tunnel::current(&server))),
+                    None => client::connect(endpoint, None),
+                },
             };
             while let Some(update) = feed.recv().await {
                 inbox.lock().unwrap().push_back(Incoming::Update(update));

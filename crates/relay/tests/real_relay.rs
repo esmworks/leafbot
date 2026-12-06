@@ -24,3 +24,34 @@ async fn the_real_account_is_reached_and_takes_no_made_up_sign_in() {
     let refused = account.servers().await.err().unwrap();
     assert!(matches!(refused, relay::account::Failed::SignedOut), "{refused:?}");
 }
+
+/// The ICE servers in the form leafbot.app's relay hands them out: STUN, TURN over UDP and TCP, and TURN over TLS.
+/// The connection must take the list as it is, and STUN must give this computer's address as the internet sees it,
+/// which is what a server in a container or behind a router is reached by. The TURN credentials are made up, so this
+/// checks only that the list is taken, not a relayed connection.
+#[tokio::test]
+async fn the_relays_ice_servers_are_taken_and_stun_answers() {
+    if std::env::var("OPENRUSTBOT_REAL_RELAY").as_deref() != Ok("1") {
+        return;
+    }
+    let h = "turn.leafbot.app";
+    let ice = vec![
+        relay::signal::IceServer { urls: vec![format!("stun:{h}:3478")], username: None, credential: None },
+        relay::signal::IceServer {
+            urls: vec![format!("turn:{h}:3478?transport=udp"), format!("turn:{h}:3478?transport=tcp"), format!("turns:{h}:443?transport=tcp")],
+            username: Some("0:made-up".into()),
+            credential: Some("made-up".into()),
+        },
+    ];
+    let mut peer = relay::peer::Peer::new(&ice, &Default::default()).await.expect("the relay's ICE servers were refused");
+    let _ch = peer.pc.create_data_channel("probe", None).await.unwrap();
+    peer.offer().await.unwrap();
+    let mut seen = Vec::new();
+    let gather = async {
+        while let Some(Some(c)) = peer.candidates.recv().await {
+            seen.push(c.candidate);
+        }
+    };
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(20), gather).await;
+    assert!(seen.iter().any(|c| c.contains("typ srflx")), "no address from STUN: {seen:#?}");
+}

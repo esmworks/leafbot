@@ -350,7 +350,13 @@ impl Servers {
 
     /// Whether `open` is a saved server reached through leafbot.app.
     pub fn relayed(&self, open: &Open) -> bool {
-        matches!(open, Open::Remote(id) if self.remotes.iter().any(|r| &r.id == id && r.relayed().is_some()))
+        self.relayed_id(open).is_some()
+    }
+
+    /// The leafbot.app id of `open`, when it is a saved server reached through leafbot.app.
+    pub fn relayed_id(&self, open: &Open) -> Option<String> {
+        let Open::Remote(id) = open else { return None };
+        self.remotes.iter().find(|r| &r.id == id)?.relayed().map(str::to_owned)
     }
 
     pub fn opened(&self) -> Option<&Remote> {
