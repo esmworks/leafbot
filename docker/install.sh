@@ -79,7 +79,7 @@ Seçenekler:
   --version ETİKET  Sunucu imajının etiketi (varsayılan: latest)
   --no-web       Caddy'siz kurar; sunucu yalnızca makinenin loopback adresinde dinler
   --web          Caddy'yi açar
-  --dir KLASÖR   Kurulum klasörü (varsayılan: /opt/openrustbot)
+  --dir KLASÖR   Kurulum klasörü (varsayılan: /opt/openrustbot); bir makinede bir kurulum olur
   --yes          Soru sormaz
   --lang tr|en   İletilerin dili
 EOF
@@ -105,7 +105,7 @@ Options:
   --version TAG  The server image's tag (default: latest)
   --no-web       Installs without Caddy; the server listens on the machine's loopback only
   --web          Turns Caddy on
-  --dir FOLDER   The installation folder (default: /opt/openrustbot)
+  --dir FOLDER   The installation folder (default: /opt/openrustbot); a machine holds one installation
   --yes          Asks nothing
   --lang tr|en   The language of the messages
 EOF
@@ -295,6 +295,29 @@ port_taken() {
 # This installation's own container of SERVICE, also a stopped one, found by the labels Docker Compose sets.
 own_container() {
   docker ps -aq --filter "label=com.docker.compose.project=openrustbot" --filter "label=com.docker.compose.service=$1" 2>/dev/null | head -n 1
+}
+
+# Compose knows a project by its name only, and compose.yaml fixes the name, so containers of that name started
+# from another folder would be taken for this installation's and replaced, data volume included. The install
+# stops instead; one machine runs one installation.
+check_project_free() {
+  local id dir
+  id=$(own_container openrustbot)
+  [ -n "$id" ] || return 0
+  dir=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null || true)
+  [ -z "$dir" ] || [ "$(realpath -m "$dir")" = "$DIR" ] ||
+    die "Bu makinede $dir klasöründen kurulmuş bir openrustbot zaten var; onu yönetin: sudo bash $dir/install.sh status" \
+      "This machine already has openrustbot installed from $dir; manage that one: sudo bash $dir/install.sh status"
+}
+
+# Caddy runs on the host's network, so the host's own firewall decides whether 80 and 443 reach it (a port Docker
+# publishes would pass it by). With ufw on they are opened; another firewall is left to its owner.
+open_web_ports() {
+  [ "$EDGE" = caddy ] || return 0
+  command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active' || return 0
+  ufw allow 80/tcp >/dev/null
+  ufw allow 443/tcp >/dev/null
+  ufw allow 443/udp >/dev/null
 }
 
 # Whether ports 80 and 443 can go to this installation's Caddy: free, or held by that Caddy already.
@@ -512,8 +535,8 @@ wait_https() {
     fi
     sleep 3
   done
-  warn "https://$DOMAIN henüz yanıt vermiyor. DNS kaydını ve sağlayıcının güvenlik duvarında 80 ile 443'ün açık olduğunu denetleyin; Caddy denemeyi sürdürür." \
-    "https://$DOMAIN does not answer yet. Check the DNS record and that the provider's firewall lets 80 and 443 in; Caddy keeps trying."
+  warn "https://$DOMAIN henüz yanıt vermiyor. DNS kaydını ve sağlayıcının ya da makinenin güvenlik duvarında 80 ile 443'ün açık olduğunu denetleyin; Caddy denemeyi sürdürür." \
+    "https://$DOMAIN does not answer yet. Check the DNS record and that the provider's or the machine's firewall lets 80 and 443 in; Caddy keeps trying."
 }
 
 valid_code() { [[ $1 =~ ^[A-Za-z0-9]{5}(-?[A-Za-z0-9]{5}){3}$ ]]; }
@@ -646,12 +669,14 @@ install_server() {
   ensure_packages
   check_resources
   ensure_docker
+  check_project_free
   install -d -m 700 "$DIR"
   save_script
   choose_edge
   choose_domain
   write_files
   start_containers
+  open_web_ports
   wait_healthy
   # Before the certificate: the code's 15 minutes are not spent waiting for it.
   link_account
