@@ -3,6 +3,10 @@
 use clap::Parser;
 use std::sync::Arc;
 
+/// Tokio frees much of what one worker allocates on another, which glibc's malloc serialises on an arena lock.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(version, about = "The openrustbot account service")]
 struct Args {

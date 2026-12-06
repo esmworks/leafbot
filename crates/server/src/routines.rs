@@ -1808,7 +1808,7 @@ pub fn spawn_scheduler(app: Arc<App>) -> tokio::task::JoinHandle<()> {
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_millis(wait as u64)) => {}
                 _ = app.routines_changed.notified() => {}
-                _ = stopping.changed() => return,
+                _ = crate::stopped(&mut stopping) => return,
             }
         }
     })

@@ -420,10 +420,9 @@ pub async fn wait(app: &App, caller: &Caller, id: &str) -> anyhow::Result<String
         return Ok(result(&card, card_outcome(&card)));
     };
     let waits = app.config.card_waits;
-    let got = tokio::time::timeout(waits.each, rx.wait_for(Option::is_some)).await.map(|r| r.map(|v| v.clone()));
-    let outcome = match got {
-        Ok(Ok(Some(outcome))) => outcome,
-        Ok(_) => Outcome::Expired,
+    let outcome = match wait_within(app, &mut rx, waits.each).await? {
+        Ok(Some(outcome)) => outcome,
+        Ok(None) => Outcome::Expired,
         Err(_) if crate::now_ms() - card.created_at < waits.in_all.as_millis() as i64 => {
             return Ok(json!({
                 "status": "waiting",
@@ -443,6 +442,21 @@ pub async fn wait(app: &App, caller: &Caller, id: &str) -> anyhow::Result<String
     Ok(result(&card, outcome))
 }
 
+/// Waits at most `limit` for the card's outcome; `None` when the card closed without one. A tool call waiting here
+/// is an open request, which the server waits for when it stops, so the wait ends when the server stops. The card
+/// is left pending and closed as expired when the server starts again.
+async fn wait_within(
+    app: &App,
+    rx: &mut watch::Receiver<Option<Outcome>>,
+    limit: Duration,
+) -> anyhow::Result<Result<Option<Outcome>, tokio::time::error::Elapsed>> {
+    let mut stopping = app.stopping.subscribe();
+    tokio::select! {
+        got = tokio::time::timeout(limit, rx.wait_for(Option::is_some)) => Ok(got.map(|r| r.ok().and_then(|v| v.clone()))),
+        _ = crate::stopped(&mut stopping) => bail!("The server is stopping, so the card closes unanswered."),
+    }
+}
+
 // ---- Cards the server asks itself -----------------------------------------------------------------------------
 
 /// The longest the server waits on a card it asked itself: under the agents' 11 minutes for one tool call.
@@ -458,10 +472,9 @@ async fn ask_here(app: &App, caller: &Caller, spec: CardSpec) -> anyhow::Result<
     let card = app.hub.add_card(&caller.chat, spec).await?;
     let Some(mut rx) = app.hub.cards.subscribe(&card.id, &caller.chat) else { return Ok(Outcome::Expired) };
     let limit = app.config.card_waits.in_all.min(SERVER_WAIT_MAX);
-    let got = tokio::time::timeout(limit, rx.wait_for(Option::is_some)).await.map(|r| r.map(|v| v.clone()));
-    let outcome = match got {
-        Ok(Ok(Some(outcome))) => outcome,
-        Ok(_) => Outcome::Expired,
+    let outcome = match wait_within(app, &mut rx, limit).await? {
+        Ok(Some(outcome)) => outcome,
+        Ok(None) => Outcome::Expired,
         Err(_) => match app.hub.settle_card(&card.id, CardState::Expired, None).await? {
             Some(_) => Outcome::Expired,
             None => rx.borrow().clone().unwrap_or(Outcome::Expired),

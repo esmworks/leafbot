@@ -484,7 +484,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 },
-                _ = stopping.changed() => return,
+                _ = crate::stopped(&mut stopping) => return,
             }
         }
     })

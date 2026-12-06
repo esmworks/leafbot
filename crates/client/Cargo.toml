@@ -22,4 +22,5 @@ flate2 = "1"
 
 [dev-dependencies]
 server.workspace = true
+engine.workspace = true
 tempfile.workspace = true

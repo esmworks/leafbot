@@ -293,6 +293,12 @@ async fn a_login_codex_renewed_in_the_bots_home_is_moved_back_before_the_link_is
     std::fs::create_dir_all(&home).unwrap();
     // Codex replaced the link with its own file when it renewed the token.
     std::fs::write(home.join("auth.json"), r#"{"tokens":"renewed"}"#).unwrap();
+    // Written a moment after the login, it can carry the same time to the file system's precision; it is renewed
+    // later than that, and only a newer file is taken for the login.
+    let login_written = std::fs::metadata(rig.config.login_home.as_ref().unwrap().join("auth.json")).unwrap().modified().unwrap();
+    let renewed = std::fs::File::options().write(true).open(home.join("auth.json")).unwrap();
+    renewed.set_modified(login_written + Duration::from_secs(60)).unwrap();
+    drop(renewed);
     let mut codex = rig.driver();
     turn(&mut codex, "hello").await;
     codex.close().await;

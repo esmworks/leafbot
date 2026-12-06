@@ -6,6 +6,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+/// Tokio frees much of what one worker allocates on another, which glibc's malloc serialises on an arena lock.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// `agent=path` for `--agent-bin`: the agent must be one the server runs.
 fn agent_bin(text: &str) -> Result<(String, PathBuf), String> {
     let (agent, path) = text.split_once('=').ok_or("write it as agent=path")?;

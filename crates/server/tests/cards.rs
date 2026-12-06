@@ -264,6 +264,21 @@ async fn a_card_is_only_its_chats_and_closes_with_its_turn() {
 }
 
 #[tokio::test]
+async fn a_bot_waiting_on_a_card_does_not_hold_up_the_server_stopping() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, _, key) = running_turn(&s).await;
+    let mut feed = s.connect(None).await;
+    let asked = call_tool(&s, &key, "ask_user", json!({ "questions": [{ "question": "Kapanırken?" }] }));
+    asked_card(&mut feed).await;
+    drop(feed);
+    // The call would wait two minutes for the person; the stop takes far less than that.
+    s.shutdown().await;
+    let said = asked.await.unwrap();
+    assert!(said["error"].as_str().unwrap().contains("stopping"), "{said}");
+}
+
+#[tokio::test]
 async fn a_status_card_shows_and_changes_without_waiting() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;

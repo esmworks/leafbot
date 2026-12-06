@@ -418,7 +418,7 @@ async fn poll(app: Arc<App>, bot: String) {
         let asked = json!({ "offset": link.cursor, "timeout": POLL_SECS, "allowed_updates": ["message"] });
         let got = tokio::select! {
             got = client.call("getUpdates", asked, Duration::from_secs(POLL_SECS + 15)) => got,
-            _ = stopping.changed() => return,
+            _ = crate::stopped(&mut stopping) => return,
         };
         let wait = match got {
             Ok(updates) => {
@@ -456,7 +456,7 @@ async fn poll(app: Arc<App>, bot: String) {
         };
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
-            _ = stopping.changed() => return,
+            _ = crate::stopped(&mut stopping) => return,
         }
     }
 }
@@ -602,7 +602,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => catch_up(&app).await,
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 },
-                _ = stopping.changed() => break,
+                _ = crate::stopped(&mut stopping) => break,
             }
         }
         let typing: Vec<AbortHandle> = app.telegram.typing.lock().unwrap().drain().map(|(_, t)| t).collect();

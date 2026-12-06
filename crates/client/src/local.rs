@@ -96,9 +96,24 @@ pub async fn health(data_dir: &Path, within: Duration) -> Health {
 
 /// Whether `pid` runs the server program.
 fn is_server(pid: u32) -> bool {
-    let Ok(out) = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output() else { return false };
+    program_name(pid).is_some_and(|n| n == "openrustbot-server")
+}
+
+/// The file name of the program `pid` runs. Linux cuts the command name `ps` shows to 15 characters, too short for
+/// the server's, so there it is read from the program file the process runs.
+#[cfg(target_os = "linux")]
+fn program_name(pid: u32) -> Option<String> {
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    let name = exe.file_name()?.to_str()?;
+    // A program file replaced while it runs, as by an update, is shown with this suffix; the process still runs it.
+    Some(name.strip_suffix(" (deleted)").unwrap_or(name).to_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn program_name(pid: u32) -> Option<String> {
+    let out = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output().ok()?;
     let name = String::from_utf8_lossy(&out.stdout);
-    Path::new(name.trim()).file_name().is_some_and(|n| n == "openrustbot-server")
+    Some(Path::new(name.trim()).file_name()?.to_string_lossy().into_owned())
 }
 
 /// Ends the server `pid` that stopped answering and starts `server_bin` in its place. It is asked to stop first,

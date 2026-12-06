@@ -330,6 +330,12 @@ async fn shutdown_signal() {
     tracing::info!("stopping");
 }
 
+/// Returns once the server is stopping, also when it was stopping before the call. `changed()` would miss a stop
+/// sent before the receiver was made, and wait for ever.
+pub(crate) async fn stopped(stopping: &mut tokio::sync::watch::Receiver<bool>) {
+    let _ = stopping.wait_for(|s| *s).await;
+}
+
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
