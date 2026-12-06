@@ -32,8 +32,8 @@ pub enum Event {
     /// The site stopped waiting.
     Cancelled(String, i64),
     /// The key needs the person.
-    Progress(i64, Progress),
-    Done(i64, Outcome),
+    Progress(String, i64, Progress),
+    Done(String, i64, Outcome),
     /// The bot's link closed: the requests it brought were refused in the computer.
     Lost(String),
 }
@@ -89,9 +89,9 @@ impl Host {
             .map(|b| b.id.clone())
             .collect();
         self.keys.links.retain(|bot, _| wanted.contains(bot));
-        let gone: Vec<i64> = self.keys.queue.iter().filter(|w| !wanted.contains(&w.bot)).map(|w| w.request.id).collect();
-        for id in gone {
-            self.key_drop(id);
+        let gone: Vec<(String, i64)> = self.keys.queue.iter().filter(|w| !wanted.contains(&w.bot)).map(|w| (w.bot.clone(), w.request.id)).collect();
+        for (bot, id) in gone {
+            self.key_drop(&bot, id);
         }
         for bot in wanted {
             if !self.keys.links.contains_key(&bot)
@@ -143,13 +143,9 @@ impl Host {
                     self.keys.queue.push_back(Waiting { bot, request, stage: Stage::Ask, running: None, pin: TextEdit::new("").secure() });
                 }
             }
-            Event::Cancelled(bot, id) => {
-                if self.keys.queue.iter().any(|w| w.bot == bot && w.request.id == id) {
-                    self.key_drop(id);
-                }
-            }
-            Event::Progress(id, progress) => {
-                if let Some(w) = self.keys.queue.iter_mut().find(|w| w.request.id == id && w.running.is_some()) {
+            Event::Cancelled(bot, id) => self.key_drop(&bot, id),
+            Event::Progress(bot, id, progress) => {
+                if let Some(w) = self.keys.queue.iter_mut().find(|w| w.bot == bot && w.request.id == id && w.running.is_some()) {
                     w.stage = match progress {
                         Progress::Touch => Stage::Touch,
                         Progress::Pin { give, wrong, tries } => {
@@ -159,8 +155,8 @@ impl Host {
                     };
                 }
             }
-            Event::Done(id, outcome) => {
-                let Some(at) = self.keys.queue.iter().position(|w| w.request.id == id) else { return };
+            Event::Done(bot, id, outcome) => {
+                let Some(at) = self.keys.queue.iter().position(|w| w.bot == bot && w.request.id == id) else { return };
                 let w = self.keys.queue.remove(at).expect("found above");
                 if let Err(e) = &outcome {
                     self.notes.push(t!("keys_failed", site = site(&w.request.origin), why = e.message));
@@ -170,7 +166,7 @@ impl Host {
             Event::Lost(bot) => {
                 let gone: Vec<i64> = self.keys.queue.iter().filter(|w| w.bot == bot).map(|w| w.request.id).collect();
                 for id in gone {
-                    self.key_drop(id);
+                    self.key_drop(&bot, id);
                 }
             }
         }
@@ -186,9 +182,10 @@ impl Host {
         }
     }
 
-    /// Forgets a request, stopping the key if it runs; its site was told already or is told by the computer.
-    fn key_drop(&mut self, id: i64) {
-        if let Some(at) = self.keys.queue.iter().position(|w| w.request.id == id)
+    /// Forgets a request, stopping the key if it runs; its site was told already or is told by the computer. A request
+    /// is known by its bot and its id together: each computer's browser numbers its own.
+    fn key_drop(&mut self, bot: &str, id: i64) {
+        if let Some(at) = self.keys.queue.iter().position(|w| w.bot == bot && w.request.id == id)
             && let Some(mut w) = self.keys.queue.remove(at)
             && let Some(running) = w.running.as_mut()
         {
@@ -199,28 +196,30 @@ impl Host {
     /// The person allowed the first request: it starts on the key.
     fn key_use(&mut self) {
         let (Some(waker), inbox) = (self.waker.clone(), self.inbox.clone()) else { return };
-        let Some(request) = self.keys.queue.front().filter(|w| w.running.is_none()).map(|w| w.request.clone()) else { return };
+        let Some((bot, request)) = self.keys.queue.front().filter(|w| w.running.is_none()).map(|w| (w.bot.clone(), w.request.clone())) else {
+            return;
+        };
         let id = request.id;
-        let (heard, said) = ((inbox.clone(), waker.clone()), (inbox, waker));
+        let (heard, said) = ((inbox.clone(), waker.clone(), bot.clone()), (inbox, waker, bot.clone()));
         let started = key_ceremony::start(
             &request,
             move |progress| {
-                heard.0.lock().unwrap().push_back(Incoming::Key(Event::Progress(id, progress)));
+                heard.0.lock().unwrap().push_back(Incoming::Key(Event::Progress(heard.2.clone(), id, progress)));
                 (heard.1)();
             },
             move |outcome| {
-                said.0.lock().unwrap().push_back(Incoming::Key(Event::Done(id, outcome)));
+                said.0.lock().unwrap().push_back(Incoming::Key(Event::Done(said.2, id, outcome)));
                 (said.1)();
             },
         );
         match started {
             Ok(running) => {
-                if let Some(w) = self.keys.queue.front_mut().filter(|w| w.request.id == id) {
+                if let Some(w) = self.keys.queue.front_mut().filter(|w| w.bot == bot && w.request.id == id) {
                     w.running = Some(running);
                     w.stage = Stage::Touch;
                 }
             }
-            Err(e) => self.key_event(Event::Done(id, Err(e))),
+            Err(e) => self.key_event(Event::Done(bot, id, Err(e))),
         }
     }
 
