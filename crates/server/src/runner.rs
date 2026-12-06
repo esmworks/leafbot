@@ -538,7 +538,13 @@ async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
         let parts: Vec<String> = [Some(preamble(&chat.bot)), own, Some(crate::group_chats::RULES.to_owned())].into_iter().flatten().collect();
         return Some(parts.join("\n\n"));
     }
-    let notes = match crate::notes::context(&app.hub.read, &chat.owner, &chat.bot.id).await {
+    // A bot with memory off sees no notes, not even its person's.
+    let notes = if chat.bot.memory == Some(false) {
+        Ok(None)
+    } else {
+        crate::notes::context(&app.hub.read, &chat.owner, &chat.bot.id).await
+    };
+    let notes = match notes {
         Ok(n) => n,
         Err(e) => {
             tracing::error!(chat = chat.id, "cannot read the notes: {e:#}");

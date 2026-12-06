@@ -430,6 +430,9 @@ pub struct Bot {
     /// only to the owner.
     #[serde(default)]
     pub project_dir: Option<String>,
+    /// `false` when the bot keeps no notes and reads none, its person's included; none when it does (the default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<bool>,
     /// `ask` when the bot asks its person before a step (an approval card); none when it has full access.
     #[serde(default)]
     pub approval: Option<String>,
@@ -601,6 +604,9 @@ pub struct UpdateBot {
     /// administers the server sets it.
     #[serde(default)]
     pub project_dir: Option<String>,
+    /// Turns the bot's notes on (true) or off (false). Anyone who may edit the bot.
+    #[serde(default)]
+    pub memory: Option<bool>,
     /// `full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a
     /// card. The owner's alone.
     #[serde(default)]

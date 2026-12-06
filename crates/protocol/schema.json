@@ -1014,6 +1014,13 @@
           "description": "The folder on the server's computer the bot works in, in its owner's own chats; its own folder when none. Given\nonly to the owner.",
           "default": null
         },
+        "memory": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "`false` when the bot keeps no notes and reads none, its person's included; none when it does (the default)."
+        },
         "approval": {
           "type": [
             "string",
@@ -3121,6 +3128,14 @@
             "null"
           ],
           "description": "The folder the bot works in, as a full path; empty for its own. The owner's alone, and only one who runs or\nadministers the server sets it.",
+          "default": null
+        },
+        "memory": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Turns the bot's notes on (true) or off (false). Anyone who may edit the bot.",
           "default": null
         },
         "approval": {

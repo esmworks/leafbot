@@ -84,6 +84,7 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         computer: (f.computer != (bot.computer == Some(true)) && mine).then_some(f.computer),
         computer_image: changed(&f.computer_image.text, bot.computer_image.as_deref()).filter(|_| mine),
         project_dir: changed(&f.project_dir.text, bot.project_dir.as_deref()).filter(|_| mine),
+        memory: (f.memory_off != (bot.memory == Some(false))).then_some(!f.memory_off),
         effort: changed(f.effort.as_deref().unwrap_or(""), bot.effort.as_deref()),
         ..Default::default()
     }
@@ -256,6 +257,7 @@ impl Host {
             self.bot_panel.computer = bot.computer == Some(true);
             self.bot_panel.computer_image = TextEdit::new(bot.computer_image.as_deref().unwrap_or(""));
             self.bot_panel.project_dir = TextEdit::new(bot.project_dir.as_deref().unwrap_or(""));
+            self.bot_panel.memory_off = bot.memory == Some(false);
             self.bot_panel.effort = bot.effort.clone();
         }
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
@@ -949,6 +951,19 @@ mod tests {
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some("max"));
         f.effort = None;
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some(""), "left to the model");
+    }
+
+    #[test]
+    fn turning_memory_off_sends_false_and_back_on_sends_true() {
+        let b = bot();
+        let mut f = page_of(&b);
+        f.memory_off = true;
+        assert_eq!(update_for(&f, &b, true).memory, Some(false));
+        let off = Bot { memory: Some(false), ..bot() };
+        let mut f = BotPanel { memory_off: true, ..page_of(&off) };
+        assert_eq!(update_for(&f, &off, true).memory, None, "unchanged");
+        f.memory_off = false;
+        assert_eq!(update_for(&f, &off, true).memory, Some(true));
     }
 
     #[test]

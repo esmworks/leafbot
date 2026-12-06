@@ -499,6 +499,7 @@ mod tests {
             computer: None,
             computer_image: None,
             project_dir: None,
+            memory: None,
             approval: None,
             allow_rules: vec![],
             ask_rules: vec![],

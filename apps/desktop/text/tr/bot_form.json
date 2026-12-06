@@ -9,6 +9,8 @@
   "bot_form_engine_hint_script": "Uygulamayı denemek için betikli bir bot; gönderileni geri yazar.",
   "bot_form_made_without_asking": "Bot tam yetkiyle oluşturuldu: \"Önce sor\" ayarlanamadı. Kullanmadan önce botun sayfasından ayarlayın. {{error}}",
   "bot_form_made_without_settings": "Bot oluşturuldu, ama gelişmiş ayarları kaydedilemedi: {{error}}",
+  "bot_form_memory": "Hafıza",
+  "bot_form_memory_hint": "Kapalıyken bot not okumaz ve tutmaz, ortak notlarınızı da görmez: her sohbet kendi başınadır.",
   "bot_form_mode": "İzin kipi",
   "bot_form_mode_ask": "Önce sor",
   "bot_form_mode_ask_hint": "Bir adımdan önce onay kartı gösterir ve cevabınızı bekler; aşağıdaki kurallar neyi sormadan yapabileceğini söyler. Değişiklik hemen uygulanır.",

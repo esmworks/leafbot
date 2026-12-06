@@ -273,6 +273,10 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> El {
         switch_card(p, "manager", t!("botpage_manager"), t!("botpage_manager_hint"), None, f.manager)
             .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
     )
+    .child(
+        switch_card(p, "memory", t!("bot_form_memory"), t!("bot_form_memory_hint"), None, !f.memory_off)
+            .on_press(|s: &mut Host| s.bot_panel.memory_off = !s.bot_panel.memory_off),
+    )
 }
 
 /// Whether the bot works on its own or asks before a step, with what that means; nothing on an engine that cannot
@@ -444,6 +448,7 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         browser: f.browser.then_some(true),
         computer: f.computer.then_some(true),
         computer_image: (f.computer && !image.is_empty()).then(|| image.to_owned()),
+        memory: f.memory_off.then_some(false),
         ..Default::default()
     };
     [asking, rest, project].into_iter().filter(|c| *c != protocol::UpdateBot::default()).collect()
