@@ -841,3 +841,30 @@ async fn on_the_desktop_apps_server_computers_sleep_after_ten_minutes_or_the_tim
     assert_ne!(choose_sleep(&s, 15).await.0, 200);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_screen_opened_on_a_computer_docker_stopped_behind_the_servers_back_starts_it_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+    call(&s, &key, "computer_run", json!({ "command": "echo 1" })).await;
+    let state = || s.app.computers.state(&bot);
+    assert_eq!(state().status, protocol::ComputerPhase::Running);
+
+    // Docker restarted: the container stopped and nobody told the server.
+    fake.set("running", "false");
+    let starts = fake.count("start ");
+    let api = client::Api::new(client::Endpoint { base: format!("http://{}", s.addr), key: KEY.into() });
+    let refused = api.open_screen(&bot, "viewer-one").await;
+    assert!(refused.is_err(), "a stopped computer has no screen to show");
+
+    let woke = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while state().status != protocol::ComputerPhase::Running || fake.count("start ") == starts {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(woke.is_ok(), "{:?} {:?}", state(), fake.log());
+    assert_eq!(std::fs::read_to_string(fake.dir.join("running")).unwrap().trim(), "true");
+    s.shutdown().await;
+}

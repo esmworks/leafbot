@@ -14,7 +14,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use i18n::Key;
-use protocol::{ComputerControl, ComputerState};
+use protocol::{ComputerControl, ComputerPhase, ComputerState};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -79,6 +79,11 @@ pub async fn screen(
     if !app.computers.is_running(&bot) {
         return Err(bad(Key::ComputerAsleep));
     }
+    if !still_running(&app, &bot).await {
+        // The person asked to see it: start it again, and the app opens the screen once it runs.
+        Computers::wake(&app, &bot);
+        return Err(bad(Key::ComputerAsleep));
+    }
     if app.computers.with_desk(&bot, |d| d.desktop == Some(false)) {
         return Err(bad(Key::ComputerNoScreen));
     }
@@ -91,8 +96,24 @@ pub async fn screen(
                 tracing::debug!(bot, "a computer's screen closed: {e:#}");
             }
             app.computers.screen_closed(&app, &bot, &viewer);
+            still_running(&app, &bot).await;
         })
         .into_response())
+}
+
+/// Whether the container still runs. Docker restarted or quit stops it without the server hearing, and the screen of a
+/// stopped one closes as soon as it opens; one found stopped is marked off, so the owner's app shows it asleep. A docker
+/// that does not answer leaves the state as it was.
+async fn still_running(app: &App, bot: &str) -> bool {
+    let (Ok(bin), Ok(name)) = (app.computers.bin(), container_name(bot)) else { return true };
+    let asked = super::Run::new(&bin, &["inspect", "--type", "container", "--format", "{{.State.Running}}", &name], super::QUICK).go().await;
+    let stopped = asked.is_ok_and(|out| {
+        if out.ok() { out.stdout.text().trim().starts_with("false") } else { out.stderr.text().contains("No such container") }
+    });
+    if stopped && app.computers.is_running(bot) {
+        app.computers.set_status(app, bot, ComputerPhase::Off, None);
+    }
+    !stopped
 }
 
 /// Carries the screen both ways until either end closes, the computer stops, the server stops, or the caller may no
