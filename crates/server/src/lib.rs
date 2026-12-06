@@ -7,6 +7,7 @@ pub mod backup;
 pub mod bot_making;
 pub mod browser;
 pub mod browser_check;
+pub mod browser_requests;
 pub mod catalog;
 pub mod computer;
 pub mod cards;
