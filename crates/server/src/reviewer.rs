@@ -4,7 +4,8 @@
 
 use crate::App;
 use i18n::Locale;
-use std::sync::{Arc, LazyLock};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
@@ -19,6 +20,19 @@ const STEP_CHARS: usize = 6000;
 const REQUEST_CHARS: usize = 2000;
 /// Looks at once, server-wide: an agent may ask about several steps side by side, and each look starts a process.
 static AT_ONCE: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
+/// What the looks have cost each running turn, by turn id, for the turn's limit; the agent's own spending is counted
+/// apart, from its engine.
+static SPENT: LazyLock<Mutex<HashMap<String, f64>>> = LazyLock::new(Default::default);
+
+/// What the looks at `turn`'s steps have cost so far.
+pub fn spent_on(turn: &str) -> f64 {
+    SPENT.lock().unwrap().get(turn).copied().unwrap_or(0.0)
+}
+
+/// Forgets what was counted for `turn`, once it has ended.
+pub fn forget(turn: &str) {
+    SPENT.lock().unwrap().remove(turn);
+}
 
 /// Whether `value` is a reviewer setting the server knows.
 pub fn known(value: &str) -> bool {
@@ -33,19 +47,19 @@ pub struct Step {
 
 /// Starts the look at the step on `card` when the bot has a reviewer, and returns at once. Drop or abort the handle
 /// when the card is settled, which ends the look.
-pub fn start(app: &Arc<App>, chat: &str, bot: &protocol::Bot, card: &str, step: Step, locale: Locale) -> Option<tokio::task::JoinHandle<()>> {
+pub fn start(app: &Arc<App>, bot: &protocol::Bot, card: &protocol::Card, step: Step, locale: Locale) -> Option<tokio::task::JoinHandle<()>> {
     if bot.reviewer.as_deref() != Some(CLAUDE) {
         return None;
     }
-    let (app, chat, card) = (app.clone(), chat.to_owned(), card.to_owned());
+    let (app, chat, turn, card) = (app.clone(), card.chat.clone(), card.turn.clone(), card.id.clone());
     Some(tokio::spawn(async move {
-        if let Err(e) = look(&app, &chat, &card, step, locale).await {
+        if let Err(e) = look(&app, &chat, &turn, &card, step, locale).await {
             tracing::warn!(chat, card, "the reviewer could not look at a step: {e:#}");
         }
     }))
 }
 
-async fn look(app: &App, chat: &str, card: &str, step: Step, locale: Locale) -> anyhow::Result<()> {
+async fn look(app: &App, chat: &str, turn: &str, card: &str, step: Step, locale: Locale) -> anyhow::Result<()> {
     let Some(row) = app.hub.chat(chat).await? else { return Ok(()) };
     // A look costs like a short message, so a bot past its limit gets none.
     if crate::usage::reached(app, &row).await?.is_some() {
@@ -62,7 +76,11 @@ async fn look(app: &App, chat: &str, card: &str, step: Step, locale: Locale) -> 
         }
         crate::EngineChoice::Script => script(&step),
     };
-    crate::usage::record(app, &row, &answer.usage).await?;
+    // On the card's turn, even if it ended meanwhile; and toward its limit while it runs.
+    crate::usage::record_in(app, &row, turn, &answer.usage).await?;
+    if app.hub.running_turn(chat).await.as_deref() == Some(turn) {
+        *SPENT.lock().unwrap().entry(turn.to_owned()).or_default() += crate::turn_limit::cost(app, &row.engine, &answer.usage);
+    }
     if let Some(note) = parse(&answer.text) {
         app.hub.set_card_review(card, &note).await?;
     }

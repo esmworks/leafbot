@@ -46,10 +46,15 @@ impl Watch {
                 }
                 None
             }
-            Event::Ended(end) => Some(Event::Ended(match self.cut.take() {
-                Some(why) => End::Failed(why),
-                None => end,
-            })),
+            Event::Ended(end) => {
+                if let Some(turn) = app.hub.running_turn(&row.id).await {
+                    crate::reviewer::forget(&turn);
+                }
+                Some(Event::Ended(match self.cut.take() {
+                    Some(why) => End::Failed(why),
+                    None => end,
+                }))
+            }
             other => Some(other),
         }
     }
@@ -65,7 +70,12 @@ async fn over(app: &App, row: &ChatRow, usage: &Usage) -> Option<String> {
             return None;
         }
     };
-    let spent = cost(app, &row.engine, usage);
+    // The reviewer's looks at the turn's steps count too.
+    let reviewed = match app.hub.running_turn(&row.id).await {
+        Some(turn) => crate::reviewer::spent_on(&turn),
+        None => 0.0,
+    };
+    let spent = cost(app, &row.engine, usage) + reviewed;
     (spent >= limit).then(|| {
         let values = [("bot", row.bot.name.trim().to_owned()), ("spent", crate::usage::dollars(spent)), ("limit", crate::usage::dollars(limit))];
         Text::with(Key::LimitBotTurn, values).render(i18n::Locale::En)

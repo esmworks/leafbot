@@ -531,7 +531,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
         Err(e) => return Ok(Decision::Deny(format!("Nobody could be asked: {e}"))),
     };
     // Beside the card, never before it: the person may answer without waiting for the look, which then ends.
-    let review = crate::reviewer::start(app, chat, &current, &card.id, step, locale);
+    let review = crate::reviewer::start(app, &current, &card, step, locale);
     let waited = cards::wait_approval(app, &card).await;
     if let Some(r) = review {
         r.abort();

@@ -127,6 +127,11 @@ fn period_starts(now: jiff::Timestamp, tz: &TimeZone) -> (i64, i64) {
 /// the price list.
 pub async fn record(app: &App, chat: &ChatRow, usage: &engine::Usage) -> anyhow::Result<()> {
     let Some(turn) = app.hub.running_turn(&chat.id).await else { return Ok(()) };
+    record_in(app, chat, &turn, usage).await
+}
+
+/// Writes what was used for `turn` of `chat`, which may have ended since.
+pub async fn record_in(app: &App, chat: &ChatRow, turn: &str, usage: &engine::Usage) -> anyhow::Result<()> {
     let now = crate::now_ms();
     let mut w = app.hub.writer().await;
     for m in &usage.models {
@@ -144,7 +149,7 @@ pub async fn record(app: &App, chat: &ChatRow, usage: &engine::Usage) -> anyhow:
                                  ELSE cost_usd + excluded.cost_usd END,
                  at = excluded.at",
         )
-        .bind(&turn)
+        .bind(turn)
         .bind(&m.model)
         .bind(&chat.bot.id)
         .bind(&chat.owner)
