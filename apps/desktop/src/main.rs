@@ -67,6 +67,7 @@ mod shell;
 mod skills;
 mod slash;
 mod today;
+mod tool_rows;
 mod ui;
 mod chatapps;
 mod telegram;
@@ -1158,7 +1159,7 @@ fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>, open: 
             // tool call once the person opens the turn. A running turn says it is working on the line under it.
             protocol::Part::Tool { id, name, status, title } if open => Some(Part::Tool {
                 id: id.clone(),
-                name: name.clone(),
+                name: tool_rows::shown(name)?,
                 status: match status {
                     protocol::ToolStatus::Running => opencode_kit::model::ToolStatus::Running,
                     protocol::ToolStatus::Failed => opencode_kit::model::ToolStatus::Error,
@@ -2203,6 +2204,20 @@ mod tests {
         assert!(matches!(folded.as_slice(), [Part::Text { text }] if text == "Disk %96 dolu"));
         let open = parts(&all, &store, Some(3), true);
         assert!(matches!(open.as_slice(), [Part::Reasoning { .. }, Part::Text { .. }, Part::Tool { .. }, Part::Text { .. }]));
+    }
+
+    #[test]
+    fn an_opened_turn_names_no_tool_by_its_raw_server_name() {
+        let store = ChatStore::default();
+        let tool = |name: &str| protocol::Part::Tool {
+            id: name.into(),
+            name: name.into(),
+            status: protocol::ToolStatus::Completed,
+            title: None,
+        };
+        let all = [tool("mcp__openrustbot__bots_list"), tool("mcp__openrustbot__ask_user"), tool("mcp__github__search_issues")];
+        let open = parts(&all, &store, Some(3), true);
+        assert!(matches!(open.as_slice(), [Part::Tool { name, .. }] if name == "github.search_issues"));
     }
 
     fn said(id: &str, author: Author, status: MessageStatus) -> protocol::ChatMessage {
