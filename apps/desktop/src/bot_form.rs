@@ -268,7 +268,7 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> El {
             .child(rule_list(p, "allow", t!("botpage_allow_title"), t!("botpage_allow_hint"), &bot.allow_rules, &f.allow_rule, |s| &mut s.bot_panel.allow_rule, Rules::Allow))
             .child(rule_list(p, "ask", t!("botpage_ask_title"), t!("botpage_ask_hint"), &bot.ask_rules, &f.ask_rule, |s| &mut s.bot_panel.ask_rule, Rules::Ask));
     }
-    out = out.child(browser(p, f)).children(computer(p, f, bot.is_some()));
+    out = out.child(project_dir(p, f)).child(browser(p, f)).children(computer(p, f, bot.is_some()));
     out.child(
         switch_card(p, "manager", t!("botpage_manager"), t!("botpage_manager_hint"), None, f.manager)
             .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
@@ -329,6 +329,23 @@ fn browser(p: &Pal, f: &BotPanel) -> El {
     });
     switch_card(p, "browser", t!("botpage_browser_use"), t!("botpage_browser_hint"), status, f.browser)
         .on_press(|s: &mut Host| s.bot_panel.browser = !s.bot_panel.browser)
+}
+
+/// The folder on the server's computer the bot works in, written or chosen.
+fn project_dir(p: &Pal, f: &BotPanel) -> El {
+    let field = el().key("project-dir-field").grow(1.0).min_w(0.0).child(input(
+        p,
+        "project-dir",
+        t!("bot_form_project_dir"),
+        t!("bot_form_project_dir_placeholder"),
+        &f.project_dir,
+        false,
+        |s| &mut s.bot_panel.project_dir,
+    ));
+    let pick = button(p, "project-dir-pick", t!("bot_form_project_dir_pick"), Variant::Neutral, None, !f.busy)
+        .on_press_tx(|s: &mut Host, tx: &mut Tx| s.pick_project_dir(tx));
+    labelled(p, "project-dir", t!("bot_form_project_dir"), Some(t!("bot_form_project_dir_hint")))
+        .child(row().key("project-dir-row").w_full().gap(8.0).center_y().child(field).child(pick))
 }
 
 /// The bot's own computer: the switch, whether this server can run one, the image it is made from, and for a bot
@@ -416,6 +433,11 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         approval: (f.ask_first && can_ask(f.engine.as_deref())).then(|| "ask".to_owned()),
         ..Default::default()
     };
+    // Alone, so a folder the server turns down leaves the other settings given.
+    let project = protocol::UpdateBot {
+        project_dir: Some(f.project_dir.text.trim().to_owned()).filter(|d| !d.is_empty()),
+        ..Default::default()
+    };
     let rest = protocol::UpdateBot {
         manager: f.manager.then_some(true),
         effort: f.effort.clone(),
@@ -424,7 +446,7 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         computer_image: (f.computer && !image.is_empty()).then(|| image.to_owned()),
         ..Default::default()
     };
-    [asking, rest].into_iter().filter(|c| *c != protocol::UpdateBot::default()).collect()
+    [asking, rest, project].into_iter().filter(|c| *c != protocol::UpdateBot::default()).collect()
 }
 
 impl Host {
@@ -440,6 +462,19 @@ impl Host {
         }
         self.bot_panel.engine = engine;
         self.read_form_models();
+    }
+
+    /// Asks for the bot's project folder in the system's folder dialog.
+    pub(crate) fn pick_project_dir(&mut self, tx: &mut Tx) {
+        tx.open_folder(rune::FileDialogOptions::new(), |s: &mut Host, picked: rune::FileDialogResult, tx: &mut Tx| {
+            match picked {
+                Ok(Some(path)) => s.bot_panel.project_dir = TextEdit::new(&path.display().to_string()),
+                Ok(None) => {}
+                Err(e) => s.notes.push(t!("bot_form_project_dir_pick_failed", why = e)),
+            }
+            s.rebuild();
+            tx.instant();
+        });
     }
 
     /// Reads the model list of the page's engine, once.
@@ -497,6 +532,16 @@ mod tests {
         assert_eq!(rest.effort.as_deref(), Some("high"));
         assert_eq!((rest.browser, rest.computer), (Some(true), Some(true)));
         assert_eq!(rest.computer_image.as_deref(), Some("ubuntu:24.04"));
+        assert_eq!(rest.project_dir, None);
+    }
+
+    #[test]
+    fn a_project_folder_goes_alone_so_one_turned_down_leaves_the_rest_given() {
+        let f = BotPanel { manager: true, project_dir: TextEdit::new(" /Users/me/app "), ..Default::default() };
+        let changes = after_making(&f);
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].manager, Some(true));
+        assert_eq!(changes[1], protocol::UpdateBot { project_dir: Some("/Users/me/app".into()), ..Default::default() });
     }
 
     #[test]

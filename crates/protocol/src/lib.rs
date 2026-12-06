@@ -426,6 +426,10 @@ pub struct Bot {
     /// The image its computer is made from, when the owner chose one other than the server's default.
     #[serde(default)]
     pub computer_image: Option<String>,
+    /// The folder on the server's computer the bot works in, in its owner's own chats; its own folder when none. Given
+    /// only to the owner.
+    #[serde(default)]
+    pub project_dir: Option<String>,
     /// `ask` when the bot asks its person before a step (an approval card); none when it has full access.
     #[serde(default)]
     pub approval: Option<String>,
@@ -593,6 +597,10 @@ pub struct UpdateBot {
     /// The image its computer is made from; empty for the server's default. The owner's alone.
     #[serde(default)]
     pub computer_image: Option<String>,
+    /// The folder the bot works in, as a full path; empty for its own. The owner's alone, and only one who runs or
+    /// administers the server sets it.
+    #[serde(default)]
+    pub project_dir: Option<String>,
     /// `full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a
     /// card. The owner's alone.
     #[serde(default)]

@@ -493,22 +493,29 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         let caller = crate::mcp::Caller { chat: chat.id.clone(), bot: chat.bot.id.clone(), person: chat.owner.clone() };
         (url.clone(), McpKey(app, app.mcp_keys.issue(caller)))
     });
-    let (workdir, private_dir) = if chat.group {
+    let (place, private_dir) = if chat.group {
         // Each bot's session has files only it reads (its key, its resume id), so not one folder for the chat.
-        (data.join("group-workspaces").join(&chat.id), data.join("private").join(&chat.id).join(&chat.bot.id))
+        let place = crate::project_dir::Place { workdir: data.join("group-workspaces").join(&chat.id), extra: vec![], note: None };
+        (place, data.join("private").join(&chat.id).join(&chat.bot.id))
     } else {
-        (data.join("workspaces").join(&chat.bot.id), data.join("private").join(&chat.id))
+        (crate::project_dir::place(data, chat), data.join("private").join(&chat.id))
     };
+    let project = place.workdir != crate::project_dir::bot_dir(data, &chat.bot.id) && !chat.group;
     let setup = ChatSetup {
         permissions: gate(key.iter().map(|(_, k)| k.1.clone()).collect()),
-        workdir,
+        workdir: place.workdir,
+        extra_dirs: place.extra,
+        project,
         private_dir,
         session_id: chat.session_id.clone(),
         resume: chat.session_started,
         // A routine's chat runs on the routine's model when it has one.
         model: crate::routines::model_of_chat(app, &chat.id).await.or_else(|| chat.bot.model.clone()),
         effort: chat.bot.effort.clone(),
-        instructions: instructions(app, chat).await,
+        instructions: instructions(app, chat).await.map(|text| match &place.note {
+            Some(note) => format!("{text}\n\n{note}"),
+            None => text,
+        }),
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
         read_only: look.is_some(),
     };

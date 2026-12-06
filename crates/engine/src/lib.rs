@@ -127,6 +127,11 @@ pub struct ChatSetup {
     pub permissions: Option<Gate>,
     /// The agent's working folder.
     pub workdir: PathBuf,
+    /// Folders the agent reaches beside its working folder, and may write in like in it.
+    pub extra_dirs: Vec<PathBuf>,
+    /// The working folder is a project of the person's, not one the server made: its own agent settings (hooks,
+    /// permission rules) are not the bot's.
+    pub project: bool,
     /// A folder only the server reads, for files the agent is started with (mode 0700).
     pub private_dir: PathBuf,
     /// The agent's own session id. The first turn creates it, later processes resume it.

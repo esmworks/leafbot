@@ -401,6 +401,7 @@ async fn add_starter(
 async fn update_bot(
     State(app): State<AppState>,
     axum::Extension(me): axum::Extension<Person>,
+    axum::Extension(caller): axum::Extension<Caller>,
     Path(bot): Path<String>,
     b: Body<UpdateBot>,
 ) -> Result<Json<protocol::Bot>, Failure> {
@@ -409,7 +410,7 @@ async fn update_bot(
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
     let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
-        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some();
+        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
@@ -443,6 +444,17 @@ async fn update_bot(
     if let Some(image) = change.computer_image.as_deref().map(str::trim).filter(|i| !i.is_empty()).filter(|i| !crate::computer::valid_image(i)) {
         return Err(bad(Text::with(Key::ComputerBadImage, [("image", image.to_owned())])));
     }
+    if let Some(written) = change.project_dir.as_deref().filter(|d| !d.trim().is_empty()) {
+        // A place on the server's computer: given by the one who runs the server or administers it.
+        if current.project_dir.as_deref() != Some(written) {
+            if !is_manager(&caller) {
+                return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::ProjectDirAdminOnly.into()));
+            }
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+            let dir = crate::project_dir::check(written, &home, &app.config.data_dir).map_err(bad)?;
+            change.project_dir = Some(dir.display().to_string());
+        }
+    }
     check_bot_fields(&change.avatar, &change.color, &change.description, &change.instructions, &change.model)?;
     own_group(&app, &me, &change.group)?;
     if let Some(mode) = change.approval.as_deref() {
@@ -465,7 +477,7 @@ async fn update_bot(
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
-    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some();
+    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some() || change.project_dir.is_some();
     if change.browser == Some(false) {
         app.browsers.close(&bot).await;
     }
@@ -1196,9 +1208,10 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
     let shows = |msg: &ServerMsg| app.hub.shows(&me.id, msg);
     let text = |msg: &ServerMsg| -> anyhow::Result<String> {
         Ok(match msg {
-            // Someone else's bot is in none of the person's groups, as in `/api/state`.
-            ServerMsg::Bot { rev, bot } if bot.owner.as_deref().is_some_and(|o| o != me.id) && bot.group.is_some() => {
-                serde_json::to_string(&ServerMsg::Bot { rev: *rev, bot: protocol::Bot { group: None, ..bot.clone() } })?
+            // Someone else's bot is in none of the person's groups, and where it works on its owner's computer is the
+            // owner's, as in `/api/state`.
+            ServerMsg::Bot { rev, bot } if bot.owner.as_deref().is_some_and(|o| o != me.id) && (bot.group.is_some() || bot.project_dir.is_some()) => {
+                serde_json::to_string(&ServerMsg::Bot { rev: *rev, bot: protocol::Bot { group: None, project_dir: None, ..bot.clone() } })?
             }
             _ => serde_json::to_string(msg)?,
         })

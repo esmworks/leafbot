@@ -32,6 +32,7 @@ pub mod models;
 pub mod notes;
 pub mod oauth;
 pub mod outbound;
+pub mod project_dir;
 pub mod push;
 pub mod routine_trials;
 pub mod routines;

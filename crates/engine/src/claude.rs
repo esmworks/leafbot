@@ -267,7 +267,7 @@ impl Claude {
 
     fn spawn(&self) -> anyhow::Result<Process> {
         let settings = self.setup.private_dir.join("claude-settings.json");
-        write_private(&settings, &json!({ "disableClaudeAiConnectors": true }).to_string())?;
+        write_private(&settings, &settings_for(&self.setup).to_string())?;
         let mut args: Vec<String> = [
             "-p",
             "--input-format",
@@ -288,6 +288,10 @@ impl Claude {
         .map(String::from)
         .to_vec();
         args.push(settings.display().to_string());
+        for dir in &self.setup.extra_dirs {
+            std::fs::create_dir_all(dir)?;
+            args.extend(["--add-dir".into(), dir.display().to_string()]);
+        }
         // Our tools: the key sits in a 0600 file, so it never shows on the command line.
         let mut servers = serde_json::Map::new();
         if let Some(m) = &self.setup.mcp {
@@ -645,6 +649,23 @@ fn ask(v: &Value) -> Option<Output> {
     Some(Output::Ask { id: v["request_id"].clone(), request: PermissionRequest { tool, command, input, summary } })
 }
 
+/// The tools Claude Code asks about in its default mode, which a project's own allow rules could let through unasked.
+const ASKED_TOOLS: &[&str] = &["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"];
+
+/// The CLI's settings for a chat. In a person's project the project's own `.claude/settings.json` is read too, for
+/// its skills and instructions; its hooks would run commands no one was asked about, so they are off, and when the bot
+/// asks first, the steps the CLI asks about are asked about whatever the project allows, so the bot's own rules decide.
+fn settings_for(setup: &ChatSetup) -> Value {
+    let mut settings = json!({ "disableClaudeAiConnectors": true });
+    if setup.project {
+        settings["disableAllHooks"] = json!(true);
+        if setup.permissions.is_some() {
+            settings["permissions"] = json!({ "ask": ASKED_TOOLS });
+        }
+    }
+    settings
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -825,5 +846,23 @@ mod tests {
         assert_eq!(p.feed(delta), vec![Output::Event(Event::Text("x".into()))]);
         p.feed(start);
         assert_eq!(p.feed(delta), vec![Output::Event(Event::Text("\n\nx".into()))]);
+    }
+
+    struct Yes;
+    impl crate::PermissionGate for Yes {
+        fn decide(&self, _: crate::PermissionRequest) -> crate::DecisionFuture {
+            Box::pin(async { crate::Decision::Allow })
+        }
+    }
+
+    #[test]
+    fn in_a_project_its_hooks_are_off_and_a_bot_that_asks_first_asks_whatever_the_project_allows() {
+        let own = ChatSetup::default();
+        assert_eq!(settings_for(&own), json!({ "disableClaudeAiConnectors": true }));
+        let full = ChatSetup { project: true, ..Default::default() };
+        assert_eq!(settings_for(&full)["disableAllHooks"], json!(true));
+        assert!(settings_for(&full).get("permissions").is_none(), "with full access nothing is asked");
+        let asks = ChatSetup { project: true, permissions: Some(crate::Gate(std::sync::Arc::new(Yes))), ..Default::default() };
+        assert_eq!(settings_for(&asks)["permissions"]["ask"], json!(ASKED_TOOLS));
     }
 }

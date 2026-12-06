@@ -1006,6 +1006,14 @@
           "description": "The image its computer is made from, when the owner chose one other than the server's default.",
           "default": null
         },
+        "projectDir": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The folder on the server's computer the bot works in, in its owner's own chats; its own folder when none. Given\nonly to the owner.",
+          "default": null
+        },
         "approval": {
           "type": [
             "string",
@@ -3105,6 +3113,14 @@
             "null"
           ],
           "description": "The image its computer is made from; empty for the server's default. The owner's alone.",
+          "default": null
+        },
+        "projectDir": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The folder the bot works in, as a full path; empty for its own. The owner's alone, and only one who runs or\nadministers the server sets it.",
           "default": null
         },
         "approval": {

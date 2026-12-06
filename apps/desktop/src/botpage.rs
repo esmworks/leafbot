@@ -83,6 +83,7 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         browser: (f.browser != (bot.browser == Some(true)) && mine).then_some(f.browser),
         computer: (f.computer != (bot.computer == Some(true)) && mine).then_some(f.computer),
         computer_image: changed(&f.computer_image.text, bot.computer_image.as_deref()).filter(|_| mine),
+        project_dir: changed(&f.project_dir.text, bot.project_dir.as_deref()).filter(|_| mine),
         effort: changed(f.effort.as_deref().unwrap_or(""), bot.effort.as_deref()),
         ..Default::default()
     }
@@ -254,6 +255,7 @@ impl Host {
             self.bot_panel.browser = bot.browser == Some(true);
             self.bot_panel.computer = bot.computer == Some(true);
             self.bot_panel.computer_image = TextEdit::new(bot.computer_image.as_deref().unwrap_or(""));
+            self.bot_panel.project_dir = TextEdit::new(bot.project_dir.as_deref().unwrap_or(""));
             self.bot_panel.effort = bot.effort.clone();
         }
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });

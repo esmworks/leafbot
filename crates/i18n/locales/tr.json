@@ -284,5 +284,11 @@
   "snooze_in_past": "Sohbet ancak ileride bir zamana kadar ertelenebilir.",
   "chat_not_for_group": "Grup sohbeti ortaktır; üstte tutulamaz, ertelenemez, arşivlenemez ya da baştan başlatılamaz.",
   "chat_kept": "Bu sohbet bir rutine, göreve, toplantıya ya da iş parçacığına ait; onlarla birlikte gider.",
-  "context_reset": "Baştan başlandı: bot buradan sonrasını yeni bir başlangıç olarak okur. Yukarıdaki mesajlar burada kalır."
+  "context_reset": "Baştan başlandı: bot buradan sonrasını yeni bir başlangıç olarak okur. Yukarıdaki mesajlar burada kalır.",
+  "project_dir_relative": "Proje klasörü / ile başlayan tam bir yol olmalı.",
+  "project_dir_missing": "Sunucunun bilgisayarında {dir} diye bir klasör yok.",
+  "project_dir_too_wide": "Bu klasör proje klasörü olamaz: kökü ya da ev klasörünü içeriyor ve bot içindeki her şeyi okuyup yazabilirdi. Projenin kendi klasörünü seç.",
+  "project_dir_data": "Sunucunun veri klasörü ya da onu içeren bir klasör proje klasörü olamaz.",
+  "project_dir_private": "Anahtar, oturum ya da ayar tutan bir ev klasörü (.ssh, .aws, .config gibi) ya da içindeki bir klasör proje klasörü olamaz.",
+  "project_dir_admin_only": "Bota proje klasörünü yalnızca sunucuyu çalıştıran kişi ya da yöneticilerinden biri verir."
 }
