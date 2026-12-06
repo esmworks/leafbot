@@ -26,8 +26,6 @@ const FILES: &[(&str, &[u8])] = files![
     "rootfs/etc/xdg/xfce4/panel/launcher-12/1.desktop",
     "rootfs/etc/xdg/xfce4/panel/launcher-13/2.desktop",
     "rootfs/etc/xdg/xfce4/panel/launcher-14/3.desktop",
-    "rootfs/etc/xdg/xfce4/panel/launcher-15/4.desktop",
-    "rootfs/etc/xdg/xfce4/panel/launcher-16/5.desktop",
     "rootfs/etc/xdg/xfce4/panel/launcher-17/6.desktop",
     "rootfs/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml",
     "rootfs/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml",

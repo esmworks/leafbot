@@ -1,8 +1,0 @@
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=Calc
-Icon=libreoffice-calc
-Exec=libreoffice --calc
-Terminal=false
-StartupNotify=true
