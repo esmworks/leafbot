@@ -916,3 +916,52 @@ async fn a_run_writes_in_the_bots_main_chat_unless_its_routine_keeps_runs_apart_
     assert!(chat_texts(&s, &r.chat).await.is_empty());
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_run_in_the_main_chat_and_the_persons_own_message_each_get_their_turn_in_either_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let body = json!({ "name": "Yavaş", "prompt": "slow check", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC" });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    let answered = async |words: &str| {
+        for _ in 0..500 {
+            if chat_texts(&s, &chat).await.iter().any(|t| t == words) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the person's message got no answer: {:?}", chat_texts(&s, &chat).await);
+    };
+
+    // The person writes while the run's turn goes, then a run starts while the person's turn goes.
+    for (first_run, words) in [(true, "merhaba"), (false, "selam")] {
+        let asked = format!("slow say \"{words}\"");
+        let start = async || {
+            let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+            assert_eq!(status, 200, "{body}");
+            serde_json::from_str::<RoutineRun>(&body).unwrap()
+        };
+        let started = if first_run {
+            let started = start().await;
+            s.send(&chat, words, &asked).await;
+            started
+        } else {
+            s.send(&chat, words, &asked).await;
+            start().await
+        };
+        let ended = until_ended(&s, &r.id, &started.id).await;
+        assert_eq!(ended.status, RunStatus::Done, "{ended:?}");
+        answered(words).await;
+        let theirs: String = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND author_kind = 'bot' AND text = ?")
+            .bind(&chat)
+            .bind(words)
+            .fetch_one(&s.app.hub.read)
+            .await
+            .unwrap();
+        assert_ne!(ended.message.as_deref(), Some(theirs.as_str()), "the run took the person's answer as its own");
+    }
+    s.shutdown().await;
+}

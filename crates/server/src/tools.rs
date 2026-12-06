@@ -121,14 +121,15 @@ fn always() -> Vec<Tool> {
     },
     Tool {
         name: "routines_list",
-        description: "List your routines: prompts you run on a schedule, each in a chat of its own.",
+        description: "List your routines: prompts you run on a schedule.",
         input_schema: json!({ "type": "object", "properties": {} }),
     },
     Tool {
         name: "routine_create",
         description: "Set up a routine: a prompt you will run on a schedule (a morning summary, a weekly report). \
-                      Each run is a turn of its own in the routine's chat; you get the prompt, not this chat. Write \
-                      the prompt so it stands on its own.",
+                      Each run is a turn of its own, in the person's main chat with you (or the routine's own chat \
+                      when it keeps its runs apart); you get the prompt, not this conversation. Write the prompt so it \
+                      stands on its own.",
         input_schema: json!({
             "type": "object",
             "properties": {

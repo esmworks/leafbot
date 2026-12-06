@@ -1,9 +1,10 @@
-//! Routines: a prompt a bot runs on a schedule, each in a chat of its own, and the steps that follow it. The
-//! scheduler wakes when a routine is due (or changed), starts the run as a turn of that chat and records how each
+//! Routines: a prompt a bot runs on a schedule, and the steps that follow it. Each routine has a chat of its own; a
+//! run writes in the person's main chat with the bot or in that one (`run_place`), chosen as it starts. The
+//! scheduler wakes when a routine is due (or changed), starts the run as a turn of its chat and records how each
 //! step ended.
 //!
-//! A run walks its own copy of the steps: a bot step is a turn of the routine's chat (or a question to another of
-//! the person's bots, whose answer is copied into the chat), a notify step writes its words there without a bot.
+//! A run walks its own copy of the steps: a bot step is a turn of the run's chat (or a question to another of the
+//! person's bots, whose answer is copied into the chat), a notify step writes its words there without a bot.
 //! Each step reads what the last bot step before it gave. A bot that answers only [`QUIET`] has nothing to report:
 //! the run ends there, quietly, and its prompt and that answer leave the chat.
 //!
@@ -945,7 +946,7 @@ async fn start(app: &App, owner: &str, routine: &Routine, with: Start) -> anyhow
 /// What the bot is told of a run's work besides the person's words.
 const QUIET_NOTE: &str = "If there is nothing worth reporting this time, answer with only NO_REPLY.";
 
-/// Saves the run's prompt in the routine's chat and queues the turn.
+/// Saves the run's prompt in the run's chat and queues the turn.
 async fn hand_over(
     app: &App,
     routine: &Routine,

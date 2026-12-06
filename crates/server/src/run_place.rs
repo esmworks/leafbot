@@ -4,7 +4,8 @@
 //!
 //! A routine with a model of its own, or one that only looks, always runs in its own chat: the bot's agent in a chat
 //! is started on that chat's model and held to looking for that chat, so in the main chat the model and the hold
-//! would not apply.
+//! would not apply. So does a run when the main chat is one a chat app (Telegram, Slack, Discord, Teams) writes
+//! into: the app is sent each bot message there as it is saved, a quiet run's answer before it is taken back.
 
 use crate::App;
 use protocol::{Routine, RoutineSettings, RunPlace};
@@ -19,13 +20,18 @@ pub fn runs_in_own_chat(settings: &RoutineSettings) -> bool {
     settings.run_in == RunPlace::Own || needs_own_chat(settings)
 }
 
-/// The chat a run of `routine` that `owner` starts now writes in: the routine's own, or the owner's main chat with
-/// its bot, or the routine's own when the owner has no chat of their own with the bot.
+/// The chat a run of `routine` that `owner` starts now writes in: the owner's main chat with its bot, or the
+/// routine's own when it keeps its runs apart, must, the owner has no chat of their own with the bot or a chat app
+/// writes into it.
 pub async fn chat_for_run(app: &App, owner: &str, routine: &Routine) -> anyhow::Result<String> {
     if runs_in_own_chat(&routine.settings) {
         return Ok(routine.chat.clone());
     }
-    Ok(app.hub.main_chat(owner, &routine.bot).await?.unwrap_or_else(|| routine.chat.clone()))
+    let Some(main) = app.hub.main_chat(owner, &routine.bot).await? else { return Ok(routine.chat.clone()) };
+    if crate::telegram::linked(app, &main).await || crate::chatapp::linked(app, &main).await.is_some() {
+        return Ok(routine.chat.clone());
+    }
+    Ok(main)
 }
 
 #[cfg(test)]
