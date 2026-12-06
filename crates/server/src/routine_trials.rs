@@ -185,7 +185,7 @@ pub async fn start_trial(app: &App, owner: &str, routine: &Routine, start: &prot
             TrialKind::Advice => (Text::from(Key::RoutineAdviceAsked).render(app.locale_of(owner)), advice_words(app, routine).await?),
             _ => {
                 let filled = fill(&instructions, &routine.settings.inputs);
-                let words = run_words(app, routine, &filled, "", None).await?;
+                let words = run_words(app, routine, &filled, "", None, false).await?;
                 (filled, format!("{REHEARSAL_NOTE}\n\n{words}"))
             }
         };

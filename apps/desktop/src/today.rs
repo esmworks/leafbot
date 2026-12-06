@@ -358,7 +358,7 @@ fn runs(s: &Host, p: &Pal, d: &Today) -> El {
         let failed = run.status == RunStatus::Failed;
         let detail = format!("{:02}:{:02} · {} · {}", t.hour, t.minute, bot_name(s, &r.bot), status_words(run));
         b = b.child(
-            opens(format!("today-run-{}", run.id), r.chat.clone(), p)
+            opens(format!("today-run-{}", run.id), run.chat.clone().unwrap_or_else(|| r.chat.clone()), p)
                 .child(words(p, r.name.clone(), Some(detail), failed))
                 .child(el()),
         );

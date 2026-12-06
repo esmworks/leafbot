@@ -1453,7 +1453,8 @@ fn runs(s: &Host, p: &Pal) -> El {
         if let Some(reason) = r.reason.as_deref().filter(|w| !w.trim().is_empty()) {
             words = words.child(text(reason.to_owned()).font(type_::LABEL).color(p.muted).wrap());
         }
-        let chat = chat.clone();
+        // A run writes in the bot's main chat or the routine's own; one from before the choice, in the routine's.
+        let chat = r.chat.clone().unwrap_or_else(|| chat.clone());
         card = card.child(
             panels::line(format!("run-{}", r.id))
                 .role("button")

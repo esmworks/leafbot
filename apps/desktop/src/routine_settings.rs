@@ -3,7 +3,7 @@
 //! its runs use. Also the saved versions of what it does, the address that starts it from outside and the command
 //! that starts it from a terminal. The list view shows the fields on the page; the flow view in a window.
 
-use protocol::{Missed, RoutineInput, RoutineSettings, RoutineVersion};
+use protocol::{Missed, RoutineInput, RoutineSettings, RoutineVersion, RunPlace};
 use rune::tok::type_;
 use rune::{El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
 use rune_kit::{Dialog, Select, SelectAppearance};
@@ -37,6 +37,8 @@ pub struct Draft {
     pub carry_report: bool,
     pub on_startup: bool,
     pub report_only: bool,
+    /// Its runs write in its own chat rather than the bot's main chat.
+    pub apart: bool,
     pub model: TextEdit,
     pub watch: TextEdit,
     /// What an edit of a row that is gone writes into, so a late keystroke has somewhere to go.
@@ -53,6 +55,7 @@ impl Draft {
             carry_report: s.carry_report,
             on_startup: s.on_startup,
             report_only: s.report_only,
+            apart: s.run_in == RunPlace::Own,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
             ..Default::default()
@@ -98,6 +101,7 @@ impl Draft {
             model,
             watch_url,
             report_only: self.report_only,
+            run_in: if self.apart { RunPlace::Own } else { RunPlace::Chat },
         })
     }
 }
@@ -267,6 +271,17 @@ fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, on: bool, flip: fn(&
         .on_press(move |s: &mut Host| flip(&mut s.routine_page.set))
 }
 
+/// Whether its runs write in its own chat. A routine with a model of its own or that only tells runs there whatever
+/// the switch says, so the switch shows on and says why.
+fn apart_card(p: &Pal, d: &Draft) -> El {
+    let forced = d.report_only || !d.model.text.trim().is_empty();
+    if forced {
+        switch_card(p, "set-apart", t!("routine_settings_apart"), t!("routine_settings_apart_forced"), true, |_| {})
+    } else {
+        switch_card(p, "set-apart", t!("routine_settings_apart"), t!("routine_settings_apart_hint"), d.apart, |d| d.apart = !d.apart)
+    }
+}
+
 /// A quiet card, as the page's other groups.
 fn card(key: &str, p: &Pal) -> El {
     col().key(key.to_owned()).w_full().px(16.0).py(12.0).gap(10.0).radius(16.0).fill(shell::soft(p))
@@ -348,6 +363,7 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
         .child(switch_card(p, "set-report-only", t!("routine_settings_report_only"), t!("routine_settings_report_only_hint"), d.report_only, |d| {
             d.report_only = !d.report_only
         }))
+        .child(apart_card(p, d))
         .child(switch_card(p, "set-carry", t!("routine_settings_carry"), t!("routine_settings_carry_hint"), d.carry_report, |d| d.carry_report = !d.carry_report))
         .child(switch_card(p, "set-startup", t!("routine_settings_startup"), t!("routine_settings_startup_hint"), d.on_startup, |d| d.on_startup = !d.on_startup));
 
@@ -554,7 +570,7 @@ fn versions(s: &Host, p: &Pal, list: Option<&[RoutineVersion]>) -> El {
 #[cfg(test)]
 mod tests {
     use super::{Draft, date_ok};
-    use protocol::{Missed, RoutineInput, RoutineSettings};
+    use protocol::{Missed, RoutineInput, RoutineSettings, RunPlace};
 
     #[test]
     fn a_routine_opened_and_untouched_gives_back_the_settings_it_came_with() {
@@ -567,6 +583,7 @@ mod tests {
             model: Some("gpt-5".into()),
             watch_url: Some("https://example.com/fiyat".into()),
             report_only: true,
+            run_in: RunPlace::Own,
         };
         assert_eq!(Draft::of(&kept).settings().unwrap(), kept);
         assert_eq!(Draft::of(&RoutineSettings::default()).settings().unwrap(), RoutineSettings::default());

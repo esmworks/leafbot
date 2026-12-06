@@ -2129,7 +2129,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         );
     }
     for r in routines {
-        let (run, toggle, open, bot_id, run_chat) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone(), r.chat.clone());
+        let (run, toggle, open, bot_id) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone());
         sections = sections.child(
             row()
                 .key(format!("routine-{}", r.id))
@@ -2162,7 +2162,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                         .center()
                         .hover(p.layer3)
                         .child(icon(&PLAY, 14.0).color(p.text))
-                        .on_press(move |s: &mut Host| s.run_routine_in_chat(run.clone(), &run_chat)),
+                        .on_press(move |s: &mut Host| s.run_routine_in_chat(run.clone())),
                 )
                 .child(
                     switch(p, &format!("routine-on-{}", r.id), r.enabled)

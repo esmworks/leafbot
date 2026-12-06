@@ -80,21 +80,22 @@ async fn routines_are_checked_switched_and_run_by_hand() {
     let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"timezone":"Nowhere"}"#), &[]).await;
     assert_eq!(status, 400, "{body}");
 
-    // Run now: the prompt shows in the routine's chat, the bot answers, the run records how it ended.
+    // Run now: the prompt shows in the bot's main chat, the bot answers, the run records how it ended.
     let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
     assert_eq!(status, 200, "{body}");
     let run: RoutineRun = serde_json::from_str(&body).unwrap();
     assert_eq!((run.status, run.slot), (RunStatus::Running, None));
     let ended = until_ended(&s, &r.id, &run.id).await;
     assert_eq!(ended.status, RunStatus::Done, "{ended:?}");
+    assert_eq!(ended.chat.as_deref(), Some(chat.as_str()));
     let texts: Vec<(String, String)> = sqlx::query_as("SELECT author_kind, text FROM messages WHERE chat = ? ORDER BY created_at")
-        .bind(&r.chat)
+        .bind(&chat)
         .fetch_all(&s.app.hub.read)
         .await
         .unwrap();
     assert_eq!(texts[0], ("person".into(), "Günün özetini yaz.".into()));
     assert!(texts[1].1.contains("This is a run of your routine \"Sabah özeti\"") && texts[1].1.contains("Günün özetini yaz."), "{texts:?}");
-    let message: String = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND author_kind = 'bot'").bind(&r.chat).fetch_one(&s.app.hub.read).await.unwrap();
+    let message: String = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND author_kind = 'bot'").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
     assert_eq!(ended.message.as_deref(), Some(message.as_str()));
 
     assert_eq!(s.http("DELETE", &format!("/api/routines/{}", r.id), None, &[]).await.0, 204);
@@ -134,7 +135,7 @@ async fn the_scheduler_runs_each_slot_once_and_skips_rather_than_piles_up() {
     let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
     assert!(status == 400 && body.contains("still going"), "{body}");
     // Stopping the chat stops the run.
-    s.http("POST", &format!("/api/chats/{}/stop", r.chat), None, &[]).await;
+    s.http("POST", &format!("/api/chats/{}/stop", first[0].chat.as_deref().unwrap()), None, &[]).await;
     assert_eq!(until_ended(&s, &r.id, &first[0].id).await.status, RunStatus::Stopped);
 
     // The server was off for hours: the missed slot is recorded as skipped and the schedule goes on from now.
@@ -269,7 +270,8 @@ async fn a_runs_steps_follow_each_other_and_each_reads_what_the_bot_step_before_
     assert!(told.starts_with("Bitti\n\n") && told.contains("A message from the bot") && told.contains("kiraz ekle"), "{told}");
     assert!(run.steps[3].reason.as_deref().unwrap().contains("muz"), "{:?}", run.steps[3]);
     // The chat shows the run: its prompts, both bots' answers and the notice.
-    let texts = chat_texts(&s, &r.chat).await;
+    assert_eq!(run.chat.as_deref(), Some(chat.as_str()));
+    let texts = chat_texts(&s, &chat).await;
     assert_eq!(texts.len(), 6, "{texts:?}");
     assert_eq!((texts[0].as_str(), texts[2].as_str()), ("elma topla", "armut ekle"));
     assert!(texts[4].contains("kiraz ekle"), "{texts:?}");
@@ -316,11 +318,14 @@ async fn a_failed_step_goes_its_other_way_and_a_quiet_bot_ends_the_run_without_a
     assert_eq!((run.status, run.outcome), (RunStatus::Failed, Some(RunOutcome::Failed)), "{run:?}");
     assert_eq!(statuses(&run), vec![(0, Done), (1, Failed)]);
 
-    // A bot with nothing to report ends the run quietly; the steps after it do not run and the chat keeps nothing.
+    // A bot with nothing to report ends the run quietly; the steps after it do not run and the chat keeps nothing
+    // of it, while what was there before stays.
+    let before = chat_texts(&s, &chat).await;
+    assert!(!before.is_empty());
     let (r, run) = run_with(&s, &bot, "hush", json!([{ "id": "x", "kind": "notify", "text": "y" }])).await;
     assert_eq!((run.status, run.outcome), (RunStatus::Done, Some(RunOutcome::Quiet)), "{run:?}");
     assert_eq!(statuses(&run), vec![(0, Done)]);
-    assert!(chat_texts(&s, &r.chat).await.is_empty());
+    assert_eq!(chat_texts(&s, &chat).await, before);
     let (_, body) = s.http("GET", &format!("/api/routines/{}/health", r.id), None, &[]).await;
     let h: protocol::RoutineHealth = serde_json::from_str(&body).unwrap();
     assert_eq!((h.total, h.ok, h.quiet), (1, 0, 1));
@@ -628,7 +633,7 @@ async fn a_run_waits_for_its_time_or_the_persons_answer_and_holds_back_the_next_
     let (r, run) = run_with(&s, &bot, "Taslak yaz.", steps).await;
     assert_eq!(run.status, RunStatus::Waiting, "{run:?}");
     assert_eq!(run.steps[1].reason.as_deref(), Some("Gönderilsin mi?"));
-    assert!(chat_texts(&s, &r.chat).await.iter().any(|t| t.starts_with("Gönderilsin mi?") && t.contains("You wrote")));
+    assert!(chat_texts(&s, run.chat.as_deref().unwrap()).await.iter().any(|t| t.starts_with("Gönderilsin mi?") && t.contains("You wrote")));
     let (status, _) = s.http("POST", &format!("/api/routines/{}/waiting", r.id), Some(r#"{"yes":false}"#), &[]).await;
     assert_eq!(status, 204);
     let done = until_status(&s, &r.id, &run.id, RunStatus::Done).await;
@@ -857,4 +862,57 @@ async fn a_flow_views_boxes_and_notes_are_kept_and_checked() {
         let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(&bad.to_string()), &[]).await;
         assert_eq!(status, 400, "{body}");
     }
+}
+
+#[tokio::test]
+async fn a_run_writes_in_the_bots_main_chat_unless_its_routine_keeps_runs_apart_or_must() {
+    use protocol::StepStatus::*;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let make = |name: &str, settings: Value| {
+        json!({ "name": name, "prompt": format!("{name} yaz"), "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC", "settings": settings })
+            .to_string()
+    };
+    let run = async |settings: Value, name: &str| -> (Routine, RoutineRun) {
+        let (status, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&make(name, settings)), &[]).await;
+        assert_eq!(status, 200, "{body}");
+        let r: Routine = serde_json::from_str(&body).unwrap();
+        let ended = run_now(&s, &r.id).await;
+        (r, ended)
+    };
+
+    // Asked to keep its runs apart, or with a model of its own or only looking, a routine runs in its own chat.
+    for (settings, name) in [
+        (json!({ "runIn": "own" }), "Ayrı"),
+        (json!({ "model": "haiku" }), "Modelli"),
+        (json!({ "reportOnly": true }), "Bakan"),
+    ] {
+        let (r, ended) = run(settings, name).await;
+        assert_eq!(ended.chat.as_deref(), Some(r.chat.as_str()), "{name}");
+        assert_eq!(chat_texts(&s, &r.chat).await.first().map(String::as_str), Some(format!("{name} yaz").as_str()));
+    }
+    assert!(chat_texts(&s, &chat).await.is_empty(), "nothing of those runs is in the main chat");
+
+    // By default it writes in the main chat; a run that waits goes on there after the routine is told to keep its
+    // runs apart.
+    let body = json!({ "name": "Bekleyen", "prompt": "Başla.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+        "steps": [{ "id": "w", "kind": "wait", "minutes": 30 }, { "id": "n", "kind": "notify", "text": "bitti" }] });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let started: RoutineRun = serde_json::from_str(&body).unwrap();
+    let waiting = until_status(&s, &r.id, &started.id, RunStatus::Waiting).await;
+    assert_eq!(waiting.chat.as_deref(), Some(chat.as_str()));
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"settings":{"runIn":"own"}}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    wait_over(dir.path(), &started.id).await;
+    server::routines::tick(&s.app, server::now_ms()).await.unwrap();
+    let done = until_status(&s, &r.id, &started.id, RunStatus::Done).await;
+    assert_eq!(statuses(&done), [(0, Done), (1, Done), (2, Done)], "{done:?}");
+    assert_eq!(chat_texts(&s, &chat).await.last().map(String::as_str), Some("bitti"));
+    assert!(chat_texts(&s, &r.chat).await.is_empty());
+    s.shutdown().await;
 }

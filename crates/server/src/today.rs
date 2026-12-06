@@ -41,7 +41,8 @@ pub async fn of(app: &App, person: &str, since: i64) -> anyhow::Result<Today> {
     .collect();
 
     let runs = sqlx::query(
-        "SELECT r.id, r.routine, r.slot, r.started_at, r.ended_at, r.status, r.reason, r.message
+        "SELECT r.id, r.routine, r.slot, r.started_at, r.ended_at, r.status, r.reason, r.message, r.outcome, r.resume_at,
+                COALESCE(r.chat, o.chat) AS chat
          FROM routine_runs r JOIN routines o ON o.id = r.routine
          WHERE o.owner = ? AND r.started_at >= ? ORDER BY r.started_at DESC, r.rowid DESC LIMIT 200",
     )

@@ -489,8 +489,8 @@ impl Api {
     }
 
     /// Runs a routine now, outside its schedule.
-    pub async fn run_routine(&self, routine: &str) -> anyhow::Result<()> {
-        self.call_empty(self.http.post(self.url(&format!("/api/routines/{routine}/run")))).await
+    pub async fn run_routine(&self, routine: &str) -> anyhow::Result<protocol::RoutineRun> {
+        self.call(self.http.post(self.url(&format!("/api/routines/{routine}/run")))).await
     }
 
     /// Starts a run now with these values for the routine's `{{name}}` inputs.

@@ -534,11 +534,10 @@ impl Hub {
         Ok(sqlx::query_scalar("SELECT id FROM chats WHERE bot = ?").bind(bot).fetch_all(&self.read).await?)
     }
 
-    /// The chats "delete the other chats" removes from `person`'s chats with `bot`: all but its main chat, the first
-    /// of their own that the apps open for the bot, and never one a routine runs in or a task is worked on in. None when the person has no
-    /// chat of their own with it to keep.
-    pub async fn other_chats(&self, person: &str, bot: &str) -> anyhow::Result<Vec<String>> {
-        let kept: Option<String> = sqlx::query_scalar(
+    /// `person`'s main chat with `bot`: the first of their own, never one a routine runs in, a task is worked on in,
+    /// or another bot, a meeting or a thread opened. None when they have no chat of their own with it.
+    pub async fn main_chat(&self, person: &str, bot: &str) -> anyhow::Result<Option<String>> {
+        Ok(sqlx::query_scalar(
             "SELECT c.id FROM chats c WHERE c.owner = ? AND c.bot = ? AND c.routine IS NULL AND c.task IS NULL AND c.meeting IS NULL AND c.thread_of IS NULL AND c.from_bot IS NULL AND c.group_chat = 0
                AND c.id NOT IN (SELECT chat FROM routines)
              ORDER BY c.created_at, c.rowid
@@ -547,8 +546,14 @@ impl Hub {
         .bind(person)
         .bind(bot)
         .fetch_optional(&self.read)
-        .await?;
-        let Some(kept) = kept else { return Ok(vec![]) };
+        .await?)
+    }
+
+    /// The chats "delete the other chats" removes from `person`'s chats with `bot`: all but its main chat, the first
+    /// of their own that the apps open for the bot, and never one a routine runs in or a task is worked on in. None when the person has no
+    /// chat of their own with it to keep.
+    pub async fn other_chats(&self, person: &str, bot: &str) -> anyhow::Result<Vec<String>> {
+        let Some(kept) = self.main_chat(person, bot).await? else { return Ok(vec![]) };
         Ok(sqlx::query_scalar(
             "SELECT id FROM chats WHERE owner = ? AND bot = ? AND id != ? AND routine IS NULL AND task IS NULL AND meeting IS NULL AND thread_of IS NULL AND group_chat = 0
                AND id NOT IN (SELECT chat FROM routines) ORDER BY created_at",

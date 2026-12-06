@@ -216,6 +216,8 @@ pub enum Loaded {
     Rewound(String, String),
     /// What a routine button did, for the note at the bottom.
     Told(String),
+    /// A routine's run started from a list of routines: the chat it writes in, which opens, and the note.
+    RunStarted(Option<String>, String),
     /// A routine's latest runs, and how its last 30 days went.
     Runs(String, Vec<protocol::RoutineRun>, protocol::RoutineHealth, Vec<protocol::RoutineTrial>),
     /// A routine's trial, just started.
@@ -379,6 +381,12 @@ impl Host {
             Loaded::Done => {}
             Loaded::Rewound(chat, words) => self.rewound(&chat, words),
             Loaded::Told(words) => self.say(words, None),
+            Loaded::RunStarted(chat, words) => {
+                self.say(words, None);
+                if let Some(chat) = chat {
+                    self.select(&chat);
+                }
+            }
             Loaded::Runs(routine, runs, health, trials) => self.runs_loaded(routine, runs, health, trials),
             Loaded::Trial(trial) => self.trial_loaded(trial),
             Loaded::RoutineSaved(r) => self.routine_saved(r),
@@ -610,11 +618,14 @@ impl Host {
         });
     }
 
-    /// Starts a run of the routine from a list of them and opens its chat, where the run and what it gives show:
-    /// the run writes only there, so staying put would show nothing of it.
-    pub(crate) fn run_routine_in_chat(&mut self, id: String, chat: &str) {
-        self.routine(id, "run");
-        self.select(chat);
+    /// Starts a run of the routine from a list of them and opens the chat it writes in (the bot's main chat or the
+    /// routine's own, as the server chose), where the run and what it gives show.
+    pub(crate) fn run_routine_in_chat(&self, id: String) {
+        let api = self.api.clone();
+        self.act(async move {
+            let run = api.run_routine(&id).await?;
+            Ok(Loaded::RunStarted(run.chat, t!("panels_routine_started").into()))
+        });
     }
 
     pub(crate) fn save_provider(&mut self) {

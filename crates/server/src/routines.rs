@@ -284,6 +284,10 @@ fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, Error> {
         model,
         watch_url,
         report_only: s.report_only,
+        run_in: match s.run_in {
+            protocol::RunPlace::Own => protocol::RunPlace::Own,
+            _ => protocol::RunPlace::Chat,
+        },
     })
 }
 
@@ -653,8 +657,9 @@ pub async fn delete(app: &App, owner: &str, id: &str) -> anyhow::Result<()> {
 /// The latest runs, newest first, each with its steps.
 pub async fn runs(app: &App, routine: &str, limit: i64) -> anyhow::Result<Vec<RoutineRun>> {
     let rows = sqlx::query(
-        "SELECT id, routine, slot, started_at, ended_at, status, reason, message, outcome, resume_at FROM routine_runs
-         WHERE routine = ? ORDER BY started_at DESC, rowid DESC LIMIT ?",
+        "SELECT id, routine, slot, started_at, ended_at, status, reason, message, outcome, resume_at,
+                COALESCE(chat, (SELECT o.chat FROM routines o WHERE o.id = routine)) AS chat
+         FROM routine_runs WHERE routine = ? ORDER BY started_at DESC, rowid DESC LIMIT ?",
     )
     .bind(routine)
     .bind(limit)
@@ -699,8 +704,8 @@ fn shown(text: &str) -> String {
     out
 }
 
-/// The columns `id, routine, slot, started_at, ended_at, status, reason, message` of `routine_runs`, and `outcome`
-/// when it is there, as a run without its steps.
+/// The columns `id, routine, slot, started_at, ended_at, status, reason, message` of `routine_runs`, and `outcome`,
+/// `resume_at` and a column named `chat` when they are there, as a run without its steps.
 pub(crate) fn run_of(r: &sqlx::sqlite::SqliteRow) -> RoutineRun {
     RoutineRun {
         id: r.get(0),
@@ -719,6 +724,7 @@ pub(crate) fn run_of(r: &sqlx::sqlite::SqliteRow) -> RoutineRun {
         }),
         steps: Vec::new(),
         resume_at: r.try_get::<Option<i64>, _>(9).ok().flatten(),
+        chat: r.try_get::<Option<String>, _>("chat").ok().flatten(),
     }
 }
 
@@ -880,10 +886,11 @@ enum Started {
     Taken,
 }
 
-/// Records a run with its own copy of the steps and hands its prompt to the routine's chat.
+/// Records a run with its own copy of the steps and hands its prompt to the chat it writes in.
 async fn start(app: &App, owner: &str, routine: &Routine, with: Start) -> anyhow::Result<Started> {
     let slot = with.slot;
-    let Some(chat) = app.hub.chat(&routine.chat).await? else { anyhow::bail!("the routine's chat is gone") };
+    let chat_id = crate::run_place::chat_for_run(app, owner, routine).await?;
+    let Some(chat) = app.hub.chat(&chat_id).await? else { anyhow::bail!("the routine's chat is gone") };
     let person = app.hub.person(owner).await?.ok_or_else(|| anyhow::anyhow!("the routine's owner is gone"))?;
     let run = RoutineRun {
         id: new_id(),
@@ -897,12 +904,13 @@ async fn start(app: &App, owner: &str, routine: &Routine, with: Start) -> anyhow
         outcome: None,
         steps: Vec::new(),
         resume_at: None,
+        chat: Some(chat.id.clone()),
     };
     // One statement on the writer, so a run started by hand and one at its time cannot both start.
     let mut conn = app.hub.writer().await;
     let inserted = sqlx::query(
-        "INSERT INTO routine_runs (id, routine, slot, started_at, status, steps, inputs, given)
-         SELECT ?, ?, ?, ?, 'running', ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM routine_runs WHERE routine = ? AND status IN ('running', 'waiting'))
+        "INSERT INTO routine_runs (id, routine, slot, started_at, status, steps, inputs, given, chat)
+         SELECT ?, ?, ?, ?, 'running', ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM routine_runs WHERE routine = ? AND status IN ('running', 'waiting'))
          ON CONFLICT (routine, slot) DO NOTHING",
     )
     .bind(&run.id)
@@ -912,6 +920,7 @@ async fn start(app: &App, owner: &str, routine: &Routine, with: Start) -> anyhow
     .bind(serde_json::to_string(&routine.steps)?)
     .bind(serde_json::to_string(&with.inputs)?)
     .bind(&with.given)
+    .bind(&chat.id)
     .bind(&run.routine)
     .execute(&mut *conn)
     .await?;
@@ -948,19 +957,25 @@ async fn hand_over(
     let filled = fill(&routine.prompt, &with.inputs);
     // The prompt shows in the chat as the person's, as if they had sent it then.
     app.hub.add_person_message(&chat.id, person, &nonce(&run.id, 0), &filled).await?;
-    let prompt = run_words(app, routine, &filled, &run.id, with.given.as_deref()).await?;
+    let prompt = run_words(app, routine, &filled, &run.id, with.given.as_deref(), chat.id != routine.chat).await?;
     app.runners.send(chat, crate::runner::Command::Routine { prompt, run: run.id.clone() }).await;
     Ok(())
 }
 
-/// What the bot is told for a run of `filled` instructions: the routine, the time, the last report when it is
-/// carried (none of `this_run`'s own) and the words a run started from outside was given.
-pub(crate) async fn run_words(app: &App, routine: &Routine, filled: &str, this_run: &str, given: Option<&str>) -> anyhow::Result<String> {
+/// What the bot is told for a run of `filled` instructions: the routine, the time, where the result is read (in
+/// `main`, the person's chat with the bot), the last report when it is carried (none of `this_run`'s own) and the
+/// words a run started from outside was given.
+pub(crate) async fn run_words(app: &App, routine: &Routine, filled: &str, this_run: &str, given: Option<&str>, main: bool) -> anyhow::Result<String> {
     let tz = schedule::time_zone(&routine.timezone).ok();
     let when = tz.map(|tz| local_time(now_ms(), &tz)).unwrap_or_default();
+    let place = if main {
+        "This is your chat with the person, who reads the result here with the rest of it; the run was not their message"
+    } else {
+        "Nobody is waiting in this chat"
+    };
     let mut prompt = format!(
-        "This is a run of your routine \"{}\", which runs {} ({}). It is now {when}. Nobody is waiting in this chat; \
-         do the work and write the result. {QUIET_NOTE}",
+        "This is a run of your routine \"{}\", which runs {} ({}). It is now {when}. {place}; do the work and write \
+         the result. {QUIET_NOTE}",
         routine.name,
         schedule::describe(&routine.schedule),
         routine.timezone,
@@ -1032,7 +1047,7 @@ struct Walk {
 
 async fn walk(app: &App, run: &str) -> anyhow::Result<Option<Walk>> {
     let row = sqlx::query(
-        "SELECT r.routine, o.owner, o.bot, o.chat, o.name, r.steps, r.position, r.inputs FROM routine_runs r
+        "SELECT r.routine, o.owner, o.bot, COALESCE(r.chat, o.chat), o.name, r.steps, r.position, r.inputs FROM routine_runs r
          JOIN routines o ON o.id = r.routine WHERE r.id = ? AND r.status = 'running'",
     )
     .bind(run)

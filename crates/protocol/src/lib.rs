@@ -1479,6 +1479,19 @@ pub enum Missed {
     Unknown,
 }
 
+/// Where a routine's runs write: the bot's main chat with the person, where they read it with the rest, or the
+/// routine's own chat, which keeps its runs apart.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RunPlace {
+    #[default]
+    Chat,
+    Own,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
 /// A value the routine's prompt and steps name as `{{name}}`; a run started by hand may give another.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -1514,6 +1527,10 @@ pub struct RoutineSettings {
     /// Its runs only look and report: every step of its bot that would change something is refused.
     #[serde(default)]
     pub report_only: bool,
+    /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
+    /// this says, as both hold for its chat.
+    #[serde(default)]
+    pub run_in: RunPlace,
 }
 
 /// `POST /api/routines/{routine}/waiting`: the answer to the run that waits. An approval goes on or is turned
@@ -1828,6 +1845,9 @@ pub struct RoutineRun {
     /// While it waits: when a wait ends, or when an approval stops waiting for an answer.
     #[serde(default)]
     pub resume_at: Option<i64>,
+    /// The chat it writes in: the bot's main chat or the routine's own.
+    #[serde(default)]
+    pub chat: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
