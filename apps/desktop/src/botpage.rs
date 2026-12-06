@@ -166,7 +166,6 @@ impl Host {
 
         if self.screen == Screen::NewBot {
             let (mut new, settings) = (create_for(f), crate::bot_form::after_making(f));
-            let asked_first = settings.as_ref().is_some_and(|c| c.approval.is_some());
             self.bot_panel.busy = true;
             self.said = None;
             self.spawn(async move {
@@ -187,14 +186,14 @@ impl Host {
                     }
                 };
                 // A bot is made with full access and without the rest of its advanced settings; they are given right
-                // after, in one change. One that fails is said, the loudest when the bot was to ask first.
+                // after, asking first on its own. A failure is said, the loudest when it was asking first.
                 let mut warning = None;
-                if let Some(change) = settings {
+                for change in settings {
                     match api.update_bot(&made.bot.id, &change).await {
                         Ok(bot) => made.bot = bot,
                         Err(e) => {
                             let error = format!("{e:#}");
-                            warning = Some(if asked_first {
+                            warning.get_or_insert(if change.approval.is_some() {
                                 t!("bot_form_made_without_asking", error = error)
                             } else {
                                 t!("bot_form_made_without_settings", error = error)

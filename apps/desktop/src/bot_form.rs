@@ -407,20 +407,24 @@ fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit
     labelled(p, &format!("rules-{key}-box"), title, Some(hint)).child(list).child(adding)
 }
 
-/// What is sent right after a bot is made: the settings the server makes a bot without. None when the page left
-/// them all as a new bot has them.
-pub(crate) fn after_making(f: &BotPanel) -> Option<protocol::UpdateBot> {
+/// What is sent right after a bot is made: the settings the server makes a bot without, none when the page left them
+/// all as a new bot has them. Asking first goes alone and first, so a computer image or another setting the server
+/// turns down cannot leave a bot meant to ask with full access.
+pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
     let image = f.computer_image.text.trim();
-    let change = protocol::UpdateBot {
+    let asking = protocol::UpdateBot {
+        approval: (f.ask_first && can_ask(f.engine.as_deref())).then(|| "ask".to_owned()),
+        ..Default::default()
+    };
+    let rest = protocol::UpdateBot {
         manager: f.manager.then_some(true),
         effort: f.effort.clone(),
-        approval: (f.ask_first && can_ask(f.engine.as_deref())).then(|| "ask".to_owned()),
         browser: f.browser.then_some(true),
         computer: f.computer.then_some(true),
         computer_image: (f.computer && !image.is_empty()).then(|| image.to_owned()),
         ..Default::default()
     };
-    (change != protocol::UpdateBot::default()).then_some(change)
+    [asking, rest].into_iter().filter(|c| *c != protocol::UpdateBot::default()).collect()
 }
 
 impl Host {
@@ -470,11 +474,11 @@ mod tests {
 
     #[test]
     fn a_new_bot_left_as_it_comes_sends_nothing_after_it_is_made() {
-        assert_eq!(after_making(&BotPanel::default()), None);
+        assert!(after_making(&BotPanel::default()).is_empty());
     }
 
     #[test]
-    fn what_a_new_bot_is_given_after_it_is_made_goes_in_one_change() {
+    fn asking_first_goes_alone_before_the_rest_of_what_a_new_bot_is_given() {
         let f = BotPanel {
             manager: true,
             effort: Some("high".into()),
@@ -484,18 +488,21 @@ mod tests {
             computer_image: TextEdit::new(" ubuntu:24.04 "),
             ..Default::default()
         };
-        let change = after_making(&f).unwrap();
-        assert_eq!(change.manager, Some(true));
-        assert_eq!(change.effort.as_deref(), Some("high"));
-        assert_eq!(change.approval.as_deref(), Some("ask"));
-        assert_eq!((change.browser, change.computer), (Some(true), Some(true)));
-        assert_eq!(change.computer_image.as_deref(), Some("ubuntu:24.04"));
+        let changes = after_making(&f);
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0], protocol::UpdateBot { approval: Some("ask".into()), ..Default::default() });
+        let rest = &changes[1];
+        assert_eq!(rest.approval, None);
+        assert_eq!(rest.manager, Some(true));
+        assert_eq!(rest.effort.as_deref(), Some("high"));
+        assert_eq!((rest.browser, rest.computer), (Some(true), Some(true)));
+        assert_eq!(rest.computer_image.as_deref(), Some("ubuntu:24.04"));
     }
 
     #[test]
     fn asking_first_is_not_sent_for_an_engine_that_cannot_ask() {
         let f = BotPanel { ask_first: true, engine: Some("codezal".into()), ..Default::default() };
-        assert_eq!(after_making(&f), None);
+        assert!(after_making(&f).is_empty());
         assert!(can_ask(None) && can_ask(Some("codex")) && !can_ask(Some("gemini")));
     }
 
