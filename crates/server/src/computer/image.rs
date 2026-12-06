@@ -26,8 +26,6 @@ const FILES: &[(&str, &[u8])] = files![
     "rootfs/etc/xdg/xfce4/panel/launcher-12/1.desktop",
     "rootfs/etc/xdg/xfce4/panel/launcher-13/2.desktop",
     "rootfs/etc/xdg/xfce4/panel/launcher-14/3.desktop",
-    "rootfs/etc/xdg/xfce4/panel/launcher-15/4.desktop",
-    "rootfs/etc/xdg/xfce4/panel/launcher-16/5.desktop",
     "rootfs/etc/xdg/xfce4/panel/launcher-17/6.desktop",
     "rootfs/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml",
     "rootfs/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml",
@@ -51,7 +49,7 @@ const FILES: &[(&str, &[u8])] = files![
 const NAME: &str = "openrustbot-computer";
 /// The label the image carries; an image of the owner's choosing that carries it too is taken to have the desktop.
 pub const DESKTOP_LABEL: &str = "openrustbot.desktop";
-/// Building downloads the desktop, the browser and an office suite: minutes on a fast line.
+/// Building downloads the desktop and the browser: minutes on a fast line.
 const BUILD: Duration = Duration::from_secs(45 * 60);
 /// A build that failed is tried again only after this long, so a broken line is not hammered.
 const RETRY: Duration = Duration::from_secs(60);
@@ -120,8 +118,8 @@ impl Image {
             Some(limit) => match tokio::time::timeout(limit, done).await {
                 Ok(r) => r,
                 Err(_) => bail!(
-                    "The computer is being set up for the first time on this server (its desktop, browser and office \
-                     programs are being downloaded); this takes a few minutes. Try again shortly."
+                    "The computer is being set up for the first time on this server (its desktop and browser are being \
+                     downloaded); this takes a few minutes. Try again shortly."
                 ),
             },
         }

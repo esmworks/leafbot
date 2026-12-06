@@ -16,8 +16,6 @@
         <value type="int" value="12"/>
         <value type="int" value="13"/>
         <value type="int" value="14"/>
-        <value type="int" value="15"/>
-        <value type="int" value="16"/>
         <value type="int" value="17"/>
         <value type="int" value="18"/>
         <value type="int" value="19"/>
@@ -37,12 +35,6 @@
     </property>
     <property name="plugin-14" type="string" value="launcher">
       <property name="items" type="array"><value type="string" value="/etc/xdg/xfce4/panel/launcher-14/3.desktop"/></property>
-    </property>
-    <property name="plugin-15" type="string" value="launcher">
-      <property name="items" type="array"><value type="string" value="/etc/xdg/xfce4/panel/launcher-15/4.desktop"/></property>
-    </property>
-    <property name="plugin-16" type="string" value="launcher">
-      <property name="items" type="array"><value type="string" value="/etc/xdg/xfce4/panel/launcher-16/5.desktop"/></property>
     </property>
     <property name="plugin-17" type="string" value="launcher">
       <property name="items" type="array"><value type="string" value="/etc/xdg/xfce4/panel/launcher-17/6.desktop"/></property>

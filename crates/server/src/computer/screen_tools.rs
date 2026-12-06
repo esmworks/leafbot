@@ -27,7 +27,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "computer_screenshot",
             description: "Look at your computer's screen: a Linux desktop of your own with a browser (Google Chrome, which is also \
-                          what your browser_* tools drive), a terminal, a file manager and an office suite. Returns a picture of \
+                          what your browser_* tools drive), a terminal and a file manager. Returns a picture of \
                           the whole screen. The person can watch this screen and take it over; while they have it, your steps on \
                           the computer wait.",
             input_schema: json!({ "type": "object", "properties": {} }),

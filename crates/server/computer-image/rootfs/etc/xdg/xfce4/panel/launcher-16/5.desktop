@@ -1,8 +1,0 @@
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=Writer
-Icon=libreoffice-writer
-Exec=libreoffice --writer
-Terminal=false
-StartupNotify=true

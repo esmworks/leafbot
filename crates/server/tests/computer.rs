@@ -231,7 +231,7 @@ async fn the_container_is_made_once_with_limits_and_nothing_of_the_host_and_comm
         .filter(|l| l.starts_with("run "))
         .collect();
     assert_eq!(made.len(), 1, "{:?}", fake.log());
-    // The server's own image is a desktop: it runs its own session, with room for a browser and an office suite.
+    // The server's own image is a desktop: it runs its own session, with room for a browser.
     let start = format!(
         "run -d --name openrustbot-{bot} --label openrustbot.bot={bot} --init --network bridge -v openrustbot-{bot}-home:/root --hostname computer --memory 4g --cpus 2 --pids-limit 4096 --shm-size 1g -e LANG="
     );
