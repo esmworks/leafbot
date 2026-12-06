@@ -1,5 +1,42 @@
 # openrustbot
 
+## On a server of your own
+
+On Ubuntu (22.04 or later) or Debian (12 or later), with at least 1 GB of memory:
+
+```sh
+curl -fsSL https://leafbot.app/install.sh | sudo bash
+```
+
+`docker/install.sh` installs Docker, pulls the server image (`ghcr.io/esmworks/openrustbot-server`), and puts Caddy
+in front of it on ports 80 and 443 with a Let's Encrypt certificate, at an sslip.io name made from the machine's
+public address (`203.0.113.7` → `203-0-113-7.sslip.io`) or at `--domain bot.example.com`. The server itself listens
+on the machine's loopback only. Everything goes in `/opt/openrustbot` (`.env`, `compose.yaml`, `Caddyfile`, and the
+script) and the `openrustbot-data` volume; running the command again updates it and keeps both. When another program
+already holds ports 80 and 443, it installs without Caddy and says so (`--no-web` makes that choice by hand).
+
+The "Add a server" page of a leafbot.app account gives the same command with an install code in a line before the
+script, and the server joins that account at the end of the install:
+
+```sh
+{ echo LEAFBOT_INSTALL_CODE=ABCDE-FGHJK-LMNPQ-RSTUV; curl -fsSL https://leafbot.app/install.sh; } | sudo bash -s
+```
+
+The code is not an argument or a sudo variable, because sudo's log and `ps` show both. It lasts 15 minutes; one that
+no longer works leaves the server installed and unlinked.
+
+Afterwards the `openrustbot` command manages the installation:
+
+```sh
+sudo openrustbot status        # the containers and whether the server answers
+sudo openrustbot logs          # logs (openrustbot, caddy)
+sudo openrustbot update        # the newest script and server; settings and data stay
+sudo openrustbot access-key    # the key the desktop app asks for
+sudo openrustbot link          # link to a leafbot.app account with an install code
+sudo openrustbot claude-login  # Claude Code's login; type /login in it
+sudo openrustbot compose ...   # docker compose with this installation's files
+```
+
 ## Running the server in Docker
 
 ```sh
