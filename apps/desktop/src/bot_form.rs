@@ -291,7 +291,7 @@ fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, status: Option<(Stri
 }
 
 /// Settings most bots leave alone, folded away until asked for.
-pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> El {
+pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64) -> El {
     let toggle = row()
         .key("advanced-toggle")
         .role("button")
@@ -323,7 +323,7 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> El {
             .child(rule_list(p, "allow", t!("botpage_allow_title"), t!("botpage_allow_hint"), &bot.allow_rules, &f.allow_rule, |s| &mut s.bot_panel.allow_rule, Rules::Allow))
             .child(rule_list(p, "ask", t!("botpage_ask_title"), t!("botpage_ask_hint"), &bot.ask_rules, &f.ask_rule, |s| &mut s.bot_panel.ask_rule, Rules::Ask));
     }
-    out = out.child(project_dir(p, f)).child(browser(p, f)).children(computer(p, f, bot.is_some()));
+    out = out.child(crate::instructions_doc::field(p, f, bot, now)).child(project_dir(p, f)).child(browser(p, f)).children(computer(p, f, bot.is_some()));
     out.child(
         switch_card(p, "manager", t!("botpage_manager"), t!("botpage_manager_hint"), None, f.manager)
             .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
@@ -548,6 +548,11 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         project_dir: Some(f.project_dir.text.trim().to_owned()).filter(|d| !d.is_empty()),
         ..Default::default()
     };
+    // Alone too: an address the server turns down, or one it cannot read, keeps the instructions written.
+    let document = protocol::UpdateBot {
+        instructions_url: Some(f.instructions_url.text.trim().to_owned()).filter(|u| !u.is_empty()),
+        ..Default::default()
+    };
     let rest = protocol::UpdateBot {
         manager: f.manager.then_some(true),
         effort: f.effort.clone(),
@@ -559,7 +564,7 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         voice: f.voice.clone(),
         ..Default::default()
     };
-    [asking, rest, project].into_iter().filter(|c| *c != protocol::UpdateBot::default()).collect()
+    [asking, rest, project, document].into_iter().filter(|c| *c != protocol::UpdateBot::default()).collect()
 }
 
 impl Host {

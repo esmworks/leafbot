@@ -1,0 +1,88 @@
+//! A bot's instructions taken from a document: read when given, its changed text waiting for a yes and the person
+//! told, taken or turned down, and the instructions kept from other changes while it is given.
+
+mod common;
+
+use common::*;
+use serde_json::json;
+use std::sync::{Arc, Mutex};
+
+/// Serves the text in `doc` at `/BOT.md` on this computer; gives its address.
+async fn serve(doc: Arc<Mutex<String>>) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let app = axum::Router::new().route("/BOT.md", axum::routing::get(move || {
+        let doc = doc.clone();
+        async move { doc.lock().unwrap().clone() }
+    }));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://127.0.0.1:{port}/BOT.md")
+}
+
+async fn patch(s: &Server, bot: &str, change: serde_json::Value) -> (u16, String) {
+    s.http("PATCH", &format!("/api/bots/{bot}"), Some(&change.to_string()), &[]).await
+}
+
+async fn post(s: &Server, bot: &str, what: &str, body: Option<serde_json::Value>) -> (u16, protocol::Bot) {
+    let (status, text) = s.http("POST", &format!("/api/bots/{bot}/instructions/{what}"), body.map(|b| b.to_string()).as_deref(), &[]).await;
+    (status, serde_json::from_str(&text).unwrap_or_default())
+}
+
+#[tokio::test]
+async fn a_documents_changed_text_waits_for_a_yes_before_the_bot_follows_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let doc = Arc::new(Mutex::new("Kısa yaz.\n".to_owned()));
+    let url = serve(doc.clone()).await;
+
+    for refused in ["http://example.com/BOT.md", "BOT.md"] {
+        assert_eq!(patch(&s, &bot, json!({ "instructionsUrl": refused })).await.0, 400, "{refused}");
+    }
+    let (status, body) = patch(&s, &bot, json!({ "instructionsUrl": url })).await;
+    assert_eq!(status, 200, "{body}");
+    let given: protocol::Bot = serde_json::from_str(&body).unwrap();
+    let read = given.instructions_doc.clone().unwrap();
+    assert!(read.checked_at.is_some() && read.error.is_none(), "{read:?}");
+    assert_eq!(read.pending.as_deref(), Some("Kısa yaz."), "read at once; the bot does not follow it yet");
+    assert_eq!(given.instructions, None);
+    let notes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE chat = ? AND author_kind = 'system'").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(notes, 1, "the person is told in the bot's chat");
+
+    // Written instructions are refused while a document gives them.
+    assert_eq!(patch(&s, &bot, json!({ "instructions": "Uzun yaz." })).await.0, 400);
+
+    // Taken only as the text the person saw.
+    assert_eq!(post(&s, &bot, "accept", Some(json!({ "expected": "Başka" }))).await.0, 409);
+    let (status, taken) = post(&s, &bot, "accept", Some(json!({ "expected": "Kısa yaz." }))).await;
+    assert_eq!(status, 200);
+    assert_eq!((taken.instructions.as_deref(), taken.instructions_doc.unwrap().pending), (Some("Kısa yaz."), None));
+    let (_, again) = post(&s, &bot, "check", None).await;
+    assert_eq!(again.instructions_doc.unwrap().pending, None, "what it follows already waits for nothing");
+
+    // A change turned down is not asked about again; a later one is.
+    *doc.lock().unwrap() = "Uzun yaz.".into();
+    let (_, read) = post(&s, &bot, "check", None).await;
+    assert_eq!(read.instructions_doc.unwrap().pending.as_deref(), Some("Uzun yaz."));
+    let (status, declined) = post(&s, &bot, "decline", None).await;
+    assert_eq!((status, declined.instructions.as_deref()), (200, Some("Kısa yaz.")));
+    let (_, read) = post(&s, &bot, "check", None).await;
+    assert_eq!(read.instructions_doc.unwrap().pending, None);
+    *doc.lock().unwrap() = "Orta yaz.".into();
+    let (_, read) = post(&s, &bot, "check", None).await;
+    assert_eq!(read.instructions_doc.unwrap().pending.as_deref(), Some("Orta yaz."));
+
+    *doc.lock().unwrap() = "x".repeat(20_001);
+    let (_, read) = post(&s, &bot, "check", None).await;
+    let doc_state = read.instructions_doc.unwrap();
+    assert!(doc_state.error.unwrap().contains("longer than"), "too long to be instructions");
+    assert_eq!(doc_state.pending.as_deref(), Some("Orta yaz."), "what waited still waits");
+
+    // Without the document, the instructions are written on the page again.
+    let (status, body) = patch(&s, &bot, json!({ "instructionsUrl": "", "instructions": "Uzun yaz." })).await;
+    assert_eq!(status, 200, "{body}");
+    let unlinked: protocol::Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!((unlinked.instructions_doc, unlinked.instructions.as_deref()), (None, Some("Uzun yaz.")));
+    s.shutdown().await;
+}

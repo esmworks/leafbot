@@ -440,6 +440,9 @@ pub struct Bot {
     /// device does not have, reads in the device's voice for the app's language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<String>,
+    /// The document its instructions come from; none when they are written on its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions_doc: Option<InstructionsDoc>,
     /// `ask` when the bot asks its person before a step (an approval card); none when it has full access.
     #[serde(default)]
     pub approval: Option<String>,
@@ -455,6 +458,32 @@ pub struct Bot {
     /// Who else may use it, besides the owner.
     #[serde(default)]
     pub shares: Vec<BotShare>,
+}
+
+/// A document at an address that a bot's instructions come from. The server reads it once a day; text that differs
+/// from the instructions waits for a yes before the bot follows it, so a change made at the address does not reach
+/// the bot unseen.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct InstructionsDoc {
+    pub url: String,
+    /// When it was last read, Unix milliseconds; none before the first reading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<i64>,
+    /// Why the last reading failed, in English.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The document's text when it differs from the instructions and was neither taken nor turned down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<String>,
+}
+
+/// `POST /api/bots/{bot}/instructions/accept`: takes the document's waiting text as the instructions. `expected` is
+/// the text the person saw; one that changed since is not taken.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptInstructions {
+    pub expected: String,
 }
 
 /// Which tools a bot is given. Fewer tools leave a small model room to work and keep a bot to its job.
@@ -663,6 +692,10 @@ pub struct UpdateBot {
     /// The voice its replies are read aloud in; empty for the device's own. Anyone who may edit the bot.
     #[serde(default)]
     pub voice: Option<String>,
+    /// The address of a document its instructions come from (https); empty to write them on its page again. While
+    /// one is given, the instructions are not changed otherwise.
+    #[serde(default)]
+    pub instructions_url: Option<String>,
     /// `full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a
     /// card. The owner's alone.
     #[serde(default)]

@@ -264,6 +264,22 @@ impl Api {
         self.call(self.http.put(self.url(&format!("/api/bots/{bot}/limits"))).json(limits)).await
     }
 
+    /// Reads the bot's instructions document now.
+    pub async fn check_instructions(&self, bot: &str) -> anyhow::Result<protocol::Bot> {
+        self.call(self.http.post(self.url(&format!("/api/bots/{bot}/instructions/check")))).await
+    }
+
+    /// Takes the document's waiting text, `expected`, as the bot's instructions.
+    pub async fn accept_instructions(&self, bot: &str, expected: &str) -> anyhow::Result<protocol::Bot> {
+        let body = protocol::AcceptInstructions { expected: expected.to_owned() };
+        self.call(self.http.post(self.url(&format!("/api/bots/{bot}/instructions/accept"))).json(&body)).await
+    }
+
+    /// Turns the document's waiting text down.
+    pub async fn decline_instructions(&self, bot: &str) -> anyhow::Result<protocol::Bot> {
+        self.call(self.http.post(self.url(&format!("/api/bots/{bot}/instructions/decline")))).await
+    }
+
     /// Whether the server can run the browsers bots are given, and which program it would use.
     pub async fn browser_status(&self) -> anyhow::Result<protocol::BrowserStatus> {
         self.call(self.http.get(self.url("/api/browser"))).await

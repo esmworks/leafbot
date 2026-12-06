@@ -669,6 +669,8 @@ public struct Bot: Codable, Sendable, Equatable {
     /// The voice its replies are read aloud in, as the reading device names it (macOS `say -v`); none, or one the
     /// device does not have, reads in the device's voice for the app's language.
     public var voice: String?
+    /// The document its instructions come from; none when they are written on its page.
+    public var instructionsDoc: InstructionsDoc?
     /// `ask` when the bot asks its person before a step (an approval card); none when it has full access.
     public var approval: String?
     /// What the bot does without asking in `ask` mode: tool names, and `Bash(command words)` for a command.
@@ -680,7 +682,7 @@ public struct Bot: Codable, Sendable, Equatable {
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -701,6 +703,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.memory = memory
         self.tools = tools
         self.voice = voice
+        self.instructionsDoc = instructionsDoc
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
@@ -724,6 +727,26 @@ public struct ToolSelection: Codable, Sendable, Equatable {
         self.only = only
         self.allow = allow
         self.exclude = exclude
+    }
+}
+
+/// A document at an address that a bot's instructions come from. The server reads it once a day; text that differs
+/// from the instructions waits for a yes before the bot follows it, so a change made at the address does not reach
+/// the bot unseen.
+public struct InstructionsDoc: Codable, Sendable, Equatable {
+    public var url: String
+    /// When it was last read, Unix milliseconds; none before the first reading.
+    public var checkedAt: Int64?
+    /// Why the last reading failed, in English.
+    public var error: String?
+    /// The document's text when it differs from the instructions and was neither taken nor turned down.
+    public var pending: String?
+
+    public init(url: String, checkedAt: Int64? = nil, error: String? = nil, pending: String? = nil) {
+        self.url = url
+        self.checkedAt = checkedAt
+        self.error = error
+        self.pending = pending
     }
 }
 
@@ -2196,6 +2219,9 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var tools: ToolSelection?
     /// The voice its replies are read aloud in; empty for the device's own. Anyone who may edit the bot.
     public var voice: String?
+    /// The address of a document its instructions come from (https); empty to write them on its page again. While
+    /// one is given, the instructions are not changed otherwise.
+    public var instructionsUrl: String?
     /// `full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a
     /// card. The owner's alone.
     public var approval: String?
@@ -2204,7 +2230,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     /// Replaces the bot's always-ask rules. The owner's alone.
     public var askRules: [String]?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2224,6 +2250,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.memory = memory
         self.tools = tools
         self.voice = voice
+        self.instructionsUrl = instructionsUrl
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules

@@ -55,6 +55,7 @@ pub mod chats;
 mod discord;
 mod slack;
 mod teams;
+pub mod instructions_doc;
 pub mod tools;
 pub mod turn_limit;
 
@@ -242,6 +243,7 @@ pub async fn serve_on(
     let notices = push::spawn(app.clone());
     let reaper = browser::spawn_reaper(app.clone());
     let computer_reaper = computer::spawn_reaper(app.clone());
+    let instruction_docs = instructions_doc::spawn(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
@@ -261,6 +263,7 @@ pub async fn serve_on(
     let _ = notices.await;
     let _ = reaper.await;
     let _ = computer_reaper.await;
+    let _ = instruction_docs.await;
     app.runners.close_all().await;
     app.browsers.close_all().await;
     app.computers.stop_all(&app).await;

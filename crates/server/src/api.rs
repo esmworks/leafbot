@@ -85,6 +85,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/computer/control", post(crate::computer::screen::control))
         .route("/api/bots/{bot}/computer/screen", get(crate::computer::screen::screen))
         .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))
+        .route("/api/bots/{bot}/instructions/check", post(check_instructions))
+        .route("/api/bots/{bot}/instructions/accept", post(accept_instructions))
+        .route("/api/bots/{bot}/instructions/decline", post(decline_instructions))
         .route("/api/bots/{bot}/telegram", get(telegram_link).put(connect_telegram).delete(disconnect_telegram))
         .route("/api/bots/{bot}/telegram/pair", post(pair_telegram))
         .route("/api/bots/{bot}/chat-apps/{kind}", get(chat_app_link).put(connect_chat_app).delete(disconnect_chat_app))
@@ -478,6 +481,16 @@ async fn update_bot(
     if change.voice.as_deref().is_some_and(|v| v.chars().count() > 100 || v.chars().any(char::is_control)) {
         return Err(bad(Key::VoiceName));
     }
+    if let Some(url) = change.instructions_url.as_mut().filter(|u| !u.trim().is_empty()) {
+        *url = crate::instructions_doc::address(url).map_err(bad)?;
+    }
+    // Instructions that come from a document change only by taking its text, so what the bot follows is what the
+    // document says.
+    let linked = change.instructions_url.as_deref().map_or(current.instructions_doc.is_some(), |u| !u.trim().is_empty());
+    if linked && change.instructions.is_some() {
+        return Err(bad(Key::InstructionsFromDoc));
+    }
+    let new_doc = change.instructions_url.clone().filter(|u| !u.is_empty() && current.instructions_doc.as_ref().is_none_or(|d| d.url != *u));
     own_group(&app, &me, &change.group)?;
     if let Some(mode) = change.approval.as_deref() {
         if !matches!(mode, "full" | "ask") {
@@ -495,7 +508,15 @@ async fn update_bot(
         change.ask_rules = Some(crate::approvals::clean_rules(rules, false).map_err(bad)?);
     }
     let paused_at = app.hub.paused_at(&bot).await?;
-    let updated = app.hub.update_bot(&bot, &change).await?;
+    let mut updated = app.hub.update_bot(&bot, &change).await?;
+    // A document given is read at once, so the person sees what it says.
+    if new_doc.is_some() {
+        match crate::instructions_doc::check(&app, &bot).await {
+            Ok(Some(read)) => updated = read,
+            Ok(None) => {}
+            Err(e) => tracing::warn!(bot, "cannot read an instructions document: {e:#}"),
+        }
+    }
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
@@ -530,6 +551,44 @@ async fn update_bot(
         return Ok(Json(protocol::Bot { group: None, project_dir: None, ..updated }));
     }
     Ok(Json(updated))
+}
+
+/// A bot as `me` sees it: where it works on its owner's computer, and the owner's sidebar, are the owner's.
+fn seen_by(me: &Person, bot: protocol::Bot) -> protocol::Bot {
+    if bot.owner.as_deref() == Some(me.id.as_str()) { bot } else { protocol::Bot { group: None, project_dir: None, ..bot } }
+}
+
+/// Reads the bot's instructions document now.
+async fn check_instructions(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<protocol::Bot>, Failure> {
+    usable_bot(&app, &me, &bot, Use::Edit).await?;
+    match crate::instructions_doc::check(&app, &bot).await? {
+        Some(read) => Ok(Json(seen_by(&me, read))),
+        None => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::InstructionsDocAddress.into())),
+    }
+}
+
+/// Takes the document's waiting text as the bot's instructions.
+async fn accept_instructions(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path(bot): Path<String>,
+    b: Body<protocol::AcceptInstructions>,
+) -> Result<Json<protocol::Bot>, Failure> {
+    let given = body(b)?;
+    usable_bot(&app, &me, &bot, Use::Edit).await?;
+    match crate::instructions_doc::accept(&app, &bot, &given.expected).await? {
+        crate::instructions_doc::Settled::Done(updated) => Ok(Json(seen_by(&me, updated))),
+        crate::instructions_doc::Settled::Changed => Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::InstructionsDocMoved.into())),
+    }
+}
+
+/// Turns the document's waiting text down.
+async fn decline_instructions(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<protocol::Bot>, Failure> {
+    usable_bot(&app, &me, &bot, Use::Edit).await?;
+    match crate::instructions_doc::decline(&app, &bot).await? {
+        crate::instructions_doc::Settled::Done(updated) => Ok(Json(seen_by(&me, updated))),
+        crate::instructions_doc::Settled::Changed => Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::InstructionsDocMoved.into())),
+    }
 }
 
 /// Gives a resumed bot what was written to it in a chat while it was paused, each message as a turn of its own.

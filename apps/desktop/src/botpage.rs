@@ -77,7 +77,10 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         color: changed(f.color.as_deref().unwrap_or(""), bot.color.as_deref()),
         description: changed(&f.description.text, bot.description.as_deref()),
         model: changed(&f.model.text, bot.model.as_deref()),
-        instructions: changed(&f.instructions.text, bot.instructions.as_deref()),
+        // Instructions a document gives change only by taking its text.
+        instructions: changed(&f.instructions.text, bot.instructions.as_deref())
+            .filter(|_| bot.instructions_doc.is_none() && f.instructions_url.text.trim().is_empty()),
+        instructions_url: changed(&f.instructions_url.text, bot.instructions_doc.as_ref().map(|d| d.url.as_str())),
         group: changed(f.group.as_deref().unwrap_or(""), bot.group.as_deref()).filter(|_| mine),
         manager: (f.manager != (bot.manager == Some(true)) && mine).then_some(f.manager),
         browser: (f.browser != (bot.browser == Some(true)) && mine).then_some(f.browser),
@@ -262,6 +265,11 @@ impl Host {
             self.bot_panel.project_dir = TextEdit::new(bot.project_dir.as_deref().unwrap_or(""));
             self.bot_panel.memory_off = bot.memory == Some(false);
             self.bot_panel.voice = bot.voice.clone();
+            self.bot_panel.instructions_url = TextEdit::new(bot.instructions_doc.as_ref().map_or("", |d| d.url.as_str()));
+            // What a document gave is shown as it now is.
+            if bot.instructions_doc.is_some() {
+                self.bot_panel.instructions = TextEdit::new(bot.instructions.as_deref().unwrap_or(""));
+            }
             self.bot_panel.tools_only = bot.tools.as_ref().is_some_and(|t| t.only);
             self.bot_panel.tools_allow = TextEdit::new(&bot.tools.as_ref().map(|t| t.allow.join("\n")).unwrap_or_default());
             self.bot_panel.tools_exclude =
@@ -386,15 +394,18 @@ pub fn view(s: &Host, p: &Pal) -> El {
         false,
         |s| &mut s.bot_panel.description,
     )));
-    sections.push(labelled(p, "instructions", t!("botpage_instructions"), None).child(input(
-        p,
-        "bot-instructions",
-        t!("botpage_instructions"),
-        t!("botpage_instructions_placeholder"),
-        &f.instructions,
-        true,
-        |s| &mut s.bot_panel.instructions,
-    )));
+    match bot.filter(|b| !creating && b.instructions_doc.is_some()) {
+        Some(b) => sections.push(crate::instructions_doc::from_doc(p, b.instructions.as_deref().unwrap_or(""))),
+        None => sections.push(labelled(p, "instructions", t!("botpage_instructions"), None).child(input(
+            p,
+            "bot-instructions",
+            t!("botpage_instructions"),
+            t!("botpage_instructions_placeholder"),
+            &f.instructions,
+            true,
+            |s| &mut s.bot_panel.instructions,
+        ))),
+    }
     sections.push(crate::bot_form::engine_and_model(s, p, f, creating));
     sections.extend(crate::bot_form::effort(s, p, f));
     sections.extend(crate::bot_form::voice(p, f));
@@ -402,7 +413,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
         sections.push(shares(s, p));
     }
     if mine {
-        sections.push(crate::bot_form::advanced(p, f, bot.filter(|_| !creating)));
+        sections.push(crate::bot_form::advanced(p, f, bot.filter(|_| !creating), s.now_ms));
     }
     if !creating && let Some(l) = &f.limits {
         sections.push(limits(p, f, l));
@@ -966,6 +977,24 @@ mod tests {
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some("max"));
         f.effort = None;
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some(""), "left to the model");
+    }
+
+    #[test]
+    fn instructions_a_document_gives_are_not_sent_but_its_address_is() {
+        let linked = Bot {
+            instructions: Some("Kısa yaz.".into()),
+            instructions_doc: Some(protocol::InstructionsDoc { url: "https://a.example/BOT.md".into(), ..Default::default() }),
+            ..bot()
+        };
+        let mut f = BotPanel { instructions_url: TextEdit::new("https://a.example/BOT.md"), ..page_of(&linked) };
+        f.instructions = TextEdit::new("Uzun yaz.");
+        assert_eq!(update_for(&f, &linked, true), UpdateBot::default(), "only taking the document's text changes them");
+        f.instructions_url = TextEdit::new("");
+        let change = update_for(&f, &linked, true);
+        assert_eq!((change.instructions_url.as_deref(), change.instructions), (Some(""), None));
+        let b = bot();
+        let f = BotPanel { instructions_url: TextEdit::new(" https://a.example/BOT.md "), ..page_of(&b) };
+        assert_eq!(update_for(&f, &b, true).instructions_url.as_deref(), Some("https://a.example/BOT.md"));
     }
 
     #[test]
