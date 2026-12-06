@@ -26,17 +26,24 @@
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
 //! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
-//! with `--open bot:<name>` opens that table of the bot, and `--open tool:boards` shows the dashboards.
+//! with `--open bot:<name>` opens that table of the bot, `--open tool:boards` shows the dashboards and `--open tool:apps`
+//! the apps. `--open discover:<part>` shows Keşfet on `connections`, `bots` or `skills`; see
+//! `discover::open_for_snapshot` for its pages.
 
 mod computer;
 mod connect;
 mod notices;
 mod actions;
+mod apps;
 mod board;
 mod botpage;
 mod cards;
 mod dashboards;
 mod discover;
+mod discover_apps;
+mod discover_bots;
+mod discover_skills;
+mod logos;
 mod doing;
 mod find;
 mod group;
@@ -230,6 +237,7 @@ struct Host {
     board: board::Board,
     meetings: meetings::Meetings,
     dashboards: dashboards::Dashboards,
+    apps: apps::Apps,
     /// The box asking for a name or a yes.
     asking: Option<ui::Ask>,
     /// The note at the bottom of the window, with its undo.
@@ -379,6 +387,7 @@ impl Host {
             board: Default::default(),
             meetings: Default::default(),
             dashboards: Default::default(),
+            apps: Default::default(),
             asking: None,
             toast: None,
             marked_unread: Default::default(),
@@ -784,6 +793,13 @@ impl Host {
                     };
                     // The day shown changes with what bots ask and finish, and with routines' runs.
                     let day_moved = matches!(event, ServerMsg::Card { .. } | ServerMsg::Message { .. } | ServerMsg::Routine { .. });
+                    // A page card says whether its page is kept among the apps: the list is read on connecting and
+                    // again when a bot shows a page.
+                    let pages_moved = match &event {
+                        ServerMsg::Hello { .. } => true,
+                        ServerMsg::Card { card, .. } => matches!(card.spec, protocol::CardSpec::Page { .. }),
+                        _ => false,
+                    };
                     // A routine's run moved on: the page open on it shows where.
                     if let ServerMsg::Routine { routine, .. } = &event {
                         self.routine_moved(&routine.id);
@@ -812,6 +828,9 @@ impl Host {
                     }
                     if day_moved && self.screen == panels::Screen::Tool(today::Tool::Today) {
                         self.ask_today();
+                    }
+                    if pages_moved {
+                        self.ask_apps_quietly();
                     }
                     if let Some(bot) = gone {
                         self.open_bot_chat(&bot);
@@ -1201,6 +1220,7 @@ fn card_lines(card: &protocol::Card) -> String {
             out.push(format!("{mark} {title}"));
             out.extend(text.clone());
         }
+        CardSpec::Page { title, .. } => out.push(format!("▦ {title}")),
         CardSpec::Unknown => out.push(t!("main_card_unknown").into()),
     }
     // A blank line, so the timeline's markdown does not run what follows into the last option.
@@ -1914,6 +1934,17 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
             .w_full()
             .h_full()
             .child(settings::window(s, p, leading))
+            .children(palette::view(s, p, cx.window_size().1))
+            .children(session_view::overlays(s, p, cx))
+            .children(ui::top(s, p));
+    }
+    if discover::shown(s) {
+        // Keşfet takes the whole window too, with its parts on the left.
+        return el()
+            .key("root")
+            .w_full()
+            .h_full()
+            .child(discover::window(s, p, leading))
             .children(palette::view(s, p, cx.window_size().1))
             .children(session_view::overlays(s, p, cx))
             .children(ui::top(s, p));

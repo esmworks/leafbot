@@ -1339,12 +1339,29 @@ public struct CardSpecStatus: Codable, Sendable, Equatable {
     }
 }
 
+public struct CardSpecPage: Codable, Sendable, Equatable {
+    public var title: String
+    /// The app it is ([`PageApp::id`]), saved among the person's apps or not yet.
+    public var app: String
+    /// Where the page opens, a path on the server ([`PageApp::link`]).
+    public var link: String
+
+    public init(title: String, app: String, link: String) {
+        self.title = title
+        self.app = app
+        self.link = link
+    }
+}
+
 public enum CardSpec: Codable, Sendable, Equatable {
     /// One to three questions; each is answered by choosing among its options or, without options, in words.
     case question(CardSpecQuestion)
     case form(CardSpecForm)
     /// What the bot is doing; nothing to answer.
     case status(CardSpecStatus)
+    /// A page the bot made (an HTML file in its folder), to open in a browser and keep among the person's apps.
+    /// Nothing to answer.
+    case page(CardSpecPage)
     /// A `kind` this app does not know yet.
     case unknown(String)
 
@@ -1356,6 +1373,7 @@ public enum CardSpec: Codable, Sendable, Equatable {
         case "question": self = .question(try CardSpecQuestion(from: decoder))
         case "form": self = .form(try CardSpecForm(from: decoder))
         case "status": self = .status(try CardSpecStatus(from: decoder))
+        case "page": self = .page(try CardSpecPage(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -1366,6 +1384,7 @@ public enum CardSpec: Codable, Sendable, Equatable {
         case .question(let v): try c.encode("question", forKey: .tag); try v.encode(to: encoder)
         case .form(let v): try c.encode("form", forKey: .tag); try v.encode(to: encoder)
         case .status(let v): try c.encode("status", forKey: .tag); try v.encode(to: encoder)
+        case .page(let v): try c.encode("page", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -2875,6 +2894,42 @@ public struct TileBar: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/apps`: the pages the person saved among their apps, the newest change first.
+public struct PageApps: Codable, Sendable, Equatable {
+    public var apps: [PageApp]
+
+    public init(apps: [PageApp]) {
+        self.apps = apps
+    }
+}
+
+/// A page a bot made, kept with the data it stores. Each is its person's own: a bot shows it in a chat, and the person
+/// (or the bot, when asked) saves it among their apps.
+public struct PageApp: Codable, Sendable, Equatable {
+    public var id: String
+    /// The bot that made it; none once that bot is deleted (the app stays).
+    public var bot: String?
+    public var name: String
+    /// Where the page opens: a path on the server whose secret part stands for the person, for this page only. The
+    /// page cannot reach anything else of theirs.
+    public var link: String
+    /// When it was saved among the person's apps; none while it is only shown in a chat.
+    public var savedAt: Int64?
+    /// How many values the page keeps.
+    public var kept: Int64?
+    public var updatedAt: Int64
+
+    public init(id: String, bot: String? = nil, name: String, link: String, savedAt: Int64? = nil, kept: Int64? = nil, updatedAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.name = name
+        self.link = link
+        self.savedAt = savedAt
+        self.kept = kept
+        self.updatedAt = updatedAt
+    }
+}
+
 /// A meeting the person gave a transcript of, and the minutes its bot wrote.
 public struct Meeting: Codable, Sendable, Equatable {
     public var id: String
@@ -3476,18 +3531,42 @@ public struct Connections: Codable, Sendable, Equatable {
 public struct CatalogConnection: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
-    public var description: String
+    public var description: String?
     /// The person gives their own OAuth app's client id and secret (the service registers none).
     public var needsClient: Bool
     /// Where to make that app.
     public var clientHelp: String?
+    /// The MCP server's address.
+    public var url: String?
+    public var auth: ConnectionAuth?
+    /// The kind of work it is for (`projects`, `docs`, `messaging`…), which the app groups it under.
+    public var category: String?
+    /// Shown first, among the suggested.
+    public var featured: Bool?
+    /// Where to make the token, for a service signed in to with one.
+    public var tokenHelp: String?
+    /// Services of one provider that sign in through the same registered app (`google`): an app already given for
+    /// one is used for the others, so it is entered once.
+    public var family: String?
+    /// The person's own app may have no secret.
+    public var secretOptional: Bool?
+    /// A few things to ask a bot once it is connected, in the app's language.
+    public var asks: [String]?
 
-    public init(id: String, name: String, description: String, needsClient: Bool, clientHelp: String? = nil) {
+    public init(id: String, name: String, description: String? = nil, needsClient: Bool, clientHelp: String? = nil, url: String? = nil, auth: ConnectionAuth? = nil, category: String? = nil, featured: Bool? = nil, tokenHelp: String? = nil, family: String? = nil, secretOptional: Bool? = nil, asks: [String]? = nil) {
         self.id = id
         self.name = name
         self.description = description
         self.needsClient = needsClient
         self.clientHelp = clientHelp
+        self.url = url
+        self.auth = auth
+        self.category = category
+        self.featured = featured
+        self.tokenHelp = tokenHelp
+        self.family = family
+        self.secretOptional = secretOptional
+        self.asks = asks
     }
 }
 
@@ -3813,8 +3892,16 @@ public struct Starter: Codable, Sendable, Equatable {
     public var manager: Bool?
     public var skills: [String]?
     public var routines: [StarterRoutine]?
+    /// The connection catalog's services it works best with, most useful first; never connected for the person,
+    /// since each asks for their own account.
+    public var apps: [String]?
+    /// The face (`object:<shape>`) and colour (`#rrggbb`) the bot made from it starts with.
+    public var avatar: String?
+    public var color: String?
+    /// The bot made from it has a browser of its own, for a job done on websites.
+    public var browser: Bool?
 
-    public init(id: String, name: String, description: String, instructions: String, manager: Bool? = nil, skills: [String]? = nil, routines: [StarterRoutine]? = nil) {
+    public init(id: String, name: String, description: String, instructions: String, manager: Bool? = nil, skills: [String]? = nil, routines: [StarterRoutine]? = nil, apps: [String]? = nil, avatar: String? = nil, color: String? = nil, browser: Bool? = nil) {
         self.id = id
         self.name = name
         self.description = description
@@ -3822,6 +3909,10 @@ public struct Starter: Codable, Sendable, Equatable {
         self.manager = manager
         self.skills = skills
         self.routines = routines
+        self.apps = apps
+        self.avatar = avatar
+        self.color = color
+        self.browser = browser
     }
 }
 

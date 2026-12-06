@@ -441,6 +441,20 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/dashboards/{id}")))).await
     }
 
+    /// The pages the person keeps among their apps.
+    pub async fn apps(&self) -> anyhow::Result<protocol::PageApps> {
+        self.call(self.http.get(self.url("/api/apps"))).await
+    }
+
+    /// Keeps a page a bot showed among the person's apps.
+    pub async fn save_app(&self, id: &str) -> anyhow::Result<protocol::PageApp> {
+        self.call(self.http.post(self.url(&format!("/api/apps/{id}/save")))).await
+    }
+
+    pub async fn delete_app(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/apps/{id}")))).await
+    }
+
     /// The person's tasks, the newest first.
     pub async fn tasks(&self) -> anyhow::Result<protocol::Tasks> {
         self.call(self.http.get(self.url("/api/tasks"))).await
@@ -649,6 +663,11 @@ impl Api {
 
     pub async fn skills(&self, bot: &str) -> anyhow::Result<Vec<protocol::Skill>> {
         self.call(self.http.get(self.url(&format!("/api/bots/{bot}/skills")))).await
+    }
+
+    /// One skill of the bot's, with its instructions.
+    pub async fn skill(&self, bot: &str, name: &str) -> anyhow::Result<protocol::SkillText> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/skills/{name}")))).await
     }
 
     /// Writes a skill into the bot's folder; `name` is lowercase letters and digits joined by hyphens.

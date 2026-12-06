@@ -1904,7 +1904,8 @@ impl Hub {
         let Some(l) = live.get_mut(chat) else {
             anyhow::bail!("This chat runs no turn now, so a card cannot show. Say it in your reply instead.");
         };
-        let state = if matches!(spec, CardSpec::Status { .. }) { CardState::Shown } else { CardState::Pending };
+        // A status and a page are only shown; nothing waits for the person.
+        let state = if matches!(spec, CardSpec::Status { .. } | CardSpec::Page { .. }) { CardState::Shown } else { CardState::Pending };
         if state == CardState::Pending && !parallel {
             let waiting: Option<String> = sqlx::query_scalar("SELECT id FROM cards WHERE chat = ? AND turn = ? AND state = 'pending'")
                 .bind(chat)

@@ -171,3 +171,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Service logos
+
+The pictures in `assets/connections/` are the logos of the services Keşfet offers to connect. Each belongs to its
+owner, and is shown only to name that service beside its connection; no service endorses this app.

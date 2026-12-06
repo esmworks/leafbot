@@ -370,6 +370,18 @@ async fn mail_goes_only_when_the_person_presses_send() {
     assert_eq!(status, 200, "{text}");
     let c: protocol::Connection = serde_json::from_str(&text).unwrap();
     assert!(c.own_client && c.slug == "gmail");
+    // Another of Google's services signs in through the app already given; one of another provider does not.
+    let (status, text) = s.http("POST", "/api/connections", Some(&json!({ "catalog": "google-drive" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let drive: protocol::Connection = serde_json::from_str(&text).unwrap();
+    assert!(drive.own_client && drive.catalog.as_deref() == Some("google-drive") && drive.name == "Google Drive");
+    let (status, _) = s.http("POST", "/api/connections", Some(&json!({ "catalog": "slack" }).to_string()), &[]).await;
+    assert_eq!(status, 400, "Slack needs its own app");
+    let (status, _) = s.http("POST", "/api/connections", Some(&json!({ "catalog": "no-such-service" }).to_string()), &[]).await;
+    assert_eq!(status, 400);
+    let (_, text) = s.http("GET", "/api/connections", None, &[]).await;
+    let listed: protocol::Connections = serde_json::from_str(&text).unwrap();
+    assert!(listed.catalog.len() > 100 && listed.catalog.iter().any(|e| e.id == "notion" && e.auth == protocol::ConnectionAuth::Oauth && !e.needs_client));
     sign_in(&s, &c.id).await;
     assert_eq!(f.lock().unwrap().registered, 0, "an own app is not registered");
 

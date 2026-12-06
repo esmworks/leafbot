@@ -70,6 +70,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/tables/{id}", axum::routing::delete(delete_table))
         .route("/api/dashboards", get(dashboards))
         .route("/api/dashboards/{id}", axum::routing::delete(delete_dashboard))
+        .route("/api/apps", get(crate::apps::list_route))
+        .route("/api/apps/{id}/save", post(crate::apps::save_route))
+        .route("/api/apps/{id}", axum::routing::delete(crate::apps::delete_route))
         .route("/api/today", get(today))
         .route("/api/usage", get(usage_report))
         .route("/api/settings", get(server_settings).patch(edit_server_settings))
@@ -144,6 +147,10 @@ pub fn router(app: AppState) -> Router {
         .route(crate::connections::CALLBACK_PATH, get(connection_callback))
         .merge(api)
         .layer(middleware::from_fn_with_state(app.clone(), check_host))
+        // A bot's page, outside the checks above: it runs in an origin of its own, so its requests carry
+        // `Origin: null`. Its token stands for the person for that page only; the host is checked there.
+        .route(crate::apps::PAGE_PATH, get(crate::apps::serve_page))
+        .route(crate::apps::STATE_PATH, post(crate::apps::page_state))
         .layer(middleware::from_fn(localize))
         .with_state(app)
 }
@@ -311,7 +318,7 @@ async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Exte
 }
 
 /// Checks a new bot's fields and makes it, with its first chat.
-async fn make_bot(app: &AppState, me: &Person, mut new: CreateBot) -> Result<protocol::Created, Failure> {
+pub(crate) async fn make_bot(app: &App, me: &Person, mut new: CreateBot) -> Result<protocol::Created, Failure> {
     new.name = name(&new.name, Key::BotNameLength, 80)?;
     check_bot_fields(&new.avatar, &new.color, &new.description, &new.instructions, &new.model)?;
     own_group(&app, &me, &new.group)?;
@@ -364,13 +371,16 @@ async fn add_starter(
     let new = CreateBot {
         name: starter.name.clone(),
         group: given.group,
+        avatar: starter.avatar.clone(),
+        color: starter.color.clone(),
         description: Some(starter.description.clone()),
         instructions: Some(starter.instructions.clone()),
         ..Default::default()
     };
     let mut made = make_bot(&app, &me, new).await?;
-    if starter.manager {
-        made.bot = app.hub.update_bot(&made.bot.id, &UpdateBot { manager: Some(true), ..Default::default() }).await?;
+    if starter.manager || starter.browser {
+        let change = UpdateBot { manager: starter.manager.then_some(true), browser: starter.browser.then_some(true), ..Default::default() };
+        made.bot = app.hub.update_bot(&made.bot.id, &change).await?;
     }
     for name in &starter.skills {
         let Some(skill) = crate::catalog::skill(name, locale) else { continue };
@@ -619,12 +629,20 @@ async fn delete_group(State(app): State<AppState>, axum::Extension(me): axum::Ex
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn check_host(State(app): State<AppState>, req: Request, next: Next) -> Response {
+/// Whether `host` (a `Host` header, or an origin's host part) is a name this server answers to.
+fn allowed_host(app: &App, host: &str) -> bool {
     let public = app.config.public_url.as_deref().map(public_host);
-    let allowed = |host: &str| {
-        let name = host_name(host);
-        matches!(name, "127.0.0.1" | "localhost" | "[::1]") || app.config.extra_hosts.iter().any(|h| h == name) || public == Some(name)
-    };
+    let name = host_name(host);
+    matches!(name, "127.0.0.1" | "localhost" | "[::1]") || app.config.extra_hosts.iter().any(|h| h == name) || public == Some(name)
+}
+
+/// Whether the request's `Host` is a name this server answers to, so a web page cannot reach it through DNS rebinding.
+pub(crate) fn host_allowed(app: &App, headers: &HeaderMap) -> bool {
+    allowed_host(app, headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or(""))
+}
+
+async fn check_host(State(app): State<AppState>, req: Request, next: Next) -> Response {
+    let allowed = |host: &str| allowed_host(&app, host);
     let headers = req.headers();
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
     if !allowed(host) {
@@ -2095,8 +2113,12 @@ mod tests {
 
 // ---- Connections and the vault --------------------------------------------------------------------------------
 
-async fn list_connections(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::Connections>, Failure> {
-    Ok(Json(crate::connections::list(&app, &me).await?))
+async fn list_connections(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    headers: HeaderMap,
+) -> Result<Json<protocol::Connections>, Failure> {
+    Ok(Json(crate::connections::list(&app, &me, locale_of(&headers)).await?))
 }
 
 async fn new_connection(

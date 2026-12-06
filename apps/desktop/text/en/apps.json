@@ -1,0 +1,17 @@
+{
+  "apps_card_hint": "A page made for you. It opens in your browser and keeps what you enter.",
+  "apps_card_save": "Save to Apps",
+  "apps_card_saved": "In your Apps",
+  "apps_delete": "Delete",
+  "apps_delete_title": "Delete the app",
+  "apps_delete_words": "{{name}} and everything it keeps will be deleted. Its card in the chat will no longer open it.",
+  "apps_deleted_bot": "Deleted bot",
+  "apps_kept.one": "keeps {{count}} value",
+  "apps_kept.other": "keeps {{count}} values",
+  "apps_none": "No apps yet.",
+  "apps_none_hint": "Ask a bot for a small app, a form or a tracker. It shows the page in the chat; save it there and it appears here.",
+  "apps_open": "Open",
+  "apps_open_failed": "The browser did not open: {{error}}",
+  "apps_reading": "Reading your apps…",
+  "apps_saved": "Saved to Apps."
+}

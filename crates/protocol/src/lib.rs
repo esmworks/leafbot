@@ -996,6 +996,16 @@ pub enum CardSpec {
         text: Option<String>,
         progress: StatusProgress,
     },
+    /// A page the bot made (an HTML file in its folder), to open in a browser and keep among the person's apps.
+    /// Nothing to answer.
+    #[serde(rename = "page")]
+    Page {
+        title: String,
+        /// The app it is ([`PageApp::id`]), saved among the person's apps or not yet.
+        app: String,
+        /// Where the page opens, a path on the server ([`PageApp::link`]).
+        link: String,
+    },
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
@@ -1217,6 +1227,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<BotTables>();
     generator.subschema_for::<TableRows>();
     generator.subschema_for::<Dashboards>();
+    generator.subschema_for::<PageApps>();
     generator.subschema_for::<Meeting>();
     generator.subschema_for::<Meetings>();
     generator.subschema_for::<NewMeeting>();
@@ -2204,6 +2215,35 @@ pub struct Dashboards {
     pub dashboards: Vec<Dashboard>,
 }
 
+/// A page a bot made, kept with the data it stores. Each is its person's own: a bot shows it in a chat, and the person
+/// (or the bot, when asked) saves it among their apps.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PageApp {
+    pub id: String,
+    /// The bot that made it; none once that bot is deleted (the app stays).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    pub name: String,
+    /// Where the page opens: a path on the server whose secret part stands for the person, for this page only. The
+    /// page cannot reach anything else of theirs.
+    pub link: String,
+    /// When it was saved among the person's apps; none while it is only shown in a chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_at: Option<i64>,
+    /// How many values the page keeps.
+    #[serde(default)]
+    pub kept: i64,
+    pub updated_at: i64,
+}
+
+/// `GET /api/apps`: the pages the person saved among their apps, the newest change first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PageApps {
+    pub apps: Vec<PageApp>,
+}
+
 /// `GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may
 /// keep another clock), and what waits for them now. Only the person's own chats and routines are counted.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
@@ -2440,6 +2480,17 @@ pub struct Starter {
     pub skills: Vec<String>,
     #[serde(default)]
     pub routines: Vec<StarterRoutine>,
+    /// The connection catalog's services it works best with, most useful first; never connected for the person,
+    /// since each asks for their own account.
+    #[serde(default)]
+    pub apps: Vec<String>,    /// The face (`object:<shape>`) and colour (`#rrggbb`) the bot made from it starts with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The bot made from it has a browser of its own, for a job done on websites.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub browser: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -2806,12 +2857,36 @@ pub struct Connections {
 pub struct CatalogConnection {
     pub id: String,
     pub name: String,
+    #[serde(default)]
     pub description: String,
     /// The person gives their own OAuth app's client id and secret (the service registers none).
     pub needs_client: bool,
     /// Where to make that app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_help: Option<String>,
+    /// The MCP server's address.
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub auth: ConnectionAuth,
+    /// The kind of work it is for (`projects`, `docs`, `messaging`…), which the app groups it under.
+    #[serde(default)]
+    pub category: String,
+    /// Shown first, among the suggested.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub featured: bool,
+    /// Where to make the token, for a service signed in to with one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_help: Option<String>,
+    /// Services of one provider that sign in through the same registered app (`google`): an app already given for
+    /// one is used for the others, so it is entered once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
+    /// The person's own app may have no secret.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret_optional: bool,    /// A few things to ask a bot once it is connected, in the app's language.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<String>,
 }
 
 /// A request header sent to a connection's server.

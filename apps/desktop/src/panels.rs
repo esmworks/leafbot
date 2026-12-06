@@ -239,6 +239,12 @@ pub enum Loaded {
     Usage(protocol::UsageReport, protocol::ServerSettings),
     Catalog(protocol::Catalog),
     StarterAdded(protocol::Created),
+    /// A connection made from Keşfet, the list after it, and what to tell the person.
+    AppConnected(protocol::Connections, String, Option<String>),
+    /// A skill's instructions, read for its page in Keşfet.
+    SkillText(protocol::SkillText),
+    /// A new skill written into the bots picked.
+    SkillWritten(protocol::SkillText, Vec<String>),
     /// What giving a skill to a bot did, for the note at the bottom.
     /// What giving a skill did, and the bot it went to.
     SkillGiven(String, String),
@@ -257,6 +263,7 @@ pub enum Loaded {
     /// A page of an open table's rows.
     TableOpened(protocol::TableRows),
     Dashboards(Vec<protocol::Dashboard>),
+    Apps(Vec<protocol::PageApp>),
     TaskSaved(protocol::Task),
     TaskGone(String),
     /// A server that answered with the key it was given, and the name it knows the person by.
@@ -408,6 +415,9 @@ impl Host {
             Loaded::ChatApp(bot, app, link) => self.chat_app_loaded(bot, app, link),
             Loaded::Catalog(c) => self.discover.catalog = Some(c),
             Loaded::StarterAdded(made) => self.starter_added(made),
+            Loaded::AppConnected(list, id, words) => self.app_connected(list, id, words),
+            Loaded::SkillText(text) => self.discover.skills.text = Some(text),
+            Loaded::SkillWritten(skill, to) => self.skill_written(skill, to),
             Loaded::SkillGiven(words, bot) => self.skill_given(words, bot),
             Loaded::DiscoverFailed(why) => self.discover_failed(why),
             Loaded::Tasks(list) => self.tasks_loaded(list),
@@ -423,6 +433,7 @@ impl Host {
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
             Loaded::TableOpened(rows) => self.table_opened(rows),
             Loaded::Dashboards(list) => self.dashboards_loaded(list),
+            Loaded::Apps(list) => self.apps_loaded(list),
             Loaded::TaskSaved(task) => self.task_saved(task),
             Loaded::TaskGone(id) => self.task_gone(id),
             Loaded::ServerAdded(remote, me) => self.server_added(remote, me),

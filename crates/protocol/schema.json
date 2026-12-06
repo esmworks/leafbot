@@ -2018,6 +2018,33 @@
             "progress"
           ],
           "description": "What the bot is doing; nothing to answer."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "app": {
+              "type": "string",
+              "description": "The app it is ([`PageApp::id`]), saved among the person's apps or not yet."
+            },
+            "link": {
+              "type": "string",
+              "description": "Where the page opens, a path on the server ([`PageApp::link`])."
+            },
+            "kind": {
+              "type": "string",
+              "const": "page"
+            }
+          },
+          "required": [
+            "kind",
+            "title",
+            "app",
+            "link"
+          ],
+          "description": "A page the bot made (an HTML file in its folder), to open in a browser and keep among the person's apps.\nNothing to answer."
         }
       ]
     },
@@ -4281,6 +4308,68 @@
         "value"
       ]
     },
+    "PageApps": {
+      "type": "object",
+      "properties": {
+        "apps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PageApp"
+          }
+        }
+      },
+      "required": [
+        "apps"
+      ],
+      "description": "`GET /api/apps`: the pages the person saved among their apps, the newest change first."
+    },
+    "PageApp": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot that made it; none once that bot is deleted (the app stays)."
+        },
+        "name": {
+          "type": "string"
+        },
+        "link": {
+          "type": "string",
+          "description": "Where the page opens: a path on the server whose secret part stands for the person, for this page only. The\npage cannot reach anything else of theirs."
+        },
+        "savedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "When it was saved among the person's apps; none while it is only shown in a chat."
+        },
+        "kept": {
+          "type": "integer",
+          "format": "int64",
+          "description": "How many values the page keeps.",
+          "default": 0
+        },
+        "updatedAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "link",
+        "updatedAt"
+      ],
+      "description": "A page a bot made, kept with the data it stores. Each is its person's own: a bot shows it in a chat, and the person\n(or the bot, when asked) saves it among their apps."
+    },
     "Meeting": {
       "type": "object",
       "properties": {
@@ -5333,7 +5422,8 @@
           "type": "string"
         },
         "description": {
-          "type": "string"
+          "type": "string",
+          "default": ""
         },
         "needsClient": {
           "type": "boolean",
@@ -5345,12 +5435,54 @@
             "null"
           ],
           "description": "Where to make that app."
+        },
+        "url": {
+          "type": "string",
+          "description": "The MCP server's address.",
+          "default": ""
+        },
+        "auth": {
+          "$ref": "#/$defs/ConnectionAuth",
+          "default": "none"
+        },
+        "category": {
+          "type": "string",
+          "description": "The kind of work it is for (`projects`, `docs`, `messaging`…), which the app groups it under.",
+          "default": ""
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Shown first, among the suggested."
+        },
+        "tokenHelp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where to make the token, for a service signed in to with one."
+        },
+        "family": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Services of one provider that sign in through the same registered app (`google`): an app already given for\none is used for the others, so it is entered once."
+        },
+        "secretOptional": {
+          "type": "boolean",
+          "description": "The person's own app may have no secret."
+        },
+        "asks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "A few things to ask a bot once it is connected, in the app's language."
         }
       },
       "required": [
         "id",
         "name",
-        "description",
         "needsClient"
       ],
       "description": "A service a connection can be made to by name."
@@ -5904,6 +6036,31 @@
             "$ref": "#/$defs/StarterRoutine"
           },
           "default": []
+        },
+        "apps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The connection catalog's services it works best with, most useful first; never connected for the person,\nsince each asks for their own account.",
+          "default": []
+        },
+        "avatar": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The face (`object:<shape>`) and colour (`#rrggbb`) the bot made from it starts with."
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "browser": {
+          "type": "boolean",
+          "description": "The bot made from it has a browser of its own, for a job done on websites."
         }
       },
       "required": [

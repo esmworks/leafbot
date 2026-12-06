@@ -407,6 +407,8 @@ const READING_OWN: &[&str] = &[
     "followup_list",
     "tasks_list",
     "show_status",
+    "apps_list",
+    "app_data",
     "table_rows",
     "browser_open",
     "browser_read",
