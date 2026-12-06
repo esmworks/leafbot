@@ -546,8 +546,6 @@ impl Parser {
         self.used.clear();
     }
 
-    /// The turn's share of the totals in a `result` line: each model's totals less those at the last one. A total
-    /// smaller than the one kept means the counting started over, so it is the turn's share whole.
     /// What the turn has used so far, once a model call's message tells more of it.
     fn spending(&mut self, message: &Value) -> Vec<Output> {
         let (Some(id), Some(model)) = (message["id"].as_str(), message["model"].as_str()) else { return vec![] };
@@ -581,6 +579,8 @@ impl Parser {
         vec![Output::Event(Event::Spent(Usage { models }))]
     }
 
+    /// The turn's share of the totals in a `result` line: each model's totals less those at the last one. A total
+    /// smaller than the one kept means the counting started over, so it is the turn's share whole.
     fn usage(&mut self, v: &Value) -> Option<Usage> {
         let totals = v["modelUsage"].as_object()?;
         let mut models = vec![];
