@@ -414,6 +414,9 @@ pub struct Bot {
     /// A manager reads the chats of its person's other bots.
     #[serde(default)]
     pub manager: Option<bool>,
+    /// The manager bot it reports to, which answers the questions it asks its person; none when it reports to no one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reports_to: Option<String>,
     /// Paused by its owner: it starts no turn and runs no routine until resumed.
     #[serde(default)]
     pub paused: Option<bool>,
@@ -667,6 +670,9 @@ pub struct UpdateBot {
     pub archived: Option<bool>,
     #[serde(default)]
     pub manager: Option<bool>,
+    /// The manager bot it reports to, one of the owner's; empty for none. The owner's alone.
+    #[serde(default)]
+    pub reports_to: Option<String>,
     /// Pauses (true) or resumes (false) the bot.
     #[serde(default)]
     pub paused: Option<bool>,

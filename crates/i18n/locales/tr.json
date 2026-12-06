@@ -143,6 +143,8 @@
   "instructions_doc_changed": "{bot} botunun talimat belgesi değişti. Değişikliğe botun sayfasında, Gelişmiş ayarlar altında bakıp kabul edin ya da geri çevirin; o zamana kadar bot talimatlarını olduğu gibi izler.",
   "instructions_from_doc": "Bu botun talimatları belgesinden gelir. Değişikliklerini botun sayfasından kabul edin ya da kendiniz yazmak için belgeyi kaldırın.",
   "instructions_doc_moved": "Belgenin metni gösterildikten sonra değişti. Yeniden bakın.",
+  "reports_to_not_manager": "Bot, arşivlenmemiş yönetici botlarınızdan birine bağlanabilir.",
+  "reports_to_from_manager": "Yönetici bot kimseye bağlı olmaz.",
   "limit_bot_day": "{bot} botunun bugünkü harcama sınırına ulaşıldı ({spent} / {limit}). Yarın yeniden çalışır; ya da sınırı botun sayfasından yükseltin.",
   "limit_bot_month": "{bot} botunun bu ayki harcama sınırına ulaşıldı ({spent} / {limit}). Gelecek ay yeniden çalışır; ya da sınırı botun sayfasından yükseltin.",
   "limit_person_month": "Bu ayki harcama sınırınıza ulaşıldı ({spent} / {limit}). Sahip ya da bir yönetici yükseltebilir.",

@@ -974,6 +974,13 @@
           "description": "A manager reads the chats of its person's other bots.",
           "default": null
         },
+        "reportsTo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The manager bot it reports to, which answers the questions it asks its person; none when it reports to no one."
+        },
         "paused": {
           "type": [
             "boolean",
@@ -3173,6 +3180,14 @@
             "boolean",
             "null"
           ],
+          "default": null
+        },
+        "reportsTo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The manager bot it reports to, one of the owner's; empty for none. The owner's alone.",
           "default": null
         },
         "paused": {

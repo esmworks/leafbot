@@ -207,9 +207,9 @@ const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'allow' ORDER BY position)),
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'ask' ORDER BY position)),
     b.project_dir, b.memory, b.tool_selection, b.voice,
-    b.instructions_url, b.instructions_checked_at, b.instructions_error, b.instructions_pending";
+    b.instructions_url, b.instructions_checked_at, b.instructions_error, b.instructions_pending, b.reports_to";
 
-/// A bot from the twenty-nine columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the thirty columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -243,6 +243,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
             error: r.get(at + 27),
             pending: r.get(at + 28),
         }),
+        reports_to: r.get::<Option<String>, _>(at + 29).filter(|m| !m.is_empty()),
     }
 }
 
@@ -774,6 +775,12 @@ impl Hub {
         }
         if let Some(manager) = change.manager {
             sqlx::query("UPDATE bots SET manager = ? WHERE id = ?").bind(manager).bind(id).execute(&mut *tx).await?;
+            // A manager reports to no one; a bot that stops being one has no team.
+            let (column, value) = if manager { ("id", id) } else { ("reports_to", id) };
+            sqlx::query(&format!("UPDATE bots SET reports_to = NULL WHERE {column} = ?")).bind(value).execute(&mut *tx).await?;
+        }
+        if let Some(manager) = &change.reports_to {
+            sqlx::query("UPDATE bots SET reports_to = ? WHERE id = ?").bind(Some(manager.as_str()).filter(|m| !m.is_empty())).bind(id).execute(&mut *tx).await?;
         }
         if let Some(browser) = change.browser {
             sqlx::query("UPDATE bots SET browser = ? WHERE id = ?").bind(browser).bind(id).execute(&mut *tx).await?;

@@ -35,6 +35,9 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     tools.extend(crate::apps::tools());
     if app.hub.bot(&caller.bot).await.ok().flatten().is_some_and(|(_, b)| b.manager == Some(true)) {
         tools.extend(crate::bot_making::tools());
+        if crate::team::has_team(app, &caller.bot).await {
+            tools.extend(crate::team::tools());
+        }
     }
     tools
 }
@@ -473,6 +476,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         other if crate::tables::is_tool(other) => crate::tables::call(app, caller, other, &args).await,
         other if crate::apps::is_tool(other) => crate::apps::call(app, caller, other, &args).await,
         other if crate::bot_making::is_tool(other) => crate::bot_making::call(app, caller, other, &args).await,
+        other if crate::team::is_tool(other) => crate::team::call(app, caller, other, &args).await,
         other => match crate::vault::call(app, caller, other, &args).await {
             Some(result) => result,
             None => bail!("unknown tool {other}"),

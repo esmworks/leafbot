@@ -413,7 +413,7 @@ async fn update_bot(
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
     let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
-        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.tools.is_some();
+        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.tools.is_some() || change.reports_to.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
@@ -490,6 +490,14 @@ async fn update_bot(
     if linked && change.instructions.is_some() {
         return Err(bad(Key::InstructionsFromDoc));
     }
+    if let Some(manager) = change.reports_to.as_deref().filter(|m| !m.is_empty()) {
+        let manages = change.manager.unwrap_or(current.manager == Some(true));
+        let target = app.hub.bot(manager).await?;
+        let fits = target.as_ref().is_some_and(|(owner, m)| *owner == me.id && m.manager == Some(true) && m.archived != Some(true) && m.id != bot);
+        if manages || !fits {
+            return Err(bad(if manages { Key::ReportsToFromManager } else { Key::ReportsToNotManager }));
+        }
+    }
     let new_doc = change.instructions_url.clone().filter(|u| !u.is_empty() && current.instructions_doc.as_ref().is_none_or(|d| d.url != *u));
     own_group(&app, &me, &change.group)?;
     if let Some(mode) = change.approval.as_deref() {
@@ -509,6 +517,16 @@ async fn update_bot(
     }
     let paused_at = app.hub.paused_at(&bot).await?;
     let mut updated = app.hub.update_bot(&bot, &change).await?;
+    // A manager's tools follow its team, so the managers the bot leaves and joins start their chats again.
+    if let Some(manager) = &change.reports_to {
+        for m in [current.reports_to.as_deref(), Some(manager.as_str())].into_iter().flatten().filter(|m| !m.is_empty()) {
+            for chat in app.hub.bot_chats(m).await? {
+                if let Some(row) = app.hub.chat(&chat).await? {
+                    app.runners.reload(&row).await;
+                }
+            }
+        }
+    }
     // A document given is read at once, so the person sees what it says.
     if new_doc.is_some() {
         match crate::instructions_doc::check(&app, &bot).await {

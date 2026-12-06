@@ -56,6 +56,7 @@ mod discord;
 mod slack;
 mod teams;
 pub mod instructions_doc;
+pub mod team;
 pub mod tools;
 pub mod turn_limit;
 

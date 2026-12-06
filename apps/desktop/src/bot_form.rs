@@ -291,7 +291,7 @@ fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, status: Option<(Stri
 }
 
 /// Settings most bots leave alone, folded away until asked for.
-pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64) -> El {
+pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, managers: &[(String, String)]) -> El {
     let toggle = row()
         .key("advanced-toggle")
         .role("button")
@@ -328,11 +328,39 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64) -> El
         switch_card(p, "manager", t!("botpage_manager"), t!("botpage_manager_hint"), None, f.manager)
             .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
     )
+    .children(reports_to(p, f, managers))
     .child(
         switch_card(p, "memory", t!("bot_form_memory"), t!("bot_form_memory_hint"), None, !f.memory_off)
             .on_press(|s: &mut Host| s.bot_panel.memory_off = !s.bot_panel.memory_off),
     )
     .child(tools(p, f))
+}
+
+/// The manager bot it reports to, which answers the questions it asks; offered when the bot is not a manager itself
+/// and the person has one.
+fn reports_to(p: &Pal, f: &BotPanel, managers: &[(String, String)]) -> Option<El> {
+    if f.manager || (managers.is_empty() && f.reports_to.is_none()) {
+        return None;
+    }
+    let none = t!("bot_form_reports_to_none");
+    let mut choices: Vec<(Option<String>, String)> = vec![(None, none.to_owned())];
+    choices.extend(managers.iter().map(|(id, name)| (Some(id.clone()), name.clone())));
+    let options: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
+    let current = choices.iter().find(|(id, _)| *id == f.reports_to).map_or(none.to_owned(), |(_, name)| name.clone());
+    let select = Select::new("bot-reports-to", &options)
+        .label(t!("bot_form_reports_to"))
+        .current(Some(current.as_str()))
+        .appearance(SelectAppearance::Field)
+        .width(HALF_W)
+        .menu_width(HALF_W)
+        .open(f.reports_to_open)
+        .on_toggle(|s: &mut Host| s.bot_panel.reports_to_open = !s.bot_panel.reports_to_open)
+        .on_close(|s: &mut Host| s.bot_panel.reports_to_open = false)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.bot_panel.reports_to_open = false;
+            s.bot_panel.reports_to = choices.iter().find(|(_, name)| name == chosen).and_then(|(id, _)| id.clone());
+        });
+    Some(labelled(p, "reports-to", t!("bot_form_reports_to"), Some(t!("bot_form_reports_to_hint"))).w(HALF_W).child(mounted(p, select)))
 }
 
 /// Which tools the bot gets: only those listed, when asked for, and never those excluded.
@@ -560,6 +588,7 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         computer: f.computer.then_some(true),
         computer_image: (f.computer && !image.is_empty()).then(|| image.to_owned()),
         memory: f.memory_off.then_some(false),
+        reports_to: f.reports_to.clone().filter(|_| !f.manager),
         tools: Some(tool_selection(f)).filter(|t| t.selects()),
         voice: f.voice.clone(),
         ..Default::default()

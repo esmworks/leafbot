@@ -503,6 +503,7 @@ mod tests {
             tools: None,
             voice: None,
             instructions_doc: None,
+            reports_to: None,
             approval: None,
             allow_rules: vec![],
             ask_rules: vec![],

@@ -83,6 +83,8 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         instructions_url: changed(&f.instructions_url.text, bot.instructions_doc.as_ref().map(|d| d.url.as_str())),
         group: changed(f.group.as_deref().unwrap_or(""), bot.group.as_deref()).filter(|_| mine),
         manager: (f.manager != (bot.manager == Some(true)) && mine).then_some(f.manager),
+        // A manager reports to no one; the server clears it when the bot becomes one.
+        reports_to: changed(f.reports_to.as_deref().unwrap_or(""), bot.reports_to.as_deref()).filter(|_| mine && !f.manager),
         browser: (f.browser != (bot.browser == Some(true)) && mine).then_some(f.browser),
         computer: (f.computer != (bot.computer == Some(true)) && mine).then_some(f.computer),
         computer_image: changed(&f.computer_image.text, bot.computer_image.as_deref()).filter(|_| mine),
@@ -265,6 +267,7 @@ impl Host {
             self.bot_panel.project_dir = TextEdit::new(bot.project_dir.as_deref().unwrap_or(""));
             self.bot_panel.memory_off = bot.memory == Some(false);
             self.bot_panel.voice = bot.voice.clone();
+            self.bot_panel.reports_to = bot.reports_to.clone();
             self.bot_panel.instructions_url = TextEdit::new(bot.instructions_doc.as_ref().map_or("", |d| d.url.as_str()));
             // What a document gave is shown as it now is.
             if bot.instructions_doc.is_some() {
@@ -413,7 +416,14 @@ pub fn view(s: &Host, p: &Pal) -> El {
         sections.push(shares(s, p));
     }
     if mine {
-        sections.push(crate::bot_form::advanced(p, f, bot.filter(|_| !creating), s.now_ms));
+        let managers: Vec<(String, String)> = s
+            .store
+            .bots()
+            .iter()
+            .filter(|b| b.manager == Some(true) && b.archived != Some(true) && b.id != f.bot && b.owner == bot.and_then(|x| x.owner.clone()).or_else(|| s.me.as_ref().map(|m| m.id.clone())))
+            .map(|b| (b.id.clone(), b.name.clone()))
+            .collect();
+        sections.push(crate::bot_form::advanced(p, f, bot.filter(|_| !creating), s.now_ms, &managers));
     }
     if !creating && let Some(l) = &f.limits {
         sections.push(limits(p, f, l));
@@ -940,6 +950,7 @@ mod tests {
             color: bot.color.clone(),
             description: TextEdit::new(bot.description.as_deref().unwrap_or("")),
             voice: bot.voice.clone(),
+            reports_to: bot.reports_to.clone(),
             tools_only: bot.tools.as_ref().is_some_and(|t| t.only),
             tools_allow: TextEdit::new(&bot.tools.as_ref().map(|t| t.allow.join("\n")).unwrap_or_default()),
             tools_exclude: TextEdit::new(&bot.tools.as_ref().map(|t| t.exclude.join("\n")).unwrap_or_default()),
@@ -977,6 +988,19 @@ mod tests {
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some("max"));
         f.effort = None;
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some(""), "left to the model");
+    }
+
+    #[test]
+    fn the_manager_picked_is_sent_and_a_manager_reports_to_no_one() {
+        let b = bot();
+        let mut f = BotPanel { reports_to: Some("m1".into()), ..page_of(&b) };
+        assert_eq!(update_for(&f, &b, true).reports_to.as_deref(), Some("m1"));
+        assert_eq!(update_for(&f, &b, false).reports_to, None, "the owner's alone");
+        f.manager = true;
+        assert_eq!(update_for(&f, &b, true).reports_to, None, "made a manager, the server clears it");
+        let reporting = Bot { reports_to: Some("m1".into()), ..bot() };
+        let f = BotPanel { reports_to: None, ..page_of(&reporting) };
+        assert_eq!(update_for(&f, &reporting, true).reports_to.as_deref(), Some(""));
     }
 
     #[test]
