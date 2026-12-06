@@ -1159,8 +1159,11 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var watchUrl: String?
     /// Its runs only look and report: every step of its bot that would change something is refused.
     public var reportOnly: Bool?
+    /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
+    /// this says, as both hold for its chat.
+    public var runIn: RunPlace?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1169,6 +1172,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.model = model
         self.watchUrl = watchUrl
         self.reportOnly = reportOnly
+        self.runIn = runIn
     }
 }
 
@@ -1204,6 +1208,33 @@ public enum Missed: Codable, Sendable, Equatable {
         switch self {
         case .run: try c.encode("run")
         case .skip: try c.encode("skip")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// Where a routine's runs write: the bot's main chat with the person, where they read it with the rest, or the
+/// routine's own chat, which keeps its runs apart.
+public enum RunPlace: Codable, Sendable, Equatable {
+    case chat
+    case own
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "chat": self = .chat
+        case "own": self = .own
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .chat: try c.encode("chat")
+        case .own: try c.encode("own")
         case .unknown(let s): try c.encode(s)
         }
     }
@@ -2428,8 +2459,10 @@ public struct RoutineRun: Codable, Sendable, Equatable {
     public var steps: [StepRun]?
     /// While it waits: when a wait ends, or when an approval stops waiting for an answer.
     public var resumeAt: Int64?
+    /// The chat it writes in: the bot's main chat or the routine's own.
+    public var chat: String?
 
-    public init(id: String, routine: String, slot: Int64? = nil, startedAt: Int64, endedAt: Int64? = nil, status: RunStatus, reason: String? = nil, message: String? = nil, outcome: RunOutcome? = nil, steps: [StepRun]? = nil, resumeAt: Int64? = nil) {
+    public init(id: String, routine: String, slot: Int64? = nil, startedAt: Int64, endedAt: Int64? = nil, status: RunStatus, reason: String? = nil, message: String? = nil, outcome: RunOutcome? = nil, steps: [StepRun]? = nil, resumeAt: Int64? = nil, chat: String? = nil) {
         self.id = id
         self.routine = routine
         self.slot = slot
@@ -2441,6 +2474,7 @@ public struct RoutineRun: Codable, Sendable, Equatable {
         self.outcome = outcome
         self.steps = steps
         self.resumeAt = resumeAt
+        self.chat = chat
     }
 }
 

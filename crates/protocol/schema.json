@@ -1353,7 +1353,8 @@
             "onStartup": false,
             "model": null,
             "watchUrl": null,
-            "reportOnly": false
+            "reportOnly": false,
+            "runIn": "chat"
           }
         },
         "webhook": {
@@ -1772,6 +1773,11 @@
           "type": "boolean",
           "description": "Its runs only look and report: every step of its bot that would change something is refused.",
           "default": false
+        },
+        "runIn": {
+          "$ref": "#/$defs/RunPlace",
+          "description": "Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever\nthis says, as both hold for its chat.",
+          "default": "chat"
         }
       },
       "description": "How a routine runs, besides what and when."
@@ -1810,6 +1816,14 @@
         }
       ],
       "description": "What a routine does when its time came while the server was off."
+    },
+    "RunPlace": {
+      "type": "string",
+      "enum": [
+        "chat",
+        "own"
+      ],
+      "description": "Where a routine's runs write: the bot's main chat with the person, where they read it with the rest, or the\nroutine's own chat, which keeps its runs apart."
     },
     "FlowPoint": {
       "type": "object",
@@ -3706,6 +3720,14 @@
           ],
           "format": "int64",
           "description": "While it waits: when a wait ends, or when an approval stops waiting for an answer.",
+          "default": null
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat it writes in: the bot's main chat or the routine's own.",
           "default": null
         }
       },
