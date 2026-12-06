@@ -32,11 +32,11 @@ pub fn dollars(usd: f64) -> String {
 
 // ---------- settings ----------
 
-async fn setting(app: &App, key: &str) -> anyhow::Result<Option<String>> {
+pub(crate) async fn setting(app: &App, key: &str) -> anyhow::Result<Option<String>> {
     Ok(sqlx::query_scalar("SELECT value FROM settings WHERE key = ?").bind(key).fetch_optional(&app.hub.read).await?)
 }
 
-async fn set_setting(app: &App, key: &str, value: Option<String>) -> anyhow::Result<()> {
+pub(crate) async fn set_setting(app: &App, key: &str, value: Option<String>) -> anyhow::Result<()> {
     let mut w = app.hub.writer().await;
     match value {
         Some(v) => {

@@ -301,5 +301,7 @@
   "project_dir_admin_only": "Bota proje klasörünü yalnızca sunucuyu çalıştıran kişi ya da yöneticilerinden biri verir.",
   "tools_too_many": "Bir araç listesinde en çok {most} ad olabilir.",
   "tools_bad_name": "{name} bir araç adı değil: her satıra bir ad; harf, rakam, _ . - ve en fazla sonda bir *.",
-  "voice_name": "Ses adı en fazla 100 karakterlik tek bir satırdır."
+  "voice_name": "Ses adı en fazla 100 karakterlik tek bir satırdır.",
+  "computer_sleep_range": "Bilgisayar 5 ile 1440 dakika arasında bir sürenin ardından uyutulur.",
+  "computer_sleep_local_only": "Uyku süresi yalnızca bu bilgisayardaki sunucunun bilgisayarları için değiştirilebilir; başka yerdeki bir sunucu onları 30 dakika sonra uyutur."
 }

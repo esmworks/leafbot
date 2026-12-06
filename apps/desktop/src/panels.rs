@@ -98,6 +98,7 @@ pub struct BotPanel {
     pub model_open: bool,
     pub effort_open: bool,
     pub approval_open: bool,
+    pub sleep_open: bool,
     /// Which way of giving the bot a face is shown: 0 the drawn faces, 1 a picture, 2 a description.
     pub avatar_tab: usize,
     /// The place list is open.

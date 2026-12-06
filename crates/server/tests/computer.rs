@@ -800,3 +800,44 @@ async fn the_screen_reaches_the_bot_as_a_picture_and_its_steps_wait_while_the_pe
     assert!(!state.waiting && state.controller.is_none(), "{state:?}");
     s.shutdown().await;
 }
+
+async fn sleep_status(s: &Server) -> protocol::ComputerStatus {
+    let (code, body) = s.http("GET", "/api/computer", None, &[]).await;
+    assert_eq!(code, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+async fn choose_sleep(s: &Server, minutes: i64) -> (u16, String) {
+    s.http("PATCH", "/api/computer", Some(&json!({ "sleepMinutes": minutes }).to_string()), &[]).await
+}
+
+#[tokio::test]
+async fn on_the_desktop_apps_server_computers_sleep_after_ten_minutes_or_the_time_a_manager_chose() {
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start_with(dir.path(), |c| c.local = true).await;
+    s.app.computers.use_docker("/nonexistent/docker".into());
+    assert_eq!(sleep_status(&s).await.sleep_minutes, Some(protocol::COMPUTER_SLEEP_DEFAULT));
+    assert_eq!(server::computer::sleep::after(&s.app).await, Duration::from_secs(10 * 60));
+
+    let (code, body) = choose_sleep(&s, 60).await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(serde_json::from_str::<protocol::ComputerStatus>(&body).unwrap().sleep_minutes, Some(60));
+    for wrong in [0, 4, 1441] {
+        assert_eq!(choose_sleep(&s, wrong).await.0, 400, "{wrong} minutes");
+    }
+    assert_eq!(server::computer::sleep::after(&s.app).await, Duration::from_secs(60 * 60));
+    s.shutdown().await;
+
+    let s = Server::start_with(dir.path(), |c| c.local = true).await;
+    s.app.computers.use_docker("/nonexistent/docker".into());
+    assert_eq!(sleep_status(&s).await.sleep_minutes, Some(60), "the choice outlives a restart");
+    s.shutdown().await;
+
+    let s = Server::start(dir.path()).await;
+    s.app.computers.use_docker("/nonexistent/docker".into());
+    assert_eq!(sleep_status(&s).await.sleep_minutes, None, "a server elsewhere keeps its own time");
+    assert_eq!(server::computer::sleep::after(&s.app).await, server::computer::IDLE);
+    assert_ne!(choose_sleep(&s, 15).await.0, 200);
+    s.shutdown().await;
+}

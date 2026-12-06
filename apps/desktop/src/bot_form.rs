@@ -9,7 +9,7 @@
 use crate::botpage::{Rules, input, labelled};
 use crate::models::{CLAUDE, CODEX};
 use crate::panels::{BotPanel, Loaded};
-use crate::text::t;
+use crate::text::{plural, t};
 use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
 use protocol::Bot;
@@ -539,6 +539,9 @@ fn computer(p: &Pal, f: &BotPanel, made: bool) -> Vec<El> {
             false,
             |s| &mut s.bot_panel.computer_image,
         )));
+        if let Some(minutes) = f.computer_status.as_ref().and_then(|st| st.sleep_minutes) {
+            out.push(computer_sleep(p, f, minutes));
+        }
         if made {
             out.push(row().key("computer-reset-row").w_full().child(
                 button(p, "computer-reset", t!("botpage_computer_reset"), Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.ask_reset_computer()),
@@ -546,6 +549,41 @@ fn computer(p: &Pal, f: &BotPanel, made: bool) -> Vec<El> {
         }
     }
     out
+}
+
+/// The times a computer may be left on unused, in minutes.
+const SLEEP_CHOICES: [u32; 9] = [5, 10, 15, 30, 60, 120, 240, 480, 1440];
+
+/// After how long unused the computers of the server on this computer sleep. It holds for every bot's computer, so it
+/// is saved at once rather than with the bot; only that server offers it.
+fn computer_sleep(p: &Pal, f: &BotPanel, minutes: u32) -> El {
+    let mut choices = SLEEP_CHOICES.to_vec();
+    if !choices.contains(&minutes) {
+        choices.push(minutes);
+        choices.sort_unstable();
+    }
+    let names: Vec<String> = choices.iter().map(|m| sleep_name(*m)).collect();
+    let current = sleep_name(minutes);
+    let select = Select::new("computer-sleep", &names)
+        .label(t!("bot_form_computer_sleep"))
+        .current(Some(current.as_str()))
+        .appearance(SelectAppearance::Field)
+        .width(FULL_W)
+        .menu_width(FULL_W)
+        .open(f.sleep_open)
+        .on_toggle(|s: &mut Host| s.bot_panel.sleep_open = !s.bot_panel.sleep_open)
+        .on_close(|s: &mut Host| s.bot_panel.sleep_open = false)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.bot_panel.sleep_open = false;
+            if let Some(m) = choices.iter().copied().find(|m| sleep_name(*m) == chosen) {
+                s.set_computer_sleep(m);
+            }
+        });
+    labelled(p, "computer-sleep", t!("bot_form_computer_sleep"), Some(t!("bot_form_computer_sleep_hint"))).child(mounted(p, select))
+}
+
+fn sleep_name(minutes: u32) -> String {
+    if minutes % 60 == 0 { plural!("bot_form_sleep_hours", minutes / 60) } else { plural!("bot_form_sleep_minutes", minutes) }
 }
 
 #[allow(clippy::too_many_arguments)]

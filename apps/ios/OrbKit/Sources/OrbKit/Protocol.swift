@@ -2297,12 +2297,16 @@ public struct ComputerStatus: Codable, Sendable, Equatable {
     public var reason: String?
     /// The image a computer is made from unless its bot's owner chose another.
     public var defaultImage: String
+    /// After how many minutes nobody used it a computer is put to sleep, on the desktop app's own server, where it
+    /// can be changed (`PATCH /api/computer`); none on a server elsewhere, where it is fixed.
+    public var sleepMinutes: UInt32?
 
-    public init(available: Bool, binary: String? = nil, reason: String? = nil, defaultImage: String) {
+    public init(available: Bool, binary: String? = nil, reason: String? = nil, defaultImage: String, sleepMinutes: UInt32? = nil) {
         self.available = available
         self.binary = binary
         self.reason = reason
         self.defaultImage = defaultImage
+        self.sleepMinutes = sleepMinutes
     }
 }
 

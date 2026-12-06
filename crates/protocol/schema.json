@@ -3374,6 +3374,16 @@
         "defaultImage": {
           "type": "string",
           "description": "The image a computer is made from unless its bot's owner chose another."
+        },
+        "sleepMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "After how many minutes nobody used it a computer is put to sleep, on the desktop app's own server, where it\ncan be changed (`PATCH /api/computer`); none on a server elsewhere, where it is fixed.",
+          "default": null
         }
       },
       "required": [

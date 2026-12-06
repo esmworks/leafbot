@@ -14,6 +14,7 @@ pub mod pipe;
 pub mod rfb_filter;
 pub mod screen;
 pub mod screen_tools;
+pub mod sleep;
 pub mod tools;
 
 use crate::App;
@@ -32,7 +33,7 @@ pub use tools::{call, enabled, is_tool, offered};
 
 /// The environment variable naming the docker program to run.
 pub const ENV: &str = "OPENRUSTBOT_DOCKER";
-/// A computer nobody used for this long is stopped.
+/// A computer nobody used for this long is stopped, on a server elsewhere than the desktop app's (see `sleep`).
 pub const IDLE: Duration = Duration::from_secs(30 * 60);
 /// What a command is given by default, and the most it may ask for.
 pub(crate) const RUN_DEFAULT: u64 = 120;
@@ -372,20 +373,20 @@ impl Computers {
         let bin = match self.binary() {
             Ok(b) => b,
             Err(why) => {
-                return protocol::ComputerStatus { available: false, binary: None, reason: Some(why.text().render(locale)), default_image };
+                return protocol::ComputerStatus { available: false, binary: None, reason: Some(why.text().render(locale)), default_image, sleep_minutes: None };
             }
         };
         let shown = Some(bin.display().to_string());
         let answered = Run::new(&bin, &["version", "--format", "{{.Server.Version}}"], Duration::from_secs(10)).go().await;
         let down = match answered {
             Ok(out) if out.ok() => {
-                return protocol::ComputerStatus { available: true, binary: shown, reason: None, default_image };
+                return protocol::ComputerStatus { available: true, binary: shown, reason: None, default_image, sleep_minutes: None };
             }
             Ok(out) if out.timed_out => "no answer in 10 seconds".to_owned(),
             Ok(out) => brief(&out.stderr.text()),
             Err(e) => e.to_string(),
         };
-        protocol::ComputerStatus { available: false, binary: shown, reason: Some(Unavailable::Down(down).text().render(locale)), default_image }
+        protocol::ComputerStatus { available: false, binary: shown, reason: Some(Unavailable::Down(down).text().render(locale)), default_image, sleep_minutes: None }
     }
 
     /// Makes sure the bot's container exists and runs, and gives its name.
@@ -762,7 +763,7 @@ pub fn spawn_reaper(app: Arc<App>) -> tokio::task::JoinHandle<()> {
             if std::mem::take(&mut first) {
                 app.computers.take_on_leftovers(&app).await;
             }
-            app.computers.stop_idle(&app, IDLE).await;
+            app.computers.stop_idle(&app, sleep::after(&app).await).await;
         }
     })
 }

@@ -878,6 +878,11 @@ impl Host {
             })
         });
     }
+
+    pub(crate) fn set_computer_sleep(&self, minutes: u32) {
+        let (api, bot) = (self.api.clone(), self.bot_panel.bot.clone());
+        self.job(async move { Ok(Loaded::ComputerStatus(bot, api.set_computer_sleep(minutes).await?)) });
+    }
 }
 
 /// The bot's routines, each on or off, run now or deleted, then one to add, daily at a time.

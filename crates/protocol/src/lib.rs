@@ -747,6 +747,22 @@ pub struct ComputerStatus {
     pub reason: Option<String>,
     /// The image a computer is made from unless its bot's owner chose another.
     pub default_image: String,
+    /// After how many minutes nobody used it a computer is put to sleep, on the desktop app's own server, where it
+    /// can be changed (`PATCH /api/computer`); none on a server elsewhere, where it is fixed.
+    #[serde(default)]
+    pub sleep_minutes: Option<u32>,
+}
+
+/// The fewest and the most minutes `sleep_minutes` takes, and what it is until it is changed.
+pub const COMPUTER_SLEEP_MIN: u32 = 5;
+pub const COMPUTER_SLEEP_MAX: u32 = 1440;
+pub const COMPUTER_SLEEP_DEFAULT: u32 = 10;
+
+/// `PATCH /api/computer`
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditComputerSettings {
+    pub sleep_minutes: u32,
 }
 
 /// `POST /api/groups` and `PATCH /api/groups/{group}`.

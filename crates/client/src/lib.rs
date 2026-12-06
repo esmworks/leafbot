@@ -290,6 +290,12 @@ impl Api {
         self.call(self.http.get(self.url("/api/computer"))).await
     }
 
+    /// After how many minutes unused the computers of the desktop app's own server sleep; a manager's to change.
+    pub async fn set_computer_sleep(&self, minutes: u32) -> anyhow::Result<protocol::ComputerStatus> {
+        let edit = protocol::EditComputerSettings { sleep_minutes: minutes };
+        self.call(self.http.patch(self.url("/api/computer")).json(&edit)).await
+    }
+
     /// Removes the bot's computer and the files in it.
     pub async fn reset_computer(&self, bot: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.post(self.url(&format!("/api/bots/{bot}/computer/reset")))).await

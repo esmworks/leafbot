@@ -78,7 +78,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/usage", get(usage_report))
         .route("/api/settings", get(server_settings).patch(edit_server_settings))
         .route("/api/browser", get(browser_status))
-        .route("/api/computer", get(computer_status))
+        .route("/api/computer", get(computer_status).patch(edit_computer))
         .route("/api/bots/{bot}/computer/reset", post(reset_computer))
         .route("/api/bots/{bot}/computer", get(crate::computer::screen::state))
         .route("/api/bots/{bot}/computer/wake", post(crate::computer::screen::wake))
@@ -2008,7 +2008,31 @@ async fn browser_status(headers: HeaderMap) -> Json<protocol::BrowserStatus> {
 
 /// Whether this server can run the computers bots are given.
 async fn computer_status(State(app): State<AppState>, headers: HeaderMap) -> Json<protocol::ComputerStatus> {
-    Json(app.computers.status(locale_of(&headers)).await)
+    let mut status = app.computers.status(locale_of(&headers)).await;
+    status.sleep_minutes = crate::computer::sleep::minutes(&app).await;
+    Json(status)
+}
+
+/// How long the computers of the desktop app's own server stay on unused; a manager's to change, as it holds for
+/// every bot's computer.
+async fn edit_computer(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    headers: HeaderMap,
+    b: Body<protocol::EditComputerSettings>,
+) -> Result<Json<protocol::ComputerStatus>, Failure> {
+    let edit = body(b)?;
+    if !is_manager(&caller) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
+    }
+    if !app.config.local {
+        return Err(bad(Key::ComputerSleepLocalOnly));
+    }
+    if !crate::computer::sleep::allowed(edit.sleep_minutes) {
+        return Err(bad(Key::ComputerSleepRange));
+    }
+    crate::computer::sleep::set(&app, edit.sleep_minutes).await?;
+    Ok(computer_status(State(app), headers).await)
 }
 
 /// Removes the bot's computer together with the files in it; the owner's alone.
