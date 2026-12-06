@@ -33,6 +33,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive", "env"] }
 tempfile = "3"
+# The binaries' global allocator. Tokio moves tasks between worker threads, so memory is often freed on a thread other
+# than the one that allocated it; glibc's malloc serialises those frees on an arena lock, mimalloc frees them without
+# one. It also builds on every platform the binaries target.
+mimalloc = "0.1"
 
 # Line tables keep file and line numbers in panics and backtraces; full debug info made every test binary several times
 # larger, and a worktree's build folder grew to tens of gigabytes.
