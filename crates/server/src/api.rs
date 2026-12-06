@@ -503,6 +503,10 @@ async fn update_bot(
             }
         }
     }
+    // Where the bot works on its owner's computer is the owner's, as in `/api/state`.
+    if updated.owner.as_deref() != Some(me.id.as_str()) {
+        return Ok(Json(protocol::Bot { group: None, project_dir: None, ..updated }));
+    }
     Ok(Json(updated))
 }
 

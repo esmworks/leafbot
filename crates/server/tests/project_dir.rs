@@ -95,6 +95,9 @@ async fn only_one_who_runs_the_server_gives_a_project_folder_and_the_folder_stay
     let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
     let seen = state.bots.iter().find(|b| b.id == shared).expect("shared with her");
     assert_eq!(seen.project_dir, None, "where the bot works on its owner's computer is the owner's");
+    let (status, body) = patch(&s, &shared, json!({ "description": "Kod yazar" }), Some(ADA)).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().project_dir, None, "nor in the answer to her change");
     let (status, body) = patch(&s, &shared, json!({ "projectDir": "" }), Some(ADA)).await;
     assert_eq!(status, 403, "only the owner changes it: {body}");
     s.shutdown().await;
