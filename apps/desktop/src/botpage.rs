@@ -1187,7 +1187,7 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
         card = card.child(panels::line("routines-none".into()).child(panels::faint(p, t!("botpage_no_routines"))));
     }
     for r in list {
-        let (a, b, open, bot) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone());
+        let (a, b, open, bot, run_chat) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone(), r.chat.clone());
         let when = format!("{} · {}", panels::schedule_words(&r.schedule), r.timezone);
         card = card.child(
             panels::line(format!("routine-{}", r.id))
@@ -1205,7 +1205,7 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
                 )
                 .child(
                     button(p, &format!("routine-run-{}", r.id), t!("botpage_run_now"), Variant::Neutral, None, true)
-                        .on_press(move |s: &mut Host| s.routine(b.clone(), "run")),
+                        .on_press(move |s: &mut Host| s.run_routine_in_chat(b.clone(), &run_chat)),
                 )
                 .child(
                     shell::switch(p, &format!("routine-on-{}", r.id), r.enabled)

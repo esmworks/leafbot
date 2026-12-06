@@ -610,6 +610,13 @@ impl Host {
         });
     }
 
+    /// Starts a run of the routine from a list of them and opens its chat, where the run and what it gives show:
+    /// the run writes only there, so staying put would show nothing of it.
+    pub(crate) fn run_routine_in_chat(&mut self, id: String, chat: &str) {
+        self.routine(id, "run");
+        self.select(chat);
+    }
+
     pub(crate) fn save_provider(&mut self) {
         let Some(id) = self.settings.provider.take() else { return };
         let key = Some(self.settings.key.text.trim().to_owned()).filter(|k| !k.is_empty());

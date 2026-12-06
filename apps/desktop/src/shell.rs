@@ -695,11 +695,10 @@ impl Host {
         self.store.chats().iter().find(|c| c.id == chat && c.group.is_none()).map(|c| c.bot.as_str())
     }
 
-    /// Opens the bot's latest chat that is not a routine's (its main one), or any it has, or a new one.
+    /// Opens the bot's chat with words the person has not read, else its latest chat that is not a routine's (its main
+    /// one), or any it has, or a new one.
     pub(crate) fn open_bot_chat(&mut self, bot: &str) {
-        let chats = self.chats_of(bot);
-        let pick =
-            chats.iter().find(|c| c.routine.is_none() && c.task.is_none() && c.from_bot.is_none()).or(chats.first()).map(|c| c.id.clone());
+        let pick = chat_to_open(&self.chats_of(bot), |c| self.unread(c));
         self.chats_menu = false;
         self.model_menu = None;
         match pick {
@@ -714,6 +713,18 @@ impl Host {
         self.model_menu = None;
         self.select(chat);
     }
+}
+
+/// Which of a bot's chats (latest first) opening the bot shows. A chat with unread words comes first: the bot's dot
+/// says it has some, and a routine's run writes only in its own chat, so opening the main one would leave the dot on
+/// with no way to its words.
+fn chat_to_open(chats: &[&Chat], unread: impl Fn(&str) -> bool) -> Option<String> {
+    chats
+        .iter()
+        .find(|c| unread(&c.id))
+        .or_else(|| chats.iter().find(|c| c.routine.is_none() && c.task.is_none() && c.from_bot.is_none()))
+        .or(chats.first())
+        .map(|c| c.id.clone())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2118,7 +2129,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         );
     }
     for r in routines {
-        let (run, toggle, open, bot_id) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone());
+        let (run, toggle, open, bot_id, run_chat) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone(), r.chat.clone());
         sections = sections.child(
             row()
                 .key(format!("routine-{}", r.id))
@@ -2151,7 +2162,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
                         .center()
                         .hover(p.layer3)
                         .child(icon(&PLAY, 14.0).color(p.text))
-                        .on_press(move |s: &mut Host| s.routine(run.clone(), "run")),
+                        .on_press(move |s: &mut Host| s.run_routine_in_chat(run.clone(), &run_chat)),
                 )
                 .child(
                     switch(p, &format!("routine-on-{}", r.id), r.enabled)
@@ -2301,8 +2312,19 @@ impl Accent for Pal {
 
 #[cfg(test)]
 mod tests {
-    use super::{day_label, next_when, preview, short_time};
-    use protocol::{Author, ChatMessage, MessageStatus, Part};
+    use super::{chat_to_open, day_label, next_when, preview, short_time};
+    use protocol::{Author, Chat, ChatMessage, MessageStatus, Part};
+
+    #[test]
+    fn opening_a_bot_shows_the_chat_with_unread_words_else_its_main_one() {
+        let main = Chat { id: "main".into(), ..Default::default() };
+        let routine = Chat { id: "routine".into(), routine: Some("r".into()), ..Default::default() };
+        let chats = [&routine, &main];
+        assert_eq!(chat_to_open(&chats, |c| c == "routine").as_deref(), Some("routine"));
+        assert_eq!(chat_to_open(&chats, |_| false).as_deref(), Some("main"));
+        assert_eq!(chat_to_open(&[&routine], |_| false).as_deref(), Some("routine"));
+        assert_eq!(chat_to_open(&[], |_| true), None);
+    }
 
     fn message(at: i64, text: &str, status: MessageStatus, error: Option<&str>) -> ChatMessage {
         ChatMessage {
