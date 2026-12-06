@@ -359,7 +359,7 @@ impl Agent {
     /// A request of the agent's. A permission request is decided here; nothing else is implemented.
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
         let reply = if method == "session/request_permission" {
-            let allow = allowed(&self.setup.workdir, params);
+            let allow = allowed(&self.setup.workdir, &self.setup.extra_dirs, params);
             tracing::info!(agent = self.spec.id, title = %params["toolCall"]["title"], allow, "asked for permission");
             // Outside the folder stays refused. What is inside is the gate's to decide when the chat has one.
             if allow && let (Some(gate), Some(link)) = (&self.setup.permissions, &self.link) {
@@ -731,12 +731,12 @@ impl Agent {
     }
 }
 
-/// Whether a permission request is for a step inside the bot's working folder. It is refused when any path it names
-/// is outside the folder, when it is a request to change the agent's mode, and when it is the agent's own
+/// Whether a permission request is for a step inside the bot's working folder or one of the `extra` folders it is
+/// given beside it. It is refused when any path it names is outside them, when it is a request to change the agent's mode, and when it is the agent's own
 /// outside-the-folder question (`external_directory`) with no path to show it is not. A request that names no path
 /// is a command or a tool of the agent's, which runs in the working folder: the one thing this cannot see is a
 /// command that names a path inside its own text.
-pub fn allowed(workdir: &Path, params: &Value) -> bool {
+pub fn allowed(workdir: &Path, extra: &[PathBuf], params: &Value) -> bool {
     let call = &params["toolCall"];
     if call["kind"].as_str() == Some("switch_mode") {
         return false;
@@ -745,7 +745,7 @@ pub fn allowed(workdir: &Path, params: &Value) -> bool {
     if paths.is_empty() && params.to_string().contains("external_directory") {
         return false;
     }
-    paths.iter().all(|p| inside(workdir, p))
+    paths.iter().all(|p| inside(workdir, workdir, p) || extra.iter().any(|dir| inside(workdir, dir, p)))
 }
 
 /// The paths a permission request names: the tool call's locations, the path-like fields of its input, and any
@@ -778,10 +778,10 @@ fn request_paths(params: &Value) -> Vec<String> {
     out
 }
 
-/// Whether `path` (relative to the working folder when it is not absolute) is the folder or inside it, with
+/// Whether `path` (relative to the working folder when it is not absolute) is `folder` or inside it, with
 /// `..` and links resolved as far as the path exists.
-fn inside(workdir: &Path, path: &str) -> bool {
-    let base = resolve(workdir);
+fn inside(workdir: &Path, folder: &Path, path: &str) -> bool {
+    let base = resolve(folder);
     let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let p = match path.strip_prefix('~') {
         Some("") => home(),
@@ -911,10 +911,10 @@ mod tests {
         let work = dir.join("work");
         std::fs::create_dir_all(&work).unwrap();
         std::os::unix::fs::symlink("/", work.join("evil")).unwrap();
-        assert!(!inside(&work, "evil/../etc/x"), "the link goes to /, so this is /etc/x");
-        assert!(!inside(&work, "evil/etc/x"));
-        assert!(inside(&work, "sub/../notes.txt"));
-        assert!(inside(&work, "new/deeper/file.txt"));
+        assert!(!inside(&work, &work, "evil/../etc/x"), "the link goes to /, so this is /etc/x");
+        assert!(!inside(&work, &work, "evil/etc/x"));
+        assert!(inside(&work, &work, "sub/../notes.txt"));
+        assert!(inside(&work, &work, "new/deeper/file.txt"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -927,23 +927,26 @@ mod tests {
         std::fs::create_dir_all(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, work.join("link")).unwrap();
         let call = |input: Value, locations: Value| json!({ "toolCall": { "kind": "edit", "rawInput": input, "locations": locations } });
-        assert!(allowed(&work, &call(json!({ "filePath": "notes/a.md" }), json!([]))));
-        assert!(allowed(&work, &call(json!({ "filePath": work.join("new/b.md").display().to_string() }), json!([]))));
-        assert!(allowed(&work, &json!({ "toolCall": { "kind": "execute", "rawInput": { "command": "ls" } } })));
-        assert!(!allowed(&work, &call(json!({ "filePath": "../elsewhere/x" }), json!([]))));
-        assert!(!allowed(&work, &call(json!({}), json!([{ "path": outside.join("x").display().to_string() }]))));
-        assert!(!allowed(&work, &call(json!({ "paths": ["notes", "/etc/passwd"] }), json!([]))));
-        assert!(!allowed(&work, &call(json!({ "path": "link/secret" }), json!([]))));
-        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "switch_mode" } })));
+        assert!(allowed(&work, &[], &call(json!({ "filePath": "notes/a.md" }), json!([]))));
+        assert!(allowed(&work, &[], &call(json!({ "filePath": work.join("new/b.md").display().to_string() }), json!([]))));
+        assert!(allowed(&work, &[], &json!({ "toolCall": { "kind": "execute", "rawInput": { "command": "ls" } } })));
+        assert!(!allowed(&work, &[], &call(json!({ "filePath": "../elsewhere/x" }), json!([]))));
+        assert!(!allowed(&work, &[], &call(json!({}), json!([{ "path": outside.join("x").display().to_string() }]))));
+        assert!(!allowed(&work, &[], &call(json!({ "paths": ["notes", "/etc/passwd"] }), json!([]))));
+        assert!(!allowed(&work, &[], &call(json!({ "path": "link/secret" }), json!([]))));
+        assert!(!allowed(&work, &[], &json!({ "toolCall": { "kind": "switch_mode" } })));
+        // A folder given beside the working one is as inside: the outside one becomes reachable, only by its full path.
+        assert!(allowed(&work, &[outside.clone()], &call(json!({}), json!([{ "path": outside.join("x").display().to_string() }]))));
+        assert!(!allowed(&work, &[outside.clone()], &call(json!({ "paths": ["/etc/passwd"] }), json!([]))));
         // Paths may be anywhere in the request, written as an absolute, home or parent path.
-        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other", "rawInput": { "patterns": ["/etc/*"] } } })));
-        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other", "rawInput": { "args": { "target": "~/.ssh/id_rsa" } } } })));
-        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other", "rawInput": { "list": ["notes", "../x"] } } })));
-        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other" }, "patterns": ["/var/log/*"] })));
-        assert!(!allowed(&work, &call(json!({ "path": "~root/x" }), json!([]))));
+        assert!(!allowed(&work, &[], &json!({ "toolCall": { "kind": "other", "rawInput": { "patterns": ["/etc/*"] } } })));
+        assert!(!allowed(&work, &[], &json!({ "toolCall": { "kind": "other", "rawInput": { "args": { "target": "~/.ssh/id_rsa" } } } })));
+        assert!(!allowed(&work, &[], &json!({ "toolCall": { "kind": "other", "rawInput": { "list": ["notes", "../x"] } } })));
+        assert!(!allowed(&work, &[], &json!({ "toolCall": { "kind": "other" }, "patterns": ["/var/log/*"] })));
+        assert!(!allowed(&work, &[], &call(json!({ "path": "~root/x" }), json!([]))));
         // An outside-the-folder question with nothing to show where it is stays refused; with a path inside, not.
-        assert!(!allowed(&work, &json!({ "toolCall": { "kind": "other", "title": "external_directory" } })));
-        assert!(allowed(&work, &json!({ "toolCall": { "kind": "other", "title": "external_directory", "rawInput": { "path": "notes" } } })));
+        assert!(!allowed(&work, &[], &json!({ "toolCall": { "kind": "other", "title": "external_directory" } })));
+        assert!(allowed(&work, &[], &json!({ "toolCall": { "kind": "other", "title": "external_directory", "rawInput": { "path": "notes" } } })));
     }
 
     #[test]

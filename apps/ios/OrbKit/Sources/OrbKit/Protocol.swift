@@ -659,6 +659,9 @@ public struct Bot: Codable, Sendable, Equatable {
     public var computer: Bool?
     /// The image its computer is made from, when the owner chose one other than the server's default.
     public var computerImage: String?
+    /// The folder on the server's computer the bot works in, in its owner's own chats; its own folder when none. Given
+    /// only to the owner.
+    public var projectDir: String?
     /// `ask` when the bot asks its person before a step (an approval card); none when it has full access.
     public var approval: String?
     /// What the bot does without asking in `ask` mode: tool names, and `Bash(command words)` for a command.
@@ -670,7 +673,7 @@ public struct Bot: Codable, Sendable, Equatable {
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -687,6 +690,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.browser = browser
         self.computer = computer
         self.computerImage = computerImage
+        self.projectDir = projectDir
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
@@ -2155,6 +2159,9 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var computer: Bool?
     /// The image its computer is made from; empty for the server's default. The owner's alone.
     public var computerImage: String?
+    /// The folder the bot works in, as a full path; empty for its own. The owner's alone, and only one who runs or
+    /// administers the server sets it.
+    public var projectDir: String?
     /// `full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a
     /// card. The owner's alone.
     public var approval: String?
@@ -2163,7 +2170,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     /// Replaces the bot's always-ask rules. The owner's alone.
     public var askRules: [String]?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2179,6 +2186,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.browser = browser
         self.computer = computer
         self.computerImage = computerImage
+        self.projectDir = projectDir
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules

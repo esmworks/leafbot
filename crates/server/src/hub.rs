@@ -205,9 +205,10 @@ const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b
     (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id),
     b.color, b.description, b.paused_at, b.effort, b.browser, b.computer, b.computer_image, b.approval,
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'allow' ORDER BY position)),
-    (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'ask' ORDER BY position))";
+    (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'ask' ORDER BY position)),
+    b.project_dir";
 
-/// A bot from the twenty-one columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the twenty-two columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -231,6 +232,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         approval: Some(r.get::<String, _>(at + 18)).filter(|a| a == "ask"),
         allow_rules: serde_json::from_str(r.get::<&str, _>(at + 19)).unwrap_or_default(),
         ask_rules: serde_json::from_str(r.get::<&str, _>(at + 20)).unwrap_or_default(),
+        project_dir: r.get::<Option<String>, _>(at + 21).filter(|d| !d.is_empty()),
     }
 }
 
@@ -384,7 +386,7 @@ impl Hub {
         Ok(rows
             .iter()
             .map(|r| bot_from(r, 0))
-            .map(|b| if b.owner.as_deref() == Some(person) { b } else { protocol::Bot { group: None, ..b } })
+            .map(|b| if b.owner.as_deref() == Some(person) { b } else { protocol::Bot { group: None, project_dir: None, ..b } })
             .collect())
     }
 
@@ -771,6 +773,27 @@ impl Hub {
         }
         if let Some(image) = &change.computer_image {
             sqlx::query("UPDATE bots SET computer_image = ? WHERE id = ?").bind(image.trim()).bind(id).execute(&mut *tx).await?;
+        }
+        // The agents keep their sessions by the folder they ran in, so a session cannot go on in another one: the owner's
+        // own chats with the bot, which run in its project folder, start a new session and are told the chat again.
+        if let Some(dir) = clear(&change.project_dir) {
+            let before: Option<String> = sqlx::query_scalar("SELECT project_dir FROM bots WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+            if before.filter(|d| !d.is_empty()) != dir {
+                sqlx::query("UPDATE bots SET project_dir = ? WHERE id = ?").bind(&dir).bind(id).execute(&mut *tx).await?;
+                let chats: Vec<String> = sqlx::query_scalar(
+                    "SELECT c.id FROM chats c JOIN bots b ON b.id = c.bot WHERE c.bot = ? AND c.owner = b.owner AND c.group_chat = 0 AND c.session_started = 1",
+                )
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+                for chat in chats {
+                    sqlx::query("UPDATE chats SET session_id = ?, session_started = 0, handoff = 1 WHERE id = ?")
+                        .bind(uuid::Uuid::new_v4().to_string())
+                        .bind(&chat)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
         }
         if let Some(approval) = &change.approval {
             sqlx::query("UPDATE bots SET approval = ? WHERE id = ?").bind(approval).bind(id).execute(&mut *tx).await?;

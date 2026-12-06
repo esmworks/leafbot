@@ -640,6 +640,12 @@ impl Codex {
     /// the server's tools, which a resumed thread does not keep.
     fn open_thread(&mut self) {
         let cwd = self.setup.workdir.display().to_string();
+        let roots: Vec<String> = self.setup.extra_dirs.iter().map(|d| d.display().to_string()).collect();
+        for dir in &self.setup.extra_dirs {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                tracing::warn!(dir = %dir.display(), "cannot make a folder for the agent: {e}");
+            }
+        }
         let mut mcp = serde_json::Map::new();
         for (name, url) in self.setup.mcp.iter().flat_map(|m| m.servers()) {
             let own = name == crate::MCP_SERVER_NAME;
@@ -663,7 +669,8 @@ impl Codex {
             "approvalPolicy": if self.setup.permissions.is_some() { "untrusted" } else { "never" },
             // An agent that may only look cannot write even where the gate is not asked (a command Codex trusts).
             "sandbox": if self.setup.read_only { "read-only" } else { "workspace-write" },
-            "config": { "mcp_servers": mcp, "sandbox_workspace_write": { "network_access": true } },
+            // The folders beside the working one are written in like it.
+            "config": { "mcp_servers": mcp, "sandbox_workspace_write": { "network_access": true, "writable_roots": roots } },
         });
         if let Some(text) = self.setup.instructions.as_deref().filter(|t| !t.trim().is_empty()) {
             params["developerInstructions"] = json!(text);

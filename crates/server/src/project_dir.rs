@@ -1,0 +1,189 @@
+//! Where a chat's agent works. A bot works in a folder of its own on the server (`workspaces/<bot>`), where its skills
+//! and the files sent to it are kept. Its owner can give it a project folder instead, a folder of theirs on the
+//! server's computer; the bot then works there in the owner's own chats, so the project's instructions, its git
+//! repository and its relative paths are the agent's, and an engine that keeps the agent to its working folder (Codex's
+//! sandbox) keeps it to the project. Its own folder stays reachable beside it.
+//!
+//! Each person also has a shared folder (`shared/<person>`) that all their own bots reach, to hand files from one bot
+//! to another. Someone else's bot, and a group chat, are given neither: the project and the shared folder are the
+//! owner's.
+//!
+//! A project folder is a folder the bot reads and writes whole, so it may not be the root, the home folder or a folder
+//! holding either, the server's data folder or anything around it, nor a folder of the home that keeps keys and
+//! sign-ins. It is set only by one who runs or administers the server, since it names a place on that computer.
+
+use crate::hub::ChatRow;
+use i18n::{Key, Text};
+use std::path::{Path, PathBuf};
+
+/// Folders of the home that keep keys, other tools' sign-ins and settings.
+const PRIVATE: &[&str] = &[
+    ".ssh", ".aws", ".gnupg", ".kube", ".docker", ".config", ".local", ".npm", ".azure", ".claude", ".codex", ".codezal",
+    ".netrc", ".password-store", "Library",
+];
+
+/// The bot's own folder.
+pub fn bot_dir(data_dir: &Path, bot: &str) -> PathBuf {
+    data_dir.join("workspaces").join(bot)
+}
+
+/// The folder all of `person`'s own bots share.
+pub fn shared_dir(data_dir: &Path, person: &str) -> PathBuf {
+    data_dir.join("shared").join(person)
+}
+
+/// The project folder written as `written`, as the system sees it, or why it cannot be one. `~` is the home.
+pub fn check(written: &str, home: &Path, data_dir: &Path) -> Result<PathBuf, Text> {
+    let written = written.trim();
+    let path = match written.strip_prefix('~') {
+        Some("") => home.to_path_buf(),
+        Some(rest) if rest.starts_with('/') => home.join(&rest[1..]),
+        _ => PathBuf::from(written),
+    };
+    if !path.is_absolute() {
+        return Err(Key::ProjectDirRelative.into());
+    }
+    let dir = match std::fs::canonicalize(&path) {
+        Ok(dir) if dir.is_dir() => dir,
+        _ => return Err(Text::with(Key::ProjectDirMissing, [("dir", path.display().to_string())])),
+    };
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let (home, data) = (real(home), real(data_dir));
+    if dir.parent().is_none() || home.starts_with(&dir) {
+        return Err(Key::ProjectDirTooWide.into());
+    }
+    if dir.starts_with(&data) || data.starts_with(&dir) {
+        return Err(Key::ProjectDirData.into());
+    }
+    if PRIVATE.iter().any(|p| dir.starts_with(home.join(p))) {
+        return Err(Key::ProjectDirPrivate.into());
+    }
+    Ok(dir)
+}
+
+/// Where a chat's agent works, and the other folders it is given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub workdir: PathBuf,
+    /// Reachable beside the working folder: the bot's own when it works in a project, and its owner's shared folder.
+    pub extra: Vec<PathBuf>,
+    /// What the agent is told of them; none when it works in its own folder with nothing beside it.
+    pub note: Option<String>,
+}
+
+/// Where `chat`'s agent works. A group chat is not given one of these: it works in a folder of its own.
+pub fn place(data_dir: &Path, chat: &ChatRow) -> Place {
+    let own = bot_dir(data_dir, &chat.bot.id);
+    // The bot is its owner's, in the owner's own chat.
+    let owners = chat.bot.owner.as_deref().is_none_or(|o| o == chat.owner);
+    if !owners {
+        return Place { workdir: own, extra: vec![], note: None };
+    }
+    let shared = shared_dir(data_dir, &chat.owner);
+    let project = chat.bot.project_dir.as_deref().map(PathBuf::from).filter(|d| d.is_dir());
+    let note = locations(project.as_deref(), &own, &shared);
+    match project {
+        Some(project) => Place { workdir: project, extra: vec![own, shared], note: Some(note) },
+        None => Place { workdir: own, extra: vec![shared], note: Some(note) },
+    }
+}
+
+/// The folders the agent works with, in words for it.
+fn locations(project: Option<&Path>, own: &Path, shared: &Path) -> String {
+    let mut text = String::from("Folders (full paths):\n");
+    if let Some(project) = project {
+        text += &format!(
+            "- The project you work on, your working folder: {}. Work on the project here; it is the person's own, so \
+             change what the request needs and nothing else.\n- Your own folder, where your skills and the files sent \
+             to you are kept: {}.\n",
+            project.display(),
+            own.display()
+        );
+    } else {
+        text += &format!("- Your own folder, your working folder: {}.\n", own.display());
+    }
+    text += &format!(
+        "- A folder the person's other bots also reach, to hand files from one bot to another: {}.\nPut a file you make \
+         for the person in your working folder unless they ask for another place, and say where it is.",
+        shared.display()
+    );
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dirs() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let data = home.join("Library").join("openrustbot");
+        for d in [home.join("code").join("app"), home.join(".ssh"), data.clone()] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        (root, home, data)
+    }
+
+    #[test]
+    fn a_project_folder_is_a_folder_of_the_persons_own_that_holds_nothing_private() {
+        let (_root, home, data) = dirs();
+        let app = std::fs::canonicalize(home.join("code/app")).unwrap();
+        assert_eq!(check("~/code/app", &home, &data).unwrap(), app);
+        assert_eq!(check(&format!(" {}/ ", home.join("code/app").display()), &home, &data).unwrap(), app);
+        let refused = |dir: &str| match check(dir, &home, &data).unwrap_err() {
+            Text::Key(key, _) => key,
+            Text::Raw(text) => panic!("{text}"),
+        };
+        assert_eq!(refused("code/app"), Key::ProjectDirRelative);
+        assert_eq!(refused("~/code/none"), Key::ProjectDirMissing);
+        assert_eq!(refused("/"), Key::ProjectDirTooWide);
+        assert_eq!(refused("~"), Key::ProjectDirTooWide);
+        assert_eq!(refused(&home.parent().unwrap().display().to_string()), Key::ProjectDirTooWide);
+        assert_eq!(refused("~/.ssh"), Key::ProjectDirPrivate);
+        assert_eq!(refused(&data.display().to_string()), Key::ProjectDirData);
+        assert_eq!(refused("~/Library"), Key::ProjectDirData, "it holds the data folder");
+        assert_eq!(refused("~/code/app/../../.ssh"), Key::ProjectDirPrivate, "the path is read where it really goes");
+    }
+
+    fn chat(owner: &str, bot_owner: &str, project: Option<&Path>) -> ChatRow {
+        ChatRow {
+            id: "c".into(),
+            owner: owner.into(),
+            bot: protocol::Bot {
+                id: "b".into(),
+                owner: Some(bot_owner.into()),
+                project_dir: project.map(|p| p.display().to_string()),
+                ..Default::default()
+            },
+            engine: "claude".into(),
+            session_id: "s".into(),
+            session_started: false,
+            archived: false,
+            handoff: false,
+            group: false,
+        }
+    }
+
+    #[test]
+    fn the_owner_works_in_the_project_and_reaches_the_bots_folder_and_the_shared_one() {
+        let (_root, home, data) = dirs();
+        let app = home.join("code/app");
+        let p = place(&data, &chat("me", "me", Some(&app)));
+        assert_eq!(p.workdir, app);
+        assert_eq!(p.extra, vec![bot_dir(&data, "b"), shared_dir(&data, "me")]);
+        assert!(p.note.unwrap().contains(&app.display().to_string()));
+
+        let p = place(&data, &chat("me", "me", None));
+        assert_eq!((p.workdir, p.extra), (bot_dir(&data, "b"), vec![shared_dir(&data, "me")]));
+
+        let gone = place(&data, &chat("me", "me", Some(&home.join("code/gone"))));
+        assert_eq!(gone.workdir, bot_dir(&data, "b"), "a project folder that is gone is not worked in");
+    }
+
+    #[test]
+    fn someone_the_bot_is_shared_with_reaches_neither_the_project_nor_a_shared_folder() {
+        let (_root, home, data) = dirs();
+        let p = place(&data, &chat("guest", "me", Some(&home.join("code/app"))));
+        assert_eq!(p, Place { workdir: bot_dir(&data, "b"), extra: vec![], note: None });
+    }
+}

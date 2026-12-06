@@ -284,5 +284,11 @@
   "snooze_in_past": "A chat can be put away only until a time still to come.",
   "chat_not_for_group": "A group chat is shared, so it cannot be kept on top, put away or started over.",
   "chat_kept": "This chat belongs to a routine, a task, a meeting or a thread and goes when they go.",
-  "context_reset": "Started over: the bot reads what follows as a fresh start. The messages above stay here."
+  "context_reset": "Started over: the bot reads what follows as a fresh start. The messages above stay here.",
+  "project_dir_relative": "The project folder must be a full path, starting with /.",
+  "project_dir_missing": "There is no folder at {dir} on the server's computer.",
+  "project_dir_too_wide": "This folder cannot be a project folder: it holds the root or the home folder, and the bot would read and write everything in it. Choose the project's own folder.",
+  "project_dir_data": "The server's data folder, or a folder holding it, cannot be a project folder.",
+  "project_dir_private": "A home folder that keeps keys, sign-ins or settings (such as .ssh, .aws or .config), or a folder inside one, cannot be a project folder.",
+  "project_dir_admin_only": "Only the person who runs the server, or one of its admins, gives a bot a project folder."
 }

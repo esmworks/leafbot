@@ -57,6 +57,8 @@ pub struct BotPanel {
     /// The bot has a computer of its own, and the image it is made from (empty: the server's default).
     pub computer: bool,
     pub computer_image: TextEdit,
+    /// The folder the bot works in, as a full path on the server's computer; empty for its own.
+    pub project_dir: TextEdit,
     /// What is being written to add to the bot's allow list and to its always-ask list (Approvals; each add or
     /// remove is sent at once, so there is no copy of the lists here to go stale).
     pub allow_rule: TextEdit,
@@ -488,6 +490,7 @@ impl Host {
             browser: bot.browser == Some(true),
             computer: bot.computer == Some(true),
             computer_image: edit(bot.computer_image.as_deref().unwrap_or("")),
+            project_dir: edit(bot.project_dir.as_deref().unwrap_or("")),
             model: edit(bot.model.as_deref().unwrap_or("")),
             effort: bot.effort.clone(),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
