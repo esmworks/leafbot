@@ -5,6 +5,7 @@
 //! desktop instead (`computer::browser_link`), where the person can watch it and take over.
 
 use crate::App;
+use crate::browser_requests::{BUSY, StepRequests, Wait};
 use crate::mcp::{Caller, Tool};
 use anyhow::{Context, bail};
 use futures_util::{SinkExt, StreamExt};
@@ -28,8 +29,8 @@ const CALL: Duration = Duration::from_secs(30);
 const START: Duration = Duration::from_secs(20);
 /// How long a page may take to load before the agent is given what is there.
 const LOAD: Duration = Duration::from_secs(20);
-/// How long after a click or a key press the page is given to start going somewhere.
-const SETTLE: Duration = Duration::from_millis(600);
+/// How often a step that waits looks again at the time when the page sends nothing.
+const LOOK: Duration = Duration::from_millis(25);
 const TEXT_MAX: usize = 15_000;
 const ELEMENTS_MAX: usize = 200;
 
@@ -172,8 +173,8 @@ struct Session {
     next_id: u64,
     /// `Page.loadEventFired` was seen since last cleared.
     loaded: bool,
-    /// A frame started loading since last cleared.
-    navigating: bool,
+    /// The requests of the step that is running, watched only while it runs.
+    step: Option<StepRequests>,
     /// The connection failed or a call hung: the browser is not trusted any more and is started anew.
     broken: bool,
     last_used: Instant,
@@ -181,10 +182,11 @@ struct Session {
 
 impl Session {
     fn note(&mut self, event: &Value) {
-        match event["method"].as_str() {
-            Some("Page.loadEventFired") => self.loaded = true,
-            Some("Page.frameStartedLoading") => self.navigating = true,
-            _ => {}
+        if event["method"] == "Page.loadEventFired" {
+            self.loaded = true;
+        }
+        if let Some(step) = &mut self.step {
+            step.note(event, Instant::now());
         }
     }
 
@@ -269,21 +271,46 @@ impl Session {
         Ok(true)
     }
 
-    /// After something the page may answer by going elsewhere: lets it start, then waits for it to load.
+    /// After a step: waits while the requests it started are open and, when it sent the page elsewhere, until the new
+    /// page is shown (`browser_requests`). Pictures go on loading. False when the new page had not come within `LOAD`.
     async fn settle(&mut self) -> anyhow::Result<bool> {
-        self.pump(SETTLE).await?;
-        if self.navigating && !self.loaded {
-            return self.wait_loaded(LOAD).await;
-        }
-        Ok(true)
+        let start = Instant::now();
+        let shown = loop {
+            let Some(step) = &self.step else { break true };
+            let now = Instant::now();
+            let wait = step.wait(start, now);
+            let limit = match wait {
+                Wait::Done => break true,
+                Wait::Moving => LOAD,
+                Wait::Requests if step.document_open() => LOAD,
+                Wait::Requests => BUSY,
+            };
+            if now >= start + limit {
+                break wait != Wait::Moving;
+            }
+            self.recv((now + LOOK).min(start + limit)).await?;
+        };
+        self.unwatch().await;
+        Ok(shown)
     }
 
-    /// Forgets the events before this moment, after reading the ones already sent.
+    /// Forgets the events before this moment, after reading the ones already sent, and watches the page's requests
+    /// from here on as the step's.
     async fn quiet(&mut self) -> anyhow::Result<()> {
         self.eval("1").await?;
         self.loaded = false;
-        self.navigating = false;
+        let tree = self.call("Page.getFrameTree", json!({})).await?;
+        let top = tree["frameTree"]["frame"]["id"].as_str().unwrap_or_default().to_owned();
+        self.call("Network.enable", json!({})).await?;
+        self.step = Some(StepRequests::new(top, Instant::now()));
         Ok(())
+    }
+
+    /// Stops watching requests: a page left open sends nothing between steps.
+    async fn unwatch(&mut self) {
+        if self.step.take().is_some() {
+            let _ = self.call("Network.disable", json!({})).await;
+        }
     }
 
     fn desktop(&self) -> bool {
@@ -350,7 +377,7 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
             return Err(e);
         }
     };
-    let mut session = Session { local: Some((child, pid)), ws, next_id: 0, loaded: false, navigating: false, broken: false, last_used: Instant::now() };
+    let mut session = Session { local: Some((child, pid)), ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now() };
     let ready = async {
         session.call("Page.enable", json!({})).await?;
         session.call("Emulation.setDeviceMetricsOverride", json!({ "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false })).await?;
@@ -406,7 +433,7 @@ async fn connect(app: &App, child: &mut Child) -> anyhow::Result<Socket> {
 async fn launch_desktop(app: &App, bot: &str) -> anyhow::Result<Session> {
     let (url, pipe) = crate::computer::browser_link::open(app, bot).await?;
     let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::client_async(url.as_str(), Box::new(pipe) as Box<dyn Wire>)).await.context("The browser's page did not answer")??;
-    let mut session = Session { local: None, ws, next_id: 0, loaded: false, navigating: false, broken: false, last_used: Instant::now() };
+    let mut session = Session { local: None, ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now() };
     let ready = async {
         session.call("Page.enable", json!({})).await?;
         let _ = session.call("Page.bringToFront", json!({})).await;
@@ -523,6 +550,8 @@ async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&mut Session)
     let session = slot.session.as_mut().expect("just started");
     session.last_used = Instant::now();
     let done = work(session).await;
+    // A step that failed part way still stops watching the page's requests.
+    session.unwatch().await;
     session.last_used = Instant::now();
     if session.broken
         && let Some(dead) = slot.session.take()
@@ -624,9 +653,8 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                     s.wait_loaded(Duration::from_secs(5)).await?;
                     bail!("The page could not be opened: {e}");
                 }
-                // No loader means the address only moved within the page (#fragment): no load comes.
-                let loaded = r.get("loaderId").is_none() || s.wait_loaded(LOAD).await?;
-                page(s, loaded).await
+                let shown = s.settle().await?;
+                page(s, shown).await
             })
             .await
         }

@@ -59,7 +59,51 @@ async fn site() -> String {
                 )
             }),
         )
-        .route("/second", get(|| async { Html("<html><head><title>Second page</title></head><body><p>This is the second page.</p></body></html>") }));
+        .route("/second", get(|| async { Html("<html><head><title>Second page</title></head><body><p>This is the second page.</p></body></html>") }))
+        // The price comes from the page's own request, well after the page and its load event, with a picture that
+        // takes far longer than both.
+        .route(
+            "/kettle",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Kettle</title></head><body><h1>Blue kettle</h1><p id="price"></p>
+                       <img src="/slow-picture" alt="Kettle picture" width="10" height="10">
+                       <script>fetch('/price').then(r => r.text()).then(t => { document.getElementById('price').textContent = 'Price ' + t; });</script></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/price",
+            get(|| async {
+                tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+                "39 EUR"
+            }),
+        )
+        .route(
+            "/slow-picture",
+            get(|| async {
+                tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+                ([("content-type", "image/svg+xml")], r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#)
+            }),
+        )
+        .route("/shop", get(|| async { Html(r#"<html><head><title>Shop</title></head><body><a href="/kettle">Blue kettle</a></body></html>"#) }))
+        // A page that keeps a request open for as long as it is shown and asks again every moment, as live feeds do.
+        .route(
+            "/live",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Live</title></head><body><h1>Live score</h1>
+                       <script>fetch('/hanging').catch(() => {}); setInterval(() => fetch('/second').catch(() => {}), 150);</script></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/hanging",
+            get(|| async {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                "-"
+            }),
+        );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
@@ -197,4 +241,34 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
         let group = std::process::Command::new("pgrep").args(["-g", &pid.to_string()]).output().unwrap();
         assert!(String::from_utf8_lossy(&group.stdout).trim().is_empty(), "the browser's helpers outlived the server");
     }
+}
+
+#[tokio::test]
+async fn a_step_reads_what_the_page_fetches_after_it_and_waits_neither_for_pictures_nor_for_a_request_kept_open() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+
+    let started = std::time::Instant::now();
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/kettle") })).await;
+    assert!(!failed && page.contains("Price 39 EUR"), "{page}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(4), "the picture held the step: {:?}", started.elapsed());
+
+    let (_, shop) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/shop") })).await;
+    let started = std::time::Instant::now();
+    let (failed, page) = call(&s, &key, "browser_click", json!({ "n": number_of(&shop, "link \"Blue kettle\"") })).await;
+    assert!(!failed && page.contains("Price 39 EUR"), "{page}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(4), "the picture held the step: {:?}", started.elapsed());
+
+    let started = std::time::Instant::now();
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/live") })).await;
+    assert!(!failed && page.contains("Live score"), "{page}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(4), "an open request held the step: {:?}", started.elapsed());
+    s.shutdown().await;
 }
