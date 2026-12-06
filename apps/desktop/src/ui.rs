@@ -586,7 +586,7 @@ fn asking(s: &Host, p: &Pal) {
                 .max_len(60)
                 .on_edit(|s: &mut Host| match &mut s.asking {
                     Some(Ask::Name { edit, .. }) => edit,
-                    _ => unreachable!("the name box is open while its field is edited"),
+                    _ => &mut s.stray_edit,
                 })
                 .on_submit(|s: &mut Host, _| s.name_given())
                 .grow(1.0);

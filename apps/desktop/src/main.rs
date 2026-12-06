@@ -218,6 +218,9 @@ struct Host {
     account_menu: bool,
     /// The new title of the chat on screen, while the chats menu renames it.
     renaming: Option<TextEdit>,
+    /// Takes the typing meant for a text box that closed before the typing reached it, which is then dropped: a box
+    /// can close and a key come in before the window is drawn again.
+    stray_edit: TextEdit,
     /// When each chat was last looked at, so a bot's newer words show as unread.
     seen: std::collections::HashMap<String, i64>,
     /// Words written before the app started are not new to whoever opens it.
@@ -375,6 +378,7 @@ impl Host {
             model_lists: Default::default(),
             account_menu: false,
             renaming: None,
+            stray_edit: TextEdit::new(""),
             seen: Default::default(),
             started_ms: now_ms(),
             panel_notes: None,

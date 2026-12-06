@@ -993,7 +993,10 @@ fn strip(s: &Host, p: &Pal, leading: f32) -> El {
             .min_w(0.0)
             .color(p.text)
             .placeholder(t!("shell_bot_search"), p.faint)
-            .on_edit(|s: &mut Host| s.bot_search.as_mut().expect("the search field is open while it is edited"))
+            .on_edit(|s: &mut Host| match &mut s.bot_search {
+                Some(edit) => edit,
+                None => &mut s.stray_edit,
+            })
             .on_input_key(|s: &mut Host, ev: &rune::KeyEvent, _: &mut Tx| {
                 if ev.key != rune::Key::Escape {
                     return false;

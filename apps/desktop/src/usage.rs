@@ -353,7 +353,10 @@ fn people(s: &Host, p: &Pal, r: &UsageReport) -> El {
                 Some((id, written)) if id == &x.person => {
                     line = line
                         .child(el().key("person-limit").w(140.0).child(panels::field(p, "person-limit", t!("usage_monthly_limit"), written, false, |s| {
-                            &mut s.settings.usage.person.as_mut().expect("open while edited").1
+                            match &mut s.settings.usage.person {
+                                Some((_, edit)) => edit,
+                                None => &mut s.stray_edit,
+                            }
                         })))
                         .child(button(p, "person-limit-save", t!("usage_save"), Variant::Submit, None, true).on_press(|s: &mut Host| s.save_person_limit()))
                         .child(button(p, "person-limit-cancel", t!("usage_cancel"), Variant::Ghost, None, true).on_press(|s: &mut Host| s.settings.usage.person = None));
