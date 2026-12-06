@@ -9,6 +9,7 @@
 pub mod browser_link;
 pub mod desk;
 pub mod image;
+pub mod keys;
 pub mod pipe;
 pub mod rfb_filter;
 pub mod screen;
