@@ -1412,7 +1412,7 @@ impl TimelineHost for Host {
         !self.reduced_motion()
     }
     fn is_session_live(&self, session: &str) -> bool {
-        self.chat.as_deref() == Some(session) && self.live()
+        (self.chat.as_deref() == Some(session) && self.live()) || (self.side.as_ref().is_some_and(|x| x.chat == session) && self.store.live(session).is_some())
     }
     /// The step the running turn is at, in place of a bare "working".
     fn working_label_for(&self, session: &str) -> Option<&'static str> {
@@ -1983,7 +1983,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     // The panel needs room beside the list and a readable chat, and beside a chat open next to it; a narrower window
     // shows it again once widened.
     s.window_w.set(cx.window_size().0 / s.prefs.zoom.max(0.5));
-    let beside = if s.side.is_some() && s.screen == panels::Screen::Chat && side_chat::fits(s) { side_chat::SIDE_W } else { 0.0 };
+    let beside = if side_chat::shown(s).is_some() { side_chat::SIDE_W } else { 0.0 };
     let wide = cx.window_size().0 >= s.prefs.sidebar + shell::PANEL_W + 520.0 + beside;
     // A panel too narrow to show keeps no screen open for its hidden card.
     s.desk.card_shown.set(false);

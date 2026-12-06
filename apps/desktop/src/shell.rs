@@ -670,8 +670,8 @@ impl Host {
 
     /// Whether a bot wrote in `chat` after it was last looked at (or after the app started).
     pub(crate) fn unread(&self, chat: &str) -> bool {
-        let shown = self.chat.as_deref() == Some(chat) || self.side.as_ref().is_some_and(|x| x.chat == chat);
-        if shown && self.screen == panels::Screen::Chat {
+        let shown = self.chat.as_deref() == Some(chat) && self.screen == panels::Screen::Chat;
+        if shown || crate::side_chat::shown(self).is_some_and(|x| x.chat == chat) {
             return false;
         }
         if self.marked_unread.contains(chat) {

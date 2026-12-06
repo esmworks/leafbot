@@ -44,10 +44,21 @@ pub(crate) fn fits(s: &Host) -> bool {
     room(s.window_w.get(), s.prefs.sidebar)
 }
 
+/// The chat beside, while it is on screen: a narrower window or another page hides it without closing it, and what
+/// arrives there meanwhile is unread.
+pub(crate) fn shown(s: &Host) -> Option<&Side> {
+    s.side.as_ref().filter(|_| s.screen == crate::panels::Screen::Chat && fits(s))
+}
+
+/// Whether the pane stays open on `chat` (none once it is gone) while `main` is the chat on screen.
+fn stays(chat: Option<&protocol::Chat>, main: Option<&str>, now: i64) -> bool {
+    chat.is_some_and(|c| !away(c, now) && main != Some(c.id.as_str()))
+}
+
 /// The pane beside the chat on screen, when a chat is open there and the window has room. Built before the chat's
 /// own timeline, so that one lays out at its own width.
 pub(crate) fn pane(s: &Host, p: &Pal) -> Option<El> {
-    let side = s.side.as_ref().filter(|_| fits(s))?;
+    let side = shown(s)?;
     let chat = s.store.chats().iter().find(|c| c.id == side.chat)?;
     let bot = s.store.bots().iter().find(|b| b.id == chat.bot);
     let bot_name = bot.map(|b| b.name.clone()).unwrap_or_default();
@@ -208,11 +219,7 @@ impl Host {
     /// Closes the pane once its chat is gone, put away, or the one on screen.
     pub(crate) fn side_check(&mut self) {
         let Some(side) = &self.side else { return };
-        let gone = match self.store.chats().iter().find(|c| c.id == side.chat) {
-            None => true,
-            Some(c) => away(c, self.now_ms) || self.chat.as_deref() == Some(c.id.as_str()),
-        };
-        if gone {
+        if !stays(self.store.chats().iter().find(|c| c.id == side.chat), self.chat.as_deref(), self.now_ms) {
             self.side = None;
         }
     }
@@ -227,5 +234,17 @@ mod tests {
         assert!(room(340.0 + CHAT_MIN + SIDE_W, 340.0));
         assert!(!room(340.0 + CHAT_MIN + SIDE_W - 1.0, 340.0));
         assert!(!room(1200.0, 340.0), "a laptop's narrow window keeps one chat");
+    }
+
+    #[test]
+    fn the_pane_closes_once_its_chat_is_deleted_put_away_or_opened_in_the_chats_place() {
+        let now = 1_000_000;
+        let c = protocol::Chat { id: "side".into(), ..Default::default() };
+        assert!(stays(Some(&c), Some("main"), now));
+        assert!(!stays(None, Some("main"), now), "deleted");
+        assert!(!stays(Some(&protocol::Chat { archived: true, ..c.clone() }), Some("main"), now), "archived");
+        assert!(!stays(Some(&protocol::Chat { snoozed_until: Some(now + 1), ..c.clone() }), Some("main"), now), "snoozed");
+        assert!(stays(Some(&protocol::Chat { snoozed_until: Some(now - 1), ..c.clone() }), Some("main"), now), "its snooze is over");
+        assert!(!stays(Some(&c), Some("side"), now), "it is the chat on screen");
     }
 }
