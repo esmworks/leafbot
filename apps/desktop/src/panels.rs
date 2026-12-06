@@ -197,6 +197,8 @@ pub enum Loaded {
     Models(String, protocol::ModelList),
     /// A bot's other chats deleted from the list.
     ChatsDeleted(String, Vec<String>),
+    /// A chat's place in the list changed: the chat, the note to say, and the change that undoes it.
+    ChatPlaced(protocol::Chat, Option<String>, Option<protocol::EditChat>),
     /// A bot paused or resumed from the list.
     Paused(protocol::Bot),
     /// Bots as they were pinned or ordered in the list.
@@ -363,6 +365,7 @@ impl Host {
             }
             Loaded::Paused(bot) => self.paused_from_list(bot),
             Loaded::ChatsDeleted(bot, chats) => self.chats_deleted(bot, chats),
+            Loaded::ChatPlaced(chat, said, back) => self.chat_placed(chat, said, back),
             Loaded::Places(places) => self.store.put_places(places),
             Loaded::ArchivedFromList(bot) => self.archived_from_list(bot),
             Loaded::Groups(groups) => {

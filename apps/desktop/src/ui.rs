@@ -38,6 +38,7 @@ pub(crate) fn top(s: &Host, p: &Pal) -> Vec<El> {
     crate::cards::form_menu(s, p);
     crate::palette::shortcuts(s, p);
     crate::skills::dialog(s, p);
+    crate::chat_menu::log_dialog(s, p);
     // Last, so a box that asks over another box is the one in front.
     asking(s, p);
     let mut out = LAYER.with(|l| std::mem::take(&mut *l.borrow_mut()));
@@ -115,6 +116,10 @@ pub(crate) enum YesFor {
     DeleteMessage(String),
     /// The person's message `.1` of chat `.0` and all after it; its words come back to the composer.
     Rewind(String, String),
+    /// A chat's bot starts over; its messages stay.
+    StartChatOver(String),
+    /// Chat `.1` of bot `.0`.
+    DeleteChat(String, String),
 }
 
 pub(crate) enum Ask {
@@ -126,6 +131,8 @@ pub(crate) enum Ask {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Undo {
     Unarchive(String),
+    /// A chat's place in the list, as it was.
+    Chat(String, protocol::EditChat),
 }
 
 pub(crate) struct Note {
@@ -240,6 +247,7 @@ impl Host {
                 let change = protocol::UpdateBot { archived: Some(false), ..Default::default() };
                 self.change_bot(id, change);
             }
+            Undo::Chat(id, change) => self.place_chat(id, change, None, None),
         }
     }
 
@@ -357,6 +365,8 @@ impl Host {
                 Ok(Loaded::ChatsDeleted(bot, deleted.chats))
             }),
             YesFor::DeleteTask(id) => self.task_deleted(id),
+            YesFor::StartChatOver(chat) => self.start_chat_over(chat),
+            YesFor::DeleteChat(bot, chat) => self.delete_chat(bot, chat),
             YesFor::DeleteMeeting(id) => self.meeting_deleted(id),
             YesFor::DeleteTable(id) => self.table_deleted(id),
             YesFor::DeleteDashboard(id) => self.dashboard_deleted(id),

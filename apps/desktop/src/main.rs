@@ -19,7 +19,7 @@
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
 //! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
-//! the menu of the open bot's chats, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
+//! the menu of the open bot's chats (`chats:icon` and `chats:snooze` with that part open), `--open log` the open chat's action log, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
 //! who is in the open one, and its members beside it; `--open computer` the open bot's computer filling the window;
@@ -38,6 +38,7 @@ mod apps;
 mod board;
 mod botpage;
 mod cards;
+mod chat_menu;
 mod dashboards;
 mod discover;
 mod discover_apps;
@@ -208,8 +209,11 @@ struct Host {
     sent_nonce: Option<String>,
     /// The bot's panel on the right: shown or not.
     panel_open: bool,
-    /// The menu of the open bot's chats under the header.
+    /// The menu of the open bot's chats under the header, and the part of it opened in place.
     chats_menu: bool,
+    chat_menu_sub: Option<chat_menu::Sub>,
+    /// The chat whose action log is shown.
+    action_log: Option<String>,
     /// The model menu under the header's model button, what is searched in it, and the lists it read (`None`
     /// while one is read), by `claude` or provider.
     model_menu: Option<models::ModelMenu>,
@@ -374,6 +378,8 @@ impl Host {
             sent_nonce: None,
             panel_open: true,
             chats_menu: false,
+            chat_menu_sub: None,
+            action_log: None,
             model_menu: None,
             model_query: TextEdit::new(""),
             model_lists: Default::default(),
@@ -504,7 +510,7 @@ impl Host {
         self.chat_chosen = true;
         self.mark_seen();
         self.screen = panels::Screen::Chat;
-        self.chats_menu = false;
+        self.close_chats_menu();
         self.model_menu = None;
         self.account_menu = false;
         // A form's list belongs to the chat left behind.
@@ -676,6 +682,11 @@ impl Host {
                             self.open_tab(settings::tab_named(&tab["settings:".len()..]).unwrap_or_default());
                         }
                         Some("chats") => self.chats_menu = true,
+                        Some("chats:icon") | Some("chats:snooze") => {
+                            self.chats_menu = true;
+                            self.chat_menu_sub = Some(if arg("--open").as_deref() == Some("chats:icon") { chat_menu::Sub::Icon } else { chat_menu::Sub::Snooze });
+                        }
+                        Some("log") => self.action_log = self.chat.clone(),
                         Some(m) if m == "models" || m.starts_with("models:") => {
                             let bot = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id)).cloned();
                             if let Some(bot) = bot {
@@ -1292,6 +1303,13 @@ fn plain(parts: &[protocol::Part]) -> String {
 impl TimelineHost for Host {
     fn knobs(&self) -> &Knobs {
         &self.knobs
+    }
+    /// A chat's address, from its menu's copied link, opens that chat; other links open nothing here.
+    fn open_link(&mut self, url: &str, _tx: &mut Tx) {
+        if let Some(chat) = chat_menu::chat_of_link(url) {
+            let chat = chat.to_owned();
+            self.open_chat_link(&chat);
+        }
     }
     fn reply_actions(&self, p: &Pal, session: &str, message: &str) -> Vec<El> {
         actions::reply_buttons(self, p, session, message)
@@ -2037,7 +2055,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         })
         .child(window)
         .children(slash::menu(s, p))
-        .children(shell::chats_menu(s, p))
+        .children(chat_menu::chats_menu(s, p))
         .children(models::menu(s, p))
         .children(shell::account_menu(s, p))
         .children(palette::view(s, p, cx.window_size().1))

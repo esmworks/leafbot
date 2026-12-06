@@ -698,7 +698,7 @@ impl Host {
     /// Opens the bot's chat with words the person has not read, else its latest chat that is not a routine's (its main
     /// one), or any it has, or a new one.
     pub(crate) fn open_bot_chat(&mut self, bot: &str) {
-        let pick = chat_to_open(&self.chats_of(bot), |c| self.unread(c));
+        let pick = chat_to_open(&self.chats_of(bot), |c| self.unread(c), self.now_ms);
         self.chats_menu = false;
         self.model_menu = None;
         match pick {
@@ -717,12 +717,14 @@ impl Host {
 
 /// Which of a bot's chats (latest first) opening the bot shows. A chat with unread words comes first: the bot's dot
 /// says it has some, and a routine's run writes only in its own chat, so opening the main one would leave the dot on
-/// with no way to its words.
-fn chat_to_open(chats: &[&Chat], unread: impl Fn(&str) -> bool) -> Option<String> {
+/// with no way to its words. Then the person's own latest chat that is not put away.
+fn chat_to_open(chats: &[&Chat], unread: impl Fn(&str) -> bool, now: i64) -> Option<String> {
+    let own = |c: &&&Chat| c.routine.is_none() && c.task.is_none() && c.from_bot.is_none();
     chats
         .iter()
         .find(|c| unread(&c.id))
-        .or_else(|| chats.iter().find(|c| c.routine.is_none() && c.task.is_none() && c.from_bot.is_none()))
+        .or_else(|| chats.iter().filter(own).find(|c| !crate::chat_menu::away(c, now)))
+        .or_else(|| chats.iter().find(own))
         .or(chats.first())
         .map(|c| c.id.clone())
 }
@@ -1728,8 +1730,9 @@ pub fn header(s: &Host, p: &Pal) -> El {
         middle = middle.child(group::chip(s, p, chat));
     }
     if let Some(bot) = bot {
-        // A chat named apart from its bot shows that name beside the bot's, quieter.
+        // A chat named apart from its bot shows that name beside the bot's, quieter, after its icon.
         let title = chat.filter(|c| c.title != bot.name).map(|c| c.title.clone());
+        let mark = chat.and_then(|c| c.icon.clone());
         middle = middle.child(
             row()
                 .key("bot-chip")
@@ -1748,11 +1751,13 @@ pub fn header(s: &Host, p: &Pal) -> El {
                 .hover(p.layer2)
                 .child(moving_face(s, bot, 28.0, doing(s, &bot.id, bot_working(s, &bot.id)), "header"))
                 .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
+                .children(mark.map(|m| text(m).font(style(15.0, 400.0))))
                 .children(title.map(|t| text(t).font(style(15.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)))
                 .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
                 .on_press(|s: &mut Host| {
-                    s.chats_menu = !s.chats_menu;
-                    s.renaming = None;
+                    let open = !s.chats_menu;
+                    s.close_chats_menu();
+                    s.chats_menu = open;
                 }),
         );
     }
@@ -1813,179 +1818,6 @@ pub fn header(s: &Host, p: &Pal) -> El {
         .child(left)
         .child(middle)
         .child(right)
-}
-
-/// The bot's chats under the header: its own, its routines' and those other bots opened, and a new one.
-pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
-    if !s.chats_menu {
-        return None;
-    }
-    let bot = s.open_bot_id()?.to_owned();
-    let chats = s.chats_of(&bot);
-    let mut list = col().key("chats-list").w_full().padding(6.0).gap(2.0);
-    let new_bot = bot.clone();
-    list = list.child(
-        row()
-            .key("chats-new")
-            .role("button")
-            .label(t!("shell_new_chat"))
-            .h(36.0)
-            .px(10.0)
-            .gap(10.0)
-            .radius(10.0)
-            .center_y()
-            .hover(p.layer3)
-            .child(icon(&SQUARE_PEN, 16.0).color(p.text))
-            .child(text(t!("shell_new_chat")).font(style(14.0, 500.0)).color(p.text))
-            .on_press(move |s: &mut Host| {
-                s.chats_menu = false;
-                s.open_chat(new_bot.clone());
-            }),
-    );
-    if let Some(current) = s.chat.as_deref().and_then(|c| chats.iter().find(|x| x.id == c)) {
-        list = list.child(rename_item(s, p, current));
-    }
-    // A chat is the bot's own, a routine's, or one another bot opened.
-    let kind = |c: &Chat| {
-        if c.routine.is_some() {
-            1
-        } else if c.from_bot.is_some() {
-            2
-        } else if c.task.is_some() {
-            3
-        } else {
-            0
-        }
-    };
-    for (n, label) in [t!("shell_chats_kind_chats"), t!("shell_chats_kind_routine"), t!("shell_chats_kind_bots"), t!("shell_chats_kind_tasks")].into_iter().enumerate() {
-        let these: Vec<&&Chat> = chats.iter().filter(|c| kind(c) == n).collect();
-        if these.is_empty() {
-            continue;
-        }
-        list = list.child(
-            el().key(format!("chats-{label}"))
-                .px(10.0)
-                .pt(8.0)
-                .pb(2.0)
-                .child(text(label).font(style(12.0, 600.0)).color(p.muted)),
-        );
-        for c in these {
-            let on = s.chat.as_deref() == Some(c.id.as_str());
-            let when = s.store.messages(&c.id).last().map(|m| short_time(m.created_at, s.now_ms)).unwrap_or_default();
-            let mark = if s.store.waiting_card(&c.id).is_some() {
-                Some(text("?").font(style(13.0, 700.0)).color(hex("#fbbf24")))
-            } else {
-                None
-            };
-            let id = c.id.clone();
-            list = list.child(
-                row()
-                    .key(format!("chats-{}", c.id))
-                    .role("button")
-                    .label(c.title.clone())
-                    .h(34.0)
-                    .px(10.0)
-                    .gap(8.0)
-                    .radius(10.0)
-                    .center_y()
-                    .fill(if on { p.layer3 } else { Color::TRANSPARENT })
-                    .hover(p.layer3)
-                    .children(mark)
-                    .child(
-                        text(c.title.clone())
-                            .font(style(14.0, if on { 600.0 } else { 400.0 }))
-                            .color(p.text)
-                            .truncate()
-                            .shrink()
-                            .min_w(0.0)
-                            .grow(1.0),
-                    )
-                    .children(s.unread(&c.id).then(|| el().w(8.0).h(8.0).radius(4.0).fill(hex("#0ea5e9"))))
-                    .child(text(when).font(style(12.0, 400.0)).color(p.muted))
-                    .on_press(move |s: &mut Host| {
-                        s.chats_menu = false;
-                        s.select(&id);
-                    }),
-            );
-        }
-    }
-    let menu = col()
-        .key("chats-menu")
-        .w(320.0)
-        .radius(16.0)
-        .fill(p.layer1)
-        .border(1.0, p.border)
-        .child(col().key("chats-scroll").w_full().max_h(460.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
-        .on_press(|_: &mut Host| {});
-    let scrim = el().key("chats-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(|s: &mut Host| {
-        s.chats_menu = false;
-        s.renaming = None;
-    });
-    // Under the bot's chip, centred on it as the chip is on the chat.
-    Some(scrim.child(menu.anchored("bot-chip", rune::Side::Bottom, rune::Align::Center, 8.0)))
-}
-
-/// Renaming the chat on screen: an item of the chats menu, which becomes a field with its title once pressed.
-fn rename_item(s: &Host, p: &Pal, chat: &Chat) -> El {
-    let Some(edit) = &s.renaming else {
-        let title = chat.title.clone();
-        return row()
-            .key("chats-rename")
-            .role("button")
-            .label(t!("shell_rename_chat"))
-            .h(36.0)
-            .px(10.0)
-            .gap(10.0)
-            .radius(10.0)
-            .center_y()
-            .hover(p.layer3)
-            .child(icon(&PENCIL, 16.0).color(p.text))
-            .child(text(t!("shell_rename_chat")).font(style(14.0, 500.0)).color(p.text))
-            .on_press_tx(move |s: &mut Host, tx: &mut Tx| {
-                s.renaming = Some(TextEdit::new(&title));
-                tx.focus("chats-rename-input", false);
-            });
-    };
-    let input = text_input(edit, type_::BODY)
-        .key("chats-rename-input")
-        .label(t!("shell_rename_label"))
-        .single_line()
-        .color(p.text)
-        .placeholder(t!("shell_rename_placeholder"), p.faint)
-        .on_edit(|s: &mut Host| s.renaming.get_or_insert_with(|| TextEdit::new("")))
-        .on_submit(|s: &mut Host, _| s.rename_chat())
-        .grow(1.0);
-    let ready = !edit.text.trim().is_empty();
-    col()
-        .key("chats-rename-form")
-        .w_full()
-        .padding(6.0)
-        .gap(6.0)
-        .child(
-            el().key("chats-rename-box")
-                .w_full()
-                .px(10.0)
-                .py(7.0)
-                .radius(10.0)
-                .fill(p.bg_base)
-                .border(1.0, p.border_muted)
-                .child(input),
-        )
-        .child(
-            row()
-                .key("chats-rename-actions")
-                .w_full()
-                .gap(6.0)
-                .child(spacer())
-                .child(
-                    button(p, "chats-rename-cancel", t!("shell_cancel"), Variant::Ghost, None, true)
-                        .on_press(|s: &mut Host| s.renaming = None),
-                )
-                .child(
-                    button(p, "chats-rename-save", t!("shell_save"), Variant::Submit, None, ready)
-                        .on_press(|s: &mut Host| s.rename_chat()),
-                ),
-        )
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2320,10 +2152,21 @@ mod tests {
         let main = Chat { id: "main".into(), ..Default::default() };
         let routine = Chat { id: "routine".into(), routine: Some("r".into()), ..Default::default() };
         let chats = [&routine, &main];
-        assert_eq!(chat_to_open(&chats, |c| c == "routine").as_deref(), Some("routine"));
-        assert_eq!(chat_to_open(&chats, |_| false).as_deref(), Some("main"));
-        assert_eq!(chat_to_open(&[&routine], |_| false).as_deref(), Some("routine"));
-        assert_eq!(chat_to_open(&[], |_| true), None);
+        assert_eq!(chat_to_open(&chats, |c| c == "routine", 0).as_deref(), Some("routine"));
+        assert_eq!(chat_to_open(&chats, |_| false, 0).as_deref(), Some("main"));
+        assert_eq!(chat_to_open(&[&routine], |_| false, 0).as_deref(), Some("routine"));
+        assert_eq!(chat_to_open(&[], |_| true, 0), None);
+    }
+
+    #[test]
+    fn opening_a_bot_passes_over_its_chats_put_away_unless_something_new_is_in_them() {
+        let archived = Chat { id: "archived".into(), archived: true, ..Default::default() };
+        let snoozed = Chat { id: "snoozed".into(), snoozed_until: Some(100), ..Default::default() };
+        let older = Chat { id: "older".into(), ..Default::default() };
+        let chats = [&archived, &snoozed, &older];
+        assert_eq!(chat_to_open(&chats, |_| false, 50).as_deref(), Some("older"));
+        assert_eq!(chat_to_open(&chats, |c| c == "archived", 50).as_deref(), Some("archived"), "the dot leads to its words");
+        assert_eq!(chat_to_open(&chats[..2], |_| false, 50).as_deref(), Some("archived"), "all put away: the latest");
     }
 
     fn message(at: i64, text: &str, status: MessageStatus, error: Option<&str>) -> ChatMessage {

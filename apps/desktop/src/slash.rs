@@ -367,7 +367,7 @@ impl Host {
     }
 
     /// Saves the chat on screen as a Markdown file in Downloads and shows it in Finder.
-    fn export_chat(&mut self) {
+    pub(crate) fn export_chat(&mut self) {
         let Some(chat) = self.chat.clone() else { return };
         let bot = self.open_bot_id().and_then(|b| self.store.bots().iter().find(|x| x.id == b)).map(|b| b.name.clone());
         let name = self.store.chats().iter().find(|c| c.id == chat).map(|c| c.title.clone()).unwrap_or_default();
