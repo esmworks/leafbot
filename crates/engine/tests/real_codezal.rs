@@ -183,6 +183,7 @@ fn config() -> CodezalConfig {
 
 fn setup(dir: &std::path::Path, model: &str, port: u16) -> ChatSetup {
     ChatSetup {
+        permissions: None,
         workdir: dir.join("work"),
         private_dir: dir.join("private"),
         session_id: uuid::Uuid::new_v4().to_string(),
