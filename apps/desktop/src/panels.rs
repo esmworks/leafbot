@@ -73,6 +73,9 @@ pub struct BotPanel {
     /// The manager bot it reports to; none for no one.
     pub reports_to: Option<String>,
     pub reports_to_open: bool,
+    /// Who looks at a step while its approval card waits: `claude`, or none.
+    pub reviewer: Option<String>,
+    pub reviewer_open: bool,
     /// What is being written to add to the bot's allow list and to its always-ask list (Approvals; each add or
     /// remove is sent at once, so there is no copy of the lists here to go stale).
     pub allow_rule: TextEdit,
@@ -510,6 +513,7 @@ impl Host {
             memory_off: bot.memory == Some(false),
             voice: bot.voice.clone(),
             reports_to: bot.reports_to.clone(),
+            reviewer: bot.reviewer.clone(),
             instructions_url: edit(bot.instructions_doc.as_ref().map_or("", |d| d.url.as_str())),
             tools_only: bot.tools.as_ref().is_some_and(|t| t.only),
             tools_allow: edit(&bot.tools.as_ref().map(|t| t.allow.join("\n")).unwrap_or_default()),

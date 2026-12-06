@@ -1,0 +1,117 @@
+//! The reviewer: while an approval card waits, a second model looks at the step and writes one line on the card
+//! when it finds a reason to hesitate. It never decides, writes nothing on a card the person already answered, and
+//! what it costs is counted on the turn. The script engine's reviewer finds a concern in any `rm -rf`.
+
+mod common;
+
+use common::*;
+use protocol::{Card, CardState, ServerMsg};
+use serde_json::json;
+use std::time::Duration;
+
+async fn patch_bot(s: &Server, bot: &str, change: serde_json::Value) -> (u16, String) {
+    s.http("PATCH", &format!("/api/bots/{bot}"), Some(&change.to_string()), &[]).await
+}
+
+/// The first chat and its bot, asking first and reviewed by Claude.
+async fn reviewed(s: &Server) -> (String, String) {
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (status, body) = patch_bot(s, &bot, json!({ "approval": "ask", "reviewer": "claude" })).await;
+    assert_eq!(status, 200, "{body}");
+    (chat, bot)
+}
+
+/// The next change of a waiting card.
+async fn pending(feed: &mut Feed) -> Card {
+    loop {
+        if let ServerMsg::Card { card, .. } = feed.next().await
+            && card.state == CardState::Pending
+        {
+            return *card;
+        }
+    }
+}
+
+async fn answer(s: &Server, card: &Card, choice: &str) {
+    let body = json!({ "values": [{ "id": "approval", "values": [choice] }] }).to_string();
+    let (status, said) = s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&body), &[]).await;
+    assert_eq!(status, 200, "{said}");
+}
+
+async fn reviewer_cost(s: &Server) -> f64 {
+    sqlx::query_scalar::<_, Option<f64>>("SELECT SUM(cost_usd) FROM turn_usage WHERE model = 'script-reviewer'")
+        .fetch_one(&s.app.hub.read)
+        .await
+        .unwrap()
+        .unwrap_or(0.0)
+}
+
+#[tokio::test]
+async fn a_concern_shows_on_the_waiting_card_and_stays_once_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = reviewed(&s).await;
+    assert_eq!(s.app.hub.bot(&bot).await.unwrap().unwrap().1.reviewer.as_deref(), Some("claude"));
+    let mut feed = s.connect(None).await;
+
+    s.send(&chat, "n1", "clean up permit Bash \"rm -rf build\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(card.review, None, "the card shows before the look");
+    let looked = pending(&mut feed).await;
+    assert_eq!(looked.id, card.id);
+    let note = looked.review.clone().expect("a line from the reviewer");
+    assert!(note.contains("deletes files"), "{note}");
+    assert!(reviewer_cost(&s).await > 0.0, "the look is counted on the turn");
+
+    // The reviewer decides nothing: the step waits for the person, and the line stays on the answered card.
+    answer(&s, &card, "allow").await;
+    let said = text_of(&feed.until_bot_message().await.1);
+    assert!(said.contains("permit: allowed"), "{said}");
+    let saved = s.app.hub.card(&card.id).await.unwrap().unwrap();
+    assert_eq!((saved.state, saved.review.as_deref()), (CardState::Answered, Some(note.as_str())));
+    assert_eq!(s.app.hub.set_card_review(&card.id, "late").await.unwrap(), None, "an answered card takes no line");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_step_with_nothing_to_look_at_keeps_its_card_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, _) = reviewed(&s).await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "run permit Bash \"git status\"").await;
+    let card = pending(&mut feed).await;
+    // The look is quick in the script engine; its cost shows when it is done.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while reviewer_cost(&s).await == 0.0 {
+        assert!(tokio::time::Instant::now() < deadline, "the reviewer never looked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(s.app.hub.card(&card.id).await.unwrap().unwrap().review, None);
+    answer(&s, &card, "deny").await;
+    let (seen, _) = feed.until_bot_message().await;
+    assert!(!seen.iter().any(|m| matches!(m, ServerMsg::Card { card, .. } if card.review.is_some())));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn without_a_reviewer_nobody_looks_and_an_unknown_one_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = reviewed(&s).await;
+    assert_eq!(patch_bot(&s, &bot, json!({ "reviewer": "gpt" })).await.0, 400);
+    let (status, body) = patch_bot(&s, &bot, json!({ "reviewer": "" })).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(s.app.hub.bot(&bot).await.unwrap().unwrap().1.reviewer, None);
+
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "clean up permit Bash \"rm -rf build\"").await;
+    let card = pending(&mut feed).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(s.app.hub.card(&card.id).await.unwrap().unwrap().review, None);
+    assert_eq!(reviewer_cost(&s).await, 0.0);
+    answer(&s, &card, "deny").await;
+    feed.until_bot_message().await;
+    s.shutdown().await;
+}

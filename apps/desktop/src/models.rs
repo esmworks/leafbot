@@ -504,6 +504,7 @@ mod tests {
             voice: None,
             instructions_doc: None,
             reports_to: None,
+            reviewer: None,
             approval: None,
             allow_rules: vec![],
             ask_rules: vec![],

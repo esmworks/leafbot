@@ -4,7 +4,7 @@
 
 use crate::Host;
 use crate::text::t;
-use crate::shell::{CHECK, DOWNLOAD, FILE, KEY_ROUND, PEN_LINE, bot_color, hex};
+use crate::shell::{CHECK, DOWNLOAD, FILE, KEY_ROUND, PEN_LINE, TRIANGLE_ALERT, bot_color, hex};
 use protocol::{Card, CardQuestion, CardSpec, CardState, CardValue, FieldKind, FormField, StatusProgress};
 use rune::{Color, El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
 use rune_kit::{Select, SelectAppearance};
@@ -125,6 +125,9 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
         }
         CardSpec::Page { title, app, link } => body = crate::apps::card(s, p, body, title, app, link),
         CardSpec::Unknown => body = body.child(hint(p, t!("cards_unknown"))),
+    }
+    if let Some(note) = &card.review {
+        body = body.child(review(p, note, amber));
     }
     if let Some(words) = card.answer.as_ref().and_then(|a| a.text.clone()).filter(|_| !is_secret(card)) {
         body = body.child(answer_row(p, "answer-text", badge_pen(p), &words));
@@ -470,6 +473,24 @@ fn answer_row(p: &Pal, key: &str, mark: El, words: &str) -> El {
         .gap(12.0)
         .child(mark)
         .child(text(words.to_owned()).font(style(15.0, 400.0)).color(p.text).wrap().grow(1.0).min_w(0.0))
+}
+
+/// The bot's reviewer's line: something to look at before answering. It decides nothing, so it reads as a note.
+fn review(p: &Pal, note: &str, amber: Color) -> El {
+    row()
+        .key("card-review")
+        .label(t!("cards_review", note = note))
+        .w_full()
+        .gap(10.0)
+        .child(icon(&TRIANGLE_ALERT, 16.0).color(amber).mt(2.0))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(t!("cards_reviewer")).font(style(13.0, 500.0)).color(p.muted))
+                .child(text(note.to_owned()).font(style(14.0, 400.0)).color(p.text).wrap()),
+        )
 }
 
 fn hint(p: &Pal, words: &str) -> El {

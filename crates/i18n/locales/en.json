@@ -145,6 +145,7 @@
   "instructions_doc_moved": "The document's text changed since it was shown. Look at it again.",
   "reports_to_not_manager": "A bot reports to a manager bot of yours that is not archived.",
   "reports_to_from_manager": "A manager bot reports to no one.",
+  "reviewer_unknown": "The reviewer is either none or Claude.",
   "limit_bot_day": "{bot}'s spending limit for today is reached ({spent} of {limit}). It works again tomorrow, or raise the limit on its page.",
   "limit_bot_month": "{bot}'s spending limit for this month is reached ({spent} of {limit}). It works again next month, or raise the limit on its page.",
   "limit_person_month": "Your spending limit for this month is reached ({spent} of {limit}). The owner or an admin can raise it.",

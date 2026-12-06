@@ -417,6 +417,10 @@ pub struct Bot {
     /// The manager bot it reports to, which answers the questions it asks its person; none when it reports to no one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reports_to: Option<String>,
+    /// A second model that looks at a step waiting on the person's yes: `claude` for Claude's small model; none
+    /// for no reviewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer: Option<String>,
     /// Paused by its owner: it starts no turn and runs no routine until resumed.
     #[serde(default)]
     pub paused: Option<bool>,
@@ -673,6 +677,9 @@ pub struct UpdateBot {
     /// The manager bot it reports to, one of the owner's; empty for none. The owner's alone.
     #[serde(default)]
     pub reports_to: Option<String>,
+    /// The reviewer, `claude` or empty for none. The owner's alone.
+    #[serde(default)]
+    pub reviewer: Option<String>,
     /// Pauses (true) or resumes (false) the bot.
     #[serde(default)]
     pub paused: Option<bool>,
@@ -1106,6 +1113,9 @@ pub struct Card {
     pub created_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_at: Option<i64>,
+    /// The bot's reviewer's line on an approval card: something the person may want to look at before answering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]

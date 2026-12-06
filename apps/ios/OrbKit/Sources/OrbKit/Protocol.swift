@@ -653,6 +653,9 @@ public struct Bot: Codable, Sendable, Equatable {
     public var manager: Bool?
     /// The manager bot it reports to, which answers the questions it asks its person; none when it reports to no one.
     public var reportsTo: String?
+    /// A second model that looks at a step waiting on the person's yes: `claude` for Claude's small model; none
+    /// for no reviewer.
+    public var reviewer: String?
     /// Paused by its owner: it starts no turn and runs no routine until resumed.
     public var paused: Bool?
     /// The bot has a browser of its own to open pages with, driven by the server.
@@ -684,7 +687,7 @@ public struct Bot: Codable, Sendable, Equatable {
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -698,6 +701,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.archived = archived
         self.manager = manager
         self.reportsTo = reportsTo
+        self.reviewer = reviewer
         self.paused = paused
         self.browser = browser
         self.computer = computer
@@ -1394,8 +1398,10 @@ public struct Card: Codable, Sendable, Equatable {
     /// Unix milliseconds.
     public var createdAt: Int64
     public var answeredAt: Int64?
+    /// The bot's reviewer's line on an approval card: something the person may want to look at before answering.
+    public var review: String?
 
-    public init(id: String, chat: String, turn: String, bot: String, spec: CardSpec, state: CardState, answer: CardAnswer? = nil, createdAt: Int64, answeredAt: Int64? = nil) {
+    public init(id: String, chat: String, turn: String, bot: String, spec: CardSpec, state: CardState, answer: CardAnswer? = nil, createdAt: Int64, answeredAt: Int64? = nil, review: String? = nil) {
         self.id = id
         self.chat = chat
         self.turn = turn
@@ -1405,6 +1411,7 @@ public struct Card: Codable, Sendable, Equatable {
         self.answer = answer
         self.createdAt = createdAt
         self.answeredAt = answeredAt
+        self.review = review
     }
 }
 
@@ -2207,6 +2214,8 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var manager: Bool?
     /// The manager bot it reports to, one of the owner's; empty for none. The owner's alone.
     public var reportsTo: String?
+    /// The reviewer, `claude` or empty for none. The owner's alone.
+    public var reviewer: String?
     /// Pauses (true) or resumes (false) the bot.
     public var paused: Bool?
     /// Gives the bot a browser (true) or takes it away (false); the owner's alone.
@@ -2235,7 +2244,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     /// Replaces the bot's always-ask rules. The owner's alone.
     public var askRules: [String]?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2248,6 +2257,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.archived = archived
         self.manager = manager
         self.reportsTo = reportsTo
+        self.reviewer = reviewer
         self.paused = paused
         self.browser = browser
         self.computer = computer

@@ -981,6 +981,13 @@
           ],
           "description": "The manager bot it reports to, which answers the questions it asks its person; none when it reports to no one."
         },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A second model that looks at a step waiting on the person's yes: `claude` for Claude's small model; none\nfor no reviewer."
+        },
         "paused": {
           "type": [
             "boolean",
@@ -2071,6 +2078,13 @@
             "null"
           ],
           "format": "int64"
+        },
+        "review": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot's reviewer's line on an approval card: something the person may want to look at before answering."
         }
       },
       "required": [
@@ -3188,6 +3202,14 @@
             "null"
           ],
           "description": "The manager bot it reports to, one of the owner's; empty for none. The owner's alone.",
+          "default": null
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The reviewer, `claude` or empty for none. The owner's alone.",
           "default": null
         },
         "paused": {

@@ -207,9 +207,9 @@ const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'allow' ORDER BY position)),
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'ask' ORDER BY position)),
     b.project_dir, b.memory, b.tool_selection, b.voice,
-    b.instructions_url, b.instructions_checked_at, b.instructions_error, b.instructions_pending, b.reports_to";
+    b.instructions_url, b.instructions_checked_at, b.instructions_error, b.instructions_pending, b.reports_to, b.reviewer";
 
-/// A bot from the thirty columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the thirty-one columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -244,6 +244,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
             pending: r.get(at + 28),
         }),
         reports_to: r.get::<Option<String>, _>(at + 29).filter(|m| !m.is_empty()),
+        reviewer: r.get::<Option<String>, _>(at + 30).filter(|m| !m.is_empty()),
     }
 }
 
@@ -671,6 +672,17 @@ impl Hub {
         Ok(rows.iter().map(|r| (r.get(0), serde_json::from_str(r.get::<&str, _>(1)).unwrap_or_default())).collect())
     }
 
+    /// The words of the last message a person wrote in `chat`; empty when there is none.
+    pub async fn last_person_text(&self, chat: &str) -> anyhow::Result<String> {
+        let parts: Option<String> = sqlx::query_scalar(
+            "SELECT parts FROM messages WHERE chat = ? AND author_kind = 'person' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        )
+        .bind(chat)
+        .fetch_optional(&self.read)
+        .await?;
+        Ok(parts.map(|p| plain_text(&serde_json::from_str::<Vec<Part>>(&p).unwrap_or_default())).unwrap_or_default())
+    }
+
     /// Whether a file still has these bytes.
     pub async fn file_bytes_used(&self, sha256: &str) -> anyhow::Result<bool> {
         Ok(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM files WHERE sha256 = ?").bind(sha256).fetch_one(&self.read).await? > 0)
@@ -781,6 +793,9 @@ impl Hub {
         }
         if let Some(manager) = &change.reports_to {
             sqlx::query("UPDATE bots SET reports_to = ? WHERE id = ?").bind(Some(manager.as_str()).filter(|m| !m.is_empty())).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(reviewer) = &change.reviewer {
+            sqlx::query("UPDATE bots SET reviewer = ? WHERE id = ?").bind(Some(reviewer.as_str()).filter(|r| !r.is_empty())).bind(id).execute(&mut *tx).await?;
         }
         if let Some(browser) = change.browser {
             sqlx::query("UPDATE bots SET browser = ? WHERE id = ?").bind(browser).bind(id).execute(&mut *tx).await?;
@@ -2004,6 +2019,7 @@ impl Hub {
             answer: None,
             created_at: now_ms(),
             answered_at: None,
+            review: None,
         };
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
         sqlx::query("INSERT INTO cards (id, chat, turn, bot, spec, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -2048,6 +2064,22 @@ impl Hub {
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
         Ok(card)
+    }
+
+    /// Writes the reviewer's line on a card that still waits, and tells the apps. `None` when it no longer waits: the
+    /// person answered first, and a line then would only be noise.
+    pub async fn set_card_review(&self, id: &str, note: &str) -> anyhow::Result<Option<protocol::Card>> {
+        let mut inner = self.inner.lock().await;
+        let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let changed = sqlx::query("UPDATE cards SET review = ? WHERE id = ? AND state = 'pending'").bind(note).bind(id).execute(&mut *tx).await?;
+        if changed.rows_affected() == 0 {
+            return Ok(None);
+        }
+        let card = load_card(&mut tx, id).await?.expect("the card was just changed");
+        let event = write_event(&mut tx, Some(&card.chat), None, |rev| ServerMsg::Card { rev, card: Box::new(card.clone()) }).await?;
+        tx.commit().await?;
+        let _ = self.tx.send(Arc::new(event));
+        Ok(Some(card))
     }
 
     /// Closes a waiting card as `state`, keeping `answer`. `None` when it no longer waits: answered from another
@@ -2354,7 +2386,7 @@ async fn expire_cards(conn: &mut SqliteConnection, chat: Option<&str>) -> anyhow
 }
 
 async fn load_card(conn: &mut SqliteConnection, id: &str) -> anyhow::Result<Option<protocol::Card>> {
-    let row = sqlx::query("SELECT id, chat, turn, bot, spec, state, answer, created_at, answered_at FROM cards WHERE id = ?")
+    let row = sqlx::query("SELECT id, chat, turn, bot, spec, state, answer, created_at, answered_at, review FROM cards WHERE id = ?")
         .bind(id)
         .fetch_optional(conn)
         .await?;
@@ -2369,6 +2401,7 @@ async fn load_card(conn: &mut SqliteConnection, id: &str) -> anyhow::Result<Opti
         answer: r.get::<Option<&str>, _>(6).map(serde_json::from_str).transpose()?,
         created_at: r.get(7),
         answered_at: r.get(8),
+        review: r.get(9),
     }))
 }
 

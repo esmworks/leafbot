@@ -7,6 +7,7 @@ pub mod agents;
 pub mod claude;
 pub mod codex;
 pub mod codezal;
+pub mod complete;
 pub mod script;
 
 use std::path::PathBuf;

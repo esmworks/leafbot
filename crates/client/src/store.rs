@@ -352,6 +352,7 @@ mod tests {
             answer: None,
             created_at: 1,
             answered_at: None,
+            review: None,
         };
         s.apply(ServerMsg::Card { rev: 2, card: Box::new(card.clone()) });
         assert_eq!(s.live("c").unwrap().parts, [Part::Card { id: "k".into() }]);

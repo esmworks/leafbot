@@ -35,6 +35,7 @@ pub mod outbound;
 pub mod project_dir;
 pub mod push;
 pub mod routine_trials;
+pub mod reviewer;
 pub mod routines;
 pub mod run_place;
 pub mod runner;

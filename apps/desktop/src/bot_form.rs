@@ -316,7 +316,7 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, manag
         return out;
     }
     if let Some(mode) = approval(p, f, bot) {
-        out = out.child(mode);
+        out = out.child(mode).children(reviewer(p, f, bot));
     }
     if let Some(bot) = bot.filter(|b| b.approval.as_deref() == Some("ask")) {
         out = out
@@ -456,6 +456,34 @@ fn approval(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
     )
 }
 
+/// Who looks at a step while its approval card waits; offered while the bot asks first, the only time a card waits.
+fn reviewer(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
+    let asking = bot.map_or(f.ask_first, |b| b.approval.as_deref() == Some("ask"));
+    if !asking {
+        return None;
+    }
+    let choices = [(None, t!("bot_form_reviewer_off")), (Some(REVIEWER_CLAUDE), t!("bot_form_reviewer_claude"))];
+    let options: Vec<String> = choices.iter().map(|(_, name)| (*name).to_owned()).collect();
+    let current = choices.iter().find(|(id, _)| *id == f.reviewer.as_deref()).map_or(choices[0].1, |(_, name)| name);
+    let select = Select::new("bot-reviewer", &options)
+        .label(t!("bot_form_reviewer"))
+        .current(Some(current))
+        .appearance(SelectAppearance::Field)
+        .width(HALF_W)
+        .menu_width(HALF_W)
+        .open(f.reviewer_open)
+        .on_toggle(|s: &mut Host| s.bot_panel.reviewer_open = !s.bot_panel.reviewer_open)
+        .on_close(|s: &mut Host| s.bot_panel.reviewer_open = false)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.bot_panel.reviewer_open = false;
+            s.bot_panel.reviewer = choices.iter().find(|(_, name)| *name == chosen).and_then(|(id, _)| id.map(str::to_owned));
+        });
+    Some(labelled(p, "reviewer", t!("bot_form_reviewer"), Some(t!("bot_form_reviewer_hint"))).w(HALF_W).child(mounted(p, select)))
+}
+
+/// The reviewer setting for Claude's small model.
+const REVIEWER_CLAUDE: &str = "claude";
+
 /// The bot's own browser: the switch, and whether this server can run one (which program, or why not).
 fn browser(p: &Pal, f: &BotPanel) -> El {
     let status = f.browser_status.as_ref().map(|st| {
@@ -589,6 +617,7 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         computer_image: (f.computer && !image.is_empty()).then(|| image.to_owned()),
         memory: f.memory_off.then_some(false),
         reports_to: f.reports_to.clone().filter(|_| !f.manager),
+        reviewer: f.reviewer.clone().filter(|_| f.ask_first),
         tools: Some(tool_selection(f)).filter(|t| t.selects()),
         voice: f.voice.clone(),
         ..Default::default()

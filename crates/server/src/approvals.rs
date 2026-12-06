@@ -491,7 +491,7 @@ impl engine::PermissionGate for Gate {
     }
 }
 
-async fn decide(app: &App, chat: &str, bot: &str, owner: &str, secrets: &[String], request: PermissionRequest) -> anyhow::Result<Decision> {
+async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[String], request: PermissionRequest) -> anyhow::Result<Decision> {
     // A chat that may only look is decided by that alone, whatever the bot's own mode; it is read at each request,
     // so a routine held to it since the agent started is held at once.
     if let Some(look) = crate::routine_trials::look_of_chat(app, chat).await? {
@@ -520,7 +520,8 @@ async fn decide(app: &App, chat: &str, bot: &str, owner: &str, secrets: &[String
             description: Some(Text::with(Key::ApprovalRemembered, [("rule", rule.clone())]).render(locale)),
         });
     }
-    let question = Text::with(Key::ApprovalAsk, [("bot", current.name.clone()), ("what", what)]).render(locale);
+    let question = Text::with(Key::ApprovalAsk, [("bot", current.name.clone()), ("what", what.clone())]).render(locale);
+    let step = crate::reviewer::Step { what, detail: detail.clone() };
     let spec = CardSpec::Question {
         questions: vec![CardQuestion { id: APPROVAL.into(), question: cut(&question, 480), detail, options, multiple: false, secret: false }],
     };
@@ -528,7 +529,13 @@ async fn decide(app: &App, chat: &str, bot: &str, owner: &str, secrets: &[String
         Ok(c) => c,
         Err(e) => return Ok(Decision::Deny(format!("Nobody could be asked: {e}"))),
     };
-    Ok(match cards::wait_approval(app, &card).await? {
+    // Beside the card, never before it: the person may answer without waiting for the look, which then ends.
+    let review = crate::reviewer::start(app, chat, &current, &card.id, step, locale);
+    let waited = cards::wait_approval(app, &card).await;
+    if let Some(r) = review {
+        r.abort();
+    }
+    Ok(match waited? {
         Outcome::Answered(a) => match a.text {
             // Words are not a yes; the agent learns them, since they may say what to do instead.
             Some(t) => Decision::Deny(format!("The person did not allow it and wrote instead: {t:?}")),

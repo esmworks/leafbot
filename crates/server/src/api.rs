@@ -413,7 +413,8 @@ async fn update_bot(
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
     let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
-        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.tools.is_some() || change.reports_to.is_some();
+        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.tools.is_some() || change.reports_to.is_some()
+        || change.reviewer.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
@@ -489,6 +490,9 @@ async fn update_bot(
     let linked = change.instructions_url.as_deref().map_or(current.instructions_doc.is_some(), |u| !u.trim().is_empty());
     if linked && change.instructions.is_some() {
         return Err(bad(Key::InstructionsFromDoc));
+    }
+    if change.reviewer.as_deref().is_some_and(|r| !crate::reviewer::known(r)) {
+        return Err(bad(Key::ReviewerUnknown));
     }
     if let Some(manager) = change.reports_to.as_deref().filter(|m| !m.is_empty()) {
         let manages = change.manager.unwrap_or(current.manager == Some(true));
