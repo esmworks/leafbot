@@ -610,6 +610,11 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
     })
 }
 
+/// Whether a paired Telegram link writes into `chat`: cards other than questions and forms do not show there.
+pub(crate) async fn linked(app: &App, chat: &str) -> bool {
+    link_of(app, chat).await.is_some()
+}
+
 /// The paired link writing into `chat`, if one does.
 async fn link_of(app: &App, chat: &str) -> Option<Link> {
     let bot: Option<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE chat = ? AND paired_user IS NOT NULL AND tg_chat IS NOT NULL")
