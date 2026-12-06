@@ -257,6 +257,7 @@ pub enum Loaded {
     /// A page of an open table's rows.
     TableOpened(protocol::TableRows),
     Dashboards(Vec<protocol::Dashboard>),
+    Apps(Vec<protocol::PageApp>),
     TaskSaved(protocol::Task),
     TaskGone(String),
     /// A server that answered with the key it was given, and the name it knows the person by.
@@ -423,6 +424,7 @@ impl Host {
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
             Loaded::TableOpened(rows) => self.table_opened(rows),
             Loaded::Dashboards(list) => self.dashboards_loaded(list),
+            Loaded::Apps(list) => self.apps_loaded(list),
             Loaded::TaskSaved(task) => self.task_saved(task),
             Loaded::TaskGone(id) => self.task_gone(id),
             Loaded::ServerAdded(remote, me) => self.server_added(remote, me),

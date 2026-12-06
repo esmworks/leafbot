@@ -1,7 +1,5 @@
 {
   "today_answer": "Responder",
-  "today_apps_missing": "Os apps ainda não estão neste servidor.",
-  "today_apps_missing_words": "Para guardar os pequenos apps que os seus bots criam e abri-los daqui, o servidor primeiro precisa conseguir armazená-los e mostrá-los.",
   "today_asking": "{{name}} está perguntando",
   "today_back": "Voltar",
   "today_bots": "O que os bots fizeram",

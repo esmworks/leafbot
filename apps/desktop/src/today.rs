@@ -1,5 +1,5 @@
 //! The pages the list's bottom bar opens: the day (what waits for the person, what their bots did, how their
-//! routines ran), and the ones this server does not have yet, which say so plainly.
+//! routines ran) here, and the others, each drawn by a module of its own.
 
 use protocol::{CardSpec, RoutineRun, RunStatus, Today};
 use rune::tok::type_;
@@ -79,7 +79,10 @@ impl Host {
                 self.dashboards.read = false;
                 self.ask_dashboards();
             }
-            _ => {}
+            Tool::Apps => {
+                self.apps.read = false;
+                self.ask_apps();
+            }
         }
         self.rebuild();
     }
@@ -105,6 +108,7 @@ pub(crate) fn read(s: &Host) -> bool {
         Screen::Tool(Tool::Tasks) => s.board.read,
         Screen::Tool(Tool::Meetings) => crate::meetings::read(s),
         Screen::Tool(Tool::Boards) => s.dashboards.read,
+        Screen::Tool(Tool::Apps) => s.apps.read,
         _ => true,
     }
 }
@@ -130,29 +134,16 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
     if tool == Tool::Boards {
         return crate::dashboards::view(s, p, header);
     }
+    if tool == Tool::Apps {
+        return crate::apps::view(s, p, header);
+    }
     let sections = match tool {
         Tool::Today => day(s, p),
-        Tool::Tasks | Tool::Meetings | Tool::Boards => vec![],
-        Tool::Apps => missing(p, t!("today_apps_missing"), t!("today_apps_missing_words")),
+        Tool::Tasks | Tool::Meetings | Tool::Boards | Tool::Apps => vec![],
         // Keşfet is drawn over the whole window (`discover::window`).
         Tool::Discover => vec![],
     };
     page(s, p, header, sections)
-}
-
-fn missing(p: &Pal, title: &str, words: &str) -> Vec<El> {
-    vec![
-        col()
-            .key("tool-missing")
-            .w_full()
-            .px(20.0)
-            .py(18.0)
-            .gap(6.0)
-            .radius(16.0)
-            .border(1.0, p.border_muted)
-            .child(text(title.to_owned()).font(TextStyle::new(15.0, 600.0)).color(p.text).wrap())
-            .child(text(words.to_owned()).color(p.muted).wrap()),
-    ]
 }
 
 fn day(s: &Host, p: &Pal) -> Vec<El> {

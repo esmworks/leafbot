@@ -238,6 +238,7 @@
   "meeting_no_minutes": "Tutanak henüz yazılmadı.",
   "no_such_table": "Böyle bir tablo yok.",
   "no_such_dashboard": "Böyle bir pano yok.",
+  "no_such_app": "Böyle bir uygulama yok.",
   "approval_ask": "{bot} şunu yapmak istiyor: {what}",
   "approval_allow": "İzin ver",
   "approval_deny": "Reddet",

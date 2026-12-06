@@ -1,7 +1,5 @@
 {
   "today_answer": "Answer",
-  "today_apps_missing": "Apps are not on this server yet.",
-  "today_apps_missing_words": "To save the small apps your bots make and open them from here, the server first has to be able to store and show them.",
   "today_asking": "{{name}} is asking",
   "today_back": "Back",
   "today_bots": "What your bots did",

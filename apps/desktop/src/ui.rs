@@ -106,6 +106,7 @@ pub(crate) enum YesFor {
     DeleteMeeting(String),
     DeleteTable(String),
     DeleteDashboard(String),
+    DeleteApp(String),
     /// A bot's computer and the files in it, by the bot's id.
     ResetComputer(String),
     /// A saved server, by id: this app forgets it and its key.
@@ -359,6 +360,7 @@ impl Host {
             YesFor::DeleteMeeting(id) => self.meeting_deleted(id),
             YesFor::DeleteTable(id) => self.table_deleted(id),
             YesFor::DeleteDashboard(id) => self.dashboard_deleted(id),
+            YesFor::DeleteApp(id) => self.app_deleted(id),
             YesFor::ResetComputer(bot) => {
                 self.act(async move {
                     api.reset_computer(&bot).await?;

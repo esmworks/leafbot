@@ -1326,12 +1326,29 @@ public struct CardSpecStatus: Codable, Sendable, Equatable {
     }
 }
 
+public struct CardSpecPage: Codable, Sendable, Equatable {
+    public var title: String
+    /// The app it is ([`PageApp::id`]), saved among the person's apps or not yet.
+    public var app: String
+    /// Where the page opens, a path on the server ([`PageApp::link`]).
+    public var link: String
+
+    public init(title: String, app: String, link: String) {
+        self.title = title
+        self.app = app
+        self.link = link
+    }
+}
+
 public enum CardSpec: Codable, Sendable, Equatable {
     /// One to three questions; each is answered by choosing among its options or, without options, in words.
     case question(CardSpecQuestion)
     case form(CardSpecForm)
     /// What the bot is doing; nothing to answer.
     case status(CardSpecStatus)
+    /// A page the bot made (an HTML file in its folder), to open in a browser and keep among the person's apps.
+    /// Nothing to answer.
+    case page(CardSpecPage)
     /// A `kind` this app does not know yet.
     case unknown(String)
 
@@ -1343,6 +1360,7 @@ public enum CardSpec: Codable, Sendable, Equatable {
         case "question": self = .question(try CardSpecQuestion(from: decoder))
         case "form": self = .form(try CardSpecForm(from: decoder))
         case "status": self = .status(try CardSpecStatus(from: decoder))
+        case "page": self = .page(try CardSpecPage(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -1353,6 +1371,7 @@ public enum CardSpec: Codable, Sendable, Equatable {
         case .question(let v): try c.encode("question", forKey: .tag); try v.encode(to: encoder)
         case .form(let v): try c.encode("form", forKey: .tag); try v.encode(to: encoder)
         case .status(let v): try c.encode("status", forKey: .tag); try v.encode(to: encoder)
+        case .page(let v): try c.encode("page", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -2788,6 +2807,42 @@ public struct TileBar: Codable, Sendable, Equatable {
     public init(label: String, value: Double) {
         self.label = label
         self.value = value
+    }
+}
+
+/// `GET /api/apps`: the pages the person saved among their apps, the newest change first.
+public struct PageApps: Codable, Sendable, Equatable {
+    public var apps: [PageApp]
+
+    public init(apps: [PageApp]) {
+        self.apps = apps
+    }
+}
+
+/// A page a bot made, kept with the data it stores. Each is its person's own: a bot shows it in a chat, and the person
+/// (or the bot, when asked) saves it among their apps.
+public struct PageApp: Codable, Sendable, Equatable {
+    public var id: String
+    /// The bot that made it; none once that bot is deleted (the app stays).
+    public var bot: String?
+    public var name: String
+    /// Where the page opens: a path on the server whose secret part stands for the person, for this page only. The
+    /// page cannot reach anything else of theirs.
+    public var link: String
+    /// When it was saved among the person's apps; none while it is only shown in a chat.
+    public var savedAt: Int64?
+    /// How many values the page keeps.
+    public var kept: Int64?
+    public var updatedAt: Int64
+
+    public init(id: String, bot: String? = nil, name: String, link: String, savedAt: Int64? = nil, kept: Int64? = nil, updatedAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.name = name
+        self.link = link
+        self.savedAt = savedAt
+        self.kept = kept
+        self.updatedAt = updatedAt
     }
 }
 

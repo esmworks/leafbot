@@ -238,6 +238,7 @@
   "meeting_no_minutes": "The minutes are not written yet.",
   "no_such_table": "No such table.",
   "no_such_dashboard": "No such dashboard.",
+  "no_such_app": "No such app.",
   "approval_ask": "{bot} wants to: {what}",
   "approval_allow": "Allow",
   "approval_deny": "Deny",

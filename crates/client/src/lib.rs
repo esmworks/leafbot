@@ -358,6 +358,20 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/dashboards/{id}")))).await
     }
 
+    /// The pages the person keeps among their apps.
+    pub async fn apps(&self) -> anyhow::Result<protocol::PageApps> {
+        self.call(self.http.get(self.url("/api/apps"))).await
+    }
+
+    /// Keeps a page a bot showed among the person's apps.
+    pub async fn save_app(&self, id: &str) -> anyhow::Result<protocol::PageApp> {
+        self.call(self.http.post(self.url(&format!("/api/apps/{id}/save")))).await
+    }
+
+    pub async fn delete_app(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/apps/{id}")))).await
+    }
+
     /// The person's tasks, the newest first.
     pub async fn tasks(&self) -> anyhow::Result<protocol::Tasks> {
         self.call(self.http.get(self.url("/api/tasks"))).await

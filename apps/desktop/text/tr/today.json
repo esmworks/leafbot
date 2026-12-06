@@ -1,7 +1,5 @@
 {
   "today_answer": "Yanıtla",
-  "today_apps_missing": "Uygulamalar bu sunucuda henüz yok.",
-  "today_apps_missing_words": "Botların yaptığı küçük uygulamaları kaydedip buradan açmak için önce sunucunun onları saklayıp gösterebilmesi gerekiyor.",
   "today_asking": "{{name}} soruyor",
   "today_back": "Geri",
   "today_bots": "Botların yaptıkları",
