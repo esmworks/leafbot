@@ -76,6 +76,21 @@ fn process_alive(pid: u32) -> bool {
     std::process::Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success()
 }
 
+/// The processes of group `pgid` that still run. An ended helper whose parent died first stays listed as a zombie
+/// until the system's first process collects it, which a container's may never do; it no longer runs.
+fn running_in_group(pgid: u32) -> Vec<String> {
+    let group = std::process::Command::new("pgrep").args(["-g", &pgid.to_string()]).output().unwrap();
+    String::from_utf8_lossy(&group.stdout)
+        .split_whitespace()
+        .filter(|pid| {
+            let stat = std::process::Command::new("ps").args(["-o", "stat=", "-p", pid]).output().unwrap();
+            let stat = String::from_utf8_lossy(&stat.stdout);
+            !stat.trim().is_empty() && !stat.trim_start().starts_with('Z')
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
 #[tokio::test]
 async fn the_tools_come_only_with_the_setting_and_refuse_what_is_not_a_web_page() {
     let dir = tempfile::tempdir().unwrap();
@@ -194,7 +209,7 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     s.shutdown().await;
     for pid in last {
         assert!(!process_alive(pid), "browser {pid} outlived the server");
-        let group = std::process::Command::new("pgrep").args(["-g", &pid.to_string()]).output().unwrap();
-        assert!(String::from_utf8_lossy(&group.stdout).trim().is_empty(), "the browser's helpers outlived the server");
+        let running = running_in_group(pid);
+        assert!(running.is_empty(), "the browser's helpers {running:?} outlived the server");
     }
 }
