@@ -1,0 +1,773 @@
+//! A computer of a bot's own: a Docker container the server keeps for it. Made from the server's desktop image it is a
+//! Linux desktop (screen, browser, terminal, office) the owner watches and takes over from the app, and the bot uses
+//! through the `computer_*` tools: commands, files, and the screen with its mouse and keyboard. Docker is driven
+//! through its command line, so a remote Docker context works as well as a local daemon. The container is made when
+//! the bot first needs it or the owner wakes it, keeps the bot's files in a named volume, is put to sleep when nobody
+//! used it for a while and when the server stops, and is removed when the owner takes the computer away. Nothing of the
+//! server's disk and not the Docker socket is ever given to it.
+
+pub mod browser_link;
+pub mod desk;
+pub mod image;
+pub mod pipe;
+pub mod rfb_filter;
+pub mod screen;
+pub mod screen_tools;
+pub mod tools;
+
+use crate::App;
+use anyhow::{Context, bail};
+use i18n::{Key, Locale, Text};
+use protocol::ComputerPhase;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::process::Command;
+use tokio::sync::Mutex;
+
+pub use tools::{call, enabled, is_tool, offered};
+
+/// The environment variable naming the docker program to run.
+pub const ENV: &str = "OPENRUSTBOT_DOCKER";
+/// A computer nobody used for this long is stopped.
+pub const IDLE: Duration = Duration::from_secs(30 * 60);
+/// What a command is given by default, and the most it may ask for.
+pub(crate) const RUN_DEFAULT: u64 = 120;
+pub(crate) const RUN_MAX: u64 = 900;
+/// Docker's own housekeeping calls, and making a computer (which may pull an image).
+pub(crate) const QUICK: Duration = Duration::from_secs(60);
+pub(crate) const CREATE: Duration = Duration::from_secs(600);
+/// How much of a command's output, a file read or a file written is kept or taken.
+pub(crate) const OUT_MAX: usize = 12_000;
+pub(crate) const READ_MAX: usize = 200_000;
+pub(crate) const WRITE_MAX: usize = 2 << 20;
+
+// ---- Finding docker -------------------------------------------------------------------------------------------
+
+/// Why docker cannot be used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unavailable {
+    NotFound,
+    /// `OPENRUSTBOT_DOCKER` names a path that is not a file.
+    Missing(PathBuf),
+    /// Docker is there, but its daemon does not answer.
+    Down(String),
+}
+
+impl Unavailable {
+    pub fn text(&self) -> Text {
+        match self {
+            Unavailable::NotFound => Key::ComputerNotFound.into(),
+            Unavailable::Missing(p) => {
+                Text::with(Key::ComputerMissing, [("path", p.display().to_string())])
+            }
+            Unavailable::Down(why) => Text::with(Key::ComputerDown, [("why", why.clone())]),
+        }
+    }
+}
+
+/// The program to run: the one `OPENRUSTBOT_DOCKER` names, else `docker` on `PATH`.
+fn find_docker(
+    given: Option<std::ffi::OsString>,
+    path: Option<std::ffi::OsString>,
+) -> Result<PathBuf, Unavailable> {
+    if let Some(given) = given.filter(|g| !g.is_empty()) {
+        let p = PathBuf::from(given);
+        return if p.is_file() {
+            Ok(p)
+        } else {
+            Err(Unavailable::Missing(p))
+        };
+    }
+    let dirs: Vec<PathBuf> = path
+        .as_deref()
+        .map(|p| std::env::split_paths(p).collect())
+        .unwrap_or_default();
+    dirs.iter()
+        .map(|d| d.join("docker"))
+        .find(|c| runs(c))
+        .ok_or(Unavailable::NotFound)
+}
+
+fn runs(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// An image name docker takes as a name and not as one of its own options.
+pub fn valid_image(image: &str) -> bool {
+    let ok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | ':' | '@' | '-');
+    (1..=200).contains(&image.len()) && image.chars().all(ok) && !image.starts_with(['-', '/'])
+}
+
+fn valid_bot_id(bot: &str) -> bool {
+    !bot.is_empty()
+        && bot
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn container_name(bot: &str) -> anyhow::Result<String> {
+    if !valid_bot_id(bot) {
+        bail!("This bot has no usable id.");
+    }
+    Ok(format!("openrustbot-{bot}"))
+}
+
+fn volume_name(bot: &str) -> String {
+    format!("openrustbot-{bot}-home")
+}
+
+// ---- Running docker ----------------------------------------------------------------------------------------------
+
+/// How much of a stream to keep: its end, or its beginning.
+#[derive(Clone, Copy)]
+enum Keep {
+    Tail(usize),
+    Head(usize),
+}
+
+#[derive(Default)]
+struct Collected {
+    bytes: Vec<u8>,
+    /// How many bytes were read and not kept.
+    dropped: usize,
+}
+
+impl Collected {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.bytes).into_owned()
+    }
+}
+
+/// Reads to the end into `into`, keeping only what `keep` says, so a command that prints for ever costs no memory and
+/// what was read is there even when the reading is given up.
+async fn collect_into(
+    mut from: impl AsyncRead + Unpin,
+    keep: Keep,
+    into: Arc<StdMutex<Collected>>,
+) {
+    let mut buf = vec![0u8; 16 * 1024];
+    while let Ok(n) = from.read(&mut buf).await {
+        if n == 0 {
+            break;
+        }
+        let mut got = into.lock().unwrap();
+        match keep {
+            Keep::Head(max) => {
+                let room = max.saturating_sub(got.bytes.len()).min(n);
+                got.bytes.extend_from_slice(&buf[..room]);
+                got.dropped += n - room;
+            }
+            Keep::Tail(max) => {
+                got.bytes.extend_from_slice(&buf[..n]);
+                if got.bytes.len() > max * 2 {
+                    let cut = got.bytes.len() - max;
+                    got.bytes.drain(..cut);
+                    got.dropped += cut;
+                }
+            }
+        }
+    }
+    if let Keep::Tail(max) = keep {
+        let mut got = into.lock().unwrap();
+        if got.bytes.len() > max {
+            let cut = got.bytes.len() - max;
+            got.bytes.drain(..cut);
+            got.dropped += cut;
+        }
+    }
+}
+
+fn taken(from: &Arc<StdMutex<Collected>>) -> Collected {
+    std::mem::take(&mut *from.lock().unwrap())
+}
+
+struct Out {
+    /// None when the program was killed.
+    code: Option<i32>,
+    stdout: Collected,
+    stderr: Collected,
+    timed_out: bool,
+}
+
+impl Out {
+    fn ok(&self) -> bool {
+        self.code == Some(0) && !self.timed_out
+    }
+}
+
+struct Run {
+    bin: PathBuf,
+    args: Vec<String>,
+    stdin: Option<Vec<u8>>,
+    limit: Duration,
+    out: Keep,
+    err: Keep,
+}
+
+impl Run {
+    fn new(bin: &Path, args: &[&str], limit: Duration) -> Self {
+        Run {
+            bin: bin.to_owned(),
+            args: args.iter().map(|a| (*a).to_owned()).collect(),
+            stdin: None,
+            limit,
+            out: Keep::Tail(OUT_MAX),
+            err: Keep::Tail(OUT_MAX),
+        }
+    }
+
+    async fn go(self) -> anyhow::Result<Out> {
+        let mut command = Command::new(&self.bin);
+        command
+            .args(&self.args)
+            .kill_on_drop(true)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        command.stdin(if self.stdin.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        });
+        let mut child = command
+            .spawn()
+            .with_context(|| format!("Cannot start {}", self.bin.display()))?;
+        if let (Some(data), Some(mut stdin)) = (self.stdin, child.stdin.take()) {
+            // A command that ends before it reads everything closes the pipe; that is its answer, not an error.
+            tokio::spawn(async move {
+                let _ = stdin.write_all(&data).await;
+                let _ = stdin.shutdown().await;
+            });
+        }
+        let (stdout, stderr) = (
+            Arc::new(StdMutex::new(Collected::default())),
+            Arc::new(StdMutex::new(Collected::default())),
+        );
+        let out = tokio::spawn(collect_into(
+            child.stdout.take().context("no output")?,
+            self.out,
+            stdout.clone(),
+        ));
+        let err = tokio::spawn(collect_into(
+            child.stderr.take().context("no output")?,
+            self.err,
+            stderr.clone(),
+        ));
+        let waited = tokio::time::timeout(self.limit, child.wait()).await;
+        let timed_out = waited.is_err();
+        let code = match waited {
+            Ok(status) => status?.code(),
+            Err(_) => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                None
+            }
+        };
+        // What was read before the end is kept; a stream something else still holds open is not waited for.
+        let end = tokio::time::Instant::now() + Duration::from_secs(1);
+        let _ = tokio::time::timeout_at(end, async {
+            let _ = tokio::join!(out, err);
+        })
+        .await;
+        Ok(Out {
+            code,
+            stdout: taken(&stdout),
+            stderr: taken(&stderr),
+            timed_out,
+        })
+    }
+}
+
+/// The last lines docker said, in a few words.
+fn brief(text: &str) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let joined = lines[lines.len().saturating_sub(3)..].join(" | ");
+    let cut: String = joined.chars().take(400).collect();
+    if cut.is_empty() {
+        "no message".into()
+    } else {
+        cut
+    }
+}
+
+// ---- Computers of the bots ----------------------------------------------------------------------------------------
+
+/// How long a bot's step waits for the computer's image to be built before it is told to come back: within the
+/// engines' own limit on one tool call.
+const BUILD_WAIT: Duration = Duration::from_secs(8 * 60);
+/// How long a desktop's screen is given to come up after its container started.
+const SCREEN_UP: Duration = Duration::from_secs(30);
+
+/// The computers of the bots, as far as this server knows them.
+pub struct Computers {
+    docker: StdMutex<Option<PathBuf>>,
+    /// One start at a time per bot.
+    starts: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    desks: StdMutex<HashMap<String, desk::Desk>>,
+    /// The viewers whose screen of each bot's computer is open now.
+    screens: StdMutex<HashMap<String, Vec<String>>>,
+    /// Goes up whenever a computer changes; steps waiting for control read it.
+    changed: tokio::sync::watch::Sender<u64>,
+    /// The screens each chat's bot looked at lately, to stop a bot going round in circles.
+    watches: StdMutex<HashMap<String, screen_tools::ScreenWatch>>,
+    pub image: image::Image,
+}
+
+impl Default for Computers {
+    fn default() -> Self {
+        Computers {
+            docker: Default::default(),
+            starts: Default::default(),
+            desks: Default::default(),
+            screens: Default::default(),
+            changed: tokio::sync::watch::Sender::new(0),
+            watches: Default::default(),
+            image: Default::default(),
+        }
+    }
+}
+
+/// How long a start may wait for the image to be built.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Patience {
+    /// A bot's step: told to come back when the first build takes long.
+    Step,
+    /// The owner woke it: as long as the build takes.
+    Wake,
+}
+
+impl Computers {
+    /// Uses this docker program instead of looking one up (the setting that stands for `OPENRUSTBOT_DOCKER`).
+    pub fn use_docker(&self, program: PathBuf) {
+        *self.docker.lock().unwrap() = Some(program);
+    }
+
+    fn binary(&self) -> Result<PathBuf, Unavailable> {
+        let given = self.docker.lock().unwrap().clone().map(Into::into).or_else(|| std::env::var_os(ENV));
+        find_docker(given, std::env::var_os("PATH"))
+    }
+
+    pub(crate) fn bin(&self) -> anyhow::Result<PathBuf> {
+        self.binary().map_err(|why| anyhow::anyhow!("{}", why.text().render(Locale::En)))
+    }
+
+    async fn start_lock(&self, bot: &str) -> Arc<Mutex<()>> {
+        self.starts.lock().await.entry(bot.to_owned()).or_default().clone()
+    }
+
+    /// Whether docker is there and answers, for the bot page.
+    pub async fn status(&self, locale: Locale) -> protocol::ComputerStatus {
+        let default_image = image::TAG.clone();
+        let bin = match self.binary() {
+            Ok(b) => b,
+            Err(why) => {
+                return protocol::ComputerStatus { available: false, binary: None, reason: Some(why.text().render(locale)), default_image };
+            }
+        };
+        let shown = Some(bin.display().to_string());
+        let answered = Run::new(&bin, &["version", "--format", "{{.Server.Version}}"], Duration::from_secs(10)).go().await;
+        let down = match answered {
+            Ok(out) if out.ok() => {
+                return protocol::ComputerStatus { available: true, binary: shown, reason: None, default_image };
+            }
+            Ok(out) if out.timed_out => "no answer in 10 seconds".to_owned(),
+            Ok(out) => brief(&out.stderr.text()),
+            Err(e) => e.to_string(),
+        };
+        protocol::ComputerStatus { available: false, binary: shown, reason: Some(Unavailable::Down(down).text().render(locale)), default_image }
+    }
+
+    /// Makes sure the bot's container exists and runs, and gives its name.
+    pub(crate) async fn ensure(&self, app: &App, bot: &str, patience: Patience) -> anyhow::Result<String> {
+        let name = container_name(bot)?;
+        let lock = self.start_lock(bot).await;
+        let _one = lock.lock().await;
+        self.touch(bot);
+        if self.is_running(bot) {
+            return Ok(name);
+        }
+        self.set_status(app, bot, ComputerPhase::Starting, None);
+        match self.bring_up(app, bot, &name, patience).await {
+            Ok(desktop) => {
+                self.with_desk(bot, |d| d.desktop = Some(desktop));
+                self.set_status(app, bot, ComputerPhase::Running, None);
+                Ok(name)
+            }
+            Err(e) => {
+                self.set_status(app, bot, ComputerPhase::Off, Some(format!("{e:#}")));
+                Err(e)
+            }
+        }
+    }
+
+    /// Starts the computer in the background, for the owner who woke it from the app.
+    pub fn wake(app: &Arc<App>, bot: &str) {
+        let (app, bot) = (app.clone(), bot.to_owned());
+        tokio::spawn(async move {
+            if let Err(e) = app.computers.ensure(&app, &bot, Patience::Wake).await {
+                tracing::info!(bot, "the computer did not wake: {e:#}");
+            }
+        });
+    }
+
+    /// Makes or starts the container; says whether it has the desktop.
+    async fn bring_up(&self, app: &App, bot: &str, name: &str, patience: Patience) -> anyhow::Result<bool> {
+        let bin = self.bin()?;
+        let (owner, image) = match app.hub.bot(bot).await? {
+            Some((owner, b)) => (owner, b.computer_image.filter(|i| !i.trim().is_empty()).unwrap_or_else(|| image::TAG.clone())),
+            None => bail!("This bot is gone."),
+        };
+        if !valid_image(&image) {
+            bail!("{image:?} is not an image name.");
+        }
+        if image == *image::TAG && !self.image.begin(&bin).await {
+            // The owner's app shows that the first build is under way.
+            self.changed(app, bot);
+            let wait = match patience {
+                Patience::Step => Some(BUILD_WAIT),
+                Patience::Wake => None,
+            };
+            self.image.ready(&bin, wait).await?;
+        }
+        let seen = Run::new(&bin, &["inspect", "--type", "container", "--format", "{{.State.Running}} {{.Config.Image}}", name], QUICK).go().await?;
+        let stderr = seen.stderr.text();
+        if seen.ok() {
+            let text = seen.stdout.text();
+            let (running, current) = text.trim().split_once(' ').unwrap_or((text.trim(), ""));
+            if current != image {
+                // Another image (the owner chose one, or the server's desktop changed); the files are in the volume and stay.
+                self.docker_ok(&bin, &["rm", "-f", name], QUICK, "The old computer could not be removed").await?;
+                self.create(app, &bin, bot, &owner, name, &image).await?;
+            } else if running != "true" {
+                self.docker_ok(&bin, &["start", name], QUICK, "The computer could not be started again").await?;
+            }
+        } else if !seen.timed_out && stderr.contains("No such") {
+            self.create(app, &bin, bot, &owner, name, &image).await?;
+        } else if seen.timed_out {
+            bail!("{}", Unavailable::Down("no answer in 60 seconds".into()).text().render(Locale::En));
+        } else {
+            bail!("{}", Unavailable::Down(brief(&stderr)).text().render(Locale::En));
+        }
+        let desktop = has_desktop(&bin, &image).await;
+        if desktop {
+            screen_up(&bin, name).await?;
+        }
+        Ok(desktop)
+    }
+
+    async fn docker_ok(&self, bin: &Path, args: &[&str], limit: Duration, said: &str) -> anyhow::Result<Out> {
+        let out = Run::new(bin, args, limit).go().await?;
+        if out.timed_out {
+            bail!("{said}: docker did not answer in {} seconds.", limit.as_secs());
+        }
+        if !out.ok() {
+            bail!("{said}: {}", brief(&out.stderr.text()));
+        }
+        Ok(out)
+    }
+
+    /// A new container with the limits and nothing of the host in it: no mounts but the bot's own volume, no
+    /// privileges, and not the Docker socket. A desktop gets room for its browser (its shared memory, more processes)
+    /// and the owner's language and the server's time zone for its menus and clock; another image only sleeps until a
+    /// command comes.
+    async fn create(&self, app: &App, bin: &Path, bot: &str, owner: &str, name: &str, image: &str) -> anyhow::Result<()> {
+        let desktop = has_desktop(bin, image).await;
+        let label = format!("openrustbot.bot={bot}");
+        let volume = format!("{}:/root", volume_name(bot));
+        let lang = format!("LANG={}", match app.locale_of(owner) {
+            Locale::Tr => "tr_TR.UTF-8",
+            _ => "en_US.UTF-8",
+        });
+        let zone = crate::usage::settings(app).await.map(|s| s.timezone).unwrap_or_else(|_| "UTC".into());
+        let zone = format!("TZ={}", if zone.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c)) { zone } else { "UTC".into() });
+        let mut args: Vec<&str> = vec!["run", "-d", "--name", name, "--label", &label, "--init", "--network", "bridge", "-v", &volume];
+        if desktop {
+            // A fixed host name: the browser's profile lock names the host, and a computer made again must still open it.
+            args.extend(["--hostname", "computer", "--memory", "4g", "--cpus", "2", "--pids-limit", "4096", "--shm-size", "1g", "-e", &lang, "-e", &zone, image]);
+        } else {
+            args.extend(["--memory", "1g", "--cpus", "1", "--pids-limit", "256", image, "sleep", "infinity"]);
+        }
+        let out = Run::new(bin, &args, CREATE).go().await?;
+        if out.timed_out {
+            // A half-made container (or a pull still running) is no use to anybody.
+            let _ = Run::new(bin, &["rm", "-f", name], QUICK).go().await;
+            bail!("The computer was not ready in {} seconds; is {image} being downloaded very slowly?", CREATE.as_secs());
+        }
+        if !out.ok() {
+            bail!("The computer could not be made from {image}: {}", brief(&out.stderr.text()));
+        }
+        Ok(())
+    }
+
+    /// Stops the bot's container, keeping it and its files.
+    pub async fn stop(&self, app: &App, bot: &str) {
+        let lock = self.start_lock(bot).await;
+        let _one = lock.lock().await;
+        self.stop_running(app, bot).await;
+    }
+
+    async fn stop_running(&self, app: &App, bot: &str) {
+        if !self.is_running(bot) {
+            return;
+        }
+        self.set_status(app, bot, ComputerPhase::Off, None);
+        if let (Ok(bin), Ok(name)) = (self.bin(), container_name(bot)) {
+            let _ = Run::new(&bin, &["stop", "--time", "3", &name], QUICK).go().await;
+        }
+    }
+
+    /// Puts to sleep the computers nobody has used for `idle` (see `sleepy`).
+    pub async fn stop_idle(&self, app: &App, idle: Duration) {
+        let bots: Vec<String> = self.desks.lock().unwrap().keys().cloned().collect();
+        for bot in bots {
+            if !self.sleepy(&bot, idle) {
+                continue;
+            }
+            // One being started now is not idle.
+            let lock = self.start_lock(&bot).await;
+            let Ok(_one) = lock.try_lock() else { continue };
+            if self.sleepy(&bot, idle) {
+                self.stop_running(app, &bot).await;
+            }
+        }
+    }
+
+    /// Stops every computer, when the server stops.
+    pub async fn stop_all(&self, app: &App) {
+        let bots: Vec<String> = self.desks.lock().unwrap().keys().cloned().collect();
+        for bot in bots {
+            self.stop(app, &bot).await;
+        }
+    }
+
+    /// Removes the bot's container, and its files too when `files` is set. Nothing to remove is no failure.
+    pub async fn remove(&self, app: &App, bot: &str, files: bool) -> anyhow::Result<()> {
+        let name = container_name(bot)?;
+        let lock = self.start_lock(bot).await;
+        let _one = lock.lock().await;
+        if self.is_running(bot) {
+            self.set_status(app, bot, ComputerPhase::Off, None);
+        }
+        let bin = self.bin()?;
+        let out = Run::new(&bin, &["rm", "--force", &name], QUICK).go().await?;
+        if !out.ok() && !out.stderr.text().contains("No such") {
+            bail!("The computer could not be removed: {}", brief(&out.stderr.text()));
+        }
+        if files {
+            let volume = volume_name(bot);
+            let out = Run::new(&bin, &["volume", "rm", "--force", &volume], QUICK).go().await?;
+            if !out.ok() && !out.stderr.text().contains("No such") {
+                bail!("The computer's files could not be removed: {}", brief(&out.stderr.text()));
+            }
+        }
+        Ok(())
+    }
+
+    /// The container is gone or stopped behind our back: docker says so and the command never ran.
+    fn forget_if_gone(&self, app: &App, bot: &str, out: &Out) -> bool {
+        let said = out.stderr.text();
+        let gone = !out.ok()
+            && said.contains("Error response from daemon")
+            && (said.contains("No such container") || said.contains("is not running") || said.contains("is paused"));
+        if gone {
+            self.set_status(app, bot, ComputerPhase::Off, None);
+        }
+        gone
+    }
+
+    /// Runs docker in the bot's container, making or restarting the container first and once more if it was gone. A
+    /// step waits while a person has control, and counts as the bot at work while it runs.
+    async fn in_container(&self, app: &App, bot: &str, build: impl FnMut(&Path, &str) -> Run) -> anyhow::Result<Out> {
+        self.wait_hand_back(app, bot).await?;
+        self.run_in(app, bot, build).await
+    }
+
+    /// As `in_container`, but not run at all (none) when a person had control and had to be waited for: a screen step
+    /// was aimed at a screen they may have changed.
+    async fn in_container_unless_taken(&self, app: &App, bot: &str, build: impl FnMut(&Path, &str) -> Run) -> anyhow::Result<Option<Out>> {
+        if self.wait_hand_back(app, bot).await? {
+            return Ok(None);
+        }
+        self.run_in(app, bot, build).await.map(Some)
+    }
+
+    async fn run_in(&self, app: &App, bot: &str, mut build: impl FnMut(&Path, &str) -> Run) -> anyhow::Result<Out> {
+        let _busy = self.hold(app, bot);
+        for attempt in 0..2 {
+            let name = self.ensure(app, bot, Patience::Step).await?;
+            let bin = self.bin()?;
+            let out = build(&bin, &name).go().await?;
+            if attempt == 0 && self.forget_if_gone(app, bot, &out) {
+                continue;
+            }
+            self.touch(bot);
+            return Ok(out);
+        }
+        unreachable!("the second attempt returns")
+    }
+
+    async fn run_command(&self, app: &App, bot: &str, command: &str, seconds: u64) -> anyhow::Result<String> {
+        let marker = format!("ORB_RUN={}", crate::new_id());
+        let limit = Duration::from_secs(seconds);
+        let out = self
+            .in_container(app, bot, |bin, name| Run::new(bin, &["exec", "-w", "/root", "-e", &marker, name, "sh", "-lc", command], limit))
+            .await?;
+        if out.timed_out {
+            // Killing docker's client leaves the command running in the container: find it by the mark it carries.
+            let name = container_name(bot)?;
+            let id = marker.trim_start_matches("ORB_RUN=");
+            let script = r#"for p in /proc/[0-9]*; do if tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -qx "ORB_RUN=$1"; then kill -KILL "${p#/proc/}" 2>/dev/null; fi; done"#;
+            let bin = self.bin()?;
+            let _ = Run::new(&bin, &["exec", &name, "sh", "-c", script, "sh", id], QUICK).go().await;
+        }
+        Ok(describe(&out, seconds))
+    }
+}
+
+/// Whether the image carries the desktop's label.
+async fn has_desktop(bin: &Path, image: &str) -> bool {
+    if image == *image::TAG {
+        return true;
+    }
+    let format = format!("{{{{index .Config.Labels \"{}\"}}}}", image::DESKTOP_LABEL);
+    Run::new(bin, &["image", "inspect", "--format", &format, image], QUICK).go().await.is_ok_and(|o| o.ok() && o.stdout.text().trim() == "1")
+}
+
+/// Waits for a desktop's screen to listen.
+async fn screen_up(bin: &Path, name: &str) -> anyhow::Result<()> {
+    let end = Instant::now() + SCREEN_UP;
+    loop {
+        let out = Run::new(bin, &["exec", name, "test", "-S", "/run/orb/vnc.sock"], QUICK).go().await?;
+        if out.ok() {
+            return Ok(());
+        }
+        if Instant::now() >= end {
+            let log = Run::new(bin, &["exec", name, "tail", "-n", "5", "/run/orb/xvnc.log"], QUICK).go().await.map(|o| brief(&o.stdout.text())).unwrap_or_default();
+            bail!("The computer's screen did not start in {} seconds: {log}", SCREEN_UP.as_secs());
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+/// What a command did, as the agent reads it.
+fn describe(out: &Out, seconds: u64) -> String {
+    let mut text = if out.timed_out {
+        format!("The command did not finish in {seconds} seconds and was killed.")
+    } else {
+        format!(
+            "exit code: {}",
+            out.code
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "none (stopped by a signal)".into())
+        )
+    };
+    for (label, stream) in [("stdout", &out.stdout), ("stderr", &out.stderr)] {
+        let shown = stream.text();
+        text.push_str(&format!(
+            "\n{label}:\n{}",
+            if shown.trim().is_empty() {
+                "(empty)"
+            } else {
+                shown.trim_end()
+            }
+        ));
+        if stream.dropped > 0 {
+            text.push_str(&format!(
+                "\n[{label}: the first {} bytes are not shown, only the last {}]",
+                stream.dropped,
+                stream.bytes.len()
+            ));
+        }
+    }
+    text
+}
+
+/// Closes computers that sat unused, once in a while, until the server stops.
+pub fn spawn_reaper(app: Arc<App>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut stopping = app.stopping.subscribe();
+        loop {
+            let stop = tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(60)) => false,
+                _ = stopping.wait_for(|s| *s) => true,
+            };
+            if stop {
+                return;
+            }
+            app.computers.stop_idle(&app, IDLE).await;
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_names_cannot_pass_for_docker_options() {
+        for ok in [
+            "debian:stable-slim",
+            "ghcr.io/org/img:1.2",
+            "python@sha256:abc",
+            "ubuntu",
+        ] {
+            assert!(valid_image(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "--privileged",
+            "-v",
+            "a b",
+            "x;y",
+            "$(id)",
+            "/abs",
+            &"a".repeat(201),
+        ] {
+            assert!(!valid_image(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn docker_is_the_named_program_or_the_one_on_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let docker = dir.path().join("docker");
+        std::fs::write(&docker, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            find_docker(Some(docker.clone().into()), None),
+            Ok(docker.clone())
+        );
+        assert_eq!(find_docker(None, Some(dir.path().into())), Ok(docker));
+        assert!(matches!(
+            find_docker(Some("/nonexistent/docker".into()), None),
+            Err(Unavailable::Missing(_))
+        ));
+        assert_eq!(
+            find_docker(None, Some("/nonexistent".into())),
+            Err(Unavailable::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_end_of_long_output_is_kept() {
+        let data: Vec<u8> = (0..100_000u32).map(|i| b'a' + (i % 26) as u8).collect();
+        let into = Arc::new(StdMutex::new(Collected::default()));
+        collect_into(&data[..], Keep::Tail(1000), into.clone()).await;
+        let tail = taken(&into);
+        assert_eq!(tail.bytes, data[data.len() - 1000..]);
+        assert_eq!(tail.dropped, 99_000);
+        let into = Arc::new(StdMutex::new(Collected::default()));
+        collect_into(&data[..], Keep::Head(1000), into.clone()).await;
+        let head = taken(&into);
+        assert_eq!(head.bytes, data[..1000]);
+        assert_eq!(head.dropped, 99_000);
+    }
+}

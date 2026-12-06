@@ -59,9 +59,8 @@ impl Host {
         let api = self.api.clone();
         self.act(async move {
             api.save_app(&id).await?;
-            Ok(Loaded::Apps(api.apps().await?.apps))
+            Ok(Loaded::AppSaved(api.apps().await?.apps))
         });
-        self.say(t!("apps_saved"), None);
     }
 
     fn ask_delete_app(&mut self, id: &str) {

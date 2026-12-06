@@ -24,7 +24,8 @@ use std::sync::Arc;
 
 /// The largest page kept.
 pub const PAGE_MAX: u64 = 2 << 20;
-/// Pages one person has, shown or saved.
+/// Pages one person has, shown or saved. Past it a new page takes the place of the oldest one not saved, which the
+/// person cannot see on their Apps page to delete.
 const APPS_MAX: i64 = 300;
 const NAME_MAX: usize = 80;
 /// What one page keeps: keys, one key's length, one value's, and all of them together.
@@ -34,6 +35,9 @@ const VALUE_MAX: usize = 1 << 20;
 const KEPT_MAX: i64 = 10 << 20;
 /// What app_data gives the bot at most.
 const DATA_OUT_MAX: usize = 40_000;
+
+/// A page opens only while its person is still a member of this server.
+const OWNER_IN: &str = "EXISTS (SELECT 1 FROM people p WHERE p.id = a.owner AND p.removed_at IS NULL)";
 
 /// Where a page opens; the token is its only key.
 pub const PAGE_PATH: &str = "/p/{token}";
@@ -136,7 +140,14 @@ async fn keep(app: &App, caller: &Caller, rel: &str, page: &str, name: Option<St
         None => {
             let have: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM apps WHERE owner = ?").bind(&caller.person).fetch_one(&mut *w).await?;
             if have >= APPS_MAX {
-                bail!("The person has {APPS_MAX} pages already; they can delete some on their Apps page.");
+                let oldest: Option<String> = sqlx::query_scalar("SELECT id FROM apps WHERE owner = ? AND saved_at IS NULL ORDER BY updated_at LIMIT 1")
+                    .bind(&caller.person)
+                    .fetch_optional(&mut *w)
+                    .await?;
+                let Some(oldest) = oldest else {
+                    bail!("The person keeps {APPS_MAX} apps already; they can delete some on their Apps page.");
+                };
+                sqlx::query("DELETE FROM apps WHERE id = ?").bind(&oldest).execute(&mut *w).await?;
             }
             let id = new_id();
             sqlx::query("INSERT INTO apps (id, owner, bot, path, name, page, token, saved_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -159,17 +170,17 @@ async fn keep(app: &App, caller: &Caller, rel: &str, page: &str, name: Option<St
     Ok(page_app(&row))
 }
 
+/// A name as compared: lowercase, with the Turkish dotted and dotless i the same (SQLite's `lower` folds ASCII only).
+fn folded(name: &str) -> String {
+    name.to_lowercase().chars().filter(|c| *c != '\u{307}').map(|c| if c == 'ı' { 'i' } else { c }).collect()
+}
+
 /// One of the person's apps the caller's bot made, by its name or its file.
 async fn own_app(app: &App, caller: &Caller, want: &str) -> anyhow::Result<(PageApp, String)> {
     let want = want.trim();
-    let rows = sqlx::query(&format!("SELECT {COLS}, a.path FROM apps a WHERE a.owner = ? AND a.bot = ? AND (lower(a.name) = lower(?) OR a.path = ? OR a.id = ?)"))
-        .bind(&caller.person)
-        .bind(&caller.bot)
-        .bind(want)
-        .bind(want)
-        .bind(want)
-        .fetch_all(&app.hub.read)
-        .await?;
+    let rows = sqlx::query(&format!("SELECT {COLS}, a.path FROM apps a WHERE a.owner = ? AND a.bot = ?")).bind(&caller.person).bind(&caller.bot).fetch_all(&app.hub.read).await?;
+    let name = folded(want);
+    let rows: Vec<_> = rows.iter().filter(|r| folded(&r.get::<String, _>(2)) == name || r.get::<String, _>(7) == want || r.get::<String, _>(0) == want).collect();
     match rows.as_slice() {
         [one] => Ok((page_app(one), one.get(7))),
         [] => bail!("You have no app {want}; apps_list shows yours."),
@@ -245,10 +256,22 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             let path = text("path").context("path is needed: the page's .html file")?;
             let title = clean_name(text("title"))?;
             let (rel, page) = page_file(app, caller, path).await?;
+            // A card needs a turn; checked first so a refused call leaves no page behind.
+            if !app.hub.running(&caller.chat).await {
+                bail!("A page is shown while you answer the person in this chat.");
+            }
             let kept = keep(app, caller, &rel, &page, title.clone(), false).await?;
             app.hub.add_card(&caller.chat, CardSpec::Page { title: title.unwrap_or_else(|| kept.name.clone()), app: kept.id.clone(), link: kept.link.clone() }).await?;
             let saved = if kept.saved_at.is_some() { " It is among the person's apps, which now show this version." } else { "" };
-            Ok(format!("Showed {rel} in the chat as {}. The person opens it from the card and can keep it among their apps.{saved}", kept.name))
+            let elsewhere = match (crate::telegram::linked(app, &caller.chat).await, crate::chatapp::linked(app, &caller.chat).await) {
+                (true, _) => Some("Telegram"),
+                (false, other) => other,
+            };
+            let elsewhere = elsewhere.map_or_else(String::new, |channel| {
+                let at = crate::access::public_url(app).map_or_else(|| " in the openrustbot app".to_owned(), |base| format!(" at {base}{}", kept.link));
+                format!(" This chat is linked to {channel}, where the card does not show: if the person writes from there, say in your reply that the page opens{at}.")
+            });
+            Ok(format!("Showed {rel} in the chat as {}. The person opens it from the card and can keep it among their apps.{saved}{elsewhere}", kept.name))
         }
         "app_save" => {
             let path = text("path").context("path is needed: the page's .html file")?;
@@ -334,7 +357,12 @@ pub async fn delete(app: &App, owner: &str, id: &str) -> anyhow::Result<bool> {
 /// What the page may do: run its scripts in an origin of its own (no cookies, no storage of this server's), load
 /// libraries from the hosts above, and send its data back here only.
 fn policy(headers: &HeaderMap) -> String {
-    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("localhost");
+    // Only a plain host name and port go into the policy: anything else could add directives of its own.
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .filter(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b':' | b'[' | b']' | b'-')));
+    let connect = host.map_or_else(|| "connect-src 'self'".to_owned(), |host| format!("connect-src 'self' http://{host} https://{host}"));
     [
         "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads".to_owned(),
         "default-src 'none'".to_owned(),
@@ -343,7 +371,7 @@ fn policy(headers: &HeaderMap) -> String {
         format!("font-src data: {LIBRARIES} https://fonts.gstatic.com"),
         "img-src data: blob:".to_owned(),
         "media-src data: blob:".to_owned(),
-        format!("connect-src 'self' http://{host} https://{host}"),
+        connect,
         "worker-src blob:".to_owned(),
         "form-action 'none'".to_owned(),
         "base-uri 'none'".to_owned(),
@@ -371,7 +399,15 @@ window.openrustbot={{storage:store,saved:()=>q}};}})()</script>"#
 
 /// The page with the helper first: right after `<head>`, else after `<html>`, else at the very start.
 fn with_helper(page: &str, helper: &str) -> String {
-    let lower = page.to_ascii_lowercase();
+    // Comments are blanked, at the same length, so a `<head>` written in one is not taken for the page's.
+    let mut lower = page.to_ascii_lowercase().into_bytes();
+    let mut from = 0;
+    while let Some(start) = find(&lower[from..], b"<!--").map(|i| i + from) {
+        let end = find(&lower[start + 4..], b"-->").map_or(lower.len(), |i| start + 4 + i + 3);
+        lower[start..end].fill(b' ');
+        from = end;
+    }
+    let lower = String::from_utf8(lower).unwrap_or_default();
     let after = |tag: &str| {
         let mut from = 0;
         while let Some(at) = lower[from..].find(tag).map(|i| i + from) {
@@ -389,6 +425,10 @@ fn with_helper(page: &str, helper: &str) -> String {
     }
 }
 
+fn find(text: &[u8], what: &[u8]) -> Option<usize> {
+    text.windows(what.len()).position(|w| w == what)
+}
+
 fn plain(status: StatusCode, words: &str) -> Response {
     let mut r = (status, words.to_owned()).into_response();
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -401,7 +441,7 @@ pub async fn serve_page(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath
     if !crate::api::host_allowed(&app, &headers) {
         return plain(StatusCode::FORBIDDEN, "Unknown host.");
     }
-    let found: Option<(String, String)> = match sqlx::query_as("SELECT id, page FROM apps WHERE token = ?").bind(&token).fetch_optional(&app.hub.read).await {
+    let found: Option<(String, String)> = match sqlx::query_as(&format!("SELECT a.id, a.page FROM apps a WHERE a.token = ? AND {OWNER_IN}")).bind(&token).fetch_optional(&app.hub.read).await {
         Ok(f) => f,
         Err(e) => {
             tracing::error!("cannot read a page: {e}");
@@ -481,7 +521,7 @@ pub async fn page_state(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath
 async fn apply(app: &App, token: &str, change: Change) -> anyhow::Result<Result<(), &'static str>> {
     let mut w = app.hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *w).await?;
-    let Some(id) = sqlx::query_scalar::<_, String>("SELECT id FROM apps WHERE token = ?").bind(token).fetch_optional(&mut *tx).await? else {
+    let Some(id) = sqlx::query_scalar::<_, String>(&format!("SELECT a.id FROM apps a WHERE a.token = ? AND {OWNER_IN}")).bind(token).fetch_optional(&mut *tx).await? else {
         return Ok(Err("this page is not here any more"));
     };
     let now = now_ms();
@@ -589,5 +629,24 @@ mod tests {
         assert!(p.starts_with("sandbox allow-scripts "), "{p}");
         assert!(!p.contains("allow-same-origin"));
         assert!(p.contains("connect-src 'self' http://127.0.0.1:7777 https://127.0.0.1:7777;"), "{p}");
+        // A host that carries more than a name and a port adds nothing to the policy.
+        h.insert(header::HOST, HeaderValue::from_static("127.0.0.1:1; script-src *"));
+        let p = policy(&h);
+        assert!(p.contains("connect-src 'self'; ") && !p.contains("script-src *"), "{p}");
+    }
+
+    #[test]
+    fn a_head_in_a_comment_is_not_the_page_head() {
+        let page = "<!doctype html><!-- template: <head> göes here --><html><head><title>x</title>";
+        assert_eq!(with_helper(page, "<H>"), "<!doctype html><!-- template: <head> göes here --><html><head><H><title>x</title>");
+        // A comment left open hides the rest.
+        assert_eq!(with_helper("<!-- <head>", "<H>"), "<H><!-- <head>");
+    }
+
+    #[test]
+    fn names_match_whatever_case_their_turkish_letters_are_in() {
+        assert_eq!(folded("Şirket Giderleri"), folded("şirket giderleri"));
+        assert_eq!(folded("İLAÇ TAKİBİ"), folded("ilaç takibi"));
+        assert_eq!(folded("IŞIK"), folded("ışık"));
     }
 }

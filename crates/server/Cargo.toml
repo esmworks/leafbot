@@ -34,6 +34,8 @@ ctr = "0.9"
 ghash = "0.5"
 hkdf = "0.12"
 base64 = "0.22"
+# Reads the computer's screen pictures to tell when a bot keeps seeing the same screen.
+png = "0.18"
 jiff = { version = "1", features = ["tzdb-bundle-always"] }
 ticket.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "form"] }

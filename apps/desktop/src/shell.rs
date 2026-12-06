@@ -2073,6 +2073,10 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         .child(text(bot.name.clone()).font(style(20.0, 600.0)).color(p.text))
         .children(about.map(|a| text(a).font(style(14.0, 400.0)).color(p.muted).wrap().align(rune::Align::Center)));
     let mut sections = col().key("panel-sections").w_full().px(16.0).pt(20.0).pb(24.0).gap(10.0);
+    // The bot's computer, when it has one: its screen live in a card that opens it full.
+    if let Some(card) = crate::computer::card(s, p, bot) {
+        sections = sections.child(card).child(el().key("computer-gap").h(10.0));
+    }
     // Coming routines, the soonest first.
     let mut routines: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| r.bot == bot.id).collect();
     routines.sort_by_key(|r| (!r.enabled, r.next_run_at.unwrap_or(i64::MAX)));

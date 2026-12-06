@@ -1,7 +1,8 @@
 //! A browser of a bot's own. The server starts a headless Chromium for a bot when it first needs one, speaks the Chrome
 //! DevTools Protocol to it over a WebSocket, and offers it to the bot's agent as the `browser_*` tools. Each bot has a
 //! profile folder of its own, so what it is logged in to stays with it; a browser nobody used for a while is closed,
-//! and every one is closed when the server stops.
+//! and every one is closed when the server stops. A bot whose computer has the desktop is driven in the Chrome on that
+//! desktop instead (`computer::browser_link`), where the person can watch it and take over.
 
 use crate::App;
 use crate::mcp::{Caller, Tool};
@@ -157,11 +158,16 @@ fn check_url(given: &str) -> anyhow::Result<String> {
 
 // ---- The DevTools connection --------------------------------------------------------------------------------------
 
-type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+/// What a DevTools connection runs over: a local port, or a pipe into the bot's computer.
+trait Wire: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Wire for T {}
+
+type Socket = tokio_tungstenite::WebSocketStream<Box<dyn Wire>>;
 
 struct Session {
-    child: Child,
-    pid: u32,
+    /// The headless browser the server started; none for the Chrome on the bot's computer, which is not the
+    /// server's to end.
+    local: Option<(Child, u32)>,
     ws: Socket,
     next_id: u64,
     /// `Page.loadEventFired` was seen since last cleared.
@@ -280,8 +286,21 @@ impl Session {
         Ok(())
     }
 
+    fn desktop(&self) -> bool {
+        self.local.is_none()
+    }
+
+    fn dead(&mut self) -> bool {
+        self.broken || self.local.as_mut().is_some_and(|(child, _)| child.try_wait().ok().flatten().is_some())
+    }
+
     async fn kill(mut self) {
-        stop(&mut self.child, self.pid).await;
+        match self.local.as_mut() {
+            Some((child, pid)) => stop(child, *pid).await,
+            None => {
+                let _ = self.ws.close(None).await;
+            }
+        }
     }
 }
 
@@ -331,7 +350,7 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
             return Err(e);
         }
     };
-    let mut session = Session { child, pid, ws, next_id: 0, loaded: false, navigating: false, broken: false, last_used: Instant::now() };
+    let mut session = Session { local: Some((child, pid)), ws, next_id: 0, loaded: false, navigating: false, broken: false, last_used: Instant::now() };
     let ready = async {
         session.call("Page.enable", json!({})).await?;
         session.call("Emulation.setDeviceMetricsOverride", json!({ "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false })).await?;
@@ -377,8 +396,31 @@ async fn connect(app: &App, child: &mut Child) -> anyhow::Result<Socket> {
     let port = url::Url::parse(&endpoint).ok().and_then(|u| u.port()).context("The browser gave no port")?;
     let targets: Value = app.http.get(format!("http://127.0.0.1:{port}/json/list")).send().await?.json().await?;
     let page = targets.as_array().and_then(|t| t.iter().find(|t| t["type"] == "page")).and_then(|t| t["webSocketDebuggerUrl"].as_str()).context("The browser has no page")?.to_owned();
-    let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::connect_async(page.as_str())).await.context("The page did not answer")??;
+    let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+    let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::client_async(page.as_str(), Box::new(tcp) as Box<dyn Wire>)).await.context("The page did not answer")??;
     Ok(ws)
+}
+
+/// Connects to the Chrome on the bot's computer. Its window is the person's to size; files it is asked to keep go to
+/// the computer's Downloads folder, where the bot reaches them with its computer tools.
+async fn launch_desktop(app: &App, bot: &str) -> anyhow::Result<Session> {
+    let (url, pipe) = crate::computer::browser_link::open(app, bot).await?;
+    let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::client_async(url.as_str(), Box::new(pipe) as Box<dyn Wire>)).await.context("The browser's page did not answer")??;
+    let mut session = Session { local: None, ws, next_id: 0, loaded: false, navigating: false, broken: false, last_used: Instant::now() };
+    let ready = async {
+        session.call("Page.enable", json!({})).await?;
+        let _ = session.call("Page.bringToFront", json!({})).await;
+        let _ = session.call("Page.setDownloadBehavior", json!({ "behavior": "allow", "downloadPath": "/root/Downloads" })).await;
+        anyhow::Ok(())
+    }
+    .await;
+    match ready {
+        Ok(()) => Ok(session),
+        Err(e) => {
+            session.kill().await;
+            Err(e)
+        }
+    }
 }
 
 // ---- Browsers of the bots ---------------------------------------------------------------------------------------
@@ -438,8 +480,8 @@ impl Browsers {
         let slots: Vec<_> = self.slots.lock().await.values().cloned().collect();
         let mut out = vec![];
         for slot in slots {
-            if let Some(s) = &slot.lock().await.session {
-                out.push(s.pid);
+            if let Some((_, pid)) = slot.lock().await.session.as_ref().and_then(|s| s.local.as_ref()) {
+                out.push(*pid);
             }
         }
         out
@@ -465,14 +507,18 @@ pub fn spawn_reaper(app: Arc<App>) -> tokio::task::JoinHandle<()> {
 
 /// Runs `work` on the bot's page, starting the browser first when it has none or it has died.
 async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&mut Session) -> anyhow::Result<T>) -> anyhow::Result<T> {
+    let desktop = crate::computer::browser_link::on_desktop(app, bot).await;
+    // On the computer the owner sees the bot at work, and the computer is not put to sleep under it.
+    let _busy = desktop.then(|| app.computers.hold(app, bot));
     let slot = app.browsers.slot(bot).await;
     let mut slot = slot.lock().await;
-    let dead = slot.session.as_mut().is_some_and(|s| s.broken || s.child.try_wait().ok().flatten().is_some());
+    // A session on a computer that went to sleep since is gone with it, though nothing has failed on it yet.
+    let dead = slot.session.as_mut().is_some_and(|s| s.dead() || s.desktop() != desktop || (s.desktop() && !app.computers.is_running(bot)));
     if dead && let Some(session) = slot.session.take() {
         session.kill().await;
     }
     if slot.session.is_none() {
-        slot.session = Some(launch(app, bot).await?);
+        slot.session = Some(if desktop { launch_desktop(app, bot).await? } else { launch(app, bot).await? });
     }
     let session = slot.session.as_mut().expect("just started");
     session.last_used = Instant::now();
@@ -545,9 +591,14 @@ pub fn is_tool(name: &str) -> bool {
     name.starts_with("browser_") && tools().iter().any(|t| t.name == name)
 }
 
-/// Whether the bot has a browser.
+/// Whether the bot has a browser: one of its own on the server, or the one on its computer's desktop.
 pub async fn enabled(app: &App, bot: &str) -> bool {
-    app.hub.bot(bot).await.ok().flatten().is_some_and(|(_, b)| b.browser == Some(true))
+    app.hub
+        .bot(bot)
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|(_, b)| b.browser == Some(true) || (b.computer == Some(true) && crate::computer::screen_tools::desktop_wanted(&b)))
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
@@ -555,6 +606,13 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
         bail!("This bot has no browser; its owner can turn one on in the bot's page.");
     }
     let bot = caller.bot.as_str();
+    // While the person has the computer, the bot waits; a step chosen on the page before is not taken on what may be
+    // another page now, and the bot reads the page afresh instead.
+    if crate::computer::browser_link::on_desktop(app, bot).await && app.computers.wait_hand_back(app, bot).await? {
+        let now = with_page(app, bot, async |s| page(s, true).await).await?;
+        let skipped = if name == "browser_read" { "" } else { " Your step was not taken, since the page may have changed; here it is as it is now." };
+        return Ok(format!("The person had control of your computer and has handed it back.{skipped}\n\n{now}"));
+    }
     match name {
         "browser_open" => {
             let url = check_url(args["url"].as_str().context("url is needed")?)?;
@@ -715,13 +773,30 @@ const READ: &str = r#"(() => {
 })()"#;
 
 async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String> {
-    let raw = s.eval(&READ.replace("MAX", &ELEMENTS_MAX.to_string())).await?;
-    let read: Value = serde_json::from_str(&raw).context("The page could not be read.")?;
+    let mut read = read_page(s).await?;
+    let mut checked = s.eval(crate::browser_check::DETECT).await? == "true";
+    // A check that clears by itself is given a few seconds before anyone is asked.
+    if checked && crate::browser_check::clears_by_itself(read["title"].as_str().unwrap_or("")) {
+        let end = Instant::now() + crate::browser_check::SELF_CLEARING;
+        while checked && Instant::now() < end {
+            s.pump(Duration::from_secs(1)).await?;
+            checked = s.eval(crate::browser_check::DETECT).await? == "true";
+        }
+        read = read_page(s).await?;
+    }
     let mut out = render(&read);
     if !loaded {
         out.push_str(&format!("\n(The page was still loading after {} seconds; this is what it had by then.)", LOAD.as_secs()));
     }
+    if checked {
+        out.push_str(crate::browser_check::note(s.desktop()));
+    }
     Ok(out)
+}
+
+async fn read_page(s: &mut Session) -> anyhow::Result<Value> {
+    let raw = s.eval(&READ.replace("MAX", &ELEMENTS_MAX.to_string())).await?;
+    serde_json::from_str(&raw).context("The page could not be read.")
 }
 
 fn render(read: &Value) -> String {

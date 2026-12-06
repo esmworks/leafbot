@@ -6,6 +6,7 @@ pub mod approvals;
 pub mod backup;
 pub mod bot_making;
 pub mod browser;
+pub mod browser_check;
 pub mod catalog;
 pub mod computer;
 pub mod cards;
@@ -257,7 +258,7 @@ pub async fn serve_on(
     let _ = computer_reaper.await;
     app.runners.close_all().await;
     app.browsers.close_all().await;
-    app.computers.stop_all().await;
+    app.computers.stop_all(&app).await;
     Ok(())
 }
 

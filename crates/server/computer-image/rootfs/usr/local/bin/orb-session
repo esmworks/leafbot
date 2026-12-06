@@ -1,0 +1,38 @@
+#!/bin/sh
+# The first process of a bot's computer: the virtual screen, then the desktop's parts. The screen listens only on a
+# socket file the server reaches through `docker exec` (orb-pipe vnc), never on a network port: whoever reached that
+# port could watch and type into the desktop with no password, past the server's check of who has control.
+# xfce4-session is not used: its parts are started one by one, which is all a screen nobody logs in to needs.
+mkdir -p /run/orb /tmp/.X11-unix "$XDG_RUNTIME_DIR"
+chmod 700 /run/orb "$XDG_RUNTIME_DIR"
+chmod 1777 /tmp/.X11-unix
+rm -f /run/orb/vnc.sock /tmp/.X1-lock /tmp/.X11-unix/X1
+
+Xvnc :1 -geometry "${ORB_GEOMETRY:-1280x800}" -depth 24 -ac \
+  -rfbunixpath /run/orb/vnc.sock -rfbunixmode 0600 -rfbport -1 -SecurityTypes None \
+  -nolisten tcp -AlwaysShared -desktop "${ORB_NAME:-computer}" >>/run/orb/xvnc.log 2>&1 &
+screen=$!
+
+i=0
+while [ ! -S /run/orb/vnc.sock ]; do
+  i=$((i + 1))
+  if [ "$i" -gt 200 ] || ! kill -0 "$screen" 2>/dev/null; then
+    echo "the screen did not start" >&2
+    tail -n 20 /run/orb/xvnc.log >&2
+    exit 1
+  fi
+  sleep 0.05
+done
+
+dbus-run-session -- sh -c '
+  exec >>/run/orb/desktop.log 2>&1
+  xset s off -dpms s noblank
+  xfsettingsd &
+  xfwm4 --compositor=off &
+  xfce4-panel &
+  xfdesktop &
+  wait
+' &
+
+# The computer lives as long as its screen.
+wait "$screen"

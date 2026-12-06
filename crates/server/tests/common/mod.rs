@@ -59,7 +59,11 @@ impl Server {
 
     pub async fn shutdown(mut self) {
         let _ = self.stop.take().unwrap().send(());
-        tokio::time::timeout(Duration::from_secs(15), self.task).await.expect("server stops").unwrap();
+        // A connection a test leaves open keeps a graceful stop waiting; past the wait the server is stopped outright.
+        match tokio::time::timeout(Duration::from_secs(15), &mut self.task).await {
+            Ok(stopped) => stopped.unwrap(),
+            Err(_) => self.task.abort(),
+        }
     }
 
     pub async fn chat(&self) -> String {

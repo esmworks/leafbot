@@ -1,0 +1,8 @@
+#!/bin/sh
+# One stream between the server and a part of this computer, over this command's own input and output: `vnc`, the
+# screen (RFB); `cdp`, the browser's DevTools port. Started by the server with `docker exec -i`.
+case "$1" in
+  vnc) exec socat - UNIX-CONNECT:/run/orb/vnc.sock ;;
+  cdp) exec socat - TCP:127.0.0.1:9222 ;;
+  *) echo "usage: orb-pipe vnc|cdp" >&2; exit 2 ;;
+esac

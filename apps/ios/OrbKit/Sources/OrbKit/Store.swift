@@ -205,6 +205,9 @@ public final class ChatStore {
         case .thought:
             // The phone does not show what a bot thinks yet; its answer follows as text.
             break
+        case .computer:
+            // The phone does not show a bot's computer yet; the desktop app does.
+            break
         case .unknown:
             break
         }

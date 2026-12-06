@@ -1,0 +1,9 @@
+{
+  "CommandLineFlagSecurityWarningsEnabled": false,
+  "PrintingEnabled": false,
+  "DefaultGeolocationSetting": 2,
+  "BrowserSignin": 0,
+  "PromotionsEnabled": false,
+  "MetricsReportingEnabled": false,
+  "DefaultBrowserSettingEnabled": false
+}

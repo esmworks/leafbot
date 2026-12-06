@@ -1,0 +1,43 @@
+#!/bin/sh
+# The browser of this computer: one Google Chrome, which the person and the bot share with its profile and sign-ins.
+# It runs with a DevTools port on the loopback, which the server reaches through orb-pipe; with an address, the address
+# opens in it (in a new tab when it already runs). Without one, it only makes sure the browser runs.
+url=${1:-}
+case "$url" in
+  ''|http://*|https://*|about:blank|file:///*) ;;
+  *) echo "orb-browser: only http, https and file addresses are opened" >&2; exit 2 ;;
+esac
+case "$url" in *'
+'*) exit 2 ;; esac
+
+up() { curl -fsS -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1; }
+
+if up; then
+  [ -n "$url" ] && curl -fsS -m 5 -X PUT "http://127.0.0.1:9222/json/new?$url" >/dev/null
+  exit 0
+fi
+
+profile=/root/.config/orb-chrome
+# Downloads: where the server asks the browser to keep the files the bot downloads.
+mkdir -p "$profile" /root/Downloads
+orb-chrome-prep "$profile"
+case "${LANG:-}" in
+  tr*) lang="--lang=tr --accept-lang=tr-TR,tr,en-US,en" ;;
+  *) lang="--lang=en-US --accept-lang=en-US,en" ;;
+esac
+# --no-sandbox: Chrome refuses to run as root otherwise, and this computer runs as root; the container is the bot's
+# sandbox. --enable-unsafe-swiftshader: there is no GPU, and without it pages (maps) get no WebGL at all. The crash
+# bubble flags keep the offer to restore pages away after the computer was stopped mid-browse.
+# shellcheck disable=SC2086
+setsid google-chrome-stable --user-data-dir="$profile" --no-first-run --no-default-browser-check \
+  --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+  --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader \
+  --hide-crash-restore-bubble --disable-session-crashed-bubble --start-maximized $lang \
+  ${url:+"$url"} >>/run/orb/chrome.log 2>&1 </dev/null &
+
+i=0
+until up; do
+  i=$((i + 1))
+  [ "$i" -gt 150 ] && { echo "the browser did not start" >&2; tail -n 20 /run/orb/chrome.log >&2; exit 1; }
+  sleep 0.1
+done

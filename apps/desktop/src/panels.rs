@@ -175,6 +175,12 @@ pub enum Loaded {
     Pair(protocol::account::PairCode),
     /// A line to show at the top of the panel: what was done, or why it was not.
     Said(String),
+    /// The bot's computer as a wake or a change of control left it.
+    Computer(protocol::ComputerState),
+    /// A wake or a change of control did not go through, and why.
+    ComputerFailed(String),
+    /// How the connection of the screen opened under this id stands.
+    ScreenLink(u64, crate::computer::LinkState),
     /// A bot as its page saved it.
     Saved(protocol::Bot),
     /// Why the group chat page was not saved.
@@ -258,6 +264,8 @@ pub enum Loaded {
     TableOpened(protocol::TableRows),
     Dashboards(Vec<protocol::Dashboard>),
     Apps(Vec<protocol::PageApp>),
+    /// The apps after one was saved: the list, and a word that it was.
+    AppSaved(Vec<protocol::PageApp>),
     TaskSaved(protocol::Task),
     TaskGone(String),
     /// A server that answered with the key it was given, and the name it knows the person by.
@@ -335,6 +343,9 @@ impl Host {
                 }
             }
             Loaded::Said(line) => self.said = Some(line),
+            Loaded::Computer(state) => self.computer_loaded(state),
+            Loaded::ComputerFailed(words) => self.computer_failed(words),
+            Loaded::ScreenLink(id, state) => self.screen_link(id, state),
             Loaded::Refused(why, folder) => self.refused(why, folder),
             Loaded::GroupRefused(why) => self.group_refused(why),
             Loaded::Saved(bot) => self.saved(bot),
@@ -425,6 +436,10 @@ impl Host {
             Loaded::TableOpened(rows) => self.table_opened(rows),
             Loaded::Dashboards(list) => self.dashboards_loaded(list),
             Loaded::Apps(list) => self.apps_loaded(list),
+            Loaded::AppSaved(list) => {
+                self.apps_loaded(list);
+                self.say(t!("apps_saved"), None);
+            }
             Loaded::TaskSaved(task) => self.task_saved(task),
             Loaded::TaskGone(id) => self.task_gone(id),
             Loaded::ServerAdded(remote, me) => self.server_added(remote, me),

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Commands left running in the background, for builds and installs longer than one call.
+#   orb-job start ID COMMAND   starts COMMAND in its own process group; its output goes to the job's log
+#   orb-job status ID          prints "running SECONDS" or "exit CODE", then the end of its output
+#   orb-job stop ID            ends the job and everything it started
+dir=/root/.orb-jobs
+mkdir -p "$dir"
+id=$2
+case "$id" in ''|*[!A-Za-z0-9_-]*) echo "bad job id" >&2; exit 2 ;; esac
+case "$1" in
+  start)
+    shift 2
+    date +%s >"$dir/$id.start"
+    rm -f "$dir/$id.exit"
+    setsid sh -c 'cd /root && bash -lc "$1" >"$2.log" 2>&1; echo $? >"$2.exit"' sh "$*" "$dir/$id" </dev/null >/dev/null 2>&1 &
+    echo $! >"$dir/$id.pid"
+    ;;
+  status)
+    [ -f "$dir/$id.start" ] || { echo "no such job" >&2; exit 3; }
+    if [ -f "$dir/$id.exit" ]; then
+      echo "exit $(cat "$dir/$id.exit")"
+    else
+      echo "running $(( $(date +%s) - $(cat "$dir/$id.start") ))"
+    fi
+    tail -c 12000 "$dir/$id.log" 2>/dev/null
+    ;;
+  stop)
+    pid=$(cat "$dir/$id.pid" 2>/dev/null) && kill -KILL -- "-$pid" 2>/dev/null
+    ;;
+  *) echo "usage: orb-job start|status|stop ID" >&2; exit 2 ;;
+esac

@@ -1,0 +1,103 @@
+//! The `browser_*` tools of a bot whose computer has the desktop drive the Google Chrome on that desktop, not a
+//! headless browser on the server: the person watches the bot browse on the computer's screen, signs in there for it,
+//! and takes over when a page asks whether a person is there. Chrome's DevTools port listens only inside the computer;
+//! the server reaches it through `orb-pipe cdp`.
+
+use super::pipe::{Part, Pipe};
+use super::*;
+use serde_json::Value;
+
+/// Whether the bot's `browser_*` tools drive the Chrome on its computer's desktop. Where Docker is gone from this
+/// server they fall back to a browser on the server, so a bot that browsed before is not left without one.
+pub async fn on_desktop(app: &App, bot: &str) -> bool {
+    app.computers.bin().is_ok()
+        && app
+            .hub
+            .bot(bot)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|(_, b)| b.computer == Some(true) && screen_tools::desktop_wanted(&b))
+        && app.computers.with_desk(bot, |d| d.desktop != Some(false))
+}
+
+/// Starts the desktop's Chrome unless it runs, and opens a pipe to its DevTools port with the address of the page to
+/// drive: the tab the person sees, when there is one.
+pub async fn open(app: &App, bot: &str) -> anyhow::Result<(String, Pipe)> {
+    let started = app
+        .computers
+        .in_container(app, bot, |bin, c| {
+            Run::new(bin, &["exec", c, "orb-browser"], QUICK)
+        })
+        .await?;
+    if !started.ok() {
+        if app.computers.with_desk(bot, |d| d.desktop == Some(false)) {
+            bail!(
+                "Your computer has no desktop browser: it is made from an image of the owner's choosing."
+            );
+        }
+        bail!(
+            "The browser on your computer did not start: {}",
+            brief(&started.stderr.text())
+        );
+    }
+    let listed = app
+        .computers
+        .in_container(app, bot, |bin, c| {
+            Run::new(
+                bin,
+                &[
+                    "exec",
+                    c,
+                    "curl",
+                    "-fsS",
+                    "-m",
+                    "5",
+                    "http://127.0.0.1:9222/json/list",
+                ],
+                QUICK,
+            )
+        })
+        .await?;
+    if !listed.ok() {
+        bail!(
+            "The browser on your computer did not answer: {}",
+            brief(&listed.stderr.text())
+        );
+    }
+    let targets: Value = serde_json::from_slice(&listed.stdout.bytes)
+        .context("The browser's list of pages could not be read.")?;
+    let url = page_of(&targets).context("The browser on your computer has no page open.")?;
+    Ok((
+        url,
+        Pipe::open(&app.computers.bin()?, &container_name(bot)?, Part::Browser)?,
+    ))
+}
+
+/// The DevTools address of the page to drive: the first ordinary tab (Chrome lists the one used last first).
+fn page_of(targets: &Value) -> Option<String> {
+    targets
+        .as_array()?
+        .iter()
+        .filter(|t| t["type"] == "page")
+        .find(|t| !t["url"].as_str().unwrap_or("").starts_with("devtools://"))
+        .and_then(|t| t["webSocketDebuggerUrl"].as_str())
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_page_driven_is_an_ordinary_tab() {
+        let targets = json!([
+            { "type": "service_worker", "url": "https://a/", "webSocketDebuggerUrl": "ws://x/sw" },
+            { "type": "page", "url": "devtools://devtools/inspector.html", "webSocketDebuggerUrl": "ws://x/dt" },
+            { "type": "page", "url": "https://example.com/", "webSocketDebuggerUrl": "ws://x/page" }
+        ]);
+        assert_eq!(page_of(&targets).as_deref(), Some("ws://x/page"));
+        assert_eq!(page_of(&json!([])), None);
+    }
+}

@@ -245,6 +245,14 @@ public struct ServerMsgSkillSuggestionsChanged: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgComputer: Codable, Sendable, Equatable {
+    public var state: ComputerState
+
+    public init(state: ComputerState) {
+        self.state = state
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
@@ -291,6 +299,9 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     /// The skills bots proposed to `person` changed (one came, or one was answered); only that person is sent it. A
     /// client reads `GET /api/skill-suggestions` again.
     case skillSuggestionsChanged(ServerMsgSkillSuggestionsChanged)
+    /// A bot's computer changed: it woke, slept, a person took or gave back its mouse and keyboard, or the bot began
+    /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
+    case computer(ServerMsgComputer)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -320,6 +331,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "task.deleted": self = .taskDeleted(try ServerMsgTaskDeleted(from: decoder))
         case "messages.deleted": self = .messagesDeleted(try ServerMsgMessagesDeleted(from: decoder))
         case "skill_suggestions.changed": self = .skillSuggestionsChanged(try ServerMsgSkillSuggestionsChanged(from: decoder))
+        case "computer": self = .computer(try ServerMsgComputer(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -348,6 +360,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .taskDeleted(let v): try c.encode("task.deleted", forKey: .tag); try v.encode(to: encoder)
         case .messagesDeleted(let v): try c.encode("messages.deleted", forKey: .tag); try v.encode(to: encoder)
         case .skillSuggestionsChanged(let v): try c.encode("skill_suggestions.changed", forKey: .tag); try v.encode(to: encoder)
+        case .computer(let v): try c.encode("computer", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -1689,6 +1702,65 @@ public struct TaskComment: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/bots/{bot}/computer` and the `computer` event.
+public struct ComputerState: Codable, Sendable, Equatable {
+    public var bot: String
+    public var status: ComputerPhase
+    /// It has a screen: it is made from the server's desktop image, not from one the owner chose.
+    public var desktop: Bool
+    /// The viewer that took the mouse and keyboard (the id a client gave when it opened the screen); while one has,
+    /// the bot's steps on the computer wait for it to be handed back.
+    public var controller: String?
+    /// The bot is doing something on it now.
+    public var busy: Bool
+    /// A step of the bot's waits for the person in control to hand it back, to go on from there.
+    public var waiting: Bool
+    /// Its image is being built, the first time a computer is used on this server.
+    public var preparing: Bool?
+    /// Why the last start failed, while it is off.
+    public var error: String?
+
+    public init(bot: String, status: ComputerPhase, desktop: Bool, controller: String? = nil, busy: Bool, waiting: Bool, preparing: Bool? = nil, error: String? = nil) {
+        self.bot = bot
+        self.status = status
+        self.desktop = desktop
+        self.controller = controller
+        self.busy = busy
+        self.waiting = waiting
+        self.preparing = preparing
+        self.error = error
+    }
+}
+
+/// Whether the computer runs.
+public enum ComputerPhase: Codable, Sendable, Equatable {
+    case running
+    case off
+    case starting
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "running": self = .running
+        case "off": self = .off
+        case "starting": self = .starting
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .running: try c.encode("running")
+        case .off: try c.encode("off")
+        case .starting: try c.encode("starting")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
 public struct ClientMsgSubscribe: Codable, Sendable, Equatable {
     public var since: UInt64?
 
@@ -2099,6 +2171,18 @@ public struct ComputerStatus: Codable, Sendable, Equatable {
         self.binary = binary
         self.reason = reason
         self.defaultImage = defaultImage
+    }
+}
+
+/// `POST /api/bots/{bot}/computer/control`: the viewer takes the mouse and keyboard, or gives them back. A viewer
+/// takes them only while its screen is open, and gives them back when it closes.
+public struct ComputerControl: Codable, Sendable, Equatable {
+    public var viewer: String
+    public var on: Bool
+
+    public init(viewer: String, on: Bool) {
+        self.viewer = viewer
+        self.on = on
     }
 }
 

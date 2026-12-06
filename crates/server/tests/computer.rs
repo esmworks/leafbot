@@ -96,8 +96,12 @@ case "$cmd" in
     if [ -f "$D/container" ]; then echo "$(cat "$D/running") $(cat "$D/image")"; else echo "Error response from daemon: No such container: x" >&2; exit 1; fi ;;
   run)
     if [ -f "$D/pullfail" ]; then echo "Unable to find image 'nope:latest' locally" >&2; echo "docker: Error response from daemon: pull access denied for nope" >&2; exit 125; fi
-    prev=""; for a in "$@"; do if [ "$a" = sleep ]; then echo "$prev" > "$D/image"; fi; prev="$a"; done
+    # The image is the word before `sleep infinity`, or the last one for an image that runs its own command.
+    prev=""; img=""; for a in "$@"; do if [ "$a" = sleep ] && [ -z "$img" ]; then img="$prev"; fi; prev="$a"; done
+    if [ -z "$img" ]; then img="$prev"; fi
+    echo "$img" > "$D/image"
     touch "$D/container"; echo true > "$D/running"; echo 0123456789abcdef ;;
+  image) echo sha256:0123456789abcdef ;;
   start) echo true > "$D/running" ;;
   stop) echo false > "$D/running" ;;
   rm) rm -f "$D/container"; echo gone ;;
@@ -108,6 +112,10 @@ case "$cmd" in
     while :; do case "$1" in -i) shift ;; -w|-e) shift 2 ;; *) break ;; esac; done
     shift # the container
     if [ "$(cat "$D/running")" != true ]; then echo "Error response from daemon: Container x is not running" >&2; exit 1; fi
+    case "$1" in
+      orb-shot) cat "$D/shot.png"; exit 0 ;;
+      xdotool) exit 0 ;;
+    esac
     if [ "$1" = cat ]; then
       if [ -f "$D/fs$3" ]; then cat "$D/fs$3"; else echo "cat: $3: No such file or directory" >&2; exit 1; fi
     elif [ "$1" = sh ] && [ "$2" = -lc ]; then
@@ -222,12 +230,12 @@ async fn the_container_is_made_once_with_limits_and_nothing_of_the_host_and_comm
         .filter(|l| l.starts_with("run "))
         .collect();
     assert_eq!(made.len(), 1, "{:?}", fake.log());
-    assert_eq!(
-        made[0],
-        format!(
-            "run -d --name openrustbot-{bot} --label openrustbot.bot={bot} --init --memory 1g --cpus 1 --pids-limit 256 --network bridge -v openrustbot-{bot}-home:/root debian:stable-slim sleep infinity"
-        )
+    // The server's own image is a desktop: it runs its own session, with room for a browser and an office suite.
+    let start = format!(
+        "run -d --name openrustbot-{bot} --label openrustbot.bot={bot} --init --network bridge -v openrustbot-{bot}-home:/root --hostname computer --memory 4g --cpus 2 --pids-limit 4096 --shm-size 1g -e LANG="
     );
+    assert!(made[0].starts_with(&start), "{}", made[0]);
+    assert!(made[0].ends_with(&format!(" {}", server::computer::image::TAG.as_str())), "{}", made[0]);
     for never in [
         "--privileged",
         "docker.sock",
@@ -245,7 +253,8 @@ async fn the_container_is_made_once_with_limits_and_nothing_of_the_host_and_comm
         "the bot's own volume is the only mount"
     );
 
-    // Later calls only exec: no other container is made and docker is not asked what exists.
+    // Later calls only exec: no other container is made and docker is not asked what exists. The first start also
+    // asked once whether the screen listens.
     let (_, again) = call(&s, &key, "computer_run", json!({ "command": "echo again" })).await;
     assert!(again.contains("again"));
     assert_eq!(
@@ -254,7 +263,7 @@ async fn the_container_is_made_once_with_limits_and_nothing_of_the_host_and_comm
             fake.count("inspect "),
             fake.count("exec ")
         ),
-        (1, 1, 2),
+        (1, 1, 3),
         "{:?}",
         fake.log()
     );
@@ -467,10 +476,10 @@ async fn a_stopped_container_starts_again_and_the_computer_is_stopped_when_idle_
     // Nobody used it for a while: it is stopped, not removed, and the next call starts it.
     s.app
         .computers
-        .stop_idle(std::time::Duration::from_secs(3600))
+        .stop_idle(&s.app, std::time::Duration::from_secs(3600))
         .await;
     assert_eq!(fake.count("stop "), 0, "not idle yet");
-    s.app.computers.stop_idle(std::time::Duration::ZERO).await;
+    s.app.computers.stop_idle(&s.app, std::time::Duration::ZERO).await;
     assert_eq!(fake.count("stop "), 1);
     assert!(fake.exists("container") && fake.count("rm ") == 0);
     let (_, said) = call(&s, &key, "computer_run", json!({ "command": "echo three" })).await;
@@ -580,7 +589,7 @@ async fn the_image_is_the_owners_choice_and_nothing_that_docker_would_read_as_an
             .as_deref(),
         Some("ubuntu:24.04")
     );
-    s.app.computers.stop(&bot).await;
+    s.app.computers.stop(&s.app, &bot).await;
     let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo 2" })).await;
     assert!(!failed, "{said}");
     assert_eq!(fake.count("rm "), 1);
@@ -623,7 +632,7 @@ async fn a_missing_stopped_or_unable_docker_gives_a_clear_message_and_the_status
             && st.binary.as_deref() == Some(fake.program().to_str().unwrap()),
         "{st:?}"
     );
-    assert_eq!(st.default_image, "debian:stable-slim");
+    assert_eq!(st.default_image, server::computer::image::TAG.as_str());
 
     // The daemon is not running.
     fake.set("down", "");
@@ -645,7 +654,7 @@ async fn a_missing_stopped_or_unable_docker_gives_a_clear_message_and_the_status
     let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo hi" })).await;
     assert!(
         failed
-            && said.contains("could not be made from debian:stable-slim")
+            && said.contains(&format!("could not be made from {}", server::computer::image::TAG.as_str()))
             && said.contains("pull access denied"),
         "{said}"
     );
@@ -656,7 +665,7 @@ async fn a_missing_stopped_or_unable_docker_gives_a_clear_message_and_the_status
 
     // No docker program at all.
     s.app.computers.use_docker("/nonexistent/docker".into());
-    s.app.computers.stop_all().await;
+    s.app.computers.stop_all(&s.app).await;
     let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo hi" })).await;
     assert!(
         failed
@@ -676,5 +685,73 @@ async fn a_missing_stopped_or_unable_docker_gives_a_clear_message_and_the_status
     assert!(!st.available && st.binary.is_none() && st.reason.unwrap().contains("not a file"));
     // Turning the setting off without docker is no failure.
     turn_computer(&s, &bot, false).await;
+    s.shutdown().await;
+}
+
+/// A grey picture of the screen, as `orb-shot` gives one.
+fn screen_png(width: u32, height: u32) -> Vec<u8> {
+    let mut out = vec![];
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(png::ColorType::Grayscale);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&vec![128; (width * height) as usize]).unwrap();
+    drop(writer);
+    out
+}
+
+#[tokio::test]
+async fn the_screen_reaches_the_bot_as_a_picture_and_its_steps_wait_while_the_person_has_control() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+    std::fs::write(fake.dir.join("shot.png"), screen_png(320, 200)).unwrap();
+    let names = tool_names(&s, &key).await;
+    for n in ["computer_screenshot", "computer_click", "computer_type", "computer_key", "computer_job"] {
+        assert!(names.contains(&n.to_owned()), "{n} in {names:?}");
+    }
+
+    // The engine is given the picture itself, beside the words.
+    let r = rpc(&s, &key, "tools/call", json!({ "name": "computer_screenshot", "arguments": {} })).await;
+    let content = &r["result"]["content"];
+    assert_eq!(content[1]["type"], "image", "{r}");
+    assert_eq!(content[1]["mimeType"], "image/png");
+    use base64::Engine;
+    let picture = base64::engine::general_purpose::STANDARD.decode(content[1]["data"].as_str().unwrap()).unwrap();
+    assert!(picture.starts_with(b"\x89PNG"));
+
+    let (failed, said) = call(&s, &key, "computer_click", json!({ "x": 10, "y": 20, "button": "right" })).await;
+    assert!(!failed, "{said}");
+    let clicks = || fake.log().iter().filter(|l| l.contains(" xdotool ")).cloned().collect::<Vec<_>>();
+    assert!(clicks()[0].ends_with("xdotool mousemove 10 20 click --repeat 1 3"), "{:?}", clicks());
+
+    let (code, body) = s.http("GET", &format!("/api/bots/{bot}/computer"), None, &[]).await;
+    assert_eq!(code, 200, "{body}");
+    let state: protocol::ComputerState = serde_json::from_str(&body).unwrap();
+    assert!(state.status == protocol::ComputerPhase::Running && state.desktop && state.controller.is_none(), "{state:?}");
+
+    // Control is taken from an open screen, since closing that screen is what hands it back.
+    let control = json!({ "viewer": "viewer-one", "on": true }).to_string();
+    let (code, body) = s.http("POST", &format!("/api/bots/{bot}/computer/control"), Some(&control), &[("Content-Type", "application/json")]).await;
+    assert!(code == 400 && body.contains("Open the computer's screen first"), "{code} {body}");
+
+    // While the person has it the bot's step waits; it is not taken afterwards, since it was aimed at the screen before.
+    s.app.computers.screen_opened(&bot, "viewer-one");
+    let (code, body) = s.http("POST", &format!("/api/bots/{bot}/computer/control"), Some(&control), &[("Content-Type", "application/json")]).await;
+    assert_eq!(code, 200, "{body}");
+    let release = async {
+        for _ in 0..200 {
+            if s.app.computers.state(&bot).waiting {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(s.app.computers.state(&bot).waiting, "the step waits for the person");
+        s.app.computers.screen_closed(&s.app, &bot, "viewer-one");
+    };
+    let ((failed, said), ()) = tokio::join!(call(&s, &key, "computer_click", json!({ "x": 1, "y": 2 })), release);
+    assert!(!failed && said.contains("not done"), "{said}");
+    assert_eq!(clicks().len(), 1, "{:?}", clicks());
+    let state = s.app.computers.state(&bot);
+    assert!(!state.waiting && state.controller.is_none(), "{state:?}");
     s.shutdown().await;
 }
