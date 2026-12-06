@@ -5,6 +5,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+## 0.17.1 — 2026-12-06
+
+### Fixed
+
+- A browser click, hover or scroll that leaves the page in place waits at least 350 ms before the bot reads it, so a
+  menu or a list that answers after a short timer is in what the bot reads; a step that opens another page is done as
+  soon as that page is there.
+
 ## 0.17.0 — 2026-12-06
 
 ### Added
