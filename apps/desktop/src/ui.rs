@@ -39,6 +39,7 @@ pub(crate) fn top(s: &Host, p: &Pal) -> Vec<El> {
     crate::palette::shortcuts(s, p);
     crate::skills::dialog(s, p);
     crate::chat_menu::log_dialog(s, p);
+    crate::keys::dialog(s, p);
     // Last, so a box that asks over another box is the one in front.
     asking(s, p);
     let mut out = LAYER.with(|l| std::mem::take(&mut *l.borrow_mut()));
