@@ -1,6 +1,6 @@
 //! The menu under the chat's header: what can be done to the chat on screen, then the bot's chats to move to.
 //!
-//! The chat on screen can be started anew beside nothing else, saved as Markdown, linked to, looked through for the
+//! The chat on screen can be saved as Markdown, linked to, looked through for the
 //! steps its bot took, renamed, started over, given an icon, kept on top of the list, put out of the list until a
 //! time, put away in the archive, or deleted. The list below groups the bot's chats by whose they are; a chat put
 //! out of the list or in the archive waits in a group of its own at the bottom, unless the bot wrote in it since it
