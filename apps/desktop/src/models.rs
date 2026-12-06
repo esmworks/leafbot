@@ -501,6 +501,7 @@ mod tests {
             project_dir: None,
             memory: None,
             tools: None,
+            voice: None,
             approval: None,
             allow_rules: vec![],
             ask_rules: vec![],

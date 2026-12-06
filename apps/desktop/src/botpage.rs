@@ -85,6 +85,7 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         computer_image: changed(&f.computer_image.text, bot.computer_image.as_deref()).filter(|_| mine),
         project_dir: changed(&f.project_dir.text, bot.project_dir.as_deref()).filter(|_| mine),
         memory: (f.memory_off != (bot.memory == Some(false))).then_some(!f.memory_off),
+        voice: changed(f.voice.as_deref().unwrap_or(""), bot.voice.as_deref()),
         tools: Some(crate::bot_form::tool_selection(f))
             .filter(|t| *t != bot.tools.clone().unwrap_or_default() && mine),
         effort: changed(f.effort.as_deref().unwrap_or(""), bot.effort.as_deref()),
@@ -260,6 +261,7 @@ impl Host {
             self.bot_panel.computer_image = TextEdit::new(bot.computer_image.as_deref().unwrap_or(""));
             self.bot_panel.project_dir = TextEdit::new(bot.project_dir.as_deref().unwrap_or(""));
             self.bot_panel.memory_off = bot.memory == Some(false);
+            self.bot_panel.voice = bot.voice.clone();
             self.bot_panel.tools_only = bot.tools.as_ref().is_some_and(|t| t.only);
             self.bot_panel.tools_allow = TextEdit::new(&bot.tools.as_ref().map(|t| t.allow.join("\n")).unwrap_or_default());
             self.bot_panel.tools_exclude =
@@ -395,6 +397,7 @@ pub fn view(s: &Host, p: &Pal) -> El {
     )));
     sections.push(crate::bot_form::engine_and_model(s, p, f, creating));
     sections.extend(crate::bot_form::effort(s, p, f));
+    sections.extend(crate::bot_form::voice(p, f));
     if mine && !creating {
         sections.push(shares(s, p));
     }
@@ -923,6 +926,7 @@ mod tests {
             instructions: TextEdit::new(bot.instructions.as_deref().unwrap_or("")),
             color: bot.color.clone(),
             description: TextEdit::new(bot.description.as_deref().unwrap_or("")),
+            voice: bot.voice.clone(),
             tools_only: bot.tools.as_ref().is_some_and(|t| t.only),
             tools_allow: TextEdit::new(&bot.tools.as_ref().map(|t| t.allow.join("\n")).unwrap_or_default()),
             tools_exclude: TextEdit::new(&bot.tools.as_ref().map(|t| t.exclude.join("\n")).unwrap_or_default()),
@@ -960,6 +964,17 @@ mod tests {
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some("max"));
         f.effort = None;
         assert_eq!(update_for(&f, &b, true).effort.as_deref(), Some(""), "left to the model");
+    }
+
+    #[test]
+    fn a_voice_picked_is_sent_and_the_computers_own_again_clears_it() {
+        let b = bot();
+        let mut f = BotPanel { voice: Some("Yelda".into()), ..page_of(&b) };
+        assert_eq!(update_for(&f, &b, false).voice.as_deref(), Some("Yelda"), "anyone who may edit the bot");
+        let given = Bot { voice: Some("Yelda".into()), ..bot() };
+        f.voice = None;
+        assert_eq!(update_for(&f, &given, true).voice.as_deref(), Some(""));
+        assert_eq!(update_for(&BotPanel { voice: Some("Yelda".into()), ..page_of(&given) }, &given, true).voice, None);
     }
 
     #[test]

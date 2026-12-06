@@ -35,8 +35,6 @@ pub struct Actions {
     whole: HashSet<String>,
     /// The reply being read aloud, and the process reading it.
     speaking: Option<(String, Child)>,
-    /// The voice for the app's language, once looked up (`None` inside: the computer's own).
-    voice: Option<Option<String>>,
     /// The reply, as the timeline names it, whose emoji are offered in place of its own.
     picker: Option<String>,
     pub replying: Option<Replying>,
@@ -89,16 +87,15 @@ impl Actions {
         self.speaking.as_ref().is_some_and(|(at, _)| at == id)
     }
 
-    /// Reads `words` aloud for reply `id`, or stops when that reply is the one being read. Another reply being read
-    /// stops first.
-    fn toggle_speech(&mut self, id: &str, words: &str) -> Result<(), String> {
+    /// Reads `words` aloud for reply `id` in `voice` (the bot's), or stops when that reply is the one being read.
+    /// Another reply being read stops first.
+    pub(crate) fn toggle_speech(&mut self, id: &str, words: &str, voice: Option<&str>) -> Result<(), String> {
         let again = self.speaking(id);
         self.stop_speech();
         if again {
             return Ok(());
         }
-        let voice = self.voice.get_or_insert_with(voice_for_locale).clone();
-        let child = speak(&spoken(words), voice.as_deref()).map_err(|e| t!("actions_speech_failed", error = e))?;
+        let child = speak(&spoken(words), reading_voice(voice).as_deref()).map_err(|e| t!("actions_speech_failed", error = e))?;
         self.speaking = Some((id.to_owned(), child));
         self.version += 1;
         Ok(())
@@ -192,10 +189,11 @@ pub fn reply_buttons(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
         if speech_available() {
             let speaking = s.actions.speaking(id);
             let (key, words) = (id.to_owned(), words.clone());
+            let voice = reply_bot(s, id).and_then(|b| s.store.bots().iter().find(|x| x.id == b)).and_then(|b| b.voice.clone());
             out.push(
                 button(p, format!("speak-{id}"), if speaking { t!("actions_stop_reading") } else { t!("actions_read_aloud") }, if speaking { &shell::SQUARE } else { &shell::VOLUME }).on_press_tx(
                     move |s: &mut Host, tx: &mut Tx| {
-                        if let Err(e) = s.actions.toggle_speech(&key, &words) {
+                        if let Err(e) = s.actions.toggle_speech(&key, &words, voice.as_deref()) {
                             s.say(e, None);
                         }
                         tx.instant();
@@ -417,6 +415,14 @@ fn turn_hides(s: &Host, id: &str) -> bool {
     }
 }
 
+/// The bot whose reply `id` is: the saved message's author, else (a reply still being written) the open chat's bot.
+fn reply_bot(s: &Host, id: &str) -> Option<String> {
+    match stored(s, id).map(|m| &m.author) {
+        Some(Author::Bot { id, .. }) => Some(id.clone()),
+        _ => s.open_bot_id().map(str::to_owned),
+    }
+}
+
 fn stored<'a>(s: &'a Host, id: &str) -> Option<&'a ChatMessage> {
     let chat = s.chat.as_deref()?;
     s.store.messages(chat).iter().find(|m| matches!(m.author, Author::Bot { .. }) && m.turn.as_deref().unwrap_or(&m.id) == id)
@@ -559,7 +565,7 @@ fn unlink(line: &str) -> String {
 }
 
 /// Whether this computer can read aloud: macOS's `say`, elsewhere Speech Dispatcher's `spd-say`.
-fn speech_available() -> bool {
+pub(crate) fn speech_available() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| if cfg!(target_os = "macos") { std::path::Path::new("/usr/bin/say").exists() } else { on_path("spd-say") })
 }
@@ -593,28 +599,85 @@ fn speak(words: &str, voice: Option<&str>) -> std::io::Result<Child> {
     Ok(child)
 }
 
-/// The voice that reads the app's language: on macOS the first installed voice for it (`say -v ?` lists each with
-/// its locale, such as `tr_TR`), elsewhere the language itself; `None` leaves the computer's own voice.
+/// The voice to read in: the bot's when this computer has it, else the one for the app's language; `None` leaves the
+/// computer's own.
+fn reading_voice(bot: Option<&str>) -> Option<String> {
+    if let Some(bot) = bot.filter(|b| voices().iter().any(|v| v.name == *b)) {
+        return Some(bot.to_owned());
+    }
+    static FOR_LOCALE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    FOR_LOCALE.get_or_init(voice_for_locale).clone()
+}
+
+/// The language the app is shown in, as `say` and Speech Dispatcher name it (`tr`).
+fn app_lang() -> String {
+    opencode_i18n::locale().id().split(['-', '_']).next().unwrap_or("").to_lowercase()
+}
+
+/// The voice that reads the app's language: on macOS the first installed voice for it, elsewhere the language
+/// itself; `None` leaves the computer's own voice.
 fn voice_for_locale() -> Option<String> {
-    let lang = opencode_i18n::locale().id().split(['-', '_']).next().unwrap_or("").to_lowercase();
+    let lang = app_lang();
     if lang.is_empty() {
         return None;
     }
     if !cfg!(target_os = "macos") {
         return Some(lang);
     }
-    let out = Command::new("/usr/bin/say").args(["-v", "?"]).output().ok()?;
-    pick_voice(&String::from_utf8_lossy(&out.stdout), &lang)
+    voices().iter().find(|v| v.lang() == lang).map(|v| v.name.clone())
 }
 
-/// From `say -v ?`'s lines (`Yelda    tr_TR    # Merhaba…`), the first voice whose locale is in `lang`. A voice's name
-/// can hold spaces, so the locale is the last word before the `#`.
-fn pick_voice(list: &str, lang: &str) -> Option<String> {
-    list.lines().find_map(|line| {
-        let before = line.split('#').next()?.trim_end();
-        let (name, locale) = before.rsplit_once(char::is_whitespace)?;
-        locale.to_lowercase().split(['_', '-']).next().filter(|l| *l == lang).map(|_| name.trim().to_owned())
+/// A voice this computer reads in.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Voice {
+    pub name: String,
+    /// Such as `tr_TR`.
+    pub locale: String,
+    /// What it says to show how it sounds, in its language.
+    pub sample: String,
+}
+
+impl Voice {
+    fn lang(&self) -> String {
+        self.locale.to_lowercase().split(['_', '-']).next().unwrap_or("").to_owned()
+    }
+}
+
+/// The voices this computer reads in, those for the app's language first; none but on macOS, where a voice is named
+/// (Speech Dispatcher's voices are picked by language).
+pub(crate) fn voices() -> &'static [Voice] {
+    static LIST: std::sync::OnceLock<Vec<Voice>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        if !cfg!(target_os = "macos") || !speech_available() {
+            return vec![];
+        }
+        let Ok(out) = Command::new("/usr/bin/say").args(["-v", "?"]).output() else { return vec![] };
+        let mut list = parse_voices(&String::from_utf8_lossy(&out.stdout));
+        let lang = app_lang();
+        list.sort_by_key(|v| v.lang() != lang);
+        list
     })
+}
+
+/// `say -v ?`'s lines (`Yelda    tr_TR    # Merhaba…`), each a voice, once (macOS can list one twice). A voice's name
+/// can hold spaces, so the locale is the last word before the `#`.
+fn parse_voices(list: &str) -> Vec<Voice> {
+    let mut seen = HashSet::new();
+    list.lines()
+        .filter_map(|line| {
+            let (before, sample) = line.split_once('#').unwrap_or((line, ""));
+            let (name, locale) = before.trim_end().rsplit_once(char::is_whitespace)?;
+            let voice = Voice { name: name.trim().to_owned(), locale: locale.to_owned(), sample: sample.trim().to_owned() };
+            Some(voice).filter(|v| !v.name.is_empty())
+        })
+        .filter(|v| seen.insert(v.name.clone()))
+        .collect()
+}
+
+/// From `say -v ?`'s lines, the first voice whose locale is in `lang`.
+#[cfg(test)]
+fn pick_voice(list: &str, lang: &str) -> Option<String> {
+    parse_voices(list).into_iter().find(|v| v.lang() == lang).map(|v| v.name)
 }
 
 #[cfg(test)]
@@ -627,6 +690,8 @@ mod tests {
         assert_eq!(pick_voice(list, "tr").as_deref(), Some("Yelda"));
         assert_eq!(pick_voice(list, "en").as_deref(), Some("Albert"));
         assert_eq!(pick_voice(list, "de"), None);
+        assert_eq!(parse_voices(list)[2].sample, "Merhaba! Benim adım Yelda.", "what it says to be heard");
+        assert_eq!(parse_voices(&format!("{list}Yelda               tr_TR    # Merhaba!\n")).len(), 3, "a voice listed twice is one");
         // Newer macOS names a voice with its language in brackets.
         assert_eq!(pick_voice("Yelda (Türkçe (Türkiye)) tr_TR    # Merhaba!\n", "tr").as_deref(), Some("Yelda (Türkçe (Türkiye))"));
     }

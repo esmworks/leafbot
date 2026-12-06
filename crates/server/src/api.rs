@@ -475,6 +475,9 @@ async fn update_bot(
         }
     }
     check_bot_fields(&change.avatar, &change.color, &change.description, &change.instructions, &change.model)?;
+    if change.voice.as_deref().is_some_and(|v| v.chars().count() > 100 || v.chars().any(char::is_control)) {
+        return Err(bad(Key::VoiceName));
+    }
     own_group(&app, &me, &change.group)?;
     if let Some(mode) = change.approval.as_deref() {
         if !matches!(mode, "full" | "ask") {

@@ -1032,6 +1032,13 @@
           ],
           "description": "Which tools the bot is given; none for every tool."
         },
+        "voice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The voice its replies are read aloud in, as the reading device names it (macOS `say -v`); none, or one the\ndevice does not have, reads in the device's voice for the app's language."
+        },
         "approval": {
           "type": [
             "string",
@@ -3181,6 +3188,14 @@
             }
           ],
           "description": "Replaces which tools the bot is given; one that selects nothing gives it every tool again. The owner's alone.",
+          "default": null
+        },
+        "voice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The voice its replies are read aloud in; empty for the device's own. Anyone who may edit the bot.",
           "default": null
         },
         "approval": {

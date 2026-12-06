@@ -208,6 +208,61 @@ pub(crate) fn effort(s: &Host, p: &Pal, f: &BotPanel) -> Option<El> {
     Some(labelled(p, "effort", t!("bot_form_effort"), None).child(mounted(p, select)))
 }
 
+/// The voice the bot's replies are read aloud in, from this computer's, and a button to hear it; nothing where this
+/// computer names no voices.
+pub(crate) fn voice(p: &Pal, f: &BotPanel) -> Option<El> {
+    let installed = crate::actions::voices();
+    if installed.is_empty() {
+        return None;
+    }
+    let default = t!("bot_form_voice_default");
+    let mut options = vec![default.to_owned()];
+    let mut details: Vec<Option<String>> = vec![None];
+    // One kept from another computer stays chosen, marked as missing here.
+    if let Some(v) = f.voice.as_deref().filter(|v| !installed.iter().any(|i| i.name == *v)) {
+        options.push(v.to_owned());
+        details.push(Some(t!("bot_form_voice_missing").to_owned()));
+    }
+    for v in installed {
+        options.push(v.name.clone());
+        details.push(Some(v.locale.clone()));
+    }
+    let current = f.voice.clone().unwrap_or_else(|| default.to_owned());
+    let select = Select::new("bot-voice", &options)
+        .details(&details)
+        .label(t!("bot_form_voice"))
+        .current(Some(current.as_str()))
+        .appearance(SelectAppearance::Field)
+        .width(FULL_W - 120.0)
+        .menu_width(FULL_W - 120.0)
+        .open(f.voice_open)
+        .on_toggle(|s: &mut Host| s.bot_panel.voice_open = !s.bot_panel.voice_open)
+        .on_close(|s: &mut Host| s.bot_panel.voice_open = false)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            s.bot_panel.voice_open = false;
+            s.bot_panel.voice = Some(chosen.to_owned()).filter(|c| c != default);
+        });
+    let listen = button(p, "bot-voice-listen", t!("bot_form_voice_listen"), Variant::Neutral, None, true).on_press_tx(
+        |s: &mut Host, tx: &mut Tx| {
+            let voice = s.bot_panel.voice.clone();
+            let sample = crate::actions::voices()
+                .iter()
+                .find(|v| Some(&v.name) == voice.as_ref())
+                .map(|v| v.sample.clone())
+                .filter(|w| !w.is_empty())
+                .unwrap_or_else(|| t!("bot_form_voice_sample").to_owned());
+            if let Err(e) = s.actions.toggle_speech("voice-sample", &sample, voice.as_deref()) {
+                s.say(e, None);
+            }
+            tx.instant();
+        },
+    );
+    Some(
+        labelled(p, "voice", t!("bot_form_voice"), Some(t!("bot_form_voice_hint")))
+            .child(row().key("voice-row").w_full().gap(8.0).center_y().child(mounted(p, select)).child(listen)),
+    )
+}
+
 /// A card with a setting's name, what it means and its switch; a press anywhere on it flips the switch.
 fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, status: Option<(String, rune::Color)>, on: bool) -> El {
     let mut words = col()
@@ -501,6 +556,7 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         computer_image: (f.computer && !image.is_empty()).then(|| image.to_owned()),
         memory: f.memory_off.then_some(false),
         tools: Some(tool_selection(f)).filter(|t| t.selects()),
+        voice: f.voice.clone(),
         ..Default::default()
     };
     [asking, rest, project].into_iter().filter(|c| *c != protocol::UpdateBot::default()).collect()

@@ -26,5 +26,11 @@
   "bot_form_tools_exclude": "Tools it never gets",
   "bot_form_tools_exclude_hint": "On Codex, Codezal and the other agents only the tools named mcp__… are left out; their own tools stay.",
   "bot_form_tools_hint": "Fewer tools leave a small model room to work, and keep a bot to its job. Name tools as approval cards do, one per line; a * at the end takes every tool it starts, such as mcp__gmail__*.",
-  "bot_form_tools_only": "Only the tools listed"
+  "bot_form_tools_only": "Only the tools listed",
+  "bot_form_voice": "Voice",
+  "bot_form_voice_default": "This computer's voice for the app's language",
+  "bot_form_voice_hint": "The voice Read aloud gives this bot's replies on this computer. A computer that lacks it reads in its own voice for the app's language.",
+  "bot_form_voice_listen": "Listen",
+  "bot_form_voice_missing": "not on this computer",
+  "bot_form_voice_sample": "Hello, this is how I sound."
 }

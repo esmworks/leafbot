@@ -436,6 +436,10 @@ pub struct Bot {
     /// Which tools the bot is given; none for every tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools: Option<ToolSelection>,
+    /// The voice its replies are read aloud in, as the reading device names it (macOS `say -v`); none, or one the
+    /// device does not have, reads in the device's voice for the app's language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
     /// `ask` when the bot asks its person before a step (an approval card); none when it has full access.
     #[serde(default)]
     pub approval: Option<String>,
@@ -656,6 +660,9 @@ pub struct UpdateBot {
     /// Replaces which tools the bot is given; one that selects nothing gives it every tool again. The owner's alone.
     #[serde(default)]
     pub tools: Option<ToolSelection>,
+    /// The voice its replies are read aloud in; empty for the device's own. Anyone who may edit the bot.
+    #[serde(default)]
+    pub voice: Option<String>,
     /// `full` (the default) or `ask`: whether a step the agent wants leave for waits for its person's answer on a
     /// card. The owner's alone.
     #[serde(default)]
