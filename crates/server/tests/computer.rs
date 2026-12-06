@@ -114,6 +114,7 @@ case "$cmd" in
     if [ "$(cat "$D/running")" != true ]; then echo "Error response from daemon: Container x is not running" >&2; exit 1; fi
     case "$1" in
       orb-shot) cat "$D/shot.png"; exit 0 ;;
+      orb-job) if [ "$2" = status ]; then if [ -f "$D/job_done" ]; then echo "exit 0"; else echo "running 5"; fi; fi; exit 0 ;;
       xdotool) exit 0 ;;
     esac
     if [ "$1" = cat ]; then
@@ -506,6 +507,50 @@ async fn a_stopped_container_starts_again_and_the_computer_is_stopped_when_idle_
         "false"
     );
     assert!(fake.exists("container") && !fake.exists("volume_removed"));
+}
+
+#[tokio::test]
+async fn a_computer_left_running_by_a_killed_server_is_taken_on_and_put_to_sleep_when_idle() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+    call(&s, &key, "computer_run", json!({ "command": "echo 1" })).await;
+    s.shutdown().await;
+    // A killed server stops nothing: the container still runs.
+    fake.set("running", "true");
+
+    let s = Server::start(&dir.path().join("data")).await;
+    s.app.computers.use_docker(fake.program());
+    let state = || s.app.computers.state(&bot);
+    assert_eq!(state().status, protocol::ComputerPhase::Off, "a new server does not know it yet");
+    s.app.computers.take_on_leftovers(&s.app).await;
+    assert_eq!(state().status, protocol::ComputerPhase::Running, "{:?}", fake.log());
+
+    let stops = fake.count("stop ");
+    s.app.computers.stop_idle(&s.app, std::time::Duration::from_secs(3600)).await;
+    assert_eq!(fake.count("stop "), stops, "the quiet time counts from when it was found");
+    s.app.computers.stop_idle(&s.app, std::time::Duration::ZERO).await;
+    assert_eq!(fake.count("stop "), stops + 1, "{:?}", fake.log());
+    assert_eq!(state().status, protocol::ComputerPhase::Off);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_background_command_keeps_the_computer_awake_only_while_it_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, fake, key, _, bot, _) = setup(dir.path()).await;
+    turn_computer(&s, &bot, true).await;
+    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "sleep 100", "background": true })).await;
+    assert!(!failed, "{said}");
+
+    s.app.computers.stop_idle(&s.app, std::time::Duration::ZERO).await;
+    assert_eq!(fake.count("stop "), 0, "the command still runs: {:?}", fake.log());
+
+    // It ended and the bot never asked about it again: the computer is asked, and goes to sleep.
+    fake.set("job_done", "");
+    s.app.computers.stop_idle(&s.app, std::time::Duration::ZERO).await;
+    assert_eq!(fake.count("stop "), 1, "{:?}", fake.log());
+    s.shutdown().await;
 }
 
 #[tokio::test]

@@ -190,14 +190,47 @@ impl Computers {
     /// left open does not keep it awake; a person in control does, and the quiet time counts from when they hand it
     /// back.
     pub(super) fn sleepy(&self, bot: &str, idle: Duration) -> bool {
+        self.with_desk(bot, |d| d.left_alone(idle) && d.awake_until.values().all(|t| Instant::now() >= *t))
+    }
+
+    /// The background commands that alone keep an otherwise idle computer awake.
+    pub(super) fn jobs_holding(&self, bot: &str, idle: Duration) -> Vec<String> {
+        let now = Instant::now();
         self.with_desk(bot, |d| {
-            d.status == ComputerPhase::Running
-                && d.busy == 0
-                && d.waiting == 0
-                && d.controller.is_none()
-                && d.awake_until.values().all(|t| Instant::now() >= *t)
-                && d.last_used.is_some_and(|t| t.elapsed() >= idle)
+            if !d.left_alone(idle) {
+                return vec![];
+            }
+            d.awake_until.iter().filter(|(_, t)| now < **t).map(|(job, _)| job.clone()).collect()
         })
+    }
+
+    /// The background command ended: it no longer keeps the computer awake. Unlike `keep_awake`, the quiet time keeps
+    /// counting, since nobody used the computer to learn this.
+    pub(super) fn job_ended(&self, bot: &str, job: &str) {
+        self.with_desk(bot, |d| d.awake_until.remove(job));
+    }
+
+    /// A computer this server did not start, found running: the server was stopped without stopping it (killed, or
+    /// crashed). It is taken on as running, and is put to sleep like any other once left alone for long enough.
+    pub(super) fn found_running(&self, app: &App, bot: &str, desktop: bool) {
+        self.with_desk(bot, |d| d.desktop = Some(desktop));
+        self.set_status(app, bot, ComputerPhase::Running, None);
+    }
+
+    /// Whether this server has not known the computer to run since it started.
+    pub(super) fn never_seen(&self, bot: &str) -> bool {
+        self.with_desk(bot, |d| d.status == ComputerPhase::Off && d.last_used.is_none())
+    }
+}
+
+impl Desk {
+    /// On, and left alone by the bot and by any person for `idle`; background commands aside.
+    fn left_alone(&self, idle: Duration) -> bool {
+        self.status == ComputerPhase::Running
+            && self.busy == 0
+            && self.waiting == 0
+            && self.controller.is_none()
+            && self.last_used.is_some_and(|t| t.elapsed() >= idle)
     }
 }
 
