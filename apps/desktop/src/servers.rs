@@ -59,6 +59,19 @@ impl Host {
             Open::Remote(id) => {
                 let Some(remote) = self.servers.remotes.iter().find(|r| r.id == id).cloned() else { return };
                 self.switching = true;
+                if let Some(server) = remote.relayed().map(str::to_owned) {
+                    self.spawn(async move {
+                        let reached = match crate::tunnel::open(server).await {
+                            Ok(endpoint) => reach(&endpoint).await.map(|_| endpoint),
+                            Err(why) => Err(why),
+                        };
+                        Some(match reached {
+                            Ok(endpoint) => Incoming::Switch { endpoint, open: Open::Remote(id), local_data: None },
+                            Err(why) => Incoming::Panel(Loaded::ServerRefused(t!("servers_open_failed", name = remote.name, why = why))),
+                        })
+                    });
+                    return;
+                }
                 self.spawn(async move {
                     let endpoint = Endpoint { base: remote.base.clone(), key: remote.key.clone() };
                     Some(match reach(&endpoint).await {
@@ -85,6 +98,10 @@ impl Host {
             _ => None,
         };
         let saved = servers.save();
+        // A tunnel through leafbot.app is for the server it goes to; any other one does without it.
+        if !servers.relayed(&open) {
+            crate::tunnel::close();
+        }
         let mut fresh = Host::with(endpoint, local_data, Vec::new(), servers, open.clone());
         fresh.knobs = std::mem::take(&mut self.knobs);
         fresh.prefs = self.prefs;
@@ -151,6 +168,10 @@ impl Host {
     }
 
     pub(crate) fn server_refused(&mut self, why: String) {
+        // A tunnel opened for a server that then did not answer is not left running behind another.
+        if !self.servers.relayed(&self.open) {
+            crate::tunnel::close();
+        }
         self.settings.server_busy = false;
         self.switching = false;
         // The settings page says it at its top; from the person's menu it comes as a note at the bottom.
@@ -232,7 +253,7 @@ fn answered(text: &str) -> bool {
 }
 
 /// How the server lists this computer among its signed-in devices.
-fn device_name() -> String {
+pub(crate) fn device_name() -> String {
     let computer = std::process::Command::new("scutil")
         .args(["--get", "ComputerName"])
         .output()
@@ -268,6 +289,18 @@ pub struct Remote {
     pub base: String,
     /// The server's access key, or the token of this app's device session there.
     pub key: String,
+}
+
+impl Remote {
+    /// The leafbot.app id of a server reached through the relay, which is kept in place of an address.
+    pub fn relayed(&self) -> Option<&str> {
+        self.base.strip_prefix(crate::leafbot::RELAYED)
+    }
+
+    /// Where the lists say the server is.
+    pub fn shown_address(&self) -> String {
+        if self.relayed().is_some() { t!("leafbot_relayed_address").into() } else { self.base.clone() }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -312,24 +345,12 @@ impl Servers {
     /// Writes the list readable by this user alone, whole or not at all.
     pub fn save(&self) -> std::io::Result<()> {
         let Some(file) = file() else { return Ok(()) };
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let part = file.with_extension("part");
-        {
-            use std::io::Write;
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            let mut out = options.open(&part)?;
-            out.write_all(self.render().as_bytes())?;
-            out.sync_all()?;
-        }
-        // A file left from before with wider rights keeps them through the rename otherwise.
-        #[cfg(unix)]
-        std::fs::set_permissions(&part, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-        std::fs::rename(&part, &file)
+        write_private(&file, &self.render())
+    }
+
+    /// Whether `open` is a saved server reached through leafbot.app.
+    pub fn relayed(&self, open: &Open) -> bool {
+        matches!(open, Open::Remote(id) if self.remotes.iter().any(|r| &r.id == id && r.relayed().is_some()))
     }
 
     pub fn opened(&self) -> Option<&Remote> {
@@ -358,6 +379,28 @@ impl Servers {
         self.remotes.retain(|r| r.id != id);
         self.remotes.len() != before
     }
+}
+
+/// Writes `text` to `file` readable by this user alone, whole or not at all, since it holds keys.
+pub(crate) fn write_private(file: &std::path::Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let part = file.with_extension("part");
+    {
+        use std::io::Write;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut out = options.open(&part)?;
+        out.write_all(text.as_bytes())?;
+        out.sync_all()?;
+    }
+    // A file left from before with wider rights keeps them through the rename otherwise.
+    #[cfg(unix)]
+    std::fs::set_permissions(&part, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    std::fs::rename(&part, file)
 }
 
 /// What the add form was given.

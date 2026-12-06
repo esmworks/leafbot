@@ -84,13 +84,17 @@ impl Kept {
 
     /// The first try's outcome: where requests go, or why there is no tunnel.
     pub async fn first(&self) -> Result<(String, String), Trouble> {
-        let mut state = self.state.clone();
-        let reached = state.wait_for(|s| *s != State::Connecting).await.map(|s| s.clone());
-        match reached {
-            Ok(State::Up { base, token }) => Ok((base, token)),
-            Ok(State::Down(t) | State::Over(t)) => Err(t),
-            Ok(State::Connecting) | Err(_) => Err(Trouble::Failed("the tunnel stopped".into())),
-        }
+        first(self.state.clone()).await
+    }
+}
+
+/// [`Kept::first`], from a receiver of its state, for a caller that cannot hold the `Kept` while it waits.
+pub async fn first(mut state: watch::Receiver<State>) -> Result<(String, String), Trouble> {
+    let reached = state.wait_for(|s| *s != State::Connecting).await.map(|s| s.clone());
+    match reached {
+        Ok(State::Up { base, token }) => Ok((base, token)),
+        Ok(State::Down(t) | State::Over(t)) => Err(t),
+        Ok(State::Connecting) | Err(_) => Err(Trouble::Failed("the tunnel stopped".into())),
     }
 }
 

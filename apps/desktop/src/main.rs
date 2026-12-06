@@ -69,6 +69,8 @@ mod routine_canvas;
 mod routine_settings;
 mod routine_trial;
 mod servers;
+mod leafbot;
+mod tunnel;
 mod shell;
 mod skills;
 mod slash;
@@ -134,6 +136,8 @@ struct Host {
     /// The servers this app can open, and which one the window is on.
     servers: servers::Servers,
     open: servers::Open,
+    /// A server to move to once the window is up: one through leafbot.app, which has no address before its tunnel.
+    then_open: Option<servers::Open>,
     /// Another server is being checked or started; the lists wait for it.
     switching: bool,
     knobs: Knobs,
@@ -301,6 +305,12 @@ impl Host {
         let servers = servers::Servers::load();
         // A server given at start wins over the one remembered; the list still offers the others.
         let remembered = std::env::var_os("OPENRUSTBOT_URL").is_none().then(|| servers.opened()).flatten();
+        // A server through leafbot.app has no address until its tunnel is up: the window opens on this computer's
+        // server and moves once the tunnel answers.
+        let (remembered, then_open) = match remembered {
+            Some(r) if r.relayed().is_some() => (None, Some(servers::Open::Remote(r.id.clone()))),
+            other => (other, None),
+        };
         let open = match (std::env::var_os("OPENRUSTBOT_URL"), remembered) {
             (Some(_), _) => servers::Open::Given,
             (None, Some(remote)) => servers::Open::Remote(remote.id.clone()),
@@ -322,6 +332,7 @@ impl Host {
             (Err(_), None) => local_server(&local_data_dir(), &mut notes),
         };
         let mut host = Self::with(endpoint, local_data, notes, servers, open);
+        host.then_open = then_open;
         host.press_finder = std::env::args().any(|a| a == "--finder");
         host.send_once = arg("--send");
         host
@@ -337,6 +348,7 @@ impl Host {
         Host {
             servers,
             open,
+            then_open: None,
             switching: false,
             knobs: Knobs::default(),
             clock: 0.0,
@@ -1621,6 +1633,7 @@ fn setup(s: &mut Host, waker: Waker) {
     });
     let endpoint = s.endpoint.clone();
     let local_data = s.local_data.clone();
+    let relayed = s.servers.relayed(&s.open);
     let inbox = s.inbox.clone();
     if let Some(rt) = &s.runtime {
         let notes = (inbox.clone(), waker.clone());
@@ -1647,6 +1660,8 @@ fn setup(s: &mut Host, waker: Waker) {
                     let (data, notes) = (data.clone(), notes.clone());
                     async move { find_local_server(&data, headless, notes).await }
                 }),
+                // A tunnel made again listens on another port and may carry another session.
+                None if relayed => client::connect_following(endpoint, None, || std::future::ready(crate::tunnel::current())),
                 None => client::connect(endpoint, None),
             };
             while let Some(update) = feed.recv().await {
@@ -1656,6 +1671,9 @@ fn setup(s: &mut Host, waker: Waker) {
         });
     }
     s.rebuild();
+    if let Some(to) = s.then_open.take() {
+        s.open_server(to);
+    }
 }
 
 /// Starts of a crashed server in a row that came to nothing; after `RESTART_TRIES` the app stops trying, so a
@@ -2169,6 +2187,8 @@ fn set_dock_icon() {
 }
 
 fn main() {
+    // Before the first HTTP client is built: see `relay::install_default_crypto`.
+    relay::install_default_crypto();
     let headless = rune::is_headless();
     let spec = AppSpec {
         fonts: rune_theme_opencode::FONTS,

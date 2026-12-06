@@ -15,6 +15,9 @@ path = "src/main.rs"
 
 [dependencies]
 client = { path = "../../crates/client" }
+# Servers with no address of their own, reached through the leafbot.app relay, and the account that lets this
+# computer in.
+relay = { path = "../../crates/relay" }
 protocol = { path = "../../crates/protocol" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs"] }
 serde_json = { version = "1", features = ["preserve_order"] }

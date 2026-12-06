@@ -63,7 +63,9 @@ impl Sections {
 /// The section of that name, for opening one from the command line.
 pub fn tab_named(name: &str) -> Option<Tab> {
     let name = name.to_lowercase();
-    SECTIONS.iter().find(|x| x.name.to_lowercase().starts_with(&name)).map(|x| x.tab)
+    // A whole name first: "Bağlantı" is also the start of "Bağlantılar", which comes before it.
+    let exact = SECTIONS.iter().find(|x| x.name.to_lowercase() == name);
+    exact.or_else(|| SECTIONS.iter().find(|x| x.name.to_lowercase().starts_with(&name))).map(|x| x.tab)
 }
 
 /// Whether a section's name or its words hold every word typed, case and Turkish dots aside.
@@ -953,7 +955,7 @@ fn server_list(s: &Host, p: &Pal) -> El {
                 ),
             );
         }
-        rows.push(item(p, &format!("server-{}", r.id), Some(lead(&shell::SERVER)), r.name.clone(), Some(r.base.clone()), controls));
+        rows.push(item(p, &format!("server-{}", r.id), Some(lead(&shell::SERVER)), r.name.clone(), Some(r.shown_address()), controls));
     }
     if f.server_form {
         let busy = f.server_busy;
@@ -1086,7 +1088,7 @@ fn connection(s: &Host, p: &Pal) -> Vec<El> {
             })
             .collect(),
     };
-    vec![servers, server, pair, card(p, "sessions", Some(t!("settings_sessions_title")), None, devices)]
+    vec![servers, crate::leafbot::account_card(s, p), server, pair, card(p, "sessions", Some(t!("settings_sessions_title")), None, devices)]
 }
 
 fn about(_s: &Host, p: &Pal) -> Vec<El> {
@@ -1187,6 +1189,7 @@ impl Host {
             Tab::Connections => self.load_connections(),
             Tab::Vault => self.load_vault(),
             Tab::Notices => self.load_push(),
+            Tab::Connection => self.leafbot_open(),
             _ => {}
         }
     }

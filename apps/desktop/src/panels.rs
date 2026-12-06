@@ -185,6 +185,8 @@ pub struct Settings {
     pub server_address: TextEdit,
     pub server_key: TextEdit,
     pub server_busy: bool,
+    /// The leafbot.app account's sign-in and servers.
+    pub leafbot: crate::leafbot::Form,
     pub usage: crate::usage::Usage,
     pub connect: crate::connect::Connect,
 }
@@ -308,6 +310,8 @@ pub enum Loaded {
     ServerAdded(crate::servers::Remote, String),
     /// Why a server was not added, or not opened.
     ServerRefused(String),
+    /// What the leafbot.app account answered.
+    Leafbot(crate::leafbot::Event),
 }
 
 pub(crate) fn edit(text: &str) -> TextEdit {
@@ -489,6 +493,7 @@ impl Host {
             Loaded::TaskGone(id) => self.task_gone(id),
             Loaded::ServerAdded(remote, me) => self.server_added(remote, me),
             Loaded::ServerRefused(why) => self.server_refused(why),
+            Loaded::Leafbot(event) => self.leafbot_event(event),
         }
     }
 

@@ -115,6 +115,11 @@ pub fn verify(key: &str, message: &[u8], sig: &str) -> bool {
     key.verify(message, &Signature::from_bytes(&sig)).is_ok()
 }
 
+/// A new Ed25519 key, for a device that has none yet.
+pub fn new_key() -> SigningKey {
+    SigningKey::from_bytes(&rand::random::<[u8; 32]>())
+}
+
 /// A random nonce for a challenge: 32 bytes, base64url.
 pub fn nonce() -> String {
     B64.encode(rand::random::<[u8; 32]>())
