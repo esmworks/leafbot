@@ -70,11 +70,14 @@ impl Unavailable {
     }
 }
 
-/// The program to run: the one `OPENRUSTBOT_DOCKER` names, else `kulube` on `PATH`, else `docker`. kulube runs each
-/// computer in a virtual machine of its own and takes docker's commands; someone who installed it means it to be used.
+/// The program to run: the one `OPENRUSTBOT_DOCKER` names, else `kulube` on `PATH` or where kulube installs itself
+/// (`installed`), else `docker` on `PATH`. kulube runs each computer in a virtual machine of its own and takes docker's
+/// commands; someone who installed it means it to be used. An app opened from the Finder gets a short `PATH`, so the
+/// place kulube installs to is looked at too.
 fn find_docker(
     given: Option<std::ffi::OsString>,
     path: Option<std::ffi::OsString>,
+    installed: Option<PathBuf>,
 ) -> Result<PathBuf, Unavailable> {
     if let Some(given) = given.filter(|g| !g.is_empty()) {
         let p = PathBuf::from(given);
@@ -88,10 +91,20 @@ fn find_docker(
         .as_deref()
         .map(|p| std::env::split_paths(p).collect())
         .unwrap_or_default();
-    ["kulube", "docker"]
-        .iter()
-        .find_map(|program| dirs.iter().map(|d| d.join(program)).find(|c| runs(c)))
+    let on_path = |program: &str| dirs.iter().map(|d| d.join(program)).find(|c| runs(c));
+    on_path("kulube")
+        .or_else(|| installed.filter(|p| runs(p)))
+        .or_else(|| on_path("docker"))
         .ok_or(Unavailable::NotFound)
+}
+
+/// Where kulube's release archive is unpacked: the program with its agent and kernel beside it.
+fn kulube_installed() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+    Some(PathBuf::from(home).join("Library/Application Support/kulube/bin/kulube"))
 }
 
 fn is_kulube(bin: &Path) -> bool {
@@ -367,7 +380,7 @@ impl Computers {
 
     fn binary(&self) -> Result<PathBuf, Unavailable> {
         let given = self.docker.lock().unwrap().clone().map(Into::into).or_else(|| std::env::var_os(ENV));
-        find_docker(given, std::env::var_os("PATH"))
+        find_docker(given, std::env::var_os("PATH"), kulube_installed())
     }
 
     pub(crate) fn bin(&self) -> anyhow::Result<PathBuf> {
@@ -815,22 +828,22 @@ mod tests {
         std::fs::write(&docker, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
-            find_docker(Some(docker.clone().into()), None),
+            find_docker(Some(docker.clone().into()), None, None),
             Ok(docker.clone())
         );
-        assert_eq!(find_docker(None, Some(dir.path().into())), Ok(docker));
+        assert_eq!(find_docker(None, Some(dir.path().into()), None), Ok(docker));
         assert!(matches!(
-            find_docker(Some("/nonexistent/docker".into()), None),
+            find_docker(Some("/nonexistent/docker".into()), None, None),
             Err(Unavailable::Missing(_))
         ));
         assert_eq!(
-            find_docker(None, Some("/nonexistent".into())),
+            find_docker(None, Some("/nonexistent".into()), None),
             Err(Unavailable::NotFound)
         );
     }
 
     #[test]
-    fn kulube_on_path_comes_before_docker_and_gives_a_desktop_less_memory() {
+    fn kulube_on_path_or_where_it_installs_comes_before_docker_and_gives_a_desktop_less_memory() {
         use std::os::unix::fs::PermissionsExt;
         let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let docker = first.path().join("docker");
@@ -840,8 +853,16 @@ mod tests {
             std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let path = std::env::join_paths([first.path(), second.path()]).unwrap();
-        assert_eq!(find_docker(None, Some(path)), Ok(kulube.clone()));
-        assert_eq!(find_docker(Some(docker.clone().into()), None), Ok(docker.clone()));
+        assert_eq!(find_docker(None, Some(path.clone()), None), Ok(kulube.clone()));
+        let installed = tempfile::tempdir().unwrap();
+        let unpacked = installed.path().join("kulube");
+        std::fs::write(&unpacked, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&unpacked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let docker_only = first.path().as_os_str().to_owned();
+        assert_eq!(find_docker(None, Some(docker_only.clone()), Some(unpacked.clone())), Ok(unpacked.clone()));
+        assert_eq!(find_docker(None, Some(path), Some(unpacked.clone())), Ok(kulube.clone()));
+        assert_eq!(find_docker(None, Some(docker_only), Some(installed.path().join("missing"))), Ok(docker.clone()));
+        assert_eq!(find_docker(Some(docker.clone().into()), None, None), Ok(docker.clone()));
         assert_eq!((desktop_memory(&kulube), desktop_memory(&docker)), ("2g", "4g"));
     }
 
