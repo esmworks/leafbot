@@ -1,8 +1,8 @@
-//! A computer of a bot's own: a Docker container the server keeps for it. Made from the server's desktop image it is a
-//! Linux desktop (screen, browser, terminal, office) the owner watches and takes over from the app, and the bot uses
-//! through the `computer_*` tools: commands, files, and the screen with its mouse and keyboard. Docker is driven
-//! through its command line, so a remote Docker context works as well as a local daemon. The container is made when
-//! the bot first needs it or the owner wakes it, keeps the bot's files in a named volume, is put to sleep when nobody
+//! A computer of a bot's own: a Docker container the server keeps for it, or a kulube virtual machine, which takes the
+//! same commands. Made from the server's desktop image it is a Linux desktop (screen, browser, terminal) the owner
+//! watches and takes over from the app, and the bot uses through the `computer_*` tools: commands, files, and the
+//! screen with its mouse and keyboard. Docker is driven through its command line, so a remote Docker context works as
+//! well as a local daemon. The container is made when the bot first needs it or the owner wakes it, keeps the bot's files in a named volume, is put to sleep when nobody
 //! used it for a while and when the server stops, and is removed when the owner takes the computer away. Nothing of the
 //! server's disk and not the Docker socket is ever given to it.
 
@@ -70,7 +70,8 @@ impl Unavailable {
     }
 }
 
-/// The program to run: the one `OPENRUSTBOT_DOCKER` names, else `docker` on `PATH`.
+/// The program to run: the one `OPENRUSTBOT_DOCKER` names, else `kulube` on `PATH`, else `docker`. kulube runs each
+/// computer in a virtual machine of its own and takes docker's commands; someone who installed it means it to be used.
 fn find_docker(
     given: Option<std::ffi::OsString>,
     path: Option<std::ffi::OsString>,
@@ -87,10 +88,20 @@ fn find_docker(
         .as_deref()
         .map(|p| std::env::split_paths(p).collect())
         .unwrap_or_default();
-    dirs.iter()
-        .map(|d| d.join("docker"))
-        .find(|c| runs(c))
+    ["kulube", "docker"]
+        .iter()
+        .find_map(|program| dirs.iter().map(|d| d.join(program)).find(|c| runs(c)))
         .ok_or(Unavailable::NotFound)
+}
+
+fn is_kulube(bin: &Path) -> bool {
+    bin.file_name().is_some_and(|name| name == "kulube")
+}
+
+/// The memory of a desktop. Docker's `--memory` is a ceiling the container grows into; a virtual machine's memory
+/// fills with the guest's page cache and stays taken from the host, so kulube gets what a desktop needs and no more.
+fn desktop_memory(bin: &Path) -> &'static str {
+    if is_kulube(bin) { "2g" } else { "4g" }
 }
 
 fn runs(p: &Path) -> bool {
@@ -495,7 +506,7 @@ impl Computers {
         let mut args: Vec<&str> = vec!["run", "-d", "--name", name, "--label", &label, "--init", "--network", "bridge", "-v", &volume];
         if desktop {
             // A fixed host name: the browser's profile lock names the host, and a computer made again must still open it.
-            args.extend(["--hostname", "computer", "--memory", "4g", "--cpus", "2", "--pids-limit", "4096", "--shm-size", "1g", "-e", &lang, "-e", &zone, image]);
+            args.extend(["--hostname", "computer", "--memory", desktop_memory(bin), "--cpus", "2", "--pids-limit", "4096", "--shm-size", "1g", "-e", &lang, "-e", &zone, image]);
         } else {
             args.extend(["--memory", "1g", "--cpus", "1", "--pids-limit", "256", image, "sleep", "infinity"]);
         }
@@ -816,6 +827,22 @@ mod tests {
             find_docker(None, Some("/nonexistent".into())),
             Err(Unavailable::NotFound)
         );
+    }
+
+    #[test]
+    fn kulube_on_path_comes_before_docker_and_gives_a_desktop_less_memory() {
+        use std::os::unix::fs::PermissionsExt;
+        let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let docker = first.path().join("docker");
+        let kulube = second.path().join("kulube");
+        for program in [&docker, &kulube] {
+            std::fs::write(program, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path = std::env::join_paths([first.path(), second.path()]).unwrap();
+        assert_eq!(find_docker(None, Some(path)), Ok(kulube.clone()));
+        assert_eq!(find_docker(Some(docker.clone().into()), None), Ok(docker.clone()));
+        assert_eq!((desktop_memory(&kulube), desktop_memory(&docker)), ("2g", "4g"));
     }
 
     #[tokio::test]
