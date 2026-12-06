@@ -6,5 +6,7 @@
   "PromotionsEnabled": false,
   "MetricsReportingEnabled": false,
   "DefaultBrowserSettingEnabled": false,
-  "TranslateEnabled": false
+  "TranslateEnabled": false,
+  "HighEfficiencyModeEnabled": true,
+  "MemorySaverModeSavings": 1
 }

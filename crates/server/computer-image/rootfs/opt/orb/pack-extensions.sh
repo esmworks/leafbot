@@ -1,13 +1,16 @@
 #!/bin/sh
 # Run once while the image is built. Packs the security-key extension with a key made for this build alone and thrown
-# away at once (so no signing key is kept anywhere), and installs it, and the 1Password extension, through Chrome's
-# managed policy:
+# away at once (so no signing key is kept anywhere), and installs it, the 1Password extension and uBlock Origin Lite,
+# through Chrome's managed policy:
 # - Policy is the one way Google Chrome still takes an extension of ours (it no longer honours --load-extension), and an
 #   extension it installs carries no "review this extension" warning and cannot be removed from the browser's menu.
 # - Chrome only lets the extension that has its id in the native-messaging host's list start orb-key-host, so the id
 #   (which follows from the key) is written into that list here.
 # - 1Password comes from the Chrome Web Store, installed and on: the person may switch it off but not remove it, and it
 #   fills nothing until they sign in to it.
+# - uBlock Origin Lite comes from the Chrome Web Store the same way. Ads and trackers are most of what a page holds in
+#   memory, and the computer gives the Mac back what its browser does not hold; a site that breaks without its ads can
+#   be let through in the extension, or the extension switched off.
 # Every extension Chrome installs by policy must be named in one policy file: two files naming ExtensionSettings do not
 # merge, one wins.
 set -eu
@@ -34,6 +37,10 @@ cat > /etc/opt/chrome/policies/managed/extensions.json <<JSON
   "ExtensionSettings": {
     "$id": {"installation_mode": "force_installed", "update_url": "file:///opt/orb/keys.xml"},
     "aeblfdkhhhdcdjpifhhbdiojplfjncoa": {
+      "installation_mode": "normal_installed",
+      "update_url": "https://clients2.google.com/service/update2/crx"
+    },
+    "ddkjiahejlhfcafbddmgiahcphecmpfh": {
       "installation_mode": "normal_installed",
       "update_url": "https://clients2.google.com/service/update2/crx"
     }
