@@ -785,6 +785,12 @@ const BUSY_MS = 1_000;
 /** The longest it waits for the page itself to move to another address. */
 const NAVIGATION_MS = 5_000;
 const LOOK_MS = 25;
+/**
+ * How long a step that shows the page again in place is given at least: a page may answer a click only after a
+ * short timer (a menu that opens once its animation starts, a list fetched once the page has waited a moment),
+ * with nothing sent before then. A step that sent the page elsewhere is done once the new page is there.
+ */
+const REACT_MS = 350;
 
 /**
  * Lets the page settle after an action: navigation, scripts fetching what the page shows and
@@ -792,14 +798,15 @@ const LOOK_MS = 25;
  * step that loads nothing ends at once, and one that loads data is read once the data is there.
  * Pictures and fonts go on loading.
  */
-async function settle(page: Page) {
+async function settle(page: Page, floorMs = 0) {
   const requests = pageRequests(page);
   const start = Date.now();
   for (;;) {
     if (page.isClosed()) return;
     const now = Date.now();
-    const { pending, navigating, changedAt } = requests.state();
-    if (pending === 0 && now - Math.max(changedAt, start) >= QUIET_MS) break;
+    const { pending, navigating, moved, changedAt } = requests.state();
+    const floor = moved ? 0 : floorMs;
+    if (pending === 0 && now - Math.max(changedAt, start) >= QUIET_MS && now - start >= floor) break;
     if (now - start >= (navigating ? NAVIGATION_MS : BUSY_MS)) break;
     await new Promise((r) => setTimeout(r, LOOK_MS));
   }
@@ -1122,7 +1129,9 @@ export function browserTools(opts: {
       const before = { url: page.url(), title: await page.title().catch(() => '') };
       const held = await holding(page, hold, async () => {
         await fn(page);
-        await settle(page);
+        // A brief step that stays in place answers with a short status, and the bot reads the page
+        // later, by when a late answer is there; a step that shows the page again gives it time.
+        await settle(page, brief ? 0 : REACT_MS);
       });
       // A link may have opened a new tab, which is now the active one.
       const now = browser.pages(bot.id)?.active ?? page;

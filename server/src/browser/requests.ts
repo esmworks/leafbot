@@ -15,6 +15,8 @@ export interface RequestState {
   readonly pending: number;
   /** Whether one of them is the page itself moving to another address. */
   readonly navigating: boolean;
+  /** Whether the page started moving to another address during the step, open or done. */
+  readonly moved: boolean;
   /** When a request last started or ended. */
   readonly changedAt: number;
 }
@@ -27,13 +29,16 @@ export class PageRequests {
   readonly #open = new Map<Request, { at: number; navigation: boolean }>();
   #since: number;
   #changedAt = 0;
+  #movedAt = -1;
 
   constructor(page: Page, now = Date.now()) {
     this.#since = now;
     page.on('request', (r) => {
       if (!PAGE_WORK.has(r.resourceType())) return;
       const at = Date.now();
-      this.#open.set(r, { at, navigation: isPageNavigation(page, r) });
+      const navigation = isPageNavigation(page, r);
+      this.#open.set(r, { at, navigation });
+      if (navigation) this.#movedAt = at;
       this.#changedAt = at;
     });
     const end = (r: Request) => {
@@ -58,7 +63,7 @@ export class PageRequests {
       pending += 1;
       navigating ||= o.navigation;
     }
-    return { pending, navigating, changedAt: this.#changedAt };
+    return { pending, navigating, moved: this.#movedAt >= this.#since, changedAt: this.#changedAt };
   }
 }
 

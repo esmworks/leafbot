@@ -543,6 +543,14 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
               document.getElementById('fiyat').textContent = 'Fiyat ' + t; });
             history.pushState({}, '', '/liste?urun=mavi'); };</script>`);
       }
+      if (req.url === '/kategoriler') {
+        // A click answered after a short timer, as a menu that waits for its animation, then
+        // fetches what it lists: nothing is sent for a moment after the click.
+        return res.end(`<title>Menü</title><button>Kategoriler</button><ul id="liste"></ul>
+          <script>document.querySelector('button').onclick = () => setTimeout(() =>
+            fetch('/sonuc?ad=liste').then(() => {
+              document.getElementById('liste').innerHTML = '<li>Çaydanlıklar</li>'; }), 250);</script>`);
+      }
       if (req.url === '/fiyat') {
         setTimeout(() => res.end('39 EUR'), 700);
         return;
@@ -1299,6 +1307,11 @@ describe.skipIf(!BROWSER)('botun tarayıcısı', () => {
     expect(chosen).toContain('Fiyat 39 EUR');
 
     expect(await text('browser_tabs', { action: 'new', url: `${base}/gec-veri` })).toContain('Fiyat 39 EUR');
+
+    const menu = await text('browser_open', { url: `${base}/kategoriler` });
+    expect(
+      await text('browser_click', { ref: refOf(menu, 'button "Kategoriler"'), element: 'Kategoriler' }),
+    ).toContain('Çaydanlıklar');
 
     // A request that never ends and one sent every moment hold the step only up to a bound.
     const started = Date.now();
