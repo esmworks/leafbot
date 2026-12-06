@@ -29,5 +29,6 @@
   "chat_menu_archived": "Archive",
   "chat_menu_delete": "Delete the chat",
   "chat_menu_delete_words": "Delete “{{name}}” with its messages and files? This cannot be undone.",
-  "chat_menu_delete_yes": "Delete"
+  "chat_menu_delete_yes": "Delete",
+  "chat_menu_new_beside": "New chat beside"
 }

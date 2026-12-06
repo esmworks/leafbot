@@ -608,6 +608,13 @@ pub fn timeline_area<S: TimelineHost>(s: &S, p: &palette::Pal, id: &str, t: Opti
     jump::over(s, p, id, timeline::timeline(s, p, id, t, lane, header), pills, top)
 }
 
+/// A session timeline laid out `width` wide, beside the main one: no pills and no header. Build it before the
+/// main timeline, whose width is then the one left for what is built after both.
+pub fn side_timeline_area<S: TimelineHost>(s: &S, p: &palette::Pal, id: &str, t: Option<&Transcript>, width: f32) -> El {
+    style::set_content_w(width);
+    jump::over(s, p, id, timeline::timeline(s, p, id, t, jump::lane(false), None), Vec::new(), 0.0)
+}
+
 /// Read-only session timeline region (`timeline_area` with no composer activity pills).
 pub fn read_only<S: TimelineHost>(s: &S, p: &palette::Pal, id: &str, t: Option<&Transcript>) -> El {
     diagram::prepare(s);

@@ -29,5 +29,6 @@
   "chat_menu_archived": "Arşiv",
   "chat_menu_delete": "Sohbeti sil",
   "chat_menu_delete_words": "“{{name}}” mesajları ve dosyalarıyla silinsin mi? Geri alınamaz.",
-  "chat_menu_delete_yes": "Sil"
+  "chat_menu_delete_yes": "Sil",
+  "chat_menu_new_beside": "Yanda yeni sohbet"
 }

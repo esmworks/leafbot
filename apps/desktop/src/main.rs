@@ -19,7 +19,7 @@
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
 //! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
-//! the menu of the open bot's chats (`chats:icon` and `chats:snooze` with that part open), `--open log` the open chat's action log, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
+//! the menu of the open bot's chats (`chats:icon` and `chats:snooze` with that part open), `--open log` the open chat's action log, `--open side:<title>` that chat beside the one on screen, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
 //! who is in the open one, and its members beside it; `--open computer` the open bot's computer filling the window;
@@ -39,6 +39,7 @@ mod board;
 mod botpage;
 mod cards;
 mod chat_menu;
+mod side_chat;
 mod dashboards;
 mod discover;
 mod discover_apps;
@@ -214,6 +215,11 @@ struct Host {
     chat_menu_sub: Option<chat_menu::Sub>,
     /// The chat whose action log is shown.
     action_log: Option<String>,
+    /// A second chat open beside the one on screen, and how wide the window was last drawn, in points.
+    side: Option<side_chat::Side>,
+    window_w: std::cell::Cell<f32>,
+    /// A text box to give the keyboard to on the next frame, once it is drawn.
+    focus_soon: Option<&'static str>,
     /// The model menu under the header's model button, what is searched in it, and the lists it read (`None`
     /// while one is read), by `claude` or provider.
     model_menu: Option<models::ModelMenu>,
@@ -380,6 +386,9 @@ impl Host {
             chats_menu: false,
             chat_menu_sub: None,
             action_log: None,
+            side: None,
+            window_w: std::cell::Cell::new(0.0),
+            focus_soon: None,
             model_menu: None,
             model_query: TextEdit::new(""),
             model_lists: Default::default(),
@@ -434,11 +443,23 @@ impl Host {
     }
 
     fn send(&mut self, typed: String) {
-        let (Some(chat), Some(me)) = (self.chat.clone(), self.me.clone()) else {
+        let Some(chat) = self.chat.clone() else {
             self.notes.push(t!("main_send_offline").into());
             self.rebuild();
             return;
         };
+        self.send_in(chat, typed);
+    }
+
+    /// Sends `typed` in `chat`. The files and the reply waiting in the composer go only with a message in the chat
+    /// on screen; the chat beside it has neither.
+    pub(crate) fn send_in(&mut self, chat: String, typed: String) {
+        let Some(me) = self.me.clone() else {
+            self.notes.push(t!("main_send_offline").into());
+            self.rebuild();
+            return;
+        };
+        let main = self.chat.as_deref() == Some(chat.as_str());
         // A waiting card takes its answer first; files stay for the next message, and a secret never goes as one.
         if let Some(card) = self.store.waiting_card(&chat) {
             if is_secret(card) && typed.is_empty() {
@@ -450,7 +471,7 @@ impl Host {
                 return;
             }
         }
-        let files = std::mem::take(&mut self.files);
+        let files = if main { std::mem::take(&mut self.files) } else { Vec::new() };
         let mut shown = Vec::new();
         if !typed.is_empty() {
             shown.push(protocol::Part::Text { text: typed.clone() });
@@ -462,7 +483,7 @@ impl Host {
             size: f.bytes.len() as u64,
         }));
         let nonce = client::nonce();
-        let reply = actions::take_reply(self, &chat);
+        let reply = if main { actions::take_reply(self, &chat) } else { None };
         self.store.add_pending(ChatMessage {
             id: format!("pending-{nonce}"),
             chat: chat.clone(),
@@ -687,6 +708,13 @@ impl Host {
                             self.chat_menu_sub = Some(if arg("--open").as_deref() == Some("chats:icon") { chat_menu::Sub::Icon } else { chat_menu::Sub::Snooze });
                         }
                         Some("log") => self.action_log = self.chat.clone(),
+                        Some(m) if m.starts_with("side:") => {
+                            let title = &m["side:".len()..];
+                            if let Some(c) = self.store.chats().iter().find(|c| c.title == title) {
+                                let id = c.id.clone();
+                                self.open_side(id);
+                            }
+                        }
                         Some(m) if m == "models" || m.starts_with("models:") => {
                             let bot = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id)).cloned();
                             if let Some(bot) = bot {
@@ -979,9 +1007,13 @@ impl Host {
         let chat = self.chat.clone().unwrap_or_default();
         let first_new = self.first_new.as_ref().filter(|(c, _)| *c == chat).map(|(_, m)| m.clone());
         let marks = Marks { now: self.now_ms, first_new };
+        self.side_check();
         let (all, turns) = (self.prefs.all, &self.actions);
         self.talk = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()), Some(&marks), &|turn| all || turns.whole(turn));
         self.findable = find::findable(&self.talk);
+        if let Some(side) = &mut self.side {
+            side.talk = transcript(&self.store, &side.chat, &[], self.me.as_ref().map(|m| m.id.as_str()), None, &|turn| all || turns.whole(turn));
+        }
         self.version += 1;
         self.sync_secret();
         self.desk_sync();
@@ -1346,10 +1378,13 @@ impl TimelineHost for Host {
         self.chat.as_deref()
     }
     fn transcript(&self, session: &str) -> Option<&Transcript> {
-        (self.talk.session == session).then_some(&self.talk)
+        if self.talk.session == session {
+            return Some(&self.talk);
+        }
+        self.side.as_ref().map(|x| &x.talk).filter(|t| t.session == session)
     }
     fn with_transcript<R>(&self, session: &str, f: impl FnOnce(&Transcript) -> R) -> Option<R> {
-        (self.talk.session == session).then(|| f(&self.talk))
+        self.transcript(session).map(f)
     }
     fn transcript_version(&self, _session: &str) -> Option<u64> {
         Some(self.version)
@@ -1870,6 +1905,9 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     }
     s.clock = now;
     s.now_ms = now_ms();
+    if let Some(key) = s.focus_soon.take() {
+        tx.focus(key, false);
+    }
     let drained = s.drain();
     let mut changed = drained != Drained::Nothing;
     // A commit no input caused lands at once unless asked to animate, so a running turn's news would jump into
@@ -1942,8 +1980,11 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     session_view::themes::set_active("openrustbot");
     let p: &Pal = pal(if s.follow_system { cx.system_dark() } else { s.dark });
     let leading = cx.chrome_insets().leading;
-    // The panel needs room beside the list and a readable chat; a narrower window shows it again once widened.
-    let wide = cx.window_size().0 >= s.prefs.sidebar + shell::PANEL_W + 520.0;
+    // The panel needs room beside the list and a readable chat, and beside a chat open next to it; a narrower window
+    // shows it again once widened.
+    s.window_w.set(cx.window_size().0 / s.prefs.zoom.max(0.5));
+    let beside = if s.side.is_some() && s.screen == panels::Screen::Chat && side_chat::fits(s) { side_chat::SIDE_W } else { 0.0 };
+    let wide = cx.window_size().0 >= s.prefs.sidebar + shell::PANEL_W + 520.0 + beside;
     // A panel too narrow to show keeps no screen open for its hidden card.
     s.desk.card_shown.set(false);
     // Always dark, like a screen: the computer's own colours read best on black, and its buttons with them.
@@ -1997,6 +2038,9 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         }
         panels::Screen::Tool(tool) => today::view(s, p, *tool),
         panels::Screen::Chat => {
+            // The chat beside lays out first, at its own width; the chat's own timeline then sets the one the
+            // rest of the window is built at.
+            let side = side_chat::pane(s, p);
             let chat = s.chat.clone().unwrap_or_default();
             // A chat with nothing said yet shows whom it is with instead of an empty timeline.
             let body = shell::empty_chat(s, p, &chat).unwrap_or_else(|| {
@@ -2014,7 +2058,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .children(shell::threads_bar(s, p))
                 .children(actions::reply_bar(s, p))
                 .child(composer_dock(s, p));
-            col()
+            let stage = col()
                 .key("stage")
                 .grow(1.0)
                 .min_w(0.0)
@@ -2028,7 +2072,11 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                     s.attach(paths);
                     tx.instant();
                 })
-                .on_drop_hover(|s: &mut Host, over: bool, _: &mut Tx| s.drop_over = over)
+                .on_drop_hover(|s: &mut Host, over: bool, _: &mut Tx| s.drop_over = over);
+            match side {
+                Some(side) => row().key("stage-pair").grow(1.0).min_w(0.0).h_full().child(stage).child(side),
+                None => stage,
+            }
         }
     };
     let window = row()

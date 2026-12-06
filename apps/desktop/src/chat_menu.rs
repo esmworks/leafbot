@@ -8,7 +8,7 @@
 
 use crate::panels::Loaded;
 use crate::shell::{
-    ARCHIVE, CHEVRON_DOWN, CHEVRON_RIGHT, CLOCK, DOWNLOAD, HISTORY, LINK, PENCIL, PIN, PIN_OFF, SCROLL_TEXT, SMILE_PLUS, SQUARE_PEN, TRASH, hex,
+    ARCHIVE, CHEVRON_DOWN, PANEL_RIGHT, CHEVRON_RIGHT, CLOCK, DOWNLOAD, HISTORY, LINK, PENCIL, PIN, PIN_OFF, SCROLL_TEXT, SMILE_PLUS, SQUARE_PEN, TRASH, hex,
     short_time,
 };
 use crate::text::t;
@@ -161,6 +161,11 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
         s.chats_menu = false;
         s.open_chat(new_bot.clone());
     }));
+    // Beside the chat on screen, when the window has room for both.
+    if crate::side_chat::fits(s) {
+        let bot = bot.clone();
+        list = list.child(item(p, "new-beside", &PANEL_RIGHT, t!("chat_menu_new_beside"), false).on_press(move |s: &mut Host| s.new_chat_beside(bot.clone())));
+    }
     if let Some(current) = s.chat.as_deref().and_then(|c| chats.iter().find(|x| x.id == c)) {
         list = actions(s, p, list, current, &bot, &bot_name, main.as_deref());
     }

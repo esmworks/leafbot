@@ -199,6 +199,8 @@ pub enum Loaded {
     ChatsDeleted(String, Vec<String>),
     /// A chat's place in the list changed: the chat, the note to say, and the change that undoes it.
     ChatPlaced(protocol::Chat, Option<String>, Option<protocol::EditChat>),
+    /// A chat made to open beside the one on screen.
+    Beside(protocol::Chat),
     /// A bot paused or resumed from the list.
     Paused(protocol::Bot),
     /// Bots as they were pinned or ordered in the list.
@@ -366,6 +368,7 @@ impl Host {
             Loaded::Paused(bot) => self.paused_from_list(bot),
             Loaded::ChatsDeleted(bot, chats) => self.chats_deleted(bot, chats),
             Loaded::ChatPlaced(chat, said, back) => self.chat_placed(chat, said, back),
+            Loaded::Beside(chat) => self.made_beside(chat),
             Loaded::Places(places) => self.store.put_places(places),
             Loaded::ArchivedFromList(bot) => self.archived_from_list(bot),
             Loaded::Groups(groups) => {

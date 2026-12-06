@@ -1,0 +1,231 @@
+//! A second chat with the open bot beside the one on screen, so a side question does not interrupt the chat in
+//! progress. The pane has the chat's own timeline and a box to write in, and a bar with its name, a button that moves
+//! it into the chat's place and one that closes it. Files, replies to a message and the slash menu stay with the main
+//! chat; moving the side chat there gives them back.
+//!
+//! It is offered only when the window has room for both: the chat keeps at least [`CHAT_MIN`] points beside the list
+//! and the pane takes [`SIDE_W`]. It closes itself once its chat is deleted, put away, or opened in the chat's place.
+
+use crate::chat_menu::away;
+use crate::panels::Loaded;
+use crate::shell::{ARROW_UP, X};
+use crate::text::t;
+use crate::Host;
+use rune::tok::type_;
+use rune::{El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use opencode_kit::model::Transcript;
+use session_view::dock::{Variant, button};
+use session_view::palette::Pal;
+
+/// The pane's width, in points.
+pub(crate) const SIDE_W: f32 = 440.0;
+/// The least the chat on screen keeps beside the list while the pane is open.
+pub(crate) const CHAT_MIN: f32 = 480.0;
+/// The text box of the side chat.
+const PROMPT: &str = "side-prompt";
+
+pub(crate) struct Side {
+    pub(crate) chat: String,
+    pub(crate) edit: TextEdit,
+    pub(crate) talk: Transcript,
+}
+
+fn style(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight)
+}
+
+/// Whether a window `window` points wide, with a list `sidebar` wide, has room for the chat and the pane.
+pub(crate) fn room(window: f32, sidebar: f32) -> bool {
+    window >= sidebar + CHAT_MIN + SIDE_W
+}
+
+/// Whether the window last drawn had room for the pane.
+pub(crate) fn fits(s: &Host) -> bool {
+    room(s.window_w.get(), s.prefs.sidebar)
+}
+
+/// The pane beside the chat on screen, when a chat is open there and the window has room. Built before the chat's
+/// own timeline, so that one lays out at its own width.
+pub(crate) fn pane(s: &Host, p: &Pal) -> Option<El> {
+    let side = s.side.as_ref().filter(|_| fits(s))?;
+    let chat = s.store.chats().iter().find(|c| c.id == side.chat)?;
+    let bot = s.store.bots().iter().find(|b| b.id == chat.bot);
+    let bot_name = bot.map(|b| b.name.clone()).unwrap_or_default();
+    let main = crate::chat_menu::main_chat(s.store.chats(), &chat.bot).map(|c| c.id.as_str()) == Some(chat.id.as_str());
+    let name = if main && (chat.title.is_empty() || chat.title == bot_name) { t!("chat_menu_main").to_owned() } else { chat.title.clone() };
+    let bar = row()
+        .key("side-bar")
+        .w_full()
+        .h(52.0)
+        .px(14.0)
+        .gap(8.0)
+        .center_y()
+        .children(chat.icon.clone().map(|i| text(i).font(style(15.0, 400.0))))
+        .child(text(name).font(style(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
+        .child(spacer())
+        .child(button(p, "side-to-chat", t!("side_chat_to_chat"), Variant::Ghost, None, true).on_press(|s: &mut Host| s.move_side_to_chat()))
+        .child(
+            el().key("side-close")
+                .role("button")
+                .label(t!("side_chat_close"))
+                .w(32.0)
+                .h(32.0)
+                .radius(8.0)
+                .center()
+                .hover(p.layer2)
+                .child(icon(&X, 16.0).color(p.muted))
+                .on_press(|s: &mut Host| s.close_side()),
+        );
+    let said = !s.store.messages(&side.chat).is_empty() || s.store.live(&side.chat).is_some();
+    let body = if said {
+        session_view::side_timeline_area(s, p, &side.chat, Some(&side.talk), SIDE_W)
+    } else {
+        col().key("side-empty")
+            .w_full()
+            .grow(1.0)
+            .center()
+            .padding(24.0)
+            .child(text(t!("side_chat_empty")).font(style(14.0, 400.0)).color(p.muted).wrap())
+    };
+    let ready = !side.edit.text.trim().is_empty();
+    let input = text_input(&side.edit, type_::BODY)
+        .key(PROMPT)
+        .label(t!("side_chat_prompt"))
+        .single_line()
+        .color(p.text)
+        .placeholder(t!("main_message_placeholder", bot = bot_name), p.faint)
+        .on_edit(|s: &mut Host| match &mut s.side {
+            Some(side) => &mut side.edit,
+            None => &mut s.stray_edit,
+        })
+        .on_submit(|s: &mut Host, _| s.side_send())
+        .grow(1.0);
+    let send = el()
+        .key("side-send")
+        .role("button")
+        .label(t!("side_chat_send"))
+        .w(32.0)
+        .h(32.0)
+        .radius(16.0)
+        .center()
+        .fill(if ready { p.accent } else { p.layer2 })
+        .child(icon(&ARROW_UP, 16.0).color(if ready { p.bg_base } else { p.muted }))
+        .on_press_tx(|s: &mut Host, tx: &mut Tx| {
+            s.side_send();
+            tx.focus(PROMPT, false);
+        });
+    let composer = row()
+        .key("side-composer")
+        .w_full()
+        .gap(8.0)
+        .padding(12.0)
+        .center_y()
+        .child(
+            row()
+                .key("side-box")
+                .grow(1.0)
+                .min_w(0.0)
+                .px(12.0)
+                .py(8.0)
+                .gap(8.0)
+                .center_y()
+                .radius(14.0)
+                .fill(p.layer1)
+                .border(1.0, p.border)
+                .child(input)
+                .child(send),
+        );
+    let column = col()
+        .key("side-column")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .child(bar)
+        .child(col().key("side-body").w_full().grow(1.0).min_h(0.0).child(body))
+        .child(composer);
+    Some(row().key("side").w(SIDE_W).h_full().fill(p.bg_base).child(el().key("side-rule").w(1.0).h_full().fill(p.border)).child(column))
+}
+
+impl Host {
+    /// Opens `chat` beside the one on screen, its box ready to write in.
+    pub(crate) fn open_side(&mut self, chat: String) {
+        if self.chat.as_deref() == Some(chat.as_str()) {
+            return;
+        }
+        if let Some(old) = self.side.take() {
+            self.seen_until_now(old.chat);
+        }
+        self.side = Some(Side { chat, edit: TextEdit::new(""), talk: Transcript { session: String::new(), messages: Vec::new() } });
+        self.focus_soon = Some(PROMPT);
+        self.rebuild();
+    }
+
+    /// A new chat with `bot`, opened beside the one on screen.
+    pub(crate) fn new_chat_beside(&mut self, bot: String) {
+        self.close_chats_menu();
+        let api = self.api.clone();
+        self.act(async move { Ok(Loaded::Beside(api.new_chat(&bot, None).await?)) });
+    }
+
+    /// A chat made to open beside the one on screen.
+    pub(crate) fn made_beside(&mut self, chat: protocol::Chat) {
+        let id = chat.id.clone();
+        self.store.apply(protocol::ServerMsg::Chat { rev: 0, chat });
+        self.open_side(id);
+    }
+
+    pub(crate) fn close_side(&mut self) {
+        if let Some(side) = self.side.take() {
+            // What it showed was read there.
+            self.seen_until_now(side.chat);
+        }
+    }
+
+    /// The side chat takes the chat's place, with what was written in its box.
+    pub(crate) fn move_side_to_chat(&mut self) {
+        let Some(side) = self.side.take() else { return };
+        let draft = side.edit.text.clone();
+        self.select(&side.chat);
+        if !draft.trim().is_empty() && self.edit.text.trim().is_empty() {
+            self.edit = TextEdit::new(&draft);
+        }
+        self.focus_soon = Some("prompt");
+    }
+
+    /// Sends what is written in the side chat's box.
+    pub(crate) fn side_send(&mut self) {
+        let Some(side) = &mut self.side else { return };
+        let typed = side.edit.text.trim().to_owned();
+        if typed.is_empty() {
+            return;
+        }
+        let chat = side.chat.clone();
+        side.edit = TextEdit::new("");
+        side.edit.focused = true;
+        self.send_in(chat, typed);
+    }
+
+    /// Closes the pane once its chat is gone, put away, or the one on screen.
+    pub(crate) fn side_check(&mut self) {
+        let Some(side) = &self.side else { return };
+        let gone = match self.store.chats().iter().find(|c| c.id == side.chat) {
+            None => true,
+            Some(c) => away(c, self.now_ms) || self.chat.as_deref() == Some(c.id.as_str()),
+        };
+        if gone {
+            self.side = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pane_opens_only_beside_a_chat_that_keeps_its_room() {
+        assert!(room(340.0 + CHAT_MIN + SIDE_W, 340.0));
+        assert!(!room(340.0 + CHAT_MIN + SIDE_W - 1.0, 340.0));
+        assert!(!room(1200.0, 340.0), "a laptop's narrow window keeps one chat");
+    }
+}

@@ -538,6 +538,8 @@ pub fn timeline<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript
         // A projection kept from the last build has the keys it had: the list needn't ask each
         // row's again.
         let version = specs.generation;
+        // The width this timeline was laid out at: another timeline beside it sets its own.
+        let content_w = crate::style::content_w();
         stack = stack.virtual_rows(
             n,
             80.0,
@@ -545,6 +547,7 @@ pub fn timeline<S: TimelineHost>(s: &S, p: &Pal, id: &str, t: Option<&Transcript
             move |s: &S, i| {
                 // Rows build after this returns, maybe beside another timeline's.
                 crate::style::set_sticky_top(sticky);
+                crate::style::set_content_w(content_w);
                 let Some(r) = specs.get(i) else { return col() };
                 // A row that leaves the mounted range takes its focused control with it: the
                 // viewport takes focus then, without scrolling, so the scroll keys keep working
