@@ -444,6 +444,17 @@ impl Host {
             self.say(t!("discover_skill_incomplete"), None);
             return;
         }
+        // Writing replaces a bot's own skill of the same name, so the new one waits until each chosen bot's skills
+        // are read and goes to none that already has that name.
+        if k.to.iter().any(|bot| !self.discover.have.contains_key(bot)) {
+            self.say(t!("discover_skill_reading"), None);
+            return;
+        }
+        if let Some(bot) = k.to.iter().find(|bot| self.discover.have.get(*bot).is_some_and(|h| h.iter().any(|x| *x == name))) {
+            let bot = self.store.bots().iter().find(|b| &b.id == bot).map(|b| b.name.clone()).unwrap_or_default();
+            self.say(t!("discover_skill_name_taken", bot = bot), None);
+            return;
+        }
         let to = k.to.clone();
         self.discover.busy = Some(name.clone());
         let api = self.api.clone();

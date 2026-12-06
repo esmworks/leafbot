@@ -110,7 +110,7 @@ pub async fn get(app: &App, id: &str) -> anyhow::Result<Option<(String, Routine)
     row.as_ref().map(from_row).transpose()
 }
 
-fn checked_name(name: &str) -> Result<String, Error> {
+pub(crate) fn checked_name(name: &str) -> Result<String, Error> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > NAME_MAX {
         return Err(Error::Refused(Text::with(Key::RoutineNameLength, [("max", NAME_MAX.to_string())])));

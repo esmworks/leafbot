@@ -6,6 +6,7 @@
 //! the person's: on a bot shared with others it serves only the chats of the person who added it.
 
 use crate::api::Failure;
+use crate::connection_catalog::{GOOGLE, catalog, entry, family};
 use crate::mcp::Caller;
 use crate::mcp_client::{self, Remote, Session};
 use crate::oauth;
@@ -15,7 +16,7 @@ use anyhow::Context;
 use axum::http::StatusCode;
 use i18n::{Key, Text};
 use protocol::{
-    CatalogConnection, Connection, ConnectionAuth, ConnectionStatus, ConnectionTool, EditConnection, ErrorCode, NewConnection, Person,
+    Connection, ConnectionAuth, ConnectionStatus, ConnectionTool, EditConnection, ErrorCode, NewConnection, Person,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -107,93 +108,6 @@ impl Connections {
 pub const GMAIL: &str = "gmail";
 const GOOGLE_MAIL_SCOPES: &str =
     "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify";
-
-/// The provider whose services all sign in through Google's own endpoints with one registered app.
-const GOOGLE: &str = "google";
-
-/// A service of the catalog (`connections.json`), as written there.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Entry {
-    id: String,
-    name: String,
-    url: String,
-    auth: ConnectionAuth,
-    category: String,
-    #[serde(default)]
-    featured: bool,
-    #[serde(default)]
-    token_help: Option<String>,
-    /// The service signs in only apps registered with it beforehand.
-    #[serde(default)]
-    client: Option<EntryClient>,
-    /// The scopes a sign-in asks for, when not all the service lists.
-    #[serde(default)]
-    scope: Option<String>,
-    /// What it is and what bots can do with it once connected, in Turkish and English.
-    about: Words,
-    /// A few things to ask a bot once it is connected.
-    asks: Asks,
-}
-
-#[derive(Deserialize)]
-struct Words {
-    tr: String,
-    en: String,
-}
-
-#[derive(Deserialize)]
-struct Asks {
-    tr: Vec<String>,
-    en: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct EntryClient {
-    help: String,
-    #[serde(default)]
-    family: Option<String>,
-    #[serde(default)]
-    secret_optional: bool,
-}
-
-fn entries() -> &'static [Entry] {
-    static ENTRIES: std::sync::OnceLock<Vec<Entry>> = std::sync::OnceLock::new();
-    ENTRIES.get_or_init(|| serde_json::from_str(include_str!("../connections.json")).expect("connections.json is checked by its test"))
-}
-
-fn entry(id: &str) -> Option<&'static Entry> {
-    entries().iter().find(|e| e.id == id)
-}
-
-/// The family of a catalog entry's registered app, if it has one.
-fn family(catalog: Option<&str>) -> Option<&'static str> {
-    entry(catalog?)?.client.as_ref()?.family.as_deref()
-}
-
-/// The catalog with its words in `locale` (English for any language it has none in).
-pub fn catalog(locale: i18n::Locale) -> Vec<CatalogConnection> {
-    let tr = locale == i18n::Locale::Tr;
-    entries()
-        .iter()
-        .map(|e| CatalogConnection {
-            id: e.id.clone(),
-            name: e.name.clone(),
-            description: if tr { e.about.tr.clone() } else { e.about.en.clone() },
-            asks: if tr { e.asks.tr.clone() } else { e.asks.en.clone() },
-            needs_client: e.client.is_some(),
-            client_help: e.client.as_ref().map(|c| c.help.clone()),
-            url: e.url.clone(),
-            auth: e.auth,
-            category: e.category.clone(),
-            featured: e.featured,
-            token_help: e.token_help.clone(),
-            family: e.client.as_ref().and_then(|c| c.family.clone()),
-            secret_optional: e.client.as_ref().is_some_and(|c| c.secret_optional),
-        })
-        .collect()
-}
 
 /// What a catalog entry's sign-in is, known in advance.
 fn known(app: &App, catalog: Option<&str>) -> oauth::Known {
@@ -1030,33 +944,7 @@ pub async fn call(app: &App, caller: &Caller, slug: &str, name: &str, args: Valu
 
 #[cfg(test)]
 mod tests {
-    use super::{ConnectionAuth, GOOGLE, entries, slug_base};
-
-    /// Every service of the catalog can be connected to: one id each, a web address, a sign-in this server knows,
-    /// a kind of work the app groups by, and a place to make the app or token it asks for.
-    #[test]
-    fn the_connection_catalog_holds_together() {
-        const CATEGORIES: [&str; 16] = [
-            "projects", "docs", "messaging", "meetings", "design", "dev", "monitoring", "analytics", "sales", "support", "marketing", "finance", "hr",
-            "automation", "web", "media",
-        ];
-        let mut seen = std::collections::HashSet::new();
-        for e in entries() {
-            assert!(seen.insert(e.id.as_str()), "{} twice", e.id);
-            assert!(e.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'), "{}", e.id);
-            assert!(e.url.starts_with("https://") && e.url.parse::<reqwest::Url>().is_ok(), "{}", e.id);
-            assert!(!matches!(e.auth, ConnectionAuth::Unknown), "{}", e.id);
-            assert!(CATEGORIES.contains(&e.category.as_str()), "{}: {}", e.id, e.category);
-            assert!(!e.about.tr.trim().is_empty() && !e.about.en.trim().is_empty() && e.asks.tr.len() == e.asks.en.len(), "{}", e.id);
-            if let Some(c) = &e.client {
-                assert!(c.help.starts_with("https://") && e.auth == ConnectionAuth::Oauth, "{}", e.id);
-                if c.family.as_deref() == Some(GOOGLE) {
-                    assert!(e.scope.is_some() && e.url.contains(".googleapis.com/"), "{}", e.id);
-                }
-            }
-        }
-        assert!(entries().iter().any(|e| e.id == super::GMAIL));
-    }
+    use super::slug_base;
 
     #[test]
     fn a_slug_keeps_the_base_of_turkish_letters() {

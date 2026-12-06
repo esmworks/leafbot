@@ -733,6 +733,11 @@ impl Host {
             self.say(t!("discover_needs_client", name = e.name), None);
             return;
         }
+        // Without the secret the service would refuse only after the person signed in.
+        if asks_client && !e.secret_optional && new.client_secret.is_none() {
+            self.say(t!("discover_needs_secret", name = e.name), None);
+            return;
+        }
         self.connect(e.id.clone(), new);
     }
 
@@ -771,14 +776,18 @@ impl Host {
             let mut words = None;
             if made.auth == ConnectionAuth::Oauth {
                 match api.connection_sign_in(&made.id).await {
-                    Ok(url) => {
-                        crate::connect::open_in_browser(&url.url)?;
-                        words = Some(t!("discover_waiting_sign_in").to_owned());
-                    }
+                    // Every way out ends in AppConnected or DiscoverFailed, which free the page's buttons again.
+                    Ok(url) => match crate::connect::open_in_browser(&url.url) {
+                        Ok(()) => words = Some(t!("discover_waiting_sign_in").to_owned()),
+                        Err(e) => words = Some(t!("discover_connect_failed", error = format!("{e:#}"))),
+                    },
                     Err(e) => words = Some(t!("discover_connect_failed", error = format!("{e:#}"))),
                 }
             }
-            Ok(Loaded::AppConnected(api.connections().await?, made.id, words))
+            match api.connections().await {
+                Ok(list) => Ok(Loaded::AppConnected(list, made.id, words)),
+                Err(e) => Ok(Loaded::DiscoverFailed(t!("discover_connect_failed", error = format!("{e:#}")))),
+            }
         });
     }
 

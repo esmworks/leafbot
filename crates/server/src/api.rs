@@ -215,7 +215,7 @@ fn body<T>(b: Body<T>) -> Result<T, Failure> {
 }
 
 /// Trims a name and checks its length; names show in the sidebar.
-fn name(value: &str, what: Key, max: usize) -> Result<String, Failure> {
+pub(crate) fn name(value: &str, what: Key, max: usize) -> Result<String, Failure> {
     let v = value.trim();
     if v.is_empty() || v.chars().count() > max {
         return Err(bad(Text::with(what, [("max", max.to_string())])));
@@ -224,7 +224,7 @@ fn name(value: &str, what: Key, max: usize) -> Result<String, Failure> {
 }
 
 /// Checks the optional bot fields; an empty string is allowed (it clears the field on update).
-fn check_bot_fields(
+pub(crate) fn check_bot_fields(
     avatar: &Option<String>,
     color: &Option<String>,
     description: &Option<String>,

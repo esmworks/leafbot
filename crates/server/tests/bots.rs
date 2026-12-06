@@ -213,6 +213,23 @@ async fn a_manager_sets_up_bots_only_when_the_person_says_yes() {
     wrong["bots"][0]["new_skills"][0]["name"] = json!("Fatura Toplama");
     let (failed, _) = call(&s, &key, "bots_create", wrong).await;
     assert!(failed);
+    // What the bot itself would be refused for after the yes is refused here too, so a yes never stops halfway.
+    let mut wrong = plan.clone();
+    wrong["bots"][0]["description"] = json!("a".repeat(600));
+    let (failed, _) = call(&s, &key, "bots_create", wrong).await;
+    assert!(failed);
+    let mut wrong = plan.clone();
+    wrong["bots"][0]["routines"][0]["name"] = json!("r".repeat(200));
+    let (failed, _) = call(&s, &key, "bots_create", wrong).await;
+    assert!(failed);
+    // A set the card could not show whole is never put to the person.
+    let mut wrong = plan.clone();
+    let mut one = plan["bots"][0].clone();
+    one["description"] = json!("d".repeat(300));
+    wrong["bots"] = json!(vec![one; 6]);
+    let (failed, said) = call(&s, &key, "bots_create", wrong).await;
+    assert!(failed && said.contains("do not fit"), "{said}");
+    assert_eq!(count().await, before);
 
     // A no makes nothing.
     let mut feed = s.connect(None).await;
@@ -220,7 +237,7 @@ async fn a_manager_sets_up_bots_only_when_the_person_says_yes() {
     let card = pending_card(&mut feed).await;
     let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
     let detail = questions[0].detail.clone().unwrap();
-    assert!(detail.contains("Fatura Toplayıcı") && detail.contains("invoice-sum") && detail.contains("Haftalık özet"), "{detail}");
+    assert!(detail.contains("Fatura Toplayıcı") && detail.contains("invoice-sum") && detail.contains("Haftalık özet") && detail.contains("Instructions:"), "{detail}");
     press(&s, &card, "no").await;
     let (failed, said) = asked.await.unwrap();
     assert!(!failed && said.starts_with("No bot was set up"), "{said}");

@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn the_catalog_holds_together() {
         let f = file();
-        let services = crate::connections::catalog(Locale::En);
+        let services = crate::connection_catalog::catalog(Locale::En);
         for locale in [Locale::Tr, Locale::En] {
             let c = catalog(locale);
             for s in &c.skills {

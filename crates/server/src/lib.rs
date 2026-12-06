@@ -9,6 +9,7 @@ pub mod browser;
 pub mod catalog;
 pub mod computer;
 pub mod cards;
+pub mod connection_catalog;
 pub mod connections;
 pub mod apps;
 pub mod dashboards;

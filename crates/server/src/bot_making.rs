@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 /// At most this many bots on one card, so the person can read it whole.
 const MOST: usize = 6;
 
+/// How much of each bot's instructions the card shows.
+const INSTRUCTIONS_SHOWN: usize = 120;
+
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "bots_create",
@@ -139,6 +142,11 @@ pub async fn call(app: &App, caller: &Caller, _name: &str, args: &Value) -> anyh
         if bot.name.trim().is_empty() || bot.instructions.trim().is_empty() {
             bail!("Every bot needs a name and instructions.");
         }
+        // The same checks the bot is made with after the yes, so none of them can stop the set halfway.
+        let refused = |f: crate::api::Failure| anyhow::anyhow!("{}: {}", bot.name.trim(), f.2.render(locale));
+        crate::api::name(&bot.name, Key::BotNameLength, 80).map_err(refused)?;
+        let (description, instructions) = (Some(bot.description.trim().to_owned()), Some(bot.instructions.trim().to_owned()));
+        crate::api::check_bot_fields(&None, &None, &description, &instructions, &None).map_err(refused)?;
         let mut given = vec![];
         for name in &bot.skills {
             let s = crate::catalog::skill(name, locale).with_context(|| format!("There is no catalog skill {name}."))?;
@@ -149,9 +157,7 @@ pub async fn call(app: &App, caller: &Caller, _name: &str, args: &Value) -> anyh
             given.push(Written { name: s.name.clone(), description, body: s.body.trim().to_owned() });
         }
         for r in &bot.routines {
-            if r.name.trim().is_empty() {
-                bail!("Every routine needs a name.");
-            }
+            crate::routines::checked_name(&r.name)?;
             crate::schedule::check(&r.schedule).map_err(say)?;
             crate::routines::checked_prompt(&r.prompt)?;
         }
@@ -164,6 +170,11 @@ pub async fn call(app: &App, caller: &Caller, _name: &str, args: &Value) -> anyh
         .zip(&skills)
         .map(|(b, given)| {
             let mut lines = vec![format!("• {} — {}", b.name.trim(), b.description.trim())];
+            // What the bot will do is in its instructions, so the person sees at least how they begin.
+            let instructions = b.instructions.trim();
+            let start: String = instructions.chars().take(INSTRUCTIONS_SHOWN).collect();
+            let more = if instructions.chars().count() > INSTRUCTIONS_SHOWN { "…" } else { "" };
+            lines.push(format!("  Instructions: {}{more}", start.replace('\n', " ")));
             if !given.is_empty() {
                 lines.push(format!("  Skills: {}", given.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")));
             }
@@ -174,6 +185,10 @@ pub async fn call(app: &App, caller: &Caller, _name: &str, args: &Value) -> anyh
         })
         .collect::<Vec<_>>()
         .join("\n\n");
+    // The card cuts a longer detail, and the person must not approve bots they could not read.
+    if detail.chars().count() > cards::DETAIL_MAX {
+        bail!("These bots do not fit on one card for the person to read; set up fewer at once, or give shorter descriptions.");
+    }
     let question = Text::with(Key::BotsCreateConfirm, [("bot", me.name.clone())]).render(locale);
     let why = match cards::confirm(app, caller, &question, &detail, Key::BotsCreateAllow.into(), Key::BotsCreateDeny.into()).await? {
         Confirmed::Yes => None,
