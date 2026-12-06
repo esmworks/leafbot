@@ -6,22 +6,27 @@ use std::time::Duration;
 
 const KEY: &str = "client-test-key-0123456789abcdef0123";
 
-async fn start(dir: &std::path::Path) -> (Endpoint, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
-    let app = server::open(server::Config {
+/// A server on the script engine; the agent engines point nowhere, so no test can start one.
+fn config(dir: &std::path::Path) -> server::Config {
+    server::Config {
         data_dir: dir.to_owned(),
         listen: "127.0.0.1:0".parse().unwrap(),
         engine: server::EngineChoice::Script,
         extra_hosts: vec![],
         idle_close: Duration::from_secs(60),
         access_key: Some(KEY.into()),
-        pi: Default::default(),
+        codezal: engine::codezal::CodezalConfig { bin: "/nonexistent/codezal".into(), transcript: None },
+        codex: engine::codex::CodexConfig { bin: "/nonexistent/codex".into(), login_home: None, transcript: None },
+        agents: engine::agents::AgentsConfig::default(),
         secret_key: None,
-            public_url: None,
-            access_poll: Duration::from_secs(60),
-            card_waits: Default::default(),
-    })
-    .await
-    .unwrap();
+        public_url: None,
+        access_poll: Duration::from_secs(60),
+        card_waits: Default::default(),
+    }
+}
+
+async fn start(dir: &std::path::Path) -> (Endpoint, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
+    let app = server::open(config(dir)).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -98,21 +103,7 @@ async fn the_feed_reconnects_after_a_restart_and_brings_only_new_events() {
     task.await.unwrap();
 
     // Same data, same port: the feed must find the server again on its own.
-    let app = server::open(server::Config {
-        data_dir: dir.path().to_owned(),
-        listen: "127.0.0.1:0".parse().unwrap(),
-        engine: server::EngineChoice::Script,
-        extra_hosts: vec![],
-        idle_close: Duration::from_secs(60),
-        access_key: Some(KEY.into()),
-        pi: Default::default(),
-        secret_key: None,
-            public_url: None,
-            access_poll: Duration::from_secs(60),
-            card_waits: Default::default(),
-    })
-    .await
-    .unwrap();
+    let app = server::open(config(dir.path())).await.unwrap();
     let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await.unwrap();
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     let task = tokio::spawn(async move {
