@@ -57,3 +57,35 @@ async fn a_computer_is_made_runs_commands_and_keeps_files_with_the_program_found
     turn_computer(&s, &bot, json!({ "computer": false })).await;
     s.shutdown().await;
 }
+
+#[tokio::test]
+#[ignore = "builds the desktop image and starts a real machine with the docker program found here"]
+async fn the_desktop_computer_is_built_started_and_shows_its_screen_with_the_program_found_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(&dir.path().join("data")).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let bot = row.bot.id.clone();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat, bot: bot.clone(), person: row.owner.clone() });
+    turn_computer(&s, &bot, json!({ "computer": true })).await;
+
+    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "test -S /run/orb/vnc.sock && echo screen; uname -m" })).await;
+    println!("{said}");
+    assert!(!failed && said.starts_with("exit code: 0") && said.contains("screen"), "{said}");
+
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "computer_screenshot", "arguments": {} } });
+    let auth = format!("Bearer {key}");
+    let (status, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+    assert_eq!(status, 200, "{text}");
+    let r: Value = serde_json::from_str(&text).unwrap();
+    let picture = &r["result"]["content"][1];
+    assert!(picture["type"] == "image" && picture["data"].as_str().is_some_and(|d| d.len() > 1000), "{r}");
+
+    let (failed, said) = call(&s, &key, "computer_click", json!({ "x": 10, "y": 20 })).await;
+    assert!(!failed, "{said}");
+
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/computer/reset"), None, &[]).await;
+    assert_eq!(status, 204, "{body}");
+    turn_computer(&s, &bot, json!({ "computer": false })).await;
+    s.shutdown().await;
+}

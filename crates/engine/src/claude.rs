@@ -13,7 +13,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::mpsc;
 
 /// How the server starts `claude`. Shared by every chat.
@@ -331,7 +331,7 @@ impl Claude {
         args.extend([flag.into(), self.setup.session_id.clone()]);
 
         std::fs::create_dir_all(&self.setup.workdir)?;
-        let mut cmd = Command::new(&self.config.bin);
+        let mut cmd = crate::platform::command(self.config.bin.as_ref());
         cmd.env_clear();
         for key in PASSED_ENV {
             if let Some(v) = std::env::var_os(key) {

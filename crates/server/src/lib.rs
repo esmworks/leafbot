@@ -350,8 +350,17 @@ async fn shutdown_signal() {
             _ = term.recv() => {}
         }
     }
-    #[cfg(not(unix))]
-    let _ = ctrl_c.await;
+    #[cfg(windows)]
+    {
+        use tokio::signal::windows::{ctrl_break, ctrl_close, ctrl_shutdown};
+        let (mut close, mut brk, mut down) = (ctrl_close().expect("signal handler"), ctrl_break().expect("signal handler"), ctrl_shutdown().expect("signal handler"));
+        tokio::select! {
+            _ = ctrl_c => {}
+            _ = close.recv() => {}
+            _ = brk.recv() => {}
+            _ = down.recv() => {}
+        }
+    }
     tracing::info!("stopping");
 }
 

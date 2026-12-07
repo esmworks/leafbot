@@ -8,7 +8,6 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
 /// What Claude answered, and what that cost.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,7 +21,7 @@ pub struct Completion {
 /// passes or when the returned future is dropped.
 pub async fn claude(config: &ClaudeConfig, scratch: &Path, model: &str, system: &str, user: &str, wait: Duration) -> anyhow::Result<Completion> {
     std::fs::create_dir_all(scratch)?;
-    let mut cmd = Command::new(&config.bin);
+    let mut cmd = crate::platform::command(config.bin.as_ref());
     cmd.env_clear();
     for key in PASSED_ENV {
         if let Some(v) = std::env::var_os(key) {

@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -65,7 +65,7 @@ impl Exit {
 
 impl Link {
     pub fn spawn(l: Launch<'_>) -> anyhow::Result<Link> {
-        let mut cmd = Command::new(l.bin);
+        let mut cmd = crate::platform::command(l.bin.as_ref());
         cmd.env_clear();
         for key in PASSED_ENV {
             if let Some(v) = std::env::var_os(key) {

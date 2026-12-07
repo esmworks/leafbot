@@ -1,6 +1,7 @@
 //! What differs between the operating systems the server runs on: file modes, links, the user's home, and ending a
-//! process with the processes it started. On Unix these are the system's own; on Windows a file has no mode, the
-//! server's files are private because they are in the user's profile, and a process tree is ended by `taskkill`.
+//! process with the processes it started. On Unix these are the system's own. On Windows a file has no mode: a file
+//! made private here takes the access its folder gives, so the data folder must be one only the server's user opens
+//! (the user's profile is). A process tree there is ended by `taskkill`.
 
 use std::fs::{File, Metadata};
 use std::io;
@@ -30,6 +31,23 @@ pub fn program_files(dir: &Path, name: &std::ffi::OsStr) -> Vec<PathBuf> {
         dir.join(file)
     };
     vec![with(".exe"), with(".cmd"), with(".bat"), plain]
+}
+
+/// A command that starts `bin`. On Windows a bare name is looked up on `PATH` with the extensions `program_files`
+/// gives, as Windows itself finds only `name.exe` and an agent installed by npm is `name.cmd`.
+pub fn command(bin: &Path) -> tokio::process::Command {
+    tokio::process::Command::new(resolve(bin))
+}
+
+fn resolve(bin: &Path) -> PathBuf {
+    if !cfg!(windows) || bin.components().count() != 1 {
+        return bin.to_owned();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .flat_map(|dir| program_files(&dir, bin.as_os_str()))
+        .find(|p| runs(p))
+        .unwrap_or_else(|| bin.to_owned())
 }
 
 /// Whether the path is a program that can be started: a file with an execute bit on Unix, a file on Windows.
@@ -159,4 +177,22 @@ fn end_tree(pid: u32) {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bare_name_is_also_looked_for_with_the_extensions_of_windows_programs() {
+        let dir = Path::new("bin");
+        let files = program_files(dir, "codex".as_ref());
+        if cfg!(windows) {
+            assert_eq!(files, ["codex.exe", "codex.cmd", "codex.bat", "codex"].map(|f| dir.join(f)));
+        } else {
+            assert_eq!(files, [dir.join("codex")]);
+        }
+        assert_eq!(program_files(dir, "codex.js".as_ref()), [dir.join("codex.js")]);
+        assert_eq!(resolve(Path::new("/opt/codex")), PathBuf::from("/opt/codex"));
+    }
 }

@@ -35,7 +35,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -864,7 +864,7 @@ fn newer(a: &Path, b: &Path) -> bool {
 /// process is given, in its environment.
 fn spawn_process(config: &CodexConfig, home: &Path, workdir: &Path, key: Option<&str>) -> anyhow::Result<Process> {
     prepare_home(config, home)?;
-    let mut cmd = Command::new(&config.bin);
+    let mut cmd = crate::platform::command(config.bin.as_ref());
     cmd.env_clear();
     for name in PASSED_ENV {
         if let Some(v) = std::env::var_os(name) {
