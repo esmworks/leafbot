@@ -8,6 +8,7 @@ pub mod bot_making;
 pub mod browser;
 pub mod browser_check;
 pub mod browser_requests;
+pub mod browser_steps;
 pub mod browser_upkeep;
 pub mod catalog;
 pub mod computer;

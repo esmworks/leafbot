@@ -163,7 +163,7 @@ impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Wire for T 
 
 type Socket = tokio_tungstenite::WebSocketStream<Box<dyn Wire>>;
 
-struct Session {
+pub(crate) struct Session {
     /// The headless browser the server started; none for the Chrome on the bot's computer, which is not the
     /// server's to end.
     local: Option<(Child, u32)>,
@@ -178,12 +178,21 @@ struct Session {
     last_used: Instant,
     /// The windows a site opened, closed on the desktop app's own server (`browser_upkeep`).
     strays: Option<crate::browser_upkeep::Strays>,
+    /// How to answer the next question the page asks (`alert`, `confirm`, `prompt`), when the bot said so.
+    pub(crate) dialog_answer: Option<(bool, Option<String>)>,
+    /// What the page asked during the step and how it was answered, told with the page.
+    dialogs: Vec<String>,
+    /// The file picker a click opened while the step catches it (`browser_upload`): its field's node.
+    pub(crate) chooser: Option<i64>,
 }
 
 impl Session {
     fn note(&mut self, event: &Value) {
         if event["method"] == "Page.loadEventFired" {
             self.loaded = true;
+        }
+        if event["method"] == "Page.fileChooserOpened" {
+            self.chooser = event["params"]["backendNodeId"].as_i64();
         }
         if let Some(step) = &mut self.step {
             step.note(event, Instant::now());
@@ -206,6 +215,9 @@ impl Session {
                     let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else { continue };
                     if v.get("id").is_none() {
                         self.note(&v);
+                        if v["method"] == "Page.javascriptDialogOpening" {
+                            self.answer_dialog(&v["params"]).await?;
+                        }
                     }
                     return Ok(Some(v));
                 }
@@ -214,7 +226,42 @@ impl Session {
         }
     }
 
-    async fn call(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
+    /// Answers a question the page asks at once: while it is open the page runs nothing, and every call waits on it.
+    /// A note goes before an alert and a page being left; what asks yes or no is refused, unless the bot armed an
+    /// answer first (`browser_dialog`), since a yes may delete or send something.
+    async fn answer_dialog(&mut self, params: &Value) -> anyhow::Result<()> {
+        let kind = params["type"].as_str().unwrap_or("alert").to_owned();
+        let message: String = params["message"].as_str().unwrap_or("").chars().take(500).collect();
+        let armed = self.dialog_answer.take();
+        let (accept, text) = match armed.clone() {
+            Some(answer) => answer,
+            None => (matches!(kind.as_str(), "alert" | "beforeunload"), None),
+        };
+        let mut params = json!({ "accept": accept });
+        if let Some(t) = &text {
+            params["promptText"] = json!(t);
+        }
+        self.next_id += 1;
+        let msg = json!({ "id": self.next_id, "method": "Page.handleJavaScriptDialog", "params": params }).to_string();
+        if self.ws.send(Message::Text(msg.into())).await.is_err() {
+            self.broken = true;
+            bail!("The browser closed the connection.");
+        }
+        let how = match (kind.as_str(), accept) {
+            ("alert", _) => "it was closed".to_owned(),
+            ("beforeunload", _) => "the page was left".to_owned(),
+            (_, true) => match &text {
+                Some(t) => format!("it was answered yes with {t:?}, as you asked"),
+                None => "it was answered yes, as you asked".to_owned(),
+            },
+            (_, false) if armed.is_some() => "it was answered no, as you asked".to_owned(),
+            (_, false) => "it was answered no. To answer yes, call browser_dialog with accept true and take the step again".to_owned(),
+        };
+        self.dialogs.push(format!("The page asked ({kind}): {message:?} — {how}."));
+        Ok(())
+    }
+
+    pub(crate) async fn call(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
         self.next_id += 1;
         let id = self.next_id;
         let msg = json!({ "id": id, "method": method, "params": params }).to_string();
@@ -241,7 +288,7 @@ impl Session {
     }
 
     /// Runs `expression` in the page and gives what it returns as text.
-    async fn eval(&mut self, expression: &str) -> anyhow::Result<String> {
+    pub(crate) async fn eval(&mut self, expression: &str) -> anyhow::Result<String> {
         let r = self.call("Runtime.evaluate", json!({ "expression": expression, "returnByValue": true, "awaitPromise": true })).await?;
         if let Some(e) = r.get("exceptionDetails") {
             bail!("The page script failed: {}", e["exception"]["description"].as_str().or(e["text"].as_str()).unwrap_or("error"));
@@ -254,7 +301,7 @@ impl Session {
     }
 
     /// Reads whatever the page has sent for `span`.
-    async fn pump(&mut self, span: Duration) -> anyhow::Result<()> {
+    pub(crate) async fn pump(&mut self, span: Duration) -> anyhow::Result<()> {
         let end = Instant::now() + span;
         while self.recv(end).await?.is_some() {}
         Ok(())
@@ -274,7 +321,7 @@ impl Session {
     /// After a step: waits while the requests it started are open and, when it sent the page elsewhere, until the new
     /// page is shown (`browser_requests`), and for at least `floor`. Pictures go on loading. False when the new page
     /// had not come within `LOAD`.
-    async fn settle(&mut self, floor: Duration) -> anyhow::Result<bool> {
+    pub(crate) async fn settle(&mut self, floor: Duration) -> anyhow::Result<bool> {
         let start = Instant::now();
         let shown = loop {
             let Some(step) = &self.step else { break true };
@@ -297,7 +344,7 @@ impl Session {
 
     /// Forgets the events before this moment, after reading the ones already sent, and watches the page's requests
     /// from here on as the step's.
-    async fn quiet(&mut self) -> anyhow::Result<()> {
+    pub(crate) async fn quiet(&mut self) -> anyhow::Result<()> {
         self.eval("1").await?;
         self.loaded = false;
         let tree = self.call("Page.getFrameTree", json!({})).await?;
@@ -314,7 +361,11 @@ impl Session {
         }
     }
 
-    fn desktop(&self) -> bool {
+    pub(crate) fn is_broken(&self) -> bool {
+        self.broken
+    }
+
+    pub(crate) fn desktop(&self) -> bool {
         self.local.is_none()
     }
 
@@ -379,7 +430,7 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
         }
     };
     let strays = app.config.local.then(|| crate::browser_upkeep::Strays::new(port, &page));
-    let mut session = Session { local: Some((child, pid)), ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now(), strays };
+    let mut session = Session { local: Some((child, pid)), ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now(), strays, dialog_answer: None, dialogs: vec![], chooser: None };
     let ready = async {
         session.call("Page.enable", json!({})).await?;
         session.call("Emulation.setDeviceMetricsOverride", json!({ "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false })).await?;
@@ -435,7 +486,7 @@ async fn connect(app: &App, child: &mut Child) -> anyhow::Result<(Socket, u16, S
 async fn launch_desktop(app: &App, bot: &str) -> anyhow::Result<Session> {
     let (url, pipe) = crate::computer::browser_link::open(app, bot).await?;
     let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::client_async(url.as_str(), Box::new(pipe) as Box<dyn Wire>)).await.context("The browser's page did not answer")??;
-    let mut session = Session { local: None, ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now(), strays: None };
+    let mut session = Session { local: None, ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now(), strays: None, dialog_answer: None, dialogs: vec![], chooser: None };
     let ready = async {
         session.call("Page.enable", json!({})).await?;
         let _ = session.call("Page.bringToFront", json!({})).await;
@@ -535,7 +586,7 @@ pub fn spawn_reaper(app: Arc<App>) -> tokio::task::JoinHandle<()> {
 }
 
 /// Runs `work` on the bot's page, starting the browser first when it has none or it has died.
-async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&mut Session) -> anyhow::Result<T>) -> anyhow::Result<T> {
+pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&mut Session) -> anyhow::Result<T>) -> anyhow::Result<T> {
     let desktop = crate::computer::browser_link::on_desktop(app, bot).await;
     // On the computer the owner sees the bot at work, and the computer is not put to sleep under it.
     let _busy = desktop.then(|| app.computers.hold(app, bot));
@@ -631,6 +682,9 @@ pub fn tools(local: bool) -> Vec<Tool> {
             input_schema: json!({ "type": "object", "properties": {} }),
         },
     ]
+    .into_iter()
+    .chain(crate::browser_steps::tools())
+    .collect()
 }
 
 pub fn is_tool(name: &str) -> bool {
@@ -679,20 +733,9 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
         "browser_click" => {
             let n = args["n"].as_u64().context("n is needed")?;
             with_page(app, bot, async |s| {
-                let found = s.eval(&script(&format!("const e = find({n}); if (!e) return ''; e.scrollIntoView({{ block: 'center', inline: 'center' }}); if (e.tagName === 'A') e.removeAttribute('target'); const r = e.getBoundingClientRect(); return JSON.stringify({{ x: r.left + r.width / 2, y: r.top + r.height / 2, empty: r.width === 0 || r.height === 0 }});"))).await?;
-                if found.is_empty() {
-                    bail!("{}", gone(n));
-                }
-                let at: Value = serde_json::from_str(&found)?;
+                let at = locate(s, n).await?;
                 s.quiet().await?;
-                if at["empty"] == true {
-                    s.eval(&script(&format!("find({n}).click();"))).await?;
-                } else {
-                    let (x, y) = (at["x"].as_f64().unwrap_or(0.0), at["y"].as_f64().unwrap_or(0.0));
-                    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y })).await?;
-                    s.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
-                    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
-                }
+                click(s, n, at).await?;
                 let loaded = s.settle(REACT).await?;
                 page(s, loaded).await
             })
@@ -703,20 +746,9 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             let text = args["text"].as_str().context("text is needed")?.to_owned();
             let submit = args["submit"].as_bool().unwrap_or(false);
             with_page(app, bot, async |s| {
-                let quoted = serde_json::to_string(&text)?;
-                let prepared = s.eval(&script(&format!("const e = find({n}); if (!e) return 'gone'; e.scrollIntoView({{ block: 'center', inline: 'center' }}); e.focus(); const t = {quoted};
-                    if (e.tagName === 'SELECT') {{ const o = [...e.options].find(o => o.text.trim() === t || o.value === t) || [...e.options].find(o => o.text.toLowerCase().includes(t.toLowerCase())); if (!o) return 'nooption'; e.value = o.value; e.dispatchEvent(new Event('input', {{ bubbles: true }})); e.dispatchEvent(new Event('change', {{ bubbles: true }})); return 'done'; }}
-                    if (e.type === 'checkbox' || e.type === 'radio' || e.type === 'button' || e.type === 'submit') return 'notfield';
-                    if (typeof e.select === 'function') e.select(); else if (e.isContentEditable) document.execCommand('selectAll');
-                    return 'ready';"))).await?;
-                match prepared.as_str() {
-                    "gone" => bail!("{}", gone(n)),
-                    "nooption" => bail!("Element {n} has no option like {text:?}."),
-                    "notfield" => bail!("Element {n} is not a field to write in; use browser_click."),
-                    _ => {}
-                }
+                let ready = prepare_field(s, n, &text).await?;
                 s.quiet().await?;
-                if prepared == "ready" {
+                if ready {
                     s.call("Input.insertText", json!({ "text": text })).await?;
                 }
                 if submit {
@@ -755,11 +787,52 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             .await?;
             show_screenshot(app, caller, png).await
         }
-        other => bail!("unknown tool {other}"),
+        other => crate::browser_steps::call(app, caller, other, args).await,
     }
 }
 
-fn gone(n: u64) -> String {
+/// Brings element `n` into view and gives the middle of it, where a press lands; none for one drawn without a size,
+/// which is pressed by its script instead. A link is kept to this tab.
+pub(crate) async fn locate(s: &mut Session, n: u64) -> anyhow::Result<Option<(f64, f64)>> {
+    let found = s.eval(&script(&format!("const e = find({n}); if (!e) return ''; e.scrollIntoView({{ block: 'center', inline: 'center' }}); if (e.tagName === 'A') e.removeAttribute('target'); const r = e.getBoundingClientRect(); return JSON.stringify({{ x: r.left + r.width / 2, y: r.top + r.height / 2, empty: r.width === 0 || r.height === 0 }});"))).await?;
+    if found.is_empty() {
+        bail!("{}", gone(n));
+    }
+    let at: Value = serde_json::from_str(&found)?;
+    Ok((at["empty"] != true).then(|| (at["x"].as_f64().unwrap_or(0.0), at["y"].as_f64().unwrap_or(0.0))))
+}
+
+/// Presses element `n` where [`locate`] found it, as a person's mouse would.
+pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>) -> anyhow::Result<()> {
+    let Some((x, y)) = at else {
+        s.eval(&script(&format!("find({n}).click();"))).await?;
+        return Ok(());
+    };
+    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y })).await?;
+    s.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
+    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
+    Ok(())
+}
+
+/// Gets field `n` ready to be written in: in view, focused, what it holds selected. A select is set to the option
+/// like `text` here; true when the words are still to be typed.
+pub(crate) async fn prepare_field(s: &mut Session, n: u64, text: &str) -> anyhow::Result<bool> {
+    let quoted = serde_json::to_string(text)?;
+    let prepared = s.eval(&script(&format!("const e = find({n}); if (!e) return 'gone'; e.scrollIntoView({{ block: 'center', inline: 'center' }}); e.focus(); const t = {quoted};
+        if (e.tagName === 'SELECT') {{ const o = [...e.options].find(o => o.text.trim() === t || o.value === t) || [...e.options].find(o => o.text.toLowerCase().includes(t.toLowerCase())); if (!o) return 'nooption'; e.value = o.value; e.dispatchEvent(new Event('input', {{ bubbles: true }})); e.dispatchEvent(new Event('change', {{ bubbles: true }})); return 'done'; }}
+        if (e.type === 'checkbox' || e.type === 'radio' || e.type === 'button' || e.type === 'submit') return 'notfield';
+        if (typeof e.select === 'function') e.select(); else if (e.isContentEditable) document.execCommand('selectAll');
+        return 'ready';"))).await?;
+    match prepared.as_str() {
+        "gone" => bail!("{}", gone(n)),
+        "nooption" => bail!("Element {n} has no option like {text:?}."),
+        "notfield" => bail!("Element {n} is not a field to write in; use browser_click."),
+        _ => {}
+    }
+    Ok(prepared == "ready")
+}
+
+pub(crate) fn gone(n: u64) -> String {
     format!("Element {n} is not on the page any more; call browser_read for the current numbers.")
 }
 
@@ -782,7 +855,7 @@ async fn show_screenshot(app: &App, caller: &Caller, png: Vec<u8>) -> anyhow::Re
 
 /// A script that runs in the page with `find(n)` at hand: the element the last read gave that number. It is a
 /// function of its own, since what a script declares at the top level stays for the next.
-fn script(body: &str) -> String {
+pub(crate) fn script(body: &str) -> String {
     format!("(() => {{ const find = n => document.querySelector('[data-orb-n=\"' + n + '\"]'); {body} }})()")
 }
 
@@ -793,10 +866,15 @@ const READ: &str = r#"(() => {
   const clean = (t, max = 120) => (t || '').replace(/\s+/g, ' ').trim().slice(0, max);
   const shown = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const selector = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [contenteditable=""], [contenteditable=true]';
+  // On a page with more than MAX, the ones nearest the part in view are numbered, so scrolling brings others.
+  let found = [...document.querySelectorAll(selector)].filter(shown);
+  if (found.length > MAX) {
+    const away = e => { const r = e.getBoundingClientRect(); return r.bottom < 0 ? -r.bottom : r.top > innerHeight ? r.top - innerHeight : 0; };
+    const near = new Set(found.map(e => [e, away(e)]).sort((a, b) => a[1] - b[1]).slice(0, MAX).map(p => p[0]));
+    found = found.filter(e => near.has(e));
+  }
   const elements = [];
-  for (const e of document.querySelectorAll(selector)) {
-    if (elements.length >= MAX) break;
-    if (!shown(e)) continue;
+  for (const e of found) {
     const tag = e.tagName.toLowerCase();
     const type = tag === 'input' ? (e.type || 'text') : '';
     const labelled = e.labels && e.labels[0] ? clean(e.labels[0].innerText) : '';
@@ -818,7 +896,7 @@ const READ: &str = r#"(() => {
   return JSON.stringify({ title: document.title, url: location.href, text, elements });
 })()"#;
 
-async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String> {
+pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String> {
     let mut read = read_page(s).await?;
     let mut checked = s.eval(crate::browser_check::DETECT).await? == "true";
     // A check that clears by itself is given a few seconds before anyone is asked.
@@ -831,6 +909,9 @@ async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String> {
         read = read_page(s).await?;
     }
     let mut out = render(&read);
+    if !s.dialogs.is_empty() {
+        out = format!("{}\n\n{out}", std::mem::take(&mut s.dialogs).join("\n"));
+    }
     if !loaded {
         out.push_str(&format!("\n(The page was still loading after {} seconds; this is what it had by then.)", LOAD.as_secs()));
     }
