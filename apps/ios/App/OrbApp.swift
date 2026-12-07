@@ -5,8 +5,9 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// The device's key to its server lives in the Keychain. It comes from pairing: the QR code the desktop shows, or
-/// the same link opened or pasted (`openrustbot://pair?...`). Typing the address and the owner's access key is the
-/// fallback. Launch arguments `-serverURL` and `-accessKey` set them too, for the simulator.
+/// the same link opened or pasted (`leafbot://pair?...`, or `openrustbot://pair?...` from before). Typing the address
+/// and the owner's access key is the fallback. Launch arguments `-serverURL` and `-accessKey` set them too, for the
+/// simulator.
 @main
 struct OrbApp: App {
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var delegate

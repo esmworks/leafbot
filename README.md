@@ -231,8 +231,8 @@ phone trades it for a session of its own. Start the server with `--public-url` (
 carries an address the phone can reach.
 
 The iPhone app is in `apps/ios`: run `xcodegen` there and open `OrbPhone.xcodeproj`. It scans the QR code, or takes
-the same `openrustbot://pair?...` link opened or pasted, and keeps its session in the Keychain. Typing the address
-and the access key is the fallback.
+the same `leafbot://pair?...` link opened or pasted (an older `openrustbot://pair?...` one works too), and keeps its
+session in the Keychain. Typing the address and the access key is the fallback.
 
 To let other people in, link the server to a Leaf Bot account on leafbot.app. On the site's "Add a server" page the
 owner gets an install code, which the running server redeems:

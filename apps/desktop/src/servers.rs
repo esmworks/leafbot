@@ -483,7 +483,7 @@ pub fn read_given(address: &str, key: &str) -> Result<Given, String> {
     if let Some(pair) = protocol::account::PairCode::from_link(address) {
         return Ok(Given::Pair { base: normal_base(&pair.url)?, code: pair.code });
     }
-    if address.starts_with("openrustbot://") {
+    if protocol::account::link_rest(address).is_some() {
         return Err(t!("servers_pair_link_unreadable").into());
     }
     if address.is_empty() {

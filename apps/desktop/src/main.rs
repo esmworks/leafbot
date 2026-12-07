@@ -25,7 +25,7 @@
 //! who is in the open one, and its members beside it; `--open computer` the open bot's computer filling the window;
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
 //! `--open connection-add:gmail`, `connection-add:<address>`, `key-add` and `login-add` open those forms, `import:<backup>`
-//! the Leaf Bot import with that backup chosen; `--open tool:meetings`,
+//! the Leaf Bot import with that backup chosen, `link:<address>` opens a link as one from outside the app; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
 //! with `--open bot:<name>` opens that table of the bot (`--table-edit` with its first cell open for writing), `--open tool:boards` shows the dashboards and `--open tool:apps`
 //! the apps. `--open discover:<part>` shows Keşfet on `connections`, `bots` or `skills`; see
@@ -40,6 +40,7 @@ mod keys;
 mod connect;
 mod vault_logins;
 mod leafbot_import;
+mod links;
 mod notices;
 mod actions;
 mod apps;
@@ -175,6 +176,8 @@ struct Host {
     /// so that choice is made again once the first catch-up has reached this `rev` (from `hello`).
     first_catch_up: Option<u64>,
     chat_chosen: bool,
+    /// The chat a link that started the app named, opened once the chats have come.
+    link_waiting: Option<String>,
     me: Option<protocol::Person>,
     connected: bool,
     /// Problems to show under the chat (a failed command, a lost connection).
@@ -387,6 +390,7 @@ impl Host {
             chat: None,
             first_catch_up: None,
             chat_chosen: false,
+            link_waiting: None,
             me: None,
             connected: false,
             notes,
@@ -944,6 +948,7 @@ impl Host {
                             // Chosen once; a later message elsewhere does not move the window.
                             self.chat_chosen = true;
                         }
+                        self.open_waiting_link();
                     }
                 }
                 Incoming::Failed(e) => self.notes.push(e),
@@ -2268,6 +2273,7 @@ fn main() {
         .gpu_backend(rune::GpuBackend::Metal)
         .font_smoothing(text_rendering())
         .settle_ready(Duration::from_secs(60), Host::ready)
+        .on_open_url(Host::link_opened)
         .on_focus(|s: &mut Host, focused, _| {
             s.window_focused = focused;
             if !focused {
@@ -2279,6 +2285,8 @@ fn main() {
     if !headless {
         app = app.keep_running();
         let handle = app.handle();
+        let front = handle.clone();
+        links::bring_forward_with(move || front.open());
         let opener = handle.clone();
         os_notice::start(move |chat| {
             opener.open();

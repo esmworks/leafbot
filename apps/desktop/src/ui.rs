@@ -724,6 +724,8 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
             s.open_tab(crate::panels::Tab::Vault);
             s.settings.connect.key_form = true;
         }
+        // `link:<address>` is opened as a link from outside the app would be.
+        "link" => s.open_outside_link(arg),
         // `import` opens Settings › Import; with a path, that backup is the one chosen.
         "import" => {
             s.open_settings();

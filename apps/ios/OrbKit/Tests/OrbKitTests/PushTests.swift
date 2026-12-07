@@ -26,4 +26,9 @@ let sealedByServer = "Ac9NiNhb7Y87zku1TmaG2L-EzUM73KmvFCyUVxtmxg4i-JiQ2Dqhmkjh7W
     #expect(url.absoluteString == "openrustbot://chat/c-12")
     #expect(chat(fromLink: url) == "c-12")
     #expect(chat(fromLink: URL(string: "openrustbot://pair?url=x")!) == nil)
+    #expect(chat(fromLink: URL(string: "leafbot://chat/c-12")!) == "c-12")
+    #expect(chat(fromLink: URL(string: "leafbot://thread/c-12")!) == "c-12")
+    #expect(chat(fromLink: URL(string: "openrustbot://thread/c-12")!) == nil)
+    #expect(chat(fromLink: URL(string: "leafbot://chat/a/b")!) == nil)
+    #expect(chat(fromLink: URL(string: "leafbot://pair?url=x")!) == nil)
 }

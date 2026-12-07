@@ -22,8 +22,8 @@ use session_view::palette::Pal;
 
 /// The icons a chat can be given: few enough to pick from at a glance.
 pub const ICONS: [&str; 12] = ["📌", "💼", "🏠", "💡", "📊", "🧾", "✈️", "🛒", "📚", "🔧", "❤️", "⭐"];
-/// The address of a chat, which this app and the phone app open.
-const LINK_PREFIX: &str = "openrustbot://chat/";
+/// What a chat's address starts with after its scheme; the earlier Leaf Bot app called a chat a thread.
+const CHAT_PATHS: [&str; 2] = ["chat/", "thread/"];
 const HOUR_MS: i64 = 3_600_000;
 const DAY_MS: i64 = 24 * HOUR_MS;
 /// The steps the action log shows, the newest turns first.
@@ -40,14 +40,15 @@ fn style(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
 }
 
-/// The address that opens `chat`.
+/// The address that opens `chat`, which this app and the phone app open.
 pub(crate) fn link(chat: &str) -> String {
-    format!("{LINK_PREFIX}{chat}")
+    format!("{}://chat/{chat}", protocol::account::LINK_SCHEME)
 }
 
 /// The chat an address opens, when it is a chat's.
 pub(crate) fn chat_of_link(url: &str) -> Option<&str> {
-    let id = url.strip_prefix(LINK_PREFIX)?.trim_end_matches('/');
+    let rest = protocol::account::link_rest(url)?;
+    let id = CHAT_PATHS.iter().find_map(|p| rest.strip_prefix(p))?.trim_end_matches('/');
     (!id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then_some(id)
 }
 
@@ -641,6 +642,13 @@ mod tests {
     #[test]
     fn a_link_names_its_chat_and_nothing_else() {
         assert_eq!(chat_of_link(&link("c-1_x")), Some("c-1_x"));
+        assert!(link("c").starts_with("leafbot://chat/"));
+        // Addresses copied before the product was named Leaf Bot, and the earlier Leaf Bot app's, whose chats keep
+        // their ids when imported.
+        assert_eq!(chat_of_link("openrustbot://chat/c-1"), Some("c-1"));
+        assert_eq!(chat_of_link("leafbot://thread/abc_12"), Some("abc_12"));
+        assert_eq!(chat_of_link("leafbot://thread/../x"), None);
+        assert_eq!(chat_of_link("leafbot://pair?url=x"), None);
         assert_eq!(chat_of_link("openrustbot://chat/"), None);
         assert_eq!(chat_of_link("openrustbot://chat/a b"), None);
         assert_eq!(chat_of_link("https://example.com/chat/a"), None);

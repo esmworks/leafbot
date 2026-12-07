@@ -104,19 +104,26 @@ extension Api {
     }
 }
 
-/// A chat link the app opens: `openrustbot://chat/<id>`, from a notice or a Live Activity.
+/// A chat link the app opens: `openrustbot://chat/<id>`, from a notice or a Live Activity. It keeps the app's own
+/// scheme so the older Leaf Bot app, which also answers `leafbot://`, never gets it.
 public func chatLink(_ chat: String) -> URL? {
     var parts = URLComponents()
-    parts.scheme = "openrustbot"
+    parts.scheme = ownScheme
     parts.host = "chat"
     parts.path = "/" + chat
     return parts.url
 }
 
+/// The chat a link opens: the app's own `openrustbot://chat/<id>`, or a shared `leafbot://chat/<id>` or
+/// `leafbot://thread/<id>`, the older app's word for a chat.
 public func chat(fromLink url: URL) -> String? {
-    guard url.scheme == "openrustbot", url.host() == "chat" else { return nil }
+    guard let scheme = url.scheme, let host = url.host() else { return nil }
+    let known = scheme == ownScheme ? host == "chat" : scheme == linkScheme && (host == "chat" || host == "thread")
+    guard known else { return nil }
     let id = url.path().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-    return id.isEmpty ? nil : id
+    // One path part of plain characters, the way the server names chats; nothing that walks elsewhere.
+    let plain = !id.isEmpty && id.count <= 64 && id.unicodeScalars.allSatisfy { $0.isASCII && ($0.properties.isAlphabetic || ("0"..."9").contains($0) || $0 == "-" || $0 == "_") }
+    return plain ? id : nil
 }
 
 #if os(iOS)

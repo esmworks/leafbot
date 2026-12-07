@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds "Leaf Bot.app": the desktop app with the server beside it, so the app can start a server of its own on this
-# computer. macOS keeps notifications, the openrustbot:// links and the app's name and icon by its bundle, which a
+# computer. macOS keeps notifications, the leafbot:// and openrustbot:// links and the app's name and icon by its bundle, which a
 # bare program does not have.
 #
 #   apps/desktop/bundle.sh [--sign IDENTITY] [--notarize KEYCHAIN_PROFILE] [--dmg]

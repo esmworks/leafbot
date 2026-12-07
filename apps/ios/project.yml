@@ -42,7 +42,7 @@ targets:
       base:
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
-        # The `openrustbot://pair` links; the generated keys below are added to it.
+        # The `leafbot://` and `openrustbot://` links; the generated keys below are added to it.
         INFOPLIST_FILE: Info.plist
         INFOPLIST_KEY_NSCameraUsageDescription: "The camera reads the QR code that connects this phone to your server."
         # A server on the local network is often plain http.

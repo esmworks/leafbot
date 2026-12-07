@@ -9,8 +9,12 @@ start.
 
 ### Added
 
-- The desktop app is built as `Leaf Bot.app` (`apps/desktop/bundle.sh`), with the server beside it, its icon and the
-  `openrustbot://` links, and can be signed, notarized and put in a disk image for people to install.
+- The desktop app is built as `Leaf Bot.app` (`apps/desktop/bundle.sh`), with the server beside it and its icon, and
+  can be signed, notarized and put in a disk image for people to install.
+- Links carry the product's name: a pairing link and a copied chat link start with `leafbot://`. The desktop app
+  now opens such links itself (a chat link opens the chat, a pairing link fills the add-server form for you to
+  confirm), as does the phone app; `openrustbot://` links, and the earlier app's `leafbot://thread/` links, still
+  open.
 - The desktop app shows a bot's answer or question as a Mac notification while its window is in the background or
   shows another chat; clicking one opens that chat. Settings › Bildirimler › Bu Mac sets how much comes (all, only
   what waits for you, none), and muted bots stay quiet.
