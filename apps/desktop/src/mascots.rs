@@ -12,15 +12,11 @@ use rune::Pixels;
 /// after it (the person's bubble in its chat), dark enough for white words.
 const FILES: &[(&str, &[u8], &str)] = &[
     ("mascot-mint", include_bytes!("../../../assets/mascots/mascot-mint.png"), "#5fa07f"),
-    ("mascot-yellow", include_bytes!("../../../assets/mascots/mascot-yellow.png"), "#c9992e"),
     ("mascot-peach", include_bytes!("../../../assets/mascots/mascot-peach.png"), "#d08a55"),
     ("mascot-lilac", include_bytes!("../../../assets/mascots/mascot-lilac.png"), "#8f78c9"),
     ("mascot-pink", include_bytes!("../../../assets/mascots/mascot-pink.png"), "#d0707f"),
     ("mascot-blue", include_bytes!("../../../assets/mascots/mascot-blue.png"), "#2f9fc4"),
-    ("mascot-teal", include_bytes!("../../../assets/mascots/mascot-teal.png"), "#3fa3a8"),
-    ("mascot-bolt", include_bytes!("../../../assets/mascots/mascot-bolt.png"), "#6f84c9"),
     ("mascot-daisy", include_bytes!("../../../assets/mascots/mascot-daisy.png"), "#cf7486"),
-    ("mascot-peach-sprout", include_bytes!("../../../assets/mascots/mascot-peach-sprout.png"), "#cf8558"),
     ("mascot-green-gear", include_bytes!("../../../assets/mascots/mascot-green-gear.png"), "#7fa832"),
     ("mascot-red-gear", include_bytes!("../../../assets/mascots/mascot-red-gear.png"), "#d5584c"),
     ("mascot-red-glasses", include_bytes!("../../../assets/mascots/mascot-red-glasses.png"), "#cf4a45"),
@@ -40,18 +36,31 @@ const FILES: &[(&str, &[u8], &str)] = &[
     ("mascot-clipboard", include_bytes!("../../../assets/mascots/mascot-clipboard.png"), "#c98e55"),
 ];
 
+/// Figures that were offered for a while and are no longer: a bot that has one is drawn as the nearest that is left.
+const GONE: &[(&str, &str)] = &[
+    ("mascot-yellow", "mascot-yellow-tie"),
+    ("mascot-bolt", "mascot-bolt-tie"),
+    ("mascot-peach-sprout", "mascot-peach"),
+    ("mascot-teal", "mascot-moon"),
+];
+
+fn found(id: &str) -> Option<&'static (&'static str, &'static [u8], &'static str)> {
+    let id = GONE.iter().find(|(gone, _)| *gone == id).map_or(id, |(_, now)| now);
+    FILES.iter().find(|(k, ..)| *k == id)
+}
+
 /// The pictured faces, in the order the picker shows them.
 pub fn ids() -> impl Iterator<Item = &'static str> {
     FILES.iter().map(|(id, ..)| *id)
 }
 
 pub fn is_one(id: &str) -> bool {
-    FILES.iter().any(|(k, ..)| *k == id)
+    found(id).is_some()
 }
 
 /// The colour of figure `id`, `#rrggbb`; none when it is not a figure.
 pub fn color(id: &str) -> Option<&'static str> {
-    FILES.iter().find(|(k, ..)| *k == id).map(|(.., c)| *c)
+    found(id).map(|(.., c)| *c)
 }
 
 /// The picture of face `id`, decoded once; none when it is not a pictured face.
@@ -59,7 +68,7 @@ pub fn picture(id: &str) -> Option<Pixels> {
     thread_local! {
         static DECODED: RefCell<HashMap<&'static str, Option<Pixels>>> = RefCell::new(HashMap::new());
     }
-    let (key, bytes, _) = FILES.iter().find(|(k, ..)| *k == id)?;
+    let (key, bytes, _) = found(id)?;
     DECODED.with(|d| d.borrow_mut().entry(key).or_insert_with(|| crate::logos::decode(bytes)).clone())
 }
 
@@ -76,6 +85,10 @@ mod tests {
             assert_eq!((info.width, info.height), (256, 256), "{id}");
         }
         assert!(picture("leaf").is_none());
+        for (gone, now) in GONE {
+            assert!(!ids().any(|id| id == *gone) && ids().any(|id| id == *now), "{gone}");
+            assert_eq!(color(gone), color(now));
+        }
         assert!(is_one("mascot-mint") && !is_one("circle"));
     }
 }
