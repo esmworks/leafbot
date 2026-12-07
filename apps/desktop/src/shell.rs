@@ -1741,8 +1741,8 @@ pub fn header(s: &Host, p: &Pal) -> El {
         middle = middle.child(group::chip(s, p, chat));
     }
     if let Some(bot) = bot {
-        // A chat named apart from its bot shows that name beside the bot's, quieter, after its icon.
-        let title = chat.filter(|c| c.title != bot.name).map(|c| c.title.clone());
+        // Only the bot's name: the chat's title is in the menu the chip opens, and beside the name it crowded the
+        // centre and read as part of it.
         let mark = chat.and_then(|c| c.icon.clone());
         middle = middle.child(
             row()
@@ -1763,7 +1763,6 @@ pub fn header(s: &Host, p: &Pal) -> El {
                 .child(moving_face(s, bot, 28.0, doing(s, &bot.id, bot_working(s, &bot.id)), "header"))
                 .child(text(bot.name.clone()).font(style(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0))
                 .children(mark.map(|m| text(m).font(style(15.0, 400.0))))
-                .children(title.map(|t| text(t).font(style(15.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)))
                 .child(icon(&CHEVRON_DOWN, 16.0).color(p.muted))
                 .on_press(|s: &mut Host| {
                     let open = !s.chats_menu;

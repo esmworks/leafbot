@@ -276,10 +276,10 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
     let menu = s.model_menu.as_ref()?;
     let bot = s.store.bots().iter().find(|b| b.id == menu.bot)?;
     let current = connection_of(bot);
-    // Claude, Codex, the other coding agents (marked when the server does not have one), the providers with a
-    // key, and the bot's own provider even without one, so its model shows.
+    // Claude, Codex, the other coding agents the server has, the providers with a key, and the bot's own agent or
+    // provider even without one, so its model shows; an agent the server lacks could not answer, so it is left out.
     let mut rail: Vec<(String, String)> = vec![(CLAUDE.into(), "Claude".into()), (CODEX.into(), "Codex".into())];
-    for agent in s.settings.agents.iter().flatten() {
+    for agent in s.settings.agents.iter().flatten().filter(|a| a.installed || a.id == current) {
         let name = if agent.installed { agent.name.clone() } else { t!("models_not_installed", name = agent.name) };
         rail.push((agent.id.clone(), name));
     }
