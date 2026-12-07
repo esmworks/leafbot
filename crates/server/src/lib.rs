@@ -30,6 +30,7 @@ pub mod hosted;
 pub mod group_chats;
 pub mod hub;
 pub mod leafbot;
+pub mod leafbot_import;
 /// The languages a report can be read in.
 pub use i18n::Locale;
 pub mod mcp;
@@ -173,6 +174,8 @@ pub struct App {
     pub computers: computer::Computers,
     /// The sign-ins of the agent CLIs to the people's subscriptions under way.
     pub sign_ins: subscriptions::SignIns,
+    /// The Leaf Bot backup an app sent and the last import of one.
+    pub leafbot_imports: leafbot_import::Imports,
 }
 
 impl App {
@@ -186,6 +189,7 @@ impl App {
 pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     std::fs::create_dir_all(&config.data_dir)?;
     files::clear_leftovers(&config.data_dir)?;
+    leafbot_import::clear_leftovers(&config.data_dir)?;
     let access_key = match &config.access_key {
         Some(k) => k.clone(),
         None => db::access_key(&config.data_dir)?,
@@ -244,6 +248,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         browsers: Default::default(),
         computers: Default::default(),
         sign_ins: Default::default(),
+        leafbot_imports: Default::default(),
     });
     access::load(&app).await?;
     Ok(app)

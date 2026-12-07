@@ -755,6 +755,28 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/vault/logins/{id}")))).await
     }
 
+    /// Sends a backup of the earlier Leaf Bot app to the server, read from disk as it goes, for an import to name.
+    pub async fn upload_leafbot_backup(&self, path: &std::path::Path) -> anyhow::Result<protocol::LeafbotUpload> {
+        let file = tokio::fs::File::open(path).await?;
+        let size = file.metadata().await?.len();
+        let req = self
+            .http
+            .put(self.url("/api/import/leafbot/file"))
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .header(reqwest::header::CONTENT_LENGTH, size)
+            .body(reqwest::Body::from(file));
+        self.call(req).await
+    }
+
+    /// Imports the backup sent before, opened with its password; [`Api::leafbot_import`] follows it.
+    pub async fn start_leafbot_import(&self, start: &protocol::StartLeafbotImport) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url("/api/import/leafbot")).json(start)).await
+    }
+
+    pub async fn leafbot_import(&self) -> anyhow::Result<protocol::LeafbotImport> {
+        self.call(self.http.get(self.url("/api/import/leafbot"))).await
+    }
+
     /// The person's phones that get notices, their muted bots, and whether the server can send.
     pub async fn push(&self) -> anyhow::Result<protocol::PushDevices> {
         self.call(self.http.get(self.url("/api/push"))).await

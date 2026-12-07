@@ -724,6 +724,14 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
             s.open_tab(crate::panels::Tab::Vault);
             s.settings.connect.key_form = true;
         }
+        // `import` opens Settings › Import; with a path, that backup is the one chosen.
+        "import" => {
+            s.open_settings();
+            s.open_tab(crate::panels::Tab::Import);
+            if !arg.is_empty() {
+                s.settings.import.file = Some(arg.into());
+            }
+        }
         "login-add" => {
             s.open_settings();
             s.open_tab(crate::panels::Tab::Vault);

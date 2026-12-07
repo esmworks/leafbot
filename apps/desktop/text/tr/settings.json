@@ -161,5 +161,7 @@
   "settings_here_stop": "Durdur",
   "settings_here_stop_title": "Bu bilgisayarın sunucusunu durdur",
   "settings_here_stop_words": "Bu bilgisayardaki botlar ve rutinler, sunucusu yeniden açılana kadar çalışmaz. Verisi yerinde kalır; Aç'a basınca yeniden başlar.",
-  "settings_server_here_stopped_hint": "Durdu. Aç'a basınca yeniden başlar; verisi yerinde."
+  "settings_server_here_stopped_hint": "Durdu. Aç'a basınca yeniden başlar; verisi yerinde.",
+  "settings_section_import": "İçe aktar",
+  "settings_words_import": "içe aktar yedek leaf bot taşı"
 }

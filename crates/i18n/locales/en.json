@@ -383,5 +383,12 @@
   "import_people_ids": "People from the backup; an invite that names someone's id gives them their records:",
   "import_person_id": "{name}: {id}",
   "import_person_id_off": "{name}: {id} (turned off in the earlier Leaf Bot app; an invite lets them in again)",
-  "import_tile_column": "it names a column its table does not have here"
+  "import_tile_column": "it names a column its table does not have here",
+  "import_wrong_password": "The password does not open this backup, or the file is damaged.",
+  "import_older_schema": "This backup comes from an older Leaf Bot (database version {version}). Update that app, make a new backup and try again.",
+  "import_owner_only": "Only the owner imports a Leaf Bot backup.",
+  "import_busy": "An import is running; wait for it to end.",
+  "import_no_upload": "The backup sent for this import is no longer here; send it again.",
+  "import_too_large": "The backup is larger than {gb} GB, which this server takes.",
+  "import_not_a_backup": "This file is not a backup of the earlier Leaf Bot app."
 }

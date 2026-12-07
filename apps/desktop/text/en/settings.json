@@ -161,5 +161,7 @@
   "settings_here_stop": "Stop",
   "settings_here_stop_title": "Stop this computer's server",
   "settings_here_stop_words": "The bots and routines on this computer do not run until its server is opened again. Its data stays; opening it starts it again.",
-  "settings_server_here_stopped_hint": "Stopped. Opening it starts it again; its data stays."
+  "settings_server_here_stopped_hint": "Stopped. Opening it starts it again; its data stays.",
+  "settings_section_import": "Import",
+  "settings_words_import": "import backup leaf bot move"
 }

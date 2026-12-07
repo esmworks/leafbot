@@ -1,0 +1,14 @@
+{
+  "import_failed": "İçe aktarma olmadı",
+  "import_file_kind": "Leaf Bot yedeği",
+  "import_hint": "Eski Leaf Bot uygulamasının bir yedeğini bu sunucuya getirir: botlar, sohbetler, notlar, beceriler, rutinler, görevler, uygulamalar, tablolar ve panolar. Yedeği o uygulamanın Ayarlar › İçe aktarma ve yedek bölümünden al. Rutinler kapalı gelir; gelemeyenler içe aktarma bitince listelenir.",
+  "import_no_file": "Yedek seçilmedi",
+  "import_owner_only": "Leaf Bot yedeğini yalnızca sunucunun sahibi içe aktarır.",
+  "import_password": "Yedeğin parolası",
+  "import_pick": "Yedek seç…",
+  "import_pick_failed": "Dosya seçilemedi: {{why}}",
+  "import_report": "İçe aktarmanın yaptıkları",
+  "import_start": "İçe aktar",
+  "import_title": "Leaf Bot'tan içe aktar",
+  "import_working": "Yedek gönderiliyor ve içe aktarılıyor; büyük bir yedekte bu biraz sürebilir."
+}

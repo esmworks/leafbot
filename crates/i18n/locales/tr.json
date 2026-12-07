@@ -383,5 +383,12 @@
   "import_people_ids": "Yedekteki kişiler; birinin kimliğini belirten bir davet ona kayıtlarını verir:",
   "import_person_id": "{name}: {id}",
   "import_person_id_off": "{name}: {id} (eski Leaf Bot uygulamasında kapatılmıştı; bir davet onu yeniden içeri alır)",
-  "import_tile_column": "tablosunun burada olmayan bir sütununu adlandırıyor"
+  "import_tile_column": "tablosunun burada olmayan bir sütununu adlandırıyor",
+  "import_wrong_password": "Parola bu yedeği açmıyor ya da dosya bozuk.",
+  "import_older_schema": "Bu yedek daha eski bir Leaf Bot'tan geliyor (veritabanı sürümü {version}). O uygulamayı güncelle, yeni bir yedek al ve yeniden dene.",
+  "import_owner_only": "Leaf Bot yedeğini yalnızca sahip içe aktarır.",
+  "import_busy": "Bir içe aktarma sürüyor; bitmesini bekle.",
+  "import_no_upload": "Bu içe aktarma için gönderilen yedek artık burada değil; yeniden gönder.",
+  "import_too_large": "Yedek, bu sunucunun aldığı {gb} GB'tan büyük.",
+  "import_not_a_backup": "Bu dosya eski Leaf Bot uygulamasının bir yedeği değil."
 }

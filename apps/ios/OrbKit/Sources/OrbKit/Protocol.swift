@@ -4302,6 +4302,71 @@ public struct NewVaultLogin: Codable, Sendable, Equatable {
     }
 }
 
+/// `PUT /api/import/leafbot/file`: a backup of the earlier Leaf Bot app, kept for the import that names it.
+public struct LeafbotUpload: Codable, Sendable, Equatable {
+    public var upload: String
+
+    public init(upload: String) {
+        self.upload = upload
+    }
+}
+
+/// `POST /api/import/leafbot`: imports the backup sent before, opened with its password.
+public struct StartLeafbotImport: Codable, Sendable, Equatable {
+    public var upload: String
+    public var password: String
+
+    public init(upload: String, password: String) {
+        self.upload = upload
+        self.password = password
+    }
+}
+
+/// `GET /api/import/leafbot`: the last import, with what it did once it is done, in the language asked for.
+public struct LeafbotImport: Codable, Sendable, Equatable {
+    public var state: LeafbotImportState
+    public var lines: [String]?
+    public var error: String?
+
+    public init(state: LeafbotImportState, lines: [String]? = nil, error: String? = nil) {
+        self.state = state
+        self.lines = lines
+        self.error = error
+    }
+}
+
+/// Where the server's import of a Leaf Bot backup is.
+public enum LeafbotImportState: Codable, Sendable, Equatable {
+    case running
+    case done
+    case failed
+    case idle
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "running": self = .running
+        case "done": self = .done
+        case "failed": self = .failed
+        case "idle": self = .idle
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .running: try c.encode("running")
+        case .done: try c.encode("done")
+        case .failed: try c.encode("failed")
+        case .idle: try c.encode("idle")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
 /// `GET /api/catalog`: the ready-made bots and the skills any bot can take, in the language the app asks in.
 public struct Catalog: Codable, Sendable, Equatable {
     /// The ready-made bots shown first.

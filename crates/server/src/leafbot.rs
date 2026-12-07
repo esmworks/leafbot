@@ -41,6 +41,47 @@ mod routines;
 
 type Ctr = ctr::Ctr32BE<aes::Aes256>;
 
+/// The file is not a backup of the earlier Leaf Bot app.
+#[derive(Debug)]
+pub struct NotABackup;
+
+impl std::fmt::Display for NotABackup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not a backup of the earlier Leaf Bot app")
+    }
+}
+
+impl std::error::Error for NotABackup {}
+
+/// The password does not open the backup, or a byte of it changed.
+#[derive(Debug)]
+pub struct WrongPassword;
+
+impl std::fmt::Display for WrongPassword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("wrong password, or the backup is damaged")
+    }
+}
+
+impl std::error::Error for WrongPassword {}
+
+/// The backup comes from a Leaf Bot older than this importer reads, with its database version.
+#[derive(Debug)]
+pub struct OlderSchema(pub u64);
+
+impl std::fmt::Display for OlderSchema {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "this backup comes from an earlier Leaf Bot app with database version {}; the importer reads version {LEAFBOT_SCHEMA} \
+             and later. Update that app, make a new backup and try again.",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for OlderSchema {}
+
 /// The backup unpacked into a work folder: each table's rows as a JSON file, and the files.
 pub struct Unpacked {
     pub schema: u64,
@@ -121,11 +162,11 @@ pub fn unpack(path: &Path, password: &str, work: &Path) -> anyhow::Result<Unpack
     let mut file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let size = file.metadata()?.len();
     let mut magic = [0u8; 7];
-    file.read_exact(&mut magic).context("not a backup of the earlier Leaf Bot app")?;
+    file.read_exact(&mut magic).map_err(|_| NotABackup)?;
     let legacy = match &magic {
         b"LEAFBK2" => false,
         b"LEAFBK1" => true,
-        _ => bail!("not a backup of the earlier Leaf Bot app"),
+        _ => bail!(NotABackup),
     };
     let (log_n, r, p) = if legacy {
         (15u8, 8u32, 1u32)
@@ -215,7 +256,7 @@ fn check_tag(file: &mut std::fs::File, key: &[u8; 32], iv: &[u8; 12], aad: &[u8]
         *e ^= k;
     }
     let same = expected.iter().zip(tag.iter()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0;
-    ensure!(same, "wrong password, or the backup is damaged");
+    ensure!(same, WrongPassword);
     Ok(())
 }
 
@@ -265,11 +306,7 @@ fn read_records(source: &mut impl Read, work: &Path) -> anyhow::Result<Unpacked>
                 ensure!(format == "leafbot-backup" || format == "yumakbot-backup", "not a backup of the earlier Leaf Bot app ({format})");
                 ensure!(header["version"] == 1, "backup format {} is not known", header["version"]);
                 let s = header["schema"].as_u64().context("the manifest has no schema")?;
-                ensure!(
-                    s >= LEAFBOT_SCHEMA,
-                    "this backup comes from an earlier Leaf Bot app with database version {s}; the importer reads \
-                     version {LEAFBOT_SCHEMA} and later. Update that app, make a new backup and try again."
-                );
+                ensure!(s >= LEAFBOT_SCHEMA, OlderSchema(s));
                 schema = Some(s);
                 copy_n(source, &mut io::sink(), size)?;
             }
@@ -776,8 +813,14 @@ pub fn copy_workspaces(unpacked: &Unpacked, bots: &[String], data_dir: &Path) ->
 pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Result<Report> {
     let work = tempfile::Builder::new().prefix(".leafbot-import").tempdir_in(&app.config.data_dir)?;
     let (path, password, work_path) = (path.to_owned(), password.to_owned(), work.path().to_owned());
-    let unpacked = tokio::task::spawn_blocking(move || unpack(&path, &password, &work_path)).await??;
-    let Backup { people, skills, board, panels, mut report } = read_all(&unpacked, &app.owner)?;
+    // Reading the rows is long, plain work, kept off the threads that answer requests.
+    let owner = app.owner.clone();
+    let (unpacked, Backup { people, skills, board, panels, mut report }) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+        let unpacked = unpack(&path, &password, &work_path)?;
+        let backup = read_all(&unpacked, &owner)?;
+        Ok((unpacked, backup))
+    })
+    .await??;
     let mut bots = vec![];
     for (person, data) in &people {
         if !person.owner && app.hub.add_imported_person(&person.id, &person.name, person.created_at, person.removed_at).await? {

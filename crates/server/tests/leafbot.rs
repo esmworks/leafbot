@@ -682,3 +682,92 @@ async fn another_persons_records_become_theirs_and_only_theirs() {
     assert_eq!(state.me.name, "Erhan");
     s.shutdown().await;
 }
+
+/// Asks the import routes as the owner (or as `key`), with the language `lang` asked for.
+async fn import_route(s: &Server, method: reqwest::Method, path: &str, key: &str, body: reqwest::Body) -> (u16, String) {
+    let res = reqwest::Client::new()
+        .request(method, format!("http://{}{path}", s.addr))
+        .bearer_auth(key)
+        .header("Accept-Language", "tr")
+        .header("Content-Type", "application/json")
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    (res.status().as_u16(), res.text().await.unwrap())
+}
+
+/// Waits until the import is no longer running.
+async fn import_ended(s: &Server) -> protocol::LeafbotImport {
+    for _ in 0..200 {
+        let (status, body) = import_route(s, reqwest::Method::GET, "/api/import/leafbot", KEY, reqwest::Body::from("")).await;
+        assert_eq!(status, 200, "{body}");
+        let shown: protocol::LeafbotImport = serde_json::from_str(&body).unwrap();
+        if shown.state != protocol::LeafbotImportState::Running {
+            return shown;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the import did not end");
+}
+
+#[tokio::test]
+async fn the_owner_imports_a_backup_from_an_app_and_reads_the_report_in_their_language() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let backup = dir.path().join("leaf.ybk");
+    write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA, PASSWORD);
+    let bytes = std::fs::read(&backup).unwrap();
+    let upload = |bytes: Vec<u8>| async {
+        let (status, body) = import_route(&s, reqwest::Method::PUT, "/api/import/leafbot/file", KEY, reqwest::Body::from(bytes)).await;
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str::<protocol::LeafbotUpload>(&body).unwrap().upload
+    };
+    let start = |upload: String, password: &str| {
+        let body = serde_json::to_string(&protocol::StartLeafbotImport { upload, password: password.into() }).unwrap();
+        async { import_route(&s, reqwest::Method::POST, "/api/import/leafbot", KEY, reqwest::Body::from(body)).await }
+    };
+    let uploads_left = || std::fs::read_dir(&data).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".leafbot")).count();
+
+    for (method, path) in [(reqwest::Method::PUT, "/api/import/leafbot/file"), (reqwest::Method::POST, "/api/import/leafbot"), (reqwest::Method::GET, "/api/import/leafbot")] {
+        let (status, _) = import_route(&s, method, path, "wrong", reqwest::Body::from("{}")).await;
+        assert_eq!(status, 401, "{path}");
+    }
+    assert_eq!(import_ended(&s).await.state, protocol::LeafbotImportState::Idle);
+
+    // Another file, or a wrong password, writes nothing and says why in the person's language; the file is gone with it.
+    let id = upload(b"not a backup at all".to_vec()).await;
+    assert_eq!(start(id, PASSWORD).await.0, 202);
+    assert_eq!(import_ended(&s).await.error.as_deref(), Some("Bu dosya eski Leaf Bot uygulamasının bir yedeği değil."));
+    let id = upload(bytes.clone()).await;
+    assert_eq!(start(id.clone(), "başka bir uzun parola").await.0, 202);
+    let failed = import_ended(&s).await;
+    assert_eq!((failed.state, failed.error.as_deref()), (protocol::LeafbotImportState::Failed, Some("Parola bu yedeği açmıyor ya da dosya bozuk.")));
+    assert_eq!(start(id, PASSWORD).await.0, 404, "a backup is read once");
+    assert_eq!(uploads_left(), 0);
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bots").fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(count, 1);
+
+    // A second backup sent takes the first one's place.
+    let first = upload(bytes.clone()).await;
+    let id = upload(bytes).await;
+    assert_eq!(uploads_left(), 1);
+    assert_eq!(start(first, PASSWORD).await.0, 404);
+    assert_eq!(start(id, PASSWORD).await.0, 202);
+    let done = import_ended(&s).await;
+    assert_eq!(done.state, protocol::LeafbotImportState::Done, "{done:?}");
+    assert!(done.lines.iter().any(|l| l.contains("rutin aktarıldı")), "{:?}", done.lines);
+    assert_eq!(uploads_left(), 0, "the backup and the work folder are gone");
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bots").fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(count > 1);
+
+    // Only the owner imports, or reads what an import did.
+    let ada = sign_in(&data, MEMBER).await;
+    let (status, _) = import_route(&s, reqwest::Method::GET, "/api/import/leafbot", &ada, reqwest::Body::from("")).await;
+    assert_eq!(status, 403);
+    let (status, _) = import_route(&s, reqwest::Method::PUT, "/api/import/leafbot/file", &ada, reqwest::Body::from("x")).await;
+    assert_eq!(status, 403);
+    assert_eq!(uploads_left(), 0);
+    s.shutdown().await;
+}

@@ -153,6 +153,7 @@ pub enum Tab {
     People,
     Usage,
     Connection,
+    Import,
     About,
 }
 
@@ -160,6 +161,8 @@ pub enum Tab {
 #[derive(Default)]
 pub struct Settings {
     pub tab: Tab,
+    /// Bringing a backup of the earlier Leaf Bot app over.
+    pub import: crate::leafbot_import::Import,
     /// What is typed in the search over the sections.
     pub find: TextEdit,
     /// The name of a group being added.
@@ -213,6 +216,10 @@ pub enum Loaded {
     VaultLogins(protocol::VaultLogins),
     /// The sign-ins after one was kept: the form closes.
     VaultLoginSaved(protocol::VaultLogins),
+    /// The server's last import of a Leaf Bot backup.
+    LeafbotImport(protocol::LeafbotImport),
+    /// Sending a backup or starting its import failed, and why.
+    LeafbotImportFailed(String),
     Sessions(Vec<protocol::ServerSession>),
     Pair(protocol::account::PairCode),
     /// A line to show at the top of the panel: what was done, or why it was not.
@@ -388,6 +395,8 @@ impl Host {
             Loaded::Vault(keys) => self.settings.connect.keys = Some(keys),
             Loaded::VaultLogins(list) => self.settings.connect.logins.list = Some(list),
             Loaded::VaultLoginSaved(list) => self.vault_login_saved(list),
+            Loaded::LeafbotImport(shown) => self.leafbot_import_loaded(shown),
+            Loaded::LeafbotImportFailed(why) => self.leafbot_import_failed(why),
             Loaded::Push(push) => self.settings.push = Some(push),
             Loaded::VaultKeyAdded(keys) => {
                 let f = &mut self.settings.connect;
