@@ -157,5 +157,9 @@
   "settings_zoom_hint": "Makes the whole app larger or smaller on this device.",
   "settings_zoom_percent": "{{value}}%",
   "settings_section_subscriptions": "Subscriptions",
-  "settings_words_subscriptions": "claude chatgpt codex gemini google antigravity sign in login subscription"
+  "settings_words_subscriptions": "claude chatgpt codex gemini google antigravity sign in login subscription",
+  "settings_here_stop": "Stop",
+  "settings_here_stop_title": "Stop this computer's server",
+  "settings_here_stop_words": "The bots and routines on this computer do not run until its server is opened again. Its data stays; opening it starts it again.",
+  "settings_server_here_stopped_hint": "Stopped. Opening it starts it again; its data stays."
 }

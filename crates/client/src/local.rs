@@ -33,6 +33,11 @@ fn mark(data_dir: &Path) -> Option<protocol::LocalServer> {
 
 pub use crate::process::{alive, stop};
 
+/// The pid of the server running on `data_dir`, as its `server.json` names it.
+pub fn pid(data_dir: &Path) -> Option<u32> {
+    mark(data_dir).map(|m| m.pid)
+}
+
 /// The server running on `data_dir`, if one answers there with the folder's key.
 pub async fn running(data_dir: &Path) -> Option<Endpoint> {
     joined(data_dir).await.map(|l| l.endpoint)

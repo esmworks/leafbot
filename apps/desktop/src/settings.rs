@@ -921,14 +921,22 @@ fn server_list(s: &Host, p: &Pal) -> El {
             button(p, &key, t!("settings_server_open_button"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.open_server(which.clone()))
         }
     };
-    let mut rows = vec![item(
-        p,
-        "server-here",
-        Some(lead(&shell::MONITOR)),
-        t!("servers_this_computer"),
-        Some(t!("settings_server_here_hint").into()),
-        vec![control(Open::Here, "server-open-here".into())],
-    )];
+    // This computer's server goes on when the window moves away; from another server it can be stopped, and opening it
+    // starts it again.
+    let away = s.open != Open::Here;
+    let mut here = vec![control(Open::Here, "server-open-here".into())];
+    if away && !s.switching && f.here_running == Some(true) {
+        here.push(button(p, "server-stop-here", t!("settings_here_stop"), Variant::GhostMuted, None, true).on_press(|s: &mut Host| {
+            s.asking = Some(Ask::Yes {
+                title: t!("settings_here_stop_title").into(),
+                words: t!("settings_here_stop_words").into(),
+                yes: t!("settings_here_stop"),
+                then: YesFor::StopHere,
+            });
+        }));
+    }
+    let here_hint = if away && f.here_running == Some(false) { t!("settings_server_here_stopped_hint") } else { t!("settings_server_here_hint") };
+    let mut rows = vec![item(p, "server-here", Some(lead(&shell::MONITOR)), t!("servers_this_computer"), Some(here_hint.into()), here)];
     if s.open == Open::Given {
         rows.push(item(
             p,
@@ -1193,7 +1201,10 @@ impl Host {
             Tab::Connections => self.load_connections(),
             Tab::Vault => self.load_vault(),
             Tab::Notices => self.load_push(),
-            Tab::Connection => self.leafbot_open(),
+            Tab::Connection => {
+                self.leafbot_open();
+                self.check_here();
+            }
             _ => {}
         }
     }

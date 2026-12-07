@@ -186,6 +186,8 @@ pub struct Settings {
     pub server_address: TextEdit,
     pub server_key: TextEdit,
     pub server_busy: bool,
+    /// Whether this computer's server runs, asked when the Bağlantı page opens; `None` until it answers.
+    pub here_running: Option<bool>,
     /// The leafbot.app account's sign-in and servers.
     pub leafbot: crate::leafbot::Form,
     pub usage: crate::usage::Usage,
@@ -317,6 +319,8 @@ pub enum Loaded {
     ServerAdded(crate::servers::Remote, String),
     /// Why a server was not added, or not opened.
     ServerRefused(String),
+    /// Whether this computer's server runs, and the line to say when it was just asked to stop.
+    HereRunning(bool, Option<String>),
     /// What the leafbot.app account answered.
     Leafbot(crate::leafbot::Event),
 }
@@ -503,6 +507,12 @@ impl Host {
             Loaded::TaskGone(id) => self.task_gone(id),
             Loaded::ServerAdded(remote, me) => self.server_added(remote, me),
             Loaded::ServerRefused(why) => self.server_refused(why),
+            Loaded::HereRunning(running, said) => {
+                self.settings.here_running = Some(running);
+                if said.is_some() {
+                    self.said = said;
+                }
+            }
             Loaded::Leafbot(event) => self.leafbot_event(event),
         }
     }

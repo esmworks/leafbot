@@ -113,6 +113,8 @@ pub(crate) enum YesFor {
     ResetComputer(String),
     /// A saved server, by id: this app forgets it and its key.
     ForgetServer(String),
+    /// This computer's server, while the window is on another one.
+    StopHere,
     /// A message, by id.
     DeleteMessage(String),
     /// The person's message `.1` of chat `.0` and all after it; its words come back to the composer.
@@ -379,6 +381,7 @@ impl Host {
                 });
             }
             YesFor::ForgetServer(id) => self.forget_server(&id),
+            YesFor::StopHere => self.stop_here(),
             YesFor::DeleteMessage(id) => self.act(async move {
                 api.delete_message(&id).await?;
                 Ok(Loaded::Done)

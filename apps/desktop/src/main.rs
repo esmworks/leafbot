@@ -1076,6 +1076,7 @@ impl Host {
                     panels::Tab::Vault => f.connect.keys.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
                     panels::Tab::Subscriptions => f.subs.list.is_some(),
+                    panels::Tab::Connection => f.here_running.is_some(),
                     _ => true,
                 };
                 f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some()) && tab

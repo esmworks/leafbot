@@ -843,7 +843,6 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 .pb(4.0)
                 .gap(6.0)
                 .center_y()
-                .children(groups.iter().any(|g| g.id == key).then(|| icon(&FOLDER, 14.0).color(p.muted)))
                 .child(text(name).font(style(13.0, 600.0)).color(p.muted).truncate())
                 .children((key == "waiting").then(|| {
                     el().key("waiting-count")
