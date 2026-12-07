@@ -1406,6 +1406,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<MeetingTasks>();
     generator.subschema_for::<Today>();
     generator.subschema_for::<UsageReport>();
+    generator.subschema_for::<MessageHits>();
     generator.subschema_for::<ServerSettings>();
     generator.subschema_for::<EditServerSettings>();
     generator.subschema_for::<Limits>();
@@ -2755,6 +2756,32 @@ pub struct Week {
     pub runs_done: u32,
     pub runs_failed: u32,
     pub cost_usd: f64,
+}
+
+/// `GET /api/search?q=…&limit=…`: messages holding every word looked for, best match first, from the chats the
+/// person can see (their own and the group chats they are in). A word also finds the longer words it begins; letters
+/// are matched without case or diacritics, and every Turkish i matches every other.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageHits {
+    #[serde(default)]
+    pub hits: Vec<MessageHit>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageHit {
+    pub chat: String,
+    pub message: String,
+    /// `person` or `bot`, as in the message's author.
+    pub author_kind: String,
+    /// A piece of the message on one line around the first word found, with "…" where text was left out.
+    pub snippet: String,
+    /// The first words found as the message writes them (`arız` for `ariz` in `arızası`), to light in the chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched: Option<String>,
+    /// Unix milliseconds.
+    pub created_at: i64,
 }
 
 /// `GET /api/usage?days=7|30|90&bot=…`: what turns used and cost. The owner and the admins see the whole server

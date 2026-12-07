@@ -29,10 +29,19 @@ pub struct Hit {
 
 /// The FTS5 query for every word of `query`, each quoted; none when it holds no word.
 pub(crate) fn match_terms(query: &str) -> Option<String> {
+    terms(query, "")
+}
+
+/// As [`match_terms`], each word also matching the longer words it begins, for a search typed letter by letter.
+fn prefix_terms(query: &str) -> Option<String> {
+    terms(query, "*")
+}
+
+fn terms(query: &str, after: &str) -> Option<String> {
     let terms: Vec<String> = fold(query)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(|w| format!("\"{w}\""))
+        .map(|w| format!("\"{w}\"{after}"))
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))
 }
@@ -67,6 +76,114 @@ pub async fn messages(read: &SqlitePool, query: &str, limit: i64) -> anyhow::Res
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
 
+/// A message of one of a person's chats found by [`for_person`], with a piece of its text around the first word
+/// looked for.
+pub struct PersonHit {
+    pub chat: String,
+    pub message: String,
+    pub author_kind: String,
+    pub snippet: String,
+    /// The first matched words as the message writes them.
+    pub matched: Option<String>,
+    pub created_at: i64,
+}
+
+/// Messages of the chats `person` can see (the ones they own and the group chats they are in) that hold every word
+/// of `query` or a longer word it begins, best match first.
+pub async fn for_person(read: &SqlitePool, query: &str, person: &str, limit: i64) -> anyhow::Result<Vec<PersonHit>> {
+    let Some(terms) = prefix_terms(query) else { return Ok(vec![]) };
+    let rows: Vec<(String, String, String, String, i64)> = sqlx::query_as(
+        "SELECT m.chat, m.id, m.author_kind, m.text, m.created_at
+         FROM messages_fts f JOIN messages m ON m.id = f.message JOIN chats c ON c.id = m.chat
+         WHERE messages_fts MATCH ?
+           AND (c.owner = ? OR c.id IN (SELECT chat FROM group_chat_members WHERE person = ?))
+         ORDER BY f.rank LIMIT ?",
+    )
+    .bind(terms)
+    .bind(person)
+    .bind(person)
+    .bind(limit)
+    .fetch_all(read)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(chat, message, author_kind, text, created_at)| PersonHit {
+            snippet: snippet(&text, query, SNIPPET_CHARS),
+            matched: matched(&text, query),
+            chat,
+            message,
+            author_kind,
+            created_at,
+        })
+        .collect())
+}
+
+/// How many characters of a message a hit shows.
+pub const SNIPPET_CHARS: usize = 160;
+
+/// The text folded the way FTS5 sees it, letter by letter: [`fold`] and the diacritics taken off, each folded letter
+/// with the place of the letter it came from.
+fn fold_marked(text: &str) -> (Vec<char>, Vec<usize>) {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    let mut folded = vec![];
+    let mut from = vec![];
+    let mut one = [0u8; 4];
+    for (at, ch) in text.chars().enumerate() {
+        for c in fold(ch.encode_utf8(&mut one)).nfd().filter(|c| !is_combining_mark(*c)) {
+            folded.push(c);
+            from.push(at);
+        }
+    }
+    (folded, from)
+}
+
+/// Where the first word of `query` (or the start of a longer word) is in `text`: the place of its first letter and
+/// the letter after it, counted in characters of `text`.
+fn first_match(text: &str, query: &str) -> Option<(usize, usize)> {
+    let (folded, from) = fold_marked(text);
+    let words: Vec<Vec<char>> = fold_marked(query)
+        .0
+        .split(|c| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_vec())
+        .collect();
+    let (at, len) = words
+        .iter()
+        .filter_map(|w| folded.windows(w.len()).position(|win| win == w.as_slice()).map(|i| (i, w.len())))
+        .min()?;
+    Some((from[at], from[at + len - 1] + 1))
+}
+
+/// The words of `text` that matched `query` first, as they are written there, for the app to light in the chat.
+pub fn matched(text: &str, query: &str) -> Option<String> {
+    let (start, end) = first_match(text, query)?;
+    Some(text.chars().skip(start).take(end - start).collect())
+}
+
+/// At most `width` characters of `text` on one line, starting a little before the first place any word of `query`
+/// is, cut at spaces and marked with "…" where text was left out.
+pub fn snippet(text: &str, query: &str, width: usize) -> String {
+    let chars: Vec<char> = text.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).collect();
+    let first = first_match(text, query).map(|m| m.0).unwrap_or(0);
+    let mut start = first.saturating_sub(width / 3);
+    if start > 0 {
+        // Begin at a word, unless that would leave the found word out.
+        if let Some(space) = chars[start..first].iter().position(|c| *c == ' ') {
+            start += space + 1;
+        }
+    }
+    let mut end = (start + width).min(chars.len());
+    if end < chars.len() {
+        if let Some(space) = chars[first.max(start)..end].iter().rposition(|c| *c == ' ') {
+            end = first.max(start) + space;
+        }
+    }
+    let body: String = chars[start..end].iter().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    let lead = if start > 0 { "…" } else { "" };
+    let tail = if end < chars.len() { "…" } else { "" };
+    format!("{lead}{body}{tail}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +193,20 @@ mod tests {
         assert_eq!(fold("IŞIK"), fold("ışık"));
         assert_eq!(fold("İstanbul"), fold("istanbul"));
         assert_eq!(fold("ISTANBUL"), "istanbul");
+    }
+
+    #[test]
+    fn a_snippet_shows_the_word_looked_for() {
+        let long = format!("{} Kombi arızası için servis çağrıldı. {}", "önce ".repeat(60), "sonra ".repeat(60));
+        let got = snippet(&long, "ARIZA", 60);
+        assert!(got.starts_with('…') && got.ends_with('…'), "{got}");
+        assert!(got.contains("arızası"), "{got}");
+        assert!(got.chars().count() <= 62, "{got}");
+        assert_eq!(snippet("Kısa\nbir   metin", "yok", 60), "Kısa bir metin");
+        assert_eq!(snippet("IŞIK açık", "acik", 60), "IŞIK açık");
+        assert_eq!(matched("Kombi arızası için", "ARIZ").as_deref(), Some("arız"));
+        assert_eq!(matched("İstanbul'da", "istan").as_deref(), Some("İstan"));
+        assert_eq!(matched("başka", "yok"), None);
     }
 
     #[tokio::test]

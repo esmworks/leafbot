@@ -5238,6 +5238,57 @@
       ],
       "description": "What was spent in a period, and the limit on it if there is one."
     },
+    "MessageHits": {
+      "type": "object",
+      "properties": {
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MessageHit"
+          },
+          "default": []
+        }
+      },
+      "description": "`GET /api/search?q=…&limit=…`: messages holding every word looked for, best match first, from the chats the\nperson can see (their own and the group chats they are in). A word also finds the longer words it begins; letters\nare matched without case or diacritics, and every Turkish i matches every other."
+    },
+    "MessageHit": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "authorKind": {
+          "type": "string",
+          "description": "`person` or `bot`, as in the message's author."
+        },
+        "snippet": {
+          "type": "string",
+          "description": "A piece of the message on one line around the first word found, with \"…\" where text was left out."
+        },
+        "matched": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The first words found as the message writes them (`arız` for `ariz` in `arızası`), to light in the chat."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Unix milliseconds."
+        }
+      },
+      "required": [
+        "chat",
+        "message",
+        "authorKind",
+        "snippet",
+        "createdAt"
+      ]
+    },
     "ServerSettings": {
       "type": "object",
       "properties": {

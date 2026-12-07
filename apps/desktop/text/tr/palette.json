@@ -1,6 +1,6 @@
 {
   "palette_chat_of": "{{bot}} sohbeti",
-  "palette_find_hint": "Bir botu, rutini ya da sohbeti adıyla bul; ya da ne yapılacağını yaz: yeni bot, tema, ayarlar.",
+  "palette_find_hint": "Bir botu, rutini ya da sohbeti adıyla, ya da bir mesajdaki kelimeyi bul; ya da ne yapılacağını yaz: yeni bot, tema, ayarlar.",
   "palette_find_label": "Ara",
   "palette_find_none": "Bir şey bulunamadı.",
   "palette_find_placeholder": "Ara ya da ne yapılacağını yaz",
@@ -9,7 +9,7 @@
   "palette_key_list": "Bu listeyi göster",
   "palette_key_newline": "Yeni satır",
   "palette_key_nth": "Listede o sıradaki botu aç",
-  "palette_key_search": "Botlarda ve sohbetlerde ara",
+  "palette_key_search": "Botlarda, sohbetlerde ve mesajlarda ara",
   "palette_key_send": "Mesajı gönder",
   "palette_key_settings": "Ayarları aç",
   "palette_new_bot": "Yeni bot",

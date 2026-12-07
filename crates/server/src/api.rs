@@ -76,6 +76,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/apps/{id}", axum::routing::delete(crate::apps::delete_route))
         .route("/api/today", get(today))
         .route("/api/usage", get(usage_report))
+        .route("/api/search", get(search_messages))
         .route("/api/settings", get(server_settings).patch(edit_server_settings))
         .route("/api/browser", get(browser_status))
         .route("/api/computer", get(computer_status).patch(edit_computer))
@@ -1912,6 +1913,32 @@ async fn today(
 
 fn is_manager(caller: &Caller) -> bool {
     matches!(caller.role, protocol::account::Role::Owner | protocol::account::Role::Admin)
+}
+
+#[derive(serde::Deserialize)]
+struct SearchQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    limit: Option<i64>,
+}
+
+/// The most hits one search sends back.
+const SEARCH_MAX: i64 = 50;
+
+async fn search_messages(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    axum::extract::Query(q): axum::extract::Query<SearchQuery>,
+) -> Result<Json<protocol::MessageHits>, Failure> {
+    let limit = q.limit.unwrap_or(20).clamp(1, SEARCH_MAX);
+    let hits = crate::search::for_person(&app.hub.read, &q.q, &caller.person.id, limit).await?;
+    Ok(Json(protocol::MessageHits {
+        hits: hits
+            .into_iter()
+            .map(|h| protocol::MessageHit { chat: h.chat, message: h.message, author_kind: h.author_kind, snippet: h.snippet, matched: h.matched, created_at: h.created_at })
+            .collect(),
+    }))
 }
 
 #[derive(serde::Deserialize)]

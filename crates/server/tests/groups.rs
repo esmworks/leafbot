@@ -345,3 +345,42 @@ async fn a_groups_bots_have_no_tools_whatever_key_they_hold() {
     assert!(!rpc(&s, "/mcp", &key, list).await["result"]["tools"].as_array().unwrap().is_empty());
     s.shutdown().await;
 }
+
+async fn search_as(s: &Server, auth: Option<&str>, query: &str) -> protocol::MessageHits {
+    let extra: Vec<(&str, &str)> = auth.map(|a| vec![("Authorization", a)]).unwrap_or_default();
+    let q: String = query.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    let (status, body) = s.http("GET", &format!("/api/search?q={q}"), None, &extra).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+#[tokio::test]
+async fn a_search_finds_words_in_the_chats_a_person_can_see_and_no_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    people(&s, &data).await;
+    let owner = owner_id(&s).await;
+    let ada_bot = bot(&s, &owner, "Ada").await;
+    s.app.hub.set_shares(&ada_bot, &[("p-ada".into(), protocol::ShareLevel::Talk)]).await.unwrap();
+    let own = s.chat().await;
+    let group = make(&s, "Ekip", &[&ada_bot], &["p-ada"]).await;
+    assert_eq!(say(&s, None, &group.id, "n1", "Kombi arızası için servis çağrıldı").await.0, 200);
+    assert_eq!(say(&s, None, &own, "n2", "Çamaşır makinesi sesi geliyor").await.0, 200);
+
+    // A member finds the group's words, whatever the case and the i; the owner finds both chats' words.
+    let ada = search_as(&s, Some(ADA), "KOMBİ ariza").await;
+    assert_eq!(ada.hits.len(), 1, "{ada:?}");
+    assert_eq!(ada.hits[0].chat, group.id);
+    assert_eq!(ada.hits[0].author_kind, "person");
+    assert!(ada.hits[0].snippet.contains("arızası"), "{ada:?}");
+    assert_eq!(ada.hits[0].matched.as_deref(), Some("Kombi"));
+    assert_eq!(search_as(&s, None, "camasir").await.hits.iter().map(|h| h.chat.clone()).collect::<Vec<_>>(), [own.clone()]);
+    assert_eq!(search_as(&s, None, "kombi").await.hits.len(), 1);
+
+    // The owner's own chat is not the member's, and someone outside the group sees neither.
+    assert!(search_as(&s, Some(ADA), "camasir").await.hits.is_empty());
+    assert!(search_as(&s, Some(BO), "kombi").await.hits.is_empty());
+    // A query with no word finds nothing rather than failing.
+    assert!(search_as(&s, None, "\" *").await.hits.is_empty());
+}

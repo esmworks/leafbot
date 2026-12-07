@@ -249,6 +249,12 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/usage?days={days}{bot}")))).await
     }
 
+    /// Messages of the person's chats holding every word of `query`, best match first.
+    pub async fn search(&self, query: &str, limit: u32) -> anyhow::Result<protocol::MessageHits> {
+        let url = reqwest::Url::parse_with_params(&self.url("/api/search"), &[("q", query), ("limit", &limit.to_string())])?;
+        self.call(self.http.get(url)).await
+    }
+
     pub async fn server_settings(&self) -> anyhow::Result<protocol::ServerSettings> {
         self.call(self.http.get(self.url("/api/settings"))).await
     }

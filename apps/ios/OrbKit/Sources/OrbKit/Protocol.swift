@@ -3407,6 +3407,39 @@ public struct Spend: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/search?q=…&limit=…`: messages holding every word looked for, best match first, from the chats the
+/// person can see (their own and the group chats they are in). A word also finds the longer words it begins; letters
+/// are matched without case or diacritics, and every Turkish i matches every other.
+public struct MessageHits: Codable, Sendable, Equatable {
+    public var hits: [MessageHit]?
+
+    public init(hits: [MessageHit]? = nil) {
+        self.hits = hits
+    }
+}
+
+public struct MessageHit: Codable, Sendable, Equatable {
+    public var chat: String
+    public var message: String
+    /// `person` or `bot`, as in the message's author.
+    public var authorKind: String
+    /// A piece of the message on one line around the first word found, with "…" where text was left out.
+    public var snippet: String
+    /// The first words found as the message writes them (`arız` for `ariz` in `arızası`), to light in the chat.
+    public var matched: String?
+    /// Unix milliseconds.
+    public var createdAt: Int64
+
+    public init(chat: String, message: String, authorKind: String, snippet: String, matched: String? = nil, createdAt: Int64) {
+        self.chat = chat
+        self.message = message
+        self.authorKind = authorKind
+        self.snippet = snippet
+        self.matched = matched
+        self.createdAt = createdAt
+    }
+}
+
 /// `GET /api/settings`: the server's own settings. Changed by the owner and the admins.
 public struct ServerSettings: Codable, Sendable, Equatable {
     /// The IANA time zone spending is counted in; the server's own clock's when not set.

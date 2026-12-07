@@ -1,6 +1,6 @@
 {
   "palette_chat_of": "محادثة {{bot}}",
-  "palette_find_hint": "ابحث عن بوت أو روتين أو محادثة بالاسم، أو اكتب ما تريد فعله: بوت جديد، المظهر، الإعدادات.",
+  "palette_find_hint": "ابحث عن بوت أو روتين أو محادثة بالاسم، أو عن كلمة في رسالة، أو اكتب ما تريد فعله: بوت جديد، المظهر، الإعدادات.",
   "palette_find_label": "بحث",
   "palette_find_none": "لم يُعثر على شيء.",
   "palette_find_placeholder": "ابحث أو اكتب ما تريد فعله",
@@ -9,7 +9,7 @@
   "palette_key_list": "إظهار هذه القائمة",
   "palette_key_newline": "سطر جديد",
   "palette_key_nth": "فتح البوت في ذلك الموضع من القائمة",
-  "palette_key_search": "البحث في البوتات والمحادثات",
+  "palette_key_search": "البحث في البوتات والمحادثات والرسائل",
   "palette_key_send": "إرسال الرسالة",
   "palette_key_settings": "فتح الإعدادات",
   "palette_new_bot": "بوت جديد",

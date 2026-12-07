@@ -1,5 +1,5 @@
-//! ⌘K: one field that finds a bot, a routine or a chat by its name, or does something by its name (a new bot,
-//! a theme, a settings section), and ⌘/, the list of the keys the app answers to.
+//! ⌘K: one field that finds a bot, a routine or a chat by its name, a message by its words, or does something by
+//! its name (a new bot, a theme, a settings section), and ⌘/, the list of the keys the app answers to.
 
 use rune::tok::type_;
 use rune::{Color, El, Icon, Key, KeyEvent, TextStyle, Tx, col, el, icon, row, text, text_input};
@@ -26,6 +26,8 @@ pub(crate) enum Hit {
     Bot(String),
     Routine(String),
     Chat(String),
+    /// A message the server found, and the words it found in it as written there.
+    Message { chat: String, message: String, matched: Option<String> },
 }
 
 /// A row of the results: what it opens, its words and the line under them.
@@ -40,6 +42,10 @@ fn fold(s: &str) -> String {
     s.replace(['İ', 'I'], "i").to_lowercase().replace('ı', "i")
 }
 
+/// How many found messages show, and the fewest letters that ask the server for them.
+const MESSAGE_ROWS: usize = 6;
+const MESSAGE_LETTERS: usize = 2;
+
 fn commands() -> Vec<(Command, String)> {
     let mut out = vec![
         (Command::NewBot, t!("palette_new_bot").to_owned()),
@@ -52,7 +58,7 @@ fn commands() -> Vec<(Command, String)> {
 }
 
 impl Host {
-    /// The results for what is written, in the order they show: commands, bots, routines, then chats.
+    /// The results for what is written, in the order they show: commands, bots, routines, chats, then messages.
     pub(crate) fn found(&self) -> Vec<Found> {
         let query = fold(self.finder.text.trim());
         if query.is_empty() {
@@ -97,7 +103,53 @@ impl Host {
                 })
                 .take(6),
         );
+        // Found messages show only while they answer what is written now.
+        if self.message_hits.0 == self.finder.text.trim() {
+            out.extend(
+                self.message_hits
+                    .1
+                    .iter()
+                    .filter_map(|h| {
+                        let chat = self.store.chats().iter().find(|c| c.id == h.chat)?;
+                        let place = match live(&chat.bot) {
+                            Some(b) if chat.group.is_none() && chat.title != b.name => format!("{} · {}", chat.title, b.name),
+                            Some(b) if chat.group.is_none() => b.name.clone(),
+                            _ => chat.title.clone(),
+                        };
+                        Some(Found {
+                            hit: Hit::Message { chat: h.chat.clone(), message: h.message.clone(), matched: h.matched.clone() },
+                            title: h.snippet.clone(),
+                            under: Some(place),
+                        })
+                    })
+                    .take(MESSAGE_ROWS),
+            );
+        }
         out
+    }
+
+    /// Asks the server for the messages holding what is written, once it is long enough to mean something.
+    pub(crate) fn ask_message_hits(&mut self) {
+        let query = self.finder.text.trim().to_owned();
+        if query.chars().count() < MESSAGE_LETTERS {
+            self.message_hits = (query, Vec::new());
+            return;
+        }
+        let api = self.api.clone();
+        // A search that fails leaves the names found; the field does not report it.
+        self.spawn(async move {
+            let hits = api.search(&query, MESSAGE_ROWS as u32 * 2).await.ok()?.hits;
+            Some(crate::Incoming::Panel(crate::panels::Loaded::MessageHits(query, hits)))
+        });
+    }
+
+    /// An answer for words no longer written is dropped; one that is kept leaves the picked row where it was.
+    pub(crate) fn message_hits_loaded(&mut self, query: String, hits: Vec<protocol::MessageHit>) {
+        if !self.finder_open || query != self.finder.text.trim() {
+            return;
+        }
+        self.message_hits = (query, hits);
+        self.picked = self.picked.min(self.found().len().saturating_sub(1));
     }
 
     pub(crate) fn toggle_finder(&mut self) {
@@ -105,6 +157,7 @@ impl Host {
         self.finder = rune::TextEdit::new("");
         self.finder.focused = self.finder_open;
         self.picked = 0;
+        self.message_hits = (String::new(), Vec::new());
     }
 
     fn pick(&mut self, hit: Hit, tx: &mut Tx) {
@@ -127,6 +180,12 @@ impl Host {
                 self.open_routine(Some(&id), &bot);
             }
             Hit::Chat(id) => self.select(&id),
+            Hit::Message { chat, message, matched } => {
+                // The chat's own Find opens on the words as the message writes them, at that message.
+                let words = matched.unwrap_or_else(|| self.finder.text.trim().to_owned());
+                self.select(&chat);
+                opencode_feature_find::open_at(self, &words, &message, tx);
+            }
         }
     }
 
@@ -172,6 +231,7 @@ fn lead(s: &Host, p: &Pal, hit: &Hit) -> El {
         },
         Hit::Routine(_) => round(&shell::CLOCK),
         Hit::Chat(_) => round(&shell::MESSAGE_SQUARE_PLUS),
+        Hit::Message { .. } => round(&shell::MESSAGE_SQUARE_TEXT),
         Hit::Command(Command::NewBot) => round(&shell::PLUS),
         Hit::Command(Command::Shortcuts) => round(&shell::INFO),
         Hit::Command(Command::Light | Command::Dark) => round(&shell::SLIDERS),
@@ -204,7 +264,10 @@ pub(crate) fn view(s: &Host, p: &Pal, height: f32) -> Option<El> {
             tx.instant();
             true
         })
-        .on_input_change(|s: &mut Host, _: &mut Tx| s.picked = 0)
+        .on_input_change(|s: &mut Host, _: &mut Tx| {
+            s.picked = 0;
+            s.ask_message_hits();
+        })
         .on_submit(|s: &mut Host, tx: &mut Tx| {
             if let Some(hit) = s.found().into_iter().nth(s.picked).map(|f| f.hit) {
                 s.pick(hit, tx);

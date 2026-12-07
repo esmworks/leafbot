@@ -18,7 +18,7 @@
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
-//! presses ⌘K, `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
+//! presses ⌘K (`--finder-text <words>` writes them in it and waits for the messages found), `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
 //! the menu of the open bot's chats (`chats:icon` and `chats:snooze` with that part open), `--open log` the open chat's action log, `--open side:<title>` that chat beside the one on screen, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
@@ -213,8 +213,12 @@ struct Host {
     finder_open: bool,
     finder: TextEdit,
     picked: usize,
+    /// The server's answer to a search of the messages: what was looked for and what it found.
+    message_hits: (String, Vec<protocol::MessageHit>),
     /// `--finder`: press ⌘K once connected (headless checks).
     press_finder: bool,
+    /// `--finder-text <words>`: what is written in it once open, and the capture waits for the messages found.
+    finder_text_once: Option<String>,
     screen: panels::Screen,
     bot_panel: panels::BotPanel,
     settings: panels::Settings,
@@ -343,6 +347,7 @@ impl Host {
         let mut host = Self::with(endpoint, local_data, notes, servers, open);
         host.then_open = then_open;
         host.press_finder = std::env::args().any(|a| a == "--finder");
+        host.finder_text_once = arg("--finder-text");
         host.send_once = arg("--send");
         host
     }
@@ -403,7 +408,9 @@ impl Host {
             finder_open: false,
             finder: TextEdit::new(""),
             picked: 0,
+            message_hits: (String::new(), Vec::new()),
             press_finder: false,
+            finder_text_once: None,
             screen: panels::Screen::Chat,
             bot_panel: Default::default(),
             settings: Default::default(),
@@ -1096,6 +1103,10 @@ impl Host {
             }
         };
         if !read && self.said.is_none() {
+            return false;
+        }
+        // `--finder-text` waits for its words to be written and for the server's answer to them.
+        if self.finder_text_once.is_some() || (self.finder_open && self.message_hits.0 != self.finder.text.trim()) {
             return false;
         }
         match &self.sent_nonce {
@@ -1992,6 +2003,11 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     if s.press_finder && s.me.is_some() {
         s.press_finder = false;
         tx.send_key(KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } });
+    } else if s.finder_open && let Some(words) = s.finder_text_once.take() {
+        s.finder = TextEdit::new(&words);
+        s.finder.focused = true;
+        s.ask_message_hits();
+        changed = true;
     }
     if s.track_entry() {
         changed = true;

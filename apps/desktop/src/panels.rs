@@ -198,6 +198,8 @@ pub struct Settings {
 
 /// What a panel's request brought back.
 pub enum Loaded {
+    /// Messages found for what ⌘K was given.
+    MessageHits(String, Vec<protocol::MessageHit>),
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
     Agents(Vec<protocol::AgentInfo>),
@@ -453,6 +455,7 @@ impl Host {
                 self.suggestions = list;
             }
             Loaded::Today(day) => self.today = Some(day),
+            Loaded::MessageHits(query, hits) => self.message_hits_loaded(query, hits),
             Loaded::Usage(report, settings) => self.usage_loaded(report, settings),
             Loaded::BotLimits(bot, limits) => {
                 if self.bot_panel.bot == bot {

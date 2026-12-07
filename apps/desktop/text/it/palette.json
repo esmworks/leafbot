@@ -1,6 +1,6 @@
 {
   "palette_chat_of": "Conversazione di {{bot}}",
-  "palette_find_hint": "Trova un bot, una routine o una conversazione per nome, oppure scrivi cosa fare: nuovo bot, tema, impostazioni.",
+  "palette_find_hint": "Trova un bot, una routine o una conversazione per nome, o una parola in un messaggio, oppure scrivi cosa fare: nuovo bot, tema, impostazioni.",
   "palette_find_label": "Cerca",
   "palette_find_none": "Nessun risultato.",
   "palette_find_placeholder": "Cerca o scrivi cosa fare",
@@ -9,7 +9,7 @@
   "palette_key_list": "Mostra questo elenco",
   "palette_key_newline": "Nuova riga",
   "palette_key_nth": "Apri il bot in quella posizione nell’elenco",
-  "palette_key_search": "Cerca bot e conversazioni",
+  "palette_key_search": "Cerca bot, conversazioni e messaggi",
   "palette_key_send": "Invia il messaggio",
   "palette_key_settings": "Apri le impostazioni",
   "palette_new_bot": "Nuovo bot",
