@@ -210,6 +210,9 @@ pub enum Loaded {
     Push(protocol::PushDevices),
     /// The keys after one was kept: the form closes.
     VaultKeyAdded(protocol::VaultKeys),
+    VaultLogins(protocol::VaultLogins),
+    /// The sign-ins after one was kept: the form closes.
+    VaultLoginSaved(protocol::VaultLogins),
     Sessions(Vec<protocol::ServerSession>),
     Pair(protocol::account::PairCode),
     /// A line to show at the top of the panel: what was done, or why it was not.
@@ -383,6 +386,8 @@ impl Host {
                 f.client_secret = TextEdit::new("").secure();
             }
             Loaded::Vault(keys) => self.settings.connect.keys = Some(keys),
+            Loaded::VaultLogins(list) => self.settings.connect.logins.list = Some(list),
+            Loaded::VaultLoginSaved(list) => self.vault_login_saved(list),
             Loaded::Push(push) => self.settings.push = Some(push),
             Loaded::VaultKeyAdded(keys) => {
                 let f = &mut self.settings.connect;

@@ -742,6 +742,19 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/vault/keys/{id}")))).await
     }
 
+    /// The person's website sign-ins in the vault (never their passwords).
+    pub async fn vault_logins(&self) -> anyhow::Result<protocol::VaultLogins> {
+        self.call(self.http.get(self.url("/api/vault/logins"))).await
+    }
+
+    pub async fn new_vault_login(&self, new: &protocol::NewVaultLogin) -> anyhow::Result<protocol::VaultLogin> {
+        self.call(self.http.post(self.url("/api/vault/logins")).json(new)).await
+    }
+
+    pub async fn delete_vault_login(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/vault/logins/{id}")))).await
+    }
+
     /// The person's phones that get notices, their muted bots, and whether the server can send.
     pub async fn push(&self) -> anyhow::Result<protocol::PushDevices> {
         self.call(self.http.get(self.url("/api/push"))).await

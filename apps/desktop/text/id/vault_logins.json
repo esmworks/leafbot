@@ -1,0 +1,19 @@
+{
+  "logins_title": "Login situs web",
+  "logins_hint": "Bot masuk dengan data ini tanpa melihatnya: server mengetik kata sandi dan kode autentikator ke halaman situs itu sendiri, hanya lewat https. Bot memintanya lewat kartu saat sebuah situs butuh login yang belum Anda simpan.",
+  "logins_none": "Belum ada login di brankas.",
+  "logins_new": "Login baru",
+  "logins_add": "Tambah login",
+  "logins_edit": "Ubah",
+  "logins_remove": "Hapus",
+  "logins_remove_title": "Hapus login",
+  "logins_remove_words": "Hapus login untuk {{site}} dari brankas? Bot yang membutuhkannya akan meminta kata sandi lagi.",
+  "logins_has_totp": "Autentikator",
+  "logins_site": "Situs (mis. github.com)",
+  "logins_username": "Nama pengguna atau email",
+  "logins_password": "Kata sandi",
+  "logins_password_keep": "Kata sandi baru (kosongkan untuk tetap memakai yang tersimpan)",
+  "logins_totp": "Rahasia autentikator atau tautan otpauth:// (opsional)",
+  "logins_remove_totp": "Hapus autentikator",
+  "logins_note": "Kapan dipakai (opsional)"
+}

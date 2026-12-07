@@ -1,0 +1,19 @@
+{
+  "logins_title": "网站登录",
+  "logins_hint": "机器人用这些信息登录，但看不到它们：服务器会把密码和验证器的验证码输入网站自己的页面，且仅通过 https。当某个网站需要你尚未保存的登录信息时，机器人会用卡片来请求。",
+  "logins_none": "保险库中没有登录信息。",
+  "logins_new": "新建登录",
+  "logins_add": "添加登录",
+  "logins_edit": "修改",
+  "logins_remove": "移除",
+  "logins_remove_title": "移除登录",
+  "logins_remove_words": "要从保险库中删除 {{site}} 的登录信息吗？需要它的机器人会再次请求密码。",
+  "logins_has_totp": "验证器",
+  "logins_site": "网站（例如 github.com）",
+  "logins_username": "用户名或邮箱",
+  "logins_password": "密码",
+  "logins_password_keep": "新密码（留空则保留已保存的密码）",
+  "logins_totp": "验证器密钥或 otpauth:// 链接（可选）",
+  "logins_remove_totp": "移除验证器",
+  "logins_note": "何时使用（可选）"
+}

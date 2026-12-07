@@ -1,0 +1,19 @@
+{
+  "logins_title": "Logowania do stron",
+  "logins_hint": "Boty logują się nimi, nie widząc ich: serwer wpisuje hasło i kod z aplikacji uwierzytelniającej na samej stronie witryny, wyłącznie przez https. Bot prosi o logowanie na karcie, gdy strona wymaga takiego, którego nie zapisano.",
+  "logins_none": "Brak logowań w sejfie.",
+  "logins_new": "Nowe logowanie",
+  "logins_add": "Dodaj logowanie",
+  "logins_edit": "Zmień",
+  "logins_remove": "Usuń",
+  "logins_remove_title": "Usuń logowanie",
+  "logins_remove_words": "Usunąć z sejfu logowanie do {{site}}? Bot, który go potrzebuje, znowu poprosi o hasło.",
+  "logins_has_totp": "Uwierzytelnianie",
+  "logins_site": "Strona (np. github.com)",
+  "logins_username": "Nazwa użytkownika lub e-mail",
+  "logins_password": "Hasło",
+  "logins_password_keep": "Nowe hasło (zostaw puste, by zachować zapisane)",
+  "logins_totp": "Sekret uwierzytelniania lub link otpauth:// (opcjonalnie)",
+  "logins_remove_totp": "Usuń uwierzytelnianie",
+  "logins_note": "Kiedy użyć (opcjonalnie)"
+}

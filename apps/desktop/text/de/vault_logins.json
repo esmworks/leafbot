@@ -1,0 +1,19 @@
+{
+  "logins_title": "Anmeldungen bei Websites",
+  "logins_hint": "Bots melden sich damit an, ohne sie zu sehen: Der Server tippt das Passwort und den Code des Authenticators in die eigene Seite der Website, nur über https. Ein Bot fragt per Karte nach einer Anmeldung, wenn eine Website eine braucht, die du nicht gespeichert hast.",
+  "logins_none": "Keine Anmeldungen im Tresor.",
+  "logins_new": "Neue Anmeldung",
+  "logins_add": "Anmeldung hinzufügen",
+  "logins_edit": "Ändern",
+  "logins_remove": "Entfernen",
+  "logins_remove_title": "Anmeldung entfernen",
+  "logins_remove_words": "Die Anmeldung für {{site}} aus dem Tresor löschen? Ein Bot, der sie braucht, fragt erneut nach dem Passwort.",
+  "logins_has_totp": "Authenticator",
+  "logins_site": "Website (z. B. github.com)",
+  "logins_username": "Benutzername oder E-Mail",
+  "logins_password": "Passwort",
+  "logins_password_keep": "Neues Passwort (leer lassen, um das gespeicherte zu behalten)",
+  "logins_totp": "Authenticator-Geheimnis oder otpauth://-Link (optional)",
+  "logins_remove_totp": "Authenticator entfernen",
+  "logins_note": "Wann sie verwendet wird (optional)"
+}

@@ -1,0 +1,19 @@
+{
+  "logins_title": "Connexions aux sites web",
+  "logins_hint": "Les bots se connectent avec ces identifiants sans les voir : le serveur saisit le mot de passe et le code de l’authentificateur dans la page du site elle-même, uniquement en https. Un bot en demande un sur une carte quand un site exige une connexion que vous n’avez pas enregistrée.",
+  "logins_none": "Aucune connexion dans le coffre.",
+  "logins_new": "Nouvelle connexion",
+  "logins_add": "Ajouter une connexion",
+  "logins_edit": "Modifier",
+  "logins_remove": "Supprimer",
+  "logins_remove_title": "Supprimer la connexion",
+  "logins_remove_words": "Supprimer du coffre la connexion pour {{site}} ? Un bot qui en a besoin redemandera le mot de passe.",
+  "logins_has_totp": "Authentificateur",
+  "logins_site": "Site (par ex. github.com)",
+  "logins_username": "Nom d’utilisateur ou e-mail",
+  "logins_password": "Mot de passe",
+  "logins_password_keep": "Nouveau mot de passe (laissez vide pour garder celui enregistré)",
+  "logins_totp": "Secret de l’authentificateur ou lien otpauth:// (facultatif)",
+  "logins_remove_totp": "Supprimer l’authentificateur",
+  "logins_note": "Quand l’utiliser (facultatif)"
+}

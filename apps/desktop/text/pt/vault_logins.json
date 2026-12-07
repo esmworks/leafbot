@@ -1,0 +1,19 @@
+{
+  "logins_title": "Logins de sites",
+  "logins_hint": "Os bots entram com eles sem vê-los: o servidor digita a senha e o código do autenticador na própria página do site, apenas por https. Um bot pede um em um cartão quando um site precisa de um login que você não guardou.",
+  "logins_none": "Nenhum login no cofre.",
+  "logins_new": "Novo login",
+  "logins_add": "Adicionar login",
+  "logins_edit": "Alterar",
+  "logins_remove": "Remover",
+  "logins_remove_title": "Remover login",
+  "logins_remove_words": "Excluir do cofre o login de {{site}}? Um bot que precisar dele pedirá a senha de novo.",
+  "logins_has_totp": "Autenticador",
+  "logins_site": "Site (ex.: github.com)",
+  "logins_username": "Usuário ou e-mail",
+  "logins_password": "Senha",
+  "logins_password_keep": "Nova senha (deixe vazio para manter a guardada)",
+  "logins_totp": "Segredo do autenticador ou link otpauth:// (opcional)",
+  "logins_remove_totp": "Remover o autenticador",
+  "logins_note": "Quando usar (opcional)"
+}

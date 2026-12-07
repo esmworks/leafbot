@@ -42,6 +42,8 @@ pub struct Connect {
     pub key_param: TextEdit,
     pub key_secret: TextEdit,
     pub key_note: TextEdit,
+    /// The website sign-ins beside the keys (`vault_logins`).
+    pub logins: crate::vault_logins::Logins,
 }
 
 fn status_words(c: &protocol::Connection) -> String {
@@ -328,6 +330,7 @@ impl Host {
     pub(crate) fn load_vault(&self) {
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Vault(api.vault_keys().await?)) });
+        self.load_vault_logins();
     }
 
     fn add_connection(&mut self) {
