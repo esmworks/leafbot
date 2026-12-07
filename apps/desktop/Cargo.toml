@@ -43,6 +43,8 @@ authenticator = { version = "0.5", default-features = false, features = ["crypto
 serde_cbor = "0.11"
 base64 = "0.22"
 sha2 = "0.10"
+# Reads the app's own releases to update it, over the TLS the account and relay clients already use.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 
 # Our copy of session-view, so the reply card, the bubble and the composer can take this app's shapes.
 [target.'cfg(target_os = "macos")'.dependencies]

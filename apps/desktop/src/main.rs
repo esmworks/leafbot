@@ -41,6 +41,7 @@ mod connect;
 mod vault_logins;
 mod leafbot_import;
 mod links;
+mod updates;
 mod notices;
 mod actions;
 mod apps;
@@ -178,6 +179,8 @@ struct Host {
     chat_chosen: bool,
     /// The chat a link that started the app named, opened once the chats have come.
     link_waiting: Option<String>,
+    /// Whether a newer Leaf Bot is out, and where its download is.
+    updates: updates::Updates,
     me: Option<protocol::Person>,
     connected: bool,
     /// Problems to show under the chat (a failed command, a lost connection).
@@ -391,6 +394,7 @@ impl Host {
             first_catch_up: None,
             chat_chosen: false,
             link_waiting: None,
+            updates: Default::default(),
             me: None,
             connected: false,
             notes,
@@ -1664,6 +1668,7 @@ fn setup(s: &mut Host, waker: Waker) {
     s.runtime = Some(runtime);
     s.waker = Some(waker.clone());
     opencode_feature_find::setup(s, waker.clone());
+    s.start_updates();
     let api = s.api.clone();
     s.spawn(async move {
         loop {
@@ -2287,6 +2292,8 @@ fn main() {
         let handle = app.handle();
         let front = handle.clone();
         links::bring_forward_with(move || front.open());
+        let quitter = handle.clone();
+        updates::quit_with(move || quitter.quit());
         let opener = handle.clone();
         os_notice::start(move |chat| {
             opener.open();
@@ -2310,6 +2317,10 @@ fn main() {
     }
     app.run();
     stop_started_server();
+    // A new version that was downloaded and not restarted into goes in now, for the next start.
+    if !headless {
+        updates::install_on_quit();
+    }
 }
 
 /// The chat to show when the person has not chosen one: of the chats with bots still in use, the person's own

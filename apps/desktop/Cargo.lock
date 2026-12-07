@@ -3313,6 +3313,7 @@ dependencies = [
  "protocol",
  "qrcode",
  "relay",
+ "reqwest",
  "rune",
  "rune-i18n",
  "rune-kit",

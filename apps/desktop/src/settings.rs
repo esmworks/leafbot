@@ -1104,7 +1104,7 @@ fn connection(s: &Host, p: &Pal) -> Vec<El> {
     vec![servers, crate::leafbot::account_card(s, p), server, pair, card(p, "sessions", Some(t!("settings_sessions_title")), None, devices)]
 }
 
-fn about(_s: &Host, p: &Pal) -> Vec<El> {
+fn about(s: &Host, p: &Pal) -> Vec<El> {
     let logo = protocol::Bot {
         avatar: Some("object:sprout".into()),
         color: Some(shell::COLORS[0].into()),
@@ -1118,6 +1118,7 @@ fn about(_s: &Host, p: &Pal) -> Vec<El> {
                 .child(text("Leaf Bot").font(TextStyle::new(20.0, 600.0)).color(p.text))
                 .child(text(t!("settings_version", version = env!("CARGO_PKG_VERSION"))).color(p.muted)),
         ),
+        crate::updates::view(s, p),
         card(
             p,
             "license",
