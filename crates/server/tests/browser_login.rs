@@ -109,7 +109,7 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
 
     // The person keeps a login; what is listed never holds the password or the secret.
     let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
-    let login = json!({ "site": base, "username": "ada@example.com", "password": "S3cret-Pass!", "totp": format!("otpauth://totp/Site:ada?secret={secret}") });
+    let login = json!({ "site": base, "username": "ada@example.com", "password": "S3cret-Pass!", "totp": format!("otpauth://totp/Site:ada?secret={secret}"), "note": "Work account" });
     let (status, text) = s.http("POST", "/api/vault/logins", Some(&login.to_string()), &[]).await;
     assert_eq!(status, 200, "{text}");
     assert!(text.contains("\"site\":\"127.0.0.1\"") && text.contains("\"hasTotp\":true"), "{text}");
@@ -181,6 +181,8 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
     let (failed, said) = call(&s, &key, "browser_login", json!({ "account": "ada@example.com" })).await.unwrap();
     assert!(!failed && !said.contains("Fresh-Pass"), "{said}");
     assert_eq!(seen.lock().unwrap()[4]["pw"], "Fresh-Pass-99");
+    let (_, listed) = s.http("GET", "/api/vault/logins", None, &[]).await;
+    assert!(listed.contains("\"note\":\"Work account\""), "a new password keeps the person's note: {listed}");
 
     // Nothing typed is kept in plain anywhere in the database.
     let cards: String = sqlx::query_scalar("SELECT group_concat(coalesce(answer, ''), ' ') FROM cards").fetch_one(&s.app.hub.read).await.unwrap();

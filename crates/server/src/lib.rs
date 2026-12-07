@@ -10,6 +10,7 @@ pub mod browser_check;
 pub mod browser_requests;
 pub mod browser_steps;
 pub mod browser_tabs;
+pub mod browser_tools;
 pub mod browser_login;
 pub mod browser_upkeep;
 pub mod catalog;

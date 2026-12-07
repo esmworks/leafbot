@@ -114,8 +114,9 @@ pub async fn used(app: &App, id: &str) {
     }
 }
 
-/// Keeps a login, in place of the one for the same site and username: what is left out goes on as it was.
-pub async fn put(app: &App, owner: &str, new: &NewVaultLogin) -> Result<VaultLogin, Text> {
+/// Keeps a login, in place of the one for the same site and username: what is left out goes on as it was, and the
+/// note too unless `with_note` (the person's form gives it whole; a bot's tool never does).
+pub async fn put(app: &App, owner: &str, new: &NewVaultLogin, with_note: bool) -> Result<VaultLogin, Text> {
     let site = site_of(&new.site, crate::connections::private_allowed(app, owner)).map_err(|why| Text::with(Key::VaultLoginSite, [("why", why.to_owned())]))?;
     let username = new.username.trim();
     if username.is_empty() || username.chars().count() > USERNAME_MAX || username.chars().any(char::is_control) {
@@ -151,7 +152,9 @@ pub async fn put(app: &App, owner: &str, new: &NewVaultLogin) -> Result<VaultLog
                 } else if new.remove_totp {
                     sqlx::query("UPDATE vault_logins SET totp = NULL WHERE id = ?").bind(&id).execute(&mut *w).await?;
                 }
-                sqlx::query("UPDATE vault_logins SET note = ? WHERE id = ?").bind(&note).bind(&id).execute(&mut *w).await?;
+                if with_note {
+                    sqlx::query("UPDATE vault_logins SET note = ? WHERE id = ?").bind(&note).bind(&id).execute(&mut *w).await?;
+                }
                 id
             }
             None => {
@@ -195,7 +198,7 @@ pub async fn list(app: &App, me: &Person) -> Result<protocol::VaultLogins, Failu
 }
 
 pub async fn add(app: &App, me: &Person, new: NewVaultLogin) -> Result<VaultLogin, Failure> {
-    put(app, &me.id, &new).await.map_err(crate::api::bad)
+    put(app, &me.id, &new, true).await.map_err(crate::api::bad)
 }
 
 pub async fn delete(app: &App, me: &Person, id: &str) -> Result<(), Failure> {

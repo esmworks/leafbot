@@ -161,7 +161,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 Confirmed::Expired => return Ok("Nobody answered; the password was not kept.".into()),
             }
             let new = NewVaultLogin { site, username: username.clone(), password: Some(value), ..Default::default() };
-            match vault_logins::put(app, &caller.person, &new).await {
+            match vault_logins::put(app, &caller.person, &new, false).await {
                 Ok(l) => Ok(format!("The new password of {username} on {} is kept in the person's vault.", l.site)),
                 Err(why) => bail!("The password was not kept: {}", why.render(i18n::Locale::En)),
             }
@@ -229,7 +229,7 @@ async fn ask(app: &App, caller: &Caller, host: &str, account: Option<&str>) -> a
         return Ok(Err("The person did not give the password; nothing was typed.".into()));
     };
     let new = NewVaultLogin { site, username: account.to_owned(), password: Some(password), ..Default::default() };
-    match vault_logins::put(app, &caller.person, &new).await {
+    match vault_logins::put(app, &caller.person, &new, false).await {
         Ok(l) => Ok(Ok(l)),
         Err(why) => bail!("The password was not kept: {}", why.render(i18n::Locale::En)),
     }
