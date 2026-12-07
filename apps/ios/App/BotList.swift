@@ -110,7 +110,7 @@ struct BotList: View {
                 if !groupChats.isEmpty {
                     ListHeading(text: String(localized: "Group chats"))
                     ForEach(groupChats, id: \.id) { chat in
-                        GroupChatRow(chat: chat, latest: store.latest[chat.id], unread: store.unread.contains(chat.id), me: me?.id) { openChat(chat.id) }
+                        GroupChatRow(chat: chat, latest: store.caughtUp ? store.latest[chat.id] : nil, unread: store.unread.contains(chat.id), me: me?.id) { openChat(chat.id) }
                     }
                 }
                 ForEach(store.groups, id: \.id) { group in
@@ -167,10 +167,11 @@ struct BotList: View {
 
     func rows(_ bots: [Bot]) -> some View {
         ForEach(bots, id: \.id) { bot in
-            let chats = store.chats(of: bot.id)
+            let chats = listedChats(store, bot: bot.id)
             BotRow(
                 bot: bot,
-                latest: chats.compactMap { store.latest[$0.id] }.max { $0.createdAt < $1.createdAt },
+                // Until the feed has caught up its lines are old ones; the bot's own line stands in.
+                latest: store.caughtUp ? chats.first.flatMap { store.latest[$0.id] } : nil,
                 running: chats.contains { $0.runningTurn != nil },
                 unread: chats.contains { store.unread.contains($0.id) },
                 me: me?.id
@@ -352,6 +353,16 @@ struct BottomBar: View {
         let words = (name ?? server).split(separator: " ").prefix(2)
         return words.compactMap { $0.first.map { String($0) } }.joined().uppercased()
     }
+}
+
+/// A bot's chats that its row stands for, the one with the latest word first; among chats with none, the newest
+/// made, as the server lists them. Archived chats are out of it.
+@MainActor func listedChats(_ store: ChatStore, bot: String) -> [Chat] {
+    let at = { (c: Chat) in store.latest[c.id]?.createdAt ?? 0 }
+    return store.chats(of: bot).enumerated()
+        .filter { $0.element.archived != true }
+        .sorted { a, b in at(a.element) != at(b.element) ? at(a.element) > at(b.element) : a.offset < b.offset }
+        .map(\.element)
 }
 
 /// A message on one line, for a list: its words, else what it carries.

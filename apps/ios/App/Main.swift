@@ -47,16 +47,21 @@ struct MainView: View {
                         ChatView(
                             store: store, api: api, me: me,
                             openChat: { path.append(.chat($0)) },
-                            switchChat: { replaceTop(with: .chat($0)) },
+                            switchChat: { put(chat: $0) },
                             newChat: newChat(bot:),
                             openPanel: { path.append(.panel($0)) }
                         )
-                        .id(id)
+                        // A chat put in this one's place keeps this view, so it takes the chat the path now ends with.
+                        .id(store.chat ?? id)
                         .onAppear {
-                            open(chat: id)
-                            Notices.shared.visibleChat = id
+                            let shown = shownChat ?? id
+                            open(chat: shown)
+                            Notices.shared.visibleChat = shown
                         }
-                        .onDisappear { if Notices.shared.visibleChat == id { Notices.shared.visibleChat = nil } }
+                        .onDisappear {
+                            if let chat = store.chat { store.hide(chat: chat) }
+                            Notices.shared.visibleChat = nil
+                        }
                     }
                 case .panel(let id):
                     if let api, let me, let bot = store.bots.first(where: { $0.id == id }) {
@@ -139,13 +144,9 @@ struct MainView: View {
         }
     }
 
+    /// The chat whose words the bot's row shows.
     func latestChat(of bot: String) -> String? {
-        let chats = store.chats(of: bot).enumerated().filter { $0.element.archived != true && $0.element.routine == nil }
-        // Newest word first; among chats with none, the newest made, as the server lists them.
-        return chats.max { a, b in
-            let (ta, tb) = (store.latest[a.element.id]?.createdAt ?? 0, store.latest[b.element.id]?.createdAt ?? 0)
-            return ta != tb ? ta < tb : a.offset > b.offset
-        }?.element.id ?? store.chats(of: bot).first?.id
+        listedChats(store, bot: bot).first?.id ?? store.chats(of: bot).first?.id
     }
 
     func newChat(bot: String) {
@@ -154,23 +155,33 @@ struct MainView: View {
             do {
                 let chat = try await api.newChat(bot: bot)
                 problem = nil
-                if case .chat? = path.last { replaceTop(with: .chat(chat.id)) } else { path.append(.chat(chat.id)) }
+                if case .chat? = path.last { put(chat: chat.id) } else { path.append(.chat(chat.id)) }
             } catch {
                 problem = String(localized: "Could not start a chat: \(error.localizedDescription)")
             }
         }
     }
 
-    /// Another chat in the open one's place, so back still leads to the list.
-    func replaceTop(with route: Route) {
-        if path.isEmpty { path.append(route) } else { path[path.count - 1] = route }
+    /// The chat the path ends with, when it ends with one.
+    var shownChat: String? {
+        if case .chat(let id)? = path.last { id } else { nil }
+    }
+
+    /// Another chat in the open one's place, so back still leads to the list. The stack keeps the view
+    /// already at that place rather than building one for the new value, so the chat is opened here.
+    func put(chat: String) {
+        if path.isEmpty { path.append(.chat(chat)); return }
+        path[path.count - 1] = .chat(chat)
+        open(chat: chat)
+        Notices.shared.visibleChat = chat
     }
 
     /// A chat's history comes from the feed, from the start; so opening another chat connects again.
     func open(chat: String) {
-        guard store.chat != chat else { return }
+        let again = store.chat == chat
+        // The same chat opened again is on screen again, so its new words are read.
         store.select(chat: chat)
-        restart()
+        if !again { restart() }
     }
 
     func restart() {

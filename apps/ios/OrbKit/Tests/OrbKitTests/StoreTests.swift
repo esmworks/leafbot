@@ -123,4 +123,30 @@ struct StoreTests {
         #expect(store.latest["c1"]?.id == "m3")
         #expect(store.unread.isEmpty)
     }
+
+    @Test func aChatLeftForTheListGetsNewWordsMarked() throws {
+        let store = ChatStore(now: Date(timeIntervalSince1970: 1))
+        store.select(chat: "c1")
+        store.hide(chat: "c1")
+        let later = Int64(Date().timeIntervalSince1970 * 1000) + 60_000
+        let reply = #"{"type":"message","rev":5,"message":{"id":"m9","chat":"c1","author":{"kind":"bot","id":"b1","name":"Claude"},"parts":[{"kind":"text","text":"Bitti"}],"createdAt":\#(later),"turn":"t9","clientNonce":null,"status":"done"}}"#
+        store.apply(json: Data(reply.utf8))
+        #expect(store.decodeErrors.isEmpty)
+        #expect(store.unread == ["c1"])
+        // Opening the same chat again, which stays selected, clears it.
+        store.select(chat: "c1")
+        #expect(store.unread.isEmpty)
+    }
+
+    @Test func theListIsCaughtUpOnceTheSavedChangesUpToHelloHaveCome() throws {
+        let store = ChatStore()
+        store.apply(json: Data(#"{"type":"hello","rev":3,"minApp":"0.1.0","serverVersion":"0.1.0"}"#.utf8))
+        #expect(store.decodeErrors.isEmpty)
+        let all = try lines().filter { !String(decoding: $0, as: UTF8.self).contains("\"hello\"") }
+        for line in all {
+            #expect(!store.caughtUp || store.lastRev == 3)
+            store.apply(json: line)
+        }
+        #expect(store.caughtUp)
+    }
 }

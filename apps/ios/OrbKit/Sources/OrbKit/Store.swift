@@ -43,6 +43,12 @@ public final class ChatStore {
     private let started: Int64
     /// When each chat was last on screen: the feed brings it again on every chat opened, and a message seen is not new.
     private var seen: [String: Int64] = [:]
+    /// The open chat is on screen; a bot's words in it while it is not are new.
+    private var showing = false
+    /// The feed has brought, once, everything saved up to when it connected: until then `latest` holds older lines.
+    public private(set) var caughtUp = false
+    /// The server's `rev` when the feed connected; the saved changes up to it come first.
+    private var connectedAt: UInt64?
 
     public init(now: Date = Date()) {
         started = Int64(now.timeIntervalSince1970 * 1000)
@@ -50,9 +56,10 @@ public final class ChatStore {
 
     public func select(chat: String) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        if let left = self.chat { seen[left] = now }
+        if let left = self.chat, showing { seen[left] = now }
         seen[chat] = now
         unread.remove(chat)
+        showing = true
         guard chat != self.chat else { return }
         self.chat = chat
         messages = []
@@ -61,6 +68,18 @@ public final class ChatStore {
         cards = [:]
         // The rev belongs to the chat's server; another chat may be on another server with its own revs.
         lastRev = nil
+    }
+
+    /// The open chat went off screen: what a bot writes in it from now on is new.
+    public func hide(chat: String) {
+        guard chat == self.chat, showing else { return }
+        showing = false
+        seen[chat] = Int64(Date().timeIntervalSince1970 * 1000)
+    }
+
+    private func advance(_ rev: UInt64) {
+        lastRev = max(lastRev ?? 0, rev)
+        if let at = connectedAt, rev >= at { caughtUp = true }
     }
 
     /// A bot's chats, newest first as the server keeps them in order of making.
@@ -121,13 +140,15 @@ public final class ChatStore {
 
     public func apply(_ event: ServerMsg) {
         switch event {
-        case .hello:
+        case .hello(let h):
             live = nil
+            connectedAt = h.rev
+            if h.rev <= lastRev ?? 0 { caughtUp = true }
         case .message(let m):
-            lastRev = max(lastRev ?? 0, m.rev)
+            advance(m.rev)
             let msg = m.message
             if msg.listable, (latest[msg.chat]?.createdAt ?? .min) <= msg.createdAt { latest[msg.chat] = msg }
-            if msg.chat != chat, case .bot = msg.author, msg.createdAt > max(started, seen[msg.chat] ?? 0) {
+            if msg.chat != chat || !showing, case .bot = msg.author, msg.createdAt > max(started, seen[msg.chat] ?? 0) {
                 unread.insert(msg.chat)
             }
             guard msg.chat == chat else { return }
@@ -166,30 +187,30 @@ public final class ChatStore {
             guard s.chat == chat else { return }
             live = LiveTurn(turn: s.turn, bot: s.bot, parts: s.parts)
         case .bot(let b):
-            lastRev = max(lastRev ?? 0, b.rev)
+            advance(b.rev)
             upsert(&bots, b.bot) { $0.id }
         case .group(let g):
-            lastRev = max(lastRev ?? 0, g.rev)
+            advance(g.rev)
             upsert(&groups, g.group) { $0.id }
             groups.sort { $0.position < $1.position }
         case .groupDeleted(let g):
-            lastRev = max(lastRev ?? 0, g.rev)
+            advance(g.rev)
             groups.removeAll { $0.id == g.id }
         case .chat(let c):
-            lastRev = max(lastRev ?? 0, c.rev)
+            advance(c.rev)
             upsert(&chats, c.chat) { $0.id }
         case .routine(let r):
-            lastRev = max(lastRev ?? 0, r.rev)
+            advance(r.rev)
             upsert(&routines, r.routine) { $0.id }
         case .routineDeleted(let r):
-            lastRev = max(lastRev ?? 0, r.rev)
+            advance(r.rev)
             routines.removeAll { $0.id == r.id }
         case .botUnshared(let b):
             // The person's chats with it stay, to read.
-            lastRev = max(lastRev ?? 0, b.rev)
+            advance(b.rev)
             bots.removeAll { $0.id == b.id }
         case .card(let c):
-            lastRev = max(lastRev ?? 0, c.rev)
+            advance(c.rev)
             let card = c.card
             guard card.chat == chat else { return }
             cards[card.id] = card
@@ -199,14 +220,14 @@ public final class ChatStore {
             }
         case .places(let p):
             // The phone does not pin or order bots yet; it only keeps up with the `rev`.
-            lastRev = max(lastRev ?? 0, p.rev)
+            advance(p.rev)
         case .task(let t):
             // The phone has no board yet; it only keeps up with the `rev`.
-            lastRev = max(lastRev ?? 0, t.rev)
+            advance(t.rev)
         case .taskDeleted(let t):
-            lastRev = max(lastRev ?? 0, t.rev)
+            advance(t.rev)
         case .chatsDeleted(let d):
-            lastRev = max(lastRev ?? 0, d.rev)
+            advance(d.rev)
             chats.removeAll { d.chats.contains($0.id) }
             for gone in d.chats {
                 latest[gone] = nil
@@ -219,12 +240,12 @@ public final class ChatStore {
                 cards = [:]
             }
         case .messagesDeleted(let d):
-            lastRev = max(lastRev ?? 0, d.rev)
+            advance(d.rev)
             if let shown = latest[d.chat], d.ids.contains(shown.id) { latest[d.chat] = nil }
             guard d.chat == chat else { return }
             messages.removeAll { d.ids.contains($0.id) }
         case .skillSuggestionsChanged(let s):
-            lastRev = max(lastRev ?? 0, s.rev)
+            advance(s.rev)
             skillSuggestionsChanges += 1
         case .thought:
             // The phone does not show what a bot thinks yet; its answer follows as text.

@@ -98,10 +98,12 @@ struct ChatView: View {
             if let bot {
                 Button("New chat", systemImage: "square.and.pencil") { newChat(bot.id) }
                     .disabled(bot.archived == true)
-                let others = store.chats(of: bot.id).filter { $0.archived != true && $0.id != store.chat }
+                // Every other chat, the latest word first, archived ones after them.
+                let listed = listedChats(store, bot: bot.id)
+                let others = (listed + store.chats(of: bot.id).filter { $0.archived == true }).filter { $0.id != store.chat }
                 if !others.isEmpty {
                     Section("Chats") {
-                        ForEach(others.prefix(12), id: \.id) { c in
+                        ForEach(others, id: \.id) { c in
                             Button { switchChat(c.id) } label: {
                                 Text(verbatim: [c.icon, c.title].compactMap { $0 }.joined(separator: " "))
                                 if let at = store.latest[c.id]?.createdAt { Text(shortTime(at)) }
