@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Computer zurücksetzen",
   "botpage_computer_reset_words": "Der Computer des Bots und alle Dateien darin werden gelöscht. Bei der nächsten Nutzung wird ein leerer Computer angelegt. Das lässt sich nicht rückgängig machen.",
   "botpage_computer_unavailable": "Computer nicht verfügbar: {{reason}}",
-  "botpage_computer_use": "Den Bot seinen eigenen Computer nutzen lassen",
+  "botpage_computer_use": "Der Computer des Bots",
   "botpage_create": "Erstellen",
   "botpage_create_failed": "Der Bot konnte nicht erstellt werden: {{error}}",
   "botpage_description": "Kurzbeschreibung",

@@ -19,6 +19,44 @@ services:
       - "7420"
     volumes:
       - openrustbot-data:/data
+      - computer-socket:/run/orb-computer
+
+  # The bots' computers: each bot's desktop in a bubblewrap sandbox of its own, in this one container, with no
+  # privilege and no Docker socket. The server reaches it only through the socket in the volume they share; it is on a
+  # network of its own, with the internet the desktops browse and nothing of the server's. Its AppArmor profile lets it
+  # open user namespaces, which Ubuntu 23.10 and later refuse to containers otherwise: docker/apparmor/leafbot-userns,
+  # loaded on the host once (see the README) unless Leaf Bot's installer already did. seccomp.json is Docker's default
+  # with the calls bubblewrap, pasta and nsenter make. /dev/net/tun is pasta's, which gives each sandbox its network.
+  computer:
+    build:
+      context: ..
+      dockerfile: docker/computer.Dockerfile
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./seccomp.json
+      - systempaths=unconfined
+      - apparmor=${OPENRUSTBOT_APPARMOR:-leafbot-userns}
+    cap_drop: [ALL]
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      ORB_COMPUTER_MAX: ${ORB_COMPUTER_MAX:-4}
+    volumes:
+      - computer-data:/data
+      - computer-socket:/run/orb-computer
+    networks: [computer]
+    mem_limit: ${ORB_COMPUTER_MEMORY:-10g}
+    memswap_limit: ${ORB_COMPUTER_MEMORY:-10g}
+    pids_limit: 8192
+    shm_size: 1g
+    stop_grace_period: 20s
 
 volumes:
   openrustbot-data:
+  # Every bot's computer's files.
+  computer-data:
+  computer-socket:
+
+networks:
+  computer: {}

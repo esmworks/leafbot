@@ -193,9 +193,6 @@ pub(crate) fn xdotool(name: &str, args: &Value) -> anyhow::Result<Option<Vec<Str
 
 /// Runs a screen tool: the step, then a picture of the screen, with the words the bot reads beside it.
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<(String, Vec<u8>)> {
-    if !super::tools::enabled(app, &caller.bot).await {
-        bail!("This bot has no computer; its owner can turn one on in the bot's page.");
-    }
     let bot = caller.bot.as_str();
     let step = xdotool(name, args)?;
     if app.computers.stuck(&caller.chat) {

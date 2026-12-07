@@ -61,20 +61,13 @@ pub fn is_tool(name: &str) -> bool {
     name.starts_with("computer_") && tools().iter().chain(super::screen_tools::tools().iter()).any(|t| t.name == name)
 }
 
-/// Whether the bot has a computer.
+/// Whether the bot is offered its computer's tools: every bot is, on a server where computers can run. A call that
+/// comes anyway reaches docker and says what is wrong with it.
 pub async fn enabled(app: &App, bot: &str) -> bool {
-    app.hub
-        .bot(bot)
-        .await
-        .ok()
-        .flatten()
-        .is_some_and(|(_, b)| b.computer == Some(true))
+    app.hub.bot(bot).await.ok().flatten().is_some() && app.computers.usable().await
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
-    if !enabled(app, &caller.bot).await {
-        bail!("This bot has no computer; its owner can turn one on in the bot's page.");
-    }
     let bot = caller.bot.as_str();
     let computers = &app.computers;
     match name {

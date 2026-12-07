@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Reset the computer",
   "botpage_computer_reset_words": "The bot's computer and all the files in it will be deleted. An empty computer is made the next time it is used. This cannot be undone.",
   "botpage_computer_unavailable": "Computer unavailable: {{reason}}",
-  "botpage_computer_use": "Let the bot use its own computer",
+  "botpage_computer_use": "The bot's computer",
   "botpage_create": "Create",
   "botpage_create_failed": "Could not create the bot: {{error}}",
   "botpage_description": "Short description",

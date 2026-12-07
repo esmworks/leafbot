@@ -265,6 +265,11 @@ pub(crate) fn voice(p: &Pal, f: &BotPanel) -> Option<El> {
 
 /// A card with a setting's name, what it means and its switch; a press anywhere on it flips the switch.
 fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, status: Option<(String, rune::Color)>, on: bool) -> El {
+    card(p, key, title, hint, status).role("switch").child(shell::switch(p, &format!("{key}-switch"), on))
+}
+
+/// A card that only tells: what the bot has and whether it works here.
+fn card(p: &Pal, key: &str, title: &str, hint: &str, status: Option<(String, rune::Color)>) -> El {
     let mut words = col()
         .key(format!("{key}-words"))
         .grow(1.0)
@@ -277,7 +282,6 @@ fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, status: Option<(Stri
     }
     row()
         .key(format!("{key}-row"))
-        .role("switch")
         .label(title.to_owned())
         .w_full()
         .px(16.0)
@@ -287,7 +291,6 @@ fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, status: Option<(Stri
         .center_y()
         .fill(shell::soft(p))
         .child(words)
-        .child(shell::switch(p, &format!("{key}-switch"), on))
 }
 
 /// Settings most bots leave alone, folded away until asked for.
@@ -516,8 +519,9 @@ fn project_dir(p: &Pal, f: &BotPanel) -> El {
         .child(row().key("project-dir-row").w_full().gap(8.0).center_y().child(field).child(pick))
 }
 
-/// The bot's own computer: the switch, whether this server can run one, the image it is made from, and for a bot
-/// that has one a reset that removes it together with its files.
+/// The bot's own computer: whether this server can run one, the image it is made from, and for a bot that has one a
+/// reset that removes it together with its files. Every bot has a computer wherever one can run, so there is nothing
+/// to switch.
 fn computer(p: &Pal, f: &BotPanel, made: bool) -> Vec<El> {
     let status = f.computer_status.as_ref().map(|st| {
         if st.available {
@@ -526,29 +530,24 @@ fn computer(p: &Pal, f: &BotPanel, made: bool) -> Vec<El> {
             (t!("botpage_computer_unavailable", reason = st.reason.as_deref().unwrap_or("")), p.danger)
         }
     });
-    let mut out = vec![
-        switch_card(p, "computer", t!("botpage_computer_use"), t!("botpage_computer_hint"), status, f.computer)
-            .on_press(|s: &mut Host| s.bot_panel.computer = !s.bot_panel.computer),
-    ];
-    if f.computer {
-        let default_image = f.computer_status.as_ref().map(|st| st.default_image.clone()).unwrap_or_else(|| "debian:stable-slim".into());
-        out.push(labelled(p, "computer-image", t!("botpage_image"), Some(t!("botpage_image_hint"))).child(input(
-            p,
-            "computer-image",
-            t!("botpage_image"),
-            &default_image,
-            &f.computer_image,
-            false,
-            |s| &mut s.bot_panel.computer_image,
-        )));
-        if let Some(minutes) = f.computer_status.as_ref().and_then(|st| st.sleep_minutes) {
-            out.push(computer_sleep(p, f, minutes));
-        }
-        if made {
-            out.push(row().key("computer-reset-row").w_full().child(
-                button(p, "computer-reset", t!("botpage_computer_reset"), Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.ask_reset_computer()),
-            ));
-        }
+    let mut out = vec![card(p, "computer", t!("botpage_computer_use"), t!("botpage_computer_hint"), status)];
+    let default_image = f.computer_status.as_ref().map(|st| st.default_image.clone()).unwrap_or_else(|| "debian:stable-slim".into());
+    out.push(labelled(p, "computer-image", t!("botpage_image"), Some(t!("botpage_image_hint"))).child(input(
+        p,
+        "computer-image",
+        t!("botpage_image"),
+        &default_image,
+        &f.computer_image,
+        false,
+        |s| &mut s.bot_panel.computer_image,
+    )));
+    if let Some(minutes) = f.computer_status.as_ref().and_then(|st| st.sleep_minutes) {
+        out.push(computer_sleep(p, f, minutes));
+    }
+    if made {
+        out.push(row().key("computer-reset-row").w_full().child(
+            button(p, "computer-reset", t!("botpage_computer_reset"), Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.ask_reset_computer()),
+        ));
     }
     out
 }
@@ -653,8 +652,7 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         manager: f.manager.then_some(true),
         effort: f.effort.clone(),
         browser: f.browser.then_some(true),
-        computer: f.computer.then_some(true),
-        computer_image: (f.computer && !image.is_empty()).then(|| image.to_owned()),
+        computer_image: (!image.is_empty()).then(|| image.to_owned()),
         memory: f.memory_off.then_some(false),
         reports_to: f.reports_to.clone().filter(|_| !f.manager),
         reviewer: f.reviewer.clone(),
@@ -750,7 +748,6 @@ mod tests {
             effort: Some("high".into()),
             ask_first: true,
             browser: true,
-            computer: true,
             computer_image: TextEdit::new(" ubuntu:24.04 "),
             ..Default::default()
         };
@@ -761,7 +758,7 @@ mod tests {
         assert_eq!(rest.approval, None);
         assert_eq!(rest.manager, Some(true));
         assert_eq!(rest.effort.as_deref(), Some("high"));
-        assert_eq!((rest.browser, rest.computer), (Some(true), Some(true)));
+        assert_eq!((rest.browser, rest.computer), (Some(true), None));
         assert_eq!(rest.computer_image.as_deref(), Some("ubuntu:24.04"));
         assert_eq!(rest.project_dir, None);
     }

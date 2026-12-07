@@ -9,12 +9,14 @@ COPY crates crates
 COPY apps/server apps/server
 # Only its manifest is needed: it is a workspace member, but this image runs the server alone.
 COPY apps/account apps/account
+COPY apps/computer apps/computer
 # One job at a time per crate keeps the build from taking the whole machine.
 ARG JOBS=4
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -j ${JOBS} -p openrustbot-server \
-    && install -m 0755 target/release/openrustbot-server /usr/local/bin/openrustbot-server
+    cargo build --release --locked -j ${JOBS} -p openrustbot-server -p openrustbot-computer \
+    && install -m 0755 target/release/openrustbot-server /usr/local/bin/openrustbot-server \
+    && install -m 0755 target/release/openrustbot-computer /usr/local/bin/orb-docker
 
 # Trixie for its C library: the pinned codezal build needs glibc 2.39 or newer.
 FROM debian:trixie-slim
@@ -29,8 +31,12 @@ RUN apt-get update \
 # The server and the agents run as one user; the container is the boundary.
 # /data starts empty (no shell profile files), so `restore` can fill a new volume.
 RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /bin/bash openrustbot \
-    && install -d -o openrustbot -g openrustbot -m 0700 /data
+    && install -d -o openrustbot -g openrustbot -m 0700 /data /run/orb-computer
 COPY --from=build /usr/local/bin/openrustbot-server /usr/local/bin/openrustbot-server
+# The bots' computers: `orb-docker` takes the docker commands the server gives and hands them to the computer service
+# (docker/computer.Dockerfile) through the socket in /run/orb-computer, a volume the two share. Without that service
+# it answers that there is none, and bots browse with the Chromium above.
+COPY --from=build /usr/local/bin/orb-docker /usr/local/bin/orb-docker
 # Claude Code strips login secrets from the environment of a bot's commands only through bubblewrap, which the
 # container's default limits do not let run; without this it does not start. Codex's own sandbox needs it as well,
 # and every command would fail in it. The container is the boundary, and the server passes the CLIs no secrets in
@@ -41,6 +47,8 @@ ENV LANG=C.UTF-8 \
     OPENRUSTBOT_CLAUDE_ENV_SCRUB=false \
     OPENRUSTBOT_CODEX_SANDBOX=false \
     OPENRUSTBOT_DATA_DIR=/data \
+    OPENRUSTBOT_DOCKER=/usr/local/bin/orb-docker \
+    OPENRUSTBOT_COMPUTER_SOCKET=/run/orb-computer/sock \
     OPENRUSTBOT_LISTEN=0.0.0.0:7420 \
     PATH=/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 USER openrustbot

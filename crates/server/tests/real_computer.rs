@@ -26,6 +26,7 @@ async fn turn_computer(s: &Server, bot: &str, change: Value) {
 async fn a_computer_is_made_runs_commands_and_keeps_files_with_the_program_found_here() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(&dir.path().join("data")).await;
+    s.app.computers.find_docker_again();
     let status = s.app.computers.status(i18n::Locale::En).await;
     println!("program: {:?}, available: {}, reason: {:?}", status.binary, status.available, status.reason);
     assert!(status.available, "{:?}", status.reason);
@@ -63,6 +64,7 @@ async fn a_computer_is_made_runs_commands_and_keeps_files_with_the_program_found
 async fn the_desktop_computer_is_built_started_and_shows_its_screen_with_the_program_found_here() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(&dir.path().join("data")).await;
+    s.app.computers.find_docker_again();
     let chat = s.chat().await;
     let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
     let bot = row.bot.id.clone();

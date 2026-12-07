@@ -54,8 +54,7 @@ pub struct BotPanel {
     pub browser: bool,
     /// Whether the server can run a browser, once read.
     pub browser_status: Option<protocol::BrowserStatus>,
-    /// The bot has a computer of its own, and the image it is made from (empty: the server's default).
-    pub computer: bool,
+    /// The image the bot's computer is made from (empty: the server's default).
     pub computer_image: TextEdit,
     /// The folder the bot works in, as a full path on the server's computer; empty for its own.
     pub project_dir: TextEdit,
@@ -493,6 +492,7 @@ impl Host {
                 }
             }
             Loaded::ComputerStatus(bot, status) => {
+                self.desk.available.set(Some(status.available));
                 if self.bot_panel.bot == bot {
                     self.bot_panel.computer_status = Some(status);
                 }
@@ -562,7 +562,6 @@ impl Host {
             engine: bot.engine.clone(),
             manager: bot.manager == Some(true),
             browser: bot.browser == Some(true),
-            computer: bot.computer == Some(true),
             computer_image: edit(bot.computer_image.as_deref().unwrap_or("")),
             project_dir: edit(bot.project_dir.as_deref().unwrap_or("")),
             memory_off: bot.memory == Some(false),

@@ -45,6 +45,9 @@ impl Server {
         };
         change(&mut config);
         let app = server::open(config).await.unwrap();
+        // Every bot has a computer where docker answers; a test that wants one gives its own docker, and the others
+        // do not reach the Docker of the machine they run on.
+        app.computers.use_docker("/nonexistent/docker".into());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (tx, rx) = tokio::sync::oneshot::channel();

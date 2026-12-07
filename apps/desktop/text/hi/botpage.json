@@ -22,7 +22,7 @@
   "botpage_computer_reset": "कंप्यूटर रीसेट करें",
   "botpage_computer_reset_words": "बॉट का कंप्यूटर और उसकी सारी फ़ाइलें हटा दी जाएँगी। अगली बार इस्तेमाल होने पर एक खाली कंप्यूटर बनाया जाएगा। यह वापस नहीं हो सकता।",
   "botpage_computer_unavailable": "कंप्यूटर उपलब्ध नहीं: {{reason}}",
-  "botpage_computer_use": "बॉट को उसका अपना कंप्यूटर इस्तेमाल करने दें",
+  "botpage_computer_use": "बॉट का कंप्यूटर",
   "botpage_create": "बनाएँ",
   "botpage_create_failed": "बॉट बनाया नहीं जा सका: {{error}}",
   "botpage_description": "छोटा विवरण",

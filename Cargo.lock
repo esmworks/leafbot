@@ -2180,6 +2180,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "openrustbot-computer"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "openrustbot-server"
 version = "0.1.0"
 dependencies = [

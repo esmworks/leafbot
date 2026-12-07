@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Reset komputer",
   "botpage_computer_reset_words": "Komputer bot dan semua berkas di dalamnya akan dihapus. Komputer kosong dibuat saat berikutnya dipakai. Tindakan ini tidak dapat dibatalkan.",
   "botpage_computer_unavailable": "Komputer tidak tersedia: {{reason}}",
-  "botpage_computer_use": "Biarkan bot memakai komputernya sendiri",
+  "botpage_computer_use": "Komputer bot",
   "botpage_create": "Buat",
   "botpage_create_failed": "Tidak bisa membuat bot: {{error}}",
   "botpage_description": "Deskripsi singkat",

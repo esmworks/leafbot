@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Đặt lại máy tính",
   "botpage_computer_reset_words": "Máy tính của bot và mọi tệp trong đó sẽ bị xóa. Một máy tính trống sẽ được tạo ở lần dùng tiếp theo. Không thể hoàn tác.",
   "botpage_computer_unavailable": "Máy tính không khả dụng: {{reason}}",
-  "botpage_computer_use": "Cho phép bot dùng máy tính riêng",
+  "botpage_computer_use": "Máy tính của bot",
   "botpage_create": "Tạo",
   "botpage_create_failed": "Không thể tạo bot: {{error}}",
   "botpage_description": "Mô tả ngắn",

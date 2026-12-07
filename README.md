@@ -84,6 +84,27 @@ The image carries Chromium for the bots' own browser, which runs without its own
 Everything the server keeps is in the `openrustbot-data` volume; back it up with Dokploy's volume backups or with
 `openrustbot-server backup` (below).
 
+#### The bots' computers on a Dokploy server
+
+Every bot has a computer: a Linux desktop with Google Chrome that the owner watches and takes over in the app. On a
+Dokploy server they run in the `computer` service, one bubblewrap sandbox per bot in a single container, with no
+privilege and no Docker socket. Each sandbox has its own files, processes and network: a bot cannot see another's
+files or reach another's browser. The server gives the service the same commands it would give Docker, through
+`orb-docker` and a socket in the `computer-socket` volume; the bots' files are in the `computer-data` volume.
+
+The service's container must be able to open user namespaces, which Ubuntu 23.10 and later refuse to containers unless
+an AppArmor profile allows it: `leafbot-userns`. A host where Leaf Bot was installed before has it; on another, load it
+once, before the first deploy that has the service:
+
+```bash
+sudo install -m 0644 docker/apparmor/leafbot-userns /etc/apparmor.d/leafbot-userns
+sudo apparmor_parser -r /etc/apparmor.d/leafbot-userns
+```
+
+A host without AppArmor sets `OPENRUSTBOT_APPARMOR=unconfined` in the Environment tab instead. At most
+`ORB_COMPUTER_MAX` computers (4) run at once, in `ORB_COMPUTER_MEMORY` (10g) together; one left unused sleeps after 30
+minutes. Where the service cannot start sandboxes, it says why in its log, and bots browse with the server's Chromium.
+
 ## The desktop app and its local server
 
 Started without `OPENRUSTBOT_URL`, the desktop app runs the server on this computer: it joins the server already
