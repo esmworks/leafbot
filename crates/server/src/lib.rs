@@ -359,9 +359,23 @@ async fn shutdown_signal() {
             _ = close.recv() => {}
             _ = brk.recv() => {}
             _ = down.recv() => {}
+            _ = stop_requested() => {}
         }
     }
     tracing::info!("stopping");
+}
+
+/// Returns once the desktop app asks this server to stop (`protocol::stop_request_file`).
+#[cfg(windows)]
+async fn stop_requested() {
+    let file = protocol::stop_request_file(std::process::id());
+    let _ = std::fs::remove_file(&file);
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        if std::fs::remove_file(&file).is_ok() {
+            return;
+        }
+    }
 }
 
 /// Returns once the server is stopping, also when it was stopping before the call. `changed()` would miss a stop

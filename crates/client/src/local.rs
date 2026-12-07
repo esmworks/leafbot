@@ -31,12 +31,7 @@ fn mark(data_dir: &Path) -> Option<protocol::LocalServer> {
     alive(mark.pid).then_some(mark)
 }
 
-/// Whether `pid` runs (a zombie, ended but not yet read by its parent, does not).
-pub fn alive(pid: u32) -> bool {
-    let Ok(out) = Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output() else { return false };
-    let stat = String::from_utf8_lossy(&out.stdout);
-    !stat.trim().is_empty() && !stat.trim_start().starts_with('Z')
-}
+pub use crate::process::{alive, stop};
 
 /// The server running on `data_dir`, if one answers there with the folder's key.
 pub async fn running(data_dir: &Path) -> Option<Endpoint> {
@@ -96,24 +91,7 @@ pub async fn health(data_dir: &Path, within: Duration) -> Health {
 
 /// Whether `pid` runs the server program.
 fn is_server(pid: u32) -> bool {
-    program_name(pid).is_some_and(|n| n == "openrustbot-server")
-}
-
-/// The file name of the program `pid` runs. Linux cuts the command name `ps` shows to 15 characters, too short for
-/// the server's, so there it is read from the program file the process runs.
-#[cfg(target_os = "linux")]
-fn program_name(pid: u32) -> Option<String> {
-    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
-    let name = exe.file_name()?.to_str()?;
-    // A program file replaced while it runs, as by an update, is shown with this suffix; the process still runs it.
-    Some(name.strip_suffix(" (deleted)").unwrap_or(name).to_owned())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn program_name(pid: u32) -> Option<String> {
-    let out = Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output().ok()?;
-    let name = String::from_utf8_lossy(&out.stdout);
-    Some(Path::new(name.trim()).file_name()?.to_string_lossy().into_owned())
+    crate::process::program_name(pid).is_some_and(|n| n == "openrustbot-server")
 }
 
 /// Ends the server `pid` that stopped answering and starts `server_bin` in its place. It is asked to stop first,
@@ -122,7 +100,7 @@ pub async fn replace(data_dir: &Path, pid: u32, server_bin: &Path, extra: &[&str
     if is_server(pid) {
         stop(pid);
         if !ended_within(pid, Duration::from_secs(10)).await {
-            let _ = Command::new("kill").arg("-KILL").arg(pid.to_string()).status();
+            crate::process::kill(pid);
             if !ended_within(pid, Duration::from_secs(5)).await {
                 bail!("the server ({pid}) does not stop");
             }
@@ -184,8 +162,7 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    crate::process::detach(&mut command);
     let mut child = command.spawn().with_context(|| format!("cannot start {}", server_bin.display()))?;
     let pid = child.id();
     let deadline = Instant::now() + START_WAIT;
@@ -223,15 +200,14 @@ fn reap(mut child: std::process::Child) {
     });
 }
 
-/// Asks a server this app started to stop, as Ctrl-C would: it closes its agents and saves running turns.
-pub fn stop(pid: u32) {
-    let _ = Command::new("kill").arg("-TERM").arg(pid.to_string()).status();
-}
 
 /// Where the desktop keeps its local server's data when not told: the platform's place for app data.
 pub fn default_data_dir() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    if cfg!(target_os = "macos") {
+    if cfg!(windows) {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        local.unwrap_or_else(|| home.join("AppData/Local")).join("openrustbot")
+    } else if cfg!(target_os = "macos") {
         home.join("Library/Application Support/openrustbot")
     } else {
         std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("openrustbot")
@@ -244,5 +220,5 @@ pub fn server_bin() -> PathBuf {
         return bin.into();
     }
     let me = std::env::current_exe().unwrap_or_default();
-    me.with_file_name("openrustbot-server")
+    me.with_file_name(format!("openrustbot-server{}", std::env::consts::EXE_SUFFIX))
 }

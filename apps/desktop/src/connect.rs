@@ -425,6 +425,6 @@ impl Host {
 /// Opens an http(s) address in the person's browser.
 pub(crate) fn open_in_browser(url: &str) -> anyhow::Result<()> {
     anyhow::ensure!(url.starts_with("https://") || url.starts_with("http://"), "the sign-in address is not a web address");
-    std::process::Command::new("open").arg(url).spawn()?;
+    crate::system_open::open(url)?;
     Ok(())
 }

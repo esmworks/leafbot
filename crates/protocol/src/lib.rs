@@ -1299,6 +1299,12 @@ pub struct LocalServer {
 
 pub const LOCAL_SERVER_FILE: &str = "server.json";
 
+/// On Windows a server the desktop app started has no console, so no Ctrl+C reaches it: the app asks it to stop by
+/// making this file in the temporary folder, named for the server's process, and the server watches for it.
+pub fn stop_request_file(pid: u32) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("openrustbot-stop-{pid}"))
+}
+
 /// Answer to `DELETE /api/bots/{bot}/chats`: the person's chats with the bot that were deleted, all but the one
 /// they talk in and those routines run in.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]

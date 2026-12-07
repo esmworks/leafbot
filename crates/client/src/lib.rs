@@ -5,6 +5,7 @@
 //! app does, so both clients show the same chat.
 
 pub mod local;
+mod process;
 pub mod rfb;
 pub mod store;
 

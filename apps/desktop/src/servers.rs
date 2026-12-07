@@ -254,12 +254,17 @@ fn answered(text: &str) -> bool {
 
 /// How the server lists this computer among its signed-in devices.
 pub(crate) fn device_name() -> String {
-    let computer = std::process::Command::new("scutil")
-        .args(["--get", "ComputerName"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
+    let asked = || {
+        let mut command = if cfg!(target_os = "macos") {
+            let mut c = std::process::Command::new("scutil");
+            c.args(["--get", "ComputerName"]);
+            c
+        } else {
+            std::process::Command::new("hostname")
+        };
+        command.output().ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8(o.stdout).ok())
+    };
+    let computer = if cfg!(windows) { std::env::var("COMPUTERNAME").ok() } else { asked() }
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
     match computer {

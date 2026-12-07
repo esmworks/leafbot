@@ -16,6 +16,7 @@ async fn stopped(pid: u32) -> bool {
 }
 
 /// Whether `pid` has left the process table, a zombie included.
+#[cfg(unix)]
 async fn reaped(pid: u32) -> bool {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -154,6 +155,20 @@ async fn the_feed_follows_a_server_started_again_on_another_port() {
     assert!(stopped(pid).await);
 }
 
+/// Ends `pid` at once, as a crash would.
+fn kill_hard(pid: u32) -> bool {
+    let mut command = if cfg!(windows) {
+        let mut c = std::process::Command::new("taskkill");
+        c.args(["/F", "/PID", &pid.to_string()]);
+        c
+    } else {
+        let mut c = std::process::Command::new("kill");
+        c.args(["-KILL", &pid.to_string()]);
+        c
+    };
+    command.status().unwrap().success()
+}
+
 #[tokio::test]
 async fn a_crashed_server_is_started_again_and_a_stopped_one_is_not() {
     use client::local::Found;
@@ -173,7 +188,7 @@ async fn a_crashed_server_is_started_again_and_a_stopped_one_is_not() {
     let second = client::local::join_or_start(&data, BIN.as_ref(), SCRIPT).await.unwrap();
     let pid = second.stop_on_quit.unwrap();
     assert!(matches!(client::local::find_or_restart(&data, BIN.as_ref(), SCRIPT).await.unwrap(), Found::Running(_)));
-    assert!(std::process::Command::new("kill").args(["-KILL", &pid.to_string()]).status().unwrap().success());
+    assert!(kill_hard(pid));
     assert!(stopped(pid).await);
     assert!(client::local::crashed(&data));
     let Found::Restarted(third) = client::local::find_or_restart(&data, BIN.as_ref(), SCRIPT).await.unwrap() else {
@@ -187,6 +202,7 @@ async fn a_crashed_server_is_started_again_and_a_stopped_one_is_not() {
     assert!(stopped(again).await);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_server_that_stopped_answering_is_replaced() {
     use client::local::Health;

@@ -20,6 +20,10 @@ tokio-tungstenite = "0.28"
 # ZRLE, the encoding a computer's screen is sent in, is zlib-packed.
 flate2 = "1"
 
+# Whether the local server's process runs, what it runs, and ending it, without a console window for each look.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
 [dev-dependencies]
 server.workspace = true
 engine.workspace = true

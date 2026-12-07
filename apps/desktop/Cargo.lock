@@ -822,6 +822,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3293,6 +3294,7 @@ dependencies = [
  "session-view",
  "sha2",
  "tokio",
+ "winapi",
 ]
 
 [[package]]

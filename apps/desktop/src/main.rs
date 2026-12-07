@@ -30,6 +30,9 @@
 //! the apps. `--open discover:<part>` shows Keşfet on `connections`, `bots` or `skills`; see
 //! `discover::open_for_snapshot` for its pages.
 
+// A release build on Windows is a windowed program: started from the Start menu it opens no console beside it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod computer;
 mod key_ceremony;
 mod keys;
@@ -74,6 +77,7 @@ mod tunnel;
 mod shell;
 mod skills;
 mod slash;
+mod system_open;
 mod today;
 mod tool_rows;
 mod ui;
@@ -1009,11 +1013,11 @@ impl Host {
                     }
                     tokio::fs::write(&at, bytes).await?;
                 }
-                let mut open = std::process::Command::new("open");
                 if save {
-                    open.arg("-R");
+                    crate::system_open::reveal(&at)?;
+                } else {
+                    crate::system_open::open(&at)?;
                 }
-                open.arg(&at).spawn()?;
                 anyhow::Ok(())
             };
             run.await.err().map(|e| Incoming::Failed(t!("main_file_open_failed", why = format!("{e:#}"))))

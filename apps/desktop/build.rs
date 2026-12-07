@@ -67,8 +67,16 @@ fn english<'a>(en: &'a BTreeMap<String, (String, String)>, key: &str) -> Option<
     CATEGORIES.contains(&category).then(|| en.get(&format!("{base}.other")).map(|(_, t)| t.as_str())).flatten()
 }
 
+/// The main thread's stack. The window is drawn on it, and laying out a deep page takes more than the 1 MiB Windows
+/// gives a program's main thread by default; macOS and Linux give 8 MiB.
+const MAIN_STACK: u32 = 8 << 20;
+
 fn main() {
     println!("cargo:rerun-if-changed=text");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let arg = if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") { format!("/STACK:{MAIN_STACK}") } else { format!("-Wl,--stack,{MAIN_STACK}") };
+        println!("cargo:rustc-link-arg-bins={arg}");
+    }
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let catalog = out.join("catalog");
     std::fs::create_dir_all(catalog.join("app")).unwrap();

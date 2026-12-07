@@ -560,7 +560,8 @@ pub fn file_place(id: &str, name: &str, save: bool) -> Option<std::path::PathBuf
     if !save {
         return Some(std::env::temp_dir().join("openrustbot-files").join(id).join(base));
     }
-    let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join("Downloads");
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE").filter(|_| cfg!(windows)))?;
+    let dir = std::path::PathBuf::from(home).join("Downloads");
     let (stem, ext) = match base.rsplit_once('.') {
         Some((st, e)) if !st.is_empty() => (st.to_owned(), format!(".{e}")),
         _ => (base.clone(), String::new()),

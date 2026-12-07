@@ -382,7 +382,7 @@ impl Host {
         let saved = crate::cards::file_place("", &file, true)
             .ok_or_else(|| std::io::Error::other(t!("slash_no_downloads")))
             .and_then(|at| std::fs::write(&at, md).map(|_| at))
-            .and_then(|at| std::process::Command::new("open").arg("-R").arg(at).spawn().map(|_| ()));
+            .and_then(|at| crate::system_open::reveal(&at));
         if let Err(e) = saved {
             self.notes.push(t!("slash_export_failed", error = e));
             self.rebuild();

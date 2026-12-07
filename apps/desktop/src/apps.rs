@@ -49,7 +49,7 @@ impl Host {
     /// Opens a page in the browser: the server's address with the page's own path.
     pub(crate) fn open_page(&mut self, link: &str) {
         let url = format!("{}{link}", self.api.endpoint().base);
-        if let Err(e) = std::process::Command::new("open").arg(&url).spawn() {
+        if let Err(e) = crate::system_open::open(&url) {
             self.say(t!("apps_open_failed", error = e), None);
         }
     }
