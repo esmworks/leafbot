@@ -1,11 +1,13 @@
 {
-  "apps_card_hint": "Senin için yapılmış bir sayfa. Tarayıcında açılır, girdiklerini saklar.",
+  "apps_back": "Uygulamalara dön",
+  "apps_card_hint": "Senin için yapılmış bir sayfa. Burada açılır, girdiklerini saklar.",
   "apps_card_save": "Uygulamalara kaydet",
   "apps_card_saved": "Uygulamalarında",
   "apps_delete": "Sil",
   "apps_delete_title": "Uygulamayı sil",
   "apps_delete_words": "{{name}} ve sakladığı her şey silinecek. Sohbetteki kartı da artık onu açmayacak.",
   "apps_deleted_bot": "Silinmiş bot",
+  "apps_in_browser": "Tarayıcıda aç",
   "apps_kept.one": "{{count}} değer saklıyor",
   "apps_kept.other": "{{count}} değer saklıyor",
   "apps_none": "Henüz uygulama yok.",
@@ -13,5 +15,6 @@
   "apps_open": "Aç",
   "apps_open_failed": "Tarayıcı açılmadı: {{error}}",
   "apps_reading": "Uygulamaların okunuyor…",
+  "apps_reload": "Yenile",
   "apps_saved": "Uygulamalara kaydedildi."
 }

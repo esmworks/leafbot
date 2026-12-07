@@ -3130,6 +3130,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-web-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b2e5aaab980c433cf470df9d7af96a7b46a9d892d521a2cbbb2f8a4c16751e7f"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "object"
 version = "0.39.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3269,6 +3283,7 @@ dependencies = [
  "anyhow",
  "authenticator",
  "base64 0.22.1",
+ "block2 0.6.2",
  "client",
  "emojis",
  "objc2 0.6.5",
@@ -3276,6 +3291,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-text",
  "objc2-foundation 0.3.2",
+ "objc2-web-kit",
  "opencode-feature-find",
  "opencode-i18n",
  "opencode-kernel",

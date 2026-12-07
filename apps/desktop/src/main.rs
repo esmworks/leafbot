@@ -85,6 +85,7 @@ mod ui;
 mod chatapps;
 mod telegram;
 mod usage;
+mod web_pane;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -2023,6 +2024,9 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
 fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     cx.zoom(s.prefs.zoom);
     cx.titlebar_height(shell::TOP_ROW * s.prefs.zoom);
+    // The open app's page is a view of its own laid over the window: it shows only while its place is drawn and
+    // nothing is drawn over it.
+    web_pane::set_shown(apps::page_in_sight(s));
     session_view::scroller::set_device_scale(cx.env().scale);
     shell::register_theme();
     session_view::themes::set_active("openrustbot");

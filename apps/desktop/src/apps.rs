@@ -1,6 +1,7 @@
-//! Uygulamalar: the pages the bots made that the person keeps. Each opens in the browser at the address the server
-//! gives it, which opens that page and its data only; the page keeps its data on the server. A page a bot shows in a
-//! chat comes as a card with the same two things: open it, and keep it here.
+//! Uygulamalar: the pages the bots made that the person keeps. Each opens at the address the server gives it, which
+//! opens that page and its data only; the page keeps its data on the server. Where the window can show a web page
+//! (`web_pane`) it opens here, in place of the list, else in the browser. A page a bot shows in a chat comes as a card
+//! with the same two things: open it, and keep it here.
 
 use protocol::PageApp;
 use rune::tok::type_;
@@ -9,9 +10,10 @@ use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 use crate::botpage::page;
-use crate::panels::{self, Loaded};
-use crate::shell::LAYOUT_GRID;
+use crate::panels::{self, Loaded, Screen};
+use crate::shell::{CHEVRON_LEFT, EXTERNAL_LINK, LAYOUT_GRID, ROTATE_CW};
 use crate::text::{plural, t};
+use crate::today::Tool;
 use crate::ui::{Ask, YesFor};
 use crate::Host;
 
@@ -20,6 +22,15 @@ pub struct Apps {
     /// Whether the list was read since the app connected.
     pub read: bool,
     pub list: Vec<PageApp>,
+    /// The page shown in the window, while it is.
+    pub open: Option<OpenApp>,
+}
+
+/// A page shown in the window: its name and whole address.
+#[derive(Clone)]
+pub struct OpenApp {
+    pub name: String,
+    pub url: String,
 }
 
 impl Apps {
@@ -46,12 +57,35 @@ impl Host {
         self.apps.list = list;
     }
 
-    /// Opens a page in the browser: the server's address with the page's own path.
-    pub(crate) fn open_page(&mut self, link: &str) {
+    /// Opens a page, the server's address with the page's own path: in the window on the apps page where it can show
+    /// one, else in the browser.
+    pub(crate) fn open_page(&mut self, link: &str, name: &str) {
         let url = format!("{}{link}", self.api.endpoint().base);
-        if let Err(e) = crate::system_open::open(&url) {
+        if crate::web_pane::available()
+            && let Some(origin) = crate::web_pane::origin_of(&url)
+            && crate::web_pane::load(&url, &origin)
+        {
+            if self.screen != Screen::Tool(Tool::Apps) {
+                self.open_tool(Tool::Apps);
+            }
+            self.apps.open = Some(OpenApp { name: name.to_owned(), url });
+            self.rebuild();
+            return;
+        }
+        self.open_in_browser(&url);
+    }
+
+    fn open_in_browser(&mut self, url: &str) {
+        if let Err(e) = crate::system_open::open(url) {
             self.say(t!("apps_open_failed", error = e), None);
         }
+    }
+
+    /// Puts the page shown in the window away, back to the list.
+    pub(crate) fn close_page(&mut self) {
+        self.apps.open = None;
+        crate::web_pane::close();
+        self.rebuild();
     }
 
     /// Keeps a page shown in a chat among the person's apps.
@@ -82,7 +116,53 @@ impl Host {
     }
 }
 
+/// Whether the page shown in the window is in sight: on the apps page, with nothing drawn over it.
+pub(crate) fn page_in_sight(s: &Host) -> bool {
+    s.apps.open.is_some()
+        && s.screen == Screen::Tool(Tool::Apps)
+        && s.asking.is_none()
+        && !s.finder_open
+        && !s.account_menu
+        && !s.chats_menu
+        && s.model_menu.is_none()
+}
+
+/// The page shown in the window: a bar with its name, and below it the place the web view is laid over.
+fn open_view(p: &Pal, open: &OpenApp) -> El {
+    let url = open.url.clone();
+    let bar = row()
+        .key("app-page-bar")
+        .w_full()
+        .h(crate::shell::TOP_ROW)
+        .px(12.0)
+        .gap(8.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted)
+        .window_drag()
+        .child(crate::botpage::round(p, "app-page-back", &CHEVRON_LEFT, t!("apps_back")).on_press(|s: &mut Host| s.close_page()))
+        .child(text(open.name.clone()).font(TextStyle::new(16.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0).grow(1.0))
+        .child(crate::botpage::round(p, "app-page-reload", &ROTATE_CW, t!("apps_reload")).on_press(|_: &mut Host| crate::web_pane::reload()))
+        .child(
+            crate::botpage::round(p, "app-page-browser", &EXTERNAL_LINK, t!("apps_in_browser"))
+                .on_press(move |s: &mut Host| s.open_in_browser(&url)),
+        );
+    let place = rune::el()
+        .key("app-page-place")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .fill(p.layer1)
+        .on_layout_tx(|s: &mut Host, rect, tx| {
+            crate::web_pane::place(rect, s.prefs.zoom);
+            tx.live_only();
+        });
+    col().key("app-page").w_full().h_full().child(bar).child(place)
+}
+
 pub fn view(s: &Host, p: &Pal, header: El) -> El {
+    if let Some(open) = &s.apps.open {
+        return open_view(p, open);
+    }
     let a = &s.apps;
     let mut sections: Vec<El> = Vec::new();
     if !a.read {
@@ -121,7 +201,7 @@ fn app_row(s: &Host, p: &Pal, a: &PageApp) -> El {
     if a.kept > 0 {
         about.push(plural!("apps_kept", a.kept));
     }
-    let (id, link) = (a.id.clone(), a.link.clone());
+    let (id, link, name) = (a.id.clone(), a.link.clone(), a.name.clone());
     row()
         .key(format!("app-{}", a.id))
         .w_full()
@@ -152,13 +232,13 @@ fn app_row(s: &Host, p: &Pal, a: &PageApp) -> El {
                 .child(text(about.join(" · ")).font(type_::LABEL).color(p.muted).truncate()),
         )
         .child(button(p, &format!("app-delete-{}", a.id), t!("apps_delete"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_delete_app(&id)))
-        .child(button(p, &format!("app-open-{}", a.id), t!("apps_open"), Variant::Submit, None, true).on_press(move |s: &mut Host| s.open_page(&link)))
+        .child(button(p, &format!("app-open-{}", a.id), t!("apps_open"), Variant::Submit, None, true).on_press(move |s: &mut Host| s.open_page(&link, &name)))
 }
 
 /// The card of a page a bot showed: its title, open, and keep among the apps (or that it is kept).
 pub fn card(s: &Host, p: &Pal, body: El, title: &str, app: &str, link: &str) -> El {
     let kept = s.apps.saved(app);
-    let (id, link) = (app.to_owned(), link.to_owned());
+    let (id, link, name) = (app.to_owned(), link.to_owned(), title.to_owned());
     let head = row()
         .key("page-head")
         .w_full()
@@ -195,6 +275,6 @@ pub fn card(s: &Host, p: &Pal, body: El, title: &str, app: &str, link: &str) -> 
         .center_y()
         .child(rune::spacer())
         .child(save)
-        .child(button(p, &format!("page-open-{app}"), t!("apps_open"), Variant::Submit, None, true).on_press(move |s: &mut Host| s.open_page(&link)));
+        .child(button(p, &format!("page-open-{app}"), t!("apps_open"), Variant::Submit, None, true).on_press(move |s: &mut Host| s.open_page(&link, &name)));
     body.child(head).child(foot)
 }

@@ -228,6 +228,12 @@ lucide!(
 lucide!(INFO, "lb-info", r#"<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>"#);
 lucide!(CHEVRON_LEFT, "lb-chevron-left", r#"<path d="m15 18-6-6 6-6"/>"#);
 lucide!(CHEVRON_RIGHT, "lb-chevron-right", r#"<path d="m9 18 6-6-6-6"/>"#);
+lucide!(ROTATE_CW, "lb-rotate-cw", r#"<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>"#);
+lucide!(
+    EXTERNAL_LINK,
+    "lb-external-link",
+    r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#
+);
 lucide!(
     PIN,
     "lb-pin",
