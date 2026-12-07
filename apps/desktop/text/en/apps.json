@@ -7,6 +7,7 @@
   "apps_delete_title": "Delete the app",
   "apps_delete_words": "{{name}} and everything it keeps will be deleted. Its card in the chat will no longer open it.",
   "apps_deleted_bot": "Deleted bot",
+  "apps_grid_hint": "Click to open; right-click to delete.",
   "apps_in_browser": "Open in browser",
   "apps_kept.one": "keeps {{count}} value",
   "apps_kept.other": "keeps {{count}} values",

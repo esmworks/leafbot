@@ -7,6 +7,7 @@
   "apps_delete_title": "Uygulamayı sil",
   "apps_delete_words": "{{name}} ve sakladığı her şey silinecek. Sohbetteki kartı da artık onu açmayacak.",
   "apps_deleted_bot": "Silinmiş bot",
+  "apps_grid_hint": "Açmak için tıkla; silmek için sağ tıkla.",
   "apps_in_browser": "Tarayıcıda aç",
   "apps_kept.one": "{{count}} değer saklıyor",
   "apps_kept.other": "{{count}} değer saklıyor",

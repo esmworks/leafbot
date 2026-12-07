@@ -5,7 +5,7 @@
 
 use protocol::PageApp;
 use rune::tok::type_;
-use rune::{El, TextStyle, col, icon, row, text};
+use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -156,8 +156,14 @@ fn open_view(p: &Pal, open: &OpenApp) -> El {
             crate::web_pane::place(rect, s.prefs.zoom);
             tx.live_only();
         });
-    col().key("app-page").w_full().h_full().child(bar).child(place)
+    // Like the other pages, it takes what the list leaves beside it: a full-width column would be the window's width
+    // and run past its edge by the list's.
+    col().key("app-page").grow(1.0).min_w(0.0).h_full().fill(p.bg_base).child(bar).child(place)
 }
+
+/// The width of an app on the grid, and of its square.
+const TILE_W: f32 = 120.0;
+const TILE_MARK: f32 = 76.0;
 
 pub fn view(s: &Host, p: &Pal, header: El) -> El {
     if let Some(open) = &s.apps.open {
@@ -181,58 +187,53 @@ pub fn view(s: &Host, p: &Pal, header: El) -> El {
                 .child(text(t!("apps_none_hint")).color(p.muted).wrap()),
         );
     } else {
-        let mut list = col().key("apps-list").w_full().gap(8.0);
+        let mut grid = row().key("apps-grid").w_full().flex_wrap().gaps(8.0, 12.0);
         for app in &a.list {
-            list = list.child(app_row(s, p, app));
+            grid = grid.child(tile(s, p, app));
         }
-        sections.push(list);
+        sections.push(text(t!("apps_grid_hint")).font(type_::LABEL).color(p.muted).wrap());
+        sections.push(grid);
     }
     page(s, p, header, sections)
 }
 
-fn app_row(s: &Host, p: &Pal, a: &PageApp) -> El {
-    let bot = a
-        .bot
-        .as_deref()
-        .and_then(|id| s.store.bots().iter().find(|b| b.id == id))
-        .map(|b| b.name.clone())
-        .unwrap_or_else(|| t!("apps_deleted_bot").into());
-    let mut about = vec![bot, crate::routine::when_words(a.updated_at)];
+/// An app on the grid, the way the computer shows its own: a lit square in its bot's colour with the name's first
+/// letter, and the name under it. A press opens it; a right click asks to delete it.
+fn tile(s: &Host, p: &Pal, a: &PageApp) -> El {
+    let bot = a.bot.as_deref().and_then(|id| s.store.bots().iter().find(|b| b.id == id));
+    let base = bot.map(crate::shell::bot_color).unwrap_or_else(|| crate::shell::hex("#2b8152"));
+    let letter = a.name.trim().chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_else(|| "?".into());
+    let mut about = vec![bot.map(|b| b.name.clone()).unwrap_or_else(|| t!("apps_deleted_bot").into()), crate::routine::when_words(a.updated_at)];
     if a.kept > 0 {
         about.push(plural!("apps_kept", a.kept));
     }
+    let mark = el()
+        .key("app-mark")
+        .w(TILE_MARK)
+        .h(TILE_MARK)
+        .radius(TILE_MARK * 0.28)
+        .fill(base)
+        // Lighter at the top left, as a lit tile.
+        .linear_gradient(2.53, [(0.0, base.mix(Color::WHITE, 0.38)), (0.7, base)])
+        .shadow(1.0, 3.0, Color::BLACK.alpha(0.18))
+        .center()
+        .child(text(letter).font(TextStyle::new(32.0, 600.0)).color(Color::WHITE));
     let (id, link, name) = (a.id.clone(), a.link.clone(), a.name.clone());
-    row()
+    col()
         .key(format!("app-{}", a.id))
-        .w_full()
-        .px(16.0)
+        .role("button")
+        .label(format!("{} — {}", a.name, about.join(" · ")))
+        .w(TILE_W)
+        .px(4.0)
         .py(12.0)
-        .gap(12.0)
-        .center_y()
+        .gap(10.0)
+        .items_center()
         .radius(16.0)
-        .fill(p.layer1)
-        .border(1.0, p.border)
-        .child(
-            col()
-                .key("app-icon")
-                .w(40.0)
-                .h(40.0)
-                .radius(12.0)
-                .fill(p.layer2)
-                .center()
-                .child(icon(&LAYOUT_GRID, 20.0).color(p.text)),
-        )
-        .child(
-            col()
-                .key("app-words")
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(a.name.clone()).font(TextStyle::new(15.0, 600.0)).color(p.text).truncate())
-                .child(text(about.join(" · ")).font(type_::LABEL).color(p.muted).truncate()),
-        )
-        .child(button(p, &format!("app-delete-{}", a.id), t!("apps_delete"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_delete_app(&id)))
-        .child(button(p, &format!("app-open-{}", a.id), t!("apps_open"), Variant::Submit, None, true).on_press(move |s: &mut Host| s.open_page(&link, &name)))
+        .hover(crate::shell::soft(p))
+        .child(mark)
+        .child(text(a.name.clone()).font(TextStyle::new(13.0, 500.0)).color(p.text).wrap().max_lines(2).align(rune::Align::Center).w_full())
+        .on_press(move |s: &mut Host| s.open_page(&link, &name))
+        .on_secondary_press(move |s: &mut Host, _: rune::PointerPress, _: &mut Tx| s.ask_delete_app(&id))
 }
 
 /// The card of a page a bot showed: its title, open, and keep among the apps (or that it is kept).
