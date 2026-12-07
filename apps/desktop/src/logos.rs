@@ -16,7 +16,7 @@ pub fn logo(id: &str) -> Option<Pixels> {
 }
 
 /// Straight-alpha RGBA8 from a PNG of any colour type.
-fn decode(bytes: &[u8]) -> Option<Pixels> {
+pub(crate) fn decode(bytes: &[u8]) -> Option<Pixels> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;

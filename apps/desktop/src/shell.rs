@@ -460,11 +460,6 @@ pub(crate) fn working_face(s: &Host, bot: &Bot, working: bool) -> El {
     moving_face(s, bot, 20.0, doing(s, &bot.id, working), "status")
 }
 
-/// The object faces a bot can take, in the order the picker shows them.
-pub(crate) fn face_ids() -> impl Iterator<Item = &'static str> {
-    FACES.iter().map(|f| f.id)
-}
-
 /// The colour of a face's eyes.
 pub(crate) const EYES: &str = "#151515";
 
@@ -543,6 +538,11 @@ pub(crate) const COLORS: [&str; 11] = [
 ];
 
 pub fn bot_color(bot: &Bot) -> Color {
+    // A figure brings its colour, whatever the bot was given before it had one.
+    let figure = bot.avatar.as_deref().and_then(|a| a.trim().strip_prefix("object:")).and_then(crate::mascots::color);
+    if let Some(own) = figure.and_then(rune::color::hex) {
+        return own;
+    }
     if let Some(own) = bot.color.as_deref().and_then(rune::color::hex) {
         return own;
     }
@@ -550,12 +550,15 @@ pub fn bot_color(bot: &Bot) -> Color {
     hex(COLORS[sum as usize % COLORS.len()])
 }
 
-/// A bot's face: an object of its own (`object:<id>`), else a short emoji on its colour, else a circle. A still
+/// A bot's face: an object of its own (`object:<id>`), drawn or pictured, else a short emoji on its colour, else a circle. A still
 /// picture; [`lively`] draws one that moves.
 pub fn avatar(bot: &Bot, size: f32) -> El {
     let color = bot_color(bot);
     match bot.avatar.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-        Some(a) if a.starts_with("object:") => icon(face_icon(&a["object:".len()..]), size).color(color),
+        Some(a) if a.starts_with("object:") => match crate::mascots::picture(&a["object:".len()..]) {
+            Some(px) => el().w(size).h(size).pixels(&px),
+            None => icon(face_icon(&a["object:".len()..]), size).color(color),
+        },
         Some(a) if a.chars().count() <= 4 => el()
             .w(size)
             .h(size)

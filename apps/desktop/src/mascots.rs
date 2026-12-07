@@ -1,0 +1,75 @@
+//! The faces a bot can be given: one little clay figure in many colours and outfits, each a 256-pixel PNG with a
+//! clear background kept in the app and decoded the first time it is drawn. A bot's avatar names one as
+//! `object:<id>`, as it names a drawn face, so servers take it as they are. The drawn faces are still drawn for a
+//! bot that has one from before, but only these can be picked.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use rune::Pixels;
+
+/// Each figure's id, its picture, and its own colour a little deepened, which its bot takes for what is coloured
+/// after it (the person's bubble in its chat), dark enough for white words.
+const FILES: &[(&str, &[u8], &str)] = &[
+    ("mascot-mint", include_bytes!("../../../assets/mascots/mascot-mint.png"), "#5fa07f"),
+    ("mascot-yellow", include_bytes!("../../../assets/mascots/mascot-yellow.png"), "#c9992e"),
+    ("mascot-peach", include_bytes!("../../../assets/mascots/mascot-peach.png"), "#d08a55"),
+    ("mascot-lilac", include_bytes!("../../../assets/mascots/mascot-lilac.png"), "#8f78c9"),
+    ("mascot-pink", include_bytes!("../../../assets/mascots/mascot-pink.png"), "#d0707f"),
+    ("mascot-blue", include_bytes!("../../../assets/mascots/mascot-blue.png"), "#2f9fc4"),
+    ("mascot-teal", include_bytes!("../../../assets/mascots/mascot-teal.png"), "#3fa3a8"),
+    ("mascot-bolt", include_bytes!("../../../assets/mascots/mascot-bolt.png"), "#6f84c9"),
+    ("mascot-daisy", include_bytes!("../../../assets/mascots/mascot-daisy.png"), "#cf7486"),
+    ("mascot-peach-sprout", include_bytes!("../../../assets/mascots/mascot-peach-sprout.png"), "#cf8558"),
+    ("mascot-green-gear", include_bytes!("../../../assets/mascots/mascot-green-gear.png"), "#7fa832"),
+    ("mascot-red-gear", include_bytes!("../../../assets/mascots/mascot-red-gear.png"), "#d5584c"),
+    ("mascot-red-glasses", include_bytes!("../../../assets/mascots/mascot-red-glasses.png"), "#cf4a45"),
+    ("mascot-sunglasses", include_bytes!("../../../assets/mascots/mascot-sunglasses.png"), "#45a3a0"),
+    ("mascot-headphones", include_bytes!("../../../assets/mascots/mascot-headphones.png"), "#d4604e"),
+    ("mascot-bowtie", include_bytes!("../../../assets/mascots/mascot-bowtie.png"), "#d07f3c"),
+    ("mascot-monocle", include_bytes!("../../../assets/mascots/mascot-monocle.png"), "#b8663f"),
+    ("mascot-bulb", include_bytes!("../../../assets/mascots/mascot-bulb.png"), "#c7a03f"),
+    ("mascot-yellow-tie", include_bytes!("../../../assets/mascots/mascot-yellow-tie.png"), "#c48f24"),
+    ("mascot-bolt-tie", include_bytes!("../../../assets/mascots/mascot-bolt-tie.png"), "#6b80c6"),
+    ("mascot-clipboard", include_bytes!("../../../assets/mascots/mascot-clipboard.png"), "#c98e55"),
+];
+
+/// The pictured faces, in the order the picker shows them.
+pub fn ids() -> impl Iterator<Item = &'static str> {
+    FILES.iter().map(|(id, ..)| *id)
+}
+
+pub fn is_one(id: &str) -> bool {
+    FILES.iter().any(|(k, ..)| *k == id)
+}
+
+/// The colour of figure `id`, `#rrggbb`; none when it is not a figure.
+pub fn color(id: &str) -> Option<&'static str> {
+    FILES.iter().find(|(k, ..)| *k == id).map(|(.., c)| *c)
+}
+
+/// The picture of face `id`, decoded once; none when it is not a pictured face.
+pub fn picture(id: &str) -> Option<Pixels> {
+    thread_local! {
+        static DECODED: RefCell<HashMap<&'static str, Option<Pixels>>> = RefCell::new(HashMap::new());
+    }
+    let (key, bytes, _) = FILES.iter().find(|(k, ..)| *k == id)?;
+    DECODED.with(|d| d.borrow_mut().entry(key).or_insert_with(|| crate::logos::decode(bytes)).clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_picture_decodes_square() {
+        for (id, bytes, color) in FILES {
+            assert!(rune::color::hex(color).is_some(), "{id}");
+            assert!(picture(id).is_some(), "{id} does not decode");
+            let info = png::Decoder::new(std::io::Cursor::new(*bytes)).read_info().expect("a PNG").info().clone();
+            assert_eq!((info.width, info.height), (256, 256), "{id}");
+        }
+        assert!(picture("leaf").is_none());
+        assert!(is_one("mascot-mint") && !is_one("circle"));
+    }
+}

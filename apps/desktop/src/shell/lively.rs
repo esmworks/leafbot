@@ -121,6 +121,8 @@ pub fn lively(bot: &Bot, size: f32, doing: Option<Doing>, place: &str) -> El {
     let id = match bot.avatar.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
         None => "circle",
         Some(a) => match a.strip_prefix("object:") {
+            // A picture has no eyes of its own to move.
+            Some(id) if crate::mascots::is_one(id) => return super::avatar(bot, size),
             Some(id) => id,
             None => return super::avatar(bot, size),
         },

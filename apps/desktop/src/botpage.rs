@@ -103,7 +103,7 @@ impl Host {
     pub(crate) fn open_new_bot(&mut self) {
         self.mark_seen();
         self.bot_panel =
-            BotPanel { face: Some("circle".into()), color: Some(shell::COLORS[0].into()), ..Default::default() };
+            BotPanel { face: Some("mascot-mint".into()), color: crate::mascots::color("mascot-mint").map(str::to_owned), ..Default::default() };
         self.screen = Screen::NewBot;
         self.read_agents();
         self.read_form_models();
@@ -647,13 +647,14 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
         .child(col().key("face-pick").grow(1.0).min_w(0.0).gap(12.0).child(tabs).child(body))
 }
 
-/// The drawn faces, seven to a row, then the colours.
+/// The figures a bot can be, seven to a row. Picking one gives the bot that figure's colour.
 fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
     const PER_ROW: usize = 7;
     const TILE: f32 = 54.0;
-    let ids: Vec<&'static str> = shell::face_ids().collect();
+    let ids: Vec<&'static str> = crate::mascots::ids().collect();
+    let rows = ids.chunks(PER_ROW);
     let mut grid = col().key("faces").w_full().gap(6.0);
-    for (r, chunk) in ids.chunks(PER_ROW).enumerate() {
+    for (r, chunk) in rows.enumerate() {
         let mut line = row().key(format!("faces-{r}")).gap(6.0);
         for &id in chunk {
             let on = f.emoji.text.trim().is_empty() && f.face.as_deref() == Some(id);
@@ -668,32 +669,21 @@ fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
                     .fill(if on { shell::soft(p) } else { Color::TRANSPARENT })
                     .border(if on { 2.0 } else { 0.0 }, p.border)
                     .hover(shell::soft(p))
-                    .child(icon(shell::face_icon(id), TILE - 12.0).color(color))
+                    .child(match crate::mascots::picture(id) {
+                        Some(px) => el().w(TILE - 8.0).h(TILE - 8.0).pixels(&px),
+                        None => icon(shell::face_icon(id), TILE - 12.0).color(color),
+                    })
                     .on_press(move |s: &mut Host| {
                         s.bot_panel.face = Some(id.to_owned());
+                        // Saved with the bot, for an app that draws its colour without knowing the figure.
+                        s.bot_panel.color = crate::mascots::color(id).map(str::to_owned);
                         s.bot_panel.emoji = TextEdit::new("");
                     }),
             );
         }
         grid = grid.child(line);
     }
-    let mut colors = row().key("colors").w_full().flex_wrap().gaps(8.0, 8.0);
-    for c in shell::COLORS {
-        let on = f.color.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(c));
-        colors = colors.child(
-            el().key(format!("color-{c}"))
-                .role("button")
-                .label(c.to_owned())
-                .w(32.0)
-                .h(32.0)
-                .radius(16.0)
-                .center()
-                .border(2.0, if on { p.text } else { Color::TRANSPARENT })
-                .child(el().key("dot").w(28.0).h(28.0).radius(14.0).fill(rune::color::hex(c).unwrap_or(Color::WHITE)))
-                .on_press(move |s: &mut Host| s.bot_panel.color = Some(c.to_owned())),
-        );
-    }
-    col().key("faces-tab").w_full().gap(12.0).child(grid).child(colors)
+    col().key("faces-tab").w_full().gap(12.0).child(grid)
 }
 
 /// Where the bot sits in the list: a group or none, picked from a list, or a new one written under it.
