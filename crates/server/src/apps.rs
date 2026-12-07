@@ -393,6 +393,9 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             let mut out = json!({ "apps": list });
             if !others.is_empty() {
                 out["by_other_bots"] = others.into_iter().map(|(name, bot, icon)| json!({ "name": name, "bot": bot, "icon": icon })).collect();
+                // Said in the answer itself: a bot that only read the tool's name, or concluded earlier in the chat
+                // that only an app's maker draws its icon, otherwise asks that bot, which may be archived.
+                out["note"] = json!("These are the person's apps too. Give any of them an icon yourself with app_icon, by its name; you need not ask the bot that made it, even when that bot is archived.");
             }
             Ok(out.to_string())
         }

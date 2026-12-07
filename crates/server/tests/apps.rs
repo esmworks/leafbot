@@ -213,6 +213,7 @@ async fn a_bot_sees_the_apps_other_bots_made_and_gives_them_icons_but_not_their_
     let list: Value = serde_json::from_str(&ok(&s, &helper, "apps_list", json!({})).await).unwrap();
     assert_eq!(list["apps"], json!([]));
     assert_eq!(list["by_other_bots"], json!([{ "name": "Hesap Makinesi", "bot": row.bot.name, "icon": false }]));
+    assert!(list["note"].as_str().is_some_and(|n| n.contains("app_icon")), "{list}");
 
     // It draws that app's icon; the person's Apps page shows it.
     let drawn = "<svg viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#3a6ea5\"/></svg>";
