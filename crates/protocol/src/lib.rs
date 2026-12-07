@@ -1487,6 +1487,14 @@ pub struct LocalServer {
 
 pub const LOCAL_SERVER_FILE: &str = "server.json";
 
+/// Asks a server to stop as soon as it has opened its data when nothing there runs on its own: no routine, routine
+/// run or follow-up waiting for its time, no chat app link, no leafbot.app link. The desktop app starts its own
+/// server this way while the window shows another server, so an idle one does not stay in memory for nothing.
+pub const ONLY_WITH_WORK_ARG: &str = "--only-with-work";
+
+/// The exit code of a server started with [`ONLY_WITH_WORK_ARG`] that found nothing to run.
+pub const NOTHING_TO_RUN_EXIT: i32 = 3;
+
 /// On Windows a server the desktop app started has no console, so no Ctrl+C reaches it: the app asks it to stop by
 /// making this file in the temporary folder, named for the server's process, and the server watches for it.
 pub fn stop_request_file(pid: u32) -> std::path::PathBuf {

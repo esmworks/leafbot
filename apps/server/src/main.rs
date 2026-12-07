@@ -173,6 +173,11 @@ struct Args {
     /// `wss://signal.example.com/v1/signal`. Without it, leafbot.app's own.
     #[arg(long, env = "OPENRUSTBOT_RELAY_URL")]
     relay_url: Option<String>,
+    /// Stop once the data is open, with exit code 3, when nothing here runs on its own (no routine that is on, no
+    /// follow-up, no chat app or leafbot.app link). The desktop app starts its server this way while its window
+    /// shows another server.
+    #[arg(long = "only-with-work")]
+    only_with_work: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -382,6 +387,10 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         relay: args.relay_url,
     })
     .await?;
+    if args.only_with_work && !server::background_work::has_work(&app).await? {
+        tracing::info!("nothing here runs on its own; the server stops until it is opened");
+        std::process::exit(protocol::NOTHING_TO_RUN_EXIT);
+    }
     // After the server has made its data folder, and only once it starts.
     if !install.is_empty() {
         tokio::spawn(async move {

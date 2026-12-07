@@ -3,6 +3,7 @@
 pub mod access;
 pub mod api;
 pub mod approvals;
+pub mod background_work;
 pub mod backup;
 pub mod bot_making;
 pub mod browser;
