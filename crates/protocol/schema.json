@@ -6565,6 +6565,106 @@
       ],
       "description": "`POST /api/vault/keys`: keeps a key, in place of one of the same name."
     },
+    "VaultLogin": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "site": {
+          "type": "string",
+          "description": "The site, like `example.com`; its subdomains share the login."
+        },
+        "username": {
+          "type": "string"
+        },
+        "hasTotp": {
+          "type": "boolean",
+          "description": "Whether it keeps an authenticator secret, from which `browser_code` makes the site's six-digit codes."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When to use it, in the person's words."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "lastUsedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "site",
+        "username",
+        "hasTotp",
+        "createdAt"
+      ],
+      "description": "`GET /api/vault/logins`: a person's sign-in to a website; its password and authenticator secret are never sent\nback."
+    },
+    "VaultLogins": {
+      "type": "object",
+      "properties": {
+        "logins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultLogin"
+          }
+        }
+      },
+      "required": [
+        "logins"
+      ]
+    },
+    "NewVaultLogin": {
+      "type": "object",
+      "properties": {
+        "site": {
+          "type": "string",
+          "description": "An address or a host; the site is taken from it."
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Needed for a new login; left out, the one kept goes on."
+        },
+        "totp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The authenticator secret (base32) or its `otpauth://` link; left out, the one kept goes on."
+        },
+        "removeTotp": {
+          "type": "boolean",
+          "description": "Takes the authenticator secret away."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "site",
+        "username"
+      ],
+      "description": "`POST /api/vault/logins`: keeps a sign-in, in place of the one for the same site and username."
+    },
     "Catalog": {
       "type": "object",
       "properties": {

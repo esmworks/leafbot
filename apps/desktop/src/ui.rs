@@ -100,6 +100,7 @@ pub(crate) enum YesFor {
     DeleteProvider(String),
     DeleteConnection(String),
     DeleteVaultKey(String),
+    DeleteVaultLogin(String),
     RemovePhone(String),
     DeleteSkill(String, String),
     /// A bot's chats but the one written in last.
@@ -361,6 +362,7 @@ impl Host {
             YesFor::DeleteProvider(id) => self.delete_provider(id),
             YesFor::DeleteConnection(id) => self.delete_connection(id),
             YesFor::DeleteVaultKey(id) => self.delete_vault_key(id),
+            YesFor::DeleteVaultLogin(id) => self.delete_vault_login(id),
             YesFor::RemovePhone(id) => self.remove_phone(id),
             YesFor::DeleteSkill(bot, name) => self.delete_skill(bot, name),
             YesFor::DeleteOtherChats(bot) => self.act(async move {
@@ -721,6 +723,11 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
             s.open_settings();
             s.open_tab(crate::panels::Tab::Vault);
             s.settings.connect.key_form = true;
+        }
+        "login-add" => {
+            s.open_settings();
+            s.open_tab(crate::panels::Tab::Vault);
+            crate::vault_logins::open_form(s, None);
         }
         "discover" => crate::discover::open_for_snapshot(s, arg),
         "search" => s.bot_search = Some(TextEdit::new(arg)),

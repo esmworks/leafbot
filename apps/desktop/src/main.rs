@@ -24,7 +24,7 @@
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
 //! who is in the open one, and its members beside it; `--open computer` the open bot's computer filling the window;
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
-//! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms; `--open tool:meetings`,
+//! `--open connection-add:gmail`, `connection-add:<address>`, `key-add` and `login-add` open those forms; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
 //! with `--open bot:<name>` opens that table of the bot (`--table-edit` with its first cell open for writing), `--open tool:boards` shows the dashboards and `--open tool:apps`
 //! the apps. `--open discover:<part>` shows Keşfet on `connections`, `bots` or `skills`; see
@@ -37,6 +37,7 @@ mod computer;
 mod key_ceremony;
 mod keys;
 mod connect;
+mod vault_logins;
 mod notices;
 mod actions;
 mod apps;
@@ -1093,7 +1094,7 @@ impl Host {
                 let f = &self.settings;
                 let tab = match f.tab {
                     panels::Tab::Connections => f.connect.list.is_some(),
-                    panels::Tab::Vault => f.connect.keys.is_some(),
+                    panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
                     panels::Tab::Subscriptions => f.subs.list.is_some(),
                     panels::Tab::Connection => f.here_running.is_some(),

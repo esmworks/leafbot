@@ -1,0 +1,19 @@
+{
+  "logins_title": "Web sitesi girişleri",
+  "logins_hint": "Botlar bunlarla giriş yapar ama onları hiç görmez: sunucu parolayı ve doğrulayıcı kodunu sitenin kendi sayfasına, yalnızca https üzerinden yazar. Bir site, kaydetmediğin bir giriş isterse bot onu bir kartla sorar.",
+  "logins_none": "Kasada giriş yok.",
+  "logins_new": "Yeni giriş",
+  "logins_add": "Giriş ekle",
+  "logins_edit": "Değiştir",
+  "logins_remove": "Kaldır",
+  "logins_remove_title": "Girişi kaldır",
+  "logins_remove_words": "{{site}} girişi kasadan silinsin mi? Ona ihtiyaç duyan bot parolayı yeniden sorar.",
+  "logins_has_totp": "Doğrulayıcı",
+  "logins_site": "Site (ör. github.com)",
+  "logins_username": "Kullanıcı adı ya da e-posta",
+  "logins_password": "Parola",
+  "logins_password_keep": "Yeni parola (kayıtlı olan kalsın diye boş bırak)",
+  "logins_totp": "Doğrulayıcı anahtarı ya da otpauth:// bağlantısı (isteğe bağlı)",
+  "logins_remove_totp": "Doğrulayıcıyı kaldır",
+  "logins_note": "Ne zaman kullanılır (isteğe bağlı)"
+}

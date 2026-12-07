@@ -1,0 +1,19 @@
+{
+  "logins_title": "Accessi ai siti web",
+  "logins_hint": "I bot accedono con questi dati senza vederli: il server scrive la password e il codice dell'autenticatore nella pagina del sito stesso, solo via https. Un bot ne chiede uno con una scheda quando un sito richiede un accesso che non hai salvato.",
+  "logins_none": "Nessun accesso nella cassaforte.",
+  "logins_new": "Nuovo accesso",
+  "logins_add": "Aggiungi accesso",
+  "logins_edit": "Modifica",
+  "logins_remove": "Rimuovi",
+  "logins_remove_title": "Rimuovi accesso",
+  "logins_remove_words": "Eliminare dalla cassaforte l'accesso a {{site}}? Un bot che ne ha bisogno chiederà di nuovo la password.",
+  "logins_has_totp": "Autenticatore",
+  "logins_site": "Sito (es. github.com)",
+  "logins_username": "Nome utente o email",
+  "logins_password": "Password",
+  "logins_password_keep": "Nuova password (lascia vuoto per tenere quella salvata)",
+  "logins_totp": "Segreto dell'autenticatore o link otpauth:// (facoltativo)",
+  "logins_remove_totp": "Rimuovi l'autenticatore",
+  "logins_note": "Quando usarlo (facoltativo)"
+}

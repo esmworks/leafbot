@@ -1,0 +1,19 @@
+{
+  "logins_title": "Website sign-ins",
+  "logins_hint": "Bots sign in with these without seeing them: the server types the password and the authenticator's code into the site's own page, over https only. A bot asks for one on a card when a site needs a sign-in you have not kept.",
+  "logins_none": "No sign-ins in the vault.",
+  "logins_new": "New sign-in",
+  "logins_add": "Add sign-in",
+  "logins_edit": "Change",
+  "logins_remove": "Remove",
+  "logins_remove_title": "Remove sign-in",
+  "logins_remove_words": "Delete the sign-in for {{site}} from the vault? A bot that needs it will ask for the password again.",
+  "logins_has_totp": "Authenticator",
+  "logins_site": "Site (e.g. github.com)",
+  "logins_username": "Username or email",
+  "logins_password": "Password",
+  "logins_password_keep": "New password (leave empty to keep the one kept)",
+  "logins_totp": "Authenticator secret or otpauth:// link (optional)",
+  "logins_remove_totp": "Remove the authenticator",
+  "logins_note": "When to use it (optional)"
+}

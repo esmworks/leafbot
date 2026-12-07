@@ -5,8 +5,7 @@
 //! desktop instead (`computer::browser_link`), where the person can watch it and take over.
 
 use crate::App;
-use crate::browser_requests::{BUSY, REACT, StepRequests, Wait};
-use crate::mcp::{Caller, Tool};
+use crate::browser_requests::{BUSY, StepRequests, Wait};
 use anyhow::{Context, bail};
 use futures_util::{SinkExt, StreamExt};
 use i18n::{Key, Locale, Text};
@@ -190,6 +189,8 @@ pub(crate) struct Session {
     pub(crate) chooser: Option<i64>,
     /// Where the browser the server started listens; none for the one on the bot's computer.
     port: Option<u16>,
+    /// Values typed in this step that the bot must not read back, and for how long (`browser_login`).
+    pub(crate) hide: Vec<(String, Duration)>,
     /// The tab driven, by its DevTools id, and the tabs in the order the bot was shown them (`browser_tabs`).
     pub(crate) target: String,
     pub(crate) tabs: Vec<String>,
@@ -210,6 +211,7 @@ impl Session {
             dialog_answer: None,
             dialogs: vec![],
             chooser: None,
+            hide: vec![],
             port,
             tabs: vec![target.clone()],
             target,
@@ -380,7 +382,7 @@ impl Session {
     }
 
     /// Waits for the page to load; false when it had not within `limit`.
-    async fn wait_loaded(&mut self, limit: Duration) -> anyhow::Result<bool> {
+    pub(crate) async fn wait_loaded(&mut self, limit: Duration) -> anyhow::Result<bool> {
         let end = Instant::now() + limit;
         while !self.loaded {
             if self.recv(end).await?.is_none() {
@@ -571,6 +573,9 @@ async fn launch_desktop(app: &App, bot: &str) -> anyhow::Result<Session> {
 #[derive(Default)]
 struct Slot {
     session: Option<Session>,
+    /// What the bot typed from the vault and must not read back, till when: kept here rather than with the session,
+    /// since the page that shows it may outlive the session (the computer's browser does).
+    hidden: Vec<(String, Instant)>,
 }
 
 /// The browsers running now, one per bot at most.
@@ -582,6 +587,20 @@ pub struct Browsers {
 impl Browsers {
     async fn slot(&self, bot: &str) -> Arc<Mutex<Slot>> {
         self.slots.lock().await.entry(bot.to_owned()).or_default().clone()
+    }
+
+    /// The values the bot must not read back now.
+    pub(crate) async fn hidden(&self, bot: &str) -> Vec<String> {
+        let slot = self.slots.lock().await.get(bot).cloned();
+        match slot {
+            Some(slot) => {
+                let mut slot = slot.lock().await;
+                let now = Instant::now();
+                slot.hidden.retain(|(_, until)| *until > now);
+                slot.hidden.iter().map(|(v, _)| v.clone()).collect()
+            }
+            None => vec![],
+        }
     }
 
     /// Closes the bot's browser, if it has one running.
@@ -666,12 +685,17 @@ pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&m
     let session = slot.session.as_mut().expect("just started");
     session.last_used = Instant::now();
     let done = work(session).await;
+    let now = Instant::now();
+    let typed: Vec<_> = session.hide.drain(..).map(|(v, span)| (v, now + span)).collect();
     // A step that failed part way still stops watching the page's requests.
     session.unwatch().await;
     if let Some(strays) = session.strays.as_mut() {
         strays.sweep(&app.http).await;
     }
     session.last_used = Instant::now();
+    slot.hidden.retain(|(_, until)| *until > now);
+    slot.hidden.extend(typed);
+    let session = slot.session.as_mut().expect("still there");
     if session.broken
         && let Some(dead) = slot.session.take()
     {
@@ -683,237 +707,8 @@ pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&m
 
 // ---- The tools ----------------------------------------------------------------------------------------------------
 
-const OPEN: &str = "Open an http or https address in your browser and wait for it to load. Returns the page's title, \
-                    final address, its visible text and a numbered list of what can be clicked or typed into. Your \
-                    browser keeps its logins between uses.";
-
-/// On the desktop app's own server, where `web_fetch` reads pages for next to nothing and a browser takes hundreds of
-/// megabytes of the person's computer.
-const OPEN_LOCAL: &str = "Open an http or https address in your browser and wait for it to load. Returns the page's \
-                          title, final address, its visible text and a numbered list of what can be clicked or typed \
-                          into. Your browser keeps its logins between uses. The browser is heavy on the person's \
-                          computer: to only read a page, look something up or follow links, use web_fetch instead, and \
-                          open the browser when you must sign in, click or fill in a form, or when web_fetch says the \
-                          page needs it.";
-
-/// The browser's tools; `local` is the desktop app's own server (`Config::local`).
-pub fn tools(local: bool) -> Vec<Tool> {
-    let n = json!({ "type": "integer", "minimum": 1, "description": "The element's number from the last browser_read or browser_open." });
-    vec![
-        Tool {
-            name: "browser_open",
-            description: if local { OPEN_LOCAL } else { OPEN },
-            input_schema: json!({
-                "type": "object",
-                "properties": { "url": { "type": "string", "description": "The full address, starting with http:// or https://." } },
-                "required": ["url"]
-            }),
-        },
-        Tool {
-            name: "browser_read",
-            description: "Read the page open in your browser again: title, address, visible text and the numbered list of links, \
-                          buttons and fields. The numbers hold until the next browser_read or browser_open.",
-            input_schema: json!({ "type": "object", "properties": {} }),
-        },
-        Tool {
-            name: "browser_click",
-            description: "Click an element of the page by its number. Returns the page afterwards, with new numbers.",
-            input_schema: json!({ "type": "object", "properties": { "n": n.clone() }, "required": ["n"] }),
-        },
-        Tool {
-            name: "browser_type",
-            description: "Write text into a field by its number, replacing what is there (for a select, give the option's text). \
-                          With submit true it then presses Enter. Returns the page afterwards, with new numbers.",
-            input_schema: json!({
-                "type": "object",
-                "properties": {
-                    "n": n,
-                    "text": { "type": "string" },
-                    "submit": { "type": "boolean", "description": "Press Enter after writing (false)." }
-                },
-                "required": ["n", "text"]
-            }),
-        },
-        Tool {
-            name: "browser_back",
-            description: "Go back one page in your browser. Returns the page, with new numbers.",
-            input_schema: json!({ "type": "object", "properties": {} }),
-        },
-        Tool {
-            name: "browser_screenshot",
-            description: "Take a picture of the page as it looks now and show it in the chat as a file.",
-            input_schema: json!({ "type": "object", "properties": {} }),
-        },
-    ]
-    .into_iter()
-    .chain(crate::browser_steps::tools())
-    .chain(crate::browser_tabs::tools())
-    .collect()
-}
-
-pub fn is_tool(name: &str) -> bool {
-    name.starts_with("browser_") && tools(false).iter().any(|t| t.name == name)
-}
-
-/// Whether the bot has a browser: one of its own on the server, or the one on its computer's desktop.
-pub async fn enabled(app: &App, bot: &str) -> bool {
-    app.hub
-        .bot(bot)
-        .await
-        .ok()
-        .flatten()
-        .is_some_and(|(_, b)| b.browser == Some(true) || (b.computer == Some(true) && crate::computer::screen_tools::desktop_wanted(&b)))
-}
-
-pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
-    if !enabled(app, &caller.bot).await {
-        bail!("This bot has no browser; its owner can turn one on in the bot's page.");
-    }
-    let bot = caller.bot.as_str();
-    // While the person has the computer, the bot waits; a step chosen on the page before is not taken on what may be
-    // another page now, and the bot reads the page afresh instead.
-    if crate::computer::browser_link::on_desktop(app, bot).await && app.computers.wait_hand_back(app, bot).await? {
-        let now = with_page(app, bot, async |s| page(s, true).await).await?;
-        let skipped = if name == "browser_read" { "" } else { " Your step was not taken, since the page may have changed; here it is as it is now." };
-        return Ok(format!("The person had control of your computer and has handed it back.{skipped}\n\n{now}"));
-    }
-    match name {
-        "browser_open" => {
-            let url = check_url(args["url"].as_str().context("url is needed")?)?;
-            with_page(app, bot, async |s| {
-                s.quiet().await?;
-                let r = s.call("Page.navigate", json!({ "url": url })).await?;
-                if let Some(e) = r["errorText"].as_str() {
-                    // The browser swaps in its error page; let it settle so the next call finds a page.
-                    s.wait_loaded(Duration::from_secs(5)).await?;
-                    bail!("The page could not be opened: {e}");
-                }
-                let shown = s.settle(Duration::ZERO).await?;
-                page(s, shown).await
-            })
-            .await
-        }
-        "browser_read" => with_page(app, bot, async |s| page(s, true).await).await,
-        "browser_click" => {
-            let n = args["n"].as_u64().context("n is needed")?;
-            with_page(app, bot, async |s| {
-                let at = locate(s, n).await?;
-                s.quiet().await?;
-                click(s, n, at).await?;
-                let loaded = s.settle(REACT).await?;
-                page(s, loaded).await
-            })
-            .await
-        }
-        "browser_type" => {
-            let n = args["n"].as_u64().context("n is needed")?;
-            let text = args["text"].as_str().context("text is needed")?.to_owned();
-            let submit = args["submit"].as_bool().unwrap_or(false);
-            with_page(app, bot, async |s| {
-                let ready = prepare_field(s, n, &text).await?;
-                s.quiet().await?;
-                if ready {
-                    s.call("Input.insertText", json!({ "text": text })).await?;
-                }
-                if submit {
-                    let key = |kind: &str| json!({ "type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13, "text": "\r", "unmodifiedText": "\r" });
-                    s.call("Input.dispatchKeyEvent", key("keyDown")).await?;
-                    s.call("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13 })).await?;
-                }
-                let loaded = s.settle(REACT).await?;
-                page(s, loaded).await
-            })
-            .await
-        }
-        "browser_back" => {
-            with_page(app, bot, async |s| {
-                let h = s.call("Page.getNavigationHistory", json!({})).await?;
-                let at = h["currentIndex"].as_i64().unwrap_or(0);
-                let Some(entry) = (at > 0).then(|| h["entries"][(at - 1) as usize]["id"].as_i64()).flatten() else {
-                    bail!("There is no earlier page.");
-                };
-                s.quiet().await?;
-                s.call("Page.navigateToHistoryEntry", json!({ "entryId": entry })).await?;
-                // Going back starts at once, with nothing on a timer to give time to.
-                let loaded = s.settle(Duration::ZERO).await?;
-                page(s, loaded).await
-            })
-            .await
-        }
-        "browser_screenshot" => {
-            let png = with_page(app, bot, async |s| {
-                let _ = s.call("Page.bringToFront", json!({})).await;
-                let r = s.call("Page.captureScreenshot", json!({ "format": "png" })).await?;
-                let data = r["data"].as_str().context("The browser sent no picture.")?;
-                use base64::Engine;
-                Ok(base64::engine::general_purpose::STANDARD.decode(data)?)
-            })
-            .await?;
-            show_screenshot(app, caller, png).await
-        }
-        other => crate::browser_steps::call(app, caller, other, args).await,
-    }
-}
-
-/// Brings element `n` into view and gives the middle of it, where a press lands; none for one drawn without a size,
-/// which is pressed by its script instead. A link is kept to this tab.
-pub(crate) async fn locate(s: &mut Session, n: u64) -> anyhow::Result<Option<(f64, f64)>> {
-    let found = s.eval(&script(&format!("const e = find({n}); if (!e) return ''; e.scrollIntoView({{ block: 'center', inline: 'center' }}); if (e.tagName === 'A') e.removeAttribute('target'); const r = e.getBoundingClientRect(); return JSON.stringify({{ x: r.left + r.width / 2, y: r.top + r.height / 2, empty: r.width === 0 || r.height === 0 }});"))).await?;
-    if found.is_empty() {
-        bail!("{}", gone(n));
-    }
-    let at: Value = serde_json::from_str(&found)?;
-    Ok((at["empty"] != true).then(|| (at["x"].as_f64().unwrap_or(0.0), at["y"].as_f64().unwrap_or(0.0))))
-}
-
-/// Presses element `n` where [`locate`] found it, as a person's mouse would.
-pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>) -> anyhow::Result<()> {
-    let Some((x, y)) = at else {
-        s.eval(&script(&format!("find({n}).click();"))).await?;
-        return Ok(());
-    };
-    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y })).await?;
-    s.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
-    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
-    Ok(())
-}
-
-/// Gets field `n` ready to be written in: in view, focused, what it holds selected. A select is set to the option
-/// like `text` here; true when the words are still to be typed.
-pub(crate) async fn prepare_field(s: &mut Session, n: u64, text: &str) -> anyhow::Result<bool> {
-    let quoted = serde_json::to_string(text)?;
-    let prepared = s.eval(&script(&format!("const e = find({n}); if (!e) return 'gone'; e.scrollIntoView({{ block: 'center', inline: 'center' }}); e.focus(); const t = {quoted};
-        if (e.tagName === 'SELECT') {{ const o = [...e.options].find(o => o.text.trim() === t || o.value === t) || [...e.options].find(o => o.text.toLowerCase().includes(t.toLowerCase())); if (!o) return 'nooption'; e.value = o.value; e.dispatchEvent(new Event('input', {{ bubbles: true }})); e.dispatchEvent(new Event('change', {{ bubbles: true }})); return 'done'; }}
-        if (e.type === 'checkbox' || e.type === 'radio' || e.type === 'button' || e.type === 'submit') return 'notfield';
-        if (typeof e.select === 'function') e.select(); else if (e.isContentEditable) document.execCommand('selectAll');
-        return 'ready';"))).await?;
-    match prepared.as_str() {
-        "gone" => bail!("{}", gone(n)),
-        "nooption" => bail!("Element {n} has no option like {text:?}."),
-        "notfield" => bail!("Element {n} is not a field to write in; use browser_click."),
-        _ => {}
-    }
-    Ok(prepared == "ready")
-}
-
-pub(crate) fn gone(n: u64) -> String {
-    format!("Element {n} is not on the page any more; call browser_read for the current numbers.")
-}
-
-/// Saves the picture as a file of the person's and puts it in the chat as a message of the bot's.
-async fn show_screenshot(app: &App, caller: &Caller, png: Vec<u8>) -> anyhow::Result<String> {
-    let name = format!("screenshot-{}.png", jiff::Timestamp::now().strftime("%Y%m%d-%H%M%S"));
-    let body = axum::body::Body::from(png);
-    let info = match crate::files::save(app, &caller.person, &name, Some("image/png"), body).await {
-        Ok(i) => i,
-        Err(crate::files::Refused::TooLarge) => bail!("The picture is too large to keep."),
-        Err(crate::files::Refused::BadName) => bail!("The picture could not be named."),
-        Err(crate::files::Refused::Other(e)) => return Err(e),
-    };
-    let (_, bot) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
-    app.hub.add_bot_file(&caller.chat, &bot, &info).await?;
-    Ok(format!("Screenshot taken and shown in the chat as the file {} ({} bytes).", info.name, info.size))
-}
+pub use crate::browser_tools::{call, enabled, is_tool, tools};
+pub(crate) use crate::browser_tools::{click, gone, locate, prepare_field};
 
 // ---- Reading the page ---------------------------------------------------------------------------------------------
 

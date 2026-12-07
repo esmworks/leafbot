@@ -103,6 +103,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/connections/{connection}/signout", post(connection_sign_out))
         .route("/api/vault/keys", get(vault_keys).post(new_vault_key))
         .route("/api/vault/keys/{key}", axum::routing::delete(delete_vault_key))
+        .route("/api/vault/logins", get(vault_logins).post(new_vault_login))
+        .route("/api/vault/logins/{login}", axum::routing::delete(delete_vault_login))
         .route("/api/push", get(push_list))
         .route("/api/push/device", axum::routing::put(push_register))
         .route("/api/push/devices/{device}", axum::routing::patch(push_level).delete(push_remove))
@@ -2319,6 +2321,19 @@ async fn vault_keys(State(app): State<AppState>, axum::Extension(me): axum::Exte
 
 async fn new_vault_key(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewVaultKey>) -> Result<Json<protocol::VaultKey>, Failure> {
     Ok(Json(crate::vault::add(&app, &me, body(b)?).await?))
+}
+
+async fn vault_logins(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::VaultLogins>, Failure> {
+    Ok(Json(crate::vault_logins::list(&app, &me).await?))
+}
+
+async fn new_vault_login(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewVaultLogin>) -> Result<Json<protocol::VaultLogin>, Failure> {
+    Ok(Json(crate::vault_logins::add(&app, &me, body(b)?).await?))
+}
+
+async fn delete_vault_login(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    crate::vault_logins::delete(&app, &me, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn delete_vault_key(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {

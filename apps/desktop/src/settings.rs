@@ -216,7 +216,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::Subscriptions => crate::subscriptions::section(s, p),
         Tab::Memory => memory(s, p),
         Tab::Connections => crate::connect::connections(s, p),
-        Tab::Vault => crate::connect::vault(s, p),
+        Tab::Vault => crate::vault_logins::view(s, p).into_iter().chain(crate::connect::vault(s, p)).collect(),
         Tab::Notices => crate::notices::section(s, p),
         Tab::Routines => routines(s, p),
         Tab::Groups => groups(s, p),

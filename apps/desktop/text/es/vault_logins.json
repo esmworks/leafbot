@@ -1,0 +1,19 @@
+{
+  "logins_title": "Inicios de sesión en sitios web",
+  "logins_hint": "Los bots inician sesión con ellos sin verlos: el servidor escribe la contraseña y el código del autenticador en la propia página del sitio, solo por https. Un bot pide uno en una tarjeta cuando un sitio necesita un inicio de sesión que no has guardado.",
+  "logins_none": "No hay inicios de sesión en la caja fuerte.",
+  "logins_new": "Nuevo inicio de sesión",
+  "logins_add": "Añadir inicio de sesión",
+  "logins_edit": "Cambiar",
+  "logins_remove": "Quitar",
+  "logins_remove_title": "Quitar inicio de sesión",
+  "logins_remove_words": "¿Eliminar de la caja fuerte el inicio de sesión de {{site}}? Un bot que lo necesite volverá a pedir la contraseña.",
+  "logins_has_totp": "Autenticador",
+  "logins_site": "Sitio (p. ej. github.com)",
+  "logins_username": "Usuario o correo electrónico",
+  "logins_password": "Contraseña",
+  "logins_password_keep": "Nueva contraseña (déjalo vacío para conservar la guardada)",
+  "logins_totp": "Secreto del autenticador o enlace otpauth:// (opcional)",
+  "logins_remove_totp": "Quitar el autenticador",
+  "logins_note": "Cuándo usarlo (opcional)"
+}

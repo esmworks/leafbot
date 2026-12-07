@@ -1,0 +1,19 @@
+{
+  "logins_title": "Đăng nhập trang web",
+  "logins_hint": "Bot đăng nhập bằng các thông tin này mà không nhìn thấy chúng: máy chủ tự nhập mật khẩu và mã xác thực vào chính trang của trang web, chỉ qua https. Khi một trang cần đăng nhập mà bạn chưa lưu, bot sẽ hỏi bằng một thẻ.",
+  "logins_none": "Chưa có đăng nhập nào trong kho.",
+  "logins_new": "Đăng nhập mới",
+  "logins_add": "Thêm đăng nhập",
+  "logins_edit": "Sửa",
+  "logins_remove": "Xóa",
+  "logins_remove_title": "Xóa đăng nhập",
+  "logins_remove_words": "Xóa đăng nhập của {{site}} khỏi kho? Bot nào cần đến sẽ hỏi lại mật khẩu.",
+  "logins_has_totp": "Trình xác thực",
+  "logins_site": "Trang web (ví dụ github.com)",
+  "logins_username": "Tên người dùng hoặc email",
+  "logins_password": "Mật khẩu",
+  "logins_password_keep": "Mật khẩu mới (để trống để giữ mật khẩu đã lưu)",
+  "logins_totp": "Mã bí mật của trình xác thực hoặc liên kết otpauth:// (tùy chọn)",
+  "logins_remove_totp": "Xóa trình xác thực",
+  "logins_note": "Khi nào dùng (tùy chọn)"
+}
