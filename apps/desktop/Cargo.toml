@@ -51,10 +51,12 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 # Gives the Dock the app's icon when it runs as a bare program, outside an app bundle.
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder", "NSView", "NSWindow", "NSAlert", "NSButton", "NSControl", "NSPanel", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString", "NSURL", "NSURLRequest", "NSGeometry", "NSError", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString", "NSURL", "NSURLRequest", "NSGeometry", "NSError", "NSBundle", "NSDictionary", "objc2-core-foundation"] }
 # Shows the bots' pages inside the window, with the engine Safari uses, instead of sending the person to a browser.
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "block2", "WKWebView", "WKWebViewConfiguration", "WKNavigationDelegate", "WKNavigationAction", "WKNavigation", "WKFrameInfo", "WKUIDelegate", "WKWindowFeatures"] }
 block2 = "0.6"
+# The computer's own notifications for a bot's answer or question, kept by the app's bundle.
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotification", "UNNotificationSound", "UNNotificationTrigger"] }
 
 # authenticator's Windows code hands a std handle to winapi, which takes it only when winapi uses std's `c_void`.
 [target.'cfg(windows)'.dependencies]
