@@ -1,4 +1,4 @@
-# openrustbot icon
+# Leaf Bot icon
 
 - `icon.icon/` macOS Icon Composer file (desktop); `AppIcon.icon/` the same for iOS (`squares: shared`)
 - `icon.png` 512 desktop, `icon-1024.png` iOS/App Store, `logo.png` 256
@@ -12,4 +12,4 @@
 - `android-icon-monochrome.png` is colourless and copied as it was; the tray icons' circle and eyes are measured
   from it
 
-Background fill: #5B1D0A. Bot mid-tone: #CD4316.
+Background fill: #2B533D. Bot mid-tone: #4DA573.
