@@ -74,6 +74,13 @@ struct ChatView: View {
                 }
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
+                // A lazy list only guesses the height of the rows it has not drawn, so the bottom anchor alone can
+                // leave a long chat short of its end; the last row is drawn when it is scrolled to.
+                .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+                .task(id: store.chat) {
+                    await Task.yield()
+                    proxy.scrollTo("end", anchor: .bottom)
+                }
                 .onChange(of: store.messages.count + store.pending.count) { proxy.scrollTo("end", anchor: .bottom) }
                 .onChange(of: store.live) { proxy.scrollTo("end", anchor: .bottom) }
             }

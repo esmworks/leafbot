@@ -63,13 +63,17 @@ struct StoreTests {
         #expect(store.messages.count == 1)
     }
 
-    @Test func anotherChatStartsFromTheBeginning() throws {
+    @Test func everyChatKeepsItsMessagesForWhenItIsOpened() throws {
         let store = ChatStore()
-        store.select(chat: "c1")
+        // The feed came while another chat was open; the first one's messages wait for it.
+        store.select(chat: "c2")
         for line in try lines() { store.apply(json: line) }
+        #expect(store.messages.isEmpty)
+        store.select(chat: "c1")
+        #expect(store.messages.count == 3)
+        // The feed goes on from where it was.
         #expect(store.lastRev == 3)
         store.select(chat: "c2")
-        #expect(store.lastRev == nil)
         #expect(store.messages.isEmpty)
     }
 
@@ -123,7 +127,7 @@ struct StoreTests {
         #expect(store.unread == ["c1"])
         store.select(chat: "c1")
         #expect(store.unread.isEmpty)
-        // Opening another chat brings the feed again from the start; what was read stays read.
+        // The feed brought again after a reconnect leaves what was read as read.
         store.select(chat: "c2")
         for line in try lines() { store.apply(json: line) }
         #expect(store.unread.isEmpty)

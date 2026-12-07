@@ -8,17 +8,26 @@ public struct LiveTurn: Equatable, Sendable {
     public var parts: [Part]
 }
 
-/// One chat as the server describes it. The rules match the desktop's store (`crates/client`): `hello`
+/// Every chat as the server describes it, the open one shown. The rules match the desktop's store (`crates/client`): `hello`
 /// drops the live turn (a snapshot follows); a saved message is kept once by id, replaces the pending copy
 /// with its nonce and ends the turn that wrote it; `delta` and `tool` change only the turn they name; a `card`
 /// is kept by id and shows in the live turn it belongs to.
 @MainActor @Observable
 public final class ChatStore {
     public private(set) var chat: String?
-    public private(set) var messages: [ChatMessage] = []
-    /// Messages sent from here that the server has not confirmed yet.
-    public private(set) var pending: [ChatMessage] = []
-    public private(set) var live: LiveTurn?
+    /// Every chat's saved messages, oldest first, as the feed brought them: a chat opened shows its own at once,
+    /// without the feed brought again from the start.
+    private var saved: [String: [ChatMessage]] = [:]
+    /// Messages sent from here that the server has not confirmed yet, in any chat.
+    private var unconfirmed: [ChatMessage] = []
+    /// The turn being written in each chat that has one.
+    private var lives: [String: LiveTurn] = [:]
+    /// The open chat's saved messages, oldest first.
+    public var messages: [ChatMessage] { chat.flatMap { saved[$0] } ?? [] }
+    /// The open chat's messages sent from here that the server has not confirmed yet.
+    public var pending: [ChatMessage] { unconfirmed.filter { $0.chat == chat } }
+    /// The turn being written in the open chat.
+    public var live: LiveTurn? { chat.flatMap { lives[$0] } }
     /// The highest rev applied; sent as `since` on the next connection.
     public private(set) var lastRev: UInt64?
     public private(set) var decodeErrors: [String] = []
@@ -30,7 +39,7 @@ public final class ChatStore {
     /// Where the person keeps each bot, by bot id: pinned among the large faces at the top or not, and its order.
     /// A bot not named here is unpinned and comes after the placed ones.
     public private(set) var places: [String: BotPlace] = [:]
-    /// The cards of the chat, by id; a `card` part names one.
+    /// The cards of every chat, by id; a `card` part names one.
     public private(set) var cards: [String: Card] = [:]
     /// How many times the skills bots proposed changed since this store began; a screen that shows them reads
     /// `GET /api/skill-suggestions` again when it moves.
@@ -38,7 +47,7 @@ public final class ChatStore {
     public var connected = false
     public var problem: String?
     /// The newest message in each chat that a list can show a line of, so a bot's row says what was last written. The
-    /// feed brings every chat's messages; only the open chat's are kept whole.
+    /// feed brings every chat's messages.
     public private(set) var latest: [String: ChatMessage] = [:]
     /// The chats a bot wrote in, other than the open one, since the app started.
     public private(set) var unread: Set<String> = []
@@ -63,14 +72,7 @@ public final class ChatStore {
         seen[chat] = now
         unread.remove(chat)
         showing = true
-        guard chat != self.chat else { return }
         self.chat = chat
-        messages = []
-        pending = []
-        live = nil
-        cards = [:]
-        // The rev belongs to the chat's server; another chat may be on another server with its own revs.
-        lastRev = nil
     }
 
     /// The open chat went off screen: what a bot writes in it from now on is new.
@@ -135,11 +137,11 @@ public final class ChatStore {
     }
 
     public func addPending(_ message: ChatMessage) {
-        pending.append(message)
+        unconfirmed.append(message)
     }
 
     public func dropPending(nonce: String) {
-        pending.removeAll { $0.clientNonce == nonce }
+        unconfirmed.removeAll { $0.clientNonce == nonce }
     }
 
     /// The turn of the last message, when it ended interrupted and nothing runs now: "Continue" applies to it.
@@ -159,7 +161,7 @@ public final class ChatStore {
     public func apply(_ event: ServerMsg) {
         switch event {
         case .hello(let h):
-            live = nil
+            lives = [:]
             connectedAt = h.rev
             if h.rev <= lastRev ?? 0 { caughtUp = true }
         case .message(let m):
@@ -169,30 +171,32 @@ public final class ChatStore {
             if msg.chat != chat || !showing, case .bot = msg.author, msg.createdAt > max(started, seen[msg.chat] ?? 0) {
                 unread.insert(msg.chat)
             }
-            guard msg.chat == chat else { return }
             if let nonce = msg.clientNonce {
-                pending.removeAll { $0.clientNonce == nonce }
+                unconfirmed.removeAll { $0.clientNonce == nonce }
             }
-            if let turn = msg.turn, live?.turn == turn { live = nil }
-            if let i = messages.firstIndex(where: { $0.id == msg.id }) {
-                messages[i] = msg
+            if let turn = msg.turn, lives[msg.chat]?.turn == turn { lives[msg.chat] = nil }
+            var list = saved[msg.chat] ?? []
+            if let i = list.firstIndex(where: { $0.id == msg.id }) {
+                list[i] = msg
+            } else if let last = list.last, last.createdAt > msg.createdAt {
+                list.append(msg)
+                list.sort { $0.createdAt < $1.createdAt }
             } else {
-                messages.append(msg)
-                messages.sort { $0.createdAt < $1.createdAt }
+                list.append(msg)
             }
+            saved[msg.chat] = list
         case .turnStarted(let t):
-            guard t.chat == chat else { return }
-            live = LiveTurn(turn: t.turn, bot: t.bot, parts: [])
+            lives[t.chat] = LiveTurn(turn: t.turn, bot: t.bot, parts: [])
         case .delta(let d):
-            guard d.chat == chat, var l = live, l.turn == d.turn else { return }
+            guard var l = lives[d.chat], l.turn == d.turn else { return }
             if case .text(let p)? = l.parts.last {
                 l.parts[l.parts.count - 1] = .text(PartText(text: p.text + d.text))
             } else {
                 l.parts.append(.text(PartText(text: d.text)))
             }
-            live = l
+            lives[d.chat] = l
         case .tool(let t):
-            guard t.chat == chat, var l = live, l.turn == t.turn else { return }
+            guard var l = lives[t.chat], l.turn == t.turn else { return }
             if let i = l.parts.firstIndex(where: { if case .tool(let p) = $0 { p.id == t.id } else { false } }) {
                 if case .tool(let p) = l.parts[i] {
                     l.parts[i] = .tool(PartTool(id: p.id, name: p.name, status: t.status))
@@ -200,10 +204,9 @@ public final class ChatStore {
             } else {
                 l.parts.append(.tool(PartTool(id: t.id, name: t.name, status: t.status)))
             }
-            live = l
+            lives[t.chat] = l
         case .turnSnapshot(let s):
-            guard s.chat == chat else { return }
-            live = LiveTurn(turn: s.turn, bot: s.bot, parts: s.parts)
+            lives[s.chat] = LiveTurn(turn: s.turn, bot: s.bot, parts: s.parts)
         case .bot(let b):
             advance(b.rev)
             upsert(&bots, b.bot) { $0.id }
@@ -230,11 +233,10 @@ public final class ChatStore {
         case .card(let c):
             advance(c.rev)
             let card = c.card
-            guard card.chat == chat else { return }
             cards[card.id] = card
-            if var l = live, l.turn == card.turn, !l.parts.contains(.card(PartCard(id: card.id))) {
+            if var l = lives[card.chat], l.turn == card.turn, !l.parts.contains(.card(PartCard(id: card.id))) {
                 l.parts.append(.card(PartCard(id: card.id)))
-                live = l
+                lives[card.chat] = l
             }
         case .places(let p):
             advance(p.rev)
@@ -250,18 +252,15 @@ public final class ChatStore {
             for gone in d.chats {
                 latest[gone] = nil
                 unread.remove(gone)
+                saved[gone] = nil
+                lives[gone] = nil
             }
-            if let chat, d.chats.contains(chat) {
-                messages = []
-                pending = []
-                live = nil
-                cards = [:]
-            }
+            unconfirmed.removeAll { d.chats.contains($0.chat) }
+            cards = cards.filter { !d.chats.contains($0.value.chat) }
         case .messagesDeleted(let d):
             advance(d.rev)
             if let shown = latest[d.chat], d.ids.contains(shown.id) { latest[d.chat] = nil }
-            guard d.chat == chat else { return }
-            messages.removeAll { d.ids.contains($0.id) }
+            saved[d.chat]?.removeAll { d.ids.contains($0.id) }
         case .skillSuggestionsChanged(let s):
             advance(s.rev)
             skillSuggestionsChanges += 1

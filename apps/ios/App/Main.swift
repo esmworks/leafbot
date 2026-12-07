@@ -183,11 +183,9 @@ struct MainView: View {
     }
 
     /// A chat's history comes from the feed, from the start; so opening another chat connects again.
+    /// The store keeps every chat's messages from the one feed, so opening a chat shows them at once.
     func open(chat: String) {
-        let again = store.chat == chat
-        // The same chat opened again is on screen again, so its new words are read.
         store.select(chat: chat)
-        if !again { restart() }
     }
 
     func restart() {
