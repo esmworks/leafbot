@@ -33,6 +33,9 @@ aes = "0.8"
 ctr = "0.9"
 ghash = "0.5"
 hkdf = "0.12"
+# Makes the six-digit codes of a site's authenticator (TOTP) from the secret kept in the vault.
+hmac = "0.12"
+sha1 = "0.10"
 base64 = "0.22"
 # Reads the computer's screen pictures to tell when a bot keeps seeing the same screen.
 png = "0.18"

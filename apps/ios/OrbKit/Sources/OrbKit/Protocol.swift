@@ -4246,6 +4246,62 @@ public struct NewVaultKey: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/vault/logins`: a person's sign-in to a website; its password and authenticator secret are never sent
+/// back.
+public struct VaultLogin: Codable, Sendable, Equatable {
+    public var id: String
+    /// The site, like `example.com`; its subdomains share the login.
+    public var site: String
+    public var username: String
+    /// Whether it keeps an authenticator secret, from which `browser_code` makes the site's six-digit codes.
+    public var hasTotp: Bool
+    /// When to use it, in the person's words.
+    public var note: String?
+    public var createdAt: Int64
+    public var lastUsedAt: Int64?
+
+    public init(id: String, site: String, username: String, hasTotp: Bool, note: String? = nil, createdAt: Int64, lastUsedAt: Int64? = nil) {
+        self.id = id
+        self.site = site
+        self.username = username
+        self.hasTotp = hasTotp
+        self.note = note
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+public struct VaultLogins: Codable, Sendable, Equatable {
+    public var logins: [VaultLogin]
+
+    public init(logins: [VaultLogin]) {
+        self.logins = logins
+    }
+}
+
+/// `POST /api/vault/logins`: keeps a sign-in, in place of the one for the same site and username.
+public struct NewVaultLogin: Codable, Sendable, Equatable {
+    /// An address or a host; the site is taken from it.
+    public var site: String
+    public var username: String
+    /// Needed for a new login; left out, the one kept goes on.
+    public var password: String?
+    /// The authenticator secret (base32) or its `otpauth://` link; left out, the one kept goes on.
+    public var totp: String?
+    /// Takes the authenticator secret away.
+    public var removeTotp: Bool?
+    public var note: String?
+
+    public init(site: String, username: String, password: String? = nil, totp: String? = nil, removeTotp: Bool? = nil, note: String? = nil) {
+        self.site = site
+        self.username = username
+        self.password = password
+        self.totp = totp
+        self.removeTotp = removeTotp
+        self.note = note
+    }
+}
+
 /// `GET /api/catalog`: the ready-made bots and the skills any bot can take, in the language the app asks in.
 public struct Catalog: Codable, Sendable, Equatable {
     /// The ready-made bots shown first.

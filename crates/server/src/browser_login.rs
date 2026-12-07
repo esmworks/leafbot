@@ -1,0 +1,423 @@
+//! Signing in with the person's vault (`vault_logins`): the password and the authenticator's code are typed into the
+//! page by the server, so the bot never reads them, and only into a page of the login's own site, over https.
+//!
+//! Where the page is comes from the browser, not from the page's script, and is looked at again just before typing,
+//! so a page that moved away in between is given nothing. What is typed is put out of sight in what the bot is told
+//! afterwards (`browser::mask`), and no picture is taken while it shows in plain view.
+
+use crate::App;
+use crate::browser::{Session, page, script, with_page};
+use crate::browser_requests::REACT;
+use crate::cards::{self, Confirmed};
+use crate::mcp::{Caller, Tool};
+use crate::vault_logins::{self, Opened, is_loopback, site_has};
+use anyhow::{Context, bail};
+use i18n::{Key, Text};
+use protocol::{NewVaultLogin, VaultLogin};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+/// How long a password typed stays out of sight, and a code.
+const PASSWORD_HIDDEN: Duration = Duration::from_secs(24 * 3600);
+const CODE_HIDDEN: Duration = Duration::from_secs(600);
+/// How long a sign-in that asks for the username first is given to show the password field.
+const LATER_PASSWORD: Duration = Duration::from_secs(4);
+/// A code with less time left than this is not typed; the next one is waited for.
+const CODE_MARGIN: u64 = 4;
+
+pub fn is_tool(name: &str) -> bool {
+    matches!(name, "browser_login" | "browser_code" | "browser_save_password")
+}
+
+pub fn tools() -> Vec<Tool> {
+    let n = |what: &str| json!({ "type": "integer", "minimum": 1, "description": format!("The {what} field's number from the last read; found by itself when left out.") });
+    let account = json!({ "type": "string", "maxLength": 500, "description": "The username or email of the login to use, when there are several or none is kept yet." });
+    vec![
+        Tool {
+            name: "browser_login",
+            description: "Sign in on the page you are on with a login the person keeps in their vault: the server types the \
+                          username and password and presses Enter (submit false to leave that to you). You never see the \
+                          password. Only on the login's own site over https. With no login kept for the site, give account \
+                          (ask the person in the chat which username or email) and the person is asked for the password on \
+                          a card; it is kept in their vault. On a sign-in that asks for the username first, the password is \
+                          typed when its field comes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "username_n": n("username"),
+                    "password_n": n("password"),
+                    "account": account.clone(),
+                    "submit": { "type": "boolean" }
+                }
+            }),
+        },
+        Tool {
+            name: "browser_code",
+            description: "Type the six-digit code of the site's authenticator into the page, made from the secret the person \
+                          keeps with the site's login in their vault, and press Enter (submit false to leave that to you). \
+                          You never see the code.",
+            input_schema: json!({
+                "type": "object",
+                "properties": { "n": n("code"), "account": account.clone(), "submit": { "type": "boolean" } }
+            }),
+        },
+        Tool {
+            name: "browser_save_password",
+            description: "Keep the password now in a password field of the page (one the site suggested, or a new one you \
+                          set by its own generator) as the login's password in the person's vault, after they allow it on a \
+                          card. The value goes from the page to the vault; you never see it.",
+            input_schema: json!({
+                "type": "object",
+                "properties": { "n": { "type": "integer", "minimum": 1, "description": "The password field's number from the last read." }, "account": account },
+                "required": ["n"]
+            }),
+        },
+    ]
+}
+
+pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
+    let bot = caller.bot.as_str();
+    let account = args["account"].as_str().map(str::trim).filter(|a| !a.is_empty()).map(str::to_owned);
+    let submit = args["submit"].as_bool().unwrap_or(true);
+    let (url, host) = with_page(app, bot, async |s| here(s).await).await?;
+    if !secure(&url) {
+        bail!("The page is not on https, so nothing is typed into it from the vault.");
+    }
+    let logins = vault_logins::for_host(app, &caller.person, &host).await?;
+    match name {
+        "browser_login" => {
+            let login = match choose(&logins, account.as_deref(), "browser_login")? {
+                Some(l) => l.clone(),
+                None => match ask(app, caller, &host, account.as_deref()).await? {
+                    Ok(l) => l,
+                    Err(why) => return Ok(why),
+                },
+            };
+            let opened = vault_logins::open(app, &caller.person, &login.id).await?;
+            let user_n = args["username_n"].as_u64();
+            let pass_n = args["password_n"].as_u64();
+            let done = with_page(app, bot, async |s| sign_in(s, &opened, user_n, pass_n, submit).await).await?;
+            vault_logins::used(app, &login.id).await;
+            Ok(done)
+        }
+        "browser_code" => {
+            let with_code: Vec<VaultLogin> = logins.into_iter().filter(|l| l.has_totp).collect();
+            let Some(login) = choose(&with_code, account.as_deref(), "browser_code")? else {
+                bail!("No login for {host} in the person's vault keeps an authenticator secret; the person can add it to the login in the vault.");
+            };
+            let opened = vault_logins::open(app, &caller.person, &login.id).await?;
+            let secret = opened.totp.clone().context("the login keeps no authenticator secret")?;
+            let mut now = unix();
+            if crate::totp::left(now) < CODE_MARGIN {
+                tokio::time::sleep(Duration::from_secs(crate::totp::left(now))).await;
+                now = unix();
+            }
+            let code = crate::totp::code(&secret, now);
+            let n = args["n"].as_u64();
+            let done = with_page(app, bot, async |s| {
+                let field = match n {
+                    Some(n) => numbered(s, n).await?,
+                    None => found(s, CODE_FIELD).await?.context("No code field was found; give its number as n.")?,
+                };
+                check_field(s, &field, Kind::Code, &opened.view.site).await?;
+                s.hide.push((code.clone(), CODE_HIDDEN));
+                type_into(s, &field, &code, &opened.view.site).await?;
+                finish(s, submit, format!("The code for {} was typed.", opened.view.username)).await
+            })
+            .await?;
+            vault_logins::used(app, &login.id).await;
+            Ok(done)
+        }
+        "browser_save_password" => {
+            let n = args["n"].as_u64().context("n is needed")?;
+            let site = match logins.first() {
+                Some(l) => l.site.clone(),
+                None => vault_logins::site_of(&host, crate::connections::private_allowed(app, &caller.person)).map_err(|e| anyhow::anyhow!("No login can be kept for {host}: {e}"))?,
+            };
+            let (value, site) = with_page(app, bot, async |s| {
+                let field = numbered(s, n).await?;
+                check_field(s, &field, Kind::Password, &site).await?;
+                let r = s.call("Runtime.callFunctionOn", json!({ "objectId": field, "functionDeclaration": "function () { return this.value; }", "returnByValue": true })).await?;
+                let value = r["result"]["value"].as_str().unwrap_or_default().to_owned();
+                if value.is_empty() {
+                    bail!("Field {n} is empty; there is no password to keep.");
+                }
+                s.hide.push((value.clone(), PASSWORD_HIDDEN));
+                anyhow::Ok((value, site.clone()))
+            })
+            .await?;
+            let (site, username) = match choose(&logins, account.as_deref(), "browser_save_password")? {
+                Some(l) => (l.site.clone(), l.username.clone()),
+                None => match account {
+                    Some(a) => (site, a),
+                    None => bail!("No login for {host} is kept yet; give account, the username or email it is for."),
+                },
+            };
+            let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+            let question = Text::with(Key::VaultLoginSave, [("bot", bot_name(app, caller).await), ("username", username.clone()), ("site", site.clone())]).render(locale);
+            match cards::confirm(app, caller, &question, "", Key::VaultAllow.into(), Key::VaultDeny.into()).await? {
+                Confirmed::Yes => {}
+                Confirmed::Wrote(_) | Confirmed::No => return Ok("The person did not allow it; the password was not kept.".into()),
+                Confirmed::Expired => return Ok("Nobody answered; the password was not kept.".into()),
+            }
+            let new = NewVaultLogin { site, username: username.clone(), password: Some(value), ..Default::default() };
+            match vault_logins::put(app, &caller.person, &new).await {
+                Ok(l) => Ok(format!("The new password of {username} on {} is kept in the person's vault.", l.site)),
+                Err(why) => bail!("The password was not kept: {}", why.render(i18n::Locale::En)),
+            }
+        }
+        other => bail!("unknown tool {other}"),
+    }
+}
+
+async fn bot_name(app: &App, caller: &Caller) -> String {
+    app.hub.bot(&caller.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default()
+}
+
+fn unix() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Where the page is, as the browser has it: the top frame's address and host.
+async fn here(s: &mut Session) -> anyhow::Result<(String, String)> {
+    let tree = s.call("Page.getFrameTree", json!({})).await?;
+    let url = tree["frameTree"]["frame"]["url"].as_str().unwrap_or_default().to_owned();
+    let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
+    Ok((url, host))
+}
+
+/// https, or plain http on the person's own machine.
+fn secure(url: &str) -> bool {
+    match url::Url::parse(url) {
+        Ok(u) => u.scheme() == "https" || (u.scheme() == "http" && u.host_str().is_some_and(is_loopback)),
+        Err(_) => false,
+    }
+}
+
+/// The login to use: the one named, or the only one. `None` when none is kept for the site (or none by that name).
+fn choose<'a>(logins: &'a [VaultLogin], account: Option<&str>, tool: &str) -> anyhow::Result<Option<&'a VaultLogin>> {
+    if let Some(a) = account {
+        return Ok(logins.iter().find(|l| l.username.eq_ignore_ascii_case(a)));
+    }
+    match logins {
+        [] => Ok(None),
+        [one] => Ok(Some(one)),
+        many => {
+            let lines: Vec<String> = many
+                .iter()
+                .map(|l| match &l.note {
+                    Some(n) => format!("- {} ({}; when to use: {n})", l.username, l.site),
+                    None => format!("- {} ({})", l.username, l.site),
+                })
+                .collect();
+            bail!("The person keeps several logins for this site; call {tool} again with account set to one of:\n{}", lines.join("\n"))
+        }
+    }
+}
+
+/// With no login kept: the person is asked for the password of `account` on a masked card, and it is kept.
+async fn ask(app: &App, caller: &Caller, host: &str, account: Option<&str>) -> anyhow::Result<Result<VaultLogin, String>> {
+    let site = vault_logins::site_of(host, crate::connections::private_allowed(app, &caller.person)).map_err(|e| anyhow::anyhow!("No login can be kept for {host}: {e}"))?;
+    let Some(account) = account else {
+        return Ok(Err(format!(
+            "No login for {site} is kept in the person's vault. Ask the person in the chat which username or email to sign in with, then call browser_login again with account; they will be asked for the password on a card."
+        )));
+    };
+    let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+    let question = Text::with(Key::VaultLoginAsk, [("bot", bot_name(app, caller).await), ("username", account.to_owned()), ("site", site.clone())]).render(locale);
+    let Some(password) = cards::ask_secret(app, caller, &question, "").await? else {
+        return Ok(Err("The person did not give the password; nothing was typed.".into()));
+    };
+    let new = NewVaultLogin { site, username: account.to_owned(), password: Some(password), ..Default::default() };
+    match vault_logins::put(app, &caller.person, &new).await {
+        Ok(l) => Ok(Ok(l)),
+        Err(why) => bail!("The password was not kept: {}", why.render(i18n::Locale::En)),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Username,
+    Password,
+    Code,
+}
+
+/// The field of number `n`, as a handle of the browser's.
+async fn numbered(s: &mut Session, n: u64) -> anyhow::Result<String> {
+    found(s, &format!("return find({n});")).await?.with_context(|| crate::browser::gone(n))
+}
+
+/// The element a script gives, as a handle; none when it gives none.
+async fn found(s: &mut Session, body: &str) -> anyhow::Result<Option<String>> {
+    let r = s.call("Runtime.evaluate", json!({ "expression": script(body) })).await?;
+    Ok(r["result"]["objectId"].as_str().map(str::to_owned))
+}
+
+const VISIBLE: &str = "const seen = e => !!e && !e.disabled && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0);";
+
+const PASSWORD_FIELD: &str = "const seen = e => !!e && !e.disabled && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0);
+    return [...document.querySelectorAll('input[type=password]')].find(seen) || null;";
+
+const CODE_FIELD: &str = "const seen = e => !!e && !e.disabled && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0);
+    const fields = [...document.querySelectorAll('input')].filter(e => seen(e) && ['text', 'tel', 'number', 'password', ''].includes(e.type));
+    return fields.find(e => e.autocomplete === 'one-time-code') || fields.find(e => /otp|code|2fa|totp|token|pin/i.test(e.name + ' ' + e.id + ' ' + (e.getAttribute('aria-label') || '') + ' ' + e.placeholder)) || (fields.length === 1 ? fields[0] : null);";
+
+/// The username field that goes with password field `pass`, or on a page that asks for the username first, the one
+/// that looks like it.
+fn username_field(beside_password: bool) -> String {
+    let pick = if beside_password {
+        "const p = [...document.querySelectorAll('input[type=password]')].find(seen); if (!p) return null;
+         const scope = p.form || document;
+         const before = [...scope.querySelectorAll('input')].filter(e => seen(e) && ['text', 'email', 'tel', ''].includes(e.type) && (p.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING));
+         return before.pop() || null;"
+    } else {
+        "const fields = [...document.querySelectorAll('input')].filter(e => seen(e) && ['text', 'email', 'tel', ''].includes(e.type));
+         return fields.find(e => e.autocomplete === 'username' || e.autocomplete === 'email') || fields.find(e => e.type === 'email') || fields.find(e => /user|mail|login|account|identifier/i.test(e.name + ' ' + e.id)) || null;"
+    };
+    format!("{VISIBLE} {pick}")
+}
+
+/// Refuses a field that is not of the kind it is used as, by what the browser says of it, or whose form sends to
+/// another site.
+async fn check_field(s: &mut Session, field: &str, kind: Kind, site: &str) -> anyhow::Result<()> {
+    let node = s.call("DOM.describeNode", json!({ "objectId": field })).await?;
+    let node = &node["node"];
+    let attrs: Vec<&str> = node["attributes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let attr = |name: &str| attrs.chunks(2).find(|p| p[0].eq_ignore_ascii_case(name)).and_then(|p| p.get(1)).map(|v| v.to_ascii_lowercase());
+    if node["nodeName"].as_str() != Some("INPUT") {
+        bail!("That element is not a field to type into.");
+    }
+    let kind_of = attr("type").unwrap_or_else(|| "text".into());
+    let fits = match kind {
+        Kind::Username => matches!(kind_of.as_str(), "text" | "email" | "tel") && attr("role").as_deref() != Some("searchbox"),
+        Kind::Password => kind_of == "password",
+        Kind::Code => matches!(kind_of.as_str(), "text" | "tel" | "number" | "password"),
+    };
+    if !fits {
+        let what = match kind {
+            Kind::Username => "a username field",
+            Kind::Password => "a password field",
+            Kind::Code => "a code field",
+        };
+        bail!("That field ({kind_of}) is not {what}, so nothing from the vault is typed into it.");
+    }
+    let r = s.call("Runtime.callFunctionOn", json!({ "objectId": field, "functionDeclaration": "function () { return this.form ? this.form.action : ''; }", "returnByValue": true })).await?;
+    let action = r["result"]["value"].as_str().unwrap_or_default();
+    if !action.is_empty() && !action.to_ascii_lowercase().starts_with("javascript:") {
+        let goes = url::Url::parse(action).ok();
+        let ours = goes.as_ref().is_some_and(|u| secure(u.as_str()) && u.host_str().is_some_and(|h| site_has(site, h)));
+        if !ours {
+            bail!("The field's form sends to {action}, not to {site} over https, so nothing from the vault is typed into it.");
+        }
+    }
+    Ok(())
+}
+
+/// Types `text` into `field`, after making sure once more that the page is still on `site`.
+async fn type_into(s: &mut Session, field: &str, text: &str, site: &str) -> anyhow::Result<()> {
+    s.call("Runtime.callFunctionOn", json!({ "objectId": field, "functionDeclaration": "function () { this.scrollIntoView({ block: 'center' }); this.focus(); if (typeof this.select === 'function') this.select(); }" })).await?;
+    let (url, host) = here(s).await?;
+    if !secure(&url) || !site_has(site, &host) {
+        bail!("The page moved to {url} before anything was typed, so nothing was.");
+    }
+    s.call("Input.insertText", json!({ "text": text })).await?;
+    Ok(())
+}
+
+async fn press_enter(s: &mut Session) -> anyhow::Result<()> {
+    let key = |kind: &str| json!({ "type": kind, "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13, "text": "\r", "unmodifiedText": "\r" });
+    s.call("Input.dispatchKeyEvent", key("keyDown")).await?;
+    s.call("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13 })).await?;
+    Ok(())
+}
+
+/// Presses Enter when asked, and gives what was done and the page afterwards.
+async fn finish(s: &mut Session, submit: bool, done: String) -> anyhow::Result<String> {
+    s.quiet().await?;
+    if submit {
+        press_enter(s).await?;
+    }
+    let loaded = s.settle(REACT).await?;
+    let pressed = if submit { " Enter was pressed." } else { "" };
+    Ok(format!("{done}{pressed}\n\n{}", page(s, loaded).await?))
+}
+
+async fn sign_in(s: &mut Session, login: &Opened, user_n: Option<u64>, pass_n: Option<u64>, submit: bool) -> anyhow::Result<String> {
+    let site = login.view.site.as_str();
+    let (_, host) = here(s).await?;
+    if !site_has(site, &host) {
+        bail!("The page moved to {host}, which is not {site}; nothing was typed.");
+    }
+    let pass = match pass_n {
+        Some(n) => Some(numbered(s, n).await?),
+        None => found(s, PASSWORD_FIELD).await?,
+    };
+    let user = match user_n {
+        Some(n) => Some(numbered(s, n).await?),
+        None => found(s, &username_field(pass.is_some())).await?,
+    };
+    s.hide.push((login.password.clone(), PASSWORD_HIDDEN));
+    let who = &login.view.username;
+    if let Some(pass) = pass {
+        check_field(s, &pass, Kind::Password, site).await?;
+        if let Some(user) = &user {
+            check_field(s, user, Kind::Username, site).await?;
+            type_into(s, user, who, site).await?;
+        }
+        type_into(s, &pass, &login.password, site).await?;
+        let typed = if user.is_some() { format!("The username {who} and its password were typed.") } else { format!("The password of {who} was typed.") };
+        return finish(s, submit, typed).await;
+    }
+    // A sign-in that asks for the username first shows the password field after it is sent.
+    let user = user.context("No sign-in field was found on the page; give username_n and password_n.")?;
+    check_field(s, &user, Kind::Username, site).await?;
+    type_into(s, &user, who, site).await?;
+    s.quiet().await?;
+    press_enter(s).await?;
+    s.settle(REACT).await?;
+    let end = Instant::now() + LATER_PASSWORD;
+    let pass = loop {
+        if let Some(p) = found(s, PASSWORD_FIELD).await? {
+            break Some(p);
+        }
+        if Instant::now() >= end {
+            break None;
+        }
+        s.pump(Duration::from_millis(250)).await?;
+    };
+    let Some(pass) = pass else {
+        let now = page(s, true).await?;
+        return Ok(format!("The username {who} was typed and Enter pressed, but no password field came. If the page asks for it later, call browser_login again.\n\n{now}"));
+    };
+    check_field(s, &pass, Kind::Password, site).await?;
+    type_into(s, &pass, &login.password, site).await?;
+    finish(s, submit, format!("The username {who} was sent, then its password typed.")).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn login(username: &str, note: Option<&str>) -> VaultLogin {
+        VaultLogin { id: username.into(), site: "example.com".into(), username: username.into(), note: note.map(Into::into), ..Default::default() }
+    }
+
+    #[test]
+    fn a_login_is_chosen_by_its_account_or_as_the_only_one() {
+        let one = [login("ada@example.com", None)];
+        assert_eq!(choose(&one, None, "browser_login").unwrap().unwrap().username, "ada@example.com");
+        assert_eq!(choose(&one, Some("ADA@example.com"), "browser_login").unwrap().unwrap().username, "ada@example.com");
+        assert!(choose(&one, Some("bob"), "browser_login").unwrap().is_none());
+        assert!(choose(&[], None, "browser_login").unwrap().is_none());
+        let two = [login("ada", Some("work")), login("bob", None)];
+        let why = choose(&two, None, "browser_code").unwrap_err().to_string();
+        assert!(why.contains("browser_code again") && why.contains("- ada (example.com; when to use: work)") && why.contains("- bob (example.com)"), "{why}");
+    }
+
+    #[test]
+    fn only_https_or_the_persons_own_machine_is_signed_in_on() {
+        assert!(secure("https://example.com/login"));
+        assert!(secure("http://127.0.0.1:8080/") && secure("http://localhost/"));
+        assert!(!secure("http://example.com/login") && !secure("about:blank") && !secure("file:///etc/passwd"));
+    }
+}

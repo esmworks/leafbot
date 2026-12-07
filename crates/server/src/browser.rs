@@ -186,6 +186,8 @@ pub(crate) struct Session {
     pub(crate) chooser: Option<i64>,
     /// Where the browser the server started listens; none for the one on the bot's computer.
     port: Option<u16>,
+    /// Values typed in this step that the bot must not read back, and for how long (`browser_login`).
+    pub(crate) hide: Vec<(String, Duration)>,
     /// The tab driven, by its DevTools id, and the tabs in the order the bot was shown them (`browser_tabs`).
     pub(crate) target: String,
     pub(crate) tabs: Vec<String>,
@@ -206,6 +208,7 @@ impl Session {
             dialog_answer: None,
             dialogs: vec![],
             chooser: None,
+            hide: vec![],
             port,
             tabs: vec![target.clone()],
             target,
@@ -561,7 +564,13 @@ async fn launch_desktop(app: &App, bot: &str) -> anyhow::Result<Session> {
 #[derive(Default)]
 struct Slot {
     session: Option<Session>,
+    /// What the bot typed from the vault and must not read back, till when: kept here rather than with the session,
+    /// since the page that shows it may outlive the session (the computer's browser does).
+    hidden: Vec<(String, Instant)>,
 }
+
+/// What stands for a hidden value in what the bot is told.
+const HIDDEN: &str = "••••••";
 
 /// The browsers running now, one per bot at most.
 #[derive(Default)]
@@ -572,6 +581,20 @@ pub struct Browsers {
 impl Browsers {
     async fn slot(&self, bot: &str) -> Arc<Mutex<Slot>> {
         self.slots.lock().await.entry(bot.to_owned()).or_default().clone()
+    }
+
+    /// The values the bot must not read back now.
+    pub(crate) async fn hidden(&self, bot: &str) -> Vec<String> {
+        let slot = self.slots.lock().await.get(bot).cloned();
+        match slot {
+            Some(slot) => {
+                let mut slot = slot.lock().await;
+                let now = Instant::now();
+                slot.hidden.retain(|(_, until)| *until > now);
+                slot.hidden.iter().map(|(v, _)| v.clone()).collect()
+            }
+            None => vec![],
+        }
     }
 
     /// Closes the bot's browser, if it has one running.
@@ -656,12 +679,17 @@ pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&m
     let session = slot.session.as_mut().expect("just started");
     session.last_used = Instant::now();
     let done = work(session).await;
+    let now = Instant::now();
+    let typed: Vec<_> = session.hide.drain(..).map(|(v, span)| (v, now + span)).collect();
     // A step that failed part way still stops watching the page's requests.
     session.unwatch().await;
     if let Some(strays) = session.strays.as_mut() {
         strays.sweep(&app.http).await;
     }
     session.last_used = Instant::now();
+    slot.hidden.retain(|(_, until)| *until > now);
+    slot.hidden.extend(typed);
+    let session = slot.session.as_mut().expect("still there");
     if session.broken
         && let Some(dead) = slot.session.take()
     {
@@ -738,6 +766,7 @@ pub fn tools(local: bool) -> Vec<Tool> {
     .into_iter()
     .chain(crate::browser_steps::tools())
     .chain(crate::browser_tabs::tools())
+    .chain(crate::browser_login::tools())
     .collect()
 }
 
@@ -756,6 +785,26 @@ pub async fn enabled(app: &App, bot: &str) -> bool {
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
+    let done = run(app, caller, name, args).await;
+    let hidden = app.browsers.hidden(&caller.bot).await;
+    match done {
+        Ok(text) => Ok(mask(text, &hidden)),
+        Err(e) if hidden.is_empty() => Err(e),
+        Err(e) => Err(anyhow::anyhow!("{}", mask(format!("{e:#}"), &hidden))),
+    }
+}
+
+/// `text` with every value the bot must not read put out of sight.
+fn mask(mut text: String, hidden: &[String]) -> String {
+    for value in hidden.iter().filter(|v| v.chars().count() >= 4) {
+        if text.contains(value.as_str()) {
+            text = text.replace(value.as_str(), HIDDEN);
+        }
+    }
+    text
+}
+
+async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
     if !enabled(app, &caller.bot).await {
         bail!("This bot has no browser; its owner can turn one on in the bot's page.");
     }
@@ -831,7 +880,11 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             .await
         }
         "browser_screenshot" => {
+            let hidden = app.browsers.hidden(bot).await;
             let png = with_page(app, bot, async |s| {
+                if shows_hidden(s, &hidden).await? {
+                    bail!("The page shows something typed from the vault in plain view, so no picture is taken of it; read the page instead.");
+                }
                 let _ = s.call("Page.bringToFront", json!({})).await;
                 let r = s.call("Page.captureScreenshot", json!({ "format": "png" })).await?;
                 let data = r["data"].as_str().context("The browser sent no picture.")?;
@@ -888,6 +941,17 @@ pub(crate) async fn prepare_field(s: &mut Session, n: u64, text: &str) -> anyhow
 
 pub(crate) fn gone(n: u64) -> String {
     format!("Element {n} is not on the page any more; call browser_read for the current numbers.")
+}
+
+/// Whether the page shows a hidden value where a picture would catch it: in its text or in a field that does not
+/// cover what it holds. The values are compared here, so they never go into the page.
+async fn shows_hidden(s: &mut Session, hidden: &[String]) -> anyhow::Result<bool> {
+    if hidden.is_empty() {
+        return Ok(false);
+    }
+    let shown = s.eval("JSON.stringify([document.body ? document.body.innerText : '', ...[...document.querySelectorAll('input, textarea')].filter(e => e.type !== 'password').map(e => e.value)])").await?;
+    let shown: Vec<String> = serde_json::from_str(&shown).unwrap_or_default();
+    Ok(hidden.iter().any(|v| shown.iter().any(|t| t.contains(v.as_str()))))
 }
 
 /// Saves the picture as a file of the person's and puts it in the chat as a message of the bot's.
