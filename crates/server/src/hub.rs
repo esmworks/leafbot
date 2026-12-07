@@ -160,6 +160,12 @@ pub struct ImportRoutine {
     pub timezone: String,
     pub last_run_at: Option<i64>,
     pub created_at: i64,
+    pub steps: Vec<protocol::RoutineStep>,
+    pub settings: protocol::RoutineSettings,
+    pub layout: std::collections::BTreeMap<String, protocol::FlowPoint>,
+    pub notes: Vec<protocol::FlowNote>,
+    /// The instruction as an import before inputs came over wrote it: its inputs' values in place of their names.
+    pub baked_prompt: String,
 }
 
 #[derive(Debug)]
@@ -199,6 +205,8 @@ pub struct Written {
     /// Notes that were always given in the earlier Leaf Bot app but did not fit the budget here; they come in found by search.
     pub notes_unpinned: usize,
     pub routines: usize,
+    /// Routines an earlier import brought without their steps and settings, given them now.
+    pub routines_filled: usize,
 }
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
@@ -1139,8 +1147,36 @@ impl Hub {
         }
         let mut routine_chats = vec![];
         for r in &data.routines {
-            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM routines WHERE id = ?").bind(&r.id).fetch_optional(&mut *tx).await?;
-            if exists.is_some() {
+            let kept = sqlx::query(&format!("SELECT {} FROM routines WHERE id = ?", crate::routines::COLUMNS)).bind(&r.id).fetch_optional(&mut *tx).await?;
+            if let Some(row) = kept {
+                // An earlier import brought it without its steps and settings; it gets them while nobody changed it.
+                let (whose, mut routine) = crate::routines::from_row(&row)?;
+                let plain = protocol::RoutineSettings { missed: protocol::Missed::Skip, ..Default::default() };
+                let untouched = whose == owner && !routine.enabled && routine.steps.is_empty() && routine.settings == plain && routine.layout.is_empty() && routine.notes.is_empty();
+                let adds = !r.steps.is_empty() || r.settings != plain || !r.layout.is_empty() || !r.notes.is_empty() || r.prompt != r.baked_prompt;
+                if !(untouched && adds) {
+                    continue;
+                }
+                if routine.prompt == r.baked_prompt {
+                    routine.prompt = r.prompt.clone();
+                }
+                routine.steps = r.steps.clone();
+                routine.settings = r.settings.clone();
+                routine.layout = r.layout.clone();
+                routine.notes = r.notes.clone();
+                sqlx::query("UPDATE routines SET prompt = ?, steps = ?, settings = ?, layout = ?, notes = ?, updated_at = ? WHERE id = ?")
+                    .bind(&routine.prompt)
+                    .bind(serde_json::to_string(&routine.steps)?)
+                    .bind(serde_json::to_string(&routine.settings)?)
+                    .bind(serde_json::to_string(&routine.layout)?)
+                    .bind(serde_json::to_string(&routine.notes)?)
+                    .bind(now_ms())
+                    .bind(&routine.id)
+                    .execute(&mut *tx)
+                    .await?;
+                crate::routines::keep_version(&mut tx, &routine).await?;
+                events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Routine { rev, routine: Box::new(routine) }).await?);
+                written.routines_filled += 1;
                 continue;
             }
             let chat = protocol::Chat { id: r.chat.clone(), title: r.name.clone(), bot: r.bot.clone(), routine: Some(r.id.clone()), ..Default::default() };
@@ -1151,8 +1187,9 @@ impl Hub {
                 routine_chats.push(chat.id.clone());
             }
             sqlx::query(
-                "INSERT INTO routines (id, owner, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)",
+                "INSERT INTO routines (id, owner, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, created_at, updated_at,
+                                       steps, settings, layout, notes)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&r.id)
             .bind(owner)
@@ -1165,6 +1202,10 @@ impl Hub {
             .bind(r.last_run_at)
             .bind(r.created_at)
             .bind(now_ms())
+            .bind(serde_json::to_string(&r.steps)?)
+            .bind(serde_json::to_string(&r.settings)?)
+            .bind(serde_json::to_string(&r.layout)?)
+            .bind(serde_json::to_string(&r.notes)?)
             .execute(&mut *tx)
             .await?;
             let routine = protocol::Routine {
@@ -1178,13 +1219,13 @@ impl Hub {
                 enabled: false,
                 next_run_at: None,
                 last_run_at: r.last_run_at,
-                steps: Vec::new(),
-                // As the table keeps a routine saved without settings.
-                settings: protocol::RoutineSettings { missed: protocol::Missed::Skip, ..Default::default() },
+                steps: r.steps.clone(),
+                settings: r.settings.clone(),
                 webhook: None,
-                layout: Default::default(),
-                notes: Vec::new(),
+                layout: r.layout.clone(),
+                notes: r.notes.clone(),
             };
+            crate::routines::keep_version(&mut tx, &routine).await?;
             events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Routine { rev, routine: Box::new(routine) }).await?);
             written.routines += 1;
         }

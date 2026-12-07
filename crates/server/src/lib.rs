@@ -30,6 +30,8 @@ pub mod hosted;
 pub mod group_chats;
 pub mod hub;
 pub mod leafbot;
+/// The languages a report can be read in.
+pub use i18n::Locale;
 pub mod mcp;
 pub mod meetings;
 pub mod threads;

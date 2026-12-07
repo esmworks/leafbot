@@ -1,0 +1,428 @@
+//! Leaf Bot's routines as this server's: the instruction and schedule, the steps after it, the values it runs with,
+//! how it runs, and its flow view. What cannot come over as it was is named in the report; a run's steps come over
+//! whole or not at all, as a run that leaves one out does something else.
+
+use super::{Report, Unpacked, millis, str_of};
+use crate::hub::ImportRoutine;
+use anyhow::Context;
+use i18n::Key;
+use protocol::{FlowNote, FlowPoint, Missed, Otherwise, RoutineInput, RoutineSettings, RoutineStep, RunPlace, STEP_END, Schedule, StepKind, StepWhen};
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// What a routine needs to know of a bot of the backup.
+pub(super) struct BotFact {
+    /// The Leaf Bot id of the bot's person.
+    pub whose: String,
+    pub engine: String,
+    pub archived: bool,
+}
+
+const STEPS_COMMAND: Key = Key::ImportLostStepsCommand;
+const STEPS_EVENT: Key = Key::ImportLostStepsEvent;
+const STEPS_CONDITION: Key = Key::ImportLostStepsCondition;
+const STEPS_BACK: Key = Key::ImportLostStepsBack;
+const STEPS_BOT: Key = Key::ImportLostStepsBot;
+const STEPS_OTHER: Key = Key::ImportLostStepsOther;
+/// What a routine had in Leaf Bot and holds here too, in the settings this server keeps for a routine imported
+/// without them.
+fn plain_settings() -> RoutineSettings {
+    RoutineSettings { missed: Missed::Skip, ..Default::default() }
+}
+
+/// Leaf Bot's schedule, when this server can run it as it ran there; otherwise `Unknown`, which never runs until
+/// the person gives it a schedule.
+pub(super) fn schedule(v: Option<&Value>) -> Schedule {
+    let Some(o) = v.and_then(Value::as_object) else { return Schedule::Unknown };
+    let text = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_owned);
+    let number = |k: &str| o.get(k).and_then(Value::as_u64);
+    let has = |k: &str| o.get(k).is_some_and(|v| !v.is_null());
+    let mapped = match o.get("type").and_then(Value::as_str) {
+        Some("hourly") => number("minute").and_then(|m| u8::try_from(m).ok()).map(|minute| Schedule::Hourly { minute }),
+        Some("daily") => text("time").map(|time| Schedule::Daily { time }),
+        Some("weekdays") => text("time").map(|time| Schedule::Weekdays { time }),
+        // Every few weeks cannot be said here; every week would run it more often than the person chose.
+        Some("weekly") if number("weeks").unwrap_or(1) <= 1 => {
+            let days = o.get("days").and_then(Value::as_array).map(|d| d.iter().filter_map(|x| x.as_u64()?.try_into().ok()).collect());
+            days.zip(text("time")).map(|(days, time)| Schedule::Weekly { days, time })
+        }
+        Some("monthly") => number("day").and_then(|d| u8::try_from(d).ok()).zip(text("time")).map(|(day, time)| Schedule::Monthly { day, time }),
+        // Nor can an interval held to some days or hours.
+        Some("interval") if !has("days") && !has("from") && !has("to") => {
+            number("minutes").and_then(|m| u32::try_from(m).ok()).map(|minutes| Schedule::Interval { minutes })
+        }
+        Some("cron") => text("expr").map(|expr| Schedule::Cron { expr }),
+        _ => None,
+    };
+    match mapped {
+        Some(s) if crate::schedule::check(&s).is_ok() => s,
+        _ => Schedule::Unknown,
+    }
+}
+
+
+/// `{{name}}` in a routine's instruction, with the default its inputs gave it.
+pub(super) fn fill_inputs(text: &str, inputs: Option<&Value>) -> String {
+    let Some(inputs) = inputs.and_then(Value::as_object) else { return text.into() };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        match inputs.get(after[..end].trim()).and_then(Value::as_str) {
+            Some(value) => out.push_str(value),
+            None => out.push_str(&rest[start..start + 2 + end + 2]),
+        }
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The routines that the bot's own person set up (or that predate people), by whose they are: a routine runs in
+/// one person's name, and here only on their own bot. Each comes in off, with a chat of its own.
+pub(super) fn read_routines(unpacked: &Unpacked, bots: &HashMap<String, BotFact>, report: &mut Report) -> anyhow::Result<Vec<(String, ImportRoutine)>> {
+    let mut routines = vec![];
+    for r in unpacked.rows("routines")? {
+        let Some((bot, fact)) = str_of(&r, "botId").and_then(|b| bots.get(&b).map(|f| (b, f))) else { continue };
+        let whose = fact.whose.clone();
+        if str_of(&r, "createdByUserId").is_some_and(|u| u != whose) {
+            continue;
+        }
+        let id = str_of(&r, "id").context("a routine without an id")?;
+        let name: String = str_of(&r, "name").unwrap_or_default().trim().chars().take(100).collect();
+        let name = if name.is_empty() { "Routine".to_owned() } else { name };
+        let written = str_of(&r, "prompt").unwrap_or_default().trim().to_owned();
+        // What an import before inputs came over wrote as the instruction, which a second import may fill in.
+        let baked_prompt = fill_inputs(&written, r.get("inputs"));
+        let mut lost = vec![];
+        if written.is_empty() || written.chars().count() > 20_000 {
+            lost.push(Key::ImportLostInstruction);
+            report.routines_changed.push((name, lost));
+            continue;
+        }
+        let schedule = schedule(r.get("schedule"));
+        if schedule == Schedule::Unknown {
+            lost.push(Key::ImportLostSchedule);
+        }
+        let timezone = str_of(&r, "timezone").filter(|tz| crate::schedule::time_zone(tz).is_ok()).unwrap_or_else(|| {
+            lost.push(Key::ImportLostTimeZone);
+            "UTC".into()
+        });
+        let set = |k: &str| r.get(k).is_some_and(|v| !v.is_null() && v != &Value::Bool(false) && v.as_str() != Some("") && v.as_array().is_none_or(|a| !a.is_empty()));
+
+        let others: HashSet<String> = bots.iter().filter(|(_, f)| f.whose == whose && !f.archived).map(|(id, _)| id.clone()).collect();
+        let steps = match r.get("steps").and_then(Value::as_array).filter(|s| !s.is_empty()) {
+            None => vec![],
+            Some(old) => steps(old, &bot, &others, &mut lost).unwrap_or_else(|why| {
+                lost.push(why);
+                vec![]
+            }),
+        };
+        let (settings, inputs_kept) = settings(&r, &mut lost);
+        let mut settings = settings;
+        if settings.report_only && crate::routines::checked_look_on(&fact.engine, &bot, &settings, &steps).is_err() {
+            settings.report_only = false;
+            lost.push(Key::ImportLostReportOnly);
+        }
+        if set("condition") || set("check") {
+            lost.push(Key::ImportLostCheck);
+        }
+        if ["webhookToken", "emailTrigger", "slackTrigger", "slackReaction", "teamsTrigger", "whatsappGroup", "whatsappPeople", "tableTrigger", "calendarTrigger"]
+            .iter()
+            .any(|k| set(k))
+        {
+            lost.push(Key::ImportLostTriggers);
+        }
+        if set("slackChannel") {
+            lost.push(Key::ImportLostSlack);
+        }
+        // The boxes' places name steps, so they go with them.
+        let had_steps = r.get("steps").and_then(Value::as_array).is_some_and(|s| !s.is_empty());
+        let layout = if had_steps && steps.is_empty() { BTreeMap::new() } else { layout(r.get("flowLayout")) };
+        let notes = notes(r.get("flowNotes"), &mut lost);
+        if !lost.is_empty() {
+            report.routines_changed.push((name.clone(), lost));
+        }
+        let created_at = millis(r.get("createdAt")).unwrap_or_else(crate::now_ms);
+        routines.push((whose, ImportRoutine {
+            chat: format!("routine-{id}"),
+            id,
+            bot,
+            name,
+            prompt: if inputs_kept { written } else { baked_prompt.clone() },
+            baked_prompt,
+            schedule,
+            timezone,
+            last_run_at: millis(r.get("lastRunAt")),
+            created_at,
+            steps,
+            settings,
+            layout,
+            notes,
+        }));
+    }
+    Ok(routines)
+}
+
+/// Leaf Bot's steps as this server's, or why they cannot come over.
+fn steps(old: &[Value], own_bot: &str, others: &HashSet<String>, lost: &mut Vec<Key>) -> Result<Vec<RoutineStep>, Key> {
+    let ids: Vec<&str> = old.iter().map(|s| s.get("id").and_then(Value::as_str).map_or("", str::trim)).collect();
+    let mut out = Vec::with_capacity(old.len());
+    let mut own_model = false;
+    for (i, s) in old.iter().enumerate() {
+        let Some(s) = s.as_object() else { return Err(STEPS_OTHER) };
+        let text = |k: &str| s.get(k).and_then(Value::as_str).unwrap_or("").trim().to_owned();
+        // A route to this step or one before it goes back, which runs here go only forward.
+        let route = |k: &str| -> Result<Option<String>, Key> {
+            match s.get(k).and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) {
+                None => Ok(None),
+                Some(t) if t != STEP_END && ids[..=i].contains(&t) => Err(STEPS_BACK),
+                Some(t) => Ok(Some(t.to_owned())),
+            }
+        };
+        let number = |k: &str| s.get(k).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+        let mut step = RoutineStep { id: ids[i].to_owned(), next: route("next")?, ..Default::default() };
+        match s.get("kind").and_then(Value::as_str) {
+            Some("agent") => {
+                step.kind = StepKind::Agent;
+                step.prompt = text("prompt");
+                step.bot = Some(text("bot")).filter(|b| !b.is_empty() && b != own_bot);
+                if step.bot.as_ref().is_some_and(|b| !others.contains(b)) {
+                    return Err(STEPS_BOT);
+                }
+                step.on_error = route("onError")?;
+                own_model |= !text("model").is_empty();
+            }
+            Some("approval") => {
+                step.kind = StepKind::Approval;
+                step.question = text("question");
+                step.days = Some(number("timeoutDays").unwrap_or(7));
+                step.on_reject = route("onReject")?;
+            }
+            Some("notify") => {
+                step.kind = StepKind::Notify;
+                step.text = text("text");
+                step.with_before = s.get("withBefore").and_then(Value::as_bool).unwrap_or(true);
+            }
+            Some("wait") if s.get("on").and_then(Value::as_str) == Some("time") => {
+                step.kind = StepKind::Wait;
+                step.minutes = Some(number("minutes").unwrap_or(60));
+            }
+            Some("wait") => return Err(STEPS_EVENT),
+            Some("fetch") => {
+                step.kind = StepKind::Fetch;
+                step.url = text("url");
+                step.on_error = route("onError")?;
+            }
+            Some("extract") => {
+                step.kind = StepKind::Extract;
+                step.fields = s.get("fields").and_then(Value::as_str).unwrap_or("").to_owned();
+                step.on_error = route("onError")?;
+            }
+            Some("command") => return Err(STEPS_COMMAND),
+            _ => return Err(STEPS_OTHER),
+        }
+        if let Some(w) = s.get("when").and_then(Value::as_object) {
+            let contains = w.get("contains").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+            let filter = w.get("filter").and_then(Value::as_str).unwrap_or("").trim();
+            let otherwise = match w.get("otherwise").and_then(Value::as_str).unwrap_or("skip") {
+                "skip" => Otherwise::Skip,
+                "end" => Otherwise::End,
+                _ => return Err(STEPS_CONDITION),
+            };
+            // A JSON filter, or none at all ("something reached it"), is not said here.
+            if contains.is_empty() || !filter.is_empty() {
+                return Err(STEPS_CONDITION);
+            }
+            step.when = Some(StepWhen { contains, absent: w.get("absent").and_then(Value::as_bool).unwrap_or(false), otherwise });
+        }
+        out.push(step);
+    }
+    let shaped = crate::routines::shaped_steps(own_bot, &out, others).map_err(|_| STEPS_OTHER)?;
+    if own_model {
+        lost.push(Key::ImportLostStepModel);
+    }
+    Ok(shaped)
+}
+
+/// How the routine ran, and whether its inputs came with it (otherwise their values are written into its
+/// instruction). A setting this server would refuse is left out on its own, so the others still come.
+fn settings(r: &Map<String, Value>, lost: &mut Vec<Key>) -> (RoutineSettings, bool) {
+    let on = |k: &str| r.get(k).and_then(Value::as_bool).unwrap_or(false);
+    let text = |k: &str| str_of(r, k).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    let alone = |one: RoutineSettings| crate::routines::checked_settings(&one).is_ok();
+    let mut s = RoutineSettings {
+        ends_on: text("endsOn"),
+        inputs: r
+            .get("inputs")
+            .and_then(Value::as_object)
+            .map(|m| m.iter().map(|(k, v)| RoutineInput { name: k.clone(), value: v.as_str().unwrap_or_default().to_owned() }).collect())
+            .unwrap_or_default(),
+        missed: if str_of(r, "missed").as_deref() == Some("skip") { Missed::Skip } else { Missed::Run },
+        carry_report: on("carryReport"),
+        on_startup: on("onStartup"),
+        model: text("model"),
+        watch_url: text("watchUrl"),
+        report_only: on("reportOnly"),
+        // Leaf Bot ran a routine in the bot's main conversation unless told otherwise.
+        run_in: if r.get("inMain") == Some(&Value::Bool(false)) { RunPlace::Own } else { RunPlace::Chat },
+    };
+    let mut inputs_kept = true;
+    if !alone(RoutineSettings { inputs: s.inputs.clone(), ..Default::default() }) {
+        s.inputs.clear();
+        inputs_kept = false;
+        lost.push(Key::ImportLostInputs);
+    }
+    if !alone(RoutineSettings { ends_on: s.ends_on.clone(), ..Default::default() }) {
+        s.ends_on = None;
+        lost.push(Key::ImportLostLastDay);
+    }
+    if !alone(RoutineSettings { model: s.model.clone(), ..Default::default() }) {
+        s.model = None;
+        lost.push(Key::ImportLostModel);
+    }
+    if !alone(RoutineSettings { watch_url: s.watch_url.clone(), ..Default::default() }) {
+        s.watch_url = None;
+        lost.push(Key::ImportLostWatchUrl);
+    }
+    match crate::routines::checked_settings(&s) {
+        Ok(s) => (s, inputs_kept),
+        Err(_) => {
+            lost.push(Key::ImportLostSettings);
+            (plain_settings(), false)
+        }
+    }
+}
+
+/// Where the flow view's boxes sat; places this server would not keep are left to it.
+fn layout(v: Option<&Value>) -> BTreeMap<String, FlowPoint> {
+    v.and_then(|v| serde_json::from_value(v.clone()).ok())
+        .and_then(|l| crate::routines::checked_layout(l).ok())
+        .unwrap_or_default()
+}
+
+/// The notes written on the flow view.
+fn notes(v: Option<&Value>, lost: &mut Vec<Key>) -> Vec<FlowNote> {
+    let Some(v) = v.filter(|v| v.as_array().is_some_and(|a| !a.is_empty())) else { return vec![] };
+    match serde_json::from_value(v.clone()).ok().and_then(|n| crate::routines::checked_notes(n).ok()) {
+        Some(notes) => notes,
+        None => {
+            lost.push(Key::ImportLostFlowNotes);
+            vec![]
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_schedules_that_run_as_they_did_come_over() {
+        let s = |v: Value| schedule(Some(&v));
+        assert_eq!(s(json!({ "type": "daily", "time": "09:00" })), Schedule::Daily { time: "09:00".into() });
+        assert_eq!(s(json!({ "type": "weekly", "days": [1, 3], "time": "08:30" })), Schedule::Weekly { days: vec![1, 3], time: "08:30".into() });
+        assert_eq!(s(json!({ "type": "weekly", "days": [5], "time": "10:00", "weeks": 2, "anchor": "2026-11-06" })), Schedule::Unknown);
+        assert_eq!(s(json!({ "type": "interval", "minutes": 30 })), Schedule::Interval { minutes: 30 });
+        assert_eq!(s(json!({ "type": "interval", "minutes": 30, "from": "09:00", "to": "17:00" })), Schedule::Unknown);
+        assert_eq!(s(json!({ "type": "once", "date": "2026-12-24", "time": "09:00" })), Schedule::Unknown);
+        assert_eq!(s(json!({ "type": "unscheduled" })), Schedule::Unknown);
+        assert_eq!(s(json!({ "type": "daily", "time": "25:00" })), Schedule::Unknown);
+    }
+
+    #[test]
+    fn a_routines_inputs_fill_its_instruction() {
+        let inputs = json!({ "konu": "İzmir", "x": "1" });
+        assert_eq!(fill_inputs("{{konu}} ve {{ x }}, {{yok}} {{", Some(&inputs)), "İzmir ve 1, {{yok}} {{");
+        assert_eq!(fill_inputs("sade", None), "sade");
+    }
+
+    fn read(old: Value) -> (Result<Vec<RoutineStep>, Key>, Vec<Key>) {
+        let others: HashSet<String> = ["b-other".to_owned()].into();
+        let mut lost = vec![];
+        let steps = steps(old.as_array().unwrap(), "b-own", &others, &mut lost);
+        (steps, lost)
+    }
+
+    #[test]
+    fn steps_come_over_with_their_routes_and_conditions() {
+        let (steps, lost) = read(json!([
+            { "id": "draft", "kind": "agent", "prompt": "Yaz", "model": "opus", "bot": "b-other", "onError": "tell", "next": "" },
+            { "id": "ask", "kind": "approval", "question": "Göndereyim mi?", "timeoutDays": 3, "onReject": "end2",
+              "when": { "contains": "taslak", "filter": "", "absent": false, "otherwise": "end" } },
+            { "id": "wait", "kind": "wait", "on": "time", "minutes": 30, "filter": "", "timeoutDays": 7 },
+            { "id": "page", "kind": "fetch", "url": "https://example.com/{{konu}}" },
+            { "id": "pick", "kind": "extract", "fields": "fiyat=data.price" },
+            { "id": "tell", "kind": "notify", "text": "Bitti", "next": "end" },
+            { "id": "end2", "kind": "notify", "text": "Vazgeçildi", "withBefore": false }
+        ]));
+        let steps = steps.unwrap();
+        assert_eq!(lost, [Key::ImportLostStepModel]);
+        assert_eq!(steps.iter().map(|s| s.kind).collect::<Vec<_>>(), [
+            StepKind::Agent,
+            StepKind::Approval,
+            StepKind::Wait,
+            StepKind::Fetch,
+            StepKind::Extract,
+            StepKind::Notify,
+            StepKind::Notify
+        ]);
+        assert_eq!((steps[0].bot.as_deref(), steps[0].on_error.as_deref(), steps[0].next.as_deref()), (Some("b-other"), Some("tell"), None));
+        assert_eq!((steps[1].days, steps[1].on_reject.as_deref()), (Some(3), Some("end2")));
+        assert_eq!(steps[1].when, Some(StepWhen { contains: "taslak".into(), absent: false, otherwise: Otherwise::End }));
+        assert_eq!(steps[2].minutes, Some(30));
+        assert_eq!((steps[5].with_before, steps[5].next.as_deref()), (true, Some("end")));
+        assert!(!steps[6].with_before);
+    }
+
+    #[test]
+    fn steps_this_server_cannot_run_as_they_ran_stay_behind_whole() {
+        let one = |s: Value| read(json!([{ "id": "a", "kind": "notify", "text": "x" }, s])).0;
+        assert_eq!(one(json!({ "id": "b", "kind": "command", "command": "ls" })), Err(STEPS_COMMAND));
+        assert_eq!(one(json!({ "id": "b", "kind": "wait", "on": "webhook" })), Err(STEPS_EVENT));
+        assert_eq!(one(json!({ "id": "b", "kind": "notify", "text": "x", "next": "a" })), Err(STEPS_BACK));
+        assert_eq!(one(json!({ "id": "b", "kind": "notify", "text": "x", "next": "b" })), Err(STEPS_BACK));
+        assert_eq!(one(json!({ "id": "b", "kind": "notify", "text": "x", "when": { "contains": "", "filter": "status=ok" } })), Err(STEPS_CONDITION));
+        assert_eq!(one(json!({ "id": "b", "kind": "notify", "text": "x", "when": { "contains": "ok", "otherwise": "goto", "goto": "a" } })), Err(STEPS_CONDITION));
+        assert_eq!(one(json!({ "id": "b", "kind": "agent", "prompt": "x", "bot": "b-gone" })), Err(STEPS_BOT));
+        assert_eq!(one(json!({ "id": "b", "kind": "fetch", "url": "ftp://example.com" })), Err(STEPS_OTHER));
+        assert_eq!(one(json!({ "kind": "notify", "text": "x" })), Err(STEPS_OTHER));
+        // The routine's own bot named on a step is the routine's own.
+        assert!(one(json!({ "id": "b", "kind": "agent", "prompt": "x", "bot": "b-own" })).unwrap()[1].bot.is_none());
+    }
+
+    #[test]
+    fn settings_come_over_and_one_this_server_refuses_stays_behind_alone() {
+        let row = |v: Value| v.as_object().unwrap().clone();
+        let mut lost = vec![];
+        let (s, inputs) = settings(
+            &row(json!({ "inputs": { "konu": "İzmir" }, "endsOn": "2027-01-31", "missed": "skip", "carryReport": true, "onStartup": true,
+                         "model": "claude-opus-4-1", "watchUrl": "https://example.com/fiyat", "reportOnly": true, "inMain": false })),
+            &mut lost,
+        );
+        assert!(inputs && lost.is_empty(), "{lost:?}");
+        assert_eq!(s, RoutineSettings {
+            ends_on: Some("2027-01-31".into()),
+            inputs: vec![RoutineInput { name: "konu".into(), value: "İzmir".into() }],
+            missed: Missed::Skip,
+            carry_report: true,
+            on_startup: true,
+            model: Some("claude-opus-4-1".into()),
+            watch_url: Some("https://example.com/fiyat".into()),
+            report_only: true,
+            run_in: RunPlace::Own,
+        });
+
+        let mut lost = vec![];
+        let (s, inputs) = settings(&row(json!({ "endsOn": "someday", "watchUrl": "ftp://example.com", "missed": "run", "inMain": true })), &mut lost);
+        assert!(inputs);
+        assert_eq!(lost, [Key::ImportLostLastDay, Key::ImportLostWatchUrl]);
+        assert_eq!((s.ends_on, s.watch_url, s.missed, s.run_in), (None, None, Missed::Run, RunPlace::Chat));
+    }
+}

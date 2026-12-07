@@ -69,11 +69,11 @@ const WATCHED_SHOWN: usize = 4000;
 /// How long the scheduler waits for a watched page.
 const WATCH_READ: Duration = Duration::from_secs(20);
 
-const COLUMNS: &str = "id, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, owner, steps, settings, webhook, layout, notes";
+pub(crate) const COLUMNS: &str = "id, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, owner, steps, settings, webhook, layout, notes";
 /// Routines of people removed from the server wait; their runs come again if the person does.
 pub(crate) const RUNNABLE: &str = "owner NOT IN (SELECT id FROM people WHERE removed_at IS NOT NULL)";
 
-fn from_row(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<(String, Routine)> {
+pub(crate) fn from_row(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<(String, Routine)> {
     let routine = Routine {
         id: r.get(0),
         bot: r.get(1),
@@ -133,6 +133,21 @@ fn step_problem(key: Key, n: usize) -> Error {
 
 /// The steps as they are saved, or why they cannot be. A route goes only forward, so a run always ends.
 async fn checked_steps(app: &App, owner: &str, own_bot: &str, steps: &[RoutineStep]) -> Result<Vec<RoutineStep>, Error> {
+    // The other bots a step may ask: the owner's own, not archived.
+    let mut others = std::collections::HashSet::new();
+    for id in steps.iter().filter_map(|s| s.bot.as_deref().map(str::trim)).filter(|b| !b.is_empty() && *b != own_bot) {
+        if let Some((whose, b)) = app.hub.bot(id).await?
+            && whose == owner
+            && b.archived != Some(true)
+        {
+            others.insert(id.to_owned());
+        }
+    }
+    shaped_steps(own_bot, steps, &others)
+}
+
+/// The steps as they are saved, or why they cannot be, with the other bots a step may ask given.
+pub(crate) fn shaped_steps(own_bot: &str, steps: &[RoutineStep], others: &std::collections::HashSet<String>) -> Result<Vec<RoutineStep>, Error> {
     if steps.len() > STEPS_MAX {
         return Err(Error::Refused(Text::with(Key::RoutineStepsMax, [("max", STEPS_MAX.to_string())])));
     }
@@ -169,10 +184,8 @@ async fn checked_steps(app: &App, owner: &str, own_bot: &str, steps: &[RoutineSt
                 }
                 step.bot = match s.bot.as_deref().map(str::trim).filter(|b| !b.is_empty() && *b != own_bot) {
                     None => None,
-                    Some(id) => match app.hub.bot(id).await? {
-                        Some((whose, b)) if whose == owner && b.archived != Some(true) => Some(id.to_owned()),
-                        _ => return Err(step_problem(Key::RoutineStepBot, n)),
-                    },
+                    Some(id) if others.contains(id) => Some(id.to_owned()),
+                    Some(_) => return Err(step_problem(Key::RoutineStepBot, n)),
                 };
                 step.on_error = route(i, &s.on_error, false)?;
             }
@@ -257,7 +270,7 @@ fn checked_inputs(inputs: &[RoutineInput]) -> Result<Vec<RoutineInput>, Error> {
 }
 
 /// The settings as they are kept, or why they cannot be.
-fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, Error> {
+pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, Error> {
     let ends_on = match s.ends_on.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
         None => None,
         Some(d) => match d.parse::<jiff::civil::Date>() {
@@ -303,7 +316,7 @@ const NOTE_H: (i32, i32) = (96, 480);
 const FLOW_ID_MAX: usize = 64;
 
 /// Where the flow view's boxes sit: a box's spot is kept on the canvas, and so many boxes at most.
-fn checked_layout(layout: std::collections::BTreeMap<String, protocol::FlowPoint>) -> Result<std::collections::BTreeMap<String, protocol::FlowPoint>, Error> {
+pub(crate) fn checked_layout(layout: std::collections::BTreeMap<String, protocol::FlowPoint>) -> Result<std::collections::BTreeMap<String, protocol::FlowPoint>, Error> {
     let bad = layout.len() > LAYOUT_MAX
         || layout.iter().any(|(k, p)| k.is_empty() || k.chars().count() > FLOW_ID_MAX || !(0..=FLOW_MAX).contains(&p.x) || !(0..=FLOW_MAX).contains(&p.y));
     if bad {
@@ -313,7 +326,7 @@ fn checked_layout(layout: std::collections::BTreeMap<String, protocol::FlowPoint
 }
 
 /// The flow view's notes: each with its own id, on the canvas, of a size a note can be, and not too long.
-fn checked_notes(notes: Vec<protocol::FlowNote>) -> Result<Vec<protocol::FlowNote>, Error> {
+pub(crate) fn checked_notes(notes: Vec<protocol::FlowNote>) -> Result<Vec<protocol::FlowNote>, Error> {
     if notes.len() > NOTES_MAX {
         return Err(Error::Refused(Text::with(Key::RoutineFlowNotes, [("max", NOTES_MAX.to_string())])));
     }
@@ -338,14 +351,18 @@ fn checked_notes(notes: Vec<protocol::FlowNote>) -> Result<Vec<protocol::FlowNot
 /// Whether a routine that only looks can be held to it: its bot's engine asks before each step, and no step asks
 /// another bot, whose turn would not be held.
 fn checked_look(bot: &protocol::Bot, settings: &RoutineSettings, steps: &[RoutineStep]) -> Result<(), Error> {
+    checked_look_on(bot.engine.as_deref().unwrap_or_default(), &bot.id, settings, steps)
+}
+
+/// As [`checked_look`], for a bot of engine `engine` and id `bot`.
+pub(crate) fn checked_look_on(engine: &str, bot: &str, settings: &RoutineSettings, steps: &[RoutineStep]) -> Result<(), Error> {
     if !settings.report_only {
         return Ok(());
     }
-    let engine = bot.engine.as_deref().unwrap_or_default();
     if !crate::approvals::can_ask(engine) {
         return Err(Error::Refused(Text::with(Key::RoutineReportOnlyEngine, [("engine", engine.to_owned())])));
     }
-    if steps.iter().any(|s| s.kind == StepKind::Agent && s.bot.as_deref().is_some_and(|b| b != bot.id)) {
+    if steps.iter().any(|s| s.kind == StepKind::Agent && s.bot.as_deref().is_some_and(|b| b != bot)) {
         return Err(Error::Refused(Key::RoutineReportOnlyBot.into()));
     }
     Ok(())
@@ -411,7 +428,7 @@ fn inputs_for(routine: &Routine, given: &[RoutineInput]) -> Vec<RoutineInput> {
 }
 
 /// Keeps what a routine does now as a version, when its prompt, steps or model differ from the last one kept.
-async fn keep_version(tx: &mut sqlx::SqliteConnection, routine: &Routine) -> anyhow::Result<()> {
+pub(crate) async fn keep_version(tx: &mut sqlx::SqliteConnection, routine: &Routine) -> anyhow::Result<()> {
     let steps = serde_json::to_string(&routine.steps)?;
     let last: Option<(String, String, Option<String>)> =
         sqlx::query_as("SELECT prompt, steps, model FROM routine_versions WHERE routine = ? ORDER BY at DESC, rowid DESC LIMIT 1")

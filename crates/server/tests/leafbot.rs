@@ -108,6 +108,18 @@ fn tables() -> Vec<(&'static str, Value)> {
             { "id": "r-fortnight", "botId": "b-claude", "name": "İki haftada bir", "prompt": "Faturalara bak", "inputs": {},
               "schedule": { "type": "weekly", "days": [5], "time": "10:00", "weeks": 2, "anchor": "2026-11-06" }, "timezone": "Mars/Olympus",
               "enabled": true, "steps": [{ "kind": "notify" }], "createdByUserId": null, "reportOnly": true, "model": "", "createdAt": t("2") },
+            { "id": "r-flow", "botId": "b-claude", "name": "Fiyat takibi", "prompt": "{{urun}} fiyatına bak", "inputs": { "urun": "kahve" },
+              "schedule": { "type": "daily", "time": "07:00" }, "timezone": "Europe/Istanbul", "createdByUserId": OWNER, "createdAt": t("2"),
+              "steps": [
+                { "id": "s1", "kind": "agent", "prompt": "Özetle", "model": "", "next": "" },
+                { "id": "s2", "kind": "approval", "question": "Göndereyim mi?", "timeoutDays": 2,
+                  "when": { "contains": "değişti", "filter": "", "absent": false, "otherwise": "end" } },
+                { "id": "s3", "kind": "notify", "text": "Fiyat: {{urun}}", "withBefore": true }
+              ],
+              "endsOn": "2027-06-30", "missed": "skip", "carryReport": true, "onStartup": true, "model": "claude-sonnet-4-5",
+              "watchUrl": "https://example.com/fiyat", "inMain": false, "reportOnly": true, "condition": null,
+              "flowLayout": { "s1": { "x": 10, "y": 20 } },
+              "flowNotes": [{ "id": "n1", "x": 0, "y": 0, "w": 200, "h": 120, "text": "Sabah bakılır", "color": "blue" }] },
             { "id": "r-ada", "botId": "b-claude", "name": "Ada'nın rutini", "prompt": "x", "schedule": { "type": "daily", "time": "08:00" },
               "timezone": "UTC", "createdByUserId": MEMBER, "createdAt": t("2") },
             { "id": "r-ada-bot", "botId": "b-ada", "name": "Ada'nın botunda", "prompt": "x", "schedule": { "type": "daily", "time": "08:00" },
@@ -334,7 +346,7 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     let owner = s.app.owner.id.clone();
 
     let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((report.notes, report.notes_unpinned, report.skills, report.routines), (10, 1, 2, 3), "{report:?}");
+    assert_eq!((report.notes, report.notes_unpinned, report.skills, report.routines), (10, 1, 2, 4), "{report:?}");
     let skipped: Vec<(&str, usize)> = report.skipped_notes.iter().map(|(w, n)| (w.as_str(), *n)).collect();
     assert_eq!(skipped, [("expired", 1), ("room", 1), ("too long", 1), ("unverified", 1)]);
 
@@ -364,9 +376,12 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     let routines = state.routines;
     let mut names: Vec<&str> = routines.iter().map(|r| r.name.as_str()).collect();
     names.sort();
-    assert_eq!(names, ["Sabah özeti", "İki haftada bir"]);
+    assert_eq!(names, ["Fiyat takibi", "Sabah özeti", "İki haftada bir"]);
     let daily = routines.iter().find(|r| r.id == "r-daily").unwrap();
-    assert_eq!(daily.prompt, "İzmir için özet");
+    // Its inputs come with it, so a run started by hand may give another value.
+    assert_eq!(daily.prompt, "{{konu}} için özet");
+    assert_eq!(daily.settings.inputs, [protocol::RoutineInput { name: "konu".into(), value: "İzmir".into() }]);
+    assert_eq!((daily.settings.missed, daily.settings.run_in), (protocol::Missed::Run, protocol::RunPlace::Chat), "as Leaf Bot ran it by default");
     assert_eq!(daily.schedule, protocol::Schedule::Daily { time: "09:00".into() });
     assert_eq!((daily.enabled, daily.next_run_at, daily.timezone.as_str()), (false, None, "Europe/Istanbul"));
     assert!(daily.last_run_at.is_some());
@@ -375,7 +390,34 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     let fortnight = routines.iter().find(|r| r.id == "r-fortnight").unwrap();
     assert_eq!((&fortnight.schedule, fortnight.timezone.as_str()), (&protocol::Schedule::Unknown, "UTC"));
     let lost = &report.routines_changed.iter().find(|(n, _)| n == "İki haftada bir").unwrap().1;
-    assert_eq!(lost, &["its schedule", "its time zone", "its steps", "report only (it may now change things)"]);
+    assert_eq!(lost, &[i18n::Key::ImportLostSchedule, i18n::Key::ImportLostTimeZone, i18n::Key::ImportLostStepsOther]);
+    assert!(fortnight.steps.is_empty());
+
+    // Steps, how it ran and its flow view come over as they were.
+    let flow = routines.iter().find(|r| r.id == "r-flow").unwrap();
+    assert!(!report.routines_changed.iter().any(|(n, _)| n == "Fiyat takibi"), "{:?}", report.routines_changed);
+    assert_eq!(flow.steps.iter().map(|s| (s.id.as_str(), s.kind)).collect::<Vec<_>>(), [
+        ("s1", protocol::StepKind::Agent),
+        ("s2", protocol::StepKind::Approval),
+        ("s3", protocol::StepKind::Notify)
+    ]);
+    assert_eq!(flow.steps[1].days, Some(2));
+    assert_eq!(flow.steps[1].when.as_ref().map(|w| (w.contains.as_str(), w.otherwise)), Some(("değişti", protocol::Otherwise::End)));
+    assert_eq!(flow.settings, protocol::RoutineSettings {
+        ends_on: Some("2027-06-30".into()),
+        inputs: vec![protocol::RoutineInput { name: "urun".into(), value: "kahve".into() }],
+        missed: protocol::Missed::Skip,
+        carry_report: true,
+        on_startup: true,
+        model: Some("claude-sonnet-4-5".into()),
+        watch_url: Some("https://example.com/fiyat".into()),
+        report_only: true,
+        run_in: protocol::RunPlace::Own,
+    });
+    assert_eq!(flow.layout.get("s1").map(|p| (p.x, p.y)), Some((10, 20)));
+    assert_eq!(flow.notes.iter().map(|n| (n.text.as_str(), n.color)).collect::<Vec<_>>(), [("Sabah bakılır", protocol::NoteColor::Blue)]);
+    let versions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM routine_versions WHERE routine = 'r-flow'").fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(versions, 1, "what it does on arrival is kept as its first version");
 
     // A routine runs only once the person turns it on, and one with a schedule this server cannot run stays off.
     let (status, body) = s.http("PATCH", "/api/routines/r-fortnight", Some(r#"{"enabled":true}"#), &[]).await;
@@ -386,7 +428,23 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     assert!(on.enabled && on.next_run_at.is_some());
 
     let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((again.notes, again.skills, again.routines), (0, 0, 0), "a second import adds nothing");
+    assert_eq!((again.notes, again.skills, again.routines, again.routines_filled), (0, 0, 0, 0), "a second import adds nothing");
+
+    // A routine an import before steps came over brought bare gets them, unless the person changed it since.
+    {
+        use sqlx::Connection;
+        let mut conn = sqlx::SqliteConnection::connect(&format!("sqlite://{}", data.join("openrustbot.sqlite").display())).await.unwrap();
+        let bare = r#"UPDATE routines SET prompt = ?, steps = '[]', settings = '{"missed":"skip"}', layout = '{}', notes = '[]' WHERE id = ?"#;
+        sqlx::query(bare).bind("kahve fiyatına bak").bind("r-flow").execute(&mut conn).await.unwrap();
+        sqlx::query(bare).bind("Kendi talimatım").bind("r-daily").execute(&mut conn).await.unwrap();
+    }
+    let filled = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((filled.routines, filled.routines_filled), (0, 1), "the daily one was turned on, so it is the person's now");
+    let (_, flow) = server::routines::get(&s.app, "r-flow").await.unwrap().unwrap();
+    assert_eq!((flow.prompt.as_str(), flow.steps.len(), flow.settings.inputs.len(), flow.notes.len()), ("{{urun}} fiyatına bak", 3, 1, 1));
+    assert!(!flow.enabled);
+    let (_, daily) = server::routines::get(&s.app, "r-daily").await.unwrap().unwrap();
+    assert_eq!(daily.prompt, "Kendi talimatım");
     s.shutdown().await;
 }
 
@@ -478,7 +536,7 @@ async fn tables_and_dashboards_come_over_split_by_bot_with_what_cannot_be_drawn_
 }
 
 #[tokio::test]
-async fn a_wrong_password_a_changed_byte_or_another_leafbot_version_is_refused() {
+async fn a_wrong_password_a_changed_byte_or_an_older_leafbot_version_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let s = Server::start(&data).await;
@@ -493,13 +551,19 @@ async fn a_wrong_password_a_changed_byte_or_another_leafbot_version_is_refused()
     std::fs::write(&backup, &bytes).unwrap();
     assert!(server::leafbot::import(&s.app, &backup, PASSWORD).await.is_err());
 
-    write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA + 1, PASSWORD);
+    write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA - 1, PASSWORD);
     let err = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap_err();
     assert!(format!("{err:#}").contains("Update that app"), "{err:#}");
 
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bots").fetch_one(&s.app.hub.read).await.unwrap();
     assert_eq!(count, 1, "a refused import writes nothing");
     assert_eq!(std::fs::read_dir(&data).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".leafbot")).count(), 0);
+
+    // A backup from a Leaf Bot built after this importer is read, and the report says what it may have missed.
+    write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA + 1, PASSWORD);
+    let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((report.newer_schema, report.bots > 0), (Some(server::leafbot::LEAFBOT_SCHEMA + 1), true));
+    assert!(report.lines(server::Locale::Tr)[0].contains("daha yeni"), "{:?}", report.lines(server::Locale::Tr));
     s.shutdown().await;
 }
 

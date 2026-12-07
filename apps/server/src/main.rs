@@ -245,48 +245,8 @@ async fn main() -> anyhow::Result<()> {
             })
             .await?;
             let r = server::leafbot::import(&app, &a.backup, &password).await?;
-            println!(
-                "imported {} groups, {} bots, {} chats, {} messages and {} files of the bots' folders",
-                r.groups, r.bots, r.chats, r.messages, r.files
-            );
-            for (kind, n) in r.skipped_chats {
-                println!("conversations left out ({kind}): {n}");
-            }
-            println!("imported {} notes, {} skills and {} routines (routines come in off)", r.notes, r.skills, r.routines);
-            for (why, n) in r.skipped_notes {
-                println!("notes left out ({why}): {n}");
-            }
-            if r.notes_unpinned > 0 {
-                println!("{} notes were always given in the earlier Leaf Bot app; here they are found by search, for want of room", r.notes_unpinned);
-            }
-            for (name, lost) in r.routines_changed {
-                println!("routine {name:?} comes without {}", lost.join(", "));
-            }
-            println!("imported {} tasks with {} comments, and {} apps", r.tasks, r.task_comments, r.apps);
-            if r.task_files > 0 {
-                println!("files on tasks left out: {}", r.task_files);
-            }
-            for name in r.apps_to_remake {
-                println!("app {name:?} was a React page the earlier Leaf Bot app built; ask its bot to make it again as HTML");
-            }
-            println!("imported {} tables with {} rows, and {} dashboards with {} tiles", r.tables, r.table_rows, r.dashboards, r.tiles);
-            if r.table_rows_left_out > 0 || r.table_cells_left_out > 0 {
-                println!("left out of the tables: {} rows and {} cells a table here cannot hold", r.table_rows_left_out, r.table_cells_left_out);
-            }
-            for t in r.tiles_left_out {
-                println!("tile {:?} on {:?} left out: {}", t.title, t.dashboard, t.why);
-            }
-            for t in r.tiles_changed {
-                println!("tile {:?} on {:?} comes over, but {}", t.title, t.dashboard, t.why);
-            }
-            if r.people > 0 {
-                println!("added {} people", r.people);
-            }
-            if !r.ids.is_empty() {
-                println!("people from the backup; an invite that names someone's id gives them their records:");
-                for (name, id, off) in r.ids {
-                    println!("  {name}: {id}{}", if off { " (turned off in the earlier Leaf Bot app; an invite lets them in again)" } else { "" });
-                }
+            for line in r.lines(server::Locale::En) {
+                println!("{line}");
             }
             Ok(())
         }
