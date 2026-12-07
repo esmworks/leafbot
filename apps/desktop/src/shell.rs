@@ -538,6 +538,11 @@ pub(crate) const COLORS: [&str; 11] = [
 ];
 
 pub fn bot_color(bot: &Bot) -> Color {
+    // A figure brings its colour, whatever the bot was given before it had one.
+    let figure = bot.avatar.as_deref().and_then(|a| a.trim().strip_prefix("object:")).and_then(crate::mascots::color);
+    if let Some(own) = figure.and_then(rune::color::hex) {
+        return own;
+    }
     if let Some(own) = bot.color.as_deref().and_then(rune::color::hex) {
         return own;
     }
