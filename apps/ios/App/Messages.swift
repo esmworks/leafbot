@@ -289,10 +289,27 @@ struct CardView: View {
         .frame(height: 200)
     }
 
-    /// The form's total: its number fields as written now, a comma read as the decimal mark.
+    /// The form's total: its number fields as written now, or as sent once answered.
     func sum(_ ids: [String]) -> String {
-        let total = ids.reduce(0.0) { $0 + (Double(binding($1).wrappedValue.replacingOccurrences(of: ",", with: ".")) ?? 0) }
+        let total = ids.reduce(0.0) { total, id in
+            let written = waiting ? binding(id).wrappedValue : (card.answer?.values?.first { $0.id == id }?.values.first ?? "")
+            return total + (number(written) ?? 0)
+        }
         return total.formatted(.number.precision(.fractionLength(0...2)))
+    }
+
+    /// A number as people write it: whichever of a comma and a point comes last is the decimal mark (`1.250,75`,
+    /// `1,250.75`), as the server reads it.
+    func number(_ written: String) -> Double? {
+        var w = written.filter { !$0.isWhitespace }
+        let comma = w.lastIndex(of: ","), point = w.lastIndex(of: ".")
+        switch (comma, point) {
+        case let (c?, p?) where c > p: w = w.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+        case (_?, _?): w = w.replacingOccurrences(of: ",", with: "")
+        case (_?, nil): w = w.replacingOccurrences(of: ",", with: ".")
+        default: break
+        }
+        return Double(w).flatMap { $0.isFinite ? $0 : nil }
     }
 
     @ViewBuilder func question(_ q: CardQuestion, alone: Bool) -> some View {

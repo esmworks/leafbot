@@ -87,8 +87,9 @@ mod imp {
                 let url = address(action);
                 let main_frame = unsafe { action.targetFrame() }.is_none_or(|f| unsafe { f.isMainFrame() });
                 let origin = self.ivars().origin.borrow();
-                // A file shown here is its own origin: the view stays on it.
-                let ours = origin_of(&url).is_some_and(|o| o == *origin) || (url.starts_with("file:") && url == *origin);
+                // A file shown here is kept to its folder, given as the origin: the view stays in it.
+                let ours = origin_of(&url).is_some_and(|o| o == *origin)
+                    || (url.starts_with("file:") && origin.starts_with("file:") && url.starts_with(origin.as_str()));
                 drop(origin);
                 if ours || url.starts_with("about:") || url.starts_with("blob:") || url.starts_with("data:") {
                     handler.call((WKNavigationActionPolicy::Allow,));
@@ -201,10 +202,15 @@ mod imp {
     }
 
     pub fn load_file(path: &std::path::Path) -> bool {
+        // Links resolved (`/var` is `/private/var`), so the addresses the view reports start as the folder's does.
+        let Ok(path) = std::fs::canonicalize(path) else { return false };
         let (Some(file), Some(folder)) = (path.to_str(), path.parent().and_then(|f| f.to_str())) else { return false };
         let url = NSURL::fileURLWithPath(&NSString::from_str(file));
         let folder = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(folder), true);
-        let origin = url.absoluteString().map(|s| s.to_string()).unwrap_or_default();
+        let origin = folder.absoluteString().map(|s| s.to_string()).unwrap_or_default();
+        if !origin.ends_with('/') {
+            return false;
+        }
         with_pane(&origin, |view| unsafe {
             view.loadFileURL_allowingReadAccessToURL(&url, &folder);
         })

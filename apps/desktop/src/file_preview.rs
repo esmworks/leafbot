@@ -21,6 +21,8 @@ const ROWS_MAX: usize = 5000;
 /// The file being looked at.
 #[derive(Clone, Debug)]
 pub struct Preview {
+    /// The chat it was pressed in; a file that comes after the person left it is not laid over another.
+    pub chat: Option<String>,
     pub id: String,
     pub name: String,
     pub at: PathBuf,
@@ -66,15 +68,18 @@ impl Host {
             self.fetch_file(id, name, false);
             return;
         }
-        let api = self.api.clone();
+        let (api, chat) = (self.api.clone(), self.chat.clone());
         self.job(async move {
             let at = fetch(&api, &id, &name, false).await?;
-            Ok(Loaded::FilePreview(Preview { id, name, at }))
+            Ok(Loaded::FilePreview(Preview { chat, id, name, at }))
         });
     }
 
     /// Shows a fetched file in the web view, in the chat's place. A page open on the apps screen gives the view up.
     pub(crate) fn file_fetched(&mut self, preview: Preview) {
+        if self.screen != Screen::Chat || self.chat != preview.chat {
+            return;
+        }
         let shown = match kind(&preview.name) {
             Some(Kind::Itself) => crate::web_pane::load_file(&preview.at),
             Some(k) => {
@@ -94,9 +99,6 @@ impl Host {
         }
         self.apps.open = None;
         self.preview = Some(preview);
-        if self.screen != Screen::Chat {
-            self.screen = Screen::Chat;
-        }
         self.version += 1;
     }
 
