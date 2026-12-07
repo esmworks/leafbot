@@ -21,11 +21,11 @@ pub fn render(outcome: &Result<String, String>) -> String {
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <meta name=\"color-scheme\" content=\"light dark\">\
-         <title>{title} · openrustbot</title><style>{STYLE}</style></head>\
+         <title>{title} · Leaf Bot</title><style>{STYLE}</style></head>\
          <body><main class=\"card {kind}\">\
          <div class=\"mark\">{FACE}<span class=\"badge\">{badge}</span></div>\
          <h1>{title}</h1><p class=\"detail\">{detail}</p><p class=\"hint\">{hint}</p>\
-         </main><footer>openrustbot</footer></body></html>"
+         </main><footer>Leaf Bot</footer></body></html>"
     )
 }
 
@@ -33,15 +33,15 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
-/// The app icon's face: the orange ball on its dark ground, drawn rather than loaded.
+/// The app icon's face: the green ball on its dark ground, drawn rather than loaded.
 const FACE: &str = "<svg class=\"face\" viewBox=\"0 0 256 256\" aria-hidden=\"true\">\
     <defs><clipPath id=\"tile\"><rect width=\"256\" height=\"256\" rx=\"58\"/></clipPath>\
     <radialGradient id=\"ball\" cx=\"0.3\" cy=\"0.22\" r=\"0.85\">\
-    <stop offset=\"0\" stop-color=\"#F2825A\"/><stop offset=\"0.45\" stop-color=\"#E05A26\"/>\
-    <stop offset=\"1\" stop-color=\"#B63A10\"/></radialGradient></defs>\
-    <g clip-path=\"url(#tile)\"><rect width=\"256\" height=\"256\" fill=\"#5B1D0A\"/>\
+    <stop offset=\"0\" stop-color=\"#A2E2C0\"/><stop offset=\"0.45\" stop-color=\"#62BD88\"/>\
+    <stop offset=\"1\" stop-color=\"#2B6E43\"/></radialGradient></defs>\
+    <g clip-path=\"url(#tile)\"><rect width=\"256\" height=\"256\" fill=\"#2A523B\"/>\
     <circle cx=\"180\" cy=\"172\" r=\"146\" fill=\"url(#ball)\"/>\
-    <g fill=\"#EEE7E1\" transform=\"rotate(6 110 140)\">\
+    <g fill=\"#E8E4DB\" transform=\"rotate(6 110 140)\">\
     <rect x=\"72\" y=\"106\" width=\"30\" height=\"72\" rx=\"15\"/>\
     <rect x=\"126\" y=\"106\" width=\"30\" height=\"72\" rx=\"15\"/></g></g></svg>";
 
@@ -61,7 +61,7 @@ background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSyste
 .card{width:100%;max-width:400px;padding:40px 32px 32px;text-align:center;background:var(--card);\
 border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);animation:rise .35s ease-out both}\
 .mark{position:relative;width:76px;height:76px;margin:0 auto 22px}\
-.face{display:block;width:76px;height:76px;border-radius:18px;box-shadow:0 6px 16px rgba(91,29,10,.25)}\
+.face{display:block;width:76px;height:76px;border-radius:18px;box-shadow:0 6px 16px rgba(42,82,59,.3)}\
 .badge{position:absolute;right:-8px;bottom:-8px;width:30px;height:30px;border-radius:50%;display:grid;\
 place-items:center;border:3px solid var(--card);animation:pop .4s .2s cubic-bezier(.3,1.6,.5,1) both}\
 .ok .badge{background:var(--ok)}.fail .badge{background:var(--fail)}\
