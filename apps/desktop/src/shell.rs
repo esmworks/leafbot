@@ -460,11 +460,6 @@ pub(crate) fn working_face(s: &Host, bot: &Bot, working: bool) -> El {
     moving_face(s, bot, 20.0, doing(s, &bot.id, working), "status")
 }
 
-/// The object faces a bot can take, in the order the picker shows them.
-pub(crate) fn face_ids() -> impl Iterator<Item = &'static str> {
-    FACES.iter().map(|f| f.id)
-}
-
 /// The colour of a face's eyes.
 pub(crate) const EYES: &str = "#151515";
 
