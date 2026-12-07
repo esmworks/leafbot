@@ -18,7 +18,12 @@ targets:
   OrbPhone:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      # The app icon: the Icon Composer file the other apps' icons are drawn from, so there is one source of it.
+      - path: ../../assets/icon/AppIcon.icon
+        type: file
+        buildPhase: resources
     dependencies:
       - package: OrbKit
       - target: NoticeService
@@ -41,6 +46,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
+        # Names the `.icon` file above.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone
         # The simulator build is signed to run locally: an unsigned app has no Keychain, where the pairing key is
         # kept (-34018). A device build keeps the team's own signing.
