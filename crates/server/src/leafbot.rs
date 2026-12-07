@@ -1,5 +1,6 @@
 //! Import from a Leaf Bot backup (`.ybk`): the owner's bots, groups, conversations, messages, notes, skills and
-//! routines, the bots' folders, and the task board and saved apps (`board`). Routines come in off; skills become `SKILL.md` folders in the bot's folder.
+//! routines, the bots' folders, the task board and saved apps (`board`), and the bots' tables and dashboards
+//! (`panels`). Routines come in off; skills become `SKILL.md` folders in the bot's folder.
 //!
 //! The file: `LEAFBK2`, scrypt's cost (log2 N, r, p), a 16-byte salt, a 12-byte IV, then gzip of a run of records
 //! sealed whole with AES-256-GCM (the head bound as associated data, the 16-byte tag last). `LEAFBK1` files have
@@ -33,6 +34,7 @@ const MAX_SCRYPT_MEMORY: u64 = 1024 * 1024 * 1024;
 const TAG: usize = 16;
 
 pub mod board;
+pub mod panels;
 
 type Ctr = ctr::Ctr32BE<aes::Aes256>;
 
@@ -85,6 +87,15 @@ pub struct Report {
     pub apps: usize,
     /// Apps written as React files, which their bots make again here, by name.
     pub apps_to_remake: Vec<String>,
+    pub tables: usize,
+    pub table_rows: usize,
+    /// Rows, and cells of rows, a table here could not hold.
+    pub table_rows_left_out: usize,
+    pub table_cells_left_out: usize,
+    pub dashboards: usize,
+    pub tiles: usize,
+    pub tiles_left_out: Vec<panels::TileNote>,
+    pub tiles_changed: Vec<panels::TileNote>,
 }
 
 /// A skill as a folder in a bot's workspace.
@@ -383,6 +394,7 @@ pub struct Backup {
     pub people: Vec<(LeafPerson, Imported)>,
     pub skills: Vec<ImportSkill>,
     pub board: board::Board,
+    pub panels: panels::Panels,
     pub report: Report,
 }
 
@@ -570,13 +582,18 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
     let board = board::read(unpacked, &open, &leaf_owner, &everyone, &bot_owner)?;
     report.task_files = board.task_files;
     report.apps_to_remake = board.apps_to_remake.clone();
+    let panels = panels::read(unpacked, &open, &bot_owner)?;
+    report.table_rows_left_out = panels.rows_left_out;
+    report.table_cells_left_out = panels.cells_left_out;
+    report.tiles_left_out = panels.tiles_left_out.clone();
+    report.tiles_changed = panels.tiles_changed.clone();
 
     report.skipped_chats = sorted(skipped);
     let people = people.into_iter().map(|p| {
         let d = data.remove(&p.leaf).unwrap_or_default();
         (p, d)
     });
-    Ok(Backup { people: people.collect(), skills, board, report })
+    Ok(Backup { people: people.collect(), skills, board, panels, report })
 }
 
 /// An id that may name a folder or sit in a path: a plain name.
@@ -873,7 +890,7 @@ pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Re
     let work = tempfile::Builder::new().prefix(".leafbot-import").tempdir_in(&app.config.data_dir)?;
     let (path, password, work_path) = (path.to_owned(), password.to_owned(), work.path().to_owned());
     let unpacked = tokio::task::spawn_blocking(move || unpack(&path, &password, &work_path)).await??;
-    let Backup { people, skills, board, mut report } = read_all(&unpacked, &app.owner)?;
+    let Backup { people, skills, board, panels, mut report } = read_all(&unpacked, &app.owner)?;
     let mut bots = vec![];
     for (person, data) in &people {
         if !person.owner && app.hub.add_imported_person(&person.id, &person.name, person.created_at, person.removed_at).await? {
@@ -906,6 +923,13 @@ pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Re
         report.tasks += written.tasks;
         report.task_comments += written.comments;
         report.apps += written.apps;
+        let tables: Vec<&panels::ImportTable> = panels.tables.iter().filter(|(w, _)| *w == person.leaf).map(|(_, t)| t).collect();
+        let dashboards: Vec<&panels::ImportDashboard> = panels.dashboards.iter().filter(|(w, _)| *w == person.leaf).map(|(_, d)| d).collect();
+        let written = panels::write(app, &person.id, &tables, &dashboards).await?;
+        report.tables += written.tables;
+        report.table_rows += written.rows;
+        report.dashboards += written.dashboards;
+        report.tiles += written.tiles;
     }
     let data_dir = app.config.data_dir.clone();
     let (files, skills) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {

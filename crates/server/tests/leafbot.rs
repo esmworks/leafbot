@@ -139,6 +139,46 @@ fn tables() -> Vec<(&'static str, Value)> {
             { "id": "a-old", "userId": OWNER, "botId": "b-claude", "path": "eski.html", "name": "Eski", "icon": null,
               "threadId": null, "file": null, "copySha": null, "archivedAt": t("5"), "createdAt": t("4") }
         ])),
+        ("bot_tables", json!([
+            { "id": "tb-pay", "botId": "b-claude", "name": "Tahsilatlar", "view": { "kind": "grid", "group": null }, "createdAt": t("2"), "updatedAt": t("5"),
+              "columns": [{ "name": "Tarih", "type": "date" }, { "name": "Müşteri", "type": "text" }, { "name": "Tutar", "type": "number" },
+                          { "name": "Durum", "type": "text" }, { "name": "Onay", "type": "bool" }] },
+            { "id": "tb-sales", "botId": "b-pi", "name": "Ciro", "view": null, "createdAt": t("2"), "updatedAt": t("5"),
+              "columns": [{ "name": "Tarih", "type": "date" }, { "name": "Ciro", "type": "number" }] }
+        ])),
+        ("bot_table_rows", json!([
+            { "id": "row-1", "tableId": "tb-pay", "values": { "Tarih": "2026-11-02", "Müşteri": "Ada", "Tutar": 100, "Durum": "Bekliyor", "Onay": true },
+              "writtenBy": null, "createdAt": t("2"), "updatedAt": t("2") },
+            { "id": "row-2", "tableId": "tb-pay", "values": sealed(r#"{"Tarih":"2026-11-03T08:00:00.000Z","Müşteri":"Can","Tutar":"250","Durum":"Düşmedi"}"#),
+              "writtenBy": null, "createdAt": t("3"), "updatedAt": t("3") },
+            { "id": "row-3", "tableId": "tb-pay", "values": { "Tarih": "dün", "Müşteri": "Ada", "Tutar": 50, "Durum": "Düşmedi" },
+              "writtenBy": null, "createdAt": t("4"), "updatedAt": t("4") },
+            { "id": "row-4", "tableId": "tb-sales", "values": { "Tarih": "2026-11-04", "Ciro": 1000 }, "writtenBy": null, "createdAt": t("4"), "updatedAt": t("4") }
+        ])),
+        ("dashboards", json!([
+            { "id": "d-main", "name": "3E Soğutma", "nameKey": "3e soğutma", "createdByBotId": "b-claude", "createdAt": t("3"), "updatedAt": t("5") }
+        ])),
+        ("dashboard_tiles", json!([
+            { "id": "dt-1", "dashboardId": "d-main", "botId": "b-claude", "title": "Toplam", "titleKey": "toplam", "position": 0, "card": null,
+              "spec": { "title": "Toplam", "show": "number", "table": "Tahsilatlar", "measure": "sum", "column": "Tutar", "period": "all" } },
+            { "id": "dt-2", "dashboardId": "d-main", "botId": "b-claude", "title": "Düşmeyen", "titleKey": "düşmeyen", "position": 1, "card": null,
+              "spec": { "title": "Düşmeyen", "show": "number", "table": "Tahsilatlar", "filter": "Durum=Düşmedi", "period": "all" } },
+            { "id": "dt-3", "dashboardId": "d-main", "botId": "b-claude", "title": "Müşteriye göre", "titleKey": "x3", "position": 2, "card": null,
+              "spec": { "title": "Müşteriye göre", "show": "bar", "wide": true, "table": "Tahsilatlar", "groupBy": "Müşteri", "measure": "sum",
+                        "column": "Tutar", "period": "30d", "dateColumn": "Tarih" } },
+            { "id": "dt-4", "dashboardId": "d-main", "botId": "b-claude", "title": "Günlük", "titleKey": "x4", "position": 3, "card": null,
+              "spec": { "title": "Günlük", "show": "bar", "table": "Tahsilatlar", "bucket": "day", "groupBy": "Durum", "dateColumn": "Tarih", "period": "all" } },
+            { "id": "dt-5", "dashboardId": "d-main", "botId": "b-claude", "title": "Hedef", "titleKey": "x5", "position": 4, "card": null,
+              "spec": { "title": "Hedef", "show": "progress", "ring": true, "goal": 15, "table": "Tahsilatlar", "period": "7d", "dateColumn": "Tarih" } },
+            { "id": "dt-6", "dashboardId": "d-main", "botId": "b-claude", "title": "Kasa", "titleKey": "x6", "position": 5, "card": sealed(r#"{"v":1}"#),
+              "spec": { "title": "Kasa", "show": "card" } },
+            { "id": "dt-7", "dashboardId": "d-main", "botId": "b-claude", "title": "En büyük", "titleKey": "x7", "position": 6, "card": null,
+              "spec": { "title": "En büyük", "show": "number", "table": "Tahsilatlar", "measure": "max", "column": "Tutar" } },
+            { "id": "dt-8", "dashboardId": "d-main", "botId": "b-pi", "title": "Ciro", "titleKey": "ciro", "position": 7, "card": null,
+              "spec": { "title": "Ciro", "show": "number", "table": "Ciro", "measure": "sum", "column": "Ciro" } },
+            { "id": "dt-9", "dashboardId": "d-main", "botId": "b-claude", "title": "Son ödemeler", "titleKey": "x9", "position": 8, "card": null,
+              "spec": { "title": "Son ödemeler", "show": "rows", "table": "Tahsilatlar", "columns": ["Tarih", "Müşteri", "Tutar"], "limit": 2 } }
+        ])),
         ("page_app_state", json!([
             { "appId": "a-html", "key": "skor", "value": 42, "size": 2, "updatedAt": t("5") },
             { "appId": "a-html", "key": "ad", "value": "Erhan", "size": 7, "updatedAt": t("5") }
@@ -396,6 +436,44 @@ async fn the_task_board_and_html_apps_come_over_and_react_apps_are_named() {
 
     let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
     assert_eq!((again.tasks, again.task_comments, again.apps), (0, 0, 0), "a second import adds nothing");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn tables_and_dashboards_come_over_split_by_bot_with_what_cannot_be_drawn_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("leaf.ybk");
+    write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA, PASSWORD);
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let owner = s.app.owner.id.clone();
+
+    let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((report.tables, report.table_rows, report.table_cells_left_out, report.table_rows_left_out), (2, 4, 1, 0), "{report:?}");
+    assert_eq!((report.dashboards, report.tiles), (2, 7), "{report:?}");
+    let titles = |notes: &[server::leafbot::panels::TileNote]| notes.iter().map(|n| n.title.clone()).collect::<Vec<_>>();
+    assert_eq!(titles(&report.tiles_left_out), ["Kasa", "En büyük"], "a card and a largest value have nothing to stand for them");
+    assert_eq!(titles(&report.tiles_changed), ["Günlük"], "a chart over time loses its split");
+
+    let row: String = sqlx::query_scalar("SELECT data FROM bot_table_rows WHERE id = 'row-2'").fetch_one(&s.app.hub.read).await.unwrap();
+    let row: Value = serde_json::from_str(&row).unwrap();
+    assert_eq!((row["Tarih"].as_str(), row["Tutar"].as_f64()), (Some("2026-11-03"), Some(250.0)), "sealed values opened and checked: {row}");
+
+    let mut list = server::dashboards::list(&s.app, &owner).await.unwrap();
+    list.sort_by(|a, b| a.bot.cmp(&b.bot));
+    assert_eq!(list.iter().map(|d| (d.bot.as_str(), d.name.as_str(), d.tiles.len())).collect::<Vec<_>>(), [("b-claude", "3E Soğutma", 6), ("b-pi", "3E Soğutma", 1)]);
+    let tiles = &list[0].tiles;
+    assert!(tiles.iter().all(|t| !t.missing), "every tile works out: {tiles:?}");
+    let tile = |title: &str| tiles.iter().find(|t| t.title == title).unwrap();
+    assert_eq!(tile("Toplam").value, Some(400.0));
+    assert_eq!(tile("Düşmeyen").value, Some(2.0), "the filter came over");
+    assert_eq!(tile("Hedef").goal, Some(15.0));
+    assert_eq!(tile("Günlük").bars.iter().map(|b| b.label.as_str()).collect::<Vec<_>>(), ["", "2026-11-02", "2026-11-03"], "a row whose day was dropped has none");
+    assert_eq!(tile("Son ödemeler").rows.len(), 2);
+    assert_eq!(list[1].tiles[0].value, Some(1000.0));
+
+    let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((again.tables, again.table_rows, again.dashboards), (0, 0, 0), "a second import adds nothing");
     s.shutdown().await;
 }
 

@@ -264,6 +264,16 @@ async fn main() -> anyhow::Result<()> {
             for name in r.apps_to_remake {
                 println!("app {name:?} was a React page the earlier Leaf Bot app built; ask its bot to make it again as HTML");
             }
+            println!("imported {} tables with {} rows, and {} dashboards with {} tiles", r.tables, r.table_rows, r.dashboards, r.tiles);
+            if r.table_rows_left_out > 0 || r.table_cells_left_out > 0 {
+                println!("left out of the tables: {} rows and {} cells a table here cannot hold", r.table_rows_left_out, r.table_cells_left_out);
+            }
+            for t in r.tiles_left_out {
+                println!("tile {:?} on {:?} left out: {}", t.title, t.dashboard, t.why);
+            }
+            for t in r.tiles_changed {
+                println!("tile {:?} on {:?} comes over, but {}", t.title, t.dashboard, t.why);
+            }
             if r.people > 0 {
                 println!("added {} people", r.people);
             }
