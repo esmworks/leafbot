@@ -14,6 +14,9 @@
   "apps_none_hint": "Bir bottan küçük bir uygulama, form ya da takip sayfası iste. Sayfayı sohbette gösterir; oradan kaydedince burada görünür.",
   "apps_open": "Aç",
   "apps_open_failed": "Tarayıcı açılmadı: {{error}}",
+  "apps_page_cancel": "Vazgeç",
+  "apps_page_failed": "Sayfa açılmadı: {{error}}",
+  "apps_page_ok": "Tamam",
   "apps_reading": "Uygulamaların okunuyor…",
   "apps_reload": "Yenile",
   "apps_saved": "Uygulamalara kaydedildi."

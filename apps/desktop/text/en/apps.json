@@ -14,6 +14,9 @@
   "apps_none_hint": "Ask a bot for a small app, a form or a tracker. It shows the page in the chat; save it there and it appears here.",
   "apps_open": "Open",
   "apps_open_failed": "The browser did not open: {{error}}",
+  "apps_page_cancel": "Cancel",
+  "apps_page_failed": "The page didn't open: {{error}}",
+  "apps_page_ok": "OK",
   "apps_reading": "Reading your apps…",
   "apps_reload": "Reload",
   "apps_saved": "Saved to Apps."

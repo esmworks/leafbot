@@ -47,13 +47,13 @@ pub fn origin_of(url: &str) -> Option<String> {
 mod imp {
     use super::origin_of;
     use objc2::rc::Retained;
-    use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-    use objc2_app_kit::{NSApplication, NSView};
-    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
+    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSApplication, NSView};
+    use objc2_foundation::{NSError, NSPoint, NSRect, NSSize, NSString, NSURL, NSURLRequest};
     use objc2_web_kit::{
-        WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKUIDelegate, WKWebView, WKWebViewConfiguration,
-        WKWindowFeatures,
+        WKFrameInfo, WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKUIDelegate, WKWebView,
+        WKWebViewConfiguration, WKWindowFeatures,
     };
     use std::cell::RefCell;
 
@@ -85,6 +85,22 @@ mod imp {
                 }
                 handler.call((WKNavigationActionPolicy::Cancel,));
             }
+
+            // A page that does not come (the server away, no network) would leave the place empty; it says why.
+            #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+            fn failed(&self, web: &WKWebView, _navigation: Option<&WKNavigation>, error: &NSError) {
+                // Cancelled: a newer load took its place, or the view stopped one it turned away.
+                let stopped = error.code() == -999 || (error.domain().to_string() == "WebKitErrorDomain" && error.code() == 102);
+                if stopped {
+                    return;
+                }
+                let words = crate::text::t!("apps_page_failed", error = error.localizedDescription());
+                let html = format!(
+                    "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><body style=\"margin:0;height:100vh;display:grid;place-items:center;font:15px -apple-system,sans-serif;color:GrayText\">{}</body>",
+                    escape(&words)
+                );
+                unsafe { web.loadHTMLString_baseURL(&NSString::from_str(&html), None) };
+            }
         }
 
         unsafe impl WKUIDelegate for Delegate {
@@ -99,8 +115,37 @@ mod imp {
                 open_outside(&address(action));
                 None
             }
+
+            // Without these the view answers a page's alert and confirm itself, unseen: nothing, and no.
+            #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
+            fn alert(&self, _web: &WKWebView, message: &NSString, _frame: &WKFrameInfo, handler: &block2::DynBlock<dyn Fn()>) {
+                ask(message, false);
+                handler.call(());
+            }
+
+            #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+            fn confirm(&self, _web: &WKWebView, message: &NSString, _frame: &WKFrameInfo, handler: &block2::DynBlock<dyn Fn(Bool)>) {
+                let yes = ask(message, true);
+                handler.call((Bool::new(yes),));
+            }
         }
     );
+
+    /// Shows a page's message over the window and waits for the person; true when they chose OK.
+    fn ask(message: &NSString, cancel: bool) -> bool {
+        let Some(mtm) = MainThreadMarker::new() else { return false };
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(message);
+        alert.addButtonWithTitle(&NSString::from_str(crate::text::t!("apps_page_ok")));
+        if cancel {
+            alert.addButtonWithTitle(&NSString::from_str(crate::text::t!("apps_page_cancel")));
+        }
+        alert.runModal() == NSAlertFirstButtonReturn
+    }
+
+    fn escape(words: &str) -> String {
+        words.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    }
 
     fn address(action: &WKNavigationAction) -> String {
         unsafe { action.request().URL() }.and_then(|u| u.absoluteString()).map(|s| s.to_string()).unwrap_or_default()
@@ -176,6 +221,19 @@ mod imp {
             pane.view.setFrame(NSRect::new(NSPoint::new(x, top), NSSize::new(w.max(0.0), h.max(0.0))));
         }
         pane.view.setHidden(!pane.shown);
+        if !pane.shown {
+            give_keys_back(&pane.view);
+        }
+    }
+
+    /// A hidden or removed view keeps the keys it took when clicked; the app's own view takes them back.
+    fn give_keys_back(view: &WKWebView) {
+        let Some(window) = view.window() else { return };
+        let Some(first) = window.firstResponder() else { return };
+        if first.downcast_ref::<NSView>().is_some_and(|v| v.isDescendantOf(view)) {
+            let content = window.contentView();
+            window.makeFirstResponder(content.as_deref().map(|v| &**v));
+        }
     }
 
     pub fn place(rect: [f32; 4], zoom: f32) {
@@ -210,6 +268,7 @@ mod imp {
     pub fn close() {
         PANE.with_borrow_mut(|slot| {
             if let Some(pane) = slot.take() {
+                give_keys_back(&pane.view);
                 pane.view.removeFromSuperview();
             }
         });
