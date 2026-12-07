@@ -42,6 +42,10 @@ const OWNER_IN: &str = "EXISTS (SELECT 1 FROM people p WHERE p.id = a.owner AND 
 /// Where a page opens; the token is its only key.
 pub const PAGE_PATH: &str = "/p/{token}";
 pub const STATE_PATH: &str = "/p/{token}/state";
+pub const TABLES_PATH: &str = "/p/{token}/tables";
+pub const ROWS_PATH: &str = "/p/{token}/rows";
+pub const ROW_ADD_PATH: &str = "/p/{token}/rows/add";
+pub const ROW_UPDATE_PATH: &str = "/p/{token}/rows/update";
 
 /// Hosts a page may load its libraries from. Nothing else is reached over the network, so a page cannot send what it
 /// keeps anywhere but back here.
@@ -201,8 +205,16 @@ pub fn tools() -> Vec<Tool> {
                           only from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com, and nothing else is reachable \
                           over the network. Keep the page's data with localStorage: it is saved on the server for the \
                           person, is there the next time the page opens, and you can read it with app_data. The page \
-                          cannot reach the person's account. To change the page, write the file again and show it again: \
-                          the same file stays the same app and keeps its data.",
+                          can also read and write rows of your own tables (made with table_define), so the person sees \
+                          and changes the same data you work with: in its script, `await openrustbot.rows(\"Table\")` \
+                          gives the rows, newest first, as {id, values} with values by column name; \
+                          `await openrustbot.addRow(\"Table\", {Column: value})` adds one and gives its id; \
+                          `await openrustbot.updateRow(\"Table\", id, {Column: value})` changes the cells named (null \
+                          empties one); `await openrustbot.tables()` lists your tables with their columns. A value is \
+                          checked against its column's kind as row_add checks it, and a refused call throws an Error \
+                          with the reason, so show it to the person. The page cannot make or delete a table. It \
+                          cannot reach the person's account. To change the page, write the file again and show it \
+                          again: the same file stays the same app and keeps its data.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -381,7 +393,8 @@ fn policy(headers: &HeaderMap) -> String {
 }
 
 /// The script put first in the page: `localStorage` (which a sandboxed page cannot have) kept on the server instead,
-/// starting from what the page kept before. Each change is sent at once, in order.
+/// starting from what the page kept before. Each change is sent at once, in order. It also gives the page its bot's
+/// tables (see `page_tables`).
 fn helper(kept: &Map<String, Value>) -> String {
     // `<` written as an escape, so a kept value cannot close the script.
     let data = Value::Object(kept.clone()).to_string().replace('<', "\\u003c");
@@ -393,7 +406,9 @@ const store={{getItem:(k)=>has(String(k))?d[String(k)]:null,setItem:(k,v)=>{{k=S
 const s={{}};const session={{getItem:(k)=>Object.prototype.hasOwnProperty.call(s,String(k))?s[String(k)]:null,setItem:(k,v)=>{{s[String(k)]=String(v)}},removeItem:(k)=>{{delete s[String(k)]}},clear:()=>{{for(const k of Object.keys(s))delete s[k]}},key:(i)=>{{const k=Object.keys(s)[i];return k===undefined?null:k}},get length(){{return Object.keys(s).length}}}};
 try{{Object.defineProperty(window,'localStorage',{{value:store,configurable:true}})}}catch(e){{}}
 try{{Object.defineProperty(window,'sessionStorage',{{value:session,configurable:true}})}}catch(e){{}}
-window.openrustbot={{storage:store,saved:()=>q}};}})()</script>"#
+{tables}
+window.openrustbot={{storage:store,saved:()=>q,...T}};}})()</script>"#,
+        tables = crate::page_tables::HELPER
     )
 }
 
@@ -429,7 +444,13 @@ fn find(text: &[u8], what: &[u8]) -> Option<usize> {
     text.windows(what.len()).position(|w| w == what)
 }
 
-fn plain(status: StatusCode, words: &str) -> Response {
+/// The person and the bot a page's token stands for, while the person is still a member of this server; the bot is
+/// `None` once it was deleted, and the page then reaches no table.
+pub(crate) async fn page_owner(app: &App, token: &str) -> anyhow::Result<Option<(String, Option<String>)>> {
+    Ok(sqlx::query_as(&format!("SELECT a.owner, a.bot FROM apps a WHERE a.token = ? AND {OWNER_IN}")).bind(token).fetch_optional(&app.hub.read).await?)
+}
+
+pub(crate) fn plain(status: StatusCode, words: &str) -> Response {
     let mut r = (status, words.to_owned()).into_response();
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));

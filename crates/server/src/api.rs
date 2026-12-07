@@ -159,6 +159,11 @@ pub fn router(app: AppState) -> Router {
         // `Origin: null`. Its token stands for the person for that page only; the host is checked there.
         .route(crate::apps::PAGE_PATH, get(crate::apps::serve_page))
         .route(crate::apps::STATE_PATH, post(crate::apps::page_state))
+        // The page's own bot's tables, by the same token; see `page_tables`.
+        .route(crate::apps::TABLES_PATH, get(crate::page_tables::list))
+        .route(crate::apps::ROWS_PATH, get(crate::page_tables::rows))
+        .route(crate::apps::ROW_ADD_PATH, post(crate::page_tables::add))
+        .route(crate::apps::ROW_UPDATE_PATH, post(crate::page_tables::update))
         .layer(middleware::from_fn(localize))
         .with_state(app)
 }

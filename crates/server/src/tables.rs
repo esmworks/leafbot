@@ -483,6 +483,40 @@ async fn add_rows(app: &App, table: &Table, rows: Vec<Map<String, Value>>) -> an
     Ok(ids)
 }
 
+/// Adds rows given as JSON objects, each checked against the columns first: one bad value and nothing is added. The
+/// one way rows are added, by a bot's tool and by its page alike, so both meet the same checks and limits.
+pub(crate) async fn add_checked(app: &App, table: &Table, given: &[Value]) -> anyhow::Result<Vec<String>> {
+    let mut rows = Vec::new();
+    for (i, r) in given.iter().enumerate() {
+        rows.push(read_values(table, r, false).map_err(|e| anyhow::anyhow!("Row {}: {e} Nothing was added.", i + 1))?);
+    }
+    add_rows(app, table, rows).await
+}
+
+/// Changes the cells `values` names in one row of the table (`null` empties a cell); `false` when the table has no
+/// such row. Shared by a bot's tool and its page, as [`add_checked`] is.
+pub(crate) async fn update_checked(app: &App, table: &Table, id: &str, values: &Value) -> anyhow::Result<bool> {
+    let change = read_values(table, values, true).map_err(|e| anyhow::anyhow!(e))?;
+    let mut w = app.hub.writer().await;
+    let old: Option<String> = sqlx::query_scalar("SELECT data FROM bot_table_rows WHERE id = ? AND tbl = ?").bind(id).bind(&table.id).fetch_optional(&mut *w).await?;
+    let Some(old) = old else { return Ok(false) };
+    let mut values: Map<String, Value> = serde_json::from_str(&old).unwrap_or_default();
+    for (k, v) in change {
+        if v.is_null() {
+            values.remove(&k);
+        } else {
+            values.insert(k, v);
+        }
+    }
+    let data = Value::Object(values).to_string();
+    row_fits(&data)?;
+    table_fits(&mut *w, table, data.len() as i64 - old.len() as i64).await?;
+    let now = now_ms();
+    sqlx::query("UPDATE bot_table_rows SET data = ?, updated_at = ? WHERE id = ?").bind(data).bind(now).bind(id).execute(&mut *w).await?;
+    sqlx::query("UPDATE bot_tables SET updated_at = ? WHERE id = ?").bind(now).bind(&table.id).execute(&mut *w).await?;
+    Ok(true)
+}
+
 // ---- The tools -----------------------------------------------------------------------------------------------------
 
 fn columns_schema() -> Value {
@@ -634,33 +668,14 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             if given.is_empty() || given.len() > BATCH {
                 bail!("Give 1 to {BATCH} rows at a time.");
             }
-            let mut rows = Vec::new();
-            for (i, r) in given.iter().enumerate() {
-                rows.push(read_values(&table, r, false).map_err(|e| anyhow::anyhow!("Row {}: {e} Nothing was added.", i + 1))?);
-            }
-            let ids = add_rows(app, &table, rows).await?;
+            let ids = add_checked(app, &table, given).await?;
             Ok(format!("Added {} row(s) to {}; ids: {}.", ids.len(), table.name, ids.join(", ")))
         }
         "row_update" => {
             let id = args["id"].as_str().context("id is needed")?;
-            let change = read_values(&table, &args["values"], true).map_err(|e| anyhow::anyhow!(e))?;
-            let mut w = app.hub.writer().await;
-            let old: Option<String> = sqlx::query_scalar("SELECT data FROM bot_table_rows WHERE id = ? AND tbl = ?").bind(id).bind(&table.id).fetch_optional(&mut *w).await?;
-            let Some(old) = old else { bail!("The table {} has no row {id}; table_rows shows the ids.", table.name) };
-            let mut values: Map<String, Value> = serde_json::from_str(&old).unwrap_or_default();
-            for (k, v) in change {
-                if v.is_null() {
-                    values.remove(&k);
-                } else {
-                    values.insert(k, v);
-                }
+            if !update_checked(app, &table, id, &args["values"]).await? {
+                bail!("The table {} has no row {id}; table_rows shows the ids.", table.name);
             }
-            let data = Value::Object(values).to_string();
-            row_fits(&data)?;
-            table_fits(&mut *w, &table, data.len() as i64 - old.len() as i64).await?;
-            let now = now_ms();
-            sqlx::query("UPDATE bot_table_rows SET data = ?, updated_at = ? WHERE id = ?").bind(data).bind(now).bind(id).execute(&mut *w).await?;
-            sqlx::query("UPDATE bot_tables SET updated_at = ? WHERE id = ?").bind(now).bind(&table.id).execute(&mut *w).await?;
             Ok("Changed the row.".into())
         }
         "row_delete" => {
@@ -680,7 +695,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
     }
 }
 
-fn column_json(c: &TableColumn) -> Value {
+pub(crate) fn column_json(c: &TableColumn) -> Value {
     if c.kind == ColumnKind::Choice { json!({ "name": c.name, "kind": "choice", "options": c.options }) } else { json!({ "name": c.name, "kind": kind_words(c.kind) }) }
 }
 

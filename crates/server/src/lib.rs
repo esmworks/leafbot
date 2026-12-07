@@ -44,6 +44,7 @@ pub mod runner;
 pub mod schedule;
 pub mod search;
 pub mod tables;
+pub mod page_tables;
 pub mod secrets;
 pub mod skill_suggestions;
 mod sign_in_page;
