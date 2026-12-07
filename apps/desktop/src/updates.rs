@@ -218,8 +218,8 @@ fn http() -> Result<reqwest::Client, String> {
 }
 
 /// The latest release's description, when it is newer than this app.
-async fn look() -> Result<Option<Manifest>, String> {
-    let url = format!("{}/latest/download/{}", feed(), manifest_name(std::env::consts::ARCH));
+async fn look(feed: &str) -> Result<Option<Manifest>, String> {
+    let url = format!("{feed}/latest/download/{}", manifest_name(std::env::consts::ARCH));
     let response = http()?.get(&url).timeout(Duration::from_secs(30)).send().await.map_err(|e| t!("updates_unreachable", why = e).to_string())?;
     let status = response.status();
     if !status.is_success() {
@@ -229,15 +229,15 @@ async fn look() -> Result<Option<Manifest>, String> {
     Ok(newer(&m.version, env!("CARGO_PKG_VERSION")).then_some(m))
 }
 
-/// Downloads the release's app into the work folder, checks it and unpacks it; the path of the checked `.app`.
-async fn fetch(m: Manifest, team: String) -> Result<PathBuf, String> {
+/// Downloads the release's app from `feed` into the work folder `dir`, checks it and unpacks it; the path of the
+/// checked `.app`.
+async fn fetch(feed: &str, dir: &Path, m: Manifest, team: String) -> Result<PathBuf, String> {
     use sha2::Digest;
     use tokio::io::AsyncWriteExt;
-    let dir = work_dir();
-    let _ = tokio::fs::remove_dir_all(&dir).await;
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
+    let _ = tokio::fs::remove_dir_all(dir).await;
+    tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
     let zip = dir.join(&m.name);
-    let url = format!("{}/download/v{}/{}", feed(), m.version, m.name);
+    let url = format!("{feed}/download/v{}/{}", m.version, m.name);
     let mut response = http()?.get(&url).send().await.map_err(|e| t!("updates_unreachable", why = e).to_string())?;
     if !response.status().is_success() {
         return Err(t!("updates_no_file", status = response.status().as_u16()).into());
@@ -304,8 +304,8 @@ pub fn swap(app: &Path, new: &Path, aside: &Path) -> std::io::Result<()> {
 }
 
 /// Replaces the app with the checked copy. A copy on another disk than the app is first copied beside it, so the
-/// swap itself is two renames.
-fn install(app: &Path, staged: &Path) -> Result<(), String> {
+/// swap itself is two renames. The old app is set aside in the work folder `work` until the next download.
+fn install(app: &Path, staged: &Path, work: &Path) -> Result<(), String> {
     let parent = app.parent().ok_or("the app has no folder")?;
     let near = parent.join(format!(".{}.update", app.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
     let _ = std::fs::remove_dir_all(&near);
@@ -315,7 +315,8 @@ fn install(app: &Path, staged: &Path) -> Result<(), String> {
         run(Command::new("/usr/bin/ditto").arg(staged).arg(&near))?;
     }
     let new = near;
-    let aside = work_dir().join(format!("replaced-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(work);
+    let aside = work.join(format!("replaced-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&aside);
     let result = match swap(app, &new, &aside) {
         Ok(()) => Ok(()),
@@ -324,7 +325,10 @@ fn install(app: &Path, staged: &Path) -> Result<(), String> {
             let aside = parent.join(format!(".{}.replaced", app.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
             let _ = std::fs::remove_dir_all(&aside);
             let done = swap(app, &new, &aside).map_err(|e| e.to_string());
-            let _ = std::fs::remove_dir_all(&aside);
+            // Only once the new app is in: after a failed swap whose way back failed too, this is the only copy.
+            if done.is_ok() {
+                let _ = std::fs::remove_dir_all(&aside);
+            }
             done
         }
     };
@@ -336,6 +340,16 @@ fn install(app: &Path, staged: &Path) -> Result<(), String> {
         }
     }
     result
+}
+
+/// Takes away the apps an update replaced, which wait in the work folder until the app has quit.
+fn clear_replaced(work: &Path) {
+    let Ok(entries) = std::fs::read_dir(work) else { return };
+    for e in entries.flatten() {
+        if e.file_name().to_string_lossy().starts_with("replaced-") && e.file_name() != format!("replaced-{}", std::process::id()).as_str() {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// Starts the app at `app` once this process has ended.
@@ -355,7 +369,7 @@ fn relaunch(app: &Path) {
 /// Called after the window has gone: a version that was ready replaces the app, which the next start opens.
 pub fn install_on_quit() {
     let Some((app, staged)) = STAGED.lock().unwrap().take() else { return };
-    if let Err(e) = install(&app, &staged) {
+    if let Err(e) = install(&app, &staged, &work_dir()) {
         eprintln!("openrustbot-desktop: the update was not installed: {e}");
     }
 }
@@ -396,7 +410,8 @@ impl Host {
         self.updates.stage = Stage::Checking;
         self.spawn(async move {
             let place = tokio::task::spawn_blocking(place).await.unwrap_or(Place::None);
-            let found = if place == Place::None { Ok(None) } else { look().await };
+            clear_replaced(&work_dir());
+            let found = if place == Place::None { Ok(None) } else { look(&feed()).await };
             Some(Incoming::Panel(Loaded::Updates(Event::Checked { place, found, timed })))
         });
     }
@@ -426,7 +441,7 @@ impl Host {
                     Ok(Some(m)) => match &place {
                         Place::Here { team, .. } if !rune::is_headless() => {
                             let (version, shown, team) = (m.version.clone(), m.version.clone(), team.clone());
-                            self.spawn(async move { Some(Incoming::Panel(Loaded::Updates(Event::Downloaded(fetch(m, team).await.map(|app| (version, app)))))) });
+                            self.spawn(async move { Some(Incoming::Panel(Loaded::Updates(Event::Downloaded(fetch(&feed(), &work_dir(), m, team).await.map(|app| (version, app)))))) });
                             Stage::Downloading(shown)
                         }
                         _ => Stage::ByHand(m.version),
@@ -492,7 +507,7 @@ impl Host {
             stop_local_server().await;
             let installed = {
                 let (app, staged) = (app.clone(), staged.clone());
-                tokio::task::spawn_blocking(move || install(&app, &staged)).await.unwrap_or_else(|e| Err(e.to_string()))
+                tokio::task::spawn_blocking(move || install(&app, &staged, &work_dir())).await.unwrap_or_else(|e| Err(e.to_string()))
             };
             match installed {
                 Ok(()) => {
@@ -619,12 +634,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A zipped app with this app's bundle id and the right version, but signed ad hoc: it is unpacked and refused.
+    /// A zipped app with this app's bundle id and version 9.9.9, signed ad hoc, under `dir`.
     #[cfg(target_os = "macos")]
-    #[test]
-    fn an_app_not_signed_by_the_team_is_refused() {
-        let dir = std::env::temp_dir().join(format!("leafbot-check-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn adhoc_zip(dir: &Path) -> PathBuf {
         let app = dir.join("build/Leaf Bot.app");
         std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
         std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/openrustbot-desktop")).unwrap();
@@ -633,9 +645,99 @@ mod tests {
         );
         std::fs::write(app.join("Contents/Info.plist"), plist).unwrap();
         run(Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(&app)).unwrap();
+        assert_eq!(team_of(&app), None, "an ad hoc signature names no team");
         let zip = dir.join("LeafBot-9.9.9-aarch64-mac.zip");
         run(Command::new("/usr/bin/ditto").args(["-c", "-k", "--keepParent"]).arg(&app).arg(&zip)).unwrap();
-        assert_eq!(team_of(&app), None, "an ad hoc signature names no team");
+        zip
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("leafbot-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Answers one request with `body`, as a release's file; the feed's address.
+    fn serve(body: Vec<u8>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut asked = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !asked.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = conn.read(&mut buf).unwrap();
+                if n == 0 {
+                    break;
+                }
+                asked.extend_from_slice(&buf[..n]);
+            }
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = conn.write_all(head.as_bytes());
+            let _ = conn.write_all(&body);
+        });
+        format!("http://{at}")
+    }
+
+    fn sha256(bytes: &[u8]) -> String {
+        use sha2::Digest;
+        sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The download is held to the release's size and checksum before the app in it is looked at; one that passes
+    /// them is still refused when its signature is not the running app's.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_download_is_checked_before_it_is_taken() {
+        relay::install_default_crypto();
+        let dir = scratch("fetch");
+        let body = std::fs::read(adhoc_zip(&dir)).unwrap();
+        let manifest = |sha256: String, size: u64| Manifest { version: "9.9.9".into(), name: "LeafBot-9.9.9-aarch64-mac.zip".into(), sha256, size };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let get = |m: Manifest| {
+            let feed = serve(body.clone());
+            rt.block_on(fetch(&feed, &dir.join("work"), m, "ABCDE12345".into()))
+        };
+
+        let signed_by_another = get(manifest(sha256(&body), body.len() as u64)).unwrap_err();
+        assert_eq!(signed_by_another, t!("updates_bad_signature"), "size and checksum passed; the signature did not");
+        assert_eq!(get(manifest("0".repeat(64), body.len() as u64)).unwrap_err(), t!("updates_bad_file"), "a wrong checksum");
+        assert_eq!(get(manifest(sha256(&body), body.len() as u64 - 1)).unwrap_err(), t!("updates_bad_file"), "longer than the release says");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_install_replaces_the_app_and_a_failed_one_keeps_the_copy_for_another_try() {
+        let dir = scratch("install");
+        let (app, staged, work) = (dir.join("apps/Leaf Bot.app"), dir.join("work/x.unpacked/Leaf Bot.app"), dir.join("work"));
+        for (at, v) in [(&app, "old"), (&staged, "new")] {
+            std::fs::create_dir_all(at).unwrap();
+            std::fs::write(at.join("v"), v).unwrap();
+        }
+        install(&app, &staged, &work).unwrap();
+        assert_eq!(std::fs::read_to_string(app.join("v")).unwrap(), "new");
+        assert!(!staged.exists());
+        assert_eq!(std::fs::read_to_string(work.join(format!("replaced-{}/v", std::process::id()))).unwrap(), "old");
+        assert!(!dir.join("apps/.Leaf Bot.app.update").exists());
+
+        // No app where it was: nothing is put there, and the checked copy waits at its place again.
+        let gone = dir.join("elsewhere/Leaf Bot.app");
+        std::fs::create_dir_all(gone.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&staged).unwrap();
+        std::fs::write(staged.join("v"), "newer").unwrap();
+        assert!(install(&gone, &staged, &work).is_err());
+        assert!(!gone.exists());
+        assert_eq!(std::fs::read_to_string(staged.join("v")).unwrap(), "newer");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_not_signed_by_the_team_is_refused() {
+        let dir = scratch("check");
+        let zip = adhoc_zip(&dir);
         let refused = unpack_and_check(&zip, "9.9.9", "ABCDE12345").unwrap_err();
         assert_eq!(refused, t!("updates_bad_signature"));
         assert!(dir.join("LeafBot-9.9.9-aarch64-mac.unpacked/Leaf Bot.app/Contents/Info.plist").exists(), "it was unpacked first");
