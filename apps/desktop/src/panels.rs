@@ -9,7 +9,6 @@ use crate::text::{plural, t};
 use protocol::{BotShare, ShareLevel};
 use rune::tok::type_;
 use rune::{Color, El, TextEdit, col, el, row, text, text_input};
-use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 /// What the main area shows.
@@ -810,45 +809,6 @@ pub(crate) fn choice(p: &Pal, key: &str, label: &str, on: bool) -> El {
 
 pub(crate) fn line(key: String) -> El {
     row().key(key).w_full().gap(8.0).py(4.0).center_y()
-}
-
-/// The notes a bot keeps, or with no bot those about the person; each can be kept always in mind or forgotten.
-pub(crate) fn notes(s: &Host, p: &Pal, bot: Option<&str>) -> Vec<El> {
-    let (loaded, field_value, get): (&Option<protocol::Notes>, &TextEdit, fn(&mut Host) -> &mut TextEdit) = match bot {
-        Some(_) => (&s.bot_panel.notes, &s.bot_panel.note, |s| &mut s.bot_panel.note),
-        None => (&s.settings.notes, &s.settings.note, |s| &mut s.settings.note),
-    };
-    let mut out = Vec::new();
-    let Some(n) = loaded else {
-        out.push(faint(p, t!("panels_reading")));
-        return out;
-    };
-    out.push(faint(p, t!("panels_essential_budget", used = n.essential_bytes, budget = n.essential_budget)));
-    if n.notes.is_empty() {
-        out.push(faint(p, t!("panels_no_notes")));
-    }
-    for note in &n.notes {
-        let (id, id2, b1, b2) = (note.id.clone(), note.id.clone(), bot.map(str::to_owned), bot.map(str::to_owned));
-        let essential = note.essential;
-        let by = if note.origin == "bot" { t!("panels_note_by_bot") } else { t!("panels_note_by_you") };
-        out.push(
-            line(format!("note-{}", note.id))
-                .child(col().key("note-text").grow(1.0).gap(2.0).child(text(note.text.clone()).color(p.text)).child(text(by).font(type_::LABEL).color(p.faint)))
-                .child(choice(p, &format!("ess-{}", note.id), t!("panels_note_essential"), essential).on_press(move |s: &mut Host| s.note_essential(b1.clone(), id.clone(), !essential)))
-                .child(button(p, &format!("forget-{}", note.id), t!("panels_forget"), Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.forget_note(b2.clone(), id2.clone()))),
-        );
-    }
-    let b = bot.map(str::to_owned);
-    out.push(
-        row()
-            .key("note-new")
-            .w_full()
-            .gap(8.0)
-            .items_end()
-            .child(el().key("note-new-field").grow(1.0).child(field(p, "note-field", t!("panels_new_note"), field_value, true, get)))
-            .child(button(p, "note-add", t!("panels_add"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.add_note(b.clone()))),
-    );
-    out
 }
 
 pub(crate) fn schedule_words(schedule: &protocol::Schedule) -> String {

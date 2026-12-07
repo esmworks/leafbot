@@ -388,15 +388,13 @@ pub fn view(s: &Host, p: &Pal) -> El {
             )))
             .children(place),
     );
-    sections.push(labelled(p, "description", t!("botpage_description"), None).child(input(
-        p,
-        "bot-description",
-        t!("botpage_description"),
-        t!("botpage_description_placeholder"),
-        &f.description,
-        false,
-        |s| &mut s.bot_panel.description,
-    )));
+    // A description runs to a few sentences: it wraps, where one line would run out of its box.
+    sections.push(labelled(p, "description", t!("botpage_description"), None).child(
+        input(p, "bot-description", t!("botpage_description"), t!("botpage_description_placeholder"), &f.description, true, |s| {
+            &mut s.bot_panel.description
+        })
+        .min_h(0.0),
+    ));
     match bot.filter(|b| !creating && b.instructions_doc.is_some()) {
         Some(b) => sections.push(crate::instructions_doc::from_doc(p, b.instructions.as_deref().unwrap_or(""))),
         None => sections.push(labelled(p, "instructions", t!("botpage_instructions"), None).child(input(
@@ -445,8 +443,6 @@ pub fn view(s: &Host, p: &Pal) -> El {
         if let Some(list) = &f.tables {
             sections.push(crate::tables::section(p, f, list));
         }
-        sections.push(section_title(p, "t-notes", t!("botpage_memory")));
-        sections.extend(panels::notes(s, p, Some(&f.bot)));
     }
     page(s, p, header(p, heading, archive, save), sections)
 }
