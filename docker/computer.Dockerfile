@@ -15,8 +15,10 @@ COPY apps/server apps/server
 COPY apps/account apps/account
 COPY apps/computer apps/computer
 ARG JOBS=4
+# A build folder of its own: the server image's is built on trixie, whose build scripts do not run on bookworm's C
+# library, and a cache shared by path would hand them over.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+    --mount=type=cache,id=openrustbot-computer-bookworm-target,target=/src/target \
     cargo build --release --locked -j ${JOBS} -p openrustbot-computer \
     && install -m 0755 target/release/openrustbot-computer /usr/local/bin/openrustbot-computer
 

@@ -1255,7 +1255,9 @@
         "umount2",
         "pivot_root",
         "chroot",
-        "setns"
+        "setns",
+        "sethostname",
+        "setdomainname"
       ],
       "action": "SCMP_ACT_ALLOW"
     }

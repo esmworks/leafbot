@@ -25,6 +25,10 @@ const BASE_ENV: &[(&str, &str)] = &[
     ("ORB_GEOMETRY", "1280x800"),
 ];
 
+/// The name server a sandbox asks: pasta takes what goes to it to this container's own. That one is often Docker's
+/// at 127.0.0.11, which inside a sandbox would be the sandbox's own loopback.
+pub const DNS: &str = "169.254.1.53";
+
 /// How long the sandbox waits for its network before its desktop starts anyway.
 const NETWORK_WAIT_TENTHS: u32 = 100;
 
@@ -42,7 +46,7 @@ pub fn environment(given: &[(String, String)]) -> Vec<(String, String)> {
 
 /// bubblewrap's arguments. `/data`, this service's own folder with every bot's files, is hidden under an empty one,
 /// and only this bot's home is bound back, at `/root`.
-pub fn bwrap_args(home: &Path, data: &Path, env: &[(String, String)], command: &[String]) -> Vec<String> {
+pub fn bwrap_args(home: &Path, data: &Path, resolv: &Path, env: &[(String, String)], command: &[String]) -> Vec<String> {
     let mut args: Vec<String> = [
         "--unshare-user", "--uid", "0", "--gid", "0", "--unshare-pid", "--unshare-ipc", "--unshare-net", "--unshare-uts",
         "--hostname", "computer", "--die-with-parent", "--new-session", "--clearenv",
@@ -53,6 +57,7 @@ pub fn bwrap_args(home: &Path, data: &Path, env: &[(String, String)], command: &
     .collect();
     args.extend(["--tmpfs".into(), data.display().to_string()]);
     args.extend(["--bind".into(), home.display().to_string(), "/root".into()]);
+    args.extend(["--ro-bind".into(), resolv.display().to_string(), "/etc/resolv.conf".into()]);
     for (k, v) in env {
         args.extend(["--setenv".into(), k.clone(), v.clone()]);
     }
@@ -72,7 +77,7 @@ exec "$@""#;
 /// pasta, in the foreground, giving the sandbox whose first process is `pid` a network: no port forwarded either way,
 /// and the gateway not mapped to this container, whose own services are no sandbox's business.
 pub fn pasta_args(pid: u32) -> Vec<String> {
-    ["--config-net", "--quiet", "--foreground", "-t", "none", "-u", "none", "-T", "none", "-U", "none", "--no-map-gw"]
+    ["--config-net", "--quiet", "--foreground", "-t", "none", "-u", "none", "-T", "none", "-U", "none", "--no-map-gw", "--dns-forward", DNS]
         .iter()
         .map(|s| (*s).to_owned())
         .chain([pid.to_string()])
@@ -82,7 +87,7 @@ pub fn pasta_args(pid: u32) -> Vec<String> {
 /// nsenter's arguments for a command inside the sandbox: every namespace bubblewrap made, its root and folder, then
 /// `env` with the computer's environment, the command's own variables and its folder.
 pub fn exec_args(pid: u32, env: &[(String, String)], extra: &[(String, String)], dir: Option<&str>, command: &[String]) -> Vec<String> {
-    let mut args: Vec<String> = ["--preserve-credentials", "-U", "-m", "-n", "-p", "-i", "-u", "-r", "-w", "--kill-child", "-t"]
+    let mut args: Vec<String> = ["--preserve-credentials", "-U", "-m", "-n", "-p", "-i", "-u", "-r", "-w", "-t"]
         .iter()
         .map(|s| (*s).to_owned())
         .collect();
@@ -118,7 +123,9 @@ impl Sandbox {
         let info = run_dir.join(format!("{name}.info"));
         let log = run_dir.join(format!("{name}.log"));
         let _ = std::fs::remove_file(&info);
-        let args = bwrap_args(home, data, &env, command);
+        let resolv = run_dir.join("resolv.conf");
+        std::fs::write(&resolv, format!("nameserver {DNS}\n"))?;
+        let args = bwrap_args(home, data, &resolv, &env, command);
         // bubblewrap writes the sandbox's first process to descriptor 3; the shell opens it on a file of this service's.
         let mut bwrap = Command::new("/bin/sh");
         bwrap
@@ -240,7 +247,7 @@ mod tests {
     #[test]
     fn the_sandbox_hides_every_other_bots_files_and_has_its_own_of_everything() {
         let env = environment(&[("LANG".into(), "tr_TR.UTF-8".into()), ("TZ".into(), "Europe/Istanbul".into())]);
-        let args = bwrap_args(Path::new("/data/volumes/v"), Path::new("/data"), &env, &["/usr/local/bin/orb-session".into()]);
+        let args = bwrap_args(Path::new("/data/volumes/v"), Path::new("/data"), Path::new("/data/run/resolv.conf"), &env, &["/usr/local/bin/orb-session".into()]);
         let line = args.join(" ");
         for part in [
             "--unshare-user --uid 0 --gid 0",
@@ -250,6 +257,7 @@ mod tests {
             "--hostname computer",
             "--clearenv",
             "--tmpfs /data --bind /data/volumes/v /root",
+            "--ro-bind /data/run/resolv.conf /etc/resolv.conf",
             "--tmpfs /run",
             "--setenv LANG tr_TR.UTF-8",
             "--setenv TZ Europe/Istanbul",
@@ -268,7 +276,7 @@ mod tests {
         let env = environment(&[("LANG".into(), "tr_TR.UTF-8".into())]);
         let args = exec_args(42, &env, &[("ORB_RUN".into(), "7".into())], Some("/root"), &["sh".into(), "-lc".into(), "echo hi".into()]);
         let line = args.join(" ");
-        assert!(line.starts_with("--preserve-credentials -U -m -n -p -i -u -r -w --kill-child -t 42 -- /usr/bin/env -i -C /root"), "{line}");
+        assert!(line.starts_with("--preserve-credentials -U -m -n -p -i -u -r -w -t 42 -- /usr/bin/env -i -C /root"), "{line}");
         assert!(line.contains("LANG=tr_TR.UTF-8") && line.contains("ORB_RUN=7") && line.contains("HOME=/root"), "{line}");
         assert!(line.ends_with("sh -lc echo hi"), "{line}");
         let odd = exec_args(1, &env, &[], None, &["A=b".into()]);
@@ -278,7 +286,7 @@ mod tests {
     #[test]
     fn pasta_forwards_nothing_and_bubblewraps_answer_gives_the_first_process() {
         let args = pasta_args(9).join(" ");
-        assert!(args.contains("-t none -u none -T none -U none --no-map-gw") && args.ends_with(" 9"), "{args}");
+        assert!(args.contains("-t none -u none -T none -U none --no-map-gw --dns-forward 169.254.1.53") && args.ends_with(" 9"), "{args}");
         assert_eq!(child_pid("{\n \"child-pid\": 10,\n \"net-namespace\": 4026536671\n}"), Some(10));
         assert_eq!(child_pid(""), None);
     }

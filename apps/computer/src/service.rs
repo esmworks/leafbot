@@ -226,6 +226,8 @@ impl Service {
             .stdin(if exec.input { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            // A group of its own: nsenter forks the command into the sandbox, and the client going away ends both.
+            .process_group(0)
             .kill_on_drop(true)
             .spawn()
         {
@@ -278,6 +280,9 @@ impl Service {
         let status = tokio::select! {
             status = child.wait() => status.ok(),
             _ = wait_gone(gone) => {
+                if let Some(group) = child.id() {
+                    let _ = tokio::process::Command::new("kill").args(["-KILL", "--", &format!("-{group}")]).status().await;
+                }
                 let _ = child.kill().await;
                 None
             }
