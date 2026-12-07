@@ -74,6 +74,14 @@ pub async fn open(app: &App, bot: &str) -> anyhow::Result<(String, Pipe)> {
     ))
 }
 
+/// Where Chrome's DevTools listens inside the computer.
+pub const PORT: u16 = 9222;
+
+/// A new pipe to the DevTools port of the Chrome on the bot's computer, for another of its tabs.
+pub fn pipe(app: &App, bot: &str) -> anyhow::Result<Pipe> {
+    Pipe::open(&app.computers.bin()?, &container_name(bot)?, Part::Browser)
+}
+
 /// The DevTools address of the page to drive: the first ordinary tab (Chrome lists the one used last first). An
 /// extension's own page is passed over: the extensions here are installed by policy, and Chrome refuses DevTools on
 /// their pages (as on the welcome tab 1Password opens when it is first installed).

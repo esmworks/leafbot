@@ -1,0 +1,149 @@
+//! The browser's further steps on a page of ours, in a real headless browser: pointing, keys, lists, several fields,
+//! waiting, files from the bot's own folder only, the page's questions, scrolling to the end, and tabs.
+
+mod common;
+
+use common::*;
+use serde_json::{Value, json};
+
+async fn call(s: &Server, key: &str, tool: &str, args: Value) -> (bool, String) {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+    let auth = format!("Bearer {key}");
+    let (status, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+    assert_eq!(status, 200, "{text}");
+    let r: Value = serde_json::from_str(&text).unwrap();
+    (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+}
+
+/// The number of the first element whose line in a page read contains `what`.
+fn number_of(page: &str, what: &str) -> u64 {
+    let line = page.lines().find(|l| l.starts_with('[') && l.contains(what)).unwrap_or_else(|| panic!("no element {what:?} in\n{page}"));
+    line[1..line.find(']').unwrap()].parse().unwrap()
+}
+
+const PAGE: &str = r##"<html><head><title>Steps</title></head><body><h1>Steps</h1>
+<div onmouseenter="document.getElementById('menu').style.display = 'block'"><button>Menu</button><div id="menu" style="display:none"><a href="#edit">Edit row</a></div></div>
+<input id="k" placeholder="Keys here" onkeydown="if (event.key === 'Escape') document.getElementById('keyout').textContent = 'Escape pressed'"><p id="keyout">no key</p>
+<select id="fruit" multiple onchange="document.getElementById('fruitout').textContent = 'Fruit ' + [...this.selectedOptions].map(o => o.text).join('+')"><option>Apple</option><option value="b">Banana</option><option>Cherry</option></select><p id="fruitout">no fruit</p>
+<form onsubmit="event.preventDefault(); document.getElementById('formout').textContent = 'Got ' + first.value + ' ' + last.value + ' ' + city.value">
+  <input id="first" placeholder="First"><input id="last" placeholder="Last"><select id="city"><option>Ankara</option><option>İzmir</option></select><button>Save form</button></form><p id="formout">no form</p>
+<button onclick="setTimeout(() => document.getElementById('lateout').textContent = 'Ready now', 1500)">Start later</button><p id="lateout"></p>
+<input type="file" id="direct" onchange="document.getElementById('fileout').textContent = 'Direct ' + this.files[0].name">
+<input type="file" id="hidden" style="display:none" onchange="document.getElementById('fileout').textContent = 'Hidden ' + this.files[0].name + ' ' + this.files[0].size">
+<button onclick="document.getElementById('hidden').click()">Choose file</button><p id="fileout">no file</p>
+<button onclick="document.getElementById('askout').textContent = confirm('Delete it?') ? 'Deleted' : 'Kept'">Delete</button><p id="askout"></p>
+<button onclick="document.getElementById('nameout').textContent = 'Name ' + prompt('Your name?')">Ask name</button><p id="nameout"></p>
+<button onclick="window.open('/second')">Open second</button>
+<div style="height:3000px"></div><p>Bottom of the page</p></body></html>"##;
+
+async fn site() -> String {
+    let second = "<html><head><title>Second</title></head><body><p>The second page</p></body></html>";
+    let app = axum::Router::new()
+        .route("/", axum::routing::get(|| async { axum::response::Html(PAGE) }))
+        .route("/second", axum::routing::get(move || async move { axum::response::Html(second) }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    base
+}
+
+#[tokio::test]
+async fn a_bot_points_presses_chooses_fills_waits_gives_files_answers_scrolls_and_keeps_tabs() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let bot = row.bot.id.clone();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: bot.clone(), person: row.owner.clone() });
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{bot}"), Some(&json!({ "browser": true }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": base })).await;
+    assert!(!failed && !page.contains("Edit row"), "{page}");
+
+    // A menu that shows only under the pointer.
+    let (failed, page) = call(&s, &key, "browser_hover", json!({ "n": number_of(&page, "button \"Menu\"") })).await;
+    assert!(!failed && page.contains("link \"Edit row\""), "{page}");
+
+    // A key where the focus is.
+    call(&s, &key, "browser_click", json!({ "n": number_of(&page, "placeholder=\"Keys here\"") })).await;
+    let (failed, page) = call(&s, &key, "browser_press", json!({ "key": "Escape" })).await;
+    assert!(!failed && page.contains("Escape pressed"), "{page}");
+
+    // Several options of a list that takes several, by text and by value.
+    let (failed, page) = call(&s, &key, "browser_select", json!({ "n": number_of(&page, "select"), "values": ["Apple", "b"] })).await;
+    assert!(!failed && page.contains("Fruit Apple+Banana"), "{page}");
+    let (failed, said) = call(&s, &key, "browser_select", json!({ "n": number_of(&page, "select"), "values": ["Mango"] })).await;
+    assert!(failed && said.contains("no option like"), "{said}");
+
+    // Several fields at once, then the form's button.
+    let fields = json!([
+        { "n": number_of(&page, "placeholder=\"First\""), "text": "Ada" },
+        { "n": number_of(&page, "placeholder=\"Last\""), "text": "Lovelace" },
+        { "n": number_of(&page, "options: Ankara"), "text": "İzmir" }
+    ]);
+    let (failed, page) = call(&s, &key, "browser_fill", json!({ "fields": fields })).await;
+    assert!(!failed && page.contains("no form"), "filling sends nothing: {page}");
+    let (_, page) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "button \"Save form\"") })).await;
+    assert!(page.contains("Got Ada Lovelace İzmir"), "{page}");
+
+    // Waiting for words that come later, and saying what did not come.
+    let (_, page) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "button \"Start later\"") })).await;
+    let (failed, waited) = call(&s, &key, "browser_wait", json!({ "text": "ready NOW", "seconds": 10 })).await;
+    assert!(!failed && waited.contains("Ready now") && !waited.contains("did not show"), "{waited}");
+    let (_, missed) = call(&s, &key, "browser_wait", json!({ "text": "Never here", "seconds": 1 })).await;
+    assert!(missed.contains("\"Never here\" did not show on the page in 1 seconds."), "{missed}");
+
+    // Files from the bot's own folder, into a field and through a button's picker; nothing from elsewhere.
+    let own = s.app.config.data_dir.join("workspaces").join(&bot);
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("notes.txt"), "twelve bytes").unwrap();
+    std::fs::write(s.app.config.data_dir.join("elsewhere.txt"), "not yours").unwrap();
+    let (failed, given) = call(&s, &key, "browser_upload", json!({ "n": number_of(&page, "input (file)"), "paths": ["notes.txt"] })).await;
+    assert!(!failed && given.contains("Direct notes.txt"), "{given}");
+    let (failed, given) = call(&s, &key, "browser_upload", json!({ "n": number_of(&given, "button \"Choose file\""), "paths": [own.join("notes.txt")] })).await;
+    assert!(!failed && given.contains("Hidden notes.txt 12"), "{given}");
+    let (failed, said) = call(&s, &key, "browser_upload", json!({ "n": number_of(&given, "input (file)"), "paths": ["../../elsewhere.txt"] })).await;
+    assert!(failed && said.contains("outside your folders"), "{said}");
+
+    // A page's question is answered no unless the bot says otherwise first; then yes, once.
+    let delete = number_of(&given, "button \"Delete\"");
+    let (failed, page) = call(&s, &key, "browser_click", json!({ "n": delete })).await;
+    assert!(!failed && page.contains("Kept") && page.contains("The page asked (confirm): \"Delete it?\""), "{page}");
+    let (failed, _) = call(&s, &key, "browser_dialog", json!({ "accept": true })).await;
+    assert!(!failed);
+    let (_, page) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "button \"Delete\"") })).await;
+    assert!(page.contains("Deleted"), "{page}");
+    call(&s, &key, "browser_dialog", json!({ "accept": true, "text": "Ada" })).await;
+    let (_, page) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "button \"Ask name\"") })).await;
+    assert!(page.contains("Name Ada"), "{page}");
+
+    // Scrolling tells where the view is and what is in it.
+    let (failed, page) = call(&s, &key, "browser_scroll", json!({ "pages": 10 })).await;
+    assert!(!failed && page.contains("(the end)") && page.contains("In view now:\nBottom of the page"), "{page}");
+    let (_, page) = call(&s, &key, "browser_scroll", json!({ "direction": "up", "pages": 10 })).await;
+    assert!(page.contains("(the top)"), "{page}");
+
+    // A tab the site's script opens is listed (a link opens in the same tab); the bot goes there, opens and closes its own, and comes back.
+    call(&s, &key, "browser_click", json!({ "n": number_of(&page, "button \"Open second\"") })).await;
+    let (failed, list) = call(&s, &key, "browser_tabs", json!({ "action": "list" })).await;
+    assert!(!failed && list.starts_with("2 tabs open:\n1. Steps — ") && list.contains("(you are on this one)\n2. "), "{list}");
+    let (failed, page) = call(&s, &key, "browser_tabs", json!({ "action": "select", "index": 2 })).await;
+    assert!(!failed && page.starts_with("You are on tab 2 now.") && page.contains("The second page"), "{page}");
+    let (failed, page) = call(&s, &key, "browser_tabs", json!({ "action": "new", "url": format!("{base}/second") })).await;
+    assert!(!failed && page.starts_with("You are on the new tab 3 now.") && page.contains("The second page"), "{page}");
+    let (failed, list) = call(&s, &key, "browser_tabs", json!({ "action": "close", "index": 3 })).await;
+    assert!(!failed && list.contains("2 tabs open:") && list.contains("2. Second — ") && list.trim_end().ends_with("(you are on this one)"), "{list}");
+    let (failed, list) = call(&s, &key, "browser_tabs", json!({ "action": "close", "index": 2 })).await;
+    assert!(!failed && list.contains("1 tab open:\n1. Steps — ") && list.trim_end().ends_with("(you are on this one)"), "{list}");
+    let (_, page) = call(&s, &key, "browser_read", json!({})).await;
+    assert!(page.contains("Bottom of the page"), "{page}");
+    let (failed, said) = call(&s, &key, "browser_tabs", json!({ "action": "select", "index": 5 })).await;
+    assert!(failed && said.contains("There is no tab 5"), "{said}");
+    s.shutdown().await;
+}
