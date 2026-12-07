@@ -234,6 +234,7 @@
   "meeting_writing": "Das Protokoll wird geschrieben.",
   "meeting_no_minutes": "Das Protokoll ist noch nicht geschrieben.",
   "no_such_table": "Diese Tabelle gibt es nicht.",
+  "no_such_row": "Diese Zeile gibt es nicht; vielleicht wurde sie gelöscht.",
   "no_such_dashboard": "Dieses Dashboard gibt es nicht.",
   "approval_ask": "{bot} möchte: {what}",
   "approval_allow": "Erlauben",
@@ -248,5 +249,6 @@
   "approval_rule_compound": "ein Befehl mit ; & | ` $( < > oder einem Zeilenumbruch kann nicht über ein Präfix erlaubt werden",
   "approval_remembered": "Gemerkt als {rule}",
   "no_such_skill_suggestion": "Diesen Skill-Vorschlag gibt es nicht.",
-  "skill_exists": "Der Bot hat bereits einen Skill namens {name}; gib diesem einen anderen Namen."
+  "skill_exists": "Der Bot hat bereits einen Skill namens {name}; gib diesem einen anderen Namen.",
+  "row_cell_count": "Eine Zeile dieser Tabelle hat {count} Zellen, eine je Spalte."
 }

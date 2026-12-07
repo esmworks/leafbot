@@ -1,12 +1,18 @@
 {
+  "tables_add_row": "Añadir fila",
   "tables_close": "Cerrar",
+  "tables_date_hint": "DD.MM.AAAA",
   "tables_delete": "Eliminar",
+  "tables_delete_row": "Borrar fila",
   "tables_delete_title": "Eliminar tabla",
   "tables_delete_words.one": "¿Eliminar la tabla «{{name}}» y su {{count}} fila? Los mosaicos del panel que muestran esta tabla quedarán vacíos. Esto no se puede deshacer.",
   "tables_delete_words.other": "¿Eliminar la tabla «{{name}}» y sus {{count}} filas? Los mosaicos del panel que muestran esta tabla quedarán vacíos. Esto no se puede deshacer.",
+  "tables_download": "Descargar CSV",
+  "tables_found.one": "{{count}} fila encontrada",
+  "tables_found.other": "{{count}} filas encontradas",
   "tables_head.one": "{{count}} fila · {{columns}}",
   "tables_head.other": "{{count}} filas · {{columns}}",
-  "tables_hint": "Los datos que tu bot mantiene en orden viven aquí como tablas. El bot añade y cambia las filas por sí mismo; solo tú puedes eliminar una tabla entera.",
+  "tables_hint": "Los datos que el bot mantiene en orden están aquí como tablas. El bot añade y cambia las filas; tú puedes corregir una celda pulsándola, añadir y borrar filas y descargar una tabla en CSV. Solo tú puedes borrar una tabla entera.",
   "tables_kind_checkbox": "casilla",
   "tables_kind_choice": "opción",
   "tables_kind_date": "fecha",
@@ -18,6 +24,7 @@
   "tables_open": "Abrir",
   "tables_partial": "Se muestran las primeras {{shown}} filas; la tabla tiene {{total}} filas.",
   "tables_reading": "Cargando…",
+  "tables_search": "Buscar en la tabla",
   "tables_title": "Tablas",
   "tables_yes": "Sí"
 }

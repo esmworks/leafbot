@@ -26,7 +26,7 @@
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
 //! `--open connection-add:gmail`, `connection-add:<address>` and `key-add` open those forms; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
-//! with `--open bot:<name>` opens that table of the bot, `--open tool:boards` shows the dashboards and `--open tool:apps`
+//! with `--open bot:<name>` opens that table of the bot (`--table-edit` with its first cell open for writing), `--open tool:boards` shows the dashboards and `--open tool:apps`
 //! the apps. `--open discover:<part>` shows Keşfet on `connections`, `bots` or `skills`; see
 //! `discover::open_for_snapshot` for its pages.
 
@@ -244,7 +244,7 @@ struct Host {
     side: Option<side_chat::Side>,
     window_w: std::cell::Cell<f32>,
     /// A text box to give the keyboard to on the next frame, once it is drawn.
-    focus_soon: Option<&'static str>,
+    focus_soon: Option<String>,
     /// The model menu under the header's model button, what is searched in it, and the lists it read (`None`
     /// while one is read), by `claude` or provider.
     model_menu: Option<models::ModelMenu>,

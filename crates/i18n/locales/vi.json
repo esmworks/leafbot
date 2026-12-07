@@ -234,6 +234,7 @@
   "meeting_writing": "Biên bản đang được viết.",
   "meeting_no_minutes": "Biên bản chưa được viết.",
   "no_such_table": "Không có bảng này.",
+  "no_such_row": "Không có hàng này; có thể nó đã bị xóa.",
   "no_such_dashboard": "Không có bảng điều khiển này.",
   "approval_ask": "{bot} muốn: {what}",
   "approval_allow": "Cho phép",
@@ -248,5 +249,6 @@
   "approval_rule_compound": "lệnh có ; & | ` $( < > hoặc xuống dòng không thể được cho phép theo tiền tố",
   "approval_remembered": "Đã ghi nhớ thành {rule}",
   "no_such_skill_suggestion": "Không có gợi ý kỹ năng này.",
-  "skill_exists": "Bot đã có một kỹ năng tên {name}; hãy đặt tên khác cho kỹ năng này."
+  "skill_exists": "Bot đã có một kỹ năng tên {name}; hãy đặt tên khác cho kỹ năng này.",
+  "row_cell_count": "Một hàng của bảng này có {count} ô, mỗi cột một ô."
 }

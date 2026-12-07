@@ -234,6 +234,7 @@
   "meeting_writing": "Protokół jest w trakcie pisania.",
   "meeting_no_minutes": "Protokół nie jest jeszcze napisany.",
   "no_such_table": "Nie ma takiej tabeli.",
+  "no_such_row": "Nie ma takiego wiersza; mógł zostać usunięty.",
   "no_such_dashboard": "Nie ma takiego pulpitu.",
   "approval_ask": "{bot} chce: {what}",
   "approval_allow": "Zezwól",
@@ -248,5 +249,6 @@
   "approval_rule_compound": "polecenia z ; & | ` $( < > lub nową linią nie można dopuścić według prefiksu",
   "approval_remembered": "Zapamiętano jako {rule}",
   "no_such_skill_suggestion": "Nie ma takiej propozycji umiejętności.",
-  "skill_exists": "Bot ma już umiejętność o nazwie {name}; nadaj tej inną nazwę."
+  "skill_exists": "Bot ma już umiejętność o nazwie {name}; nadaj tej inną nazwę.",
+  "row_cell_count": "Wiersz tej tabeli ma {count} komórek, po jednej na kolumnę."
 }

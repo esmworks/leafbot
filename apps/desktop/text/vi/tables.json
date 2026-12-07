@@ -1,10 +1,16 @@
 {
+  "tables_add_row": "Thêm hàng",
   "tables_close": "Đóng",
+  "tables_date_hint": "NN.TT.NNNN",
   "tables_delete": "Xóa",
+  "tables_delete_row": "Xóa hàng",
   "tables_delete_title": "Xóa bảng",
   "tables_delete_words.other": "Xóa bảng \"{{name}}\" và {{count}} hàng của nó? Các ô bảng điều khiển hiển thị bảng này sẽ để trống. Không thể hoàn tác.",
+  "tables_download": "Tải CSV",
+  "tables_found.one": "Tìm thấy {{count}} hàng",
+  "tables_found.other": "Tìm thấy {{count}} hàng",
   "tables_head.other": "{{count}} hàng · {{columns}}",
-  "tables_hint": "Dữ liệu bot giữ gọn gàng nằm ở đây dưới dạng bảng. Bot tự thêm và sửa các hàng; chỉ bạn mới xóa được cả một bảng.",
+  "tables_hint": "Dữ liệu bot sắp xếp nằm ở đây dưới dạng bảng. Bot thêm và sửa các hàng; bạn có thể sửa một ô bằng cách nhấn vào nó, thêm và xóa hàng, và tải bảng về dạng CSV. Chỉ bạn mới xóa được cả bảng.",
   "tables_kind_checkbox": "hộp kiểm",
   "tables_kind_choice": "lựa chọn",
   "tables_kind_date": "ngày",
@@ -16,6 +22,7 @@
   "tables_open": "Mở",
   "tables_partial": "Đang hiện {{shown}} hàng đầu tiên; bảng có {{total}} hàng.",
   "tables_reading": "Đang tải…",
+  "tables_search": "Tìm trong bảng",
   "tables_title": "Bảng",
   "tables_yes": "Có"
 }

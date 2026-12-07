@@ -1,12 +1,18 @@
 {
+  "tables_add_row": "Add row",
   "tables_close": "Close",
+  "tables_date_hint": "DD.MM.YYYY",
   "tables_delete": "Delete",
+  "tables_delete_row": "Delete row",
   "tables_delete_title": "Delete table",
   "tables_delete_words.one": "Delete the table \"{{name}}\" and its {{count}} row? Dashboard tiles that show this table will be left empty. This cannot be undone.",
   "tables_delete_words.other": "Delete the table \"{{name}}\" and its {{count}} rows? Dashboard tiles that show this table will be left empty. This cannot be undone.",
+  "tables_download": "Download CSV",
+  "tables_found.one": "{{count}} row found",
+  "tables_found.other": "{{count}} rows found",
   "tables_head.one": "{{count}} row · {{columns}}",
   "tables_head.other": "{{count}} rows · {{columns}}",
-  "tables_hint": "The data your bot keeps in order lives here as tables. The bot adds and changes the rows itself; only you can delete a whole table.",
+  "tables_hint": "What the bot keeps in order is here as tables. The bot adds and changes the rows; you can put a cell right by pressing it, add and delete rows and download a table as CSV. Only you can delete a whole table.",
   "tables_kind_checkbox": "checkbox",
   "tables_kind_choice": "choice",
   "tables_kind_date": "date",
@@ -18,6 +24,7 @@
   "tables_open": "Open",
   "tables_partial": "Showing the first {{shown}} rows; the table has {{total}} rows.",
   "tables_reading": "Loading…",
+  "tables_search": "Search the table",
   "tables_title": "Tables",
   "tables_yes": "Yes"
 }

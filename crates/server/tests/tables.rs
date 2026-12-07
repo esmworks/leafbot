@@ -251,3 +251,66 @@ async fn a_shared_bot_keeps_each_persons_tables_apart_and_a_row_stays_small() {
     refused(&s, &b.key, "table_rows", json!({ "table": "Notes", "filter": many })).await;
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_person_adds_changes_finds_deletes_and_exports_rows_and_another_person_cannot() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let b = two_bots(&s).await;
+    let columns = json!([
+        { "name": "Firma", "kind": "text" },
+        { "name": "Tutar", "kind": "number" },
+        { "name": "Durum", "kind": "choice", "options": ["Açık", "Kapandı"] }
+    ]);
+    ok(&s, &b.key, "table_define", json!({ "name": "Tahsilat", "columns": columns })).await;
+    ok(&s, &b.key, "row_add", json!({ "table": "Tahsilat", "rows": [{ "Firma": "Işık Ltd", "Tutar": 100, "Durum": "Açık" }] })).await;
+    let (_, body) = s.http("GET", &format!("/api/bots/{}/tables", b.bot), None, &[]).await;
+    let t = serde_json::from_str::<BotTables>(&body).unwrap().tables.remove(0);
+    let rows = format!("/api/tables/{}/rows", t.id);
+
+    // Added with the cells as the app writes them; a choice in any case.
+    let (status, body) = s.http("POST", &rows, Some(&json!({ "cells": ["=Beta, A.Ş.", "250.5", "kapandı"] }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let added: protocol::RowAdded = serde_json::from_str(&body).unwrap();
+    // A wrong kind or a wrong count is refused, saying why, and writes nothing.
+    let (status, body) = s.http("POST", &rows, Some(&json!({ "cells": ["X", "çok", ""] }).to_string()), &[]).await;
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains("Tutar"), "{body}");
+    assert_eq!(s.http("POST", &rows, Some(&json!({ "cells": ["X"] }).to_string()), &[]).await.0, 400);
+
+    // Changed: the amount written anew and the state emptied.
+    let one = format!("{rows}/{}", added.id);
+    assert_eq!(s.http("PATCH", &one, Some(&json!({ "cells": ["=Beta, A.Ş.", "300", ""] }).to_string()), &[]).await.0, 204);
+    let seen: Value = serde_json::from_str(&ok(&s, &b.key, "table_rows", json!({ "table": "Tahsilat" })).await).unwrap();
+    assert_eq!(seen["rows"][0]["values"], json!({ "Firma": "=Beta, A.Ş.", "Tutar": 300.0 }));
+    assert_eq!(s.http("PATCH", &format!("{rows}/nope"), Some(&json!({ "cells": ["a", "", ""] }).to_string()), &[]).await.0, 404);
+
+    // Found by the words of its cells, any case and any Turkish i.
+    let (_, body) = s.http("GET", &format!("{rows}?q=ISIK"), None, &[]).await;
+    let found: TableRows = serde_json::from_str(&body).unwrap();
+    assert_eq!((found.found, found.rows.len()), (Some(1), 1));
+    assert_eq!(found.rows[0].cells[0], "Işık Ltd");
+    let (_, body) = s.http("GET", &rows, None, &[]).await;
+    assert_eq!(serde_json::from_str::<TableRows>(&body).unwrap().found, None);
+
+    // The whole table as CSV, the oldest first, with a formula kept as text.
+    let (status, csv) = s.http("GET", &format!("/api/tables/{}/csv", t.id), None, &[]).await;
+    assert_eq!(status, 200, "{csv}");
+    assert_eq!(csv, "\u{feff}Firma,Tutar,Durum\r\nIşık Ltd,100,Açık\r\n\"'=Beta, A.Ş.\",300,\r\n");
+
+    // Another person reaches none of it.
+    let ada = another_person(&s, dir.path()).await;
+    let auth = format!("Bearer {ada}");
+    let theirs = [("Authorization", auth.as_str())];
+    assert_eq!(s.http("POST", &rows, Some(&json!({ "cells": ["x", "", ""] }).to_string()), &theirs).await.0, 404);
+    assert_eq!(s.http("PATCH", &one, Some(&json!({ "cells": ["x", "", ""] }).to_string()), &theirs).await.0, 404);
+    assert_eq!(s.http("DELETE", &one, None, &theirs).await.0, 404);
+    assert_eq!(s.http("GET", &format!("/api/tables/{}/csv", t.id), None, &theirs).await.0, 404);
+
+    // Deleted once; the second time there is no such row.
+    assert_eq!(s.http("DELETE", &one, None, &[]).await.0, 204);
+    assert_eq!(s.http("DELETE", &one, None, &[]).await.0, 404);
+    let seen: Value = serde_json::from_str(&ok(&s, &b.key, "table_rows", json!({ "table": "Tahsilat" })).await).unwrap();
+    assert_eq!(seen["total"], 1);
+    s.shutdown().await;
+}

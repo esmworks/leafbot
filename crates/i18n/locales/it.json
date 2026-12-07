@@ -234,6 +234,7 @@
   "meeting_writing": "Il verbale è in corso di scrittura.",
   "meeting_no_minutes": "Il verbale non è ancora stato scritto.",
   "no_such_table": "Tabella inesistente.",
+  "no_such_row": "Riga inesistente; forse è stata eliminata.",
   "no_such_dashboard": "Dashboard inesistente.",
   "approval_ask": "{bot} vuole: {what}",
   "approval_allow": "Consenti",
@@ -248,5 +249,6 @@
   "approval_rule_compound": "un comando con ; & | ` $( < > o un a capo non può essere consentito tramite prefisso",
   "approval_remembered": "Ricordato come {rule}",
   "no_such_skill_suggestion": "Suggerimento di competenza inesistente.",
-  "skill_exists": "Il bot ha già una competenza chiamata {name}; dai a questa un altro nome."
+  "skill_exists": "Il bot ha già una competenza chiamata {name}; dai a questa un altro nome.",
+  "row_cell_count": "Una riga di questa tabella ha {count} celle, una per colonna."
 }

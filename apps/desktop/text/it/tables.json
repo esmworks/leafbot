@@ -1,12 +1,18 @@
 {
+  "tables_add_row": "Aggiungi riga",
   "tables_close": "Chiudi",
+  "tables_date_hint": "GG.MM.AAAA",
   "tables_delete": "Elimina",
+  "tables_delete_row": "Elimina riga",
   "tables_delete_title": "Elimina tabella",
   "tables_delete_words.one": "Eliminare la tabella \"{{name}}\" e la sua {{count}} riga? I riquadri della dashboard che mostrano questa tabella resteranno vuoti. L’operazione non può essere annullata.",
   "tables_delete_words.other": "Eliminare la tabella \"{{name}}\" e le sue {{count}} righe? I riquadri della dashboard che mostrano questa tabella resteranno vuoti. L’operazione non può essere annullata.",
+  "tables_download": "Scarica CSV",
+  "tables_found.one": "{{count}} riga trovata",
+  "tables_found.other": "{{count}} righe trovate",
   "tables_head.one": "{{count}} riga · {{columns}}",
   "tables_head.other": "{{count}} righe · {{columns}}",
-  "tables_hint": "I dati che il tuo bot tiene in ordine vivono qui come tabelle. Il bot aggiunge e modifica le righe da sé; solo tu puoi eliminare un’intera tabella.",
+  "tables_hint": "I dati che il bot tiene in ordine sono qui come tabelle. Il bot aggiunge e modifica le righe; puoi correggere una cella toccandola, aggiungere ed eliminare righe e scaricare una tabella in CSV. Solo tu puoi eliminare un'intera tabella.",
   "tables_kind_checkbox": "casella",
   "tables_kind_choice": "scelta",
   "tables_kind_date": "data",
@@ -18,6 +24,7 @@
   "tables_open": "Apri",
   "tables_partial": "Mostro le prime {{shown}} righe; la tabella ha {{total}} righe.",
   "tables_reading": "Caricamento…",
+  "tables_search": "Cerca nella tabella",
   "tables_title": "Tabelle",
   "tables_yes": "Sì"
 }

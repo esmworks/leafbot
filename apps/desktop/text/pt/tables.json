@@ -1,12 +1,18 @@
 {
+  "tables_add_row": "Adicionar linha",
   "tables_close": "Fechar",
+  "tables_date_hint": "DD.MM.AAAA",
   "tables_delete": "Excluir",
+  "tables_delete_row": "Apagar linha",
   "tables_delete_title": "Excluir tabela",
   "tables_delete_words.one": "Excluir a tabela \"{{name}}\" e sua {{count}} linha? Os blocos do painel que mostram esta tabela ficarão vazios. Isso não pode ser desfeito.",
   "tables_delete_words.other": "Excluir a tabela \"{{name}}\" e suas {{count}} linhas? Os blocos do painel que mostram esta tabela ficarão vazios. Isso não pode ser desfeito.",
+  "tables_download": "Baixar CSV",
+  "tables_found.one": "{{count}} linha encontrada",
+  "tables_found.other": "{{count}} linhas encontradas",
   "tables_head.one": "{{count}} linha · {{columns}}",
   "tables_head.other": "{{count}} linhas · {{columns}}",
-  "tables_hint": "Os dados que o seu bot mantém em ordem ficam aqui como tabelas. O bot adiciona e altera as linhas sozinho; só você pode excluir uma tabela inteira.",
+  "tables_hint": "Os dados que o bot mantém em ordem estão aqui como tabelas. O bot adiciona e altera as linhas; você pode corrigir uma célula tocando nela, adicionar e apagar linhas e baixar uma tabela em CSV. Só você pode apagar uma tabela inteira.",
   "tables_kind_checkbox": "caixa de seleção",
   "tables_kind_choice": "escolha",
   "tables_kind_date": "data",
@@ -18,6 +24,7 @@
   "tables_open": "Abrir",
   "tables_partial": "Mostrando as primeiras {{shown}} linhas; a tabela tem {{total}} linhas.",
   "tables_reading": "Carregando…",
+  "tables_search": "Buscar na tabela",
   "tables_title": "Tabelas",
   "tables_yes": "Sim"
 }

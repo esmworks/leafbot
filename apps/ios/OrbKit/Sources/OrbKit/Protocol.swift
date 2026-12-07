@@ -2894,14 +2894,18 @@ public enum ColumnKind: Codable, Sendable, Equatable {
     }
 }
 
-/// `GET /api/tables/{id}/rows?offset=&limit=`: a page of a table's rows, the newest first.
+/// `GET /api/tables/{id}/rows?offset=&limit=&q=`: a page of a table's rows, the newest first; with `q`, of the rows whose
+/// cells hold every word of it.
 public struct TableRows: Codable, Sendable, Equatable {
     public var table: BotTable
     public var rows: [TableRow]
+    /// With `q=`: how many rows hold every word looked for; the page is of those.
+    public var found: Int64?
 
-    public init(table: BotTable, rows: [TableRow]) {
+    public init(table: BotTable, rows: [TableRow], found: Int64? = nil) {
         self.table = table
         self.rows = rows
+        self.found = found
     }
 }
 
@@ -3437,6 +3441,26 @@ public struct MessageHit: Codable, Sendable, Equatable {
         self.snippet = snippet
         self.matched = matched
         self.createdAt = createdAt
+    }
+}
+
+/// `POST /api/tables/{id}/rows` and `PATCH /api/tables/{id}/rows/{row}`: a row's cells as the person writes them, one
+/// for each column in the table's order (`true` or `false` for a checkbox, `YYYY-MM-DD` for a date, one of the options
+/// for a choice). An empty one is an empty cell. Each is checked against its column as a bot's are.
+public struct RowCells: Codable, Sendable, Equatable {
+    public var cells: [String]
+
+    public init(cells: [String]) {
+        self.cells = cells
+    }
+}
+
+/// The row `POST /api/tables/{id}/rows` added.
+public struct RowAdded: Codable, Sendable, Equatable {
+    public var id: String
+
+    public init(id: String) {
+        self.id = id
     }
 }
 

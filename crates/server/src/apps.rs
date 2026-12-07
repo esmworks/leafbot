@@ -48,6 +48,7 @@ pub const TABLES_PATH: &str = "/p/{token}/tables";
 pub const ROWS_PATH: &str = "/p/{token}/rows";
 pub const ROW_ADD_PATH: &str = "/p/{token}/rows/add";
 pub const ROW_UPDATE_PATH: &str = "/p/{token}/rows/update";
+pub const ROW_DELETE_PATH: &str = "/p/{token}/rows/delete";
 
 /// Hosts a page may load its libraries from. Nothing else is reached over the network, so a page cannot send what it
 /// keeps anywhere but back here.
@@ -230,7 +231,8 @@ pub fn tools() -> Vec<Tool> {
                           gives the rows, newest first, as {id, values} with values by column name; \
                           `await openrustbot.addRow(\"Table\", {Column: value})` adds one and gives its id; \
                           `await openrustbot.updateRow(\"Table\", id, {Column: value})` changes the cells named (null \
-                          empties one); `await openrustbot.tables()` lists your tables with their columns. A value is \
+                          empties one); `await openrustbot.deleteRow(\"Table\", id)` deletes one (ask the person first); \
+                          `await openrustbot.tables()` lists your tables with their columns. A value is \
                           checked against its column's kind as row_add checks it, and a refused call throws an Error \
                           with the reason, so show it to the person. The page cannot make or delete a table. It \
                           cannot reach the person's account. To change the page, write the file again and show it \

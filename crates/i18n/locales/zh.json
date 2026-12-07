@@ -234,6 +234,7 @@
   "meeting_writing": "正在撰写纪要。",
   "meeting_no_minutes": "纪要尚未写好。",
   "no_such_table": "没有这个表格。",
+  "no_such_row": "没有这一行；它可能已被删除。",
   "no_such_dashboard": "没有这个仪表盘。",
   "approval_ask": "{bot} 想要：{what}",
   "approval_allow": "允许",
@@ -248,5 +249,6 @@
   "approval_rule_compound": "含有 ; & | ` $( < > 或换行的命令不能按前缀允许",
   "approval_remembered": "已记为 {rule}",
   "no_such_skill_suggestion": "没有这个技能建议。",
-  "skill_exists": "该机器人已有名为 {name} 的技能；请给这个技能换个名称。"
+  "skill_exists": "该机器人已有名为 {name} 的技能；请给这个技能换个名称。",
+  "row_cell_count": "此表格的一行有 {count} 个单元格，每列一个。"
 }

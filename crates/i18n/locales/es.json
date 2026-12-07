@@ -234,6 +234,7 @@
   "meeting_writing": "Se está redactando el acta.",
   "meeting_no_minutes": "El acta aún no está redactada.",
   "no_such_table": "No existe esa tabla.",
+  "no_such_row": "No existe esa fila; puede que se haya borrado.",
   "no_such_dashboard": "No existe ese panel.",
   "approval_ask": "{bot} quiere: {what}",
   "approval_allow": "Permitir",
@@ -248,5 +249,6 @@
   "approval_rule_compound": "un comando con ; & | ` $( < > o un salto de línea no se puede permitir por prefijo",
   "approval_remembered": "Recordado como {rule}",
   "no_such_skill_suggestion": "No existe esa sugerencia de habilidad.",
-  "skill_exists": "El bot ya tiene una habilidad llamada {name}; ponle otro nombre a esta."
+  "skill_exists": "El bot ya tiene una habilidad llamada {name}; ponle otro nombre a esta.",
+  "row_cell_count": "Una fila de esta tabla tiene {count} celdas, una por columna."
 }

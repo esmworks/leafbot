@@ -250,6 +250,7 @@
   "meeting_writing": "Tutanak yazılıyor.",
   "meeting_no_minutes": "Tutanak henüz yazılmadı.",
   "no_such_table": "Böyle bir tablo yok.",
+  "no_such_row": "Böyle bir satır yok; silinmiş olabilir.",
   "no_such_dashboard": "Böyle bir pano yok.",
   "no_such_app": "Böyle bir uygulama yok.",
   "approval_ask": "{bot} şunu yapmak istiyor: {what}",
@@ -307,5 +308,6 @@
   "no_such_subscription": "Böyle bir abonelik yok.",
   "subscriptions_managers_only": "Sunucunun aboneliklerini yalnızca sahip ve yöneticiler görür ve değiştirir.",
   "subscription_not_installed": "{cli} henüz sunucuda yok. Sunucu açılırken indiriliyor; birkaç dakika sonra yeniden deneyin.",
-  "subscription_no_sign_in": "Süren bir giriş yok; yeniden başlatın."
+  "subscription_no_sign_in": "Süren bir giriş yok; yeniden başlatın.",
+  "row_cell_count": "Bu tablonun bir satırında her sütun için bir tane olmak üzere {count} hücre var."
 }

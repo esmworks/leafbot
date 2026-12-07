@@ -1,9 +1,11 @@
 //! Tablolar: the tables a bot keeps its data in, on the bot's page. A table pressed opens its rows in a plain grid
-//! under it (the newest first); the person can delete a whole table, which a bot cannot.
+//! under it (the newest first). The person puts a cell right where it is (a press opens it, Return or leaving it
+//! saves, Escape drops it; a checkbox flips on the press), adds and deletes rows, looks for rows by their words and
+//! takes the table to Downloads as CSV; a whole table only the person can delete, a bot cannot.
 
 use protocol::{BotTable, ColumnKind, TableRows};
 use rune::tok::type_;
-use rune::{El, ScrollSpec, TextStyle, col, el, row, spacer, text};
+use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -18,10 +20,43 @@ const SHOWN: usize = 200;
 /// The widest the grid's box grows before it scrolls.
 const GRID_H: f32 = 360.0;
 
-/// The table open under the list, with its rows once read.
+/// The table open under the list, with its rows once read, what is looked for in it and the cell being written.
 pub struct TableOpen {
     pub id: String,
     pub rows: Option<TableRows>,
+    pub search: TextEdit,
+    pub editing: Option<CellEdit>,
+}
+
+/// A cell open for writing: its row, its column's place and what is written in it.
+pub struct CellEdit {
+    pub row: String,
+    pub column: usize,
+    pub text: TextEdit,
+}
+
+fn cell_key(row: &str, column: usize) -> String {
+    format!("grid-edit-{row}-{column}")
+}
+
+/// A cell as it opens for writing: a date the way the app shows dates, anything else as the server keeps it.
+fn editable(kind: ColumnKind, cell: &str) -> String {
+    if kind == ColumnKind::Date { day(cell) } else { cell.to_owned() }
+}
+
+/// What was written, as the server takes it: `10.12.2026` (or `10/12/2026`) as `2026-12-10`, anything else trimmed.
+fn written(kind: ColumnKind, words: &str) -> String {
+    let words = words.trim();
+    if kind == ColumnKind::Date {
+        let parts: Vec<&str> = words.split(['.', '/']).collect();
+        if let [d, m, y] = parts.as_slice()
+            && y.len() == 4
+            && let (Ok(d), Ok(m)) = (d.parse::<u8>(), m.parse::<u8>())
+        {
+            return format!("{y}-{m:02}-{d:02}");
+        }
+    }
+    words.to_owned()
 }
 
 impl Host {
@@ -59,15 +94,139 @@ impl Host {
             self.bot_panel.table_open = None;
             return;
         }
-        self.bot_panel.table_open = Some(TableOpen { id: id.to_owned(), rows: None });
-        let (api, id) = (self.api.clone(), id.to_owned());
-        self.job(async move { Ok(Loaded::TableOpened(api.table_rows(&id, 0, SHOWN).await?)) });
+        self.bot_panel.table_open = Some(TableOpen { id: id.to_owned(), rows: None, search: TextEdit::new(""), editing: None });
+        self.load_rows();
     }
 
-    pub(crate) fn table_opened(&mut self, rows: TableRows) {
-        if let Some(open) = self.bot_panel.table_open.as_mut().filter(|o| o.id == rows.table.id) {
+    /// Reads the open table's rows again, or the ones holding what is looked for.
+    fn load_rows(&self) {
+        let Some(open) = &self.bot_panel.table_open else { return };
+        let (api, id, query) = (self.api.clone(), open.id.clone(), open.search.text.trim().to_owned());
+        self.job(async move { Ok(Loaded::TableOpened(rows_of(&api, &id, &query).await?, query)) });
+    }
+
+    /// An answer for words no longer looked for is dropped.
+    pub(crate) fn table_opened(&mut self, rows: TableRows, query: String) {
+        if let Some(open) = self.bot_panel.table_open.as_mut().filter(|o| o.id == rows.table.id && o.search.text.trim() == query) {
+            // For headless checks: `--table-edit` opens the first row's first cell once the rows are read.
+            let edit = (open.rows.is_none() && std::env::args().any(|a| a == "--table-edit"))
+                .then(|| rows.rows.first().map(|r| (r.id.clone(), editable(rows.table.columns[0].kind, &r.cells[0]))))
+                .flatten();
             open.rows = Some(rows);
+            if let Some((row, words)) = edit {
+                let mut text = TextEdit::new(&words);
+                text.focused = true;
+                open.editing = Some(CellEdit { row: row.clone(), column: 0, text });
+                self.focus_soon = Some(cell_key(&row, 0));
+            }
         }
+    }
+
+    /// A row just added comes back to the top of the grid with its first written cell open.
+    pub(crate) fn row_added(&mut self, rows: TableRows, id: String) {
+        let Some(open) = self.bot_panel.table_open.as_mut().filter(|o| o.id == rows.table.id) else { return };
+        open.search = TextEdit::new("");
+        let first = rows.table.columns.iter().position(|c| c.kind != ColumnKind::Checkbox);
+        open.rows = Some(rows);
+        if let Some(column) = first {
+            open.editing = Some(CellEdit { row: id.clone(), column, text: TextEdit::new("") });
+            self.focus_soon = Some(cell_key(&id, column));
+        }
+        self.load_tables(self.bot_panel.bot.clone());
+    }
+
+    /// A press on a cell: a checkbox flips and is saved; any other cell opens for writing.
+    fn press_cell(&mut self, row: &str, column: usize, tx: &mut Tx) {
+        self.commit_cell();
+        let Some(open) = self.bot_panel.table_open.as_mut() else { return };
+        let Some(page) = &open.rows else { return };
+        let (Some(c), Some(r)) = (page.table.columns.get(column), page.rows.iter().find(|r| r.id == row)) else { return };
+        let now = r.cells.get(column).cloned().unwrap_or_default();
+        if c.kind == ColumnKind::Checkbox {
+            let flipped = if now == "true" { "false" } else { "true" };
+            self.save_cell(row, column, flipped.to_owned());
+            return;
+        }
+        let mut text = TextEdit::new(&editable(c.kind, &now));
+        text.focused = true;
+        open.editing = Some(CellEdit { row: row.to_owned(), column, text });
+        tx.focus(cell_key(row, column), false);
+    }
+
+    /// Saves the open cell when its words changed, and closes it.
+    pub(crate) fn commit_cell(&mut self) {
+        let Some(open) = self.bot_panel.table_open.as_mut() else { return };
+        let Some(edit) = open.editing.take() else { return };
+        let Some(page) = &open.rows else { return };
+        let (Some(c), Some(r)) = (page.table.columns.get(edit.column), page.rows.iter().find(|r| r.id == edit.row)) else { return };
+        let was = r.cells.get(edit.column).cloned().unwrap_or_default();
+        let now = written(c.kind, &edit.text.text);
+        if now != was {
+            self.save_cell(&edit.row, edit.column, now);
+        }
+    }
+
+    /// Writes one cell of a row and reads the rows again. The grid shows the new words at once; a refusal says why
+    /// and the read puts the cell back.
+    fn save_cell(&mut self, row: &str, column: usize, words: String) {
+        let Some(open) = self.bot_panel.table_open.as_mut() else { return };
+        let Some(page) = open.rows.as_mut() else { return };
+        let Some(r) = page.rows.iter_mut().find(|r| r.id == row) else { return };
+        let mut cells = r.cells.clone();
+        if let Some(c) = cells.get_mut(column) {
+            *c = words;
+        }
+        r.cells = cells.clone();
+        let (api, id, row, query) = (self.api.clone(), open.id.clone(), row.to_owned(), open.search.text.trim().to_owned());
+        let reread = self.api.clone();
+        let (back_id, back_query) = (id.clone(), query.clone());
+        self.act(async move {
+            if let Err(e) = api.update_row(&id, &row, cells).await {
+                // The grid goes back to what the server keeps before the refusal is shown.
+                if let Ok(rows) = rows_of(&reread, &back_id, &back_query).await {
+                    return Ok(Loaded::TableFailed(rows, back_query, format!("{e:#}")));
+                }
+                return Err(e);
+            }
+            Ok(Loaded::TableOpened(rows_of(&api, &id, &query).await?, query))
+        });
+    }
+
+    fn add_row(&mut self) {
+        self.commit_cell();
+        let Some(open) = &self.bot_panel.table_open else { return };
+        let Some(page) = &open.rows else { return };
+        let (api, id, cells) = (self.api.clone(), open.id.clone(), vec![String::new(); page.table.columns.len()]);
+        self.act(async move {
+            let added = api.add_row(&id, cells).await?;
+            Ok(Loaded::RowAdded(api.table_rows(&id, 0, SHOWN).await?, added.id))
+        });
+    }
+
+    fn delete_row(&mut self, row: &str) {
+        let Some(open) = self.bot_panel.table_open.as_mut() else { return };
+        open.editing = None;
+        if let Some(page) = open.rows.as_mut() {
+            page.rows.retain(|r| r.id != row);
+        }
+        let (api, id, row, query) = (self.api.clone(), open.id.clone(), row.to_owned(), open.search.text.trim().to_owned());
+        self.act(async move {
+            api.delete_row(&id, &row).await?;
+            Ok(Loaded::TableOpened(rows_of(&api, &id, &query).await?, query))
+        });
+        self.load_tables(self.bot_panel.bot.clone());
+    }
+
+    /// Saves the whole table as CSV in Downloads and shows it in the Finder.
+    fn export_table(&self, id: &str, name: &str) {
+        let (api, id, file) = (self.api.clone(), id.to_owned(), format!("{}.csv", name.replace(['/', ':', '\\'], "-")));
+        self.act(async move {
+            let csv = api.table_csv(&id).await?;
+            let at = crate::cards::file_place("", &file, true).ok_or_else(|| anyhow::anyhow!(t!("slash_no_downloads")))?;
+            std::fs::write(&at, csv)?;
+            crate::system_open::reveal(&at)?;
+            Ok(Loaded::Done)
+        });
     }
 
     fn ask_delete_table(&mut self, id: &str) {
@@ -168,11 +327,51 @@ pub(crate) fn section(p: &Pal, f: &BotPanel, list: &[BotTable]) -> El {
     c
 }
 
+/// The rows of a table, or the ones holding `query` when it has words.
+async fn rows_of(api: &client::Api, id: &str, query: &str) -> anyhow::Result<TableRows> {
+    if query.is_empty() { api.table_rows(id, 0, SHOWN).await } else { api.find_rows(id, query, SHOWN).await }
+}
+
+fn toolbar(p: &Pal, t: &BotTable, open: &TableOpen) -> El {
+    let (csv_id, csv_name, delete_id) = (t.id.clone(), t.name.clone(), t.id.clone());
+    let field = text_input(&open.search, type_::LABEL)
+        .key(format!("grid-search-{}", t.id))
+        .label(t!("tables_search"))
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .color(p.text)
+        .placeholder(t!("tables_search"), p.faint)
+        .on_edit(|s: &mut Host| &mut s.bot_panel.table_open.as_mut().expect("a table is open").search)
+        .on_input_change(|s: &mut Host, _: &mut Tx| s.load_rows());
+    let search = row()
+        .key(format!("grid-search-box-{}", t.id))
+        .grow(1.0)
+        .min_w(120.0)
+        .h(32.0)
+        .px(12.0)
+        .gap(8.0)
+        .radius(16.0)
+        .center_y()
+        .border(1.0, p.border_muted)
+        .child(icon(&shell::SEARCH, 14.0).color(p.muted))
+        .child(field);
+    row()
+        .key(format!("grid-tools-{}", t.id))
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(search)
+        .child(button(p, &format!("table-add-{}", t.id), t!("tables_add_row"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_row()))
+        .child(button(p, &format!("table-csv-{}", t.id), t!("tables_download"), Variant::Ghost, None, true).on_press(move |s: &mut Host| s.export_table(&csv_id, &csv_name)))
+        .child(button(p, &format!("table-delete-{}", t.id), t!("tables_delete_title"), Variant::GhostMuted, None, true).on_press(move |s: &mut Host| s.ask_delete_table(&delete_id)))
+}
+
 fn grid(p: &Pal, t: &BotTable, open: &TableOpen) -> El {
     let Some(page) = &open.rows else {
-        return panels::faint(p, t!("tables_reading"));
+        return col().key(format!("grid-{}", t.id)).w_full().gap(8.0).child(toolbar(p, t, open)).child(panels::faint(p, t!("tables_reading")));
     };
-    let cell = |key: String, words: String, head: bool| {
+    let shown_cell = |key: String, words: String, head: bool| {
         el().key(key)
             .grow(1.0)
             .min_w(0.0)
@@ -181,30 +380,119 @@ fn grid(p: &Pal, t: &BotTable, open: &TableOpen) -> El {
             .child(text(words).font(if head { TextStyle::new(12.0, 600.0) } else { type_::LABEL }).color(if head { p.muted } else { p.text }).truncate())
     };
     let mut head = row().key(format!("grid-head-{}", t.id)).w_full().fill(shell::soft(p)).radius(8.0);
-    for (i, c) in t.columns.iter().enumerate() {
-        head = head.child(cell(format!("grid-h-{}-{i}", t.id), c.name.clone(), true).label(format!("{} ({})", c.name, kind_words(c.kind))));
+    for (i, c) in page.table.columns.iter().enumerate() {
+        head = head.child(shown_cell(format!("grid-h-{}-{i}", t.id), c.name.clone(), true).label(format!("{} ({})", c.name, kind_words(c.kind))));
     }
+    head = head.child(el().key(format!("grid-h-{}-end", t.id)).w(28.0));
     let mut body = col().key(format!("grid-body-{}", t.id)).w_full().child(head);
     if page.rows.is_empty() {
-        body = body.child(el().key(format!("grid-empty-{}", t.id)).px(8.0).py(10.0).child(panels::faint(p, t!("tables_no_rows"))));
+        let none = if open.search.text.trim().is_empty() { t!("tables_no_rows") } else { t!("palette_find_none") };
+        body = body.child(el().key(format!("grid-empty-{}", t.id)).px(8.0).py(10.0).child(panels::faint(p, none)));
     }
     for r in &page.rows {
-        let mut line = row().key(format!("grid-row-{}", r.id)).w_full().border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted);
-        for (i, (c, words)) in t.columns.iter().zip(&r.cells).enumerate() {
-            line = line.child(cell(format!("grid-c-{}-{i}", r.id), shown(c.kind, words), false));
+        let mut line = row().key(format!("grid-row-{}", r.id)).w_full().center_y().border_sides([0.0, 0.0, 1.0, 0.0], p.border_muted);
+        for (i, (c, words)) in page.table.columns.iter().zip(&r.cells).enumerate() {
+            let editing = open.editing.as_ref().filter(|e| e.row == r.id && e.column == i);
+            line = line.child(match editing {
+                Some(e) => edit_cell(p, c, &r.id, i, e),
+                None => {
+                    let (row_id, kind) = (r.id.clone(), c.kind);
+                    let words = shown(kind, words);
+                    shown_cell(format!("grid-c-{}-{i}", r.id), words, false)
+                        .role("button")
+                        .label(format!("{}: {}", c.name, shown(c.kind, &r.cells[i])))
+                        .radius(6.0)
+                        .hover(shell::soft(p))
+                        .on_press_tx(move |s: &mut Host, tx: &mut Tx| s.press_cell(&row_id, i, tx))
+                }
+            });
         }
+        let gone = r.id.clone();
+        line = line.child(
+            el().key(format!("grid-del-{}", r.id))
+                .w(28.0)
+                .h(28.0)
+                .radius(8.0)
+                .center()
+                .role("button")
+                .label(t!("tables_delete_row"))
+                .hover(shell::soft(p))
+                .child(icon(&shell::TRASH, 14.0).color(p.faint))
+                .on_press(move |s: &mut Host| s.delete_row(&gone)),
+        );
         body = body.child(line);
     }
-    let mut out = col().key(format!("grid-{}", t.id)).w_full().gap(8.0).child(col().key(format!("grid-scroll-{}", t.id)).w_full().max_h(GRID_H).scroll(ScrollSpec { stick_bottom: false }).child(body));
-    if t.rows as usize > page.rows.len() {
+    let mut out = col()
+        .key(format!("grid-{}", t.id))
+        .w_full()
+        .gap(8.0)
+        .child(toolbar(p, t, open))
+        .child(col().key(format!("grid-scroll-{}", t.id)).w_full().max_h(GRID_H).scroll(ScrollSpec { stick_bottom: false }).child(body));
+    if let Some(found) = page.found {
+        out = out.child(text(plural!("tables_found", found)).font(type_::LABEL).color(p.faint));
+    } else if t.rows as usize > page.rows.len() {
         out = out.child(text(t!("tables_partial", shown = page.rows.len(), total = t.rows)).font(type_::LABEL).color(p.faint));
     }
-    let id = t.id.clone();
-    out.child(
-        row()
-            .key(format!("grid-actions-{}", t.id))
-            .w_full()
-            .child(spacer())
-            .child(button(p, &format!("table-delete-{}", t.id), t!("tables_delete_title"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.ask_delete_table(&id))),
-    )
+    out
+}
+
+/// A cell open for writing: Return or leaving it saves, Escape drops what was written.
+fn edit_cell(p: &Pal, c: &protocol::TableColumn, row: &str, column: usize, e: &CellEdit) -> El {
+    let hint = match c.kind {
+        ColumnKind::Date => t!("tables_date_hint").to_owned(),
+        ColumnKind::Choice => c.options.join(" / "),
+        _ => String::new(),
+    };
+    el().key(format!("grid-c-{row}-{column}"))
+        .grow(1.0)
+        .min_w(0.0)
+        .px(4.0)
+        .py(2.0)
+        .child(
+            text_input(&e.text, type_::LABEL)
+                .key(cell_key(row, column))
+                .label(c.name.clone())
+                .single_line()
+                .w_full()
+                .px(4.0)
+                .py(4.0)
+                .radius(6.0)
+                .border(1.0, p.border)
+                .color(p.text)
+                .placeholder(hint, p.faint)
+                .on_edit(|s: &mut Host| &mut s.bot_panel.table_open.as_mut().and_then(|o| o.editing.as_mut()).expect("a cell is open").text)
+                .on_input_key(|s: &mut Host, ev: &KeyEvent, tx: &mut Tx| {
+                    if ev.key != Key::Escape {
+                        return false;
+                    }
+                    if let Some(open) = s.bot_panel.table_open.as_mut() {
+                        open.editing = None;
+                    }
+                    tx.instant();
+                    true
+                })
+                .on_submit(|s: &mut Host, tx: &mut Tx| {
+                    s.commit_cell();
+                    tx.instant();
+                })
+                .on_focus_change(|s: &mut Host, focused: bool, _: &mut Tx| {
+                    if !focused {
+                        s.commit_cell();
+                    }
+                }),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_date_is_written_the_way_the_app_shows_it_and_sent_the_way_the_server_keeps_it() {
+        assert_eq!(editable(ColumnKind::Date, "2026-12-10"), "10.12.2026");
+        assert_eq!(written(ColumnKind::Date, " 10.12.2026 "), "2026-12-10");
+        assert_eq!(written(ColumnKind::Date, "5/1/2027"), "2027-01-05");
+        assert_eq!(written(ColumnKind::Date, "2026-12-10"), "2026-12-10");
+        assert_eq!(written(ColumnKind::Number, " 12.5 "), "12.5");
+    }
 }

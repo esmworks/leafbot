@@ -138,6 +138,15 @@ async fn a_page_reads_adds_and_changes_its_bots_rows() {
     // An unknown row is not made up.
     let ghost = json!({ "table": "Tahsilatlar", "id": "nope", "values": { "Düşüldü": true } });
     assert_eq!(page_json(&s, "POST", &format!("{}/rows/update", t.link), &ghost.to_string()).await.0, 404);
+
+    // The page deletes the row it added; a second time there is nothing to delete.
+    assert!(html.contains("deleteRow:"), "{html}");
+    let gone = json!({ "table": "Tahsilatlar", "id": id });
+    let (status, done) = page_json(&s, "POST", &format!("{}/rows/delete", t.link), &gone.to_string()).await;
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(page_json(&s, "POST", &format!("{}/rows/delete", t.link), &gone.to_string()).await.0, 404);
+    let seen: Value = serde_json::from_str(&ok(&s, &t.key, "table_rows", json!({ "table": "Tahsilatlar" })).await).unwrap();
+    assert_eq!(seen["total"], 1);
     s.shutdown().await;
 }
 
@@ -200,7 +209,12 @@ async fn a_page_reaches_no_other_bots_table() {
         assert_eq!(status, 404, "{name}");
         let change = json!({ "table": name, "id": row_id, "values": { "Not": "from the page" } });
         assert_eq!(page_json(&s, "POST", &format!("{}/rows/update", t.link), &change.to_string()).await.0, 404, "{name}");
+        let gone = json!({ "table": name, "id": row_id });
+        assert_eq!(page_json(&s, "POST", &format!("{}/rows/delete", t.link), &gone.to_string()).await.0, 404, "{name}");
     }
+    // Nor deletes another table's row through its own table.
+    let gone = json!({ "table": "Tahsilatlar", "id": row_id });
+    assert_eq!(page_json(&s, "POST", &format!("{}/rows/delete", t.link), &gone.to_string()).await.0, 404);
     // Nor a row of another table by its id, through its own table.
     let change = json!({ "table": "Tahsilatlar", "id": row_id, "values": { "Firma": "from the page" } });
     assert_eq!(page_json(&s, "POST", &format!("{}/rows/update", t.link), &change.to_string()).await.0, 404);

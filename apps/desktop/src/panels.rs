@@ -310,7 +310,12 @@ pub enum Loaded {
     /// A bot's tables.
     BotTables(String, Vec<protocol::BotTable>),
     /// A page of an open table's rows.
-    TableOpened(protocol::TableRows),
+    /// A table's rows, read for what was looked for in it then.
+    TableOpened(protocol::TableRows, String),
+    /// A cell the server refused: the rows as it keeps them, and why.
+    TableFailed(protocol::TableRows, String, String),
+    /// A row added, with the rows read again and its id.
+    RowAdded(protocol::TableRows, String),
     Dashboards(Vec<protocol::Dashboard>),
     Apps(Vec<protocol::PageApp>),
     /// The apps after one was saved: the list, and a word that it was.
@@ -499,7 +504,12 @@ impl Host {
                 }
             }
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
-            Loaded::TableOpened(rows) => self.table_opened(rows),
+            Loaded::TableOpened(rows, query) => self.table_opened(rows, query),
+            Loaded::TableFailed(rows, query, why) => {
+                self.table_opened(rows, query);
+                self.say(t!("ui_failed", error = why), None);
+            }
+            Loaded::RowAdded(rows, id) => self.row_added(rows, id),
             Loaded::Dashboards(list) => self.dashboards_loaded(list),
             Loaded::Apps(list) => self.apps_loaded(list),
             Loaded::AppSaved(list) => {

@@ -234,6 +234,7 @@
   "meeting_writing": "المحضر قيد الكتابة.",
   "meeting_no_minutes": "لم يُكتب المحضر بعد.",
   "no_such_table": "لا يوجد جدول كهذا.",
+  "no_such_row": "لا يوجد صف كهذا؛ ربما حُذف.",
   "no_such_dashboard": "لا توجد لوحة معلومات كهذه.",
   "approval_ask": "{bot} يريد: {what}",
   "approval_allow": "سماح",
@@ -248,5 +249,6 @@
   "approval_rule_compound": "لا يمكن السماح بأمر يحتوي على ; & | ` $( < > أو سطر جديد عبر بادئة",
   "approval_remembered": "تم التذكر كـ{rule}",
   "no_such_skill_suggestion": "لا يوجد اقتراح مهارة كهذا.",
-  "skill_exists": "للبوت مهارة باسم {name} بالفعل؛ أعطِ هذه اسمًا آخر."
+  "skill_exists": "للبوت مهارة باسم {name} بالفعل؛ أعطِ هذه اسمًا آخر.",
+  "row_cell_count": "صف هذا الجدول فيه {count} خلايا، واحدة لكل عمود."
 }

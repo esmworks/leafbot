@@ -234,6 +234,7 @@
   "meeting_writing": "Notulen sedang ditulis.",
   "meeting_no_minutes": "Notulen belum ditulis.",
   "no_such_table": "Tabel tidak ditemukan.",
+  "no_such_row": "Baris tidak ditemukan; mungkin sudah dihapus.",
   "no_such_dashboard": "Dasbor tidak ditemukan.",
   "approval_ask": "{bot} ingin: {what}",
   "approval_allow": "Izinkan",
@@ -248,5 +249,6 @@
   "approval_rule_compound": "perintah dengan ; & | ` $( < > atau baris baru tidak bisa diizinkan dengan awalan",
   "approval_remembered": "Diingat sebagai {rule}",
   "no_such_skill_suggestion": "Saran keterampilan tidak ditemukan.",
-  "skill_exists": "Bot sudah punya keterampilan bernama {name}; beri nama lain untuk yang ini."
+  "skill_exists": "Bot sudah punya keterampilan bernama {name}; beri nama lain untuk yang ini.",
+  "row_cell_count": "Satu baris tabel ini punya {count} sel, satu untuk tiap kolom."
 }

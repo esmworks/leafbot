@@ -1,9 +1,9 @@
-//! A bot's page reaches the bot's tables: it reads their rows, adds a row and changes one, so a page made for the
+//! A bot's page reaches the bot's tables: it reads their rows, adds a row, changes one and deletes one, so a page made for the
 //! person (a payments list, a tracker) works on the same data the bot keeps, rather than on a copy in its own storage.
 //!
 //! The routes sit under the page's own address and take its token as their only key, as `/p/<token>/state` does. The
 //! token reaches the tables of the bot that made the page, kept for the person the page belongs to, and nothing else.
-//! Every write goes through the same checks and limits a bot's `row_add` and `row_update` do. A page makes and
+//! Every write goes through the same checks and limits a bot's `row_add`, `row_update` and `row_delete` do. A page makes and
 //! deletes no table: that stays with the bot and the person.
 //!
 //! The page runs in an opaque origin and this server answers no preflight, so each call is one the browser sends
@@ -24,7 +24,7 @@ use std::sync::Arc;
 /// Each call gives a promise; a refused call rejects with the server's reason, so the page can show it.
 pub const HELPER: &str = r#"const b=location.pathname.replace(/\/+$/,'');
 const call=(p,body)=>fetch(b+p,body===undefined?{}:{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify(body)}).then((r)=>r.json().catch(()=>({})).then((j)=>{if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j}));
-const T={tables:()=>call('/tables').then((j)=>j.tables),rows:(t)=>call('/rows?table='+encodeURIComponent(String(t))).then((j)=>j.rows),addRow:(t,values)=>call('/rows/add',{table:String(t),values:values||{}}).then((j)=>j.id),updateRow:(t,id,values)=>call('/rows/update',{table:String(t),id:String(id),values:values||{}}).then(()=>undefined)};"#;
+const T={tables:()=>call('/tables').then((j)=>j.tables),rows:(t)=>call('/rows?table='+encodeURIComponent(String(t))).then((j)=>j.rows),addRow:(t,values)=>call('/rows/add',{table:String(t),values:values||{}}).then((j)=>j.id),updateRow:(t,id,values)=>call('/rows/update',{table:String(t),id:String(id),values:values||{}}).then(()=>undefined),deleteRow:(t,id)=>call('/rows/delete',{table:String(t),id:String(id)}).then(()=>undefined)};"#;
 
 fn answer(status: StatusCode, body: Value) -> Response {
     let mut r = (status, axum::Json(body)).into_response();
@@ -156,6 +156,30 @@ pub async fn update(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath(tok
     match tables::update_checked(&app, &t, id, &body["values"]).await {
         Ok(true) => answer(StatusCode::OK, json!({})),
         Ok(false) => refused(StatusCode::NOT_FOUND, format!("The table {} has no row {id}.", t.name)),
+        Err(e) => failed(e),
+    }
+}
+
+/// `POST /p/{token}/rows/delete` with `{table, id}`: deletes one row.
+pub async fn delete(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath(token): UrlPath<String>, body: String) -> Response {
+    let (owner, bot) = match scope(&app, &headers, &token).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let body = match body_json(&body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let t = match table(&app, &owner, &bot, body["table"].as_str()).await {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let Some(id) = body["id"].as_str().filter(|i| !i.is_empty()) else {
+        return refused(StatusCode::BAD_REQUEST, "Name the row by its id.");
+    };
+    match tables::delete_checked(&app, &t, &[id]).await {
+        Ok(0) => refused(StatusCode::NOT_FOUND, format!("The table {} has no row {id}.", t.name)),
+        Ok(_) => answer(StatusCode::OK, json!({})),
         Err(e) => failed(e),
     }
 }

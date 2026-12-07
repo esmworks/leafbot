@@ -234,6 +234,7 @@
   "meeting_writing": "Le compte rendu est en cours de rédaction.",
   "meeting_no_minutes": "Le compte rendu n’est pas encore rédigé.",
   "no_such_table": "Ce tableau n’existe pas.",
+  "no_such_row": "Cette ligne n’existe pas ; elle a peut-être été supprimée.",
   "no_such_dashboard": "Ce tableau de bord n’existe pas.",
   "approval_ask": "{bot} veut : {what}",
   "approval_allow": "Autoriser",
@@ -248,5 +249,6 @@
   "approval_rule_compound": "une commande contenant ; & | ` $( < > ou un saut de ligne ne peut pas être autorisée par préfixe",
   "approval_remembered": "Mémorisé comme {rule}",
   "no_such_skill_suggestion": "Cette suggestion de compétence n’existe pas.",
-  "skill_exists": "Le bot a déjà une compétence nommée {name} ; donnez un autre nom à celle-ci."
+  "skill_exists": "Le bot a déjà une compétence nommée {name} ; donnez un autre nom à celle-ci.",
+  "row_cell_count": "Une ligne de ce tableau a {count} cellules, une par colonne."
 }

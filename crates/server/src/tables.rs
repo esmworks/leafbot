@@ -517,6 +517,32 @@ pub(crate) async fn update_checked(app: &App, table: &Table, id: &str, values: &
     Ok(true)
 }
 
+/// Deletes the rows of `table` that `ids` names; how many went. The one way rows are deleted, by a bot's tool, its page
+/// and the person alike.
+pub(crate) async fn delete_checked(app: &App, table: &Table, ids: &[&str]) -> anyhow::Result<u64> {
+    let mut w = app.hub.writer().await;
+    let mut gone = 0;
+    for id in ids {
+        gone += sqlx::query("DELETE FROM bot_table_rows WHERE id = ? AND tbl = ?").bind(id).bind(&table.id).execute(&mut *w).await?.rows_affected();
+    }
+    if gone > 0 {
+        sqlx::query("UPDATE bot_tables SET updated_at = ? WHERE id = ?").bind(now_ms()).bind(&table.id).execute(&mut *w).await?;
+    }
+    Ok(gone)
+}
+
+/// Whether a row's cells, as shown, hold every word of `words` (folded with [`crate::search::loose`]).
+pub fn holds(columns: &[TableColumn], row: &StoredRow, words: &[String]) -> bool {
+    let text = crate::search::loose(&cells(columns, &row.values).join(" "));
+    words.iter().all(|w| text.contains(w.as_str()))
+}
+
+impl From<&BotTable> for Table {
+    fn from(t: &BotTable) -> Table {
+        Table { id: t.id.clone(), bot: t.bot.clone(), name: t.name.clone(), columns: t.columns.clone() }
+    }
+}
+
 // ---- The tools -----------------------------------------------------------------------------------------------------
 
 fn columns_schema() -> Value {
@@ -683,12 +709,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             if ids.is_empty() || ids.len() > BATCH {
                 bail!("Give 1 to {BATCH} ids at a time.");
             }
-            let mut w = app.hub.writer().await;
-            let mut gone = 0;
-            for id in &ids {
-                gone += sqlx::query("DELETE FROM bot_table_rows WHERE id = ? AND tbl = ?").bind(id).bind(&table.id).execute(&mut *w).await?.rows_affected();
-            }
-            sqlx::query("UPDATE bot_tables SET updated_at = ? WHERE id = ?").bind(now_ms()).bind(&table.id).execute(&mut *w).await?;
+            let gone = delete_checked(app, &table, &ids).await?;
             Ok(format!("Deleted {gone} of {} row(s).", ids.len()))
         }
         other => bail!("unknown tool {other}"),

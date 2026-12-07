@@ -19,6 +19,12 @@ pub fn fold(text: &str) -> String {
     out
 }
 
+/// [`fold`] with the diacritics taken off too (`ş` as `s`), as FTS5 compares words, for matching text in memory.
+pub fn loose(text: &str) -> String {
+    use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+    fold(text).nfd().filter(|c| !is_combining_mark(*c)).collect()
+}
+
 /// A message found by [`in_bot_chats`].
 pub struct Hit {
     pub chat_title: String,
@@ -193,6 +199,7 @@ mod tests {
         assert_eq!(fold("IŞIK"), fold("ışık"));
         assert_eq!(fold("İstanbul"), fold("istanbul"));
         assert_eq!(fold("ISTANBUL"), "istanbul");
+        assert_eq!(loose("IŞIK Çağrı"), loose("isik cagri"));
     }
 
     #[test]

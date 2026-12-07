@@ -250,6 +250,7 @@
   "meeting_writing": "The minutes are being written.",
   "meeting_no_minutes": "The minutes are not written yet.",
   "no_such_table": "No such table.",
+  "no_such_row": "No such row; it may have been deleted.",
   "no_such_dashboard": "No such dashboard.",
   "no_such_app": "No such app.",
   "approval_ask": "{bot} wants to: {what}",
@@ -307,5 +308,6 @@
   "no_such_subscription": "No such subscription.",
   "subscriptions_managers_only": "Only the owner and the admins see and change the server's subscriptions.",
   "subscription_not_installed": "{cli} is not on the server yet. It is downloaded when the server starts; try again in a few minutes.",
-  "subscription_no_sign_in": "No sign-in is under way; start it again."
+  "subscription_no_sign_in": "No sign-in is under way; start it again.",
+  "row_cell_count": "A row of this table has {count} cells, one for each column."
 }

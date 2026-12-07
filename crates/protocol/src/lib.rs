@@ -1407,6 +1407,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Today>();
     generator.subschema_for::<UsageReport>();
     generator.subschema_for::<MessageHits>();
+    generator.subschema_for::<RowCells>();
+    generator.subschema_for::<RowAdded>();
     generator.subschema_for::<ServerSettings>();
     generator.subschema_for::<EditServerSettings>();
     generator.subschema_for::<Limits>();
@@ -2338,12 +2340,32 @@ pub struct TableRow {
     pub cells: Vec<String>,
 }
 
-/// `GET /api/tables/{id}/rows?offset=&limit=`: a page of a table's rows, the newest first.
+/// `GET /api/tables/{id}/rows?offset=&limit=&q=`: a page of a table's rows, the newest first; with `q`, of the rows whose
+/// cells hold every word of it.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TableRows {
     pub table: BotTable,
     pub rows: Vec<TableRow>,
+    /// With `q=`: how many rows hold every word looked for; the page is of those.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<i64>,
+}
+
+/// `POST /api/tables/{id}/rows` and `PATCH /api/tables/{id}/rows/{row}`: a row's cells as the person writes them, one
+/// for each column in the table's order (`true` or `false` for a checkbox, `YYYY-MM-DD` for a date, one of the options
+/// for a choice). An empty one is an empty cell. Each is checked against its column as a bot's are.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RowCells {
+    pub cells: Vec<String>,
+}
+
+/// The row `POST /api/tables/{id}/rows` added.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RowAdded {
+    pub id: String,
 }
 
 /// What a dashboard tile shows.

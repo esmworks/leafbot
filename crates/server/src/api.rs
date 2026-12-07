@@ -67,7 +67,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/chats/{chat}/threads", get(chat_threads))
         .route("/api/threads/{id}/stop", post(stop_thread))
         .route("/api/bots/{bot}/tables", get(bot_tables))
-        .route("/api/tables/{id}/rows", get(table_rows))
+        .route("/api/tables/{id}/rows", get(crate::table_routes::rows).post(crate::table_routes::add))
+        .route("/api/tables/{id}/rows/{row}", axum::routing::patch(crate::table_routes::update).delete(crate::table_routes::delete))
+        .route("/api/tables/{id}/csv", get(crate::table_routes::csv))
         .route("/api/tables/{id}", axum::routing::delete(delete_table))
         .route("/api/dashboards", get(dashboards))
         .route("/api/dashboards/{id}", axum::routing::delete(delete_dashboard))
@@ -165,6 +167,7 @@ pub fn router(app: AppState) -> Router {
         .route(crate::apps::ROWS_PATH, get(crate::page_tables::rows))
         .route(crate::apps::ROW_ADD_PATH, post(crate::page_tables::add))
         .route(crate::apps::ROW_UPDATE_PATH, post(crate::page_tables::update))
+        .route(crate::apps::ROW_DELETE_PATH, post(crate::page_tables::delete))
         .layer(middleware::from_fn(localize))
         .with_state(app)
 }
@@ -1856,25 +1859,6 @@ async fn stop_thread(State(app): State<AppState>, axum::Extension(me): axum::Ext
 async fn bot_tables(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(bot): Path<String>) -> Result<Json<protocol::BotTables>, Failure> {
     own_bot(&app, &me, &bot).await?;
     Ok(Json(protocol::BotTables { tables: crate::tables::list(&app, &me.id, &bot).await? }))
-}
-
-#[derive(serde::Deserialize)]
-struct RowsPage {
-    offset: Option<usize>,
-    limit: Option<usize>,
-}
-
-/// `GET /api/tables/{id}/rows?offset=&limit=`: a page of a table's rows (200 at most), the newest first.
-async fn table_rows(
-    State(app): State<AppState>,
-    axum::Extension(me): axum::Extension<Person>,
-    Path(id): Path<String>,
-    axum::extract::Query(page): axum::extract::Query<RowsPage>,
-) -> Result<Json<protocol::TableRows>, Failure> {
-    let table = crate::tables::get(&app, &me.id, &id).await?.ok_or(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchTable.into()))?;
-    let limit = page.limit.unwrap_or(crate::tables::PAGE).clamp(1, crate::tables::PAGE);
-    let rows = crate::tables::page(&app, &table.id, page.offset.unwrap_or(0), limit, &table.columns).await?;
-    Ok(Json(protocol::TableRows { table, rows }))
 }
 
 /// `DELETE /api/tables/{id}`: the person drops a table with its rows; a bot cannot. Tiles that read it show nothing.

@@ -4373,13 +4373,21 @@
           "items": {
             "$ref": "#/$defs/TableRow"
           }
+        },
+        "found": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "With `q=`: how many rows hold every word looked for; the page is of those."
         }
       },
       "required": [
         "table",
         "rows"
       ],
-      "description": "`GET /api/tables/{id}/rows?offset=&limit=`: a page of a table's rows, the newest first."
+      "description": "`GET /api/tables/{id}/rows?offset=&limit=&q=`: a page of a table's rows, the newest first; with `q`, of the rows whose\ncells hold every word of it."
     },
     "TableRow": {
       "type": "object",
@@ -5288,6 +5296,33 @@
         "snippet",
         "createdAt"
       ]
+    },
+    "RowCells": {
+      "type": "object",
+      "properties": {
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "cells"
+      ],
+      "description": "`POST /api/tables/{id}/rows` and `PATCH /api/tables/{id}/rows/{row}`: a row's cells as the person writes them, one\nfor each column in the table's order (`true` or `false` for a checkbox, `YYYY-MM-DD` for a date, one of the options\nfor a choice). An empty one is an empty cell. Each is checked against its column as a bot's are."
+    },
+    "RowAdded": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "description": "The row `POST /api/tables/{id}/rows` added."
     },
     "ServerSettings": {
       "type": "object",

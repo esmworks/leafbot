@@ -1,10 +1,16 @@
 {
+  "tables_add_row": "添加行",
   "tables_close": "关闭",
+  "tables_date_hint": "日.月.年",
   "tables_delete": "删除",
+  "tables_delete_row": "删除行",
   "tables_delete_title": "删除表格",
   "tables_delete_words.other": "删除表格“{{name}}”及其 {{count}} 行？显示此表格的仪表板磁贴会变为空。此操作无法撤销。",
+  "tables_download": "下载 CSV",
+  "tables_found.one": "找到 {{count}} 行",
+  "tables_found.other": "找到 {{count}} 行",
   "tables_head.other": "{{count}} 行 · {{columns}}",
-  "tables_hint": "机器人整理保存的数据以表格形式放在这里。行由机器人自己添加和修改；只有你能删除整个表格。",
+  "tables_hint": "机器人整理的数据以表格形式放在这里。行由机器人添加和修改；你可以点按单元格来更正，添加和删除行，并将表格下载为 CSV。只有你能删除整个表格。",
   "tables_kind_checkbox": "复选框",
   "tables_kind_choice": "选项",
   "tables_kind_date": "日期",
@@ -16,6 +22,7 @@
   "tables_open": "打开",
   "tables_partial": "显示前 {{shown}} 行；表格共有 {{total}} 行。",
   "tables_reading": "正在加载…",
+  "tables_search": "在表格中搜索",
   "tables_title": "表格",
   "tables_yes": "是"
 }

@@ -512,6 +512,31 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/tables/{table}/rows?offset={offset}&limit={limit}")))).await
     }
 
+    /// A page of the table's rows whose cells hold every word of `query`, with how many do.
+    pub async fn find_rows(&self, table: &str, query: &str, limit: usize) -> anyhow::Result<protocol::TableRows> {
+        let url = reqwest::Url::parse_with_params(&self.url(&format!("/api/tables/{table}/rows")), &[("q", query), ("limit", &limit.to_string())])?;
+        self.call(self.http.get(url)).await
+    }
+
+    /// Adds a row from its cells, one for each column in order; the new row's id comes back.
+    pub async fn add_row(&self, table: &str, cells: Vec<String>) -> anyhow::Result<protocol::RowAdded> {
+        self.call(self.http.post(self.url(&format!("/api/tables/{table}/rows"))).json(&protocol::RowCells { cells })).await
+    }
+
+    /// Writes a row's cells anew; an empty one empties its cell.
+    pub async fn update_row(&self, table: &str, row: &str, cells: Vec<String>) -> anyhow::Result<()> {
+        self.call_empty(self.http.patch(self.url(&format!("/api/tables/{table}/rows/{row}"))).json(&protocol::RowCells { cells })).await
+    }
+
+    pub async fn delete_row(&self, table: &str, row: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/tables/{table}/rows/{row}")))).await
+    }
+
+    /// The whole table as CSV text.
+    pub async fn table_csv(&self, table: &str) -> anyhow::Result<String> {
+        Ok(self.checked(self.http.get(self.url(&format!("/api/tables/{table}/csv")))).await?.text().await?)
+    }
+
     pub async fn delete_table(&self, id: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.delete(self.url(&format!("/api/tables/{id}")))).await
     }

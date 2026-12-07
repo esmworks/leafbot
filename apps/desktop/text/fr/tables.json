@@ -1,12 +1,18 @@
 {
+  "tables_add_row": "Ajouter une ligne",
   "tables_close": "Fermer",
+  "tables_date_hint": "JJ.MM.AAAA",
   "tables_delete": "Supprimer",
+  "tables_delete_row": "Supprimer la ligne",
   "tables_delete_title": "Supprimer le tableau",
   "tables_delete_words.one": "Supprimer le tableau « {{name}} » et sa {{count}} ligne ? Les vignettes de tableau de bord qui affichent ce tableau resteront vides. Cette action est irréversible.",
   "tables_delete_words.other": "Supprimer le tableau « {{name}} » et ses {{count}} lignes ? Les vignettes de tableau de bord qui affichent ce tableau resteront vides. Cette action est irréversible.",
+  "tables_download": "Télécharger le CSV",
+  "tables_found.one": "{{count}} ligne trouvée",
+  "tables_found.other": "{{count}} lignes trouvées",
   "tables_head.one": "{{count}} ligne · {{columns}}",
   "tables_head.other": "{{count}} lignes · {{columns}}",
-  "tables_hint": "Les données que votre bot tient en ordre vivent ici sous forme de tableaux. Le bot ajoute et modifie lui-même les lignes ; vous seul pouvez supprimer un tableau entier.",
+  "tables_hint": "Les données que le bot tient en ordre sont ici sous forme de tableaux. Le bot ajoute et modifie les lignes ; vous pouvez corriger une cellule en cliquant dessus, ajouter et supprimer des lignes et télécharger un tableau en CSV. Vous seul pouvez supprimer un tableau entier.",
   "tables_kind_checkbox": "case à cocher",
   "tables_kind_choice": "choix",
   "tables_kind_date": "date",
@@ -18,6 +24,7 @@
   "tables_open": "Ouvrir",
   "tables_partial": "Affichage des {{shown}} premières lignes ; le tableau compte {{total}} lignes.",
   "tables_reading": "Chargement…",
+  "tables_search": "Rechercher dans le tableau",
   "tables_title": "Tableaux",
   "tables_yes": "Oui"
 }

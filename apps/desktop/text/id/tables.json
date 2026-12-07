@@ -1,10 +1,16 @@
 {
+  "tables_add_row": "Tambah baris",
   "tables_close": "Tutup",
+  "tables_date_hint": "HH.BB.TTTT",
   "tables_delete": "Hapus",
+  "tables_delete_row": "Hapus baris",
   "tables_delete_title": "Hapus tabel",
   "tables_delete_words.other": "Hapus tabel \"{{name}}\" dan {{count}} barisnya? Petak dasbor yang menampilkan tabel ini akan kosong. Tindakan ini tidak dapat dibatalkan.",
+  "tables_download": "Unduh CSV",
+  "tables_found.one": "{{count}} baris ditemukan",
+  "tables_found.other": "{{count}} baris ditemukan",
   "tables_head.other": "{{count}} baris · {{columns}}",
-  "tables_hint": "Data yang disimpan bot Anda dengan rapi ada di sini sebagai tabel. Bot menambah dan mengubah barisnya sendiri; hanya Anda yang dapat menghapus seluruh tabel.",
+  "tables_hint": "Data yang dirapikan bot ada di sini sebagai tabel. Bot menambah dan mengubah baris; Anda bisa membetulkan sel dengan menekannya, menambah dan menghapus baris, serta mengunduh tabel sebagai CSV. Hanya Anda yang bisa menghapus seluruh tabel.",
   "tables_kind_checkbox": "kotak centang",
   "tables_kind_choice": "pilihan",
   "tables_kind_date": "tanggal",
@@ -16,6 +22,7 @@
   "tables_open": "Buka",
   "tables_partial": "Menampilkan {{shown}} baris pertama; tabel memiliki {{total}} baris.",
   "tables_reading": "Memuat…",
+  "tables_search": "Cari di tabel",
   "tables_title": "Tabel",
   "tables_yes": "Ya"
 }

@@ -173,7 +173,7 @@ impl Host {
             self.let_go(old.chat);
         }
         self.side = Some(Side { chat, edit: TextEdit::new(""), talk: Transcript { session: String::new(), messages: Vec::new() } });
-        self.focus_soon = Some(PROMPT);
+        self.focus_soon = Some(PROMPT.into());
         self.rebuild();
     }
 
@@ -217,7 +217,7 @@ impl Host {
         if !draft.trim().is_empty() && self.edit.text.trim().is_empty() {
             self.edit = TextEdit::new(&draft);
         }
-        self.focus_soon = Some("prompt");
+        self.focus_soon = Some("prompt".into());
     }
 
     /// Sends what is written in the side chat's box.
