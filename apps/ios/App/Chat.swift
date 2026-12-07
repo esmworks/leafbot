@@ -33,6 +33,10 @@ struct ChatView: View {
     /// A person's choice to always see everything, kept on this phone.
     @AppStorage("showWholeTurns") private var showAll = false
 
+    /// How many of the last messages are drawn, and how many more each "Earlier messages" adds.
+    static let page = 40
+    @State private var shown = Self.page
+
     /// The largest file the server takes.
     static let maxFile = 25 << 20
 
@@ -45,11 +49,20 @@ struct ChatView: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        if store.messages.isEmpty && store.pending.isEmpty && store.live == nil {
+                    // A plain stack, not a lazy one: a lazy list only guesses the height of rows it has not drawn, so
+                    // a long chat opened at its end landed past its rows and showed nothing until scrolled. The last
+                    // messages are drawn and measured; earlier ones come a page at a time.
+                    VStack(alignment: .leading, spacing: 16) {
+                        let all = store.messages + store.pending
+                        if all.isEmpty && store.live == nil {
                             empty
                         }
-                        ForEach(store.messages + store.pending, id: \.id) { m in
+                        if all.count > shown {
+                            Button("Earlier messages", systemImage: "arrow.up") { shown += Self.page }
+                                .buttonStyle(SoftButton())
+                                .frame(maxWidth: .infinity)
+                        }
+                        ForEach(all.suffix(shown), id: \.id) { m in
                             MessageRow(message: m, me: me.id, group: store.openGroup, tint: tintHex, store: store, api: api, opened: $opened, showAll: showAll)
                             if store.resumableTurn != nil, m.id == store.messages.last?.id {
                                 Button("Continue") { run { try await api.continueTurn(chat: m.chat) } }
@@ -72,15 +85,9 @@ struct ChatView: View {
                     }
                     .padding(12)
                 }
+                // Opened at the end; earlier messages shown above keep the person's place.
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
-                // A lazy list only guesses the height of the rows it has not drawn, so the bottom anchor alone can
-                // leave a long chat short of its end; the last row is drawn when it is scrolled to.
-                .onAppear { proxy.scrollTo("end", anchor: .bottom) }
-                .task(id: store.chat) {
-                    await Task.yield()
-                    proxy.scrollTo("end", anchor: .bottom)
-                }
                 .onChange(of: store.messages.count + store.pending.count) { proxy.scrollTo("end", anchor: .bottom) }
                 .onChange(of: store.live) { proxy.scrollTo("end", anchor: .bottom) }
             }
