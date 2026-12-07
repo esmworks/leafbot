@@ -37,5 +37,6 @@
   "main_tray_quit": "Esci",
   "main_turn_cut": "Turno interrotto: il server si è riavviato.",
   "main_turn_failed": "Il turno non è riuscito.",
-  "main_turn_stopped": "Interrotto."
+  "main_turn_stopped": "Interrotto.",
+  "os_notice_waits": "{{bot}} aspetta la tua risposta"
 }

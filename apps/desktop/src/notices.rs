@@ -11,9 +11,39 @@ use rune::El;
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
+/// This computer's own notifications: how much of the bots' news it shows, kept on this computer.
+fn this_mac(s: &Host, p: &Pal) -> El {
+    use crate::prefs::Notify;
+    let choice = |key: &str, label: &str, level: Notify| {
+        let on = s.prefs.notify == level;
+        button(p, key, label, if on { Variant::Neutral } else { Variant::Ghost }, None, true).on_press(move |s: &mut Host| {
+            s.prefs.notify = level;
+            s.save_prefs();
+            s.rebuild();
+        })
+    };
+    let hint = if crate::os_notice::available() { t!("notices_mac_hint") } else { t!("notices_mac_bare") };
+    let row = item(
+        p,
+        "mac-level",
+        None,
+        t!("notices_mac_row"),
+        None,
+        vec![
+            choice("mac-all", t!("notices_level_all"), Notify::All),
+            choice("mac-needs", t!("notices_level_needs"), Notify::NeedsYou),
+            choice("mac-off", t!("notices_level_off"), Notify::Off),
+        ],
+    );
+    card(p, "this-mac", Some(t!("notices_mac_title")), Some(hint.into()), vec![row])
+}
+
 pub fn section(s: &Host, p: &Pal) -> Vec<El> {
-    let Some(push) = &s.settings.push else { return vec![panels::faint(p, t!("notices_reading"))] };
-    let mut out = Vec::new();
+    let mut out = vec![this_mac(s, p)];
+    let Some(push) = &s.settings.push else {
+        out.push(panels::faint(p, t!("notices_reading")));
+        return out;
+    };
     if !push.available {
         let why = push.reason.clone().unwrap_or_else(|| t!("notices_push_unavailable").into());
         out.push(card(p, "push-off", Some(t!("notices_off_title")), Some(why), vec![]));

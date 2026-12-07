@@ -39,5 +39,6 @@
   "main_tray_quit": "Zakończ",
   "main_turn_cut": "Tura przerwana: serwer został uruchomiony ponownie.",
   "main_turn_failed": "Tura się nie powiodła.",
-  "main_turn_stopped": "Zatrzymano."
+  "main_turn_stopped": "Zatrzymano.",
+  "os_notice_waits": "{{bot}} czeka na twoją odpowiedź"
 }

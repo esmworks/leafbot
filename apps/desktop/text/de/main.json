@@ -37,5 +37,6 @@
   "main_tray_quit": "Beenden",
   "main_turn_cut": "Durchlauf abgebrochen: Der Server wurde neu gestartet.",
   "main_turn_failed": "Der Durchlauf ist fehlgeschlagen.",
-  "main_turn_stopped": "Gestoppt."
+  "main_turn_stopped": "Gestoppt.",
+  "os_notice_waits": "{{bot}} wartet auf dich"
 }

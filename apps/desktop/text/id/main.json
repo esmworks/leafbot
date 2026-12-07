@@ -36,5 +36,6 @@
   "main_tray_quit": "Keluar",
   "main_turn_cut": "Giliran terpotong: server dimulai ulang.",
   "main_turn_failed": "Giliran gagal.",
-  "main_turn_stopped": "Dihentikan."
+  "main_turn_stopped": "Dihentikan.",
+  "os_notice_waits": "{{bot}} menunggu jawabanmu"
 }

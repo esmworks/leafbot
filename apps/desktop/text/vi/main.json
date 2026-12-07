@@ -36,5 +36,6 @@
   "main_tray_quit": "Thoát",
   "main_turn_cut": "Lượt bị cắt ngang: máy chủ đã khởi động lại.",
   "main_turn_failed": "Lượt đã thất bại.",
-  "main_turn_stopped": "Đã dừng."
+  "main_turn_stopped": "Đã dừng.",
+  "os_notice_waits": "{{bot}} đang chờ bạn trả lời"
 }

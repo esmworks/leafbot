@@ -37,5 +37,6 @@
   "main_tray_quit": "Çık",
   "main_turn_cut": "Tur kesildi: sunucu yeniden başladı.",
   "main_turn_failed": "Tur başarısız oldu.",
-  "main_turn_stopped": "Durduruldu."
+  "main_turn_stopped": "Durduruldu.",
+  "os_notice_waits": "{{bot}} senden cevap bekliyor"
 }

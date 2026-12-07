@@ -41,5 +41,6 @@
   "main_tray_quit": "إنهاء",
   "main_turn_cut": "قُطع الدور: أُعيد تشغيل الخادم.",
   "main_turn_failed": "فشل الدور.",
-  "main_turn_stopped": "أُوقف."
+  "main_turn_stopped": "أُوقف.",
+  "os_notice_waits": "{{bot}} ينتظر ردك"
 }

@@ -39,5 +39,6 @@
   "main_tray_quit": "Выйти",
   "main_turn_cut": "Ход прерван: сервер перезапустился.",
   "main_turn_failed": "Ход не удался.",
-  "main_turn_stopped": "Остановлено."
+  "main_turn_stopped": "Остановлено.",
+  "os_notice_waits": "{{bot}} ждёт вашего ответа"
 }

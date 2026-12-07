@@ -85,6 +85,7 @@ mod ui;
 mod chatapps;
 mod telegram;
 mod usage;
+mod os_notice;
 mod web_pane;
 
 use std::collections::VecDeque;
@@ -898,7 +899,11 @@ impl Host {
                         ServerMsg::MessagesDeleted { chat, .. } => Some(chat.clone()),
                         _ => None,
                     };
+                    let notice = self.notice_for(&event);
                     self.store.apply(event);
+                    if let Some(notice) = notice {
+                        self.show_notice(notice);
+                    }
                     // A prompt whose reply was deleted is not waiting for one, though nothing follows it.
                     if let Some(chat) = deleted_in
                         && let Some(last) = self.store.messages(&chat).last().filter(|m| matches!(m.author, Author::Person { .. }))
@@ -2246,6 +2251,11 @@ fn main() {
     if !headless {
         app = app.keep_running();
         let handle = app.handle();
+        let opener = handle.clone();
+        os_notice::start(move |chat| {
+            opener.open();
+            opener.update(move |s: &mut Host, _| s.open_waiting(&chat));
+        });
         let spec = rune::TraySpec::new("openrustbot", "Leaf Bot", tray_icon())
             .tooltip("Leaf Bot")
             .menu(vec![rune::TrayItem::action("open", t!("main_tray_open")), rune::TrayItem::action("quit", t!("main_tray_quit"))]);

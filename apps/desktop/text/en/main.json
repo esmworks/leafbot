@@ -37,5 +37,6 @@
   "main_tray_quit": "Quit",
   "main_turn_cut": "Turn cut off: the server restarted.",
   "main_turn_failed": "The turn failed.",
-  "main_turn_stopped": "Stopped."
+  "main_turn_stopped": "Stopped.",
+  "os_notice_waits": "{{bot}} is waiting for you"
 }

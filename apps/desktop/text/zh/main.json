@@ -36,5 +36,6 @@
   "main_tray_quit": "退出",
   "main_turn_cut": "本轮被中断：服务器已重启。",
   "main_turn_failed": "本轮失败。",
-  "main_turn_stopped": "已停止。"
+  "main_turn_stopped": "已停止。",
+  "os_notice_waits": "{{bot}} 在等你回复"
 }

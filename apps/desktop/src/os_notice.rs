@@ -1,0 +1,204 @@
+//! The computer's own notifications: a bot's answer or a question waiting for the person, while the window is in the
+//! background or shows another chat. Pressing one brings the window up on that chat. Which ones come follows the
+//! Mac's level in Settings › Bildirimler and the bots muted there.
+//!
+//! macOS keeps notifications by the app's bundle, so a program run bare (a debug build, a headless run) shows none.
+
+use std::sync::OnceLock;
+
+/// What the window does when a notification is pressed: brings itself up on the chat it names.
+type Opener = Box<dyn Fn(String) + Send + Sync>;
+static OPEN: OnceLock<Opener> = OnceLock::new();
+
+/// Sets what pressing a notification does, and asks the person once whether this app may notify.
+pub fn start(open: impl Fn(String) + Send + Sync + 'static) {
+    let _ = OPEN.set(Box::new(open));
+    imp::start();
+}
+
+/// Shows a notification titled `title` saying `body`; pressing it opens `chat`. `id` replaces an earlier one of the
+/// same id instead of adding another.
+pub fn post(id: &str, title: &str, body: &str, chat: &str) {
+    imp::post(id, title, body, chat);
+}
+
+/// Whether this app can show notifications at all.
+pub fn available() -> bool {
+    imp::available()
+}
+
+fn opened(chat: String) {
+    if let Some(open) = OPEN.get() {
+        open(chat);
+    }
+}
+
+/// A notification's body: the words on one line, cut where they would not fit a banner anyway.
+pub fn body(words: &str) -> String {
+    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    const MAX: usize = 180;
+    if line.chars().count() <= MAX {
+        return line;
+    }
+    let mut cut: String = line.chars().take(MAX - 1).collect();
+    cut.push('…');
+    cut
+}
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use objc2::rc::Retained;
+    use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{AllocAnyThread, define_class, msg_send};
+    use objc2_foundation::{NSBundle, NSString};
+    use objc2_user_notifications::{
+        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
+        UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    };
+    use std::sync::OnceLock;
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[name = "LeafBotNoticeDelegate"]
+        #[ivars = ()]
+        struct Delegate;
+
+        unsafe impl NSObjectProtocol for Delegate {}
+
+        unsafe impl UNUserNotificationCenterDelegate for Delegate {
+            // Shown while the app is in front too: the window may show another chat than the one it is about.
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+            fn will_present(&self, _center: &UNUserNotificationCenter, _n: &UNNotification, handler: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>) {
+                handler.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::Sound | UNNotificationPresentationOptions::List,));
+            }
+
+            #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+            fn did_receive(&self, _center: &UNUserNotificationCenter, response: &UNNotificationResponse, handler: &block2::DynBlock<dyn Fn()>) {
+                let chat = response.notification().request().content().threadIdentifier().to_string();
+                if !chat.is_empty() {
+                    super::opened(chat);
+                }
+                handler.call(());
+            }
+        }
+    );
+
+    /// The delegate lives as long as the app: the centre holds it weakly.
+    static DELEGATE: OnceLock<DelegateCell> = OnceLock::new();
+    struct DelegateCell(Retained<Delegate>);
+    // SAFETY: set once and only read by the notification centre, which calls it on the main thread.
+    unsafe impl Send for DelegateCell {}
+    unsafe impl Sync for DelegateCell {}
+
+    /// A bundle id is what the notification centre keys an app by; without one asking for it throws.
+    pub fn available() -> bool {
+        !rune::is_headless() && NSBundle::mainBundle().bundleIdentifier().is_some()
+    }
+
+    pub fn start() {
+        if !available() {
+            return;
+        }
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        let delegate = DELEGATE.get_or_init(|| {
+            let this = Delegate::alloc().set_ivars(());
+            DelegateCell(unsafe { msg_send![super(this), init] })
+        });
+        center.setDelegate(Some(ProtocolObject::from_ref(&*delegate.0)));
+        let done = block2::RcBlock::new(|_granted: objc2::runtime::Bool, _error: *mut objc2_foundation::NSError| {});
+        center.requestAuthorizationWithOptions_completionHandler(UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound, &done);
+    }
+
+    pub fn post(id: &str, title: &str, body: &str, chat: &str) {
+        if !available() {
+            return;
+        }
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(title));
+        content.setBody(&NSString::from_str(body));
+        content.setThreadIdentifier(&NSString::from_str(chat));
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&NSString::from_str(id), &content, None);
+        UNUserNotificationCenter::currentNotificationCenter().addNotificationRequest_withCompletionHandler(&request, None);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod imp {
+    pub fn available() -> bool {
+        false
+    }
+    pub fn start() {}
+    pub fn post(_id: &str, _title: &str, _body: &str, _chat: &str) {}
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_long_answer_is_cut_to_one_banner_line() {
+        assert_eq!(super::body("Tamam,\n\nhallettim."), "Tamam, hallettim.");
+        let long = "kelime ".repeat(60);
+        let cut = super::body(&long);
+        assert_eq!(cut.chars().count(), 180);
+        assert!(cut.ends_with('…'));
+    }
+}
+
+/// A notification to show once its event is in the store.
+pub(crate) struct Notice {
+    id: String,
+    title: String,
+    body: String,
+    chat: String,
+}
+
+impl crate::Host {
+    /// The notification `event` makes, if any: a bot's new answer or a new question, not seen where it lands, from a
+    /// bot not muted, at the level this computer asks for. Read before the event is applied, so a message already
+    /// known (a catch-up, an edit) makes none.
+    pub(crate) fn notice_for(&self, event: &protocol::ServerMsg) -> Option<Notice> {
+        use crate::prefs::Notify;
+        use protocol::{Author, CardSpec, CardState, ServerMsg};
+        if self.prefs.notify == Notify::Off || !available() {
+            return None;
+        }
+        let in_sight = |chat: &str| {
+            self.window_focused
+                && ((self.chat.as_deref() == Some(chat) && self.screen == crate::panels::Screen::Chat)
+                    || crate::side_chat::shown(self).is_some_and(|x| x.chat == chat))
+        };
+        // A chat bots keep between themselves is not the person's to be called to.
+        let between_bots = |chat: &str| self.store.chats().iter().find(|c| c.id == chat).is_none_or(|c| c.thread_of.is_some());
+        match event {
+            ServerMsg::Message { message, .. } => {
+                let Author::Bot { id: bot, name } = &message.author else { return None };
+                let new = message.created_at > self.started_ms && !self.store.messages(&message.chat).iter().any(|m| m.id == message.id);
+                if !new || self.prefs.notify != Notify::All || self.is_muted(bot) || in_sight(&message.chat) || between_bots(&message.chat) {
+                    return None;
+                }
+                let words = crate::plain(&message.parts);
+                let words = if words.trim().is_empty() { message.error.clone().unwrap_or_default() } else { words };
+                (!words.trim().is_empty()).then(|| Notice { id: message.id.clone(), title: name.clone(), body: body(&words), chat: message.chat.clone() })
+            }
+            ServerMsg::Card { card, .. } => {
+                let asks = match &card.spec {
+                    CardSpec::Question { questions } => questions.first().map(|q| q.question.clone()),
+                    CardSpec::Form { title, .. } => Some(title.clone()),
+                    _ => None,
+                }?;
+                let new = card.created_at > self.started_ms && self.store.card(&card.id).is_none();
+                if !new || card.state != CardState::Pending || in_sight(&card.chat) || between_bots(&card.chat) {
+                    return None;
+                }
+                let bot = self.store.bots().iter().find(|b| b.id == card.bot).map(|b| b.name.clone()).unwrap_or_default();
+                let title = crate::text::t!("os_notice_waits", bot = bot);
+                Some(Notice { id: card.id.clone(), title, body: body(&asks), chat: card.chat.clone() })
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn show_notice(&self, notice: Notice) {
+        post(&notice.id, &notice.title, &notice.body, &notice.chat);
+    }
+}

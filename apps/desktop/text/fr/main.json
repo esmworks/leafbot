@@ -37,5 +37,6 @@
   "main_tray_quit": "Quitter",
   "main_turn_cut": "Tour interrompu : le serveur a redémarré.",
   "main_turn_failed": "Le tour a échoué.",
-  "main_turn_stopped": "Arrêté."
+  "main_turn_stopped": "Arrêté.",
+  "os_notice_waits": "{{bot}} attend ta réponse"
 }

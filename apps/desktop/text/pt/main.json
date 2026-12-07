@@ -37,5 +37,6 @@
   "main_tray_quit": "Sair",
   "main_turn_cut": "Turno interrompido: o servidor foi reiniciado.",
   "main_turn_failed": "O turno falhou.",
-  "main_turn_stopped": "Interrompido."
+  "main_turn_stopped": "Interrompido.",
+  "os_notice_waits": "{{bot}} está à espera da tua resposta"
 }
