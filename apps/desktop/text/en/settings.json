@@ -47,7 +47,7 @@
   "settings_pair_hint": "To sign in to this server in the phone app.",
   "settings_pair_title": "Connect another device",
   "settings_people_hint": "The people who use this server. Everyone's chats are their own.",
-  "settings_people_invite": "You invite new people from your leafbot.app account; they join the list on their own while the server is connected.",
+  "settings_people_invite": "You invite new people from your Leaf Bot account; they join the list on their own while the server is connected.",
   "settings_pin": "Pin",
   "settings_pref_unsaved": "The setting could not be saved; it goes back to the old one at the next start: {{error}}",
   "settings_profile_bots": "Your bots",

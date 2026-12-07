@@ -49,7 +49,7 @@
   "settings_pair_hint": "Aby zalogować się do tego serwera w aplikacji na telefon.",
   "settings_pair_title": "Połącz inne urządzenie",
   "settings_people_hint": "Osoby, które korzystają z tego serwera. Rozmowy każdego są jego własne.",
-  "settings_people_invite": "Nowe osoby zapraszasz ze swojego konta leafbot.app; dołączają do listy same, gdy serwer jest połączony.",
+  "settings_people_invite": "Nowe osoby zapraszasz ze swojego konta Leaf Bot; dołączają do listy same, gdy serwer jest połączony.",
   "settings_pin": "Przypnij",
   "settings_pref_unsaved": "Nie udało się zapisać ustawienia; przy następnym uruchomieniu wróci do poprzedniego: {{error}}",
   "settings_profile_bots": "Twoje boty",

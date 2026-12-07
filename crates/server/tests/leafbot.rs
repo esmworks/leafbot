@@ -335,7 +335,7 @@ async fn a_wrong_password_a_changed_byte_or_another_leafbot_version_is_refused()
 
     write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA + 1, PASSWORD);
     let err = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap_err();
-    assert!(format!("{err:#}").contains("Update Leaf Bot"), "{err:#}");
+    assert!(format!("{err:#}").contains("Update that app"), "{err:#}");
 
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bots").fetch_one(&s.app.hub.read).await.unwrap();
     assert_eq!(count, 1, "a refused import writes nothing");

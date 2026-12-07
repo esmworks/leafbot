@@ -93,11 +93,11 @@ pub fn unpack(path: &Path, password: &str, work: &Path) -> anyhow::Result<Unpack
     let mut file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let size = file.metadata()?.len();
     let mut magic = [0u8; 7];
-    file.read_exact(&mut magic).context("not a Leaf Bot backup")?;
+    file.read_exact(&mut magic).context("not a backup of the earlier Leaf Bot app")?;
     let legacy = match &magic {
         b"LEAFBK2" => false,
         b"LEAFBK1" => true,
-        _ => bail!("not a Leaf Bot backup"),
+        _ => bail!("not a backup of the earlier Leaf Bot app"),
     };
     let (log_n, r, p) = if legacy {
         (15u8, 8u32, 1u32)
@@ -234,13 +234,13 @@ fn read_records(source: &mut impl Read, work: &Path) -> anyhow::Result<Unpacked>
         match header["type"].as_str() {
             Some("manifest") if schema.is_none() => {
                 let format = header["format"].as_str().unwrap_or("");
-                ensure!(format == "leafbot-backup" || format == "yumakbot-backup", "not a Leaf Bot backup ({format})");
+                ensure!(format == "leafbot-backup" || format == "yumakbot-backup", "not a backup of the earlier Leaf Bot app ({format})");
                 ensure!(header["version"] == 1, "backup format {} is not known", header["version"]);
                 let s = header["schema"].as_u64().context("the manifest has no schema")?;
                 ensure!(
                     s == LEAFBOT_SCHEMA,
-                    "this backup comes from a Leaf Bot with database version {s}; the importer reads version \
-                     {LEAFBOT_SCHEMA}. Update Leaf Bot, make a new backup and try again."
+                    "this backup comes from an earlier Leaf Bot app with database version {s}; the importer reads \
+                     version {LEAFBOT_SCHEMA}. Update that app, make a new backup and try again."
                 );
                 schema = Some(s);
                 copy_n(source, &mut io::sink(), size)?;
