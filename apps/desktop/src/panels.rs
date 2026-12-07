@@ -201,6 +201,8 @@ pub struct Settings {
 
 /// What a panel's request brought back.
 pub enum Loaded {
+    /// News of the app's own updates.
+    Updates(crate::updates::Event),
     /// Messages found for what ⌘K was given.
     MessageHits(String, Vec<protocol::MessageHit>),
     Notes(Option<String>, protocol::Notes),
@@ -543,6 +545,7 @@ impl Host {
                 }
             }
             Loaded::Leafbot(event) => self.leafbot_event(event),
+            Loaded::Updates(event) => self.updates_event(event),
         }
     }
 

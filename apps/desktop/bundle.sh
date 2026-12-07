@@ -3,27 +3,35 @@
 # computer. macOS keeps notifications, the leafbot:// and openrustbot:// links and the app's name and icon by its bundle, which a
 # bare program does not have.
 #
-#   apps/desktop/bundle.sh [--sign IDENTITY] [--notarize KEYCHAIN_PROFILE] [--dmg]
+#   apps/desktop/bundle.sh [--sign IDENTITY] [--notarize KEYCHAIN_PROFILE] [--dmg] [--update]
 #
 # --sign signs with hardened runtime (a "Developer ID Application" identity, for people outside the App Store);
 # --notarize sends the signed app to Apple with credentials kept by `xcrun notarytool store-credentials` and staples
-# the ticket; --dmg wraps the app in a disk image (signed and notarized too when the app is). The result is in
+# the ticket; --dmg wraps the app in a disk image (signed and notarized too when the app is); --update makes what an
+# installed app updates itself from (src/updates.rs): the zipped app, LeafBot-<version>-<arch>-mac.zip, and its
+# description, leafbot-desktop-mac-<arch>.json, both to be attached to the GitHub release v<version>. An installed app
+# takes a new version only when it is signed by the same developer, so --update needs --sign. The result is in
 # apps/desktop/target/bundle. Release builds keep proc-macros unstripped, which a stripped one fails to load.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-sign="" notarize="" dmg=""
+sign="" notarize="" dmg="" update=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --sign) sign="$2"; shift 2 ;;
     --notarize) notarize="$2"; shift 2 ;;
     --dmg) dmg=1; shift ;;
+    --update) update=1; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
 if [ -n "$notarize" ] && [ -z "$sign" ]; then
   echo "--notarize needs --sign: Apple notarizes signed apps only" >&2
+  exit 2
+fi
+if [ -n "$update" ] && [ -z "$sign" ]; then
+  echo "--update needs --sign: an installed app takes only a version signed like itself" >&2
   exit 2
 fi
 
@@ -78,6 +86,21 @@ if [ -n "$notarize" ]; then
   xcrun notarytool submit "$zip" --keychain-profile "$notarize" --wait
   xcrun stapler staple "$app"
   rm -f "$zip"
+fi
+
+if [ -n "$update" ]; then
+  # The names the app looks for: Rust's name for the processor, as std::env::consts::ARCH gives it.
+  arch=$(uname -m)
+  [ "$arch" = arm64 ] && arch=aarch64
+  zip_name="LeafBot-$version-$arch-mac.zip"
+  rm -f "$out/$zip_name"
+  # ditto keeps the links and attributes the signature covers; a plain zip may not.
+  ditto -c -k --sequesterRsrc --keepParent "$app" "$out/$zip_name"
+  sum=$(shasum -a 256 "$out/$zip_name" | cut -d' ' -f1)
+  size=$(stat -f %z "$out/$zip_name")
+  printf '{"version":"%s","name":"%s","sha256":"%s","size":%s}\n' "$version" "$zip_name" "$sum" "$size" >"$out/leafbot-desktop-mac-$arch.json"
+  echo "$out/$zip_name"
+  echo "$out/leafbot-desktop-mac-$arch.json"
 fi
 
 if [ -n "$dmg" ]; then
