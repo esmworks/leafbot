@@ -164,7 +164,8 @@ impl Sandbox {
                 let _ = err.read_to_string(&mut said).await;
             }
             let _ = bwrap.kill().await;
-            bail!("the computer's network did not start ({status}): {}", said.trim());
+            // pasta fails when the sandbox it was pointed at is gone: what ended it is in bubblewrap's log.
+            bail!("the computer's network did not start ({status}): {} / {}", said.trim(), tail(&log));
         }
         Ok(Sandbox { pid, env, bwrap, pasta })
     }
