@@ -11,6 +11,7 @@
 use super::{Opener, Unpacked, millis, str_of};
 use crate::dashboards::{self, Bucket, Period, Span_, Spec};
 use crate::tables::{self, FilterSpec, Op, Table};
+use i18n::Key;
 use protocol::{Aggregate, ColumnKind, TableColumn, TileShow};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -54,7 +55,7 @@ pub struct ImportDashboard {
 pub struct TileNote {
     pub dashboard: String,
     pub title: String,
-    pub why: &'static str,
+    pub why: Key,
 }
 
 /// Tables and dashboards by whose they are, as the person's id in Leaf Bot.
@@ -191,21 +192,21 @@ fn filters(text: &str) -> Option<Vec<FilterSpec>> {
 }
 
 /// A tile as this server keeps it, with a note when it is drawn differently; Err with why it cannot come over.
-fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<&'static str>), &'static str> {
+fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<Key>), Key> {
     let s = |k: &str| raw.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
-    let title: String = s("title").ok_or("it has no title")?.chars().take(80).collect();
+    let title: String = s("title").ok_or(Key::ImportTileNoTitle)?.chars().take(80).collect();
     let show = s("show").unwrap_or("number");
     if show == "card" {
-        return Err("it was a card its bot wrote, which a tile here cannot hold");
+        return Err(Key::ImportTileCard);
     }
-    let table_name = s("table").ok_or("it read no table")?;
-    let found = tables_of_bot.iter().find(|t| t.name.to_lowercase() == short(table_name).to_lowercase()).ok_or("its table is gone")?;
+    let table_name = s("table").ok_or(Key::ImportTileNoTable)?;
+    let found = tables_of_bot.iter().find(|t| t.name.to_lowercase() == short(table_name).to_lowercase()).ok_or(Key::ImportTileTableGone)?;
     let table = Table { id: found.id.clone(), bot: found.bot.clone(), name: found.name.clone(), columns: found.columns.clone() };
     let aggregate = match s("measure").unwrap_or("count") {
         "count" => Aggregate::Count,
         "sum" => Aggregate::Sum,
         "avg" => Aggregate::Avg,
-        _ => return Err("it showed a smallest or largest value, which a tile here does not work out"),
+        _ => return Err(Key::ImportTileMinMax),
     };
     let date_column = s("dateColumn").map(str::to_owned);
     let span = match s("period").unwrap_or("all") {
@@ -215,15 +216,15 @@ fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<&'s
         "30d" => Some(Span_::Last30Days),
         "month" => Some(Span_::Month),
         "year" => Some(Span_::Year),
-        _ => return Err("it counted a period (90 days or a quarter) a tile here does not have"),
+        _ => return Err(Key::ImportTilePeriod),
     };
     let period = match (span, &date_column) {
         (None, _) => None,
         (Some(span), Some(column)) => Some(Period { column: column.clone(), span }),
-        (Some(_), None) => return Err("it had a period but no date column"),
+        (Some(_), None) => return Err(Key::ImportTilePeriodNoDate),
     };
     let filter = match s("filter") {
-        Some(text) => filters(text).ok_or("its filter is not one a tile here reads")?,
+        Some(text) => filters(text).ok_or(Key::ImportTileFilter)?,
         None => vec![],
     };
     let mut note = None;
@@ -253,22 +254,22 @@ fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<&'s
         "number" => {}
         "progress" => {
             if spec.goal.is_none() {
-                return Err("it was a progress bar without a goal");
+                return Err(Key::ImportTileProgress);
             }
         }
         "bar" | "line" | "area" => {
             spec.show = TileShow::Bar;
             let over_time = bucket.is_some() || show != "bar";
             if over_time {
-                spec.group_by = Some(date_column.clone().ok_or("it was a chart over time without a date column")?);
+                spec.group_by = Some(date_column.clone().ok_or(Key::ImportTileTimeNoDate)?);
                 spec.bucket = Some(bucket.unwrap_or(Bucket::Day));
                 if s("groupBy").is_some() {
-                    note = Some("it shows the total for each day, without the split by its second column");
+                    note = Some(Key::ImportTileNoSplit);
                 } else if show != "bar" {
-                    note = Some("it is drawn as bars");
+                    note = Some(Key::ImportTileBars);
                 }
             } else {
-                spec.group_by = Some(s("groupBy").ok_or("it was a bar chart without a column to group by")?.to_owned());
+                spec.group_by = Some(s("groupBy").ok_or(Key::ImportTileBarNoGroup)?.to_owned());
             }
         }
         "rows" => {
@@ -280,9 +281,9 @@ fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<&'s
                 spec.descending = true;
             }
         }
-        _ => return Err("it was drawn in a way a tile here is not"),
+        _ => return Err(Key::ImportTileDrawn),
     }
-    dashboards::check(&spec, &table).map_err(|_| "it names a column its table does not have here")?;
+    dashboards::check(&spec, &table).map_err(|_| Key::ImportTileColumn)?;
     Ok((spec, note))
 }
 
@@ -329,7 +330,7 @@ pub(super) fn read(unpacked: &Unpacked, open: &Opener, bot_owner: &HashMap<Strin
         let title = t.get("spec").and_then(|s| s.get("title")).and_then(Value::as_str).or_else(|| t.get("title").and_then(Value::as_str)).unwrap_or_default();
         let note = |why| TileNote { dashboard: name.clone(), title: title.to_owned(), why };
         let Some(whose) = bot_owner.get(&bot) else {
-            panels.tiles_left_out.push(note("its bot did not come over"));
+            panels.tiles_left_out.push(note(Key::ImportTileNoBot));
             continue;
         };
         let bot_tables: Vec<&ImportTable> = panels.tables.iter().filter(|(w, tb)| w == whose && tb.bot == bot).map(|(_, tb)| tb).collect();
@@ -347,7 +348,7 @@ pub(super) fn read(unpacked: &Unpacked, open: &Opener, bot_owner: &HashMap<Strin
                     updated_at: *updated_at,
                 });
                 if d.tiles.len() == dashboards::TILES_MAX {
-                    panels.tiles_left_out.push(note("its dashboard here is full"));
+                    panels.tiles_left_out.push(note(Key::ImportTileFull));
                     continue;
                 }
                 if let Some(why) = changed {

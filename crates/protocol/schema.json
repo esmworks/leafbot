@@ -6665,6 +6665,77 @@
       ],
       "description": "`POST /api/vault/logins`: keeps a sign-in, in place of the one for the same site and username."
     },
+    "LeafbotUpload": {
+      "type": "object",
+      "properties": {
+        "upload": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "upload"
+      ],
+      "description": "`PUT /api/import/leafbot/file`: a backup of the earlier Leaf Bot app, kept for the import that names it."
+    },
+    "StartLeafbotImport": {
+      "type": "object",
+      "properties": {
+        "upload": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "upload",
+        "password"
+      ],
+      "description": "`POST /api/import/leafbot`: imports the backup sent before, opened with its password."
+    },
+    "LeafbotImport": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/LeafbotImportState"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "description": "`GET /api/import/leafbot`: the last import, with what it did once it is done, in the language asked for."
+    },
+    "LeafbotImportState": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "running",
+            "done",
+            "failed"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "idle",
+          "description": "None has run since the server started."
+        }
+      ],
+      "description": "Where the server's import of a Leaf Bot backup is."
+    },
     "Catalog": {
       "type": "object",
       "properties": {

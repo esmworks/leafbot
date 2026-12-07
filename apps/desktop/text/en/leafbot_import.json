@@ -1,0 +1,14 @@
+{
+  "import_failed": "The import did not go through",
+  "import_file_kind": "Leaf Bot backup",
+  "import_hint": "Brings a backup of the earlier Leaf Bot app to this server: bots, chats, notes, skills, routines, tasks, apps, tables and dashboards. Make the backup in that app's Settings › Import and backup. Routines come in off; what cannot come over is listed when the import ends.",
+  "import_no_file": "No backup chosen",
+  "import_owner_only": "Only the server's owner imports a Leaf Bot backup.",
+  "import_password": "The backup's password",
+  "import_pick": "Choose backup…",
+  "import_pick_failed": "The file could not be chosen: {{why}}",
+  "import_report": "What the import did",
+  "import_start": "Import",
+  "import_title": "Import from Leaf Bot",
+  "import_working": "Sending the backup and importing it; this can take a while for a large one."
+}

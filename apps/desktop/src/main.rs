@@ -24,7 +24,8 @@
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
 //! who is in the open one, and its members beside it; `--open computer` the open bot's computer filling the window;
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
-//! `--open connection-add:gmail`, `connection-add:<address>`, `key-add` and `login-add` open those forms; `--open tool:meetings`,
+//! `--open connection-add:gmail`, `connection-add:<address>`, `key-add` and `login-add` open those forms, `import:<backup>`
+//! the Leaf Bot import with that backup chosen; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
 //! with `--open bot:<name>` opens that table of the bot (`--table-edit` with its first cell open for writing), `--open tool:boards` shows the dashboards and `--open tool:apps`
 //! the apps. `--open discover:<part>` shows Keşfet on `connections`, `bots` or `skills`; see
@@ -38,6 +39,7 @@ mod key_ceremony;
 mod keys;
 mod connect;
 mod vault_logins;
+mod leafbot_import;
 mod notices;
 mod actions;
 mod apps;

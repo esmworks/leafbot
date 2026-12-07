@@ -1625,6 +1625,9 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<VaultLogin>();
     generator.subschema_for::<VaultLogins>();
     generator.subschema_for::<NewVaultLogin>();
+    generator.subschema_for::<LeafbotUpload>();
+    generator.subschema_for::<StartLeafbotImport>();
+    generator.subschema_for::<LeafbotImport>();
     generator.subschema_for::<Catalog>();
     generator.subschema_for::<Tasks>();
     generator.subschema_for::<NewTask>();
@@ -3514,6 +3517,47 @@ pub struct NewVaultLogin {
     pub remove_totp: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+}
+
+/// `PUT /api/import/leafbot/file`: a backup of the earlier Leaf Bot app, kept for the import that names it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LeafbotUpload {
+    pub upload: String,
+}
+
+/// `POST /api/import/leafbot`: imports the backup sent before, opened with its password.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct StartLeafbotImport {
+    pub upload: String,
+    pub password: String,
+}
+
+/// Where the server's import of a Leaf Bot backup is.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LeafbotImportState {
+    /// None has run since the server started.
+    #[default]
+    Idle,
+    Running,
+    Done,
+    Failed,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// `GET /api/import/leafbot`: the last import, with what it did once it is done, in the language asked for.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LeafbotImport {
+    pub state: LeafbotImportState,
+    #[serde(default)]
+    pub lines: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// Which notices a phone gets.

@@ -50,6 +50,7 @@ impl Sections {
             Section { tab: Tab::Notices, name: t!("settings_section_notices"), group: people, icon: &shell::BELL, words: t!("settings_words_notices") },
             Section { tab: Tab::Usage, name: t!("settings_section_usage"), group: server, icon: &shell::CHART, words: t!("settings_words_usage") },
             Section { tab: Tab::Connection, name: t!("settings_section_connection"), group: server, icon: &shell::LINK, words: t!("settings_words_connection") },
+            Section { tab: Tab::Import, name: t!("settings_section_import"), group: server, icon: &shell::FOLDER, words: t!("settings_words_import") },
             Section { tab: Tab::About, name: t!("settings_section_about"), group: server, icon: &shell::INFO, words: t!("settings_words_about") },
         ]
         .into_iter()
@@ -223,6 +224,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::People => people(s, p),
         Tab::Usage => crate::usage::section(s, p),
         Tab::Connection => connection(s, p),
+        Tab::Import => crate::leafbot_import::view(s, p),
         Tab::About => about(s, p),
     };
     col()
@@ -1201,6 +1203,7 @@ impl Host {
             Tab::Connections => self.load_connections(),
             Tab::Vault => self.load_vault(),
             Tab::Notices => self.load_push(),
+            Tab::Import => self.load_leafbot_import(),
             Tab::Connection => {
                 self.leafbot_open();
                 self.check_here();

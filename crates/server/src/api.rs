@@ -105,6 +105,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/vault/keys/{key}", axum::routing::delete(delete_vault_key))
         .route("/api/vault/logins", get(vault_logins).post(new_vault_login))
         .route("/api/vault/logins/{login}", axum::routing::delete(delete_vault_login))
+        .route("/api/import/leafbot/file", axum::routing::put(crate::leafbot_import::upload))
+        .route("/api/import/leafbot", get(crate::leafbot_import::status).post(crate::leafbot_import::start))
         .route("/api/push", get(push_list))
         .route("/api/push/device", axum::routing::put(push_register))
         .route("/api/push/devices/{device}", axum::routing::patch(push_level).delete(push_remove))
