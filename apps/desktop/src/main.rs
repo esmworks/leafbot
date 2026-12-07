@@ -145,6 +145,8 @@ struct Host {
     then_open: Option<servers::Open>,
     /// Another server is being checked or started; the lists wait for it.
     switching: bool,
+    /// The open server the person removed: the window first moves to this computer's server, then it is forgotten.
+    forget_on_leave: Option<String>,
     knobs: Knobs,
     clock: f64,
     /// Whether this window is the one in front. Bots' faces move only then: behind another app they rest, and the
@@ -355,6 +357,7 @@ impl Host {
             open,
             then_open: None,
             switching: false,
+            forget_on_leave: None,
             knobs: Knobs::default(),
             clock: 0.0,
             window_focused: true,

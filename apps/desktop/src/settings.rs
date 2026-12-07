@@ -942,7 +942,8 @@ fn server_list(s: &Host, p: &Pal) -> El {
     for r in &s.servers.remotes {
         let which = Open::Remote(r.id.clone());
         let mut controls = vec![control(which.clone(), format!("server-open-{}", r.id))];
-        if which != s.open {
+        // The open one can be removed too: the window moves to this computer's server first.
+        if which != s.open || !s.switching {
             let (id, name) = (r.id.clone(), r.name.clone());
             controls.push(
                 button(p, &format!("server-forget-{}", r.id), t!("settings_remove"), Variant::GhostMuted, None, true).on_press(

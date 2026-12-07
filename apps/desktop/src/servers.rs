@@ -97,6 +97,10 @@ impl Host {
             Open::Remote(id) => Some(id.clone()),
             _ => None,
         };
+        let forgotten = self.forget_on_leave.take().and_then(|id| {
+            let name = servers.remotes.iter().find(|r| r.id == id)?.name.clone();
+            servers.remove(&id).then_some(name)
+        });
         let saved = servers.save();
         // A tunnel through leafbot.app is for the server it goes to; any other one does without it.
         if !servers.relayed(&open) {
@@ -111,9 +115,11 @@ impl Host {
         *self = fresh;
         crate::setup(self, waker);
         let name = self.server_name(&open);
-        match saved {
-            Ok(()) => self.say(t!("servers_opened", name = name), None),
-            Err(e) => self.say(t!("servers_opened_unsaved", name = name, error = e), None),
+        match (saved, forgotten) {
+            (Ok(()), Some(gone)) => self.say(t!("servers_forgotten", name = gone), None),
+            (Err(e), Some(gone)) => self.say(t!("servers_forgotten_unsaved", name = gone, error = e), None),
+            (Ok(()), None) => self.say(t!("servers_opened", name = name), None),
+            (Err(e), None) => self.say(t!("servers_opened_unsaved", name = name, error = e), None),
         }
     }
 
@@ -174,6 +180,7 @@ impl Host {
         }
         self.settings.server_busy = false;
         self.switching = false;
+        self.forget_on_leave = None;
         // The settings page says it at its top; from the person's menu it comes as a note at the bottom.
         if self.screen == Screen::Settings {
             self.said = Some(why);
@@ -182,7 +189,16 @@ impl Host {
         }
     }
 
+    /// Forgets a saved server. The open one is left first for this computer's server, so the window always has a
+    /// server behind it and one that no longer answers can still be taken off the list.
     pub(crate) fn forget_server(&mut self, id: &str) {
+        if self.servers.open.as_deref() == Some(id) {
+            if !self.switching {
+                self.forget_on_leave = Some(id.to_owned());
+                self.open_server(Open::Here);
+            }
+            return;
+        }
         let name = self.server_name(&Open::Remote(id.to_owned()));
         if !self.servers.remove(id) {
             return;
