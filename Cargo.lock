@@ -521,7 +521,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
 name = "client"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "engine",
@@ -966,7 +966,7 @@ checksum = "5ab6bbd053d3cdc62ba3de82aae11530a97bbd5b3a572fbdbcd0f0e545e3ff21"
 
 [[package]]
 name = "engine"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "libc",
@@ -1518,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "serde_json",
 ]
@@ -2154,7 +2154,7 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "openrustbot-account"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2181,7 +2181,7 @@ dependencies = [
 
 [[package]]
 name = "openrustbot-computer"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -2192,7 +2192,7 @@ dependencies = [
 
 [[package]]
 name = "openrustbot-server"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2462,7 +2462,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "schemars",
  "serde",
@@ -2766,7 +2766,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "relay"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3175,7 +3175,7 @@ dependencies = [
 
 [[package]]
 name = "runtimes"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3527,7 +3527,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -4079,7 +4079,7 @@ dependencies = [
 
 [[package]]
 name = "ticket"
-version = "0.1.0"
+version = "0.18.0"
 dependencies = [
  "base64 0.22.1",
  "p256",

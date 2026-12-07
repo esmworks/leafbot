@@ -7,8 +7,24 @@ start.
 
 ## Unreleased
 
+## 0.18.0 — 2026-12-08
+
+The first release of the Rust Leaf Bot: a server, a Mac app and an iPhone app in place of the earlier Leaf Bot's
+Node server and Electron apps. A backup of the earlier app is brought over from Settings › İçe aktar; what does not
+come over is listed when the import ends.
+
 ### Added
 
+- Settings › İçe aktar brings a backup of the earlier Leaf Bot app (a `.ybk` file and its password) to the server:
+  bots, chats, notes, skills, routines with their steps and inputs, tasks, apps, tables and dashboards. Routines
+  arrive switched off, and the report lists what could not come over and why.
+- Bots work web pages more fully: scroll, choose in a list, press keys, hover, wait, switch tabs, fill a form,
+  upload a file and answer a page's dialog.
+- A vault of web sign-ins: bots sign in with a saved password and a one-time code without seeing either, ask the
+  person for a password with a card when none is saved, and save one the person types. Settings › Kasa lists them.
+- Tables are edited in the desktop app: add, change and delete rows, search them and save them as CSV.
+- Chat cards for a chart, a figure, a timeline and a total, and a preview of a file a bot sends.
+- ⌘K finds words in messages, not only chat and bot names.
 - The desktop app is built as `Leaf Bot.app` (`apps/desktop/bundle.sh`), with the server beside it and its icon, and
   can be signed, notarized and put in a disk image for people to install.
 - The desktop app updates itself from Leaf Bot's GitHub releases: it looks at start and every six hours, downloads a
