@@ -46,6 +46,7 @@ pub mod search;
 pub mod tables;
 pub mod secrets;
 pub mod skill_suggestions;
+mod sign_in_page;
 pub mod skills;
 pub mod subscriptions;
 pub mod tasks;

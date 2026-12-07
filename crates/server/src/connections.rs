@@ -664,7 +664,7 @@ pub async fn sign_in(app: &Arc<App>, me: &Person, id: &str) -> Result<protocol::
     Ok(protocol::SignInUrl { url })
 }
 
-/// The browser comes back from a sign-in. Returns what to tell the person.
+/// The browser comes back from a sign-in. Returns the connection's name, or what went wrong.
 pub async fn finish_sign_in(app: &Arc<App>, query: &HashMap<String, String>) -> Result<String, String> {
     let nonce = query.get("state").cloned().unwrap_or_default();
     let pending = app.connections.sign_ins.lock().unwrap().remove(&nonce);
@@ -692,7 +692,7 @@ pub async fn finish_sign_in(app: &Arc<App>, query: &HashMap<String, String>) -> 
         return Err(format!("Signed in, but the tools cannot be read: {e:#}"));
     }
     restart(app, &row.owner).await;
-    Ok(format!("{} is connected. You can close this window.", row.name))
+    Ok(row.name)
 }
 
 /// Starts the person's agents again, so they see the connections as they are now.

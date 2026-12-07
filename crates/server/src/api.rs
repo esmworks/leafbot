@@ -2286,16 +2286,9 @@ async fn connection_callback(
     State(app): State<AppState>,
     axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> Response {
-    let (status, text) = match crate::connections::finish_sign_in(&app, &query).await {
-        Ok(text) => (StatusCode::OK, text),
-        Err(text) => (StatusCode::BAD_REQUEST, text),
-    };
-    let escaped = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-    let page = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>openrustbot</title>\
-         <style>body{{font:16px -apple-system,system-ui,sans-serif;margin:15vh auto;max-width:28rem;padding:0 1rem;color:#222}}\
-         @media(prefers-color-scheme:dark){{body{{background:#1c1c1e;color:#eee}}}}</style></head><body><p>{escaped}</p></body></html>"
-    );
+    let outcome = crate::connections::finish_sign_in(&app, &query).await;
+    let status = if outcome.is_ok() { StatusCode::OK } else { StatusCode::BAD_REQUEST };
+    let page = crate::sign_in_page::render(&outcome);
     let mut response = (status, axum::response::Html(page)).into_response();
     // The page holds nothing to keep, and no other page may frame it.
     response.headers_mut().insert(header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
