@@ -98,4 +98,29 @@ struct StoreTests {
         #expect(store.decodeErrors.isEmpty)
         #expect(store.live?.parts.count == 2)
     }
+
+    @Test func everyChatKeepsItsNewestLineForTheList() throws {
+        // Started before the sample's messages were written, so the bot's are new to it.
+        let store = ChatStore(now: Date(timeIntervalSince1970: 1))
+        store.select(chat: "c2")
+        for line in try lines() { store.apply(json: line) }
+        #expect(store.messages.isEmpty)
+        #expect(store.latest["c1"]?.id == "m3")
+        #expect(store.unread == ["c1"])
+        store.select(chat: "c1")
+        #expect(store.unread.isEmpty)
+        // Opening another chat brings the feed again from the start; what was read stays read.
+        store.select(chat: "c2")
+        for line in try lines() { store.apply(json: line) }
+        #expect(store.unread.isEmpty)
+        store.apply(json: Data(#"{"type":"messages.deleted","rev":4,"chat":"c1","ids":["m3"]}"#.utf8))
+        #expect(store.latest["c1"] == nil)
+    }
+
+    @Test func whatWasWrittenBeforeTheAppStartedIsNotNew() throws {
+        let store = ChatStore(now: Date(timeIntervalSince1970: 10))
+        for line in try lines() { store.apply(json: line) }
+        #expect(store.latest["c1"]?.id == "m3")
+        #expect(store.unread.isEmpty)
+    }
 }

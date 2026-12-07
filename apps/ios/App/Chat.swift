@@ -1,0 +1,450 @@
+import OrbKit
+import PhotosUI
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+/// A file chosen for the next message, read into memory until it is sent.
+struct Picked: Identifiable {
+    let id = UUID()
+    let name: String
+    let mime: String
+    let data: Data
+}
+
+struct ChatView: View {
+    let store: ChatStore
+    let api: Api
+    let me: Person
+    /// Opens another chat, such as a thread, on top of this one; back returns here.
+    let openChat: (String) -> Void
+    /// Puts another of the bot's chats in this one's place.
+    let switchChat: (String) -> Void
+    let newChat: (String) -> Void
+    let openPanel: (String) -> Void
+    @State private var draft = ""
+    @State private var error: String?
+    @State private var files: [Picked] = []
+    @State private var importing = false
+    @State private var choosingPhotos = false
+    @State private var photos: [PhotosPickerItem] = []
+    /// The turns opened to show their tool calls and thinking, kept while this chat is open.
+    @State private var opened: Set<String> = []
+    /// A person's choice to always see everything, kept on this phone.
+    @AppStorage("showWholeTurns") private var showAll = false
+
+    /// The largest file the server takes.
+    static let maxFile = 25 << 20
+
+    var chat: Chat? { store.chats.first { $0.id == store.chat } }
+    var bot: Bot? { chat.flatMap { c in store.bots.first { $0.id == c.bot } } }
+    /// The colour the person's own messages and the send button take: the bot's, as its other apps show it.
+    var tintHex: String? { chat?.group == nil ? bot.map { botHex(id: $0.id, color: $0.color) } : nil }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        if store.messages.isEmpty && store.pending.isEmpty && store.live == nil {
+                            empty
+                        }
+                        ForEach(store.messages + store.pending, id: \.id) { m in
+                            MessageRow(message: m, me: me.id, group: store.openGroup, tint: tintHex, store: store, api: api, opened: $opened, showAll: showAll)
+                            if store.resumableTurn != nil, m.id == store.messages.last?.id {
+                                Button("Continue") { run { try await api.continueTurn(chat: m.chat) } }
+                                    .buttonStyle(SoftButton())
+                            }
+                        }
+                        if let live = store.live {
+                            PartsView(turn: live.turn, parts: live.parts, writing: true, store: store, api: api, opened: $opened, showAll: showAll)
+                        }
+                        if let error {
+                            Text(error).font(.system(size: 15)).foregroundStyle(Palette.destructive)
+                                .frame(maxWidth: .infinity)
+                                .multilineTextAlignment(.center)
+                        }
+                        if !store.connected, let problem = store.problem {
+                            Text("Connection lost: \(problem)").font(.system(size: 13)).foregroundStyle(Palette.mutedText)
+                                .frame(maxWidth: .infinity)
+                        }
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                    .padding(12)
+                }
+                .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: store.messages.count + store.pending.count) { proxy.scrollTo("end", anchor: .bottom) }
+                .onChange(of: store.live) { proxy.scrollTo("end", anchor: .bottom) }
+            }
+            threadLines
+            composer
+        }
+        .background(Palette.background)
+        .pageBar("")
+        .toolbar {
+            ToolbarItem(placement: .principal) { pill }
+            if let bot {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("About the bot", systemImage: "sidebar.right") { openPanel(bot.id) }
+                }
+            }
+        }
+    }
+
+    /// Who the chat is with, opening its chats and what can be done with it.
+    var pill: some View {
+        Menu {
+            if let bot {
+                Button("New chat", systemImage: "square.and.pencil") { newChat(bot.id) }
+                    .disabled(bot.archived == true)
+                let others = store.chats(of: bot.id).filter { $0.archived != true && $0.id != store.chat }
+                if !others.isEmpty {
+                    Section("Chats") {
+                        ForEach(others.prefix(12), id: \.id) { c in
+                            Button { switchChat(c.id) } label: {
+                                Text(verbatim: [c.icon, c.title].compactMap { $0 }.joined(separator: " "))
+                                if let at = store.latest[c.id]?.createdAt { Text(shortTime(at)) }
+                            }
+                        }
+                    }
+                }
+                Button("About the bot", systemImage: "info.circle") { openPanel(bot.id) }
+            }
+            Toggle(isOn: $showAll) { Label("Show everything", systemImage: "list.bullet.rectangle") }
+        } label: {
+            HStack(spacing: 8) {
+                if let bot {
+                    BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: 28)
+                } else {
+                    Image(systemName: "person.3.fill").font(.system(size: 13)).frame(width: 28, height: 28)
+                        .background(Palette.muted, in: Circle())
+                }
+                Text(bot?.name ?? chat?.title ?? "")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Palette.foreground)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.mutedText)
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 12)
+            .frame(maxWidth: 230)
+            .frame(height: 40)
+            .background(Palette.background, in: Capsule())
+            .overlay(Capsule().stroke(Palette.border, lineWidth: 1))
+        }
+        .accessibilityLabel(Text(bot?.name ?? chat?.title ?? ""))
+    }
+
+    /// A chat with nothing in it yet: who it is with, toward the top so the keyboard leaves it in view.
+    var empty: some View {
+        VStack(spacing: 12) {
+            if let bot {
+                BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: 72)
+                Text(bot.name).font(.system(size: 22, weight: .semibold)).foregroundStyle(Palette.foreground)
+                if let about = bot.description, !about.isEmpty {
+                    Text(about).font(.system(size: 16)).foregroundStyle(Palette.mutedText).multilineTextAlignment(.center)
+                }
+            } else if let chat {
+                Text(chat.title).font(.system(size: 22, weight: .semibold)).foregroundStyle(Palette.foreground)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.top, 80)
+    }
+
+    /// How a thread stands, in words: a failed or stopped one is not shown as done.
+    func threadState(_ t: Chat) -> String {
+        if t.runningTurn != nil { return String(localized: "running") }
+        switch t.threadStatus {
+        case .failed: return String(localized: "failed")
+        case .stopped: return String(localized: "stopped")
+        default: return String(localized: "done")
+        }
+    }
+
+    /// A line for each thread the bot opened from this chat: how it stands, a tap opens it, a running one can be stopped.
+    @ViewBuilder var threadLines: some View {
+        if let chat = store.chat {
+            let threads = Array(store.threads(of: chat).prefix(4))
+            if !threads.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(threads, id: \.id) { t in
+                        HStack(spacing: 8) {
+                            Button { openChat(t.id) } label: {
+                                Label("Thread: \(t.title) — \(threadState(t))", systemImage: "arrow.triangle.branch")
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(Palette.foreground)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            if t.runningTurn != nil {
+                                Button("Stop", systemImage: "stop.fill") { run { try await api.stop(chat: t.id) } }
+                                    .labelStyle(.iconOnly)
+                                    .foregroundStyle(Palette.foreground)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 40)
+                        .background(Palette.muted, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+            }
+        }
+    }
+
+    /// A card asking one secret question takes the message field's place: what is written goes to the card only.
+    var secretQuestion: (card: String, question: String)? {
+        guard let card = store.waitingCard, case .question(let q) = card.spec, q.questions.count == 1,
+              q.questions[0].secret == true else { return nil }
+        return (card.id, q.questions[0].id)
+    }
+
+    /// The word being written, when it starts with `@`: its text after the sign.
+    var mentionQuery: String? {
+        guard store.openGroup != nil, secretQuestion == nil, let word = draft.split(separator: " ", omittingEmptySubsequences: false).last,
+              word.hasPrefix("@"), !draft.hasSuffix("\n") else { return nil }
+        return String(word.dropFirst())
+    }
+
+    /// The group's bots the word being written could mean.
+    var mentions: [GroupBot] {
+        guard let query = mentionQuery, let group = store.openGroup else { return [] }
+        return group.bots.filter { query.isEmpty || $0.name.lowercased().hasPrefix(query.lowercased()) }
+    }
+
+    func mention(_ bot: GroupBot) {
+        guard mentionQuery != nil, let at = draft.lastIndex(of: "@") else { return }
+        draft = String(draft[..<at]) + "@\(bot.name) "
+    }
+
+    var composer: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !mentions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(mentions, id: \.id) { bot in
+                            Button { mention(bot) } label: {
+                                HStack(spacing: 6) {
+                                    BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: 22)
+                                    Text(verbatim: bot.name).font(.system(size: 16)).foregroundStyle(Palette.foreground)
+                                }
+                                .padding(.leading, 5)
+                                .padding(.trailing, 10)
+                                .frame(height: 32)
+                                .background(Palette.muted, in: Capsule())
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 6)
+                }
+            }
+            if !files.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(files) { f in
+                            HStack(spacing: 8) {
+                                Image(systemName: f.mime.hasPrefix("image/") ? "photo" : "doc")
+                                    .frame(width: 32, height: 32)
+                                    .background(Palette.muted, in: RoundedRectangle(cornerRadius: 9))
+                                Text(f.name).font(.system(size: 16)).lineLimit(1)
+                                Button("Remove", systemImage: "xmark") { files.removeAll { $0.id == f.id } }
+                                    .labelStyle(.iconOnly)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Palette.mutedText)
+                                    .frame(width: 22, height: 22)
+                            }
+                            .foregroundStyle(Palette.foreground)
+                            .padding(5)
+                            .padding(.trailing, 1)
+                            .frame(maxWidth: 220)
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.border, lineWidth: 1))
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 6)
+                    .padding(.bottom, 2)
+                }
+            }
+            field
+        }
+        .padding(4)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Palette.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.05), radius: 2, y: 1)
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): urls.forEach(attach)
+            case .failure(let e): error = String(localized: "Could not choose the file: \(e.localizedDescription)")
+            }
+        }
+        .photosPicker(isPresented: $choosingPhotos, selection: $photos, matching: .images)
+        // The field starts empty either way: a draft is not sent as the secret, and an unsent secret does not show.
+        .onChange(of: secretQuestion?.card) { draft = "" }
+        .onChange(of: photos) {
+            let chosen = photos
+            photos = []
+            for item in chosen { Task { await attach(item) } }
+        }
+    }
+
+    var canSend: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!files.isEmpty && secretQuestion == nil)
+    }
+
+    var field: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            // The server takes no files in a group chat, where a bot's tools are not the owner's.
+            if store.openGroup == nil {
+                Menu {
+                    Button("File", systemImage: "doc") { importing = true }
+                    // A picker inside a menu does not open; the menu's button opens it from the composer.
+                    Button("Photo", systemImage: "photo") { choosingPhotos = true }
+                } label: {
+                    Image(systemName: "paperclip")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Palette.mutedText)
+                        .frame(width: 36, height: 36)
+                }
+                .accessibilityLabel(Text("Attach"))
+                .disabled(secretQuestion != nil)
+            }
+            Group {
+                if secretQuestion != nil {
+                    SecureField("Secret answer", text: $draft)
+                } else {
+                    let prompt: LocalizedStringKey = store.openGroup == nil ? "Message" : "Message · choose a bot with @"
+                    TextField(prompt, text: $draft, axis: .vertical)
+                        .lineLimit(1...6)
+                }
+            }
+            .font(.system(size: 17))
+            .foregroundStyle(Palette.foreground)
+            .padding(.horizontal, store.openGroup == nil ? 8 : 12)
+            .padding(.vertical, 7)
+            if store.live != nil && !canSend {
+                Button {
+                    if let chat = store.chat { run { try await api.stop(chat: chat) } }
+                } label: {
+                    RoundedRectangle(cornerRadius: 2).fill(Palette.foreground).frame(width: 12, height: 12)
+                        .frame(width: 36, height: 36)
+                        .background(Palette.muted, in: Circle())
+                }
+                .accessibilityLabel(Text("Stop"))
+            } else {
+                Button { send() } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(tintHex == nil ? Palette.onPrimary : .white)
+                        .frame(width: 36, height: 36)
+                        .background(tintHex.map { Color(hex: $0) } ?? Palette.primary, in: Circle())
+                        .opacity(canSend ? 1 : 0.5)
+                }
+                .accessibilityLabel(Text("Send"))
+                .disabled(!canSend)
+            }
+        }
+    }
+
+    /// Reads a file the person chose; one over the server's limit is named instead.
+    func attach(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= Self.maxFile else {
+            error = String(localized: "\(url.lastPathComponent) is larger than 25 MB.")
+            return
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            files.append(Picked(name: url.lastPathComponent, mime: mime, data: data))
+        } catch {
+            self.error = String(localized: "\(url.lastPathComponent) could not be read: \(error.localizedDescription)")
+        }
+    }
+
+    func attach(_ item: PhotosPickerItem) async {
+        let type = item.supportedContentTypes.first { $0.preferredMIMEType != nil } ?? .jpeg
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            error = String(localized: "The photo could not be read.")
+            return
+        }
+        guard data.count <= Self.maxFile else {
+            error = String(localized: "The photo is larger than 25 MB.")
+            return
+        }
+        let name = "foto-\(files.count + 1).\(type.preferredFilenameExtension ?? "jpg")"
+        files.append(Picked(name: name, mime: type.preferredMIMEType ?? "image/jpeg", data: data))
+    }
+
+    func send() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let chat = store.chat else { return }
+        // A secret goes to its card only; files wait for the next message.
+        if let secret = secretQuestion {
+            guard !text.isEmpty else { return }
+            draft = ""
+            run { _ = try await api.answerCard(secret.card, values: [CardValue(id: secret.question, values: [text])]) }
+            return
+        }
+        guard !text.isEmpty || !files.isEmpty else { return }
+        let sending = files
+        draft = ""
+        files = []
+        var parts: [Part] = text.isEmpty ? [] : [.text(PartText(text: text))]
+        parts += sending.map { .file(PartFile(id: "", name: $0.name, mime: $0.mime, size: UInt64($0.data.count))) }
+        let nonce = UUID().uuidString
+        store.addPending(ChatMessage(id: "pending-\(nonce)", chat: chat, author: .person(AuthorPerson(id: me.id, name: me.name)),
+                                     parts: parts, createdAt: Int64(Date().timeIntervalSince1970 * 1000),
+                                     turn: nil, clientNonce: nonce, status: .done))
+        Task {
+            do {
+                // Each file goes up first; the message then names them.
+                var ids: [String] = []
+                for f in sending {
+                    ids.append(try await api.upload(name: f.name, mime: f.mime, data: f.data).id)
+                }
+                _ = try await api.send(chat: chat, nonce: nonce, text: text, files: ids)
+                error = nil
+                let open = store.chats.first { $0.id == chat }
+                let bot = open.flatMap { c in store.bots.first { $0.id == c.bot } }
+                // A group has no single bot to name; its title says whose turn it is.
+                TurnActivity.start(chat: chat, bot: open?.group != nil ? open?.title ?? String(localized: "Group") : bot?.name ?? String(localized: "Bot"), api: api)
+            } catch {
+                store.dropPending(nonce: nonce)
+                self.error = String(localized: "Could not send the message: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func run(_ work: @escaping @Sendable () async throws -> Void) {
+        Task {
+            do {
+                try await work()
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// A small button on a muted round ground, inside a chat.
+struct SoftButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16, weight: .medium))
+            .foregroundStyle(Palette.foreground)
+            .padding(.horizontal, 14)
+            .frame(height: 34)
+            .background(configuration.isPressed ? Palette.accent : Palette.muted, in: Capsule())
+    }
+}

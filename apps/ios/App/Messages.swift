@@ -1,0 +1,400 @@
+import OrbKit
+import SwiftUI
+
+struct MessageRow: View {
+    let message: ChatMessage
+    let me: String
+    /// In a group chat every message names who wrote it.
+    let group: GroupInfo?
+    /// The bot's colour, `#rrggbb`, under the person's own messages; the brand's in a group.
+    let tint: String?
+    let store: ChatStore
+    let api: Api
+    @Binding var opened: Set<String>
+    let showAll: Bool
+
+    var body: some View {
+        switch message.author {
+        case .person(let who) where who.id != me && group != nil:
+            // Another person of the group: on the left, with their name.
+            VStack(alignment: .leading, spacing: 4) {
+                Text(who.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                Bubble { Text(plain(message.parts)) }
+            }
+        case .person:
+            Text(plain(message.parts))
+                .font(.system(size: 17))
+                .lineSpacing(5)
+                .foregroundStyle(.white)
+                .textSelection(.enabled)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(darkened(hex: tint ?? "#4F6BED", keep: 0.82), in: RoundedRectangle(cornerRadius: 24))
+                .opacity(message.id.hasPrefix("pending-") ? 0.6 : 1)
+                .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.8 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        case .system:
+            // The server's own line, such as why the bots stopped handing work to each other.
+            Text(plain(message.parts))
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.mutedText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        default:
+            VStack(alignment: .leading, spacing: 8) {
+                if let group, case .bot(let who) = message.author {
+                    let bot = group.bots.first { $0.id == who.id }
+                    HStack(spacing: 8) {
+                        BotAvatar(id: who.id, name: who.name, avatar: bot?.avatar, color: bot?.color, size: 22)
+                        Text(who.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.foreground)
+                    }
+                }
+                PartsView(turn: message.turn ?? message.id, parts: message.parts, writing: false, store: store, api: api, opened: $opened, showAll: showAll)
+                switch message.status {
+                case .interrupted: note(String(localized: "The reply was interrupted: the server restarted."))
+                case .stopped: note(String(localized: "Stopped."))
+                case .failed: note(message.error ?? String(localized: "The reply failed."), failed: true)
+                default: EmptyView()
+                }
+            }
+        }
+    }
+
+    func note(_ text: String, failed: Bool = false) -> some View {
+        Text(text).font(.system(size: 15)).foregroundStyle(failed ? Palette.destructive : Palette.mutedText).padding(.horizontal, 8)
+    }
+}
+
+/// A bot's words, on the answers' grey ground.
+struct Bubble<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .font(.system(size: 17))
+            .lineSpacing(4)
+            .foregroundStyle(Palette.foreground)
+            .tint(Palette.brand)
+            .textSelection(.enabled)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .background(Palette.bubble, in: RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+struct PartsView: View {
+    let turn: String
+    let parts: [Part]
+    let writing: Bool
+    let store: ChatStore
+    let api: Api
+    @Binding var opened: Set<String>
+    let showAll: Bool
+
+    var open: Bool { showAll || opened.contains(turn) }
+
+    var body: some View {
+        let keep = Focus.kept(parts, running: writing)
+        VStack(alignment: .leading, spacing: 8) {
+            if !showAll, Focus.hides(parts, running: writing) {
+                let title: LocalizedStringKey = open ? "Answer only" : "Whole conversation"
+                Button {
+                    if open { opened.remove(turn) } else { opened.insert(turn) }
+                } label: {
+                    Label(title, systemImage: open ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.mutedText)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                }
+            }
+            ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
+                switch part {
+                case .text(let t):
+                    if open || keep[i], !t.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Bubble { Text(LocalizedStringKey(t.text)) }
+                    }
+                case .tool(let t):
+                    if open {
+                        Label(t.title.flatMap { $0.isEmpty ? nil : $0 } ?? t.name, systemImage: icon(t.status))
+                            .font(.system(size: 13))
+                            .foregroundStyle(t.status == .failed ? Palette.destructive : Palette.mutedText)
+                            .lineLimit(2)
+                            .padding(.horizontal, 8)
+                    }
+                case .thought(let t):
+                    if open, !t.text.isEmpty {
+                        Text(t.text)
+                            .font(.system(size: 15))
+                            .foregroundStyle(Palette.mutedText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Palette.muted, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                case .file(let f):
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc")
+                            .frame(width: 32, height: 32)
+                            .background(Palette.muted, in: RoundedRectangle(cornerRadius: 9))
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(verbatim: f.name).font(.system(size: 16)).lineLimit(1)
+                            Text(verbatim: ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file))
+                                .font(.system(size: 13))
+                                .foregroundStyle(Palette.mutedText)
+                        }
+                    }
+                    .foregroundStyle(Palette.foreground)
+                    .padding(5)
+                    .padding(.trailing, 8)
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.border, lineWidth: 1))
+                case .card(let c):
+                    if let card = store.cards[c.id] {
+                        CardView(card: card, api: api)
+                    }
+                case .unknown:
+                    EmptyView()
+                }
+            }
+            if writing {
+                // The step is all a folded running turn shows of its work.
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(!open ? Focus.step(parts).map { String(localized: "Working: \($0)") } ?? String(localized: "Working") : String(localized: "Working"))
+                        .font(.system(size: 16))
+                        .foregroundStyle(Palette.mutedText)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func icon(_ status: ToolStatus) -> String {
+        switch status {
+        case .running: "terminal"
+        case .completed: "checkmark"
+        case .failed: "xmark"
+        case .unknown: "questionmark"
+        }
+    }
+}
+
+/// A bot's card: questions or a form to answer here, or a status. Once closed it stays, read-only.
+struct CardView: View {
+    let card: Card
+    let api: Api
+    @State private var chosen: [String: Set<String>] = [:]
+    @State private var written: [String: String] = [:]
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch card.spec {
+            case .question(let q):
+                ForEach(q.questions, id: \.id) { question($0, alone: q.questions.count == 1) }
+            case .form(let f):
+                Text(f.title).font(.system(size: 17, weight: .semibold))
+                ForEach(f.fields, id: \.id) { field($0) }
+            case .status(let s):
+                Label(s.title, systemImage: s.progress == .done ? "checkmark.circle" : s.progress == .failed ? "xmark.circle" : "hourglass")
+                    .font(.system(size: 17, weight: .semibold))
+                if let text = s.text { Text(text).font(.system(size: 15)).foregroundStyle(Palette.mutedText) }
+            case .page(let p):
+                // The page opens in the browser; its link opens that page and its data only.
+                if let url = URL(string: p.link, relativeTo: api.endpoint.base) {
+                    Link(destination: url) { Label(p.title, systemImage: "macwindow") }
+                        .font(.system(size: 17, weight: .semibold))
+                } else {
+                    Label(p.title, systemImage: "macwindow").font(.system(size: 17, weight: .semibold))
+                }
+            case .unknown:
+                Text("A card this app cannot show.").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+            }
+            if let text = card.answer?.text {
+                Text("Answered in the chat: \(text)").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+            }
+            footer
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(waiting ? Palette.brand.opacity(0.3) : Palette.border, lineWidth: 1))
+    }
+
+    var waiting: Bool { card.state == .pending }
+
+    @ViewBuilder func question(_ q: CardQuestion, alone: Bool) -> some View {
+        Text(q.question).font(.system(size: 17, weight: .semibold))
+        if let d = q.detail { Text(d).font(.system(size: 15)).foregroundStyle(Palette.mutedText) }
+        let options = q.options ?? []
+        let given = card.answer?.values?.first { $0.id == q.id }?.values ?? []
+        if !options.isEmpty {
+            ForEach(options, id: \.id) { o in
+                let on = waiting ? chosen[q.id, default: []].contains(o.id) : given.contains(o.id)
+                // An approval's refusal reads as one (its options are allow, deny and always).
+                Button(role: q.id == "approval" && o.id == "deny" ? .destructive : nil) {
+                    if alone && q.multiple != true {
+                        answer([CardValue(id: q.id, values: [o.id])])
+                    } else if q.multiple == true {
+                        chosen[q.id, default: []].formSymmetricDifference([o.id])
+                    } else {
+                        chosen[q.id] = [o.id]
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(o.label, systemImage: on ? "checkmark.circle.fill" : "circle")
+                        if let d = o.description { Text(d).font(.system(size: 14)).foregroundStyle(Palette.mutedText) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(OptionButton(on: on))
+                .disabled(!waiting || busy)
+            }
+        } else if q.secret == true {
+            if waiting {
+                Text("Secret question: write the answer in the field below; it is not saved as a message.").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+            } else if card.state == .answered {
+                Text(verbatim: "••••").foregroundStyle(Palette.mutedText)
+            }
+        } else if waiting {
+            TextField("Answer", text: binding(q.id), axis: .vertical)
+                .modifier(CardField())
+        } else if let text = given.first {
+            Text(text).foregroundStyle(Palette.mutedText)
+        }
+    }
+
+    @ViewBuilder func field(_ f: FormField) -> some View {
+        let label = f.label + (f.required == true ? " *" : "")
+        let given = card.answer?.values?.first { $0.id == f.id }?.values.first
+        if !waiting {
+            LabeledContent(label, value: given ?? "—")
+        } else if f.kind == .select {
+            Picker(label, selection: binding(f.id)) {
+                Text("Choose").tag("")
+                ForEach(f.options ?? [], id: \.self) { Text($0).tag($0) }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.mutedText)
+                TextField(f.kind == .date ? "2026-12-31" : (f.placeholder ?? ""), text: binding(f.id), axis: f.kind == .textarea ? .vertical : .horizontal)
+                    .lineLimit(f.kind == .textarea ? 3...8 : 1...1)
+                    .modifier(CardField())
+            }
+        }
+    }
+
+    @ViewBuilder var footer: some View {
+        switch card.state {
+        case .pending:
+            let single: Bool = {
+                if case .question(let q) = card.spec, q.questions.count == 1, q.questions[0].multiple != true,
+                   !(q.questions[0].options ?? []).isEmpty || q.questions[0].secret == true { return true }
+                return false
+            }()
+            HStack {
+                if !single {
+                    Button(submitLabel) { answer(values()) }
+                        .buttonStyle(PrimaryButton())
+                }
+                Button("Skip") { run { _ = try await api.skipCard(card.id) } }
+                    .buttonStyle(SoftButton())
+            }
+            .disabled(busy)
+            if let error { Text(error).font(.system(size: 15)).foregroundStyle(Palette.destructive) }
+        case .skipped:
+            Text("Skipped.").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+        case .expired:
+            Text("Closed before an answer came.").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+        default:
+            EmptyView()
+        }
+    }
+
+    var submitLabel: String {
+        if case .form(let f) = card.spec, let s = f.submit { return s }
+        return String(localized: "Send")
+    }
+
+    func binding(_ id: String) -> Binding<String> {
+        Binding(get: { written[id] ?? initial(id) }, set: { written[id] = $0 })
+    }
+
+    func initial(_ id: String) -> String {
+        if case .form(let f) = card.spec { return f.fields.first { $0.id == id }?.value ?? "" }
+        return ""
+    }
+
+    func values() -> [CardValue] {
+        switch card.spec {
+        case .question(let q):
+            return q.questions.map { q in
+                (q.options ?? []).isEmpty
+                    ? CardValue(id: q.id, values: [written[q.id] ?? ""])
+                    : CardValue(id: q.id, values: (q.options ?? []).map(\.id).filter { chosen[q.id, default: []].contains($0) })
+            }
+        case .form(let f):
+            return f.fields.map { CardValue(id: $0.id, values: [written[$0.id] ?? $0.value ?? ""]) }
+        default:
+            return []
+        }
+    }
+
+    func answer(_ values: [CardValue]) {
+        run { _ = try await api.answerCard(card.id, values: values) }
+    }
+
+    func run(_ work: @escaping @Sendable () async throws -> Void) {
+        busy = true
+        Task {
+            do {
+                try await work()
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+}
+
+/// One of a question's answers: a row that shows whether it is chosen.
+struct OptionButton: ButtonStyle {
+    let on: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16))
+            .foregroundStyle(Palette.foreground)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(configuration.isPressed ? Palette.accent : on ? Palette.muted : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? Palette.foreground.opacity(0.4) : Palette.border, lineWidth: 1))
+    }
+}
+
+/// A text field inside a card.
+struct CardField: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 17))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Palette.background, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.outline, lineWidth: 1))
+    }
+}
+
+func plain(_ parts: [Part]) -> String {
+    parts.compactMap {
+        switch $0 {
+        case .text(let t): t.text
+        case .file(let f): "📎 \(f.name)"
+        default: nil
+        }
+    }.joined(separator: "\n")
+}

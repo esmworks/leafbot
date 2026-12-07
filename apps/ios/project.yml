@@ -24,6 +24,10 @@ targets:
       - path: ../../assets/icon/AppIcon.icon
         type: file
         buildPhase: resources
+      # The mark over the sign-in screens.
+      - path: ../../assets/icon/logo.png
+        type: file
+        buildPhase: resources
     dependencies:
       - package: OrbKit
       - target: NoticeService

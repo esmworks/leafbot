@@ -34,10 +34,25 @@ public final class ChatStore {
     public private(set) var skillSuggestionsChanges = 0
     public var connected = false
     public var problem: String?
+    /// The newest message in each chat that a list can show a line of, so a bot's row says what was last written. The
+    /// feed brings every chat's messages; only the open chat's are kept whole.
+    public private(set) var latest: [String: ChatMessage] = [:]
+    /// The chats a bot wrote in, other than the open one, since the app started.
+    public private(set) var unread: Set<String> = []
+    /// What the feed brings again on connecting was there before the app started, and is not new.
+    private let started: Int64
+    /// When each chat was last on screen: the feed brings it again on every chat opened, and a message seen is not new.
+    private var seen: [String: Int64] = [:]
 
-    public init() {}
+    public init(now: Date = Date()) {
+        started = Int64(now.timeIntervalSince1970 * 1000)
+    }
 
     public func select(chat: String) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        if let left = self.chat { seen[left] = now }
+        seen[chat] = now
+        unread.remove(chat)
         guard chat != self.chat else { return }
         self.chat = chat
         messages = []
@@ -111,6 +126,10 @@ public final class ChatStore {
         case .message(let m):
             lastRev = max(lastRev ?? 0, m.rev)
             let msg = m.message
+            if msg.listable, (latest[msg.chat]?.createdAt ?? .min) <= msg.createdAt { latest[msg.chat] = msg }
+            if msg.chat != chat, case .bot = msg.author, msg.createdAt > max(started, seen[msg.chat] ?? 0) {
+                unread.insert(msg.chat)
+            }
             guard msg.chat == chat else { return }
             if let nonce = msg.clientNonce {
                 pending.removeAll { $0.clientNonce == nonce }
@@ -189,6 +208,10 @@ public final class ChatStore {
         case .chatsDeleted(let d):
             lastRev = max(lastRev ?? 0, d.rev)
             chats.removeAll { d.chats.contains($0.id) }
+            for gone in d.chats {
+                latest[gone] = nil
+                unread.remove(gone)
+            }
             if let chat, d.chats.contains(chat) {
                 messages = []
                 pending = []
@@ -197,6 +220,7 @@ public final class ChatStore {
             }
         case .messagesDeleted(let d):
             lastRev = max(lastRev ?? 0, d.rev)
+            if let shown = latest[d.chat], d.ids.contains(shown.id) { latest[d.chat] = nil }
             guard d.chat == chat else { return }
             messages.removeAll { d.ids.contains($0.id) }
         case .skillSuggestionsChanged(let s):
@@ -210,6 +234,20 @@ public final class ChatStore {
             break
         case .unknown:
             break
+        }
+    }
+}
+
+extension ChatMessage {
+    /// Whether a list can show a line of it: it has words, a file, a question or why it failed.
+    public var listable: Bool {
+        if let error, !error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
+        return parts.contains {
+            switch $0 {
+            case .text(let t): !t.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            case .file, .card: true
+            default: false
+            }
         }
     }
 }
