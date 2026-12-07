@@ -87,7 +87,6 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         reports_to: changed(f.reports_to.as_deref().unwrap_or(""), bot.reports_to.as_deref()).filter(|_| mine && !f.manager),
         reviewer: changed(f.reviewer.as_deref().unwrap_or(""), bot.reviewer.as_deref()).filter(|_| mine),
         browser: (f.browser != (bot.browser == Some(true)) && mine).then_some(f.browser),
-        computer: (f.computer != (bot.computer == Some(true)) && mine).then_some(f.computer),
         computer_image: changed(&f.computer_image.text, bot.computer_image.as_deref()).filter(|_| mine),
         project_dir: changed(&f.project_dir.text, bot.project_dir.as_deref()).filter(|_| mine),
         memory: (f.memory_off != (bot.memory == Some(false))).then_some(!f.memory_off),
@@ -263,7 +262,6 @@ impl Host {
             self.bot_panel.new_group = TextEdit::new("");
             self.bot_panel.manager = bot.manager == Some(true);
             self.bot_panel.browser = bot.browser == Some(true);
-            self.bot_panel.computer = bot.computer == Some(true);
             self.bot_panel.computer_image = TextEdit::new(bot.computer_image.as_deref().unwrap_or(""));
             self.bot_panel.project_dir = TextEdit::new(bot.project_dir.as_deref().unwrap_or(""));
             self.bot_panel.memory_off = bot.memory == Some(false);

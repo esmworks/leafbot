@@ -10,15 +10,9 @@ use serde_json::Value;
 /// Whether the bot's `browser_*` tools drive the Chrome on its computer's desktop. Where Docker is gone from this
 /// server they fall back to a browser on the server, so a bot that browsed before is not left without one.
 pub async fn on_desktop(app: &App, bot: &str) -> bool {
-    app.computers.bin().is_ok()
-        && app
-            .hub
-            .bot(bot)
-            .await
-            .ok()
-            .flatten()
-            .is_some_and(|(_, b)| b.computer == Some(true) && screen_tools::desktop_wanted(&b))
+    app.hub.bot(bot).await.ok().flatten().is_some_and(|(_, b)| screen_tools::desktop_wanted(&b))
         && app.computers.with_desk(bot, |d| d.desktop != Some(false))
+        && app.computers.usable().await
 }
 
 /// Starts the desktop's Chrome unless it runs, and opens a pipe to its DevTools port with the address of the page to

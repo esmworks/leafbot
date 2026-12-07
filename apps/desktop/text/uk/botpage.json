@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Скинути комп’ютер",
   "botpage_computer_reset_words": "Комп’ютер бота й усі файли в ньому буде видалено. Під час наступного використання створиться порожній комп’ютер. Це не можна скасувати.",
   "botpage_computer_unavailable": "Комп’ютер недоступний: {{reason}}",
-  "botpage_computer_use": "Дозволити боту власний комп’ютер",
+  "botpage_computer_use": "Комп'ютер бота",
   "botpage_create": "Створити",
   "botpage_create_failed": "Не вдалося створити бота: {{error}}",
   "botpage_description": "Короткий опис",

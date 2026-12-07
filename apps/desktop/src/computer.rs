@@ -87,6 +87,9 @@ pub struct Desk {
     drawn: Cell<(f32, f32)>,
     /// The card was drawn in the last view: a window too narrow for the panel keeps no screen open for it.
     pub card_shown: Cell<bool>,
+    /// Whether the server can run computers, once asked: every bot has one where it can, and none where it cannot.
+    pub available: Cell<Option<bool>>,
+    asked: Cell<bool>,
 }
 
 impl Default for Desk {
@@ -102,6 +105,8 @@ impl Default for Desk {
             wheel: (0.0, 0.0),
             drawn: Cell::new((SCREEN_W, SCREEN_H)),
             card_shown: Cell::new(false),
+            available: Cell::new(None),
+            asked: Cell::new(false),
         }
     }
 }
@@ -309,6 +314,16 @@ impl Host {
 pub fn card(s: &Host, p: &Pal, bot: &Bot) -> Option<El> {
     if bot.computer != Some(true) {
         return None;
+    }
+    match s.desk.available.get() {
+        Some(true) => {}
+        Some(false) => return None,
+        None => {
+            if !s.desk.asked.replace(true) {
+                s.load_computer_status(String::new());
+            }
+            return None;
+        }
     }
     s.desk.card_shown.set(true);
     s.watch_screen(&bot.id);

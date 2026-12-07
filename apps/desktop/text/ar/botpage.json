@@ -22,7 +22,7 @@
   "botpage_computer_reset": "إعادة ضبط الحاسوب",
   "botpage_computer_reset_words": "سيُحذف حاسوب البوت وكل الملفات فيه. يُنشأ حاسوب فارغ عند الاستخدام التالي. لا يمكن التراجع عن هذا.",
   "botpage_computer_unavailable": "الحاسوب غير متاح: {{reason}}",
-  "botpage_computer_use": "السماح للبوت باستخدام حاسوبه الخاص",
+  "botpage_computer_use": "حاسوب البوت",
   "botpage_create": "إنشاء",
   "botpage_create_failed": "تعذّر إنشاء البوت: {{error}}",
   "botpage_description": "وصف قصير",

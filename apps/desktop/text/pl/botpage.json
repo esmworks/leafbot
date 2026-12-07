@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Zresetuj komputer",
   "botpage_computer_reset_words": "Komputer bota i wszystkie pliki na nim zostaną usunięte. Przy następnym użyciu powstanie pusty komputer. Tego nie można cofnąć.",
   "botpage_computer_unavailable": "Komputer niedostępny: {{reason}}",
-  "botpage_computer_use": "Pozwól botowi używać własnego komputera",
+  "botpage_computer_use": "Komputer bota",
   "botpage_create": "Utwórz",
   "botpage_create_failed": "Nie udało się utworzyć bota: {{error}}",
   "botpage_description": "Krótki opis",

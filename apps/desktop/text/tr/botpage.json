@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Bilgisayarı sıfırla",
   "botpage_computer_reset_words": "Botun bilgisayarı ve içindeki bütün dosyalar silinecek. Bir sonraki kullanımda boş bir bilgisayar yapılır. Geri alınamaz.",
   "botpage_computer_unavailable": "Bilgisayar kullanılamıyor: {{reason}}",
-  "botpage_computer_use": "Bot kendi bilgisayarını kullansın",
+  "botpage_computer_use": "Botun bilgisayarı",
   "botpage_create": "Oluştur",
   "botpage_create_failed": "Bot oluşturulamadı: {{error}}",
   "botpage_description": "Kısa açıklama",

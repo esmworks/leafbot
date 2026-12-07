@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Reimposta il computer",
   "botpage_computer_reset_words": "Il computer del bot e tutti i file al suo interno verranno eliminati. Alla prossima volta che serve ne verrà creato uno vuoto. L’operazione non può essere annullata.",
   "botpage_computer_unavailable": "Computer non disponibile: {{reason}}",
-  "botpage_computer_use": "Lascia che il bot usi un computer tutto suo",
+  "botpage_computer_use": "Il computer del bot",
   "botpage_create": "Crea",
   "botpage_create_failed": "Impossibile creare il bot: {{error}}",
   "botpage_description": "Descrizione breve",

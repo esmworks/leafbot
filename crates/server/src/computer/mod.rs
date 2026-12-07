@@ -359,7 +359,12 @@ pub struct Computers {
     /// The security-key link of each bot's computer that is the one asked; an older one ends.
     pub(super) key_links: keys::Links,
     pub image: image::Image,
+    /// Whether docker answered, and when it was asked (see `usable`).
+    usable: StdMutex<Option<(Instant, bool)>>,
 }
+
+/// How long `usable` trusts docker's last answer.
+const USABLE_FOR: Duration = Duration::from_secs(60);
 
 impl Default for Computers {
     fn default() -> Self {
@@ -372,6 +377,7 @@ impl Default for Computers {
             watches: Default::default(),
             key_links: Default::default(),
             image: Default::default(),
+            usable: Default::default(),
         }
     }
 }
@@ -389,6 +395,27 @@ impl Computers {
     /// Uses this docker program instead of looking one up (the setting that stands for `OPENRUSTBOT_DOCKER`).
     pub fn use_docker(&self, program: PathBuf) {
         *self.docker.lock().unwrap() = Some(program);
+        *self.usable.lock().unwrap() = None;
+    }
+
+    /// Looks the docker program up again, as when the server started.
+    pub fn find_docker_again(&self) {
+        *self.docker.lock().unwrap() = None;
+        *self.usable.lock().unwrap() = None;
+    }
+
+    /// Whether computers can run on this server, asked of docker at most once a minute. Every bot has a computer
+    /// wherever one can run; where none can, its bots are given no computer tools that would only fail, and browse
+    /// with the server's own browser as before.
+    pub async fn usable(&self) -> bool {
+        if let Some((at, ok)) = *self.usable.lock().unwrap()
+            && at.elapsed() < USABLE_FOR
+        {
+            return ok;
+        }
+        let ok = self.status(Locale::En).await.available;
+        *self.usable.lock().unwrap() = Some((Instant::now(), ok));
+        ok
     }
 
     fn binary(&self) -> Result<PathBuf, Unavailable> {
@@ -605,7 +632,7 @@ impl Computers {
     /// the same Docker are not its bots' and are left alone.
     pub async fn take_on_leftovers(&self, app: &App) {
         let Ok(bin) = self.bin() else { return };
-        let bots: Vec<String> = match sqlx::query_scalar("SELECT id FROM bots WHERE computer != 0").fetch_all(&app.hub.read).await {
+        let bots: Vec<String> = match sqlx::query_scalar("SELECT id FROM bots").fetch_all(&app.hub.read).await {
             Ok(bots) => bots,
             Err(e) => {
                 tracing::warn!("the bots with a computer could not be listed: {e:#}");

@@ -22,7 +22,7 @@
   "botpage_computer_reset": "重置电脑",
   "botpage_computer_reset_words": "机器人的电脑及其中的所有文件都会被删除。下次使用时会创建一台空电脑。此操作无法撤销。",
   "botpage_computer_unavailable": "电脑不可用：{{reason}}",
-  "botpage_computer_use": "允许机器人使用自己的电脑",
+  "botpage_computer_use": "机器人的电脑",
   "botpage_create": "创建",
   "botpage_create_failed": "无法创建机器人：{{error}}",
   "botpage_description": "简短描述",

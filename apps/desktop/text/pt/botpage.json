@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Redefinir o computador",
   "botpage_computer_reset_words": "O computador do bot e todos os arquivos nele serão excluídos. Um computador vazio é criado na próxima vez que for usado. Isso não pode ser desfeito.",
   "botpage_computer_unavailable": "Computador indisponível: {{reason}}",
-  "botpage_computer_use": "Deixar o bot usar o próprio computador",
+  "botpage_computer_use": "O computador do bot",
   "botpage_create": "Criar",
   "botpage_create_failed": "Não foi possível criar o bot: {{error}}",
   "botpage_description": "Descrição curta",

@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Restablecer el ordenador",
   "botpage_computer_reset_words": "Se eliminarán el ordenador del bot y todos sus archivos. La próxima vez que se use se creará un ordenador vacío. Esto no se puede deshacer.",
   "botpage_computer_unavailable": "Ordenador no disponible: {{reason}}",
-  "botpage_computer_use": "Dejar que el bot use su propio ordenador",
+  "botpage_computer_use": "El ordenador del bot",
   "botpage_create": "Crear",
   "botpage_create_failed": "No se pudo crear el bot: {{error}}",
   "botpage_description": "Descripción breve",

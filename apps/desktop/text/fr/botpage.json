@@ -22,7 +22,7 @@
   "botpage_computer_reset": "Réinitialiser l’ordinateur",
   "botpage_computer_reset_words": "L’ordinateur du bot et tous les fichiers qu’il contient seront supprimés. Un ordinateur vide sera créé à la prochaine utilisation. Cette action est irréversible.",
   "botpage_computer_unavailable": "Ordinateur indisponible : {{reason}}",
-  "botpage_computer_use": "Laisser le bot utiliser son propre ordinateur",
+  "botpage_computer_use": "L'ordinateur du bot",
   "botpage_create": "Créer",
   "botpage_create_failed": "Impossible de créer le bot : {{error}}",
   "botpage_description": "Description courte",

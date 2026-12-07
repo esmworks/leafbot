@@ -176,22 +176,13 @@ async fn setup(dir: &Path) -> (Server, Fake, String, String, String, String) {
 }
 
 #[tokio::test]
-async fn the_tools_come_only_with_the_setting_and_docker_is_not_touched_without_it() {
+async fn every_bot_has_the_tools_where_docker_answers_and_none_where_it_does_not() {
     let dir = tempfile::tempdir().unwrap();
     let (s, fake, key, _, bot, _) = setup(dir.path()).await;
 
     let names = tool_names(&s, &key).await;
-    assert!(
-        names.contains(&"memory_search".to_owned())
-            && !names.iter().any(|n| n.starts_with("computer_")),
-        "{names:?}"
-    );
-    let (failed, said) = call(&s, &key, "computer_run", json!({ "command": "echo hi" })).await;
-    assert!(failed && said.contains("no computer"), "{said}");
-
-    assert_eq!(turn_computer(&s, &bot, true).await.computer, Some(true));
-    let names = tool_names(&s, &key).await;
     for n in [
+        "memory_search",
         "computer_run",
         "computer_write_file",
         "computer_read_file",
@@ -199,13 +190,11 @@ async fn the_tools_come_only_with_the_setting_and_docker_is_not_touched_without_
     ] {
         assert!(names.contains(&n.to_owned()), "{n} in {names:?}");
     }
-    assert!(
-        fake.log().is_empty(),
-        "turning it on makes nothing: {:?}",
-        fake.log()
-    );
+    assert_eq!(fake.count("run "), 0, "offering them makes nothing: {:?}", fake.log());
+    assert_eq!(s.app.hub.bot(&bot).await.unwrap().unwrap().1.computer, Some(true));
 
-    assert_eq!(turn_computer(&s, &bot, false).await.computer, None);
+    // Without docker the bot is offered none, and browses with the server's own browser.
+    s.app.computers.use_docker("/nonexistent/docker".into());
     assert!(
         !tool_names(&s, &key)
             .await
@@ -554,29 +543,19 @@ async fn a_background_command_keeps_the_computer_awake_only_while_it_runs() {
 }
 
 #[tokio::test]
-async fn taking_the_computer_away_removes_the_container_and_a_reset_removes_the_files_too() {
+async fn an_older_apps_switch_turned_off_keeps_the_computer_and_a_reset_removes_the_files() {
     let dir = tempfile::tempdir().unwrap();
     let (s, fake, key, _, bot, _) = setup(dir.path()).await;
-    turn_computer(&s, &bot, true).await;
     call(&s, &key, "computer_run", json!({ "command": "echo 1" })).await;
     assert!(fake.exists("container"));
 
-    turn_computer(&s, &bot, false).await;
+    assert_eq!(turn_computer(&s, &bot, false).await.computer, Some(true));
     assert!(
-        !fake.exists("container") && !fake.exists("volume_removed"),
-        "the files stay"
-    );
-    assert!(
-        fake.log()
-            .iter()
-            .any(|l| l == &format!("rm --force openrustbot-{bot}")),
+        fake.exists("container") && !fake.log().iter().any(|l| l.starts_with("rm ")),
         "{:?}",
         fake.log()
     );
 
-    turn_computer(&s, &bot, true).await;
-    call(&s, &key, "computer_run", json!({ "command": "echo 2" })).await;
-    assert_eq!(fake.count("run "), 2);
     let (status, body) = s
         .http(
             "POST",
@@ -594,10 +573,10 @@ async fn taking_the_computer_away_removes_the_container_and_a_reset_removes_the_
         "{:?}",
         fake.log()
     );
-    // Reset still leaves the setting on, and the next use makes a fresh one.
-    let (failed, _) = call(&s, &key, "computer_run", json!({ "command": "echo 3" })).await;
+    // The next use makes a fresh one.
+    let (failed, _) = call(&s, &key, "computer_run", json!({ "command": "echo 2" })).await;
     assert!(!failed);
-    assert_eq!(fake.count("run "), 3);
+    assert_eq!(fake.count("run "), 2);
     s.shutdown().await;
 }
 

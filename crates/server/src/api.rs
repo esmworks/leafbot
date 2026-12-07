@@ -424,6 +424,9 @@ async fn update_bot(
     b: Body<UpdateBot>,
 ) -> Result<Json<protocol::Bot>, Failure> {
     let mut change = body(b)?;
+    // Every bot has a computer. Apps from before still send their switch; taking a computer away removed it with
+    // its files, so what they say is let go.
+    change.computer = None;
     let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
@@ -561,10 +564,7 @@ async fn update_bot(
     if change.browser == Some(false) {
         app.browsers.close(&bot).await;
     }
-    // Taking the computer away removes it (its files stay unless the owner resets it); archiving only stops it.
-    if change.computer == Some(false) && let Err(e) = app.computers.remove(&app, &bot, false).await {
-        tracing::warn!(bot, "cannot remove a bot's computer: {e}");
-    }
+    // Archiving stops the computer; its files stay.
     if change.archived == Some(true) {
         app.computers.stop(&app, &bot).await;
     }

@@ -88,12 +88,8 @@ pub fn is_tool(name: &str) -> bool {
 
 /// Whether the bot has a browser: one of its own on the server, or the one on its computer's desktop.
 pub async fn enabled(app: &App, bot: &str) -> bool {
-    app.hub
-        .bot(bot)
-        .await
-        .ok()
-        .flatten()
-        .is_some_and(|(_, b)| b.browser == Some(true) || (b.computer == Some(true) && crate::computer::screen_tools::desktop_wanted(&b)))
+    let Some((_, b)) = app.hub.bot(bot).await.ok().flatten() else { return false };
+    b.browser == Some(true) || (crate::computer::screen_tools::desktop_wanted(&b) && app.computers.usable().await)
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
