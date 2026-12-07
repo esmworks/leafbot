@@ -74,7 +74,7 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
         .py(16.0)
         .gap(12.0)
         .radius(24.0)
-        .border(1.0, if waiting && !matches!(card.spec, CardSpec::Status { .. }) { amber.alpha(0.4) } else { p.border })
+        .border(1.0, if waiting && !card.spec.shows_only() { amber.alpha(0.4) } else { p.border })
         .fill(if waiting { amber.alpha(0.05) } else { p.layer1 });
     match &card.spec {
         CardSpec::Question { questions } => {
@@ -82,7 +82,7 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
                 body = body.child(question(s, p, card, q, n, color, waiting));
             }
         }
-        CardSpec::Form { title, fields, .. } => {
+        CardSpec::Form { title, fields, total, .. } => {
             let given = given(card);
             body = body.child(text(title.clone()).font(style(15.0, 500.0)).color(p.text).wrap());
             for f in fields {
@@ -106,6 +106,19 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
                 }
                 body = body.child(field);
             }
+            if let Some(total) = total {
+                body = body.child(
+                    row()
+                        .key("form-total")
+                        .w_full()
+                        .pt(10.0)
+                        .gap(12.0)
+                        .center_y()
+                        .border_sides([1.0, 0.0, 0.0, 0.0], p.border)
+                        .child(text(total.label.clone()).font(style(14.0, 500.0)).color(p.muted).grow(1.0).min_w(0.0))
+                        .child(text(form_total(s, card, fields, &total.of)).font(style(17.0, 600.0)).color(p.text)),
+                );
+            }
         }
         CardSpec::Status { title, text: words, progress } => {
             let (mark, tint) = match progress {
@@ -124,6 +137,14 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
             body = body.children(words.clone().map(|w| text(w).font(style(14.0, 400.0)).color(p.muted).wrap()));
         }
         CardSpec::Page { title, app, link } => body = crate::apps::card(s, p, body, title, app, link),
+        CardSpec::Stats { title, stats } => body = body.child(crate::show_cards::stats(p, title.as_deref(), stats)),
+        CardSpec::Chart { title, chart, labels, series, unit } => {
+            let inner = width(s) - 40.0;
+            body = body.child(crate::show_cards::chart(p, inner, title, *chart, labels, series, unit.as_deref()));
+        }
+        CardSpec::Timeline { title, day, events } => {
+            body = body.child(crate::show_cards::timeline(p, title, day.as_deref(), events));
+        }
         CardSpec::Unknown => body = body.child(hint(p, t!("cards_unknown"))),
     }
     if let Some(note) = &card.review {
@@ -135,7 +156,7 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
     match card.state {
         CardState::Skipped => body = body.child(hint(p, t!("cards_skipped"))),
         CardState::Expired => body = body.child(hint(p, t!("cards_expired"))),
-        CardState::Pending if !matches!(card.spec, CardSpec::Status { .. }) => {
+        CardState::Pending if !card.spec.shows_only() => {
             let id = card.id.clone();
             let mut foot = row().key("card-foot").w_full().mt(-8.0).gap(8.0).center_y().child(spacer()).child(
                 button(p, &format!("card-skip-{}", card.id), t!("cards_skip"), Variant::GhostMuted, None, true)
@@ -411,6 +432,26 @@ fn form_value(s: &Host, card: &str, f: &FormField) -> String {
     if f.kind == FieldKind::Date { sent_date(&written) } else { written }
 }
 
+/// A form's total: its number fields as written now (or as sent, once answered), summed. The sum is written with
+/// the decimal mark the person used.
+fn form_total(s: &Host, card: &Card, fields: &[FormField], of: &[String]) -> String {
+    let given = given(card);
+    let written: Vec<String> = fields
+        .iter()
+        .filter(|f| of.contains(&f.id))
+        .map(|f| match card.state {
+            CardState::Pending => form_value(s, &card.id, f),
+            CardState::Answered => given.iter().find(|v| v.id == f.id).and_then(|v| v.values.first().cloned()).unwrap_or_default(),
+            _ => f.value.clone().unwrap_or_default(),
+        })
+        .collect();
+    // Summing no numbers gives -0; starting from 0 keeps an empty total a plain 0.
+    let sum = written.iter().filter_map(|w| protocol::written_number(w)).fold(0.0, |a, b| a + b);
+    let shown = format!("{sum:.2}");
+    let shown = shown.trim_end_matches('0').trim_end_matches('.');
+    if written.iter().any(|w| w.contains(',') && !w.contains('.')) { shown.replace('.', ",") } else { shown.to_owned() }
+}
+
 /// `2026-12-31` as people here write it: `31.12.2026`.
 fn shown_date(value: &str) -> String {
     match value.split('-').collect::<Vec<_>>().as_slice() {
@@ -497,8 +538,9 @@ fn hint(p: &Pal, words: &str) -> El {
     text(words.to_owned()).font(style(13.0, 400.0)).color(p.muted).wrap()
 }
 
-/// A file sent in the chat: a tile tinted by its kind, its name and size. A press opens it in the app the computer
-/// opens such files with; the arrow beside it saves it to Downloads and shows it there.
+/// A file sent in the chat: a tile tinted by its kind, its name and size. A press shows it in the window when it can
+/// (`file_preview`), else in the app the computer opens such files with; the arrow beside it saves it to Downloads
+/// and shows it there.
 fn file(p: &Pal, id: &str, name: &str, size: u64) -> El {
     let (tint, quiet) = family(name);
     let tile_fill = if quiet { p.layer3 } else { tint.alpha(0.15) };
@@ -536,7 +578,7 @@ fn file(p: &Pal, id: &str, name: &str, size: u64) -> El {
                         .child(text(name.to_owned()).font(style(14.0, 500.0)).color(p.text).truncate())
                         .child(text(file_size(size)).font(style(12.0, 400.0)).color(p.muted)),
                 )
-                .on_press(move |s: &mut Host| s.fetch_file(open_id.clone(), open_name.clone(), false)),
+                .on_press(move |s: &mut Host| s.open_file(open_id.clone(), open_name.clone())),
         )
         .child(
             el().key("file-save")

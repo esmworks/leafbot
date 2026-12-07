@@ -1,7 +1,8 @@
 //! A bot's page shown inside the window. The app draws its own interface, so the page is the system's web view laid
 //! over the place the interface keeps for it: macOS's WKWebView, the engine Safari runs, placed by the rect that place
 //! reports and hidden whenever the interface shows something else there. The view stays on the server's own address:
-//! a link to anywhere else opens in the person's browser, as does a page asking for a new window.
+//! a link to anywhere else opens in the person's browser, as does a page asking for a new window. A file a bot sent is
+//! shown in the same view, kept to that file.
 //!
 //! Elsewhere, and in a headless run, there is no view and pages open in the browser.
 
@@ -13,6 +14,16 @@ pub fn available() -> bool {
 /// Loads `url` into the view, which takes navigation only within `origin` (`scheme://host[:port]`). Shown once placed.
 pub fn load(url: &str, origin: &str) -> bool {
     imp::load(url, origin)
+}
+
+/// Shows a file of this computer's in the view: it reads that file's folder and nothing else, and goes nowhere from it.
+pub fn load_file(path: &std::path::Path) -> bool {
+    imp::load_file(path)
+}
+
+/// Shows a page made here, such as a file's words; it reads nothing and goes nowhere.
+pub fn load_html(html: &str) -> bool {
+    imp::load_html(html)
 }
 
 /// Puts the view over `rect` (`[x, y, w, h]` in the view's points, from the window's top left) at UI zoom `zoom`.
@@ -75,7 +86,10 @@ mod imp {
             fn decide(&self, _web: &WKWebView, action: &WKNavigationAction, handler: &block2::DynBlock<dyn Fn(WKNavigationActionPolicy)>) {
                 let url = address(action);
                 let main_frame = unsafe { action.targetFrame() }.is_none_or(|f| unsafe { f.isMainFrame() });
-                let ours = origin_of(&url).is_some_and(|o| o == *self.ivars().origin.borrow());
+                let origin = self.ivars().origin.borrow();
+                // A file shown here is its own origin: the view stays on it.
+                let ours = origin_of(&url).is_some_and(|o| o == *origin) || (url.starts_with("file:") && url == *origin);
+                drop(origin);
                 if ours || url.starts_with("about:") || url.starts_with("blob:") || url.starts_with("data:") {
                     handler.call((WKNavigationActionPolicy::Allow,));
                     return;
@@ -180,9 +194,32 @@ mod imp {
     }
 
     pub fn load(url: &str, origin: &str) -> bool {
+        let Some(nsurl) = NSURL::URLWithString(&NSString::from_str(url)) else { return false };
+        with_pane(origin, |view| unsafe {
+            view.loadRequest(&NSURLRequest::requestWithURL(&nsurl));
+        })
+    }
+
+    pub fn load_file(path: &std::path::Path) -> bool {
+        let (Some(file), Some(folder)) = (path.to_str(), path.parent().and_then(|f| f.to_str())) else { return false };
+        let url = NSURL::fileURLWithPath(&NSString::from_str(file));
+        let folder = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(folder), true);
+        let origin = url.absoluteString().map(|s| s.to_string()).unwrap_or_default();
+        with_pane(&origin, |view| unsafe {
+            view.loadFileURL_allowingReadAccessToURL(&url, &folder);
+        })
+    }
+
+    pub fn load_html(html: &str) -> bool {
+        with_pane("", |view| unsafe {
+            view.loadHTMLString_baseURL(&NSString::from_str(html), None);
+        })
+    }
+
+    /// The view, made on first use, told which origin it stays on, then given what to load.
+    fn with_pane(origin: &str, load: impl FnOnce(&WKWebView)) -> bool {
         let Some(mtm) = MainThreadMarker::new() else { return false };
         let Some(content) = content_view(mtm) else { return false };
-        let Some(nsurl) = NSURL::URLWithString(&NSString::from_str(url)) else { return false };
         PANE.with_borrow_mut(|slot| {
             if slot.is_none() {
                 let config = unsafe { WKWebViewConfiguration::new(mtm) };
@@ -202,7 +239,7 @@ mod imp {
             }
             let pane = slot.as_mut().unwrap();
             *pane.delegate.ivars().origin.borrow_mut() = origin.to_owned();
-            unsafe { pane.view.loadRequest(&NSURLRequest::requestWithURL(&nsurl)) };
+            load(&pane.view);
             // The place for it is where the last page stood until it reports otherwise.
             apply(pane);
         });
@@ -281,6 +318,12 @@ mod imp {
         false
     }
     pub fn load(_url: &str, _origin: &str) -> bool {
+        false
+    }
+    pub fn load_file(_path: &std::path::Path) -> bool {
+        false
+    }
+    pub fn load_html(_html: &str) -> bool {
         false
     }
     pub fn place(_rect: [f32; 4], _zoom: f32) {}

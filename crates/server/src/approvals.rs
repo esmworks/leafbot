@@ -407,6 +407,7 @@ const READING_OWN: &[&str] = &[
     "followup_list",
     "tasks_list",
     "show_status",
+    "show_card",
     "apps_list",
     "app_data",
     "table_rows",

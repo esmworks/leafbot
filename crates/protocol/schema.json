@@ -2139,6 +2139,17 @@
               ],
               "description": "The send button's label; the app's own when none."
             },
+            "total": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FormTotal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A line adding up number fields as they are filled in."
+            },
             "kind": {
               "type": "string",
               "const": "form"
@@ -2203,6 +2214,107 @@
             "link"
           ],
           "description": "A page the bot made (an HTML file in its folder), to open in a browser and keep among the person's apps.\nNothing to answer."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "stats": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CardStat"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "stats"
+            }
+          },
+          "required": [
+            "kind",
+            "stats"
+          ],
+          "description": "Headline numbers side by side, each with what it counts and how it moved. Nothing to answer."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "chart": {
+              "$ref": "#/$defs/ChartKind",
+              "default": "bar"
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What runs along the bottom, in order."
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ChartSeries"
+              }
+            },
+            "unit": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "What the values count (`TL`, `kWh`, `%`), written after them."
+            },
+            "kind": {
+              "type": "string",
+              "const": "chart"
+            }
+          },
+          "required": [
+            "kind",
+            "title",
+            "labels",
+            "series"
+          ],
+          "description": "Bars or lines over a few labels: one value per label in each series. Nothing to answer."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "day": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The day, `YYYY-MM-DD`, when it is not today."
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TimelineEvent"
+              },
+              "description": "In the order they start."
+            },
+            "kind": {
+              "type": "string",
+              "const": "timeline"
+            }
+          },
+          "required": [
+            "kind",
+            "title",
+            "events"
+          ],
+          "description": "A day's events on its hours. Nothing to answer."
         }
       ]
     },
@@ -2327,8 +2439,33 @@
           "type": "string",
           "const": "date",
           "description": "`YYYY-MM-DD`."
+        },
+        {
+          "type": "string",
+          "const": "number",
+          "description": "A number, with `.` or `,` before its decimals."
         }
       ]
+    },
+    "FormTotal": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "of": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The ids of the number fields it adds."
+        }
+      },
+      "required": [
+        "label",
+        "of"
+      ],
+      "description": "A form's line that adds up its number fields as they are filled in."
     },
     "StatusProgress": {
       "type": "string",
@@ -2336,6 +2473,124 @@
         "working",
         "done",
         "failed"
+      ]
+    },
+    "CardStat": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "description": "As it is shown: `1.284`, `₺12.500`, `%94`."
+        },
+        "delta": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How it moved, as it is shown: `+12%`, `-3`."
+        },
+        "trend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Trend"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "caption": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A line under it: the period, the source."
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ]
+    },
+    "Trend": {
+      "type": "string",
+      "enum": [
+        "up",
+        "down",
+        "flat"
+      ],
+      "description": "Which way a number moved; up is not always good, so the app colours only the arrow."
+    },
+    "ChartKind": {
+      "type": "string",
+      "enum": [
+        "bar",
+        "line"
+      ]
+    },
+    "ChartSeries": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "description": "One for each label; none where there is no value."
+        },
+        "color": {
+          "type": "string",
+          "description": "One of the chart colours (`blue`, `orange`, `aqua`, `yellow`, `magenta`, `green`, `violet`, `red`), given by\nthe server so every app paints a chart alike."
+        }
+      },
+      "required": [
+        "label",
+        "values",
+        "color"
+      ]
+    },
+    "TimelineEvent": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string",
+          "description": "`HH:MM`."
+        },
+        "end": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`HH:MM`, after `start`; none for a moment."
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "color": {
+          "type": "string",
+          "description": "One of the chart colours, as for [`ChartSeries::color`]."
+        }
+      },
+      "required": [
+        "label",
+        "start",
+        "color"
       ]
     },
     "CardState": {

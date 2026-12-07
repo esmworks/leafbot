@@ -25,6 +25,20 @@ enum Palette {
     static let amber = pair(0xD97706, 0xF59E0B)
     static let success = pair(0x059669, 0x34D399)
 
+    /// A chart colour the server named, in its light and dark steps, so a chart reads alike in every app.
+    static func chart(_ name: String) -> Color {
+        switch name {
+        case "orange": pair(0xEB6834, 0xD95926)
+        case "aqua": pair(0x1BAF7A, 0x199E70)
+        case "yellow": pair(0xEDA100, 0xC98500)
+        case "magenta": pair(0xE87BA4, 0xD55181)
+        case "green": pair(0x008300, 0x0CA30C)
+        case "violet": pair(0x6250D6, 0x9085E9)
+        case "red": pair(0xE34948, 0xE66767)
+        default: pair(0x2A78D6, 0x3987E5)
+        }
+    }
+
     static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: dark) : UIColor(rgb: light) })
     }

@@ -47,6 +47,7 @@ pub mod tables;
 pub mod page_tables;
 pub mod table_routes;
 pub mod secrets;
+pub mod show_cards;
 pub mod skill_suggestions;
 mod sign_in_page;
 pub mod skills;

@@ -13,6 +13,7 @@
   "bot_yours": "Bot zaten sizin.",
   "card_closed": "Bu kart zaten yanıtlandı ya da kapandı.",
   "card_date": "“{label}” için 2026-12-31 gibi bir tarih gerekir.",
+  "card_number": "“{label}” için 1250 ya da 12,5 gibi bir sayı gerekir.",
   "card_no_such_field": "Bu kartta “{id}” diye bir alan yok.",
   "card_no_such_option": "“{label}” için böyle bir seçenek yok.",
   "card_one_option": "“{label}” için tek bir seçenek seçin.",

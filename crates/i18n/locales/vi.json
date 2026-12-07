@@ -13,6 +13,7 @@
   "bot_yours": "Bot này đã là của bạn.",
   "card_closed": "Thẻ này đã được trả lời hoặc đã đóng.",
   "card_date": "“{label}” cần một ngày dạng 2026-12-31.",
+  "card_number": "“{label}” cần một số như 1250 hoặc 12,5.",
   "card_no_such_field": "Thẻ này không có mục nào tên “{id}”.",
   "card_no_such_option": "“{label}” không có lựa chọn đó.",
   "card_one_option": "Hãy chọn một lựa chọn cho “{label}”.",

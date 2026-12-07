@@ -45,6 +45,8 @@ mod botpage;
 mod bot_form;
 mod instructions_doc;
 mod cards;
+mod show_cards;
+mod file_preview;
 mod chat_menu;
 mod side_chat;
 mod dashboards;
@@ -245,6 +247,8 @@ struct Host {
     window_w: std::cell::Cell<f32>,
     /// A text box to give the keyboard to on the next frame, once it is drawn.
     focus_soon: Option<String>,
+    /// A file a bot sent, looked at in the chat's place.
+    preview: Option<file_preview::Preview>,
     /// The model menu under the header's model button, what is searched in it, and the lists it read (`None`
     /// while one is read), by `claude` or provider.
     model_menu: Option<models::ModelMenu>,
@@ -427,6 +431,7 @@ impl Host {
             side: None,
             window_w: std::cell::Cell::new(0.0),
             focus_soon: None,
+            preview: None,
             model_menu: None,
             model_query: TextEdit::new(""),
             model_lists: Default::default(),
@@ -572,8 +577,11 @@ impl Host {
         self.close_chats_menu();
         self.model_menu = None;
         self.account_menu = false;
-        // A form's list belongs to the chat left behind.
+        // A form's list and a file looked at belong to the chat left behind.
         self.form_open = None;
+        if self.preview.is_some() {
+            self.close_preview();
+        }
         self.renaming = None;
         if self.chat.as_deref() != Some(chat) {
             self.chat = Some(chat.to_owned());
@@ -1024,15 +1032,7 @@ impl Host {
         let api = self.api.clone();
         self.spawn(async move {
             let run = async {
-                let at = cards::file_place(&id, &name, save).ok_or_else(|| anyhow::anyhow!(t!("main_file_no_place", name = name)))?;
-                // Opened once already: the copy fetched then is the same file.
-                if save || !at.exists() {
-                    let bytes = api.download(&id).await?;
-                    if let Some(dir) = at.parent() {
-                        tokio::fs::create_dir_all(dir).await?;
-                    }
-                    tokio::fs::write(&at, bytes).await?;
-                }
+                let at = file_preview::fetch(&api, &id, &name, save).await?;
                 if save {
                     crate::system_open::reveal(&at)?;
                 } else {
@@ -1327,6 +1327,9 @@ fn card_lines(card: &protocol::Card) -> String {
             out.extend(text.clone());
         }
         CardSpec::Page { title, .. } => out.push(format!("▦ {title}")),
+        CardSpec::Stats { .. } | CardSpec::Chart { .. } | CardSpec::Timeline { .. } => {
+            out.extend(card.spec.summary().into_iter().flat_map(|w| w.lines().map(str::to_owned).collect::<Vec<_>>()));
+        }
         CardSpec::Unknown => out.push(t!("main_card_unknown").into()),
     }
     // A blank line, so the timeline's markdown does not run what follows into the last option.
@@ -2047,7 +2050,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     cx.titlebar_height(shell::TOP_ROW * s.prefs.zoom);
     // The open app's page is a view of its own laid over the window: it shows only while its place is drawn and
     // nothing is drawn over it.
-    web_pane::set_shown(apps::page_in_sight(s));
+    web_pane::set_shown(apps::page_in_sight(s) || file_preview::in_sight(s));
     session_view::scroller::set_device_scale(cx.env().scale);
     shell::register_theme();
     session_view::themes::set_active("openrustbot");
@@ -2138,7 +2141,10 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .h_full()
                 .fill(p.bg_base)
                 .child(shell::header(s, p))
-                .child(col().key("chat-place").w_full().grow(1.0).min_h(0.0).items_center().child(column))
+                .child(match &s.preview {
+                    Some(preview) => file_preview::view(p, preview),
+                    None => col().key("chat-place").w_full().grow(1.0).min_h(0.0).items_center().child(column),
+                })
                 .children(s.drop_over.then(|| shell::drop_overlay(p)))
                 .on_drop_files(|s: &mut Host, paths: &[PathBuf], tx: &mut Tx| {
                     s.drop_over = false;

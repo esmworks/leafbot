@@ -68,6 +68,8 @@ impl Host {
             if self.screen != Screen::Tool(Tool::Apps) {
                 self.open_tool(Tool::Apps);
             }
+            // The view shows one thing: a file looked at in the chat gives it up.
+            self.preview = None;
             self.apps.open = Some(OpenApp { name: name.to_owned(), url });
             self.rebuild();
             return;
