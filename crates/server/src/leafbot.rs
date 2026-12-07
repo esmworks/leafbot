@@ -1,5 +1,5 @@
 //! Import from a Leaf Bot backup (`.ybk`): the owner's bots, groups, conversations, messages, notes, skills and
-//! routines, and the bots' folders. Routines come in off; skills become `SKILL.md` folders in the bot's folder.
+//! routines, the bots' folders, and the task board and saved apps (`board`). Routines come in off; skills become `SKILL.md` folders in the bot's folder.
 //!
 //! The file: `LEAFBK2`, scrypt's cost (log2 N, r, p), a 16-byte salt, a 12-byte IV, then gzip of a run of records
 //! sealed whole with AES-256-GCM (the head bound as associated data, the 16-byte tag last). `LEAFBK1` files have
@@ -31,6 +31,8 @@ const MAX_FILE: u64 = 16 * 1024 * 1024 * 1024;
 const MAX_TOTAL: u64 = 64 * 1024 * 1024 * 1024;
 const MAX_SCRYPT_MEMORY: u64 = 1024 * 1024 * 1024;
 const TAG: usize = 16;
+
+pub mod board;
 
 type Ctr = ctr::Ctr32BE<aes::Aes256>;
 
@@ -76,6 +78,13 @@ pub struct Report {
     /// Everyone but the owner, by name, with the id an invite names to give them their records, and whether Leaf Bot
     /// had turned them off (an invite lets them in again).
     pub ids: Vec<(String, String, bool)>,
+    pub tasks: usize,
+    pub task_comments: usize,
+    /// Files on tasks, which stay behind.
+    pub task_files: usize,
+    pub apps: usize,
+    /// Apps written as React files, which their bots make again here, by name.
+    pub apps_to_remake: Vec<String>,
 }
 
 /// A skill as a folder in a bot's workspace.
@@ -373,6 +382,7 @@ pub struct Backup {
     /// The owner first.
     pub people: Vec<(LeafPerson, Imported)>,
     pub skills: Vec<ImportSkill>,
+    pub board: board::Board,
     pub report: Report,
 }
 
@@ -556,13 +566,17 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
         data.get_mut(&whose).unwrap().routines.push(routine);
     }
     let skills = read_skills(unpacked, &bot_owner)?;
+    let everyone: HashSet<String> = by_leaf.keys().cloned().collect();
+    let board = board::read(unpacked, &open, &leaf_owner, &everyone, &bot_owner)?;
+    report.task_files = board.task_files;
+    report.apps_to_remake = board.apps_to_remake.clone();
 
     report.skipped_chats = sorted(skipped);
     let people = people.into_iter().map(|p| {
         let d = data.remove(&p.leaf).unwrap_or_default();
         (p, d)
     });
-    Ok(Backup { people: people.collect(), skills, report })
+    Ok(Backup { people: people.collect(), skills, board, report })
 }
 
 /// An id that may name a folder or sit in a path: a plain name.
@@ -859,7 +873,7 @@ pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Re
     let work = tempfile::Builder::new().prefix(".leafbot-import").tempdir_in(&app.config.data_dir)?;
     let (path, password, work_path) = (path.to_owned(), password.to_owned(), work.path().to_owned());
     let unpacked = tokio::task::spawn_blocking(move || unpack(&path, &password, &work_path)).await??;
-    let Backup { people, skills, mut report } = read_all(&unpacked, &app.owner)?;
+    let Backup { people, skills, board, mut report } = read_all(&unpacked, &app.owner)?;
     let mut bots = vec![];
     for (person, data) in &people {
         if !person.owner && app.hub.add_imported_person(&person.id, &person.name, person.created_at, person.removed_at).await? {
@@ -883,6 +897,15 @@ pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Re
             }
         }
         bots.extend(data.bots.iter().map(|b| b.id.clone()));
+    }
+    // After every person's bots, which the tasks and apps point at.
+    for (person, _) in &people {
+        let tasks: Vec<&board::ImportTask> = board.tasks.iter().filter(|(w, _)| *w == person.leaf).map(|(_, t)| t).collect();
+        let apps: Vec<&board::ImportApp> = board.apps.iter().filter(|(w, _)| *w == person.leaf).map(|(_, a)| a).collect();
+        let written = board::write(app, &person.id, &tasks, &apps).await?;
+        report.tasks += written.tasks;
+        report.task_comments += written.comments;
+        report.apps += written.apps;
     }
     let data_dir = app.config.data_dir.clone();
     let (files, skills) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {

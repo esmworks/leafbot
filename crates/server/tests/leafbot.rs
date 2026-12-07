@@ -113,6 +113,36 @@ fn tables() -> Vec<(&'static str, Value)> {
             { "id": "r-ada-bot", "botId": "b-ada", "name": "Ada'nın botunda", "prompt": "x", "schedule": { "type": "daily", "time": "08:00" },
               "timezone": "UTC", "createdByUserId": MEMBER, "createdAt": t("2") }
         ])),
+        ("tickets", json!([
+            { "id": "k-1", "number": 1, "createdByUserId": OWNER, "title": sealed("Faturaları kes"), "description": sealed("Kasım ayı"),
+              "status": "in_progress", "priority": "high", "assigneeBotId": "b-claude", "createdBy": "user", "threadId": "t-main",
+              "position": 1.5, "labels": ["muhasebe"], "createdAt": t("3"), "updatedAt": t("4") },
+            { "id": "k-2", "number": 2, "createdByUserId": null, "title": "Stok say", "description": "", "status": "weird",
+              "priority": "normal", "assigneeBotId": "b-ada", "createdBy": "bot:b-claude", "threadId": null, "position": 0,
+              "labels": [], "createdAt": t("3"), "updatedAt": t("3") },
+            { "id": "k-ada", "number": 3, "createdByUserId": MEMBER, "title": "Ada'nın işi", "description": "", "status": "todo",
+              "priority": "low", "assigneeBotId": "b-ada", "createdBy": "user", "threadId": null, "position": 0, "labels": [],
+              "createdAt": t("3"), "updatedAt": t("3") }
+        ])),
+        ("ticket_comments", json!([
+            { "id": "kc-1", "ticketId": "k-1", "author": "bot:b-claude", "text": sealed("Yarısı bitti"), "createdAt": t("5") },
+            { "id": "kc-2", "ticketId": "k-1", "author": "user", "text": "Teşekkürler", "createdAt": t("6") }
+        ])),
+        ("ticket_files", json!([
+            { "id": "kf-1", "ticketId": "k-1", "name": "fatura.pdf", "size": 10, "botId": null, "path": "tickets/k-1/fatura.pdf", "addedBy": "user", "createdAt": t("5") }
+        ])),
+        ("page_apps", json!([
+            { "id": "a-html", "userId": OWNER, "botId": "b-claude", "path": "oyun/index.html", "name": "Kutup Filosu", "icon": null,
+              "threadId": "t-main", "file": "apps/u-owner/a-html/index.html", "copySha": "x", "archivedAt": null, "createdAt": t("4") },
+            { "id": "a-jsx", "userId": OWNER, "botId": "b-claude", "path": "hesap/index.jsx", "name": "Hesap makinesi", "icon": null,
+              "threadId": null, "file": "apps/u-owner/a-jsx/index.jsx", "copySha": "y", "archivedAt": null, "createdAt": t("4") },
+            { "id": "a-old", "userId": OWNER, "botId": "b-claude", "path": "eski.html", "name": "Eski", "icon": null,
+              "threadId": null, "file": null, "copySha": null, "archivedAt": t("5"), "createdAt": t("4") }
+        ])),
+        ("page_app_state", json!([
+            { "appId": "a-html", "key": "skor", "value": 42, "size": 2, "updatedAt": t("5") },
+            { "appId": "a-html", "key": "ad", "value": "Erhan", "size": 7, "updatedAt": t("5") }
+        ])),
     ]
 }
 
@@ -130,6 +160,9 @@ fn write_backup(path: &Path, schema: u64, password: &str) {
         // Leaf Bot's own layout, and the older one with the folder straight under `workspaces/`.
         ("workspaces/bots/b-claude/notes/plan.md", b"# Plan\n".as_slice()),
         ("workspaces/b-ada/secret.txt", b"not mine".as_slice()),
+        ("workspaces/apps/u-owner/a-html/index.html", b"<html><body>Kutup</body></html>".as_slice()),
+        ("workspaces/apps/u-owner/a-jsx/index.jsx", b"export default () => null".as_slice()),
+        ("workspaces/bots/b-claude/eski.html", b"<p>eski</p>".as_slice()),
     ] {
         record(&mut plain, json!({ "type": "file", "path": file, "size": body.len(), "mode": 0o600 }), body);
     }
@@ -167,7 +200,7 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     let mut feed = s.connect(None).await;
 
     let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((report.groups, report.bots, report.chats, report.messages, report.files), (3, 3, 3, 5, 2), "{report:?}");
+    assert_eq!((report.groups, report.bots, report.chats, report.messages, report.files), (3, 3, 3, 5, 3), "{report:?}");
     let skipped: Vec<(&str, usize)> = report.skipped_chats.iter().map(|(k, n)| (k.as_str(), *n)).collect();
     assert_eq!(skipped, [("routine", 1), ("with another person's bot", 1)], "she could not use the owner's bot here");
     assert_eq!((report.people, report.ids.clone()), (1, vec![("Ada".to_string(), MEMBER.to_string(), false)]));
@@ -314,6 +347,55 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
 
     let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
     assert_eq!((again.notes, again.skills, again.routines), (0, 0, 0), "a second import adds nothing");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_task_board_and_html_apps_come_over_and_react_apps_are_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("leaf.ybk");
+    write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA, PASSWORD);
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let owner = s.app.owner.id.clone();
+
+    let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((report.tasks, report.task_comments, report.task_files, report.apps), (3, 2, 1, 2), "{report:?}");
+    assert_eq!(report.apps_to_remake, ["Hesap makinesi"]);
+
+    type TaskRow = (String, String, i64, String, String, String, Option<String>, String, Option<String>);
+    let tasks: Vec<TaskRow> = sqlx::query_as(
+        "SELECT id, owner, number, title, description, status, bot, labels, created_by_bot FROM tasks ORDER BY number",
+    )
+    .fetch_all(&s.app.hub.read)
+    .await
+    .unwrap();
+    let task = |id: &str| tasks.iter().find(|t| t.0 == id).unwrap();
+    let first = task("k-1");
+    assert_eq!((first.1.as_str(), first.2, first.3.as_str(), first.4.as_str()), (owner.as_str(), 1, "Faturaları kes", "Kasım ayı"), "sealed text opened");
+    assert_eq!((first.5.as_str(), first.6.as_deref(), first.7.as_str()), ("in_progress", Some("b-claude"), r#"["muhasebe"]"#));
+    let by_bot = task("k-2");
+    assert_eq!(by_bot.1, owner, "a task a bot opened goes to the bot's person");
+    assert_eq!((by_bot.5.as_str(), by_bot.6.as_deref(), by_bot.8.as_deref()), ("todo", None, Some("b-claude")), "another person's bot is not given it");
+    assert_eq!(task("k-ada").1, MEMBER, "a task is its own person's");
+    let comments: Vec<(String, Option<String>, String)> =
+        sqlx::query_as("SELECT id, bot, text FROM task_comments WHERE task = 'k-1' ORDER BY created_at").fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(comments, [("kc-1".into(), Some("b-claude".into()), "Yarısı bitti".into()), ("kc-2".into(), None, "Teşekkürler".into())]);
+
+    let apps: Vec<(String, String, String, Option<i64>)> =
+        sqlx::query_as("SELECT id, name, page, saved_at FROM apps WHERE owner = ? ORDER BY id").bind(&owner).fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(apps.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["a-html", "a-old"]);
+    assert_eq!((apps[0].1.as_str(), apps[0].2.as_str(), apps[0].3.is_some()), ("Kutup Filosu", "<html><body>Kutup</body></html>", true));
+    assert_eq!((apps[1].2.as_str(), apps[1].3), ("<p>eski</p>", None), "one without its own copy takes the bot's page; an archived one is not among the apps");
+    let kept: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM app_state WHERE app = 'a-html' ORDER BY key").fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(kept, [("ad".into(), "Erhan".into()), ("skor".into(), "42".into())]);
+
+    let (status, body) = s.http("GET", "/api/tasks", None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("Faturaları kes"), "{body}");
+
+    let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    assert_eq!((again.tasks, again.task_comments, again.apps), (0, 0, 0), "a second import adds nothing");
     s.shutdown().await;
 }
 

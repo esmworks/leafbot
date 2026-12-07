@@ -51,7 +51,7 @@ fn link(token: &str) -> String {
     format!("/p/{token}")
 }
 
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     rand::random::<[u8; 24]>().iter().map(|b| format!("{b:02x}")).collect()
 }
 

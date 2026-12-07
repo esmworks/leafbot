@@ -257,6 +257,13 @@ async fn main() -> anyhow::Result<()> {
             for (name, lost) in r.routines_changed {
                 println!("routine {name:?} comes without {}", lost.join(", "));
             }
+            println!("imported {} tasks with {} comments, and {} apps", r.tasks, r.task_comments, r.apps);
+            if r.task_files > 0 {
+                println!("files on tasks left out: {}", r.task_files);
+            }
+            for name in r.apps_to_remake {
+                println!("app {name:?} was a React page the earlier Leaf Bot app built; ask its bot to make it again as HTML");
+            }
             if r.people > 0 {
                 println!("added {} people", r.people);
             }
