@@ -127,7 +127,8 @@ fn write_backup(path: &Path, schema: u64, password: &str) {
     let vault = b64(&VAULT);
     for (file, body) in [
         ("vault.key", vault.as_bytes()),
-        ("workspaces/b-claude/notes/plan.md", b"# Plan\n".as_slice()),
+        // Leaf Bot's own layout, and the older one with the folder straight under `workspaces/`.
+        ("workspaces/bots/b-claude/notes/plan.md", b"# Plan\n".as_slice()),
         ("workspaces/b-ada/secret.txt", b"not mine".as_slice()),
     ] {
         record(&mut plain, json!({ "type": "file", "path": file, "size": body.len(), "mode": 0o600 }), body);

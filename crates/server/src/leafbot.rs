@@ -823,10 +823,13 @@ pub fn write_skills(skills: &[ImportSkill], data_dir: &Path) -> anyhow::Result<u
 pub fn copy_workspaces(unpacked: &Unpacked, bots: &[String], data_dir: &Path) -> anyhow::Result<usize> {
     let mut copied = 0;
     for bot in bots {
-        let from = unpacked.files.join("workspaces").join(bot);
-        if !from.is_dir() {
+        // Leaf Bot keeps a bot's folder under `workspaces/bots/`; older backups have it straight under `workspaces/`.
+        let Some(from) = [unpacked.files.join("workspaces").join("bots").join(bot), unpacked.files.join("workspaces").join(bot)]
+            .into_iter()
+            .find(|dir| dir.is_dir())
+        else {
             continue;
-        }
+        };
         let to = data_dir.join("workspaces").join(bot);
         let mut stack = vec![from.clone()];
         while let Some(dir) = stack.pop() {
