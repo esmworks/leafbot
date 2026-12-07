@@ -19,10 +19,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # Trixie for its C library: the pinned codezal build needs glibc 2.39 or newer.
 FROM debian:trixie-slim
 ARG DEBIAN_FRONTEND=noninteractive
-# The agents' shell tools: git, ripgrep and the usual commands a bot runs.
+# The agents' shell tools: git, ripgrep and the usual commands a bot runs. Chromium is the bots' own browser (the
+# `browser_*` tools), with fonts that draw Turkish, other scripts and emoji on the pages it reads and shows.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
        bash ca-certificates curl git less procps ripgrep tini unzip xz-utils \
+       chromium fonts-liberation fonts-noto-color-emoji fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 # The server and the agents run as one user; the container is the boundary.
 # /data starts empty (no shell profile files), so `restore` can fill a new volume.
@@ -32,8 +34,10 @@ COPY --from=build /usr/local/bin/openrustbot-server /usr/local/bin/openrustbot-s
 # Claude Code strips login secrets from the environment of a bot's commands only through bubblewrap, which the
 # container's default limits do not let run; without this it does not start. Codex's own sandbox needs it as well,
 # and every command would fail in it. The container is the boundary, and the server passes the CLIs no secrets in
-# their environment.
+# their environment. Chromium's own sandbox needs user namespaces, which those limits refuse too, and a larger
+# /dev/shm than the container's: the browser runs without both, inside the same boundary.
 ENV LANG=C.UTF-8 \
+    OPENRUSTBOT_BROWSER_SANDBOX=false \
     OPENRUSTBOT_CLAUDE_ENV_SCRUB=false \
     OPENRUSTBOT_CODEX_SANDBOX=false \
     OPENRUSTBOT_DATA_DIR=/data \

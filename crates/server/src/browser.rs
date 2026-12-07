@@ -22,6 +22,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 /// The environment variable naming the program to run.
 pub const ENV: &str = "OPENRUSTBOT_CHROMIUM";
+/// Set to `false` where the browser's own sandbox cannot run and something else is the boundary, as the container
+/// is in the Docker image: Docker's default limits refuse the user namespaces Chromium's sandbox makes, and its
+/// `/dev/shm` is too small for it.
+pub const SANDBOX_ENV: &str = "OPENRUSTBOT_BROWSER_SANDBOX";
 /// A browser nobody used for this long is closed.
 pub const IDLE: Duration = Duration::from_secs(10 * 60);
 /// One DevTools call, and the wait for the browser to say where it listens.
@@ -464,6 +468,12 @@ fn running_as_root() -> bool {
     std::process::Command::new("id").arg("-u").output().map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0").unwrap_or(false)
 }
 
+/// Whether the browser keeps its own sandbox: not as root, where Chromium refuses to start with it, and not where
+/// `OPENRUSTBOT_BROWSER_SANDBOX` turns it off.
+fn sandboxed(root: bool, setting: Option<&str>) -> bool {
+    !root && !setting.is_some_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no" | "off"))
+}
+
 fn profile_dir(app: &App, bot: &str) -> anyhow::Result<PathBuf> {
     if bot.is_empty() || !bot.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         bail!("This bot has no usable id.");
@@ -482,7 +492,7 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     }
     command.args(["--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-gpu", "--mute-audio", "--hide-scrollbars", "--remote-debugging-port=0"]);
     command.arg(format!("--user-data-dir={}", profile.display()));
-    if running_as_root() {
+    if !sandboxed(running_as_root(), std::env::var(SANDBOX_ENV).ok().as_deref()) {
         command.args(["--no-sandbox", "--disable-dev-shm-usage"]);
     }
     command.arg("about:blank");
@@ -1031,6 +1041,16 @@ fn render(read: &Value) -> String {
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn the_sandbox_stays_unless_root_or_turned_off() {
+        assert!(sandboxed(false, None));
+        assert!(sandboxed(false, Some("true")));
+        assert!(!sandboxed(true, None), "Chromium refuses its sandbox as root");
+        for off in ["false", "0", " FALSE ", "off", "no"] {
+            assert!(!sandboxed(false, Some(off)), "{off}");
+        }
+    }
 
     fn executable(path: &Path) {
         use std::os::unix::fs::PermissionsExt;
