@@ -201,6 +201,27 @@ async fn own_app(app: &App, caller: &Caller, want: &str) -> anyhow::Result<(Page
     }
 }
 
+/// One of the person's apps a bot may give an icon: its own page, or one another of the person's bots made that the
+/// person keeps among their apps. The bot's own wins when both go by the name.
+async fn icon_app(app: &App, caller: &Caller, want: &str) -> anyhow::Result<PageApp> {
+    if let Ok((own, _)) = own_app(app, caller, want).await {
+        return Ok(own);
+    }
+    let want = want.trim();
+    let rows = sqlx::query(&format!("SELECT {COLS}, a.path FROM apps a WHERE a.owner = ? AND a.bot != ? AND a.saved_at IS NOT NULL"))
+        .bind(&caller.person)
+        .bind(&caller.bot)
+        .fetch_all(&app.hub.read)
+        .await?;
+    let name = folded(want);
+    let rows: Vec<_> = rows.iter().filter(|r| folded(&r.get::<String, _>(2)) == name || r.get::<String, _>(PATH_COL) == want || r.get::<String, _>(0) == want).collect();
+    match rows.as_slice() {
+        [one] => Ok(page_app(one)),
+        [] => bail!("The person has no app {want}; apps_list shows theirs."),
+        _ => bail!("Several of the person's apps go by {want}; name it by its file."),
+    }
+}
+
 /// What a bot is told about an icon it may give with a page.
 const ICON_ABOUT: &str = "Optional: the app's icon on the person's Apps page, as SVG markup drawn whole as a square tile (a \
                           square viewBox, your own rounded background filling it, a simple bold symbol on it). Shown \
@@ -264,8 +285,9 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "app_icon",
-            description: "Give one of your apps its icon on the person's Apps page, by the app's name or file: SVG markup you \
-                          draw. Use it when the person asks for an icon, or for a new one. Draw it whole as a square tile: \
+            description: "Give one of the person's apps its icon on their Apps page, by the app's name or file: one of yours, \
+                          or one another of their bots made that they keep among their apps. SVG markup you draw. Use it \
+                          when the person asks for an icon, or for a new one. Draw it whole as a square tile: \
                           a square viewBox (viewBox=\"0 0 64 64\"), your own rounded background filling it, and a simple, \
                           bold symbol of what the app does on it, readable at 76 points. No scripts, no images or fonts \
                           from addresses, no text longer than a letter or two.",
@@ -281,7 +303,9 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "apps_list",
             description: "The pages you made for the person: each one's name, file, whether it is among their apps, and how \
-                          many values it keeps.",
+                          many values it keeps. Then, under by_other_bots, the apps the person keeps that their other \
+                          bots made, with the bot's name and whether it has an icon: these are the person's apps too, \
+                          and you can give them icons with app_icon.",
             input_schema: json!({ "type": "object", "properties": {} }),
         },
         Tool {
@@ -336,7 +360,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
         }
         "app_icon" => {
             let icon = checked_icon(text("icon").context("icon is needed: the SVG markup")?)?;
-            let (a, _) = own_app(app, caller, text("app").context("app is needed")?).await?;
+            let a = icon_app(app, caller, text("app").context("app is needed")?).await?;
             sqlx::query("UPDATE apps SET icon = ?, updated_at = ? WHERE id = ?").bind(&icon).bind(now_ms()).bind(&a.id).execute(&mut *app.hub.writer().await).await?;
             Ok(format!("{} has the new icon; the person sees it on their Apps page.", a.name))
         }
@@ -346,8 +370,18 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 .bind(&caller.bot)
                 .fetch_all(&app.hub.read)
                 .await?;
-            if rows.is_empty() {
-                return Ok("You have made no page for the person yet.".into());
+            // The person's own apps that their other bots made: named, so this bot can tell the person of them and
+            // give them icons, though their pages and data stay with the bot that made them.
+            let others: Vec<(String, String, bool)> = sqlx::query_as(
+                "SELECT a.name, COALESCE(b.name, ''), a.icon IS NOT NULL FROM apps a LEFT JOIN bots b ON b.id = a.bot
+                 WHERE a.owner = ? AND a.bot != ? AND a.saved_at IS NOT NULL ORDER BY a.updated_at DESC",
+            )
+            .bind(&caller.person)
+            .bind(&caller.bot)
+            .fetch_all(&app.hub.read)
+            .await?;
+            if rows.is_empty() && others.is_empty() {
+                return Ok("The person has no apps yet, and you have made no page for them.".into());
             }
             let list: Vec<Value> = rows
                 .iter()
@@ -356,7 +390,11 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                     json!({ "name": a.name, "file": r.get::<String, _>(PATH_COL), "saved": a.saved_at.is_some(), "values": a.kept, "icon": a.icon.is_some() })
                 })
                 .collect();
-            Ok(json!({ "apps": list }).to_string())
+            let mut out = json!({ "apps": list });
+            if !others.is_empty() {
+                out["by_other_bots"] = others.into_iter().map(|(name, bot, icon)| json!({ "name": name, "bot": bot, "icon": icon })).collect();
+            }
+            Ok(out.to_string())
         }
         "app_data" => {
             let (a, _) = own_app(app, caller, text("app").context("app is needed")?).await?;
