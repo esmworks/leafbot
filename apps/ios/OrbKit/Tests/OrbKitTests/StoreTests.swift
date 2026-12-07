@@ -90,6 +90,20 @@ struct StoreTests {
         #expect(store.lastRev == 6)
     }
 
+    @Test func pinnedBotsAndTheirOrderFollowThePlacesEvent() {
+        let store = ChatStore()
+        let bots = ["a", "b", "c", "d"].map { Bot(id: $0, name: $0) }
+        store.setCatalog(bots: bots, groups: [], chats: [], places: [BotPlace(bot: "c", pinned: true, position: 0)])
+        #expect(store.isPinned("c"))
+        #expect(!store.isPinned("a"))
+        store.apply(json: Data(#"{"type":"places","rev":1,"person":"p","places":[{"bot":"d","pinned":true,"position":1},{"bot":"b","position":2}]}"#.utf8))
+        #expect(store.decodeErrors.isEmpty)
+        #expect(store.isPinned("c") && store.isPinned("d"))
+        #expect(!store.isPinned("b"))
+        // Placed bots by position, then the unplaced ones as they came.
+        #expect(store.inOrder(bots).map(\.id) == ["c", "d", "b", "a"])
+    }
+
     @Test func unknownEventsAndValuesDoNotStopTheFeed() {
         let store = ChatStore()
         store.select(chat: "c1")

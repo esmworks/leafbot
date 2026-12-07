@@ -27,6 +27,9 @@ public final class ChatStore {
     public private(set) var groups: [Group] = []
     public private(set) var chats: [Chat] = []
     public private(set) var routines: [Routine] = []
+    /// Where the person keeps each bot, by bot id: pinned among the large faces at the top or not, and its order.
+    /// A bot not named here is unpinned and comes after the placed ones.
+    public private(set) var places: [String: BotPlace] = [:]
     /// The cards of the chat, by id; a `card` part names one.
     public private(set) var cards: [String: Card] = [:]
     /// How many times the skills bots proposed changed since this store began; a screen that shows them reads
@@ -104,11 +107,26 @@ public final class ChatStore {
         return all.filter { $0.runningTurn != nil } + all.filter { $0.runningTurn == nil }
     }
 
-    public func setCatalog(bots: [Bot], groups: [Group], chats: [Chat], routines: [Routine] = []) {
+    public func setCatalog(bots: [Bot], groups: [Group], chats: [Chat], routines: [Routine] = [], places: [BotPlace] = []) {
         self.bots = bots
         self.groups = groups.sorted { $0.position < $1.position }
         self.chats = chats
         self.routines = routines
+        self.places = Dictionary(places.map { ($0.bot, $0) }, uniquingKeysWith: { _, last in last })
+    }
+
+    public func isPinned(_ bot: String) -> Bool {
+        places[bot]?.pinned == true
+    }
+
+    /// `bots` in the person's order: the placed ones by their position, then the rest as they came.
+    public func inOrder(_ bots: [Bot]) -> [Bot] {
+        bots.enumerated()
+            .sorted { a, b in
+                let (x, y) = (places[a.element.id]?.position ?? .max, places[b.element.id]?.position ?? .max)
+                return x != y ? x < y : a.offset < b.offset
+            }
+            .map(\.element)
     }
 
     /// The card that waits for an answer in the chat; what is written there answers it.
@@ -219,8 +237,8 @@ public final class ChatStore {
                 live = l
             }
         case .places(let p):
-            // The phone does not pin or order bots yet; it only keeps up with the `rev`.
             advance(p.rev)
+            for place in p.places { places[place.bot] = place }
         case .task(let t):
             // The phone has no board yet; it only keeps up with the `rev`.
             advance(t.rev)

@@ -103,7 +103,7 @@ struct MainView: View {
         while !Task.isCancelled {
             do {
                 let state = try await api.state()
-                store.setCatalog(bots: state.bots, groups: state.groups ?? [], chats: state.chats, routines: state.routines ?? [])
+                store.setCatalog(bots: state.bots, groups: state.groups ?? [], chats: state.chats, routines: state.routines ?? [], places: state.places ?? [])
                 me = state.me
                 people = state.people ?? []
                 self.api = api

@@ -106,6 +106,19 @@ struct BotList: View {
                 if let problem {
                     Text(problem).font(.system(size: 15)).foregroundStyle(Palette.destructive).padding(12)
                 }
+                if !pinned.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 4)], spacing: 4) {
+                        ForEach(pinned, id: \.id) { bot in
+                            let chats = listedChats(store, bot: bot.id)
+                            PinnedTile(
+                                bot: bot,
+                                running: chats.contains { $0.runningTurn != nil },
+                                unread: chats.contains { store.unread.contains($0.id) }
+                            ) { openBot(bot) }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
                 let groupChats = store.groupChats.filter { matches($0.title) }
                 if !groupChats.isEmpty {
                     ListHeading(text: String(localized: "Group chats"))
@@ -127,14 +140,14 @@ struct BotList: View {
                     }
                     rows(loose)
                 }
-                let shared = store.bots.filter { !isMine($0) && $0.archived != true && matches($0.name) }
+                let shared = store.inOrder(store.bots.filter { !isMine($0) && listed($0) })
                 if !shared.isEmpty {
                     ListHeading(text: String(localized: "Shared with you"))
                     rows(shared)
                 }
                 if store.bots.isEmpty && store.groupChats.isEmpty {
                     empty(String(localized: "No bots yet. Create bots on the desktop."))
-                } else if !query.isEmpty && mine.isEmpty && shared.isEmpty && groupChats.isEmpty {
+                } else if !query.isEmpty && pinned.isEmpty && mine.isEmpty && shared.isEmpty && groupChats.isEmpty {
                     empty(String(localized: "No bot matches the search."))
                 }
             }
@@ -156,7 +169,15 @@ struct BotList: View {
             .padding(.top, 12)
     }
 
-    var mine: [Bot] { store.bots.filter { isMine($0) && $0.archived != true && matches($0.name) } }
+    /// The bots the person pinned, as large faces above the sections, in their order; the sections leave them out.
+    var pinned: [Bot] {
+        store.inOrder(store.bots.filter { $0.archived != true && store.isPinned($0.id) && matches($0.name) })
+    }
+
+    var mine: [Bot] { store.inOrder(store.bots.filter { isMine($0) && listed($0) }) }
+
+    /// A bot that has a row in the sections: not archived, not pinned and matching the search.
+    func listed(_ bot: Bot) -> Bool { bot.archived != true && !store.isPinned(bot.id) && matches(bot.name) }
 
     func isMine(_ bot: Bot) -> Bool { bot.owner == nil || bot.owner == me?.id }
 
@@ -221,6 +242,67 @@ struct BotRow: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .frame(minHeight: 68)
+            .contentShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(Pressed(shape: RoundedRectangle(cornerRadius: 16)))
+    }
+}
+
+/// A pinned bot: its face at 80 points with its name under it, the manager's shield at the top right, a dot for an
+/// unread answer at the top left and one for a running turn at the bottom right.
+struct PinnedTile: View {
+    let bot: Bot
+    let running: Bool
+    let unread: Bool
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            VStack(spacing: 6) {
+                BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: 80)
+                    .overlay(alignment: .topLeading) {
+                        if unread {
+                            Circle().fill(Palette.unread).frame(width: 14, height: 14)
+                                .overlay(Circle().stroke(Palette.sidebar, lineWidth: 2))
+                                .offset(x: -2, y: -2)
+                                .accessibilityLabel(Text("New messages"))
+                        }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if bot.manager == true {
+                            Image(systemName: "checkmark.shield.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Palette.foreground)
+                                .frame(width: 22, height: 22)
+                                .background(Palette.sidebar, in: Circle())
+                                .offset(x: 4, y: -4)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if running {
+                            Circle().fill(Palette.success).frame(width: 15, height: 15)
+                                .overlay(Circle().stroke(Palette.sidebar, lineWidth: 2))
+                                .offset(x: 1, y: 1)
+                        }
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        if bot.paused == true {
+                            Image(systemName: "pause.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Palette.mutedText)
+                                .background(Palette.sidebar, in: Circle())
+                                .offset(x: -2, y: 2)
+                                .accessibilityLabel(Text("Paused"))
+                        }
+                    }
+                Text(bot.name)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Palette.foreground)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 8)
             .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(Pressed(shape: RoundedRectangle(cornerRadius: 16)))
