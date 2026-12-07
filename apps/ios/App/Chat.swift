@@ -36,6 +36,9 @@ struct ChatView: View {
     /// How many of the last messages are drawn, and how many more each "Earlier messages" adds.
     static let page = 40
     @State private var shown = Self.page
+    @State private var waitedEnough = false
+    /// The message field has the keyboard; the last message is brought up above it.
+    @FocusState private var writing: Bool
 
     /// The largest file the server takes.
     static let maxFile = 25 << 20
@@ -47,49 +50,17 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    // A plain stack, not a lazy one: a lazy list only guesses the height of rows it has not drawn, so
-                    // a long chat opened at its end landed past its rows and showed nothing until scrolled. The last
-                    // messages are drawn and measured; earlier ones come a page at a time.
-                    VStack(alignment: .leading, spacing: 16) {
-                        let all = store.messages + store.pending
-                        if all.isEmpty && store.live == nil {
-                            empty
-                        }
-                        if all.count > shown {
-                            Button("Earlier messages", systemImage: "arrow.up") { shown += Self.page }
-                                .buttonStyle(SoftButton())
-                                .frame(maxWidth: .infinity)
-                        }
-                        ForEach(all.suffix(shown), id: \.id) { m in
-                            MessageRow(message: m, me: me.id, group: store.openGroup, tint: tintHex, store: store, api: api, opened: $opened, showAll: showAll)
-                            if store.resumableTurn != nil, m.id == store.messages.last?.id {
-                                Button("Continue") { run { try await api.continueTurn(chat: m.chat) } }
-                                    .buttonStyle(SoftButton())
-                            }
-                        }
-                        if let live = store.live {
-                            PartsView(turn: live.turn, parts: live.parts, writing: true, store: store, api: api, opened: $opened, showAll: showAll)
-                        }
-                        if let error {
-                            Text(error).font(.system(size: 15)).foregroundStyle(Palette.destructive)
-                                .frame(maxWidth: .infinity)
-                                .multilineTextAlignment(.center)
-                        }
-                        if !store.connected, let problem = store.problem {
-                            Text("Connection lost: \(problem)").font(.system(size: 13)).foregroundStyle(Palette.mutedText)
-                                .frame(maxWidth: .infinity)
-                        }
-                        Color.clear.frame(height: 1).id("end")
+            if loading {
+                // The feed brings the saved messages one by one when the app starts; drawn as they came, the chat ran
+                // past the person to its end. It shows once they are all here, at its last message.
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .task {
+                        try? await Task.sleep(for: .seconds(15))
+                        waitedEnough = true
                     }
-                    .padding(12)
-                }
-                // Opened at the end; earlier messages shown above keep the person's place.
-                .defaultScrollAnchor(.bottom)
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: store.messages.count + store.pending.count) { proxy.scrollTo("end", anchor: .bottom) }
-                .onChange(of: store.live) { proxy.scrollTo("end", anchor: .bottom) }
+            } else {
+                messageList
             }
             threadLines
             composer
@@ -103,6 +74,62 @@ struct ChatView: View {
                     Button("About the bot", systemImage: "sidebar.right") { openPanel(bot.id) }
                 }
             }
+        }
+    }
+
+    /// The saved messages are still coming after the app started. A feed that never says it has caught up, or one that
+    /// cannot connect, does not keep the chat hidden.
+    var loading: Bool { !store.caughtUp && store.problem == nil && !waitedEnough }
+
+    var messageList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                // A plain stack, not a lazy one: a lazy list only guesses the height of rows it has not drawn, so
+                // a long chat opened at its end landed past its rows and showed nothing until scrolled. The last
+                // messages are drawn and measured; earlier ones come a page at a time.
+                VStack(alignment: .leading, spacing: 16) {
+                    let all = store.messages + store.pending
+                    if all.isEmpty && store.live == nil {
+                        empty
+                    }
+                    if all.count > shown {
+                        Button("Earlier messages", systemImage: "arrow.up") { shown += Self.page }
+                            .buttonStyle(SoftButton())
+                            .frame(maxWidth: .infinity)
+                    }
+                    ForEach(all.suffix(shown), id: \.id) { m in
+                        MessageRow(message: m, me: me.id, group: store.openGroup, tint: tintHex, store: store, api: api, opened: $opened, showAll: showAll)
+                        if store.resumableTurn != nil, m.id == store.messages.last?.id {
+                            Button("Continue") { run { try await api.continueTurn(chat: m.chat) } }
+                                .buttonStyle(SoftButton())
+                        }
+                    }
+                    if let live = store.live {
+                        PartsView(turn: live.turn, parts: live.parts, writing: true, store: store, api: api, opened: $opened, showAll: showAll)
+                    }
+                    if let error {
+                        Text(error).font(.system(size: 15)).foregroundStyle(Palette.destructive)
+                            .frame(maxWidth: .infinity)
+                            .multilineTextAlignment(.center)
+                    }
+                    if !store.connected, let problem = store.problem {
+                        Text("Connection lost: \(problem)").font(.system(size: 13)).foregroundStyle(Palette.mutedText)
+                            .frame(maxWidth: .infinity)
+                    }
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(12)
+            }
+            // Opened at the end; earlier messages shown above keep the person's place.
+            .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            // The chat always shows its last message when it opens and when the person starts to write.
+            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: writing) {
+                if writing { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+            .onChange(of: store.messages.count + store.pending.count) { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: store.live) { proxy.scrollTo("end", anchor: .bottom) }
         }
     }
 
@@ -341,6 +368,7 @@ struct ChatView: View {
                         .lineLimit(1...6)
                 }
             }
+            .focused($writing)
             .font(.system(size: 17))
             .foregroundStyle(Palette.foreground)
             .padding(.horizontal, store.openGroup == nil ? 8 : 12)
