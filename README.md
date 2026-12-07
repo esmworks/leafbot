@@ -65,6 +65,9 @@ so it runs a bot's commands as they are: on Linux both need bubblewrap, which a 
 run. The container is the boundary, and the server passes the CLIs no secrets in their environment. On a Linux host
 without Docker, install bubblewrap instead.
 
+The image carries Chromium for the bots' own browser, which runs without its own sandbox there
+(`OPENRUSTBOT_BROWSER_SANDBOX=false`) for the same reason, and without `/dev/shm`, which a container keeps small.
+
 ### On a Dokploy server
 
 1. Add a Compose service from this repository and set its Compose Path to `./docker/compose.dokploy.yaml`. That file
