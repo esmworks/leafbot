@@ -2445,6 +2445,9 @@ pub struct PageApp {
     #[serde(default)]
     pub kept: i64,
     pub updated_at: i64,
+    /// Its icon on the Apps page, SVG markup its bot drew; none shows its name's first letter on its bot's colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// `GET /api/apps`: the pages the person saved among their apps, the newest change first.

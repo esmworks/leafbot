@@ -8,6 +8,8 @@
 //! server's. What it keeps with `localStorage` (or `window.openrustbot.storage`) is sent back here and handed to the
 //! page again the next time it opens.
 
+mod icon;
+
 use crate::mcp::{Caller, Tool};
 use crate::api::Failure;
 use crate::{App, new_id, now_ms};
@@ -59,7 +61,9 @@ pub(crate) fn new_token() -> String {
     rand::random::<[u8; 24]>().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-const COLS: &str = "a.id, a.bot, a.name, a.token, a.saved_at, a.updated_at, (SELECT COUNT(*) FROM app_state s WHERE s.app = a.id)";
+const COLS: &str = "a.id, a.bot, a.name, a.token, a.saved_at, a.updated_at, (SELECT COUNT(*) FROM app_state s WHERE s.app = a.id), a.icon";
+/// Where `a.path` comes after [`COLS`].
+const PATH_COL: usize = 8;
 
 fn page_app(r: &sqlx::sqlite::SqliteRow) -> PageApp {
     PageApp {
@@ -70,6 +74,7 @@ fn page_app(r: &sqlx::sqlite::SqliteRow) -> PageApp {
         saved_at: r.get(4),
         updated_at: r.get(5),
         kept: r.get(6),
+        icon: r.get(7),
     }
 }
 
@@ -123,16 +128,18 @@ fn clean_name(name: Option<&str>) -> anyhow::Result<Option<String>> {
 
 /// Keeps the page `rel` of the caller's bot as it is now: the same file stays the same app, with its data. `save`
 /// puts it among the person's apps.
-async fn keep(app: &App, caller: &Caller, rel: &str, page: &str, name: Option<String>, save: bool) -> anyhow::Result<PageApp> {
+async fn keep(app: &App, caller: &Caller, rel: &str, page: &str, name: Option<String>, icon: Option<String>, save: bool) -> anyhow::Result<PageApp> {
     let now = now_ms();
     let mut w = app.hub.writer().await;
     let found: Option<String> =
         sqlx::query_scalar("SELECT id FROM apps WHERE owner = ? AND bot = ? AND path = ?").bind(&caller.person).bind(&caller.bot).bind(rel).fetch_optional(&mut *w).await?;
     let id = match found {
         Some(id) => {
-            sqlx::query("UPDATE apps SET page = ?, name = COALESCE(?, name), saved_at = CASE WHEN ? THEN COALESCE(saved_at, ?) ELSE saved_at END, updated_at = ? WHERE id = ?")
+            // Shown again without an icon, it keeps the one it has.
+            sqlx::query("UPDATE apps SET page = ?, name = COALESCE(?, name), icon = COALESCE(?, icon), saved_at = CASE WHEN ? THEN COALESCE(saved_at, ?) ELSE saved_at END, updated_at = ? WHERE id = ?")
                 .bind(page)
                 .bind(&name)
+                .bind(&icon)
                 .bind(save)
                 .bind(now)
                 .bind(now)
@@ -154,13 +161,14 @@ async fn keep(app: &App, caller: &Caller, rel: &str, page: &str, name: Option<St
                 sqlx::query("DELETE FROM apps WHERE id = ?").bind(&oldest).execute(&mut *w).await?;
             }
             let id = new_id();
-            sqlx::query("INSERT INTO apps (id, owner, bot, path, name, page, token, saved_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            sqlx::query("INSERT INTO apps (id, owner, bot, path, name, page, icon, token, saved_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 .bind(&id)
                 .bind(&caller.person)
                 .bind(&caller.bot)
                 .bind(rel)
                 .bind(name.unwrap_or_else(|| name_of_file(rel)))
                 .bind(page)
+                .bind(&icon)
                 .bind(new_token())
                 .bind(save.then_some(now))
                 .bind(now)
@@ -184,13 +192,25 @@ async fn own_app(app: &App, caller: &Caller, want: &str) -> anyhow::Result<(Page
     let want = want.trim();
     let rows = sqlx::query(&format!("SELECT {COLS}, a.path FROM apps a WHERE a.owner = ? AND a.bot = ?")).bind(&caller.person).bind(&caller.bot).fetch_all(&app.hub.read).await?;
     let name = folded(want);
-    let rows: Vec<_> = rows.iter().filter(|r| folded(&r.get::<String, _>(2)) == name || r.get::<String, _>(7) == want || r.get::<String, _>(0) == want).collect();
+    let rows: Vec<_> = rows.iter().filter(|r| folded(&r.get::<String, _>(2)) == name || r.get::<String, _>(PATH_COL) == want || r.get::<String, _>(0) == want).collect();
     match rows.as_slice() {
-        [one] => Ok((page_app(one), one.get(7))),
+        [one] => Ok((page_app(one), one.get(PATH_COL))),
         [] => bail!("You have no app {want}; apps_list shows yours."),
         _ => bail!("Several of your apps go by {want}; name it by its file."),
     }
 }
+
+/// What a bot is told about an icon it may give with a page.
+const ICON_ABOUT: &str = "Optional: the app's icon on the person's Apps page, as SVG markup drawn whole as a square tile (a \
+                          square viewBox, your own rounded background filling it, a simple bold symbol on it). Shown \
+                          again without one, the page keeps the icon it has.";
+
+/// An icon a bot gave, as kept, or why it was not taken.
+fn checked_icon(raw: &str) -> anyhow::Result<String> {
+    icon::checked(raw).map_err(|why| anyhow::anyhow!("{why}"))
+}
+
+pub(crate) use icon::checked as checked_icon_markup;
 
 // ---- The tools -----------------------------------------------------------------------------------------------------
 
@@ -219,7 +239,8 @@ pub fn tools() -> Vec<Tool> {
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "The .html file, in your folder or relative to it." },
-                    "title": { "type": "string", "description": "What the page is, in the person's language (its app's name)." }
+                    "title": { "type": "string", "description": "What the page is, in the person's language (its app's name)." },
+                    "icon": { "type": "string", "description": ICON_ABOUT }
                 },
                 "required": ["path"]
             }),
@@ -233,9 +254,26 @@ pub fn tools() -> Vec<Tool> {
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "The .html file, in your folder or relative to it." },
-                    "name": { "type": "string", "description": "The app's name, in the person's language." }
+                    "name": { "type": "string", "description": "The app's name, in the person's language." },
+                    "icon": { "type": "string", "description": ICON_ABOUT }
                 },
                 "required": ["path", "name"]
+            }),
+        },
+        Tool {
+            name: "app_icon",
+            description: "Give one of your apps its icon on the person's Apps page, by the app's name or file: SVG markup you \
+                          draw. Use it when the person asks for an icon, or for a new one. Draw it whole as a square tile: \
+                          a square viewBox (viewBox=\"0 0 64 64\"), your own rounded background filling it, and a simple, \
+                          bold symbol of what the app does on it, readable at 76 points. No scripts, no images or fonts \
+                          from addresses, no text longer than a letter or two.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "app": { "type": "string", "description": "The app's name or file." },
+                    "icon": { "type": "string", "description": "The SVG markup." }
+                },
+                "required": ["app", "icon"]
             }),
         },
         Tool {
@@ -258,7 +296,7 @@ pub fn tools() -> Vec<Tool> {
 }
 
 pub fn is_tool(name: &str) -> bool {
-    matches!(name, "show_page" | "app_save" | "apps_list" | "app_data")
+    matches!(name, "show_page" | "app_save" | "app_icon" | "apps_list" | "app_data")
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
@@ -267,12 +305,13 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
         "show_page" => {
             let path = text("path").context("path is needed: the page's .html file")?;
             let title = clean_name(text("title"))?;
+            let icon = text("icon").map(checked_icon).transpose()?;
             let (rel, page) = page_file(app, caller, path).await?;
             // A card needs a turn; checked first so a refused call leaves no page behind.
             if !app.hub.running(&caller.chat).await {
                 bail!("A page is shown while you answer the person in this chat.");
             }
-            let kept = keep(app, caller, &rel, &page, title.clone(), false).await?;
+            let kept = keep(app, caller, &rel, &page, title.clone(), icon, false).await?;
             app.hub.add_card(&caller.chat, CardSpec::Page { title: title.unwrap_or_else(|| kept.name.clone()), app: kept.id.clone(), link: kept.link.clone() }).await?;
             let saved = if kept.saved_at.is_some() { " It is among the person's apps, which now show this version." } else { "" };
             let elsewhere = match (crate::telegram::linked(app, &caller.chat).await, crate::chatapp::linked(app, &caller.chat).await) {
@@ -288,9 +327,16 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
         "app_save" => {
             let path = text("path").context("path is needed: the page's .html file")?;
             let name = clean_name(text("name"))?.context("name is needed")?;
+            let icon = text("icon").map(checked_icon).transpose()?;
             let (rel, page) = page_file(app, caller, path).await?;
-            let kept = keep(app, caller, &rel, &page, Some(name), true).await?;
+            let kept = keep(app, caller, &rel, &page, Some(name), icon, true).await?;
             Ok(format!("Kept {rel} among the person's apps as {}. They open it from their Apps page.", kept.name))
+        }
+        "app_icon" => {
+            let icon = checked_icon(text("icon").context("icon is needed: the SVG markup")?)?;
+            let (a, _) = own_app(app, caller, text("app").context("app is needed")?).await?;
+            sqlx::query("UPDATE apps SET icon = ?, updated_at = ? WHERE id = ?").bind(&icon).bind(now_ms()).bind(&a.id).execute(&mut *app.hub.writer().await).await?;
+            Ok(format!("{} has the new icon; the person sees it on their Apps page.", a.name))
         }
         "apps_list" => {
             let rows = sqlx::query(&format!("SELECT {COLS}, a.path FROM apps a WHERE a.owner = ? AND a.bot = ? ORDER BY a.updated_at DESC"))
@@ -305,7 +351,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 .iter()
                 .map(|r| {
                     let a = page_app(r);
-                    json!({ "name": a.name, "file": r.get::<String, _>(7), "saved": a.saved_at.is_some(), "values": a.kept })
+                    json!({ "name": a.name, "file": r.get::<String, _>(PATH_COL), "saved": a.saved_at.is_some(), "values": a.kept, "icon": a.icon.is_some() })
                 })
                 .collect();
             Ok(json!({ "apps": list }).to_string())

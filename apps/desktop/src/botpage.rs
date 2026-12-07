@@ -470,7 +470,19 @@ fn header(p: &Pal, heading: String, archive: Option<El>, save: Option<El>) -> El
 }
 
 pub(crate) fn page(s: &Host, p: &Pal, header: El, sections: Vec<El>) -> El {
-    let mut body = col().key("bot-page-body").w_full().max_w(PAGE_W).px(24.0).py(24.0).gap(20.0);
+    page_of(s, p, header, sections, Some(PAGE_W))
+}
+
+/// A page whose body takes the whole width, from the left: for a grid that fills what room there is.
+pub(crate) fn wide_page(s: &Host, p: &Pal, header: El, sections: Vec<El>) -> El {
+    page_of(s, p, header, sections, None)
+}
+
+fn page_of(s: &Host, p: &Pal, header: El, sections: Vec<El>, width: Option<f32>) -> El {
+    let mut body = col().key("bot-page-body").w_full().px(24.0).py(24.0).gap(20.0);
+    if let Some(width) = width {
+        body = body.max_w(width);
+    }
     if let Some(said) = &s.said {
         body = body.child(note(p, "said", said));
     }

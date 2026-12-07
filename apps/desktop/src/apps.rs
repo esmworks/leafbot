@@ -9,7 +9,7 @@ use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
-use crate::botpage::page;
+use crate::botpage::wide_page;
 use crate::panels::{self, Loaded, Screen};
 use crate::shell::{CHEVRON_LEFT, EXTERNAL_LINK, LAYOUT_GRID, ROTATE_CW};
 use crate::text::{plural, t};
@@ -194,7 +194,7 @@ pub fn view(s: &Host, p: &Pal, header: El) -> El {
         sections.push(text(t!("apps_grid_hint")).font(type_::LABEL).color(p.muted).wrap());
         sections.push(grid);
     }
-    page(s, p, header, sections)
+    wide_page(s, p, header, sections)
 }
 
 /// An app on the grid, the way the computer shows its own: a lit square in its bot's colour with the name's first
@@ -207,6 +207,9 @@ fn tile(s: &Host, p: &Pal, a: &PageApp) -> El {
     if a.kept > 0 {
         about.push(plural!("apps_kept", a.kept));
     }
+    if let Some(drawn) = a.icon.as_deref().and_then(icon_pixels) {
+        return tile_of(p, a, &about, el().key("app-mark").w(TILE_MARK).h(TILE_MARK).radius(TILE_MARK * 0.22).pixels(&drawn));
+    }
     let mark = el()
         .key("app-mark")
         .w(TILE_MARK)
@@ -218,6 +221,32 @@ fn tile(s: &Host, p: &Pal, a: &PageApp) -> El {
         .shadow(1.0, 3.0, Color::BLACK.alpha(0.18))
         .center()
         .child(text(letter).font(TextStyle::new(32.0, 600.0)).color(Color::WHITE));
+    tile_of(p, a, &about, mark)
+}
+
+/// The icon its bot drew, drawn once at a size that stays sharp on any screen; none when it does not draw, so the
+/// tile shows its letter instead of an empty square.
+fn icon_pixels(svg: &str) -> Option<rune::Pixels> {
+    use std::collections::HashMap;
+    use std::hash::{Hash, Hasher};
+    thread_local! {
+        static DRAWN: std::cell::RefCell<HashMap<u64, Option<rune::Pixels>>> = Default::default();
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    svg.hash(&mut h);
+    let key = h.finish();
+    DRAWN.with_borrow_mut(|drawn| {
+        drawn
+            .entry(key)
+            .or_insert_with(|| {
+                let px = (TILE_MARK * 3.0) as u32;
+                rune::image::svg_rgba(svg.as_bytes(), px).ok().map(|(w, h, rgba)| rune::Pixels::from_rgba(w, h, rgba))
+            })
+            .clone()
+    })
+}
+
+fn tile_of(p: &Pal, a: &PageApp, about: &[String], mark: El) -> El {
     let (id, link, name) = (a.id.clone(), a.link.clone(), a.name.clone());
     col()
         .key(format!("app-{}", a.id))
@@ -278,4 +307,14 @@ pub fn card(s: &Host, p: &Pal, body: El, title: &str, app: &str, link: &str) -> 
         .child(save)
         .child(button(p, &format!("page-open-{app}"), t!("apps_open"), Variant::Submit, None, true).on_press(move |s: &mut Host| s.open_page(&link, &name)));
     body.child(head).child(foot)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_drawn_icon_becomes_a_picture_and_a_broken_one_none() {
+        let drawn = super::icon_pixels("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" fill=\"#2b8152\"/></svg>");
+        assert_eq!(drawn.map(|p| p.size()), Some((228, 228)));
+        assert!(super::icon_pixels("<svg nope").is_none());
+    }
 }

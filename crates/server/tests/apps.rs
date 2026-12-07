@@ -158,6 +158,16 @@ async fn a_page_a_bot_shows_opens_sandboxed_keeps_its_data_and_joins_the_apps() 
     ok(&s, k, "app_save", json!({ "path": "teklif.html", "name": "Teklif" })).await;
     assert_eq!(saved(&s).await.apps.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), vec!["Teklif", "Harcama takibi"]);
 
+    // The bot draws an icon for an app; one that would not draw as a picture is refused with what to change, and
+    // showing the page again without one keeps it.
+    let why = refused(&s, k, "app_icon", json!({ "app": "Teklif", "icon": "<svg><script>x()</script></svg>" })).await;
+    assert!(why.contains("viewBox"), "{why}");
+    let drawn = "<svg viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#2b8152\"/></svg>";
+    ok(&s, k, "app_icon", json!({ "app": "teklif", "icon": drawn })).await;
+    ok(&s, k, "app_save", json!({ "path": "teklif.html", "name": "Teklif" })).await;
+    let teklif = saved(&s).await.apps.into_iter().find(|a| a.name == "Teklif").unwrap();
+    assert!(teklif.icon.as_deref().is_some_and(|i| i.starts_with("<svg xmlns=") && i.contains("#2b8152")), "{:?}", teklif.icon);
+
     // Only its person deletes it; with it go its data and its address.
     assert_eq!(s.http("DELETE", &format!("/api/apps/{app}"), None, &[("Authorization", "Bearer nope")]).await.0, 401);
     assert_eq!(s.http("DELETE", &format!("/api/apps/{app}"), None, &[]).await.0, 204);

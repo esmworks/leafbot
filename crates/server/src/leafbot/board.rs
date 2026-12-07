@@ -54,6 +54,8 @@ pub struct ImportApp {
     pub created_at: i64,
     /// Key and text value, as the page's `localStorage` holds them.
     pub kept: Vec<(String, String)>,
+    /// The icon its bot drew, when it still draws as one here.
+    pub icon: Option<String>,
 }
 
 /// Tasks and apps by whose they are, as the person's id in Leaf Bot.
@@ -155,6 +157,7 @@ pub(super) fn read(unpacked: &Unpacked, open: &Opener, owner: &str, people: &Has
             archived: a.get("archivedAt").is_some_and(|v| !v.is_null()),
             created_at: millis(a.get("createdAt")).unwrap_or_else(crate::now_ms),
             kept: kept.remove(&id).unwrap_or_default(),
+            icon: str_of(&a, "icon").and_then(|i| crate::apps::checked_icon_markup(&i).ok()),
             id,
         }));
     }
@@ -234,7 +237,7 @@ pub(super) async fn write(app: &crate::App, owner: &str, tasks: &[&ImportTask], 
         }
         // The same page of the same bot shown here since is that app already.
         let done = sqlx::query(
-            "INSERT OR IGNORE INTO apps (id, owner, bot, path, name, page, token, saved_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO apps (id, owner, bot, path, name, page, icon, token, saved_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&a.id)
         .bind(owner)
@@ -242,6 +245,7 @@ pub(super) async fn write(app: &crate::App, owner: &str, tasks: &[&ImportTask], 
         .bind(&a.path)
         .bind(&a.name)
         .bind(&a.page)
+        .bind(&a.icon)
         .bind(crate::apps::new_token())
         .bind((!a.archived).then_some(a.created_at))
         .bind(a.created_at)

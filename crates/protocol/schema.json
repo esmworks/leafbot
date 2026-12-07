@@ -4623,6 +4623,13 @@
         "updatedAt": {
           "type": "integer",
           "format": "int64"
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Its icon on the Apps page, SVG markup its bot drew; none shows its name's first letter on its bot's colour."
         }
       },
       "required": [

@@ -3068,8 +3068,10 @@ public struct PageApp: Codable, Sendable, Equatable {
     /// How many values the page keeps.
     public var kept: Int64?
     public var updatedAt: Int64
+    /// Its icon on the Apps page, SVG markup its bot drew; none shows its name's first letter on its bot's colour.
+    public var icon: String?
 
-    public init(id: String, bot: String? = nil, name: String, link: String, savedAt: Int64? = nil, kept: Int64? = nil, updatedAt: Int64) {
+    public init(id: String, bot: String? = nil, name: String, link: String, savedAt: Int64? = nil, kept: Int64? = nil, updatedAt: Int64, icon: String? = nil) {
         self.id = id
         self.bot = bot
         self.name = name
@@ -3077,6 +3079,7 @@ public struct PageApp: Codable, Sendable, Equatable {
         self.savedAt = savedAt
         self.kept = kept
         self.updatedAt = updatedAt
+        self.icon = icon
     }
 }
 
