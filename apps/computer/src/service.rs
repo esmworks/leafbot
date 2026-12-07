@@ -345,12 +345,12 @@ async fn wait_gone(gone: tokio::task::JoinHandle<()>) {
 
 /// Listens on the socket until the container stops.
 pub async fn serve(socket: &Path, data: PathBuf, max: usize) -> anyhow::Result<()> {
-    let ready = sandbox::self_check().await;
+    std::fs::create_dir_all(data.join("volumes"))?;
+    let ready = sandbox::self_check(&data).await;
     match &ready {
         Ok(()) => eprintln!("orb-computer: sandboxes can start here; at most {max} at once"),
         Err(why) => eprintln!("orb-computer: computers cannot start here: {why}"),
     }
-    std::fs::create_dir_all(data.join("volumes"))?;
     if let Some(dir) = socket.parent() {
         std::fs::create_dir_all(dir)?;
     }

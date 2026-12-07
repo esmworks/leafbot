@@ -89,7 +89,9 @@ pub struct Desk {
     pub card_shown: Cell<bool>,
     /// Whether the server can run computers, once asked: every bot has one where it can, and none where it cannot.
     pub available: Cell<Option<bool>>,
-    asked: Cell<bool>,
+    /// When it was last asked. It is asked again after a while: a request that failed leaves no answer, and a
+    /// server can gain or lose what runs its computers while the app stays open.
+    asked: Cell<Option<std::time::Instant>>,
 }
 
 impl Default for Desk {
@@ -106,7 +108,7 @@ impl Default for Desk {
             drawn: Cell::new((SCREEN_W, SCREEN_H)),
             card_shown: Cell::new(false),
             available: Cell::new(None),
-            asked: Cell::new(false),
+            asked: Cell::new(None),
         }
     }
 }
@@ -310,20 +312,20 @@ impl Host {
 
 // ---- The card in the bot's panel ---------------------------------------------------------------------------------
 
+/// How long the server's answer on whether it can run computers is kept before it is asked again.
+const ASK_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// The bot's computer in its panel, for a bot that has one.
 pub fn card(s: &Host, p: &Pal, bot: &Bot) -> Option<El> {
     if bot.computer != Some(true) {
         return None;
     }
-    match s.desk.available.get() {
-        Some(true) => {}
-        Some(false) => return None,
-        None => {
-            if !s.desk.asked.replace(true) {
-                s.load_computer_status(String::new());
-            }
-            return None;
-        }
+    if s.desk.asked.get().is_none_or(|at| at.elapsed() >= ASK_AGAIN_AFTER) {
+        s.desk.asked.set(Some(std::time::Instant::now()));
+        s.load_computer_status(String::new());
+    }
+    if s.desk.available.get() != Some(true) {
+        return None;
     }
     s.desk.card_shown.set(true);
     s.watch_screen(&bot.id);

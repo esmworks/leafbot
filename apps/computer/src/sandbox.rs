@@ -210,28 +210,39 @@ fn tail(log: &Path) -> String {
     lines.into_iter().rev().collect::<Vec<_>>().join(" / ")
 }
 
-/// Whether sandboxes can start here: bubblewrap with its own user and network, and the device pasta needs. Asked
-/// once, at start; the answer is what `version` gives, so a server reads a host where they cannot start as one
-/// without computers.
-pub async fn self_check() -> Result<(), String> {
+/// Whether sandboxes can start here, found by starting one the way a computer starts, with its own network, and
+/// running a command in it: a host may let bubblewrap make a user namespace and still refuse a step after it (a host
+/// name, joining the namespaces). Asked once, at start; the answer is what `version` gives, so a server reads a host
+/// where they cannot start as one without computers.
+pub async fn self_check(data: &Path) -> Result<(), String> {
     if !Path::new("/dev/net/tun").exists() {
         return Err("/dev/net/tun is not in the computer service's container".into());
     }
-    let out = Command::new("bwrap")
-        .args(["--unshare-user", "--unshare-net", "--unshare-pid", "--ro-bind", "/", "/", "--proc", "/proc", "--", "/bin/true"])
+    // A name no container can have, so the trial cannot meet a bot's computer.
+    let home = data.join(".self-check-home");
+    let result = try_a_sandbox(data, &home).await;
+    let _ = std::fs::remove_dir_all(&home);
+    result
+}
+
+async fn try_a_sandbox(data: &Path, home: &Path) -> Result<(), String> {
+    let sandbox = Sandbox::start(data, &data.join("run"), ".self-check", home, environment(&[]), &["sleep".into(), "60".into()])
+        .await
+        .map_err(|e| format!("a sandbox cannot start here (is the container's AppArmor profile one that allows user namespaces, and its seccomp profile the one beside the compose file?): {e:#}"))?;
+    let command = ["/bin/sh".to_owned(), "-c".into(), "hostname; i=0; until ip -brief addr show eth0 | grep -q '[0-9]\\.' || [ $i -gt 30 ]; do i=$((i + 1)); sleep 0.1; done; ip -brief addr show eth0".into()];
+    let out = Command::new("nsenter")
+        .args(exec_args(sandbox.pid, &sandbox.env, &[], None, &command))
         .stdin(Stdio::null())
         .output()
-        .await
-        .map_err(|e| format!("bubblewrap cannot be started: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "bubblewrap cannot make a sandbox here (is the container's AppArmor profile one that allows user namespaces?): {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+        .await;
+    sandbox.stop(Duration::from_secs(1)).await;
+    let out = out.map_err(|e| format!("nsenter cannot be started: {e}"))?;
+    let said = String::from_utf8_lossy(&out.stdout);
+    if !out.status.success() || said.lines().next() != Some("computer") {
+        return Err(format!("a command cannot run in a sandbox here: {}{}", said.trim(), String::from_utf8_lossy(&out.stderr).trim()));
     }
-    let pasta = Command::new("pasta").arg("--version").stdin(Stdio::null()).output().await;
-    if pasta.is_err() {
-        return Err("pasta is not installed".into());
+    if !said.contains("eth0") {
+        return Err("a sandbox gets no network here: pasta did not give it one".into());
     }
     Ok(())
 }
