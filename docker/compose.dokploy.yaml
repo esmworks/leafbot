@@ -24,8 +24,8 @@ services:
   # The bots' computers: each bot's desktop in a bubblewrap sandbox of its own, in this one container, with no
   # privilege and no Docker socket. The server reaches it only through the socket in the volume they share; it is on a
   # network of its own, with the internet the desktops browse and nothing of the server's. Its AppArmor profile lets it
-  # open user namespaces, which Ubuntu 23.10 and later refuse to containers otherwise: load docker/apparmor/
-  # openrustbot-userns on the host once (see the README) before the first deploy. seccomp.json is Docker's default
+  # open user namespaces, which Ubuntu 23.10 and later refuse to containers otherwise: docker/apparmor/leafbot-userns,
+  # loaded on the host once (see the README) unless Leaf Bot's installer already did. seccomp.json is Docker's default
   # with the calls bubblewrap, pasta and nsenter make. /dev/net/tun is pasta's, which gives each sandbox its network.
   computer:
     build:
@@ -36,7 +36,7 @@ services:
       - no-new-privileges:true
       - seccomp=./seccomp.json
       - systempaths=unconfined
-      - apparmor=${OPENRUSTBOT_APPARMOR:-openrustbot-userns}
+      - apparmor=${OPENRUSTBOT_APPARMOR:-leafbot-userns}
     cap_drop: [ALL]
     devices:
       - /dev/net/tun:/dev/net/tun

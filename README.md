@@ -93,11 +93,12 @@ files or reach another's browser. The server gives the service the same commands
 `orb-docker` and a socket in the `computer-socket` volume; the bots' files are in the `computer-data` volume.
 
 The service's container must be able to open user namespaces, which Ubuntu 23.10 and later refuse to containers unless
-an AppArmor profile allows it. Load the profile on the host once, before the first deploy that has the service:
+an AppArmor profile allows it: `leafbot-userns`. A host where Leaf Bot was installed before has it; on another, load it
+once, before the first deploy that has the service:
 
 ```bash
-sudo install -m 0644 docker/apparmor/openrustbot-userns /etc/apparmor.d/openrustbot-userns
-sudo apparmor_parser -r /etc/apparmor.d/openrustbot-userns
+sudo install -m 0644 docker/apparmor/leafbot-userns /etc/apparmor.d/leafbot-userns
+sudo apparmor_parser -r /etc/apparmor.d/leafbot-userns
 ```
 
 A host without AppArmor sets `OPENRUSTBOT_APPARMOR=unconfined` in the Environment tab instead. At most
