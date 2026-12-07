@@ -2155,6 +2155,13 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
 
+/// How the windows rasterise text. Rune's macOS default grows every glyph the way CoreText's font smoothing does, which
+/// on the light theme turns dark body text heavy and soft-edged; without that growth the text keeps its design weight
+/// and reads crisp, as a web page with `-webkit-font-smoothing: antialiased` does. Other systems keep Rune's default.
+fn text_rendering() -> rune::FontSmoothing {
+    if cfg!(target_os = "macos") { rune::FontSmoothing::Off } else { rune::FontSmoothing::default() }
+}
+
 /// The menu-bar icon: the logo's face as a whole circle, black on clear, which macOS tints for light and dark menu
 /// bars. The image is drawn at the bar's height (22 pt), so the 44 px one lands pixel for pixel on a Retina screen; a
 /// smaller one would be scaled up and blur.
@@ -2209,6 +2216,7 @@ fn main() {
     let mut app = App::new(spec)
         .titlebar(rune::Titlebar::new(shell::TOP_ROW))
         .gpu_backend(rune::GpuBackend::Metal)
+        .font_smoothing(text_rendering())
         .settle_ready(Duration::from_secs(60), Host::ready)
         .on_focus(|s: &mut Host, focused, _| {
             s.window_focused = focused;
