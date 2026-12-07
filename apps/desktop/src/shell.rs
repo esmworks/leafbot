@@ -1624,7 +1624,12 @@ fn person(s: &Host, p: &Pal) -> El {
                     .children(under.map(|r| text(r).font(style(13.0, 400.0)).color(p.muted).truncate())),
             )
             .child(icon(&CHEVRONS_UP_DOWN, 16.0).color(p.muted))
-            .on_press(|s: &mut Host| s.account_menu = !s.account_menu),
+            .on_press(|s: &mut Host| {
+                s.account_menu = !s.account_menu;
+                if s.account_menu {
+                    s.check_here();
+                }
+            }),
     )
 }
 
@@ -1691,7 +1696,9 @@ pub fn account_menu(s: &Host, p: &Pal) -> Option<El> {
                 .pb(2.0)
                 .child(text(if s.switching { t!("shell_server_opening") } else { t!("shell_servers") }).font(style(12.0, 500.0)).color(p.muted)),
         )
-        .child(server(Open::Here, &MONITOR, t!("shell_this_computer").into()));
+        // This computer's server only while it runs, or while the window is on it: a stopped one is started again from
+        // Settings > Bağlantı, where its row stays.
+        .children((s.open == Open::Here || s.settings.here_running == Some(true)).then(|| server(Open::Here, &MONITOR, t!("shell_this_computer").into())));
     if s.open == Open::Given {
         menu = menu.child(server(Open::Given, &SERVER, s.server_name(&Open::Given)));
     }

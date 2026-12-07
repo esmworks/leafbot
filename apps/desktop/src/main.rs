@@ -759,7 +759,10 @@ impl Host {
                                 }
                             }
                         }
-                        Some("account") => self.account_menu = true,
+                        Some("account") => {
+                            self.account_menu = true;
+                            self.check_here();
+                        }
                         Some("new-bot") => self.open_new_bot(),
                         Some("group-new") => self.open_group_form(None),
                         Some("group-edit") => {
@@ -1060,6 +1063,10 @@ impl Host {
         if let Some(m) = &self.model_menu
             && !(self.settings.providers.is_some() && self.model_lists.get(&m.viewed).is_some_and(|l| l.is_some()))
         {
+            return false;
+        }
+        // The account menu waits to know whether this computer's server runs.
+        if self.account_menu && self.settings.here_running.is_none() {
             return false;
         }
         let pairing = arg("--open").as_deref() == Some("pair");
