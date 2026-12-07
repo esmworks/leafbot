@@ -1,6 +1,7 @@
 //! The server's sign-ins to the people's subscriptions, started from the desktop app: Claude Code to Claude, Codex to
 //! ChatGPT, Antigravity to Google ([`engine::sign_in`]). Each CLI keeps one login on the server for every bot on it,
-//! so only the owner and the admins see and change them. One sign-in per CLI runs at a time; it ends when it is done,
+//! so only the owner and the admins start or end them and see the page and code a sign-in shows; everyone sees which
+//! are signed in, so the model menu offers only the engines that can answer. One sign-in per CLI runs at a time; it ends when it is done,
 //! fails, is cancelled or a new one replaces it.
 
 use crate::access::Caller;
@@ -127,12 +128,16 @@ async fn subscription(app: &App, (id, name, cli_name): (&'static str, &'static s
     }
 }
 
-/// `GET /api/subscriptions`.
+/// `GET /api/subscriptions`: for someone other than the owner or an admin, without a sign-in under way.
 pub async fn list_route(State(app): State<Arc<App>>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<Vec<Subscription>>, Failure> {
-    managers_only(&caller)?;
+    let manager = managers_only(&caller).is_ok();
     let mut out = vec![];
     for k in KINDS {
-        out.push(subscription(&app, k).await);
+        let mut one = subscription(&app, k).await;
+        if !manager {
+            one.sign_in = None;
+        }
+        out.push(one);
     }
     Ok(Json(out))
 }

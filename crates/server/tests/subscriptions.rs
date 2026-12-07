@@ -129,7 +129,7 @@ async fn the_owner_signs_codex_in_with_a_device_code_and_claude_with_a_pasted_co
 }
 
 #[tokio::test]
-async fn someone_who_is_not_the_owner_or_an_admin_does_not_reach_them() {
+async fn someone_who_is_not_the_owner_or_an_admin_sees_which_are_signed_in_and_nothing_more() {
     use sha2::Digest;
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -144,7 +144,11 @@ async fn someone_who_is_not_the_owner_or_an_admin_does_not_reach_them() {
         .await
         .unwrap();
     let ada = [("Authorization", "Bearer d-ada.ada-secret")];
-    assert_eq!(s.http("GET", "/api/subscriptions", None, &ada).await.0, 403);
+    let (status, body) = s.http("GET", "/api/subscriptions", None, &ada).await;
+    assert_eq!(status, 200, "{body}");
+    let seen: Vec<Subscription> = serde_json::from_str(&body).unwrap();
+    assert_eq!(seen.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["claude", "codex", "antigravity"]);
+    assert!(seen.iter().all(|x| x.sign_in.is_none()));
     assert_eq!(s.http("POST", "/api/subscriptions/codex/sign-in", None, &ada).await.0, 403);
     assert_eq!(s.http("POST", "/api/subscriptions/claude/code", Some(r#"{"code":"x"}"#), &ada).await.0, 403);
     assert_eq!(s.http("DELETE", "/api/subscriptions/claude/sign-in", None, &ada).await.0, 403);

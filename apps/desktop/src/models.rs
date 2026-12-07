@@ -93,6 +93,10 @@ impl Host {
         let viewed = connection_of(bot);
         self.model_menu = Some(ModelMenu { bot: bot.id.clone(), viewed: viewed.clone(), effort_open: false });
         self.read_agents();
+        // Which subscriptions are signed in, asked each time since a sign-in can change it; a server without the
+        // question leaves every engine in the menu.
+        let api = self.api.clone();
+        self.spawn(async move { api.subscriptions().await.ok().map(|list| crate::Incoming::Panel(Loaded::Subscriptions(list))) });
         if self.settings.providers.is_none() {
             let api = self.api.clone();
             self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
@@ -276,10 +280,13 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
     let menu = s.model_menu.as_ref()?;
     let bot = s.store.bots().iter().find(|b| b.id == menu.bot)?;
     let current = connection_of(bot);
-    // Claude, Codex, the other coding agents the server has, the providers with a key, and the bot's own agent or
-    // provider even without one, so its model shows; an agent the server lacks could not answer, so it is left out.
-    let mut rail: Vec<(String, String)> = vec![(CLAUDE.into(), "Claude".into()), (CODEX.into(), "Codex".into())];
-    for agent in s.settings.agents.iter().flatten().filter(|a| a.installed || a.id == current) {
+    // Claude, ChatGPT (Codex), the other coding agents the server has, the providers with a key, and the bot's own
+    // agent or provider even without one, so its model shows. An agent the server lacks, or whose subscription is not
+    // signed in, could not answer, so it is left out.
+    let signed_out = |id: &str| id != current && s.settings.subs.list.iter().flatten().any(|x| x.id == id && !x.signed_in);
+    let mut rail: Vec<(String, String)> =
+        [(CLAUDE, "Claude"), (CODEX, "ChatGPT")].into_iter().filter(|(id, _)| !signed_out(id)).map(|(id, name)| (id.into(), name.into())).collect();
+    for agent in s.settings.agents.iter().flatten().filter(|a| (a.installed || a.id == current) && !signed_out(&a.id)) {
         let name = if agent.installed { agent.name.clone() } else { t!("models_not_installed", name = agent.name) };
         rail.push((agent.id.clone(), name));
     }
