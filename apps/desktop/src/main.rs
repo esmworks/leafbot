@@ -1679,13 +1679,16 @@ fn setup(s: &mut Host, waker: Waker) {
         {
             rt.spawn(watch_local_server(data, notes.clone()));
         }
-        // On a saved server, this computer's server still runs, as it would have had the app opened on it, so its
-        // bots and routines do not stop because another server was open when the app was last quit.
+        // On a saved server, this computer's server still runs when it has work of its own (a routine, a follow-up,
+        // a chat app or leafbot.app link), so that work does not stop because another server was open when the app
+        // was last quit. One with nothing to run stops again at once rather than sit idle in memory; opening "Bu
+        // bilgisayar" starts it as usual.
         if matches!(s.open, servers::Open::Remote(_)) && !headless {
             rt.spawn(async {
                 let _one_at_a_time = RESTARTING.lock().await;
-                match client::local::join_or_start(&local_data_dir(), &client::local::server_bin(), &[]).await {
-                    Ok(local) => *STARTED.lock().unwrap() = local.stop_on_quit,
+                match client::local::join_or_start_with_work(&local_data_dir(), &client::local::server_bin()).await {
+                    Ok(Some(local)) => *STARTED.lock().unwrap() = local.stop_on_quit,
+                    Ok(None) => {}
                     Err(e) => tracing_note(&format!("this computer's server did not start: {e:#}")),
                 }
             });

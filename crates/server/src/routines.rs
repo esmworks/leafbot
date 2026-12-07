@@ -71,7 +71,7 @@ const WATCH_READ: Duration = Duration::from_secs(20);
 
 const COLUMNS: &str = "id, bot, chat, name, prompt, schedule, timezone, enabled, next_run_at, last_run_at, owner, steps, settings, webhook, layout, notes";
 /// Routines of people removed from the server wait; their runs come again if the person does.
-const RUNNABLE: &str = "owner NOT IN (SELECT id FROM people WHERE removed_at IS NOT NULL)";
+pub(crate) const RUNNABLE: &str = "owner NOT IN (SELECT id FROM people WHERE removed_at IS NOT NULL)";
 
 fn from_row(r: &sqlx::sqlite::SqliteRow) -> anyhow::Result<(String, Routine)> {
     let routine = Routine {
