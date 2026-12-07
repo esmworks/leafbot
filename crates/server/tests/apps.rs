@@ -185,3 +185,45 @@ async fn a_page_a_bot_shows_opens_sandboxed_keeps_its_data_and_joins_the_apps() 
     assert!(req.starts_with("HTTP/1.1 403"), "{req}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_bot_sees_the_apps_other_bots_made_and_gives_them_icons_but_not_their_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let maker = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let (status, body) = s.http("POST", "/api/bots", Some(&json!({ "name": "Kahya", "engine": "claude" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let other: protocol::Created = serde_json::from_str(&body).unwrap();
+    let helper = s.app.mcp_keys.issue(server::mcp::Caller { chat: other.chat.id.clone(), bot: other.bot.id.clone(), person: row.owner.clone() });
+
+    // Nothing kept yet: the helper says the person has no apps, not only that it made none.
+    let none = ok(&s, &helper, "apps_list", json!({})).await;
+    assert!(none.contains("The person has no apps yet"), "{none}");
+
+    // The first bot keeps one app and leaves another as a page only it has shown.
+    let folder = dir.path().join("workspaces").join(&row.bot.id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("hesap.html"), "<p>hesap</p>").unwrap();
+    std::fs::write(folder.join("taslak.html"), "<p>taslak</p>").unwrap();
+    ok(&s, &maker, "app_save", json!({ "path": "hesap.html", "name": "Hesap Makinesi" })).await;
+
+    // The helper sees the kept one, with who made it, and not the other bot's own pages.
+    let list: Value = serde_json::from_str(&ok(&s, &helper, "apps_list", json!({})).await).unwrap();
+    assert_eq!(list["apps"], json!([]));
+    assert_eq!(list["by_other_bots"], json!([{ "name": "Hesap Makinesi", "bot": row.bot.name, "icon": false }]));
+
+    // It draws that app's icon; the person's Apps page shows it.
+    let drawn = "<svg viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#3a6ea5\"/></svg>";
+    ok(&s, &helper, "app_icon", json!({ "app": "hesap makinesi", "icon": drawn })).await;
+    let kept = saved(&s).await.apps.into_iter().find(|a| a.name == "Hesap Makinesi").unwrap();
+    assert!(kept.icon.as_deref().is_some_and(|i| i.contains("#3a6ea5")), "{:?}", kept.icon);
+    let list: Value = serde_json::from_str(&ok(&s, &helper, "apps_list", json!({})).await).unwrap();
+    assert_eq!(list["by_other_bots"][0]["icon"], true);
+
+    // What the app keeps stays with the bot that made it.
+    let why = refused(&s, &helper, "app_data", json!({ "app": "Hesap Makinesi" })).await;
+    assert!(why.contains("You have no app"), "{why}");
+    s.shutdown().await;
+}
