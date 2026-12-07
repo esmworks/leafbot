@@ -155,5 +155,7 @@
   "settings_you_tag": "you",
   "settings_zoom": "Interface size",
   "settings_zoom_hint": "Makes the whole app larger or smaller on this device.",
-  "settings_zoom_percent": "{{value}}%"
+  "settings_zoom_percent": "{{value}}%",
+  "settings_section_subscriptions": "Subscriptions",
+  "settings_words_subscriptions": "claude chatgpt codex gemini google antigravity sign in login subscription"
 }

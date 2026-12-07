@@ -155,5 +155,7 @@
   "settings_you_tag": "siz",
   "settings_zoom": "Arayüz boyutu",
   "settings_zoom_hint": "Bu cihazda tüm uygulamayı büyütür ya da küçültür.",
-  "settings_zoom_percent": "%{{value}}"
+  "settings_zoom_percent": "%{{value}}",
+  "settings_section_subscriptions": "Abonelikler",
+  "settings_words_subscriptions": "claude chatgpt codex gemini google antigravity giriş oturum abonelik"
 }

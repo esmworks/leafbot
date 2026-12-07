@@ -144,17 +144,21 @@ struct Args {
     /// installs the version it was tested with into the data folder.
     #[arg(long, env = "OPENRUSTBOT_CODEZAL_BIN")]
     codezal_bin: Option<PathBuf>,
-    /// The `codex` executable for bots on the Codex engine. Not installed by the server: without it `codex` is
-    /// looked up on the PATH, and a turn says so when it is not there.
+    /// The `codex` executable for bots on the Codex engine. Installed into the data folder at the pinned version when
+    /// not given.
     #[arg(long, env = "OPENRUSTBOT_CODEX_BIN")]
     codex_bin: Option<PathBuf>,
     /// The folder holding Codex's login (`auth.json`); the server user's own `~/.codex` when not given. Bots do
     /// not run in it: only the login is taken from it.
     #[arg(long, env = "OPENRUSTBOT_CODEX_HOME")]
     codex_home: Option<PathBuf>,
-    /// The executable of another coding agent (OpenCode, Gemini CLI, Kimi Code, Cursor, GitHub Copilot) as
-    /// `agent=path`, repeatable. Never installed by the server: without one the agent is looked up on the PATH, and
-    /// is reported as not installed when it is not there.
+    /// Whether Codex holds a bot's commands in its own sandbox, which on Linux needs bubblewrap. Turn it off only
+    /// where bubblewrap cannot run and something else is the boundary, as the container is in the Docker image.
+    #[arg(long, env = "OPENRUSTBOT_CODEX_SANDBOX", default_value_t = true, action = clap::ArgAction::Set)]
+    codex_sandbox: bool,
+    /// The executable of another coding agent (OpenCode, Gemini CLI, Kimi Code, Cursor, GitHub Copilot, Antigravity)
+    /// as `agent=path`, repeatable. Without one the agent is looked up on the PATH, and is reported as not installed
+    /// when it is not there; Antigravity alone is installed into the data folder at the pinned version instead.
     #[arg(long = "agent-bin", env = "OPENRUSTBOT_AGENT_BINS", value_name = "AGENT=PATH", value_delimiter = ',', value_parser = agent_bin)]
     agent_bins: Vec<(String, PathBuf)>,
     /// The key provider keys are sealed with (32 bytes, base64). Without it, `<data-dir>/secret-key`, made on first
@@ -324,6 +328,10 @@ async fn serve(args: Args) -> anyhow::Result<()> {
     let real = matches!(args.engine, EngineArg::Claude);
     let claude_bin = cli("claude", args.claude_bin, real);
     let codezal_bin = cli("codezal", args.codezal_bin, real);
+    let codex_bin = cli("codex", args.codex_bin, real);
+    let mut agent_bins: std::collections::HashMap<String, PathBuf> = args.agent_bins.into_iter().collect();
+    let antigravity = cli("antigravity", agent_bins.remove("antigravity"), real);
+    agent_bins.insert("antigravity".into(), antigravity);
     let engine = match args.engine {
         EngineArg::Script => server::EngineChoice::Script,
         EngineArg::Claude => server::EngineChoice::Claude(engine::claude::ClaudeConfig {
@@ -347,8 +355,8 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         idle_close: std::time::Duration::from_secs(args.idle_secs),
         access_key: None,
         codezal: engine::codezal::CodezalConfig { bin: codezal_bin, transcript: None },
-        codex: engine::codex::CodexConfig { bin: args.codex_bin.unwrap_or_else(|| "codex".into()), login_home: args.codex_home, transcript: None },
-        agents: engine::agents::AgentsConfig { bins: args.agent_bins.into_iter().collect(), ..Default::default() },
+        codex: engine::codex::CodexConfig { bin: codex_bin, login_home: args.codex_home, transcript: None, own_sandbox: args.codex_sandbox },
+        agents: engine::agents::AgentsConfig { bins: agent_bins, ..Default::default() },
         secret_key: args.secret_key,
         public_url: args.public_url,
         access_poll: std::time::Duration::from_secs(60),

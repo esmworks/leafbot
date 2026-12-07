@@ -303,5 +303,9 @@
   "tools_bad_name": "{name} is not a tool name: one name a line, of letters, digits, _ . - and at most one * at the end.",
   "voice_name": "A voice's name is one line of at most 100 characters.",
   "computer_sleep_range": "A computer is put to sleep after 5 to 1440 minutes.",
-  "computer_sleep_local_only": "Only the computers of the server on this computer can be set to sleep sooner or later; a server elsewhere puts them to sleep after 30 minutes."
+  "computer_sleep_local_only": "Only the computers of the server on this computer can be set to sleep sooner or later; a server elsewhere puts them to sleep after 30 minutes.",
+  "no_such_subscription": "No such subscription.",
+  "subscriptions_managers_only": "Only the owner and the admins see and change the server's subscriptions.",
+  "subscription_not_installed": "{cli} is not on the server yet. It is downloaded when the server starts; try again in a few minutes.",
+  "subscription_no_sign_in": "No sign-in is under way; start it again."
 }

@@ -1,0 +1,174 @@
+//! The server's sign-ins to the people's subscriptions, started from the desktop app: Claude Code to Claude, Codex to
+//! ChatGPT, Antigravity to Google ([`engine::sign_in`]). Each CLI keeps one login on the server for every bot on it,
+//! so only the owner and the admins see and change them. One sign-in per CLI runs at a time; it ends when it is done,
+//! fails, is cancelled or a new one replaces it.
+
+use crate::access::Caller;
+use crate::api::{Body, Failure, bad, body};
+use crate::{App, EngineChoice};
+use axum::Json;
+use axum::extract::{Path as UrlPath, State};
+use axum::http::StatusCode;
+use engine::sign_in::{Prompt, SignIn, State as Step};
+use i18n::{Key, Text};
+use protocol::ErrorCode;
+use protocol::subscription::{SignInCode, SignInState, Subscription};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// The CLIs, by the engine that uses each: its id, the subscription and the CLI.
+const KINDS: [(&str, &str, &str); 3] = [("claude", "Claude", "Claude Code"), ("codex", "ChatGPT", "Codex"), ("antigravity", "Google", "Antigravity")];
+
+/// The sign-ins under way, by CLI.
+#[derive(Default)]
+pub struct SignIns(tokio::sync::Mutex<HashMap<&'static str, SignIn>>);
+
+/// Where a CLI is and where its login goes, as the engines run it.
+enum Cli {
+    Claude { bin: PathBuf, config_dir: Option<PathBuf> },
+    Codex { bin: PathBuf, login_home: PathBuf },
+    Antigravity { bin: PathBuf, home: PathBuf },
+    /// Not on this server: the script engine runs, the CLI is not downloaded yet, or there is no home folder.
+    Missing,
+}
+
+fn cli(app: &App, id: &str) -> Cli {
+    let present = |bin: &Path| if bin.components().count() > 1 { engine::platform::runs(bin) } else { on_path(bin) };
+    match id {
+        "claude" => match &app.config.engine {
+            EngineChoice::Claude(c) if present(&c.bin) => Cli::Claude { bin: c.bin.clone(), config_dir: c.config_dir.clone() },
+            _ => Cli::Missing,
+        },
+        "codex" if present(&app.config.codex.bin) => {
+            Cli::Codex { bin: app.config.codex.bin.clone(), login_home: app.config.codex.login_home() }
+        }
+        "antigravity" => {
+            let spec = engine::agents::spec("antigravity").expect("antigravity is an agent");
+            match (app.config.agents.find(spec), engine::platform::home()) {
+                (Some(bin), Some(home)) => Cli::Antigravity { bin, home },
+                _ => Cli::Missing,
+            }
+        }
+        _ => Cli::Missing,
+    }
+}
+
+fn on_path(name: &Path) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|d| engine::platform::program_files(&d, name.as_os_str()).iter().any(|p| engine::platform::runs(p)))
+    })
+}
+
+/// Whether the CLI holds a login. Claude Code is asked; the others are known by their login file.
+async fn signed_in(cli: &Cli) -> bool {
+    match cli {
+        Cli::Claude { bin, config_dir } => engine::sign_in::claude_signed_in(bin, config_dir.as_deref()).await.unwrap_or(false),
+        Cli::Codex { login_home, .. } => engine::sign_in::codex_login(login_home).is_file(),
+        Cli::Antigravity { home, .. } => engine::sign_in::antigravity_login(home).is_file(),
+        Cli::Missing => false,
+    }
+}
+
+fn kind(id: &str) -> Result<(&'static str, &'static str, &'static str), Failure> {
+    KINDS.into_iter().find(|(k, _, _)| *k == id).ok_or_else(|| Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchSubscription.into()))
+}
+
+fn managers_only(caller: &Caller) -> Result<(), Failure> {
+    if matches!(caller.role, protocol::account::Role::Owner | protocol::account::Role::Admin) {
+        Ok(())
+    } else {
+        Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SubscriptionsManagersOnly.into()))
+    }
+}
+
+fn shown(sign_in: &SignIn) -> protocol::subscription::SignIn {
+    let (url, code) = match &sign_in.prompt {
+        Prompt::Code { url, code } => (url.clone(), Some(code.clone())),
+        Prompt::Paste { url } => (url.clone(), None),
+    };
+    let (state, error) = match sign_in.state() {
+        Step::Waiting => (SignInState::Waiting, None),
+        Step::Checking => (SignInState::Checking, None),
+        Step::Done => (SignInState::Done, None),
+        Step::Failed(why) => (SignInState::Failed, Some(why)),
+    };
+    protocol::subscription::SignIn { url, code, state, error }
+}
+
+async fn subscription(app: &App, (id, name, cli_name): (&'static str, &'static str, &'static str)) -> Subscription {
+    let cli = cli(app, id);
+    let sign_in = app.sign_ins.0.lock().await.get(id).map(shown);
+    Subscription {
+        id: id.into(),
+        name: name.into(),
+        cli: cli_name.into(),
+        installed: !matches!(cli, Cli::Missing),
+        signed_in: signed_in(&cli).await,
+        sign_in,
+    }
+}
+
+/// `GET /api/subscriptions`.
+pub async fn list_route(State(app): State<Arc<App>>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<Vec<Subscription>>, Failure> {
+    managers_only(&caller)?;
+    let mut out = vec![];
+    for k in KINDS {
+        out.push(subscription(&app, k).await);
+    }
+    Ok(Json(out))
+}
+
+/// `POST /api/subscriptions/{id}/sign-in`: starts a sign-in, in place of one under way, and answers once the CLI has
+/// shown its link or code.
+pub async fn start_route(
+    State(app): State<Arc<App>>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<Subscription>, Failure> {
+    managers_only(&caller)?;
+    let k = kind(&id)?;
+    let started = match cli(&app, k.0) {
+        Cli::Claude { bin, config_dir } => engine::sign_in::claude(&bin, config_dir.as_deref()).await,
+        Cli::Codex { bin, login_home } => engine::sign_in::codex(&bin, &login_home).await,
+        Cli::Antigravity { bin, home } => engine::sign_in::antigravity(&bin, &home).await,
+        Cli::Missing => return Err(bad(Text::with(Key::SubscriptionNotInstalled, [("cli", k.2.to_string())]))),
+    };
+    let sign_in = started.map_err(|e| {
+        tracing::warn!(cli = k.2, "sign-in did not start: {e:#}");
+        bad(Text::Raw(format!("{e:#}")))
+    })?;
+    tracing::info!(cli = k.2, "sign-in started");
+    app.sign_ins.0.lock().await.insert(k.0, sign_in);
+    Ok(Json(subscription(&app, k).await))
+}
+
+/// `POST /api/subscriptions/{id}/code`: the code the vendor's page showed, for the CLI.
+pub async fn code_route(
+    State(app): State<Arc<App>>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    UrlPath(id): UrlPath<String>,
+    b: Body<SignInCode>,
+) -> Result<Json<Subscription>, Failure> {
+    managers_only(&caller)?;
+    let k = kind(&id)?;
+    let given = body(b)?;
+    {
+        let running = app.sign_ins.0.lock().await;
+        let sign_in = running.get(k.0).ok_or_else(|| bad(Key::SubscriptionNoSignIn))?;
+        sign_in.submit(&given.code).map_err(|e| bad(Text::Raw(format!("{e:#}"))))?;
+    }
+    Ok(Json(subscription(&app, k).await))
+}
+
+/// `DELETE /api/subscriptions/{id}/sign-in`: ends the sign-in under way, or forgets one that has ended.
+pub async fn cancel_route(
+    State(app): State<Arc<App>>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<StatusCode, Failure> {
+    managers_only(&caller)?;
+    let k = kind(&id)?;
+    app.sign_ins.0.lock().await.remove(k.0);
+    Ok(StatusCode::NO_CONTENT)
+}

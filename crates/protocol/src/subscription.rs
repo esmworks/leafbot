@@ -1,0 +1,59 @@
+//! The server's own sign-ins to the people's subscriptions (Claude, ChatGPT, Google) through the agent CLIs it runs.
+//! One login per CLI serves every bot on it, so only the server's owner and admins see and change them.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// `GET /api/subscriptions`: one CLI the server can sign in.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Subscription {
+    /// `claude`, `codex` or `antigravity`, the engine that uses it.
+    pub id: String,
+    /// The subscription: Claude, ChatGPT, Google.
+    pub name: String,
+    /// The CLI that signs in to it: Claude Code, Codex, Antigravity.
+    pub cli: String,
+    /// Whether the CLI is on the server; it is downloaded when the server starts, so it may not be there yet.
+    pub installed: bool,
+    pub signed_in: bool,
+    /// The sign-in under way, when one is.
+    #[serde(default)]
+    pub sign_in: Option<SignIn>,
+}
+
+/// A sign-in under way: what the person does on the vendor's page, and where it is.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SignIn {
+    /// The vendor's page to open.
+    pub url: String,
+    /// The code to enter on that page (a device code). None when the page gives a code to paste back instead.
+    #[serde(default)]
+    pub code: Option<String>,
+    pub state: SignInState,
+    /// Why it failed.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SignInState {
+    /// Waiting for the person on the vendor's page (and, without a device code, for the code they paste here).
+    Waiting,
+    /// The code reached the CLI, which is finishing.
+    Checking,
+    Done,
+    Failed,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+/// `POST /api/subscriptions/{id}/code`: the code the vendor's page showed.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SignInCode {
+    pub code: String,
+}

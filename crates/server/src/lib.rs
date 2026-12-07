@@ -47,6 +47,7 @@ pub mod tables;
 pub mod secrets;
 pub mod skill_suggestions;
 pub mod skills;
+pub mod subscriptions;
 pub mod tasks;
 pub mod today;
 pub mod usage;
@@ -157,6 +158,8 @@ pub struct App {
     pub browsers: browser::Browsers,
     /// The computers bots have been given, as far as this server knows them.
     pub computers: computer::Computers,
+    /// The sign-ins of the agent CLIs to the people's subscriptions under way.
+    pub sign_ins: subscriptions::SignIns,
 }
 
 impl App {
@@ -227,6 +230,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         push: Default::default(),
         browsers: Default::default(),
         computers: Default::default(),
+        sign_ins: Default::default(),
     });
     access::load(&app).await?;
     Ok(app)

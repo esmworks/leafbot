@@ -143,6 +143,7 @@ pub enum Tab {
     #[default]
     General,
     Providers,
+    Subscriptions,
     Memory,
     Connections,
     Vault,
@@ -189,6 +190,8 @@ pub struct Settings {
     pub leafbot: crate::leafbot::Form,
     pub usage: crate::usage::Usage,
     pub connect: crate::connect::Connect,
+    /// The server's sign-ins to the subscriptions.
+    pub subs: crate::subscriptions::Subs,
 }
 
 /// What a panel's request brought back.
@@ -294,6 +297,10 @@ pub enum Loaded {
     MeetingGone(String),
     /// The meetings page reads again while minutes are being written.
     MeetingsPoll,
+    Subscriptions(Vec<protocol::subscription::Subscription>),
+    SubscriptionsPoll,
+    /// A subscription's request failed: why.
+    SubscriptionFailed(String),
     /// A bot's open follow-ups.
     FollowUps(String, Vec<protocol::FollowUp>),
     /// A bot's tables.
@@ -476,6 +483,9 @@ impl Host {
             Loaded::MeetingOpened(m) => self.meeting_opened(m),
             Loaded::MeetingGone(id) => self.meeting_gone(id),
             Loaded::MeetingsPoll => self.meetings_poll(),
+            Loaded::Subscriptions(list) => self.subscriptions_loaded(list),
+            Loaded::SubscriptionsPoll => self.subscriptions_poll(),
+            Loaded::SubscriptionFailed(why) => self.subscription_failed(why),
             Loaded::FollowUps(bot, list) => {
                 if self.bot_panel.bot == bot {
                     self.bot_panel.follow_ups = Some(list);

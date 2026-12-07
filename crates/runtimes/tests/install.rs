@@ -177,3 +177,15 @@ async fn an_archive_without_the_cli_or_with_another_package_is_refused() {
     let why = refused(body, |p| p.artifact.package = Some(Package { name: "cli".into(), version: "1.0.0".into() }), Limits::default()).await;
     assert!(why.contains("the package is not cli 1.0.0"), "{why}");
 }
+
+#[tokio::test]
+async fn an_archive_with_its_files_at_its_top_installs_as_they_are() {
+    let data = tempfile::tempdir().unwrap();
+    let body = archive(&[("bin/cli", CLI, 0o755), ("cli-package.json", b"{}", 0o644), ("cli-path/rg", b"rg", 0o755)]);
+    let s = serve(body.clone()).await;
+    let mut p = pinned(data.path(), &s.url, &body);
+    (p.artifact.root, p.artifact.executable) = (String::new(), "bin/cli".into());
+    let exe = runtimes::ensure(&reqwest::Client::new(), &p, Limits::default()).await.unwrap();
+    assert_eq!(exe, data.path().join("runtimes/cli/1.0.0-test/bin/cli"));
+    assert!(data.path().join("runtimes/cli/1.0.0-test/cli-path/rg").is_file());
+}

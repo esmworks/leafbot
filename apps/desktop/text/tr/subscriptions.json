@@ -1,0 +1,23 @@
+{
+  "subs_hint": "Claude, Codex ve Gemini (Antigravity) üzerindeki botlar kendi aboneliklerinize yapılan bu girişlerle çalışır. Giriş sunucuda yapılır ve orada her bot için tek bir oturum tutar; siz yalnızca sayfayı bu bilgisayarda ya da başka bir cihazda açarsınız.",
+  "subs_none": "Bu sunucuda giriş yapılacak abonelik yok.",
+  "subs_not_installed": "{{cli}} henüz sunucuda yok; sunucu açılırken indiriliyor",
+  "subs_signed_in": "{{cli}} ile giriş yapıldı",
+  "subs_signed_out": "Giriş yapılmadı ({{cli}})",
+  "subs_sign_in": "Giriş yap",
+  "subs_sign_in_again": "Yeniden giriş yap",
+  "subs_close": "Kapat",
+  "subs_done": "Giriş yapıldı. {{name}} botları artık bunu kullanıyor.",
+  "subs_failed": "Giriş tamamlanmadı: {{error}}",
+  "subs_try_again": "Yeniden dene",
+  "subs_checking": "Kod kontrol ediliyor…",
+  "subs_step_open_code": "Sayfayı açın, giriş yapın ve aşağıdaki kodu orada girin.",
+  "subs_step_open_paste": "Sayfayı açıp giriş yapın; sayfa bir kod gösterecek. O kodu aşağıya yapıştırın.",
+  "subs_open_page": "Sayfayı aç",
+  "subs_copy_link": "Bağlantıyı kopyala",
+  "subs_cannot_open": "Sayfa açılamadı: {{error}}. Bağlantıyı kopyalayıp bir tarayıcıda açın.",
+  "subs_enter_code": "Girilecek kod",
+  "subs_waiting": "Sayfa bekleniyor; işiniz bitince burası kendiliğinden güncellenir.",
+  "subs_paste_label": "Sayfanın gösterdiği kod",
+  "subs_send": "Gönder"
+}

@@ -10,6 +10,7 @@ pub mod codezal;
 pub mod complete;
 pub mod platform;
 pub mod script;
+pub mod sign_in;
 
 use std::path::PathBuf;
 

@@ -48,16 +48,21 @@ pub struct CodexConfig {
     /// When set, every line read from the agent and written to it is appended here as JSON
     /// (`{"dir":"in"|"out","line":…}`), for recording fixtures.
     pub transcript: Option<PathBuf>,
+    /// Whether Codex holds a bot's commands in its own sandbox. On Linux that needs bubblewrap, which a container's
+    /// default limits do not let run, and every command then fails; where something else is the boundary, as the
+    /// container is in the Docker image, Codex is told the sandbox is outside it and runs commands as they are. A bot
+    /// that may only look is then held by asking (and refusing) before every command Codex does not know to be harmless.
+    pub own_sandbox: bool,
 }
 
 impl Default for CodexConfig {
     fn default() -> Self {
-        CodexConfig { bin: "codex".into(), login_home: None, transcript: None }
+        CodexConfig { bin: "codex".into(), login_home: None, transcript: None, own_sandbox: true }
     }
 }
 
 impl CodexConfig {
-    fn login_home(&self) -> PathBuf {
+    pub fn login_home(&self) -> PathBuf {
         self.login_home.clone().unwrap_or_else(|| crate::platform::home().unwrap_or_default().join(".codex"))
     }
 }
@@ -784,6 +789,13 @@ impl Codex {
         let mut params = json!({ "threadId": thread, "input": [{ "type": "text", "text": text }] });
         if let Some(effort) = self.setup.effort.as_deref().filter(|e| !e.is_empty()) {
             params["effort"] = json!(effort);
+        }
+        // Only a turn can be told the sandbox is outside Codex; the thread starts in its own.
+        if !self.config.own_sandbox {
+            params["sandboxPolicy"] = json!({ "type": "externalSandbox", "networkAccess": "enabled" });
+            if self.setup.read_only {
+                params["approvalPolicy"] = json!("untrusted");
+            }
         }
         let id = self.request("turn/start", params);
         self.phase = Phase::Ready { start: Some(id) };

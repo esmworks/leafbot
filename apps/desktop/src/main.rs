@@ -76,6 +76,7 @@ mod leafbot;
 mod tunnel;
 mod shell;
 mod skills;
+mod subscriptions;
 mod slash;
 mod system_open;
 mod today;
@@ -1071,6 +1072,7 @@ impl Host {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
+                    panels::Tab::Subscriptions => f.subs.list.is_some(),
                     _ => true,
                 };
                 f.providers.is_some() && f.notes.is_some() && f.sessions.is_some() && (!pairing || f.pair.is_some()) && tab

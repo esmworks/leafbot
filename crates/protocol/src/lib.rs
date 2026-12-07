@@ -852,8 +852,14 @@ pub struct Provider {
 
 /// The engines of the other coding agents, by id and name, as the server's catalog lists them (a server test keeps the
 /// two equal). A client that knows the ids can tell such a bot's engine from the others without asking the server.
-pub const AGENT_ENGINES: [(&str, &str); 5] =
-    [("opencode", "OpenCode"), ("gemini", "Gemini CLI"), ("kimi", "Kimi Code"), ("cursor", "Cursor"), ("copilot", "GitHub Copilot")];
+pub const AGENT_ENGINES: [(&str, &str); 6] = [
+    ("opencode", "OpenCode"),
+    ("gemini", "Gemini CLI"),
+    ("kimi", "Kimi Code"),
+    ("cursor", "Cursor"),
+    ("copilot", "GitHub Copilot"),
+    ("antigravity", "Gemini (Antigravity)"),
+];
 
 /// The name of one of the other coding agents by its engine's id.
 pub fn agent_name(engine: &str) -> Option<&'static str> {
@@ -867,7 +873,7 @@ pub fn agent_name(engine: &str) -> Option<&'static str> {
 pub struct AgentInfo {
     pub id: String,
     pub name: String,
-    /// Whether the agent is on the server; the server never installs one.
+    /// Whether the agent is on the server. The server installs only Antigravity, the others are installed by hand.
     pub installed: bool,
 }
 
@@ -1458,6 +1464,7 @@ pub fn schema() -> serde_json::Value {
 
 pub mod account;
 pub mod computer;
+pub mod subscription;
 pub mod swift;
 
 pub use computer::{ComputerControl, ComputerPhase, ComputerState};

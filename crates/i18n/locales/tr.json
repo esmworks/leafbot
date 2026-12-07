@@ -303,5 +303,9 @@
   "tools_bad_name": "{name} bir araç adı değil: her satıra bir ad; harf, rakam, _ . - ve en fazla sonda bir *.",
   "voice_name": "Ses adı en fazla 100 karakterlik tek bir satırdır.",
   "computer_sleep_range": "Bilgisayar 5 ile 1440 dakika arasında bir sürenin ardından uyutulur.",
-  "computer_sleep_local_only": "Uyku süresi yalnızca bu bilgisayardaki sunucunun bilgisayarları için değiştirilebilir; başka yerdeki bir sunucu onları 30 dakika sonra uyutur."
+  "computer_sleep_local_only": "Uyku süresi yalnızca bu bilgisayardaki sunucunun bilgisayarları için değiştirilebilir; başka yerdeki bir sunucu onları 30 dakika sonra uyutur.",
+  "no_such_subscription": "Böyle bir abonelik yok.",
+  "subscriptions_managers_only": "Sunucunun aboneliklerini yalnızca sahip ve yöneticiler görür ve değiştirir.",
+  "subscription_not_installed": "{cli} henüz sunucuda yok. Sunucu açılırken indiriliyor; birkaç dakika sonra yeniden deneyin.",
+  "subscription_no_sign_in": "Süren bir giriş yok; yeniden başlatın."
 }

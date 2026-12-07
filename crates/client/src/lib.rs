@@ -632,6 +632,27 @@ impl Api {
         self.call(self.http.get(self.url("/api/agents"))).await
     }
 
+    /// The server's sign-ins to the subscriptions (Claude, ChatGPT, Google); for the owner and the admins.
+    pub async fn subscriptions(&self) -> anyhow::Result<Vec<protocol::subscription::Subscription>> {
+        self.call(self.http.get(self.url("/api/subscriptions"))).await
+    }
+
+    /// Starts signing the CLI of `id` in; it answers with the page to open, and the device code when there is one.
+    pub async fn start_sign_in(&self, id: &str) -> anyhow::Result<protocol::subscription::Subscription> {
+        self.call(self.http.post(self.url(&format!("/api/subscriptions/{id}/sign-in")))).await
+    }
+
+    /// The code the vendor's page showed, for the sign-in under way.
+    pub async fn sign_in_code(&self, id: &str, code: &str) -> anyhow::Result<protocol::subscription::Subscription> {
+        let body = protocol::subscription::SignInCode { code: code.to_owned() };
+        self.call(self.http.post(self.url(&format!("/api/subscriptions/{id}/code"))).json(&body)).await
+    }
+
+    /// Ends the sign-in under way, or forgets one that has ended.
+    pub async fn cancel_sign_in(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/subscriptions/{id}/sign-in")))).await
+    }
+
     /// The models one of those agents lists for a bot.
     pub async fn agent_models(&self, agent: &str) -> anyhow::Result<protocol::ModelList> {
         self.call(self.http.get(self.url(&format!("/api/models/{agent}")))).await

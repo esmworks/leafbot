@@ -1,0 +1,23 @@
+{
+  "subs_hint": "Bots on Claude, Codex and Gemini (Antigravity) run on these sign-ins to your own subscriptions. The sign-in runs on the server and keeps one login there for every bot; you only open the page, on this computer or another device.",
+  "subs_none": "This server has no subscriptions to sign in.",
+  "subs_not_installed": "{{cli}} is not on the server yet; it is downloaded when the server starts",
+  "subs_signed_in": "Signed in through {{cli}}",
+  "subs_signed_out": "Not signed in ({{cli}})",
+  "subs_sign_in": "Sign in",
+  "subs_sign_in_again": "Sign in again",
+  "subs_close": "Close",
+  "subs_done": "Signed in. Bots on {{name}} use it from now on.",
+  "subs_failed": "The sign-in did not finish: {{error}}",
+  "subs_try_again": "Try again",
+  "subs_checking": "Checking the code…",
+  "subs_step_open_code": "Open the page, sign in, and enter the code below there.",
+  "subs_step_open_paste": "Open the page and sign in; it then shows a code. Paste it below.",
+  "subs_open_page": "Open the page",
+  "subs_copy_link": "Copy the link",
+  "subs_cannot_open": "The page could not be opened: {{error}}. Copy the link and open it in a browser.",
+  "subs_enter_code": "The code to enter",
+  "subs_waiting": "Waiting for the page; this updates on its own when you are done.",
+  "subs_paste_label": "The code the page showed",
+  "subs_send": "Send"
+}

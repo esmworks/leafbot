@@ -3597,7 +3597,7 @@
         },
         "installed": {
           "type": "boolean",
-          "description": "Whether the agent is on the server; the server never installs one."
+          "description": "Whether the agent is on the server. The server installs only Antigravity, the others are installed by hand."
         }
       },
       "required": [

@@ -99,7 +99,7 @@ fn rig() -> Rig {
     let login = dir.path().join("login");
     std::fs::create_dir_all(&login).unwrap();
     std::fs::write(login.join("auth.json"), r#"{"tokens":"login"}"#).unwrap();
-    let config = CodexConfig { bin, login_home: Some(login), transcript: None };
+    let config = CodexConfig { bin, login_home: Some(login), transcript: None, own_sandbox: true };
     let setup = ChatSetup {
         workdir: dir.path().join("work"),
         private_dir: dir.path().join("private"),
@@ -357,5 +357,30 @@ async fn without_a_gate_codex_keeps_its_policy_of_never_asking() {
     turn(&mut codex, "hello").await;
     let started = rig.log().lines().find(|l| l.contains(r#""method":"thread/start""#)).expect("thread started").to_owned();
     assert!(started.contains(r#""approvalPolicy":"never""#) && !started.contains("prompt"), "{started}");
+    codex.close().await;
+}
+
+#[tokio::test]
+async fn where_something_else_is_the_sandbox_a_turn_says_so_and_a_looking_bot_is_asked_before_commands() {
+    let mut rig = rig();
+    let turn_line = |rig: &Rig| rig.log().lines().find(|l| l.contains(r#""method":"turn/start""#)).expect("turn started").to_owned();
+    let mut codex = rig.driver();
+    turn(&mut codex, "hello").await;
+    assert!(!turn_line(&rig).contains("sandboxPolicy"), "Codex's own sandbox by default");
+    codex.close().await;
+
+    rig.config.own_sandbox = false;
+    let _ = std::fs::remove_file(rig.setup.private_dir.join("codex-home/fake.log"));
+    let mut codex = rig.driver();
+    turn(&mut codex, "hello").await;
+    let line = turn_line(&rig);
+    assert!(line.contains(r#""sandboxPolicy":{"type":"externalSandbox","networkAccess":"enabled"}"#) && !line.contains("approvalPolicy"), "{line}");
+    codex.close().await;
+
+    rig.setup.read_only = true;
+    let _ = std::fs::remove_file(rig.setup.private_dir.join("codex-home/fake.log"));
+    let mut codex = rig.driver();
+    turn(&mut codex, "hello").await;
+    assert!(turn_line(&rig).contains(r#""approvalPolicy":"untrusted""#), "{}", turn_line(&rig));
     codex.close().await;
 }

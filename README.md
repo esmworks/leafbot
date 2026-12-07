@@ -48,8 +48,11 @@ The data folder is the `openrustbot-data` volume. Set `OPENRUSTBOT_ALLOW_HOSTS` 
 host (for example its address on the local network). The agent CLIs are not in the image: the server downloads them
 on its first start (see below), so that start needs the internet.
 
-Claude Code then needs a login, kept in the volume. Once the server's log says `installed cli=claude`, start it in the
-container and type `/login`:
+The CLIs then need a login to a subscription, kept in the volume: Claude Code to Claude, Codex to ChatGPT and
+Antigravity to Google. The owner or an admin signs each in from the desktop app (Settings › Subscriptions): the sign-in
+runs on the server, and the app shows the page to open, on any device, with the device code to enter there (ChatGPT) or
+a field for the code the page gives back (Claude, Google). Claude Code can still be signed in by hand in the container
+once the server's log says `installed cli=claude`; type `/login` in it:
 
 ```sh
 docker compose -f docker/compose.yaml exec -it -e DISABLE_AUTOUPDATER=1 -e CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 \
@@ -57,9 +60,10 @@ docker compose -f docker/compose.yaml exec -it -e DISABLE_AUTOUPDATER=1 -e CLAUD
 ```
 
 In the image, Claude Code does not strip login secrets from the environment of a bot's commands
-(`OPENRUSTBOT_CLAUDE_ENV_SCRUB=false`): on Linux that needs bubblewrap, which a container's default limits do not let
-run, and Claude Code does not start without it. The container is the boundary, and the server passes the CLI no
-secrets in its environment. On a Linux host without Docker, install bubblewrap instead.
+(`OPENRUSTBOT_CLAUDE_ENV_SCRUB=false`), and Codex is told its sandbox is outside it (`OPENRUSTBOT_CODEX_SANDBOX=false`),
+so it runs a bot's commands as they are: on Linux both need bubblewrap, which a container's default limits do not let
+run. The container is the boundary, and the server passes the CLIs no secrets in their environment. On a Linux host
+without Docker, install bubblewrap instead.
 
 ### On a Dokploy server
 
@@ -72,9 +76,7 @@ secrets in its environment. On a Linux host without Docker, install bubblewrap i
 4. Deploy. The image is built on the server, so the first deploy takes a while; then the server downloads the agent
    CLIs, which needs the internet.
 5. In the service's container terminal, `cat /data/access-key` gives the key the desktop app asks for (Settings ›
-   Bağlantı). For Claude Code, run its login there once the log says `installed cli=claude`:
-   `DISABLE_AUTOUPDATER=1 CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 "$(ls -d /data/runtimes/claude/*/package/claude | tail -n 1)"`,
-   then type `/login`.
+   Bağlantı). Then sign the CLIs in from the app's Settings › Subscriptions.
 
 Everything the server keeps is in the `openrustbot-data` volume; back it up with Dokploy's volume backups or with
 `openrustbot-server backup` (below).

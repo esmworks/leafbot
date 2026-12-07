@@ -40,6 +40,7 @@ impl Sections {
             Section { tab: Tab::Profile, name: t!("settings_section_profile"), group: "", icon: &shell::USER_ROUND, words: t!("settings_words_profile") },
             Section { tab: Tab::General, name: t!("settings_section_general"), group: "", icon: &shell::SLIDERS, words: t!("settings_words_general") },
             Section { tab: Tab::Providers, name: t!("settings_section_providers"), group: ai, icon: &shell::CPU, words: t!("settings_words_providers") },
+            Section { tab: Tab::Subscriptions, name: t!("settings_section_subscriptions"), group: ai, icon: &shell::LOG_IN, words: t!("settings_words_subscriptions") },
             Section { tab: Tab::Memory, name: t!("settings_section_memory"), group: ai, icon: &shell::BRAIN, words: t!("settings_words_memory") },
             Section { tab: Tab::Connections, name: t!("settings_section_connections"), group: ai, icon: &shell::PLUG, words: t!("settings_words_connections") },
             Section { tab: Tab::Vault, name: t!("settings_section_vault"), group: ai, icon: &shell::KEY_ROUND, words: t!("settings_words_vault") },
@@ -212,6 +213,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::Profile => profile(s, p),
         Tab::General => general(s, p),
         Tab::Providers => providers(s, p),
+        Tab::Subscriptions => crate::subscriptions::section(s, p),
         Tab::Memory => memory(s, p),
         Tab::Connections => crate::connect::connections(s, p),
         Tab::Vault => crate::connect::vault(s, p),
@@ -1186,6 +1188,7 @@ impl Host {
         self.said = None;
         match tab {
             Tab::Usage => self.load_usage(),
+            Tab::Subscriptions => self.load_subscriptions(),
             Tab::Connections => self.load_connections(),
             Tab::Vault => self.load_vault(),
             Tab::Notices => self.load_push(),

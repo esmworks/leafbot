@@ -52,7 +52,9 @@ pub struct Artifact {
     /// The archive's SHA-512, base64 (as npm's `integrity` gives it, without `sha512-`).
     #[serde(default)]
     pub sha512: Option<String>,
-    /// The one top folder everything in the archive is under.
+    /// The one top folder everything in the archive is under (an npm package's `package`). Left out for an archive
+    /// that holds its files at its top, as Codex's and Antigravity's releases do: the install is then that top.
+    #[serde(default)]
     pub root: String,
     /// The CLI, relative to the install.
     pub executable: String,
@@ -77,7 +79,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        // The Claude package is about 90 MB packed and 430 MB unpacked.
+        // The Claude package is about 90 MB packed and 430 MB unpacked, Codex's about 190 MB and 520 MB.
         Limits { download: 400 << 20, unpacked: 1200 << 20 }
     }
 }
@@ -262,6 +264,7 @@ fn unpack(archive: &Path, tree: &Path, artifact: &Artifact, limit: u64) -> anyho
             path.display()
         );
         let rel: PathBuf = parts.iter().filter(|c| matches!(c, Component::Normal(_))).collect();
+        // An empty root is the archive's top, which every path is under.
         ensure!(rel.starts_with(&artifact.root), "the archive holds {} outside {}", rel.display(), artifact.root);
         let out = tree.join(&rel);
         match entry.header().entry_type() {
@@ -360,7 +363,7 @@ mod tests {
     #[test]
     fn the_lock_pins_https_archives_with_one_digest_each() {
         assert_eq!(LOCK.schema, 1);
-        assert_eq!(LOCK.runtimes.keys().map(String::as_str).collect::<Vec<_>>(), ["claude", "codezal"]);
+        assert_eq!(LOCK.runtimes.keys().map(String::as_str).collect::<Vec<_>>(), ["antigravity", "claude", "codex", "codezal"]);
         for (name, runtime) in &LOCK.runtimes {
             assert!(parse_version(&runtime.version).as_deref() == Some(runtime.version.as_str()), "{name}");
             assert!(!blocked(name, &runtime.version), "{name} is pinned at a blocked version");

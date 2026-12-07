@@ -1,12 +1,13 @@
 //! Other coding agents that speak the Agent Client Protocol (`<agent> acp`), one process per chat: OpenCode, Gemini
-//! CLI, Kimi Code, Cursor and GitHub Copilot, each an engine of its own (`opencode`, `gemini`, `kimi`, `cursor`,
-//! `copilot`).
+//! CLI, Kimi Code, Cursor, GitHub Copilot and Google's Antigravity, each an engine of its own (`opencode`, `gemini`,
+//! `kimi`, `cursor`, `copilot`, `antigravity`).
 //!
 //! **Trust.** These agents run their own commands and change files as the server's user, without a sandbox: the
 //! server cannot put them in one, and they are not held to the bot's folder by anything but their own rules and
 //! the check below. That is the same trust as a Claude bot's, so only a bot's owner can choose such an engine.
-//! The agents are never installed by the server; one that is not on the PATH (or at the path the server was
-//! given) is reported as not installed. Each uses its own login on the server, found where the agent keeps it.
+//! The agents are not installed by the server, except Antigravity, which the server downloads at its pinned version
+//! and is given the path of; one that is not on the PATH (or at the path the server was given) is reported as not
+//! installed. Each uses its own login on the server, found where the agent keeps it.
 //!
 //! **Permissions.** Nobody is there to answer a card yet, so a request is answered at once: with the allow option
 //! when every path it names is inside the bot's working folder, with the reject option when one is outside it,
@@ -51,17 +52,20 @@ pub struct AgentSpec {
     pub env: &'static [(&'static str, &'static str)],
     /// How a person signs the agent in on the server, for the error that says it is not signed in.
     pub login: &'static str,
+    /// Whether the agent may be looked up on the PATH. Antigravity may not: the Antigravity editor installs another
+    /// program of the same name.
+    pub on_path: bool,
 }
 
 /// The agents, with their commands. Only OpenCode was run when this was written (`opencode acp`, 2.4.4). The others
 /// were not run (they are not installed where this was written): their commands, variables and sign-in commands
 /// are taken from each tool's published documentation as an index of it returned them, and are unverified.
 pub const AGENTS: &[AgentSpec] = &[
-    AgentSpec { id: "opencode", name: "OpenCode", bin: "opencode", args: &["acp"], env: &[("OPENCODE_DISABLE_AUTOUPDATE", "1")], login: "opencode auth login" },
+    AgentSpec { id: "opencode", name: "OpenCode", bin: "opencode", args: &["acp"], env: &[("OPENCODE_DISABLE_AUTOUPDATE", "1")], login: "opencode auth login", on_path: true },
     // Unverified: `--acp` is Gemini CLI's switch for the protocol (older releases: `--experimental-acp`). Its sign-in
     // has no command of its own that was documented; it asks on the first interactive start, so `gemini` is the
     // login given, which is a guess.
-    AgentSpec { id: "gemini", name: "Gemini CLI", bin: "gemini", args: &["--acp"], env: &[], login: "gemini" },
+    AgentSpec { id: "gemini", name: "Gemini CLI", bin: "gemini", args: &["--acp"], env: &[], login: "gemini", on_path: true },
     // Unverified. Kimi Code documents `kimi acp` and `kimi login`; it reads the first variable, the earlier Python
     // Kimi CLI the second.
     AgentSpec {
@@ -71,12 +75,23 @@ pub const AGENTS: &[AgentSpec] = &[
         args: &["acp"],
         env: &[("KIMI_CODE_NO_AUTO_UPDATE", "1"), ("KIMI_CLI_NO_AUTO_UPDATE", "1")],
         login: "kimi login",
+        on_path: true,
     },
     // Unverified: Cursor documents `agent acp` and `agent login`; `cursor-agent` is the same program under a name that
     // other tools do not use, and `--agent-bin cursor=<path>` points the server at either.
-    AgentSpec { id: "cursor", name: "Cursor", bin: "cursor-agent", args: &["acp"], env: &[], login: "cursor-agent login" },
+    AgentSpec { id: "cursor", name: "Cursor", bin: "cursor-agent", args: &["acp"], env: &[], login: "cursor-agent login", on_path: true },
     // Unverified: Copilot documents `copilot --acp` (a server for the protocol) and `copilot login`.
-    AgentSpec { id: "copilot", name: "GitHub Copilot", bin: "copilot", args: &["--acp"], env: &[], login: "copilot login" },
+    AgentSpec { id: "copilot", name: "GitHub Copilot", bin: "copilot", args: &["--acp"], env: &[], login: "copilot login", on_path: true },
+    // Run with 1.5.4. Its folders are given as flags ([`agent_args`]); it signs in from the desktop app's settings.
+    AgentSpec {
+        id: "antigravity",
+        name: "Gemini (Antigravity)",
+        bin: "antigravity",
+        args: &["acp"],
+        env: crate::sign_in::ANTIGRAVITY_ENV,
+        login: "Settings > Subscriptions in the desktop app",
+        on_path: false,
+    },
 ];
 
 pub fn spec(id: &str) -> Option<&'static AgentSpec> {
@@ -101,8 +116,9 @@ impl AgentsConfig {
         let runs = |p: &Path| crate::platform::runs(p);
         match self.bins.get(spec.id) {
             Some(p) if p.components().count() > 1 => runs(p).then(|| p.clone()),
-            Some(p) => search_path(p.as_os_str(), runs),
-            None => search_path(spec.bin.as_ref(), runs),
+            Some(p) if spec.on_path => search_path(p.as_os_str(), runs),
+            None if spec.on_path => search_path(spec.bin.as_ref(), runs),
+            _ => None,
         }
     }
 
@@ -118,6 +134,15 @@ impl AgentsConfig {
 fn search_path(name: &std::ffi::OsStr, runs: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path).flat_map(|d| crate::platform::program_files(&d, name)).find(|p| runs(p))
+}
+
+/// The arguments an agent is started with. Antigravity takes its folders as flags, and its Gemini folder must be an
+/// absolute path, so it is made from the home folder.
+fn agent_args(spec: &AgentSpec) -> Vec<String> {
+    match (spec.id, crate::platform::home()) {
+        ("antigravity", Some(home)) => crate::sign_in::antigravity_args(&home),
+        _ => spec.args.iter().map(|a| (*a).to_owned()).collect(),
+    }
 }
 
 /// What an agent is started with besides the passed environment.
@@ -718,9 +743,11 @@ impl Agent {
         std::fs::create_dir_all(&self.setup.workdir)?;
         let bin = self.config.find(self.spec).ok_or_else(|| anyhow::anyhow!("{} is not installed on the server", self.spec.name))?;
         let env = agent_env(self.spec);
+        let args = agent_args(self.spec);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let link = Link::spawn(Launch {
             bin: &bin,
-            args: self.spec.args,
+            args: &args,
             cwd: &self.setup.workdir,
             env: &env,
             transcript: self.config.transcript.as_deref(),
@@ -855,7 +882,9 @@ pub async fn models(config: &AgentsConfig, spec: &'static AgentSpec, scratch: &P
     std::fs::create_dir_all(scratch)?;
     let bin = config.find(spec).ok_or_else(|| anyhow::anyhow!("{} is not installed on the server", spec.name))?;
     let env = agent_env(spec);
-    let mut link = Link::spawn(Launch { bin: &bin, args: spec.args, cwd: scratch, env: &env, transcript: None, hide: None })?;
+    let args = agent_args(spec);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut link = Link::spawn(Launch { bin: &bin, args: &args, cwd: scratch, env: &env, transcript: None, hide: None })?;
     let result = read_models(&mut link, spec, scratch).await;
     link.close().await;
     result
