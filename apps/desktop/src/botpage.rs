@@ -647,13 +647,16 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
         .child(col().key("face-pick").grow(1.0).min_w(0.0).gap(12.0).child(tabs).child(body))
 }
 
-/// The drawn faces, seven to a row, then the colours.
+/// The pictured faces, then the drawn ones, seven to a row, then the colours.
 fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
     const PER_ROW: usize = 7;
     const TILE: f32 = 54.0;
-    let ids: Vec<&'static str> = shell::face_ids().collect();
+    // The pictured faces on a row of their own, over the drawn ones.
+    let pictured: Vec<&'static str> = crate::mascots::ids().collect();
+    let drawn: Vec<&'static str> = shell::face_ids().collect();
+    let rows = pictured.chunks(PER_ROW).chain(drawn.chunks(PER_ROW));
     let mut grid = col().key("faces").w_full().gap(6.0);
-    for (r, chunk) in ids.chunks(PER_ROW).enumerate() {
+    for (r, chunk) in rows.enumerate() {
         let mut line = row().key(format!("faces-{r}")).gap(6.0);
         for &id in chunk {
             let on = f.emoji.text.trim().is_empty() && f.face.as_deref() == Some(id);
@@ -668,7 +671,10 @@ fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
                     .fill(if on { shell::soft(p) } else { Color::TRANSPARENT })
                     .border(if on { 2.0 } else { 0.0 }, p.border)
                     .hover(shell::soft(p))
-                    .child(icon(shell::face_icon(id), TILE - 12.0).color(color))
+                    .child(match crate::mascots::picture(id) {
+                        Some(px) => el().w(TILE - 8.0).h(TILE - 8.0).pixels(&px),
+                        None => icon(shell::face_icon(id), TILE - 12.0).color(color),
+                    })
                     .on_press(move |s: &mut Host| {
                         s.bot_panel.face = Some(id.to_owned());
                         s.bot_panel.emoji = TextEdit::new("");

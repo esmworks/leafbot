@@ -550,12 +550,15 @@ pub fn bot_color(bot: &Bot) -> Color {
     hex(COLORS[sum as usize % COLORS.len()])
 }
 
-/// A bot's face: an object of its own (`object:<id>`), else a short emoji on its colour, else a circle. A still
+/// A bot's face: an object of its own (`object:<id>`), drawn or pictured, else a short emoji on its colour, else a circle. A still
 /// picture; [`lively`] draws one that moves.
 pub fn avatar(bot: &Bot, size: f32) -> El {
     let color = bot_color(bot);
     match bot.avatar.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-        Some(a) if a.starts_with("object:") => icon(face_icon(&a["object:".len()..]), size).color(color),
+        Some(a) if a.starts_with("object:") => match crate::mascots::picture(&a["object:".len()..]) {
+            Some(px) => el().w(size).h(size).pixels(&px),
+            None => icon(face_icon(&a["object:".len()..]), size).color(color),
+        },
         Some(a) if a.chars().count() <= 4 => el()
             .w(size)
             .h(size)

@@ -60,6 +60,7 @@ mod discover_apps;
 mod discover_bots;
 mod discover_skills;
 mod logos;
+mod mascots;
 mod doing;
 mod find;
 mod group;
