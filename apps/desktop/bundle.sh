@@ -64,6 +64,11 @@ if [ -n "$sign" ]; then
   codesign --force --timestamp --options runtime --entitlements "$here/macos/entitlements.plist" --sign "$sign" "$app/Contents/MacOS/openrustbot-server"
   codesign --force --timestamp --options runtime --entitlements "$here/macos/entitlements.plist" --sign "$sign" "$app"
   codesign --verify --strict --deep "$app"
+else
+  # The linker's own signature names the binary, not the bundle; macOS keys notification permission and the URL
+  # scheme to the bundle id, so seal the app ad hoc to bind its Info.plist even when it is only for this Mac.
+  codesign --force --sign - "$app/Contents/MacOS/openrustbot-server"
+  codesign --force --sign - "$app"
 fi
 
 if [ -n "$notarize" ]; then
