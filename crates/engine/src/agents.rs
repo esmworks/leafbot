@@ -98,7 +98,7 @@ pub struct AgentsConfig {
 impl AgentsConfig {
     /// The executable of an agent, when it is there.
     pub fn find(&self, spec: &AgentSpec) -> Option<PathBuf> {
-        let runs = |p: &Path| p.is_file() && std::fs::metadata(p).is_ok_and(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0);
+        let runs = |p: &Path| crate::platform::runs(p);
         match self.bins.get(spec.id) {
             Some(p) if p.components().count() > 1 => runs(p).then(|| p.clone()),
             Some(p) => search_path(p.as_os_str(), runs),
@@ -117,7 +117,7 @@ impl AgentsConfig {
 
 fn search_path(name: &std::ffi::OsStr, runs: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).map(|d| d.join(name)).find(|p| runs(p))
+    std::env::split_paths(&path).flat_map(|d| crate::platform::program_files(&d, name)).find(|p| runs(p))
 }
 
 /// What an agent is started with besides the passed environment.
@@ -782,7 +782,7 @@ fn request_paths(params: &Value) -> Vec<String> {
 /// `..` and links resolved as far as the path exists.
 fn inside(workdir: &Path, folder: &Path, path: &str) -> bool {
     let base = resolve(folder);
-    let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = || crate::platform::home().unwrap_or_default();
     let p = match path.strip_prefix('~') {
         Some("") => home(),
         Some(rest) if rest.starts_with('/') => home().join(&rest[1..]),
@@ -905,6 +905,7 @@ async fn call(link: &mut Link, spec: &AgentSpec, method: &str, params: Value, de
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn a_link_inside_the_folder_does_not_lead_out_through_dot_dot() {
         let dir = std::env::temp_dir().join(format!("agents-link-{}", std::process::id()));
@@ -918,6 +919,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_step_is_allowed_inside_the_folder_and_refused_outside_it() {
         let dir = tempfile::tempdir().unwrap();

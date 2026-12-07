@@ -455,7 +455,7 @@ async fn update_bot(
             if !is_manager(&caller) {
                 return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::ProjectDirAdminOnly.into()));
             }
-            let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+            let home = engine::platform::home().unwrap_or_default();
             let dir = crate::project_dir::check(written, &home, &app.config.data_dir).map_err(bad)?;
             change.project_dir = Some(dir.display().to_string());
         }

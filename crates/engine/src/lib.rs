@@ -8,6 +8,7 @@ pub mod claude;
 pub mod codex;
 pub mod codezal;
 pub mod complete;
+pub mod platform;
 pub mod script;
 
 use std::path::PathBuf;
@@ -191,18 +192,17 @@ pub const MCP_TOOL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 
 /// The only variables an agent CLI gets from the server's environment. Everything else, the server's access
 /// key and secrets included, stays out.
+/// On Windows a program also needs the system's folder, the user's profile folders and the extensions it may start.
+#[cfg(not(windows))]
 pub(crate) const PASSED_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM"];
+#[cfg(windows)]
+pub(crate) const PASSED_ENV: &[&str] = &[
+    "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SystemRoot", "SystemDrive", "windir",
+    "ComSpec", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles",
+    "ProgramFiles(x86)", "HOMEDRIVE", "HOMEPATH",
+];
 
-/// Writes a file only the server's user reads (0600), in a folder only it opens (0700).
-pub(crate) fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(path)?;
-    std::io::Write::write_all(&mut f, text.as_bytes())
-}
+pub(crate) use platform::write_private;
 
 pub enum Driver {
     Claude(Box<claude::Claude>),

@@ -240,7 +240,7 @@ impl Claude {
             if let Some(pid) = process.child.id() {
                 // The CLI leads its own process group; this ends it and the helpers it shares the group with.
                 // Shell commands it starts lead groups of their own and are not reached (an open item).
-                unsafe { libc::killpg(pid as i32, libc::SIGTERM) };
+                crate::platform::end_group(pid);
             }
             if tokio::time::timeout(Duration::from_secs(2), process.child.wait()).await.is_err() {
                 let _ = process.child.kill().await;
@@ -351,8 +351,8 @@ impl Claude {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
             .kill_on_drop(true);
+        crate::platform::own_group(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| crate::cannot_start(&self.config.bin, e))?;
         tracing::info!(pid = child.id(), resume = self.setup.resume, "claude started");
 

@@ -91,24 +91,38 @@ fn find_docker(
         .as_deref()
         .map(|p| std::env::split_paths(p).collect())
         .unwrap_or_default();
-    let on_path = |program: &str| dirs.iter().map(|d| d.join(program)).find(|c| runs(c));
+    let on_path = |program: &str| dirs.iter().map(|d| d.join(engine::platform::program_name(program))).find(|c| runs(c));
     on_path("kulube")
         .or_else(|| installed.filter(|p| runs(p)))
         .or_else(|| on_path("docker"))
         .ok_or(Unavailable::NotFound)
 }
 
-/// Where kulube's release archive is unpacked: the program with its agent and kernel beside it.
+/// Where kulube's release archive is unpacked: `bin` in kulube's data folder, the program with its agent and kernel
+/// beside it.
 fn kulube_installed() -> Option<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return None;
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let data = kulube_data(var("KULUBE_HOME"), engine::platform::home(), var("XDG_DATA_HOME"), var("LOCALAPPDATA"))?;
+    Some(data.join("bin").join(engine::platform::program_name("kulube")))
+}
+
+/// kulube's data folder: `KULUBE_HOME`, else the place the system keeps an application's data in.
+fn kulube_data(own: Option<PathBuf>, home: Option<PathBuf>, xdg_data: Option<PathBuf>, local_app_data: Option<PathBuf>) -> Option<PathBuf> {
+    if own.is_some() {
+        return own;
     }
-    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
-    Some(PathBuf::from(home).join("Library/Application Support/kulube/bin/kulube"))
+    let folder = if cfg!(target_os = "macos") {
+        home?.join("Library/Application Support")
+    } else if cfg!(windows) {
+        local_app_data?
+    } else {
+        xdg_data.or_else(|| home.map(|h| h.join(".local/share")))?
+    };
+    Some(folder.join("kulube"))
 }
 
 fn is_kulube(bin: &Path) -> bool {
-    bin.file_name().is_some_and(|name| name == "kulube")
+    bin.file_stem().is_some_and(|name| name == "kulube")
 }
 
 /// The memory of a desktop. Docker's `--memory` is a ceiling the container grows into; a virtual machine's memory
@@ -118,8 +132,7 @@ fn desktop_memory(bin: &Path) -> &'static str {
 }
 
 fn runs(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    engine::platform::runs(p)
 }
 
 /// An image name docker takes as a name and not as one of its own options.
@@ -820,13 +833,18 @@ mod tests {
         }
     }
 
+    /// A program called `name` in `dir`, as the system names one (`name.exe` on Windows).
+    fn program(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(engine::platform::program_name(name));
+        std::fs::write(&path, "#!/bin/sh\n").unwrap();
+        engine::platform::set_mode(&path, 0o755).unwrap();
+        path
+    }
+
     #[test]
     fn docker_is_the_named_program_or_the_one_on_path() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let docker = dir.path().join("docker");
-        std::fs::write(&docker, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let docker = program(dir.path(), "docker");
         assert_eq!(
             find_docker(Some(docker.clone().into()), None, None),
             Ok(docker.clone())
@@ -844,26 +862,36 @@ mod tests {
 
     #[test]
     fn kulube_on_path_or_where_it_installs_comes_before_docker_and_gives_a_desktop_less_memory() {
-        use std::os::unix::fs::PermissionsExt;
         let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let docker = first.path().join("docker");
-        let kulube = second.path().join("kulube");
-        for program in [&docker, &kulube] {
-            std::fs::write(program, "#!/bin/sh\n").unwrap();
-            std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        let docker = program(first.path(), "docker");
+        let kulube = program(second.path(), "kulube");
         let path = std::env::join_paths([first.path(), second.path()]).unwrap();
         assert_eq!(find_docker(None, Some(path.clone()), None), Ok(kulube.clone()));
         let installed = tempfile::tempdir().unwrap();
-        let unpacked = installed.path().join("kulube");
-        std::fs::write(&unpacked, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&unpacked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let unpacked = program(installed.path(), "kulube");
         let docker_only = first.path().as_os_str().to_owned();
         assert_eq!(find_docker(None, Some(docker_only.clone()), Some(unpacked.clone())), Ok(unpacked.clone()));
         assert_eq!(find_docker(None, Some(path), Some(unpacked.clone())), Ok(kulube.clone()));
         assert_eq!(find_docker(None, Some(docker_only), Some(installed.path().join("missing"))), Ok(docker.clone()));
         assert_eq!(find_docker(Some(docker.clone().into()), None, None), Ok(docker.clone()));
         assert_eq!((desktop_memory(&kulube), desktop_memory(&docker)), ("2g", "4g"));
+    }
+
+    #[test]
+    fn kulube_is_looked_for_in_its_own_data_folder() {
+        let p = |s: &str| Some(PathBuf::from(s));
+        assert_eq!(kulube_data(p("/k"), p("/h"), p("/x"), p("/l")), p("/k"));
+        let expected = if cfg!(target_os = "macos") {
+            "/h/Library/Application Support/kulube"
+        } else if cfg!(windows) {
+            "/l/kulube"
+        } else {
+            "/x/kulube"
+        };
+        assert_eq!(kulube_data(None, p("/h"), p("/x"), p("/l")), p(expected));
+        if !cfg!(target_os = "macos") && !cfg!(windows) {
+            assert_eq!(kulube_data(None, p("/h"), None, None), p("/h/.local/share/kulube"));
+        }
     }
 
     #[tokio::test]

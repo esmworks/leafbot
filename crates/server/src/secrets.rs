@@ -13,7 +13,6 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use anyhow::Context;
 use base64::Engine;
 use rand::RngCore;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 const FILE: &str = "secret-key";
@@ -36,9 +35,8 @@ impl Sealer {
                         let mut bytes = [0u8; 32];
                         rand::rng().fill_bytes(&mut bytes);
                         let text = b64.encode(bytes);
-                        let mut f = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&path)?;
+                        let mut f = engine::platform::create_private(&path)?;
                         std::io::Write::write_all(&mut f, text.as_bytes())?;
-                        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
                         text
                     }
                     Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
@@ -85,8 +83,8 @@ mod tests {
     fn sealed_values_open_only_where_they_belong() {
         let dir = tempfile::tempdir().unwrap();
         let s = Sealer::load(dir.path(), None).unwrap();
-        let mode = std::fs::metadata(dir.path().join(FILE)).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
+        let meta = std::fs::metadata(dir.path().join(FILE)).unwrap();
+        assert!(!cfg!(unix) || engine::platform::mode(&meta) & 0o777 == 0o600);
         let a = s.seal("sk-secret", &provider_bound("p1", "openai"));
         assert!(!a.windows(9).any(|w| w == b"sk-secret"));
         assert_ne!(a, s.seal("sk-secret", &provider_bound("p1", "openai")), "a fresh nonce each time");

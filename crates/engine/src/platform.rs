@@ -1,0 +1,162 @@
+//! What differs between the operating systems the server runs on: file modes, links, the user's home, and ending a
+//! process with the processes it started. On Unix these are the system's own; on Windows a file has no mode, the
+//! server's files are private because they are in the user's profile, and a process tree is ended by `taskkill`.
+
+use std::fs::{File, Metadata};
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// The user's home: `HOME`, and on Windows `USERPROFILE` when `HOME` is not set (it seldom is there).
+pub fn home() -> Option<PathBuf> {
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    var("HOME").or_else(|| if cfg!(windows) { var("USERPROFILE") } else { None })
+}
+
+/// The name a program has on disk: `name.exe` on Windows.
+pub fn program_name(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// The files in `dir` a program called `name` may be: on Windows also with the extensions a program there has, as
+/// the shims npm installs (`claude.cmd`) have.
+pub fn program_files(dir: &Path, name: &std::ffi::OsStr) -> Vec<PathBuf> {
+    let plain = dir.join(name);
+    if !cfg!(windows) || Path::new(name).extension().is_some() {
+        return vec![plain];
+    }
+    let with = |ext: &str| {
+        let mut file = name.to_owned();
+        file.push(ext);
+        dir.join(file)
+    };
+    vec![with(".exe"), with(".cmd"), with(".bat"), plain]
+}
+
+/// Whether the path is a program that can be started: a file with an execute bit on Unix, a file on Windows.
+pub fn runs(p: &Path) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && is_executable(&m))
+}
+
+#[cfg(unix)]
+fn is_executable(m: &Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    m.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_executable(_: &Metadata) -> bool {
+    true
+}
+
+/// Makes a new file only the server's user reads (0600). It fails when the file is there.
+pub fn create_private(path: &Path) -> io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(path)?;
+    set_mode(path, 0o600)?;
+    Ok(file)
+}
+
+/// Writes a file only the server's user reads (0600), in a folder only it opens (0700).
+pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+        set_mode(dir, 0o700)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut f = options.open(path)?;
+    io::Write::write_all(&mut f, text.as_bytes())
+}
+
+/// Gives the path these permission bits. Windows keeps no such bits: there it does nothing.
+pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, mode);
+        Ok(())
+    }
+}
+
+/// The permission bits of a file as Unix gives them; on Windows those a Unix system would give it.
+pub fn mode(meta: &Metadata) -> u32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        meta.mode() & 0o7777
+    }
+    #[cfg(not(unix))]
+    {
+        match (meta.is_dir(), meta.permissions().readonly()) {
+            (true, _) => 0o755,
+            (false, true) => 0o444,
+            (false, false) => 0o644,
+        }
+    }
+}
+
+/// When the file was last changed, in seconds since 1970.
+pub fn mtime(meta: &Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Makes a link at `link` to `target`. Windows lets only an administrator or a computer in developer mode make one.
+pub fn symlink(target: &Path, link: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link)
+    }
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::symlink_file(target, link)
+    }
+}
+
+/// Makes the program lead a process group of its own, so `end_group` reaches the processes it starts too.
+pub fn own_group(command: &mut tokio::process::Command) -> &mut tokio::process::Command {
+    #[cfg(unix)]
+    command.process_group(0);
+    command
+}
+
+/// Ends a process and the processes it started at once: its process group on Unix, its process tree on Windows.
+pub fn kill_group(pid: u32) {
+    #[cfg(unix)]
+    unsafe {
+        libc::killpg(pid as i32, libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    end_tree(pid);
+}
+
+/// Asks a process and the processes it started to end: their process group on Unix, its process tree on Windows
+/// (where nothing asks gently, so the tree is ended outright).
+pub fn end_group(pid: u32) {
+    #[cfg(unix)]
+    unsafe {
+        libc::killpg(pid as i32, libc::SIGTERM);
+    }
+    #[cfg(windows)]
+    end_tree(pid);
+}
+
+#[cfg(windows)]
+fn end_tree(pid: u32) {
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}

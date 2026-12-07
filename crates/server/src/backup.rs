@@ -23,7 +23,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
@@ -98,7 +97,7 @@ pub async fn backup(data_dir: &Path, out: &Path, seal: Seal) -> anyhow::Result<S
     tokio::task::spawn_blocking(move || {
         let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&out)
             .with_context(|| format!("create {}", out.display()))?;
-        std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o600))?;
+        engine::platform::set_mode(&out, 0o600)?;
         let result = (|| -> anyhow::Result<Summary> {
             let file = io::BufWriter::new(file);
             let (summary, file) = match &seal {
@@ -163,7 +162,7 @@ pub async fn restore(archive: &Path, password: Option<String>, data_dir: &Path, 
         std::fs::rename(&target, data_dir).with_context(|| format!("move the restored files to {}", data_dir.display()))?;
     }
     drop(work);
-    std::fs::set_permissions(data_dir, std::fs::Permissions::from_mode(0o700))?;
+    engine::platform::set_mode(data_dir, 0o700)?;
     Ok(manifest)
 }
 
@@ -217,10 +216,10 @@ fn pack<W: Write>(data_dir: &Path, db_copy: &Path, sink: W) -> anyhow::Result<(S
 
     let mut add_file = |tar: &mut tar::Builder<_>, source: &Path, rel: &str| -> anyhow::Result<()> {
         let meta = std::fs::symlink_metadata(source)?;
-        let mode = meta.mode() & 0o7777;
+        let mode = engine::platform::mode(&meta);
         let mut header = tar::Header::new_gnu();
         header.set_mode(mode);
-        header.set_mtime(meta.mtime().max(0) as u64);
+        header.set_mtime(engine::platform::mtime(&meta).max(0) as u64);
         if meta.file_type().is_symlink() {
             let target = std::fs::read_link(source)?;
             let text = target.to_str().context("a link target is not UTF-8")?.to_owned();
@@ -330,7 +329,7 @@ async fn unpack_checked(archive: &Path, password: Option<String>, target: &Path)
 
 fn unpack(source: Box<dyn Read>, target: &Path) -> anyhow::Result<Manifest> {
     std::fs::create_dir_all(target)?;
-    std::fs::set_permissions(target, std::fs::Permissions::from_mode(0o700))?;
+    engine::platform::set_mode(target, 0o700)?;
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(source));
     let mut seen: BTreeMap<String, FileEntry> = BTreeMap::new();
     let mut manifest: Option<Manifest> = None;
@@ -369,13 +368,13 @@ fn unpack(source: Box<dyn Read>, target: &Path) -> anyhow::Result<Manifest> {
                     out.write_all(&buf[..n])?;
                     size += n as u64;
                 }
-                std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(mode))?;
+                engine::platform::set_mode(&dest, mode)?;
                 FileEntry { path: rel.to_owned(), size, sha256: hex(&hash.finalize()), mode, link: None }
             }
             tar::EntryType::Symlink => {
                 let link = entry.link_name()?.context("a link without a target")?.into_owned();
                 let text = link.to_str().context("a link target is not UTF-8")?.to_owned();
-                std::os::unix::fs::symlink(&link, &dest)?;
+                engine::platform::symlink(&link, &dest)?;
                 FileEntry {
                     path: rel.to_owned(),
                     size: text.len() as u64,

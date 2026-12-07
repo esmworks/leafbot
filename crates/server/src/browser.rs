@@ -61,7 +61,7 @@ const NAMES: [&str; 5] = ["chrome-headless-shell", "chromium", "chromium-browser
 /// The program to run: the one `OPENRUSTBOT_CHROMIUM` names, else the first usual name on `PATH`, else the
 /// headless shell a Playwright install keeps in the user's cache. Nothing is downloaded.
 pub fn find_binary() -> Result<PathBuf, Unavailable> {
-    find_in(std::env::var_os(ENV).filter(|v| !v.is_empty()), std::env::var_os("PATH"), std::env::var_os("HOME").map(PathBuf::from))
+    find_in(std::env::var_os(ENV).filter(|v| !v.is_empty()), std::env::var_os("PATH"), engine::platform::home())
 }
 
 fn find_in(given: Option<std::ffi::OsString>, path: Option<std::ffi::OsString>, home: Option<PathBuf>) -> Result<PathBuf, Unavailable> {
@@ -75,8 +75,7 @@ fn find_in(given: Option<std::ffi::OsString>, path: Option<std::ffi::OsString>, 
     let mut refused = None;
     let dirs: Vec<PathBuf> = path.as_deref().map(|p| std::env::split_paths(p).collect()).unwrap_or_default();
     for name in NAMES {
-        for dir in &dirs {
-            let candidate = dir.join(name);
+        for candidate in dirs.iter().flat_map(|dir| engine::platform::program_files(dir, name.as_ref())) {
             if !runs(&candidate) {
                 continue;
             }
@@ -88,7 +87,7 @@ fn find_in(given: Option<std::ffi::OsString>, path: Option<std::ffi::OsString>, 
         }
     }
     if let Some(home) = home {
-        for cache in [home.join("Library/Caches/ms-playwright"), home.join(".cache/ms-playwright")] {
+        for cache in [home.join("Library/Caches/ms-playwright"), home.join(".cache/ms-playwright"), home.join("AppData/Local/ms-playwright")] {
             if let Some(p) = playwright_shell(&cache) {
                 return Ok(p);
             }
@@ -113,7 +112,7 @@ fn playwright_shell(cache: &Path) -> Option<PathBuf> {
         let mut inner: Vec<PathBuf> = inner.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("chrome-headless-shell-"))).collect();
         inner.sort();
         for d in inner {
-            let bin = d.join("chrome-headless-shell");
+            let bin = d.join(engine::platform::program_name("chrome-headless-shell"));
             if runs(&bin) {
                 return Some(bin);
             }
@@ -123,8 +122,7 @@ fn playwright_shell(cache: &Path) -> Option<PathBuf> {
 }
 
 fn runs(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    engine::platform::runs(p)
 }
 
 /// Whether the path, or where a link on it leads, is inside a `.app` bundle.
@@ -336,7 +334,7 @@ impl Session {
 
 /// Ends the browser and everything it started: they share the process group the browser leads.
 async fn stop(child: &mut Child, pid: u32) {
-    let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).stderr(std::process::Stdio::null()).status();
+    engine::platform::kill_group(pid);
     let _ = child.kill().await;
     let _ = child.wait().await;
 }
@@ -358,7 +356,7 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     let binary = find_binary().map_err(|why| anyhow::anyhow!("{}", why.text().render(Locale::En)))?;
     let profile = profile_dir(app, bot)?;
     tokio::fs::create_dir_all(&profile).await?;
-    let shell = binary.file_name().is_some_and(|n| n == "chrome-headless-shell");
+    let shell = binary.file_stem().is_some_and(|n| n == "chrome-headless-shell");
     let mut command = Command::new(&binary);
     if !shell {
         command.arg("--headless");
@@ -370,7 +368,7 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     }
     command.arg("about:blank");
     command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
-    command.kill_on_drop(true).process_group(0);
+    engine::platform::own_group(command.kill_on_drop(true));
     let mut child = command.spawn().with_context(|| format!("Cannot start {}", binary.display()))?;
     let pid = child.id().context("The browser ended at once.")?;
     let (ws, port, page) = match connect(app, &mut child).await {
@@ -894,7 +892,7 @@ fn render(read: &Value) -> String {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::ffi::OsString;

@@ -80,8 +80,8 @@ impl Link {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
             .kill_on_drop(true);
+        crate::platform::own_group(&mut cmd);
         let mut child = cmd.spawn().map_err(|e| crate::cannot_start(l.bin, e))?;
 
         let record = Recorder::open(l.transcript);
@@ -186,7 +186,7 @@ impl Link {
         drop(self.to_cli);
         if tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await.is_err() {
             if let Some(pid) = self.child.id() {
-                unsafe { libc::killpg(pid as i32, libc::SIGTERM) };
+                crate::platform::end_group(pid);
             }
             if tokio::time::timeout(Duration::from_secs(2), self.child.wait()).await.is_err() {
                 let _ = self.child.kill().await;

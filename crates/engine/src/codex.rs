@@ -58,7 +58,7 @@ impl Default for CodexConfig {
 
 impl CodexConfig {
     fn login_home(&self) -> PathBuf {
-        self.login_home.clone().unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".codex"))
+        self.login_home.clone().unwrap_or_else(|| crate::platform::home().unwrap_or_default().join(".codex"))
     }
 }
 
@@ -820,7 +820,13 @@ fn prepare_home(config: &CodexConfig, home: &Path) -> anyhow::Result<()> {
         return Ok(());
     }
     let link = home.join("auth.json");
-    std::os::unix::fs::symlink(&login, &link)?;
+    if let Err(e) = crate::platform::symlink(&login, &link) {
+        // Windows makes links only for an administrator or in developer mode; a copy is put back the same way.
+        if !cfg!(windows) {
+            return Err(e.into());
+        }
+        std::fs::copy(&login, &link)?;
+    }
     Ok(())
 }
 
@@ -840,10 +846,7 @@ fn keep_renewed_login(config: &CodexConfig, home: &Path) -> anyhow::Result<bool>
             tracing::warn!("codex replaced the login link; moving its login back");
             let temp = login.with_extension("json.tmp");
             std::fs::copy(&link, &temp)?;
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600))?;
-            }
+            crate::platform::set_mode(&temp, 0o600)?;
             std::fs::rename(&temp, &login)?;
         }
         std::fs::remove_file(&link)?;
@@ -877,8 +880,8 @@ fn spawn_process(config: &CodexConfig, home: &Path, workdir: &Path, key: Option<
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0)
         .kill_on_drop(true);
+    crate::platform::own_group(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| crate::cannot_start(&config.bin, e))?;
     tracing::info!(pid = child.id(), "codex started");
 
@@ -926,7 +929,7 @@ async fn end_process(process: &mut Process) {
     process.to_cli = mpsc::unbounded_channel().0;
     if tokio::time::timeout(Duration::from_secs(3), process.child.wait()).await.is_err() {
         if let Some(pid) = process.child.id() {
-            unsafe { libc::killpg(pid as i32, libc::SIGTERM) };
+            crate::platform::end_group(pid);
         }
         if tokio::time::timeout(Duration::from_secs(2), process.child.wait()).await.is_err() {
             let _ = process.child.kill().await;

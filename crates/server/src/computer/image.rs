@@ -187,13 +187,12 @@ async fn build(bin: &Path) -> anyhow::Result<()> {
 }
 
 fn write_context(root: &Path) -> anyhow::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     for (path, bytes) in FILES {
         let to: PathBuf = root.join(path);
         std::fs::create_dir_all(to.parent().expect("every file is in a folder"))?;
         std::fs::write(&to, bytes)?;
         let mode = if path.starts_with("rootfs/usr/local/bin/") { 0o755 } else { 0o644 };
-        std::fs::set_permissions(&to, std::fs::Permissions::from_mode(mode))?;
+        engine::platform::set_mode(&to, mode)?;
     }
     Ok(())
 }
@@ -214,7 +213,7 @@ mod tests {
                 if path.is_dir() {
                     dirs.push(path);
                 } else if path.file_name().is_some_and(|n| n != ".DS_Store") {
-                    on_disk.push(path.strip_prefix(&root).unwrap().to_string_lossy().into_owned());
+                    on_disk.push(path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"));
                 }
             }
         }
@@ -224,6 +223,7 @@ mod tests {
         assert_eq!(on_disk, listed);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_context_keeps_the_helpers_runnable() {
         use std::os::unix::fs::PermissionsExt;
