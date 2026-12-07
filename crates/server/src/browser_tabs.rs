@@ -1,0 +1,216 @@
+//! The bot's tabs: which are open, opening one beside the page it drives, going to another and closing one. A site
+//! that opens its sign-in or a document in a new tab can be followed there, and the bot can keep a page open while it
+//! looks at another. The bot drives one tab at a time; its other tabs stay as they are.
+
+use crate::App;
+use crate::browser::{Session, check_url, page, with_page};
+use crate::mcp::Tool;
+use anyhow::{Context, bail};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+/// How many tabs the bot may have open at once.
+const TABS_MAX: usize = 10;
+
+pub fn tools() -> Vec<Tool> {
+    vec![Tool {
+        name: "browser_tabs",
+        description: "Your browser's tabs. list: the open tabs, numbered, and which you are on. new: open a tab (at url, \
+                      or empty) and go on in it. select: go on in tab index. close: close tab index; when it is the one \
+                      you are on you go on in another. A tab a site opens with its script is in the list; links you \
+                      click open in the tab you are on. \
+                      Returns the list, or the page of the tab you are on now.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "action": { "type": "string", "enum": ["list", "new", "select", "close"] },
+                "index": { "type": "integer", "minimum": 1, "description": "The tab's number from the list." },
+                "url": { "type": "string", "description": "For new: the full address, starting with http:// or https://." }
+            },
+            "required": ["action"]
+        }),
+    }]
+}
+
+pub async fn call(app: &App, bot: &str, args: &Value) -> anyhow::Result<String> {
+    let action = args["action"].as_str().context("action is needed")?;
+    let index = args["index"].as_u64();
+    let url = match args["url"].as_str().filter(|u| !u.trim().is_empty()) {
+        Some(u) => Some(check_url(u)?),
+        None => None,
+    };
+    with_page(app, bot, async |s| match action {
+        "list" => {
+            let all = tabs(s).await?;
+            // What the bot has seen listed is its own from now on, and stays until it closes it.
+            for t in &all {
+                s.keep_tab(&t.id, true);
+            }
+            Ok(listed(&all, &s.target))
+        }
+        "new" => {
+            if tabs(s).await?.len() >= TABS_MAX {
+                bail!("You have {TABS_MAX} tabs open; close one first.");
+            }
+            let id = create(s, app, bot).await?;
+            let shown = match &url {
+                Some(url) => {
+                    s.quiet().await?;
+                    let r = s.call("Page.navigate", json!({ "url": url })).await?;
+                    if let Some(e) = r["errorText"].as_str() {
+                        bail!("The tab was opened, but the page could not be: {e}");
+                    }
+                    s.settle(Duration::ZERO).await?
+                }
+                None => true,
+            };
+            let number = tabs(s).await?.iter().position(|t| t.id == id).map_or(0, |i| i + 1);
+            Ok(format!("You are on the new tab {number} now.\n\n{}", page(s, shown).await?))
+        }
+        "select" => {
+            let all = tabs(s).await?;
+            let tab = pick(&all, index)?;
+            if tab.id != s.target {
+                let _ = s.call("Target.activateTarget", json!({ "targetId": tab.id })).await;
+                s.drive(app, bot, &tab.id).await?;
+            }
+            Ok(format!("You are on tab {} now.\n\n{}", index.unwrap_or(1), page(s, true).await?))
+        }
+        "close" => {
+            let all = tabs(s).await?;
+            let tab = pick(&all, index)?.clone();
+            if tab.id == s.target {
+                // Over the connection to another tab: the one closed takes its own connection with it.
+                match all.iter().rposition(|t| t.id != tab.id) {
+                    Some(i) => {
+                        let _ = s.call("Target.activateTarget", json!({ "targetId": all[i].id })).await;
+                        s.drive(app, bot, &all[i].id).await?;
+                    }
+                    None => {
+                        create(s, app, bot).await?;
+                    }
+                }
+            }
+            s.call("Target.closeTarget", json!({ "targetId": tab.id })).await?;
+            s.keep_tab(&tab.id, false);
+            s.tabs.retain(|id| *id != tab.id);
+            // The browser takes a moment to let the tab go.
+            for _ in 0..10 {
+                if !tabs(s).await?.iter().any(|t| t.id == tab.id) {
+                    break;
+                }
+                s.pump(Duration::from_millis(100)).await?;
+            }
+            Ok(format!("Tab {} was closed.\n\n{}", index.unwrap_or(1), listed(&tabs(s).await?, &s.target)))
+        }
+        other => bail!("{other:?} is not something done with tabs; use list, new, select or close."),
+    })
+    .await
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Tab {
+    id: String,
+    title: String,
+    url: String,
+}
+
+/// The browser's open tabs, in the order the bot first saw them, so a tab keeps its number while others open and
+/// close. The browser's own pages (its tools, its extensions) are left out.
+async fn tabs(s: &mut Session) -> anyhow::Result<Vec<Tab>> {
+    let r = s.call("Target.getTargets", json!({})).await?;
+    let found = pages(&r["targetInfos"]);
+    Ok(ordered(&mut s.tabs, found))
+}
+
+fn pages(infos: &Value) -> Vec<Tab> {
+    infos
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["type"] == "page")
+        .map(|t| Tab {
+            id: t["targetId"].as_str().unwrap_or_default().to_owned(),
+            title: t["title"].as_str().unwrap_or_default().to_owned(),
+            url: t["url"].as_str().unwrap_or_default().to_owned(),
+        })
+        .filter(|t| !t.id.is_empty() && !t.url.starts_with("devtools://") && !t.url.starts_with("chrome-extension://"))
+        .collect()
+}
+
+/// Puts `found` in the order of `seen`, forgetting what is gone and adding what is new at the end.
+fn ordered(seen: &mut Vec<String>, mut found: Vec<Tab>) -> Vec<Tab> {
+    seen.retain(|id| found.iter().any(|t| t.id == *id));
+    for t in &found {
+        if !seen.contains(&t.id) {
+            seen.push(t.id.clone());
+        }
+    }
+    found.sort_by_key(|t| seen.iter().position(|id| *id == t.id));
+    found
+}
+
+fn listed(all: &[Tab], driven: &str) -> String {
+    let mut out = format!("{} tab{} open:\n", all.len(), if all.len() == 1 { "" } else { "s" });
+    for (i, t) in all.iter().enumerate() {
+        let title: String = t.title.chars().take(120).collect();
+        let title = if title.trim().is_empty() { "(no title)".to_owned() } else { title };
+        let here = if t.id == driven { " (you are on this one)" } else { "" };
+        out.push_str(&format!("{}. {title} — {}{here}\n", i + 1, t.url));
+    }
+    out
+}
+
+fn pick(all: &[Tab], index: Option<u64>) -> anyhow::Result<&Tab> {
+    let i = index.context("index is needed: the tab's number from browser_tabs list")?;
+    match usize::try_from(i).ok().and_then(|i| i.checked_sub(1)).and_then(|i| all.get(i)) {
+        Some(t) => Ok(t),
+        None => bail!("There is no tab {i}; {}", listed(all, "").trim_end()),
+    }
+}
+
+/// Opens an empty tab that the bot keeps, and goes on in it.
+async fn create(s: &mut Session, app: &App, bot: &str) -> anyhow::Result<String> {
+    let r = s.call("Target.createTarget", json!({ "url": "about:blank" })).await?;
+    let id = r["targetId"].as_str().context("The browser did not open a tab")?.to_owned();
+    s.keep_tab(&id, true);
+    s.drive(app, bot, &id).await?;
+    Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab(id: &str) -> Tab {
+        Tab { id: id.into(), title: format!("Title {id}"), url: format!("https://example.com/{id}") }
+    }
+
+    #[test]
+    fn a_tab_keeps_its_number_while_others_open_and_close() {
+        let mut seen = vec![];
+        let ids = |v: &[Tab]| v.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&ordered(&mut seen, vec![tab("b"), tab("a")])), ["b", "a"]);
+        // The browser lists the newest first; the bot's numbers stay.
+        assert_eq!(ids(&ordered(&mut seen, vec![tab("c"), tab("a"), tab("b")])), ["b", "a", "c"]);
+        assert_eq!(ids(&ordered(&mut seen, vec![tab("c"), tab("b")])), ["b", "c"]);
+        assert_eq!(seen, ["b", "c"]);
+    }
+
+    #[test]
+    fn the_browsers_own_pages_are_not_tabs() {
+        let infos = json!([
+            { "type": "page", "targetId": "1", "title": "A", "url": "https://a.example/" },
+            { "type": "page", "targetId": "2", "title": "DevTools", "url": "devtools://devtools/inspector.html" },
+            { "type": "service_worker", "targetId": "3", "url": "https://a.example/sw.js" },
+            { "type": "page", "targetId": "4", "title": "", "url": "chrome-extension://abc/page.html" },
+            { "type": "page", "targetId": "5", "title": "", "url": "about:blank" }
+        ]);
+        let found = pages(&infos);
+        assert_eq!(found.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["1", "5"]);
+        let text = listed(&found, "5");
+        assert!(text.starts_with("2 tabs open:\n1. A — https://a.example/\n"), "{text}");
+        assert!(text.contains("2. (no title) — about:blank (you are on this one)"), "{text}");
+        assert!(pick(&found, Some(3)).unwrap_err().to_string().contains("There is no tab 3"));
+    }
+}

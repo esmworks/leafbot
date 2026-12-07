@@ -304,6 +304,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             })
             .await
         }
+        "browser_tabs" => crate::browser_tabs::call(app, bot, args).await,
         other => bail!("unknown tool {other}"),
     }
 }

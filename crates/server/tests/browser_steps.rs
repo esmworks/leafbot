@@ -1,5 +1,5 @@
 //! The browser's further steps on a page of ours, in a real headless browser: pointing, keys, lists, several fields,
-//! waiting, files from the bot's own folder only, the page's questions, and scrolling to the end.
+//! waiting, files from the bot's own folder only, the page's questions, scrolling to the end, and tabs.
 
 mod common;
 
@@ -33,10 +33,14 @@ const PAGE: &str = r##"<html><head><title>Steps</title></head><body><h1>Steps</h
 <button onclick="document.getElementById('hidden').click()">Choose file</button><p id="fileout">no file</p>
 <button onclick="document.getElementById('askout').textContent = confirm('Delete it?') ? 'Deleted' : 'Kept'">Delete</button><p id="askout"></p>
 <button onclick="document.getElementById('nameout').textContent = 'Name ' + prompt('Your name?')">Ask name</button><p id="nameout"></p>
+<button onclick="window.open('/second')">Open second</button>
 <div style="height:3000px"></div><p>Bottom of the page</p></body></html>"##;
 
 async fn site() -> String {
-    let app = axum::Router::new().route("/", axum::routing::get(|| async { axum::response::Html(PAGE) }));
+    let second = "<html><head><title>Second</title></head><body><p>The second page</p></body></html>";
+    let app = axum::Router::new()
+        .route("/", axum::routing::get(|| async { axum::response::Html(PAGE) }))
+        .route("/second", axum::routing::get(move || async move { axum::response::Html(second) }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
@@ -44,7 +48,7 @@ async fn site() -> String {
 }
 
 #[tokio::test]
-async fn a_bot_points_presses_chooses_fills_waits_gives_files_answers_and_scrolls() {
+async fn a_bot_points_presses_chooses_fills_waits_gives_files_answers_scrolls_and_keeps_tabs() {
     if let Err(why) = server::browser::find_binary() {
         println!("skipped: no browser to drive here ({why:?})");
         return;
@@ -124,5 +128,22 @@ async fn a_bot_points_presses_chooses_fills_waits_gives_files_answers_and_scroll
     assert!(!failed && page.contains("(the end)") && page.contains("In view now:\nBottom of the page"), "{page}");
     let (_, page) = call(&s, &key, "browser_scroll", json!({ "direction": "up", "pages": 10 })).await;
     assert!(page.contains("(the top)"), "{page}");
+
+    // A tab the site's script opens is listed (a link opens in the same tab); the bot goes there, opens and closes its own, and comes back.
+    call(&s, &key, "browser_click", json!({ "n": number_of(&page, "button \"Open second\"") })).await;
+    let (failed, list) = call(&s, &key, "browser_tabs", json!({ "action": "list" })).await;
+    assert!(!failed && list.starts_with("2 tabs open:\n1. Steps — ") && list.contains("(you are on this one)\n2. "), "{list}");
+    let (failed, page) = call(&s, &key, "browser_tabs", json!({ "action": "select", "index": 2 })).await;
+    assert!(!failed && page.starts_with("You are on tab 2 now.") && page.contains("The second page"), "{page}");
+    let (failed, page) = call(&s, &key, "browser_tabs", json!({ "action": "new", "url": format!("{base}/second") })).await;
+    assert!(!failed && page.starts_with("You are on the new tab 3 now.") && page.contains("The second page"), "{page}");
+    let (failed, list) = call(&s, &key, "browser_tabs", json!({ "action": "close", "index": 3 })).await;
+    assert!(!failed && list.contains("2 tabs open:") && list.contains("2. Second — ") && list.trim_end().ends_with("(you are on this one)"), "{list}");
+    let (failed, list) = call(&s, &key, "browser_tabs", json!({ "action": "close", "index": 2 })).await;
+    assert!(!failed && list.contains("1 tab open:\n1. Steps — ") && list.trim_end().ends_with("(you are on this one)"), "{list}");
+    let (_, page) = call(&s, &key, "browser_read", json!({})).await;
+    assert!(page.contains("Bottom of the page"), "{page}");
+    let (failed, said) = call(&s, &key, "browser_tabs", json!({ "action": "select", "index": 5 })).await;
+    assert!(failed && said.contains("There is no tab 5"), "{said}");
     s.shutdown().await;
 }

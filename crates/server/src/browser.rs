@@ -143,7 +143,7 @@ pub fn status(locale: Locale) -> protocol::BrowserStatus {
 
 /// An address the browser may be sent to: http and https, or the blank page. A browser that opened `file:` would
 /// read the server's disk for the agent; `chrome:` and `javascript:` run code the agent should not.
-fn check_url(given: &str) -> anyhow::Result<String> {
+pub(crate) fn check_url(given: &str) -> anyhow::Result<String> {
     let given = given.trim();
     if given == "about:blank" {
         return Ok(given.into());
@@ -184,9 +184,77 @@ pub(crate) struct Session {
     dialogs: Vec<String>,
     /// The file picker a click opened while the step catches it (`browser_upload`): its field's node.
     pub(crate) chooser: Option<i64>,
+    /// Where the browser the server started listens; none for the one on the bot's computer.
+    port: Option<u16>,
+    /// The tab driven, by its DevTools id, and the tabs in the order the bot was shown them (`browser_tabs`).
+    pub(crate) target: String,
+    pub(crate) tabs: Vec<String>,
 }
 
 impl Session {
+    fn new(local: Option<(Child, u32)>, ws: Socket, strays: Option<crate::browser_upkeep::Strays>, port: Option<u16>, page: &str) -> Session {
+        let target = page.rsplit('/').next().unwrap_or_default().to_owned();
+        Session {
+            local,
+            ws,
+            next_id: 0,
+            loaded: false,
+            step: None,
+            broken: false,
+            last_used: Instant::now(),
+            strays,
+            dialog_answer: None,
+            dialogs: vec![],
+            chooser: None,
+            port,
+            tabs: vec![target.clone()],
+            target,
+        }
+    }
+
+    /// Gets the tab driven ready: its events told, and on the server a window of the same size whose downloads are
+    /// refused (a page that offers a file must not write it on the server's disk); on the computer it is brought in
+    /// front, and what it keeps goes to the computer's Downloads folder.
+    async fn prepare(&mut self) -> anyhow::Result<()> {
+        self.call("Page.enable", json!({})).await?;
+        if self.desktop() {
+            let _ = self.call("Page.bringToFront", json!({})).await;
+            let _ = self.call("Page.setDownloadBehavior", json!({ "behavior": "allow", "downloadPath": "/root/Downloads" })).await;
+        } else {
+            self.call("Emulation.setDeviceMetricsOverride", json!({ "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false })).await?;
+            let _ = self.call("Page.setDownloadBehavior", json!({ "behavior": "deny" })).await;
+        }
+        Ok(())
+    }
+
+    /// Drives tab `target` from now on: the connection goes to it, and the old one is dropped (its tab stays open).
+    pub(crate) async fn drive(&mut self, app: &App, bot: &str, target: &str) -> anyhow::Result<()> {
+        let wire: Box<dyn Wire> = match self.port {
+            Some(port) => Box::new(tokio::net::TcpStream::connect(("127.0.0.1", port)).await?),
+            None => Box::new(crate::computer::browser_link::pipe(app, bot)?),
+        };
+        let url = format!("ws://127.0.0.1:{}/devtools/page/{target}", self.port.unwrap_or(crate::computer::browser_link::PORT));
+        let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::client_async(url.as_str(), wire)).await.context("The tab did not answer")??;
+        // The old connection goes with what it watched; its tab may be closed already, so nothing is asked over it.
+        self.step = None;
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.ws.close(None)).await;
+        self.ws = ws;
+        self.loaded = false;
+        self.chooser = None;
+        self.target = target.to_owned();
+        if let Some(strays) = self.strays.as_mut() {
+            strays.drive(target);
+        }
+        self.prepare().await
+    }
+
+    /// Keeps a tab the bot opened from the sweep of windows sites open; forgets one closed.
+    pub(crate) fn keep_tab(&mut self, target: &str, kept: bool) {
+        if let Some(strays) = self.strays.as_mut() {
+            strays.keep(target, kept);
+        }
+    }
+
     fn note(&mut self, event: &Value) {
         if event["method"] == "Page.loadEventFired" {
             self.loaded = true;
@@ -430,16 +498,8 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
         }
     };
     let strays = app.config.local.then(|| crate::browser_upkeep::Strays::new(port, &page));
-    let mut session = Session { local: Some((child, pid)), ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now(), strays, dialog_answer: None, dialogs: vec![], chooser: None };
-    let ready = async {
-        session.call("Page.enable", json!({})).await?;
-        session.call("Emulation.setDeviceMetricsOverride", json!({ "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false })).await?;
-        // A page that offers a file must not write it on the server's disk.
-        let _ = session.call("Page.setDownloadBehavior", json!({ "behavior": "deny" })).await;
-        anyhow::Ok(())
-    }
-    .await;
-    match ready {
+    let mut session = Session::new(Some((child, pid)), ws, strays, Some(port), &page);
+    match session.prepare().await {
         Ok(()) => Ok(session),
         Err(e) => {
             session.kill().await;
@@ -486,15 +546,8 @@ async fn connect(app: &App, child: &mut Child) -> anyhow::Result<(Socket, u16, S
 async fn launch_desktop(app: &App, bot: &str) -> anyhow::Result<Session> {
     let (url, pipe) = crate::computer::browser_link::open(app, bot).await?;
     let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::client_async(url.as_str(), Box::new(pipe) as Box<dyn Wire>)).await.context("The browser's page did not answer")??;
-    let mut session = Session { local: None, ws, next_id: 0, loaded: false, step: None, broken: false, last_used: Instant::now(), strays: None, dialog_answer: None, dialogs: vec![], chooser: None };
-    let ready = async {
-        session.call("Page.enable", json!({})).await?;
-        let _ = session.call("Page.bringToFront", json!({})).await;
-        let _ = session.call("Page.setDownloadBehavior", json!({ "behavior": "allow", "downloadPath": "/root/Downloads" })).await;
-        anyhow::Ok(())
-    }
-    .await;
-    match ready {
+    let mut session = Session::new(None, ws, None, None, &url);
+    match session.prepare().await {
         Ok(()) => Ok(session),
         Err(e) => {
             session.kill().await;
@@ -684,6 +737,7 @@ pub fn tools(local: bool) -> Vec<Tool> {
     ]
     .into_iter()
     .chain(crate::browser_steps::tools())
+    .chain(crate::browser_tabs::tools())
     .collect()
 }
 
