@@ -428,7 +428,7 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     assert!(on.enabled && on.next_run_at.is_some());
 
     let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((again.notes, again.skills, again.routines, again.routines_filled), (0, 0, 0, 0), "a second import adds nothing");
+    assert_eq!((again.notes, again.skills, again.routines, again.routines_filled, again.routines_kept), (0, 0, 0, 0, 4), "a second import adds nothing");
 
     // A routine an import before steps came over brought bare gets them, unless the person changed it since.
     {
@@ -439,7 +439,7 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
         sqlx::query(bare).bind("Kendi talimatım").bind("r-daily").execute(&mut conn).await.unwrap();
     }
     let filled = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((filled.routines, filled.routines_filled), (0, 1), "the daily one was turned on, so it is the person's now");
+    assert_eq!((filled.routines, filled.routines_filled, filled.routines_kept), (0, 1, 3), "the daily one was turned on, so it is the person's now");
     let (_, flow) = server::routines::get(&s.app, "r-flow").await.unwrap().unwrap();
     assert_eq!((flow.prompt.as_str(), flow.steps.len(), flow.settings.inputs.len(), flow.notes.len()), ("{{urun}} fiyatına bak", 3, 1, 1));
     assert!(!flow.enabled);

@@ -204,3 +204,30 @@ async fn the_panels_change_a_bot_its_notes_routines_and_providers() {
     let _ = stop.send(());
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_backup_file_goes_to_the_server_as_it_is_read_and_its_import_is_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (endpoint, stop, task) = start(&dir.path().join("data")).await;
+    let api = Api::new(endpoint).with_language("tr");
+    // Larger than one read of the file, so the body is sent in pieces.
+    let file = dir.path().join("eski.ybk");
+    std::fs::write(&file, vec![b'x'; 3 << 20]).unwrap();
+
+    let upload = api.upload_leafbot_backup(&file).await.unwrap().upload;
+    api.start_leafbot_import(&protocol::StartLeafbotImport { upload, password: "parola".into() }).await.unwrap();
+    let shown = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let shown = api.leafbot_import().await.unwrap();
+            if shown.state != protocol::LeafbotImportState::Running {
+                return shown;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!((shown.state, shown.error.as_deref()), (protocol::LeafbotImportState::Failed, Some("Bu dosya eski Leaf Bot uygulamasının bir yedeği değil.")));
+    let _ = stop.send(());
+    task.await.unwrap();
+}

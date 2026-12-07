@@ -44,6 +44,9 @@ impl Report {
         if self.routines_filled > 0 {
             out.push(say(Key::ImportRoutinesFilled, vec![("count", n(self.routines_filled))]));
         }
+        if self.routines_kept > 0 {
+            out.push(say(Key::ImportRoutinesKept, vec![("count", n(self.routines_kept))]));
+        }
         for (why, count) in &self.skipped_notes {
             out.push(say(Key::ImportNotesLeftOut, vec![("why", reason(why).render(locale)), ("count", n(*count))]));
         }

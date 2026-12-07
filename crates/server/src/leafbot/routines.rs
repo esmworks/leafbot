@@ -125,6 +125,15 @@ pub(super) fn read_routines(unpacked: &Unpacked, bots: &HashMap<String, BotFact>
         };
         let (settings, inputs_kept) = settings(&r, &mut lost);
         let mut settings = settings;
+        let mut steps = steps;
+        if !inputs_kept {
+            // The values go where the names were, in the steps as in the instruction.
+            for step in &mut steps {
+                for text in [&mut step.prompt, &mut step.text, &mut step.question, &mut step.url] {
+                    *text = fill_inputs(text, r.get("inputs"));
+                }
+            }
+        }
         if settings.report_only && crate::routines::checked_look_on(&fact.engine, &bot, &settings, &steps).is_err() {
             settings.report_only = false;
             lost.push(Key::ImportLostReportOnly);

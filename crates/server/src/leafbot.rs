@@ -119,6 +119,8 @@ pub struct Report {
     pub routines: usize,
     /// Routines an earlier import brought without their steps and settings, given them now.
     pub routines_filled: usize,
+    /// Routines already here, left as they are: the person may have changed them since.
+    pub routines_kept: usize,
     /// What a routine had that does not come over, by routine name.
     pub routines_changed: Vec<(String, Vec<i18n::Key>)>,
     /// People added (everyone but the owner).
@@ -838,6 +840,7 @@ pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Re
         report.notes_unpinned += written.notes_unpinned;
         report.routines += written.routines;
         report.routines_filled += written.routines_filled;
+        report.routines_kept += written.routines_kept;
         if written.notes_full > 0 {
             match report.skipped_notes.iter_mut().find(|(why, _)| why == "full") {
                 Some(full) => full.1 += written.notes_full,

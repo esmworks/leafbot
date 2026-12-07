@@ -91,6 +91,8 @@ pub struct Written {
     pub routines: usize,
     /// Routines an earlier import brought without their steps and settings, given them now.
     pub routines_filled: usize,
+    /// Routines already here, left as they are.
+    pub routines_kept: usize,
 }
 
 impl Hub {
@@ -251,6 +253,7 @@ impl Hub {
                 let untouched = whose == owner && !routine.enabled && routine.steps.is_empty() && routine.settings == plain && routine.layout.is_empty() && routine.notes.is_empty();
                 let adds = !r.steps.is_empty() || r.settings != plain || !r.layout.is_empty() || !r.notes.is_empty() || r.prompt != r.baked_prompt;
                 if !(untouched && adds) {
+                    written.routines_kept += 1;
                     continue;
                 }
                 if routine.prompt == r.baked_prompt {

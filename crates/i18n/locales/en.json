@@ -390,5 +390,6 @@
   "import_busy": "An import is running; wait for it to end.",
   "import_no_upload": "The backup sent for this import is no longer here; send it again.",
   "import_too_large": "The backup is larger than {gb} GB, which this server takes.",
-  "import_not_a_backup": "This file is not a backup of the earlier Leaf Bot app."
+  "import_not_a_backup": "This file is not a backup of the earlier Leaf Bot app.",
+  "import_routines_kept": "{count} routines were here already and are left as they are."
 }
