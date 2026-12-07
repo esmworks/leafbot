@@ -82,7 +82,8 @@ pub const AGENTS: &[AgentSpec] = &[
     AgentSpec { id: "cursor", name: "Cursor", bin: "cursor-agent", args: &["acp"], env: &[], login: "cursor-agent login", on_path: true },
     // Unverified: Copilot documents `copilot --acp` (a server for the protocol) and `copilot login`.
     AgentSpec { id: "copilot", name: "GitHub Copilot", bin: "copilot", args: &["--acp"], env: &[], login: "copilot login", on_path: true },
-    // Run with 1.5.4. Its folders are given as flags ([`agent_args`]); it signs in from the desktop app's settings.
+    // Its sign-in, and a session without a login, were run with 1.5.4; a turn not yet. Its folders are given as flags
+    // ([`agent_args`]); it signs in from the desktop app's settings.
     AgentSpec {
         id: "antigravity",
         name: "Gemini (Antigravity)",

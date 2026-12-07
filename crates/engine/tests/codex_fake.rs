@@ -282,7 +282,7 @@ async fn without_a_login_the_turn_says_so_and_nothing_is_started() {
     std::fs::remove_file(rig.config.login_home.clone().unwrap().join("auth.json")).unwrap();
     let mut codex = rig.driver();
     let why = codex.start_turn("hello").await.unwrap_err().to_string();
-    assert!(why.contains("not signed in") && why.contains("codex login"), "{why}");
+    assert!(why.contains("not signed in") && why.contains("Settings > Subscriptions"), "{why}");
     assert!(!codex.is_open());
 }
 
@@ -382,5 +382,18 @@ async fn where_something_else_is_the_sandbox_a_turn_says_so_and_a_looking_bot_is
     let mut codex = rig.driver();
     turn(&mut codex, "hello").await;
     assert!(turn_line(&rig).contains(r#""approvalPolicy":"untrusted""#), "{}", turn_line(&rig));
+    codex.close().await;
+}
+
+#[tokio::test]
+async fn a_looking_bot_without_codexs_own_sandbox_never_lets_a_person_allow_a_command() {
+    let mut rig = rig();
+    let gate = std::sync::Arc::new(Answers { decision: Decision::Allow, asked: Default::default() });
+    rig.setup.permissions = Some(Gate(gate.clone()));
+    (rig.setup.read_only, rig.config.own_sandbox) = (true, false);
+    let mut codex = rig.driver();
+    let events = turn(&mut codex, "approve please").await;
+    assert_eq!(said(&events), "declined");
+    assert!(gate.asked.lock().unwrap().is_empty(), "the gate was not asked");
     codex.close().await;
 }

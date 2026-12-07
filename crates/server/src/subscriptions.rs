@@ -20,9 +20,13 @@ use std::sync::Arc;
 /// The CLIs, by the engine that uses each: its id, the subscription and the CLI.
 const KINDS: [(&str, &str, &str); 3] = [("claude", "Claude", "Claude Code"), ("codex", "ChatGPT", "Codex"), ("antigravity", "Google", "Antigravity")];
 
-/// The sign-ins under way, by CLI.
+/// How long Claude Code's answer to whether it is signed in is kept: the page asks every few seconds while a sign-in
+/// runs, and each answer starts the CLI.
+const CLAUDE_STATUS_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The sign-ins under way, by CLI, and Claude Code's last answer to whether it is signed in.
 #[derive(Default)]
-pub struct SignIns(tokio::sync::Mutex<HashMap<&'static str, SignIn>>);
+pub struct SignIns(tokio::sync::Mutex<HashMap<&'static str, SignIn>>, std::sync::Mutex<Option<(std::time::Instant, bool)>>);
 
 /// Where a CLI is and where its login goes, as the engines run it.
 enum Cli {
@@ -60,10 +64,20 @@ fn on_path(name: &Path) -> bool {
     })
 }
 
-/// Whether the CLI holds a login. Claude Code is asked; the others are known by their login file.
-async fn signed_in(cli: &Cli) -> bool {
+/// Whether the CLI holds a login. Claude Code is asked, unless it answered lately; the others are known by their login
+/// file.
+async fn signed_in(app: &App, cli: &Cli) -> bool {
     match cli {
-        Cli::Claude { bin, config_dir } => engine::sign_in::claude_signed_in(bin, config_dir.as_deref()).await.unwrap_or(false),
+        Cli::Claude { bin, config_dir } => {
+            if let Some((at, yes)) = *app.sign_ins.1.lock().unwrap()
+                && at.elapsed() < CLAUDE_STATUS_KEPT
+            {
+                return yes;
+            }
+            let yes = engine::sign_in::claude_signed_in(bin, config_dir.as_deref()).await.unwrap_or(false);
+            *app.sign_ins.1.lock().unwrap() = Some((std::time::Instant::now(), yes));
+            yes
+        }
         Cli::Codex { login_home, .. } => engine::sign_in::codex_login(login_home).is_file(),
         Cli::Antigravity { home, .. } => engine::sign_in::antigravity_login(home).is_file(),
         Cli::Missing => false,
@@ -99,12 +113,16 @@ fn shown(sign_in: &SignIn) -> protocol::subscription::SignIn {
 async fn subscription(app: &App, (id, name, cli_name): (&'static str, &'static str, &'static str)) -> Subscription {
     let cli = cli(app, id);
     let sign_in = app.sign_ins.0.lock().await.get(id).map(shown);
+    // A sign-in that ended changed the answer.
+    if id == "claude" && sign_in.as_ref().is_some_and(|s| matches!(s.state, SignInState::Done | SignInState::Failed)) {
+        app.sign_ins.1.lock().unwrap().take();
+    }
     Subscription {
         id: id.into(),
         name: name.into(),
         cli: cli_name.into(),
         installed: !matches!(cli, Cli::Missing),
-        signed_in: signed_in(&cli).await,
+        signed_in: signed_in(app, &cli).await,
         sign_in,
     }
 }

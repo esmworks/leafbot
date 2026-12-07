@@ -363,6 +363,12 @@ impl Codex {
     /// are answered below as without one. Whether this was one of them.
     fn ask_gate(&mut self, method: &str, id: &Value, params: &Value) -> bool {
         let (Some(gate), Some(process)) = (&self.setup.permissions, &self.process) else { return false };
+        // A bot that may only look, with no sandbox of Codex's own, is held only by these being refused: a person
+        // must not be able to let a command or a change through.
+        let step = matches!(method, "item/commandExecution/requestApproval" | "item/fileChange/requestApproval");
+        if step && self.setup.read_only && !self.config.own_sandbox {
+            return false;
+        }
         let (request, accept): (PermissionRequest, fn(&Decision) -> Value) = match method {
             "item/commandExecution/requestApproval" => (
                 PermissionRequest {
@@ -824,7 +830,11 @@ impl Codex {
 /// Makes the home a bot's Codex runs in: the server's config, no global instructions, and the login.
 fn prepare_home(config: &CodexConfig, home: &Path) -> anyhow::Result<()> {
     let login = config.login_home().join("auth.json");
-    anyhow::ensure!(login.exists(), "Codex is not signed in: the server user has no {}; run `codex login` as that user.", login.display());
+    anyhow::ensure!(
+        login.exists(),
+        "Codex is not signed in: sign it in to ChatGPT in the desktop app's Settings > Subscriptions (the server has no {}).",
+        login.display()
+    );
     write_private(&home.join("config.toml"), HOME_CONFIG)?;
     // Found before anything of the person's, and empty, so no global instructions apply.
     write_private(&home.join("AGENTS.md"), "")?;

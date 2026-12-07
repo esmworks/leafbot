@@ -27,6 +27,14 @@ async fn claude_shows_its_link_and_waits_for_the_code() {
     assert!(url_of(&s.prompt).starts_with("https://claude"), "a claude page");
     assert_eq!(s.state(), State::Waiting);
     assert!(!sign_in::claude_signed_in(&bin("ORB_CLAUDE_BIN"), Some(home.path())).await.unwrap());
+    // The code reaches it over a plain pipe (no terminal), and a wrong one is refused with its reason.
+    s.submit("not-a-real-code#state").unwrap();
+    let started = tokio::time::Instant::now();
+    while !matches!(s.state(), State::Failed(_)) {
+        assert!(started.elapsed() < std::time::Duration::from_secs(60), "still {:?}", s.state());
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    eprintln!("claude refused in {:?}: {:?}", started.elapsed(), s.state());
 }
 
 #[tokio::test]
@@ -57,4 +65,19 @@ async fn antigravity_shows_googles_link_and_waits_for_the_code() {
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     }
     assert!(!sign_in::antigravity_login(home.path()).exists());
+}
+
+#[tokio::test]
+#[ignore]
+async fn antigravity_runs_as_an_agent_and_says_when_it_is_not_signed_in() {
+    let home = tempfile::tempdir().unwrap();
+    // The agent's folders are made from the home folder; this one is new and empty.
+    unsafe { std::env::set_var("HOME", home.path()) };
+    let spec = engine::agents::spec("antigravity").unwrap();
+    let mut config = engine::agents::AgentsConfig::default();
+    config.bins.insert("antigravity".into(), bin("ORB_ANTIGRAVITY_BIN"));
+    let scratch = home.path().join("scratch");
+    let got = engine::agents::models(&config, spec, &scratch).await;
+    eprintln!("antigravity without a login: {:?}", got.as_ref().map(|m| format!("{m:?}")).map_err(|e| format!("{e:#}")));
+    assert!(home.path().join(".gemini/antigravity-acp").is_dir(), "it ran in the home's folders");
 }
