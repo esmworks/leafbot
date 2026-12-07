@@ -59,6 +59,9 @@ struct MainView: View {
                             Notices.shared.visibleChat = shown
                         }
                         .onDisappear {
+                            // A chat opened over this one, or back to one under it, keeps the chat shown;
+                            // its own appearing has opened it, whichever of the two the stack runs first.
+                            guard shownChat == nil else { return }
                             if let chat = store.chat { store.hide(chat: chat) }
                             Notices.shared.visibleChat = nil
                         }
@@ -132,7 +135,10 @@ struct MainView: View {
     func openTapped() {
         guard api != nil, let chat = Notices.shared.opened else { return }
         Notices.shared.opened = nil
+        // The chat at the bottom of the stack stays the same view, so the tapped chat is opened here.
         path = [.chat(chat)]
+        open(chat: chat)
+        Notices.shared.visibleChat = chat
     }
 
     /// A bot opens on its chat with the latest word, as a messenger does; a bot with none gets one.
