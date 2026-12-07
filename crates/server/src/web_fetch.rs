@@ -54,12 +54,38 @@ pub async fn call(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
     }
     let url = args["url"].as_str().context("url is needed")?;
     let start = args["start"].as_u64().unwrap_or(0) as usize;
-    let page = match get(app, url).await {
-        Ok(page) => page,
-        Err(Refused::Browser(why)) => return Ok(format!("{why} This page needs a browser: open it with browser_open.")),
+    let mut shown = match get(app, url).await {
+        Ok(page) => page.shown(start),
+        Err(Refused::Browser(why)) => format!("{why} This page needs a browser: open it with browser_open."),
         Err(Refused::Other(why)) => bail!("{why}"),
     };
-    Ok(page.shown(start))
+    if start == 0 && is_video(url) {
+        shown.push_str(VIDEO);
+    }
+    Ok(shown)
+}
+
+/// What is said in a video is not in its page, and a plain request for a video's captions is turned away as a bot's
+/// unless it carries a signed-in account. The video's own transcript panel, in the bot's browser, shows it; the person
+/// signs in there when the site asks, as the browser keeps its logins.
+const VIDEO: &str = "\n\n[This is a video: what is said in it is not on this page. To read it, open the video with \
+                     browser_open, click the button that opens its description (\"more\"), then the one that shows the \
+                     transcript, and read the panel with browser_read. If the site asks you to sign in to prove you are \
+                     not a bot, ask the person to sign in to YouTube in your browser, which keeps the login, and do not \
+                     sign in yourself.]";
+
+/// A YouTube video's address: a watch, shorts or live page, or a youtu.be link.
+fn is_video(given: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(given.trim()) else { return false };
+    let host = url.host_str().unwrap_or("").trim_start_matches("www.").trim_start_matches("m.");
+    let path = url.path();
+    match host {
+        "youtube.com" | "music.youtube.com" => {
+            (path == "/watch" && url.query_pairs().any(|(k, _)| k == "v")) || ["/shorts/", "/live/"].iter().any(|p| path.len() > p.len() && path.starts_with(p))
+        }
+        "youtu.be" => path.len() > 1,
+        _ => false,
+    }
 }
 
 enum Refused {
@@ -245,6 +271,16 @@ mod tests {
         assert_eq!(title("<html><head><TITLE> A &amp; B\n</title></head>"), "A & B");
         assert!(is_check(r#"<iframe src="https://challenges.cloudflare.com/x"></iframe>"#));
         assert!(!is_check("<p>hello</p>"));
+    }
+
+    #[test]
+    fn a_video_address_is_told_from_other_pages() {
+        for video in ["https://www.youtube.com/watch?v=8jPQjjsBbIc", "https://m.youtube.com/watch?app=m&v=x", "https://youtu.be/8jPQjjsBbIc", "https://youtube.com/shorts/abc", "https://www.youtube.com/live/abc"] {
+            assert!(is_video(video), "{video}");
+        }
+        for page in ["https://www.youtube.com/", "https://www.youtube.com/watch", "https://www.youtube.com/@TED", "https://youtu.be/", "https://notyoutube.com/watch?v=x", "https://youtube.com/shorts/", "not an address"] {
+            assert!(!is_video(page), "{page}");
+        }
     }
 
     #[test]
