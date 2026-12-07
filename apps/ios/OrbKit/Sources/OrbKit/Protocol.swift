@@ -1428,11 +1428,14 @@ public struct CardSpecForm: Codable, Sendable, Equatable {
     public var fields: [FormField]
     /// The send button's label; the app's own when none.
     public var submit: String?
+    /// A line adding up number fields as they are filled in.
+    public var total: FormTotal?
 
-    public init(title: String, fields: [FormField], submit: String? = nil) {
+    public init(title: String, fields: [FormField], submit: String? = nil, total: FormTotal? = nil) {
         self.title = title
         self.fields = fields
         self.submit = submit
+        self.total = total
     }
 }
 
@@ -1462,6 +1465,48 @@ public struct CardSpecPage: Codable, Sendable, Equatable {
     }
 }
 
+public struct CardSpecStats: Codable, Sendable, Equatable {
+    public var title: String?
+    public var stats: [CardStat]
+
+    public init(title: String? = nil, stats: [CardStat]) {
+        self.title = title
+        self.stats = stats
+    }
+}
+
+public struct CardSpecChart: Codable, Sendable, Equatable {
+    public var title: String
+    public var chart: ChartKind?
+    /// What runs along the bottom, in order.
+    public var labels: [String]
+    public var series: [ChartSeries]
+    /// What the values count (`TL`, `kWh`, `%`), written after them.
+    public var unit: String?
+
+    public init(title: String, chart: ChartKind? = nil, labels: [String], series: [ChartSeries], unit: String? = nil) {
+        self.title = title
+        self.chart = chart
+        self.labels = labels
+        self.series = series
+        self.unit = unit
+    }
+}
+
+public struct CardSpecTimeline: Codable, Sendable, Equatable {
+    public var title: String
+    /// The day, `YYYY-MM-DD`, when it is not today.
+    public var day: String?
+    /// In the order they start.
+    public var events: [TimelineEvent]
+
+    public init(title: String, day: String? = nil, events: [TimelineEvent]) {
+        self.title = title
+        self.day = day
+        self.events = events
+    }
+}
+
 public enum CardSpec: Codable, Sendable, Equatable {
     /// One to three questions; each is answered by choosing among its options or, without options, in words.
     case question(CardSpecQuestion)
@@ -1471,6 +1516,12 @@ public enum CardSpec: Codable, Sendable, Equatable {
     /// A page the bot made (an HTML file in its folder), to open in a browser and keep among the person's apps.
     /// Nothing to answer.
     case page(CardSpecPage)
+    /// Headline numbers side by side, each with what it counts and how it moved. Nothing to answer.
+    case stats(CardSpecStats)
+    /// Bars or lines over a few labels: one value per label in each series. Nothing to answer.
+    case chart(CardSpecChart)
+    /// A day's events on its hours. Nothing to answer.
+    case timeline(CardSpecTimeline)
     /// A `kind` this app does not know yet.
     case unknown(String)
 
@@ -1483,6 +1534,9 @@ public enum CardSpec: Codable, Sendable, Equatable {
         case "form": self = .form(try CardSpecForm(from: decoder))
         case "status": self = .status(try CardSpecStatus(from: decoder))
         case "page": self = .page(try CardSpecPage(from: decoder))
+        case "stats": self = .stats(try CardSpecStats(from: decoder))
+        case "chart": self = .chart(try CardSpecChart(from: decoder))
+        case "timeline": self = .timeline(try CardSpecTimeline(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -1494,6 +1548,9 @@ public enum CardSpec: Codable, Sendable, Equatable {
         case .form(let v): try c.encode("form", forKey: .tag); try v.encode(to: encoder)
         case .status(let v): try c.encode("status", forKey: .tag); try v.encode(to: encoder)
         case .page(let v): try c.encode("page", forKey: .tag); try v.encode(to: encoder)
+        case .stats(let v): try c.encode("stats", forKey: .tag); try v.encode(to: encoder)
+        case .chart(let v): try c.encode("chart", forKey: .tag); try v.encode(to: encoder)
+        case .timeline(let v): try c.encode("timeline", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -1560,6 +1617,7 @@ public enum FieldKind: Codable, Sendable, Equatable {
     case textarea
     case select
     case date
+    case number
     /// A value this app does not know yet.
     case unknown(String)
 
@@ -1570,6 +1628,7 @@ public enum FieldKind: Codable, Sendable, Equatable {
         case "textarea": self = .textarea
         case "select": self = .select
         case "date": self = .date
+        case "number": self = .number
         default: self = .unknown(s)
         }
     }
@@ -1581,8 +1640,21 @@ public enum FieldKind: Codable, Sendable, Equatable {
         case .textarea: try c.encode("textarea")
         case .select: try c.encode("select")
         case .date: try c.encode("date")
+        case .number: try c.encode("number")
         case .unknown(let s): try c.encode(s)
         }
+    }
+}
+
+/// A form's line that adds up its number fields as they are filled in.
+public struct FormTotal: Codable, Sendable, Equatable {
+    public var label: String
+    /// The ids of the number fields it adds.
+    public var of: [String]
+
+    public init(label: String, of: [String]) {
+        self.label = label
+        self.of = of
     }
 }
 
@@ -1611,6 +1683,113 @@ public enum StatusProgress: Codable, Sendable, Equatable {
         case .failed: try c.encode("failed")
         case .unknown(let s): try c.encode(s)
         }
+    }
+}
+
+public struct CardStat: Codable, Sendable, Equatable {
+    public var label: String
+    /// As it is shown: `1.284`, `₺12.500`, `%94`.
+    public var value: String
+    /// How it moved, as it is shown: `+12%`, `-3`.
+    public var delta: String?
+    public var trend: Trend?
+    /// A line under it: the period, the source.
+    public var caption: String?
+
+    public init(label: String, value: String, delta: String? = nil, trend: Trend? = nil, caption: String? = nil) {
+        self.label = label
+        self.value = value
+        self.delta = delta
+        self.trend = trend
+        self.caption = caption
+    }
+}
+
+/// Which way a number moved; up is not always good, so the app colours only the arrow.
+public enum Trend: Codable, Sendable, Equatable {
+    case up
+    case down
+    case flat
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "up": self = .up
+        case "down": self = .down
+        case "flat": self = .flat
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .up: try c.encode("up")
+        case .down: try c.encode("down")
+        case .flat: try c.encode("flat")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public enum ChartKind: Codable, Sendable, Equatable {
+    case bar
+    case line
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "bar": self = .bar
+        case "line": self = .line
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .bar: try c.encode("bar")
+        case .line: try c.encode("line")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+public struct ChartSeries: Codable, Sendable, Equatable {
+    public var label: String
+    /// One for each label; none where there is no value.
+    public var values: [Double?]
+    /// One of the chart colours (`blue`, `orange`, `aqua`, `yellow`, `magenta`, `green`, `violet`, `red`), given by
+    /// the server so every app paints a chart alike.
+    public var color: String
+
+    public init(label: String, values: [Double?], color: String) {
+        self.label = label
+        self.values = values
+        self.color = color
+    }
+}
+
+public struct TimelineEvent: Codable, Sendable, Equatable {
+    public var label: String
+    /// `HH:MM`.
+    public var start: String
+    /// `HH:MM`, after `start`; none for a moment.
+    public var end: String?
+    public var detail: String?
+    /// One of the chart colours, as for [`ChartSeries::color`].
+    public var color: String
+
+    public init(label: String, start: String, end: String? = nil, detail: String? = nil, color: String) {
+        self.label = label
+        self.start = start
+        self.end = end
+        self.detail = detail
+        self.color = color
     }
 }
 

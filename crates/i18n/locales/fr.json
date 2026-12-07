@@ -13,6 +13,7 @@
   "bot_yours": "Le bot est déjà à vous.",
   "card_closed": "Cette carte a déjà reçu une réponse ou est fermée.",
   "card_date": "« {label} » demande une date comme 2026-12-31.",
+  "card_number": "« {label} » demande un nombre comme 1250 ou 12,5.",
   "card_no_such_field": "Cette carte n’a rien qui s’appelle « {id} ».",
   "card_no_such_option": "« {label} » n’a pas cette option.",
   "card_one_option": "Choisissez une option pour « {label} ».",

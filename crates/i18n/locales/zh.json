@@ -13,6 +13,7 @@
   "bot_yours": "该机器人已经是你的了。",
   "card_closed": "此卡片已被回答或已关闭。",
   "card_date": "“{label}”需要类似 2026-12-31 的日期。",
+  "card_number": "“{label}”需要一个数字，例如 1250 或 12.5。",
   "card_no_such_field": "此卡片没有名为“{id}”的项。",
   "card_no_such_option": "“{label}”没有这个选项。",
   "card_one_option": "请为“{label}”选择一个选项。",

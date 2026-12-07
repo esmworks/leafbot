@@ -13,6 +13,7 @@
   "bot_yours": "Bot ini sudah milik Anda.",
   "card_closed": "Kartu ini sudah dijawab atau sudah ditutup.",
   "card_date": "“{label}” memerlukan tanggal seperti 2026-12-31.",
+  "card_number": "“{label}” memerlukan angka seperti 1250 atau 12,5.",
   "card_no_such_field": "Kartu ini tidak punya isian bernama “{id}”.",
   "card_no_such_option": "“{label}” tidak punya pilihan seperti itu.",
   "card_one_option": "Pilih satu opsi untuk “{label}”.",

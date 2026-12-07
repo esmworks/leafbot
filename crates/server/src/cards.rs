@@ -184,7 +184,8 @@ pub fn form_spec(args: &Value) -> anyhow::Result<CardSpec> {
             "textarea" => FieldKind::Textarea,
             "select" => FieldKind::Select,
             "date" => FieldKind::Date,
-            other => bail!("A field is text, textarea, select or date, not {other:?}."),
+            "number" => FieldKind::Number,
+            other => bail!("A field is text, textarea, select, date or number, not {other:?}."),
         };
         let label = text_arg(f, "label", "A field's label", LABEL_MAX, true)?.unwrap_or_default();
         let placeholder = text_arg(f, "placeholder", "A field's placeholder", TITLE_MAX, false)?;
@@ -218,7 +219,27 @@ pub fn form_spec(args: &Value) -> anyhow::Result<CardSpec> {
         }
         fields.push(field);
     }
-    Ok(CardSpec::Form { title, fields, submit })
+    let total = match &args["total"] {
+        Value::Null => None,
+        t => {
+            let label = text_arg(t, "label", "The total's label", LABEL_MAX, true)?.unwrap_or_default();
+            let of: Vec<String> = t["of"].as_array().map(|l| l.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+            if of.is_empty() {
+                bail!("A total names the number fields it adds in of.");
+            }
+            if let Some(bad) = of.iter().find(|id| !fields.iter().any(|f| &f.id == *id && f.kind == FieldKind::Number)) {
+                bail!("A total adds number fields; {bad:?} is not one.");
+            }
+            Some(protocol::FormTotal { label, of })
+        }
+    };
+    Ok(CardSpec::Form { title, fields, submit, total })
+}
+
+/// A number as written in a field (`1.250,5`, `1250,5` and `1250.5` alike), as the bot reads it: `1250.5`.
+pub fn number_text(value: &str) -> Option<String> {
+    let n = protocol::written_number(value)?;
+    Some(if n.fract() == 0.0 && n.abs() < 1e15 { format!("{}", n as i64) } else { format!("{n}") })
 }
 
 /// The status of `show_status`, checked.
@@ -246,6 +267,7 @@ fn check_field(field: &FormField, value: &str) -> Result<(), Text> {
         FieldKind::Date if value.len() != 10 || value.parse::<jiff::civil::Date>().is_err() => {
             Err(label(Key::CardDate, &field.label))
         }
+        FieldKind::Number if number_text(value).is_none() => Err(label(Key::CardNumber, &field.label)),
         _ if value.chars().count() > ANSWER_MAX => Err(Text::with(
             Key::CardTooLong,
             [("label", field.label.clone()), ("max", ANSWER_MAX.to_string())],
@@ -309,6 +331,7 @@ pub fn check(spec: &CardSpec, given: &[CardValue]) -> Result<CardAnswer, Text> {
                     [] => {}
                     [one] => {
                         check_field(f, one)?;
+                        let values = if f.kind == FieldKind::Number { number_text(one).into_iter().collect() } else { values };
                         out.push(CardValue { id: f.id.clone(), values });
                     }
                     _ => return Err(label(Key::CardOneOption, &f.label)),
@@ -693,6 +716,15 @@ mod tests {
             assert!(question_spec(&args).is_err(), "{args}");
         }
         assert!(form_spec(&json!({ "title": "t", "fields": [{ "id": "a", "kind": "select", "label": "A" }] })).is_err());
+        let sum = json!({ "title": "t", "fields": [{ "id": "a", "kind": "number", "label": "A" }, { "id": "b", "kind": "text", "label": "B" }], "total": { "label": "Toplam", "of": ["a"] } });
+        let form = form_spec(&sum).unwrap();
+        assert!(matches!(&form, CardSpec::Form { total: Some(t), .. } if t.of == ["a"]));
+        assert_eq!(check(&form, &[value("a", &["1250,5"])]).unwrap().values[0].values, ["1250.5"]);
+        assert_eq!(check(&form, &[value("a", &["1.250,5"])]).unwrap().values[0].values, ["1250.5"]);
+        assert!(check(&form, &[value("a", &["çok"])]).is_err());
+        let mut wrong = sum.clone();
+        wrong["total"]["of"] = json!(["b"]);
+        assert!(form_spec(&wrong).is_err(), "a total adds number fields only");
         assert!(form_spec(&json!({ "title": "t", "fields": [{ "id": "a", "kind": "date", "label": "A", "value": "soon" }] })).is_err());
         assert!(status_spec(&json!({ "title": "t", "progress": "maybe" })).is_err());
     }

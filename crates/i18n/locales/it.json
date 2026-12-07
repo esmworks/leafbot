@@ -13,6 +13,7 @@
   "bot_yours": "Il bot è già tuo.",
   "card_closed": "Questa scheda ha già ricevuto risposta o è stata chiusa.",
   "card_date": "“{label}” richiede una data come 2026-12-31.",
+  "card_number": "“{label}” richiede un numero come 1250 o 12,5.",
   "card_no_such_field": "Questa scheda non ha nulla che si chiami “{id}”.",
   "card_no_such_option": "“{label}” non ha questa opzione.",
   "card_one_option": "Scegli un'opzione per “{label}”.",

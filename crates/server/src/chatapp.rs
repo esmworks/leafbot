@@ -668,6 +668,15 @@ async fn on_event(app: &Arc<App>, msg: &ServerMsg) {
                 typing(app, &link, chat);
             }
         }
+        // Numbers, a chart or a day's events have no picture there: they go as their words.
+        ServerMsg::Card { card, .. } if card.state == CardState::Shown => {
+            let Some(words) = card.spec.summary() else { return };
+            if let Some(link) = link_of(app, &card.chat).await {
+                if let Err(e) = say_to(app, &link, link.dm.as_deref().unwrap_or_default(), &words).await {
+                    tracing::warn!(bot = link.bot, "cannot show {} a card: {e}", link.kind.label());
+                }
+            }
+        }
         ServerMsg::Card { card, .. } if card.state == CardState::Pending => {
             let question = match &card.spec {
                 CardSpec::Question { questions } => questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join(" "),

@@ -303,3 +303,29 @@ async fn a_status_card_shows_and_changes_without_waiting() {
     assert!(late["error"].as_str().unwrap().contains("no turn"), "{late}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn numbers_a_chart_and_a_day_are_shown_and_wait_for_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, _, key) = running_turn(&s).await;
+    let mut feed = s.connect(None).await;
+    let shown = call_tool(&s, &key, "show_card", json!({ "kind": "stats", "title": "Aralık", "stats": [{ "label": "Ciro", "value": "₺12.500", "delta": "+12%", "trend": "up" }] }))
+        .await
+        .unwrap();
+    assert!(shown["card"].is_string(), "{shown}");
+    let card = next_card(&mut feed).await;
+    assert_eq!(card.state, CardState::Shown);
+    assert_eq!(serde_json::to_value(&card.spec).unwrap()["kind"], "stats");
+
+    call_tool(&s, &key, "show_card", json!({ "kind": "chart", "title": "Satış", "labels": ["Eki", "Kas"], "series": [{ "label": "2026", "values": [3, 4] }] })).await.unwrap();
+    let chart = next_card(&mut feed).await;
+    assert_eq!(serde_json::to_value(&chart.spec).unwrap()["series"][0]["color"], "blue");
+    call_tool(&s, &key, "show_card", json!({ "kind": "timeline", "title": "Yarın", "events": [{ "label": "Servis", "start": "09:00", "end": "11:00" }] })).await.unwrap();
+    assert_eq!(next_card(&mut feed).await.state, CardState::Shown);
+    // Nothing to skip, and a card it cannot draw is refused with why.
+    assert_eq!(s.http("POST", &format!("/api/cards/{}/skip", card.id), Some(""), &[]).await.0, 409);
+    let refused = call_tool(&s, &key, "show_card", json!({ "kind": "chart", "title": "x", "labels": ["a"], "series": [{ "label": "s", "values": [1, 2] }] })).await.unwrap();
+    assert!(refused["error"].as_str().unwrap().contains("2 values for 1 labels"), "{refused}");
+    s.shutdown().await;
+}

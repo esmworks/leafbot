@@ -182,7 +182,11 @@ fn swift_type(s: &Value) -> (String, bool) {
             _ => "Int64",
         }
         .to_owned(),
-        "array" => format!("[{}]", swift_type(&s["items"]).0),
+        // An item that may be null stays optional inside the array, such as a gap in a chart's series.
+        "array" => match swift_type(&s["items"]) {
+            (item, true) => format!("[{item}?]"),
+            (item, false) => format!("[{item}]"),
+        },
         // A map keyed by strings, such as where each box of a routine's flow sits.
         "object" if s["additionalProperties"].is_object() => format!("[String: {}]", swift_type(&s["additionalProperties"]).0),
         other => panic!("swiftgen: unsupported type {other}"),

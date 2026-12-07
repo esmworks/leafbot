@@ -1991,14 +1991,14 @@ impl Hub {
     }
 
     async fn add_card_in(&self, chat: &str, spec: protocol::CardSpec, parallel: bool) -> anyhow::Result<protocol::Card> {
-        use protocol::{CardSpec, CardState};
+        use protocol::CardState;
         let mut inner = self.inner.lock().await;
         let Inner { conn, live } = &mut *inner;
         let Some(l) = live.get_mut(chat) else {
             anyhow::bail!("This chat runs no turn now, so a card cannot show. Say it in your reply instead.");
         };
         // A status and a page are only shown; nothing waits for the person.
-        let state = if matches!(spec, CardSpec::Status { .. } | CardSpec::Page { .. }) { CardState::Shown } else { CardState::Pending };
+        let state = if spec.shows_only() { CardState::Shown } else { CardState::Pending };
         if state == CardState::Pending && !parallel {
             let waiting: Option<String> = sqlx::query_scalar("SELECT id FROM cards WHERE chat = ? AND turn = ? AND state = 'pending'")
                 .bind(chat)

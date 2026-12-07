@@ -1,3 +1,4 @@
+import Charts
 import OrbKit
 import SwiftUI
 
@@ -198,6 +199,10 @@ struct CardView: View {
             case .form(let f):
                 Text(f.title).font(.system(size: 17, weight: .semibold))
                 ForEach(f.fields, id: \.id) { field($0) }
+                if let total = f.total {
+                    LabeledContent(total.label, value: sum(total.of))
+                        .font(.system(size: 15, weight: .semibold))
+                }
             case .status(let s):
                 Label(s.title, systemImage: s.progress == .done ? "checkmark.circle" : s.progress == .failed ? "xmark.circle" : "hourglass")
                     .font(.system(size: 17, weight: .semibold))
@@ -209,6 +214,29 @@ struct CardView: View {
                         .font(.system(size: 17, weight: .semibold))
                 } else {
                     Label(p.title, systemImage: "macwindow").font(.system(size: 17, weight: .semibold))
+                }
+            case .stats(let st):
+                if let title = st.title { Text(title).font(.system(size: 17, weight: .semibold)) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .topLeading)], alignment: .leading, spacing: 12) {
+                    ForEach(Array(st.stats.enumerated()), id: \.offset) { _, stat in statTile(stat) }
+                }
+            case .chart(let c):
+                Text(c.title).font(.system(size: 17, weight: .semibold))
+                chart(c)
+            case .timeline(let tl):
+                Text(tl.title).font(.system(size: 17, weight: .semibold))
+                if let day = tl.day { Text(day).font(.system(size: 15)).foregroundStyle(Palette.mutedText) }
+                ForEach(Array(tl.events.enumerated()), id: \.offset) { _, e in
+                    HStack(alignment: .top, spacing: 10) {
+                        RoundedRectangle(cornerRadius: 2).fill(Palette.chart(e.color)).frame(width: 4)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(e.end.map { "\(e.start)–\($0)" } ?? e.start)
+                                .font(.system(size: 13).monospacedDigit()).foregroundStyle(Palette.mutedText)
+                            Text(e.label).font(.system(size: 15, weight: .medium))
+                            if let d = e.detail { Text(d).font(.system(size: 13)).foregroundStyle(Palette.mutedText) }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             case .unknown:
                 Text("A card this app cannot show.").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
@@ -225,6 +253,64 @@ struct CardView: View {
     }
 
     var waiting: Bool { card.state == .pending }
+
+    @ViewBuilder func statTile(_ stat: CardStat) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(stat.label).font(.system(size: 13)).foregroundStyle(Palette.mutedText)
+            Text(stat.value).font(.system(size: 22, weight: .semibold).monospacedDigit())
+            if let delta = stat.delta {
+                let tint = stat.trend == .up ? Palette.success : stat.trend == .down ? Palette.destructive : Palette.mutedText
+                Label(delta, systemImage: stat.trend == .up ? "arrow.up.right" : stat.trend == .down ? "arrow.down.right" : "minus")
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(tint)
+            }
+            if let caption = stat.caption { Text(caption).font(.system(size: 13)).foregroundStyle(Palette.mutedText) }
+        }
+    }
+
+    /// Bars side by side, or lines, one value per label in each series; a gap stays a gap.
+    @ViewBuilder func chart(_ c: CardSpecChart) -> some View {
+        let points: [(series: Int, label: String, value: Double)] = c.series.enumerated().flatMap { i, s in
+            zip(c.labels, s.values).compactMap { label, v in v.map { (i, label, $0) } }
+        }
+        Chart(Array(points.enumerated()), id: \.offset) { _, p in
+            let name = c.series[p.series].label
+            if c.chart == .line {
+                LineMark(x: .value("", p.label), y: .value(c.unit ?? "", p.value))
+                    .foregroundStyle(by: .value("", name))
+                    .symbol(by: .value("", name))
+            } else {
+                BarMark(x: .value("", p.label), y: .value(c.unit ?? "", p.value))
+                    .foregroundStyle(by: .value("", name))
+                    .position(by: .value("", name))
+            }
+        }
+        .chartForegroundStyleScale(domain: c.series.map(\.label), range: c.series.map { Palette.chart($0.color) })
+        .chartLegend(c.series.count > 1 ? .visible : .hidden)
+        .frame(height: 200)
+    }
+
+    /// The form's total: its number fields as written now, or as sent once answered.
+    func sum(_ ids: [String]) -> String {
+        let total = ids.reduce(0.0) { total, id in
+            let written = waiting ? binding(id).wrappedValue : (card.answer?.values?.first { $0.id == id }?.values.first ?? "")
+            return total + (number(written) ?? 0)
+        }
+        return total.formatted(.number.precision(.fractionLength(0...2)))
+    }
+
+    /// A number as people write it: whichever of a comma and a point comes last is the decimal mark (`1.250,75`,
+    /// `1,250.75`), as the server reads it.
+    func number(_ written: String) -> Double? {
+        var w = written.filter { !$0.isWhitespace }
+        let comma = w.lastIndex(of: ","), point = w.lastIndex(of: ".")
+        switch (comma, point) {
+        case let (c?, p?) where c > p: w = w.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+        case (_?, _?): w = w.replacingOccurrences(of: ",", with: "")
+        case (_?, nil): w = w.replacingOccurrences(of: ",", with: ".")
+        default: break
+        }
+        return Double(w).flatMap { $0.isFinite ? $0 : nil }
+    }
 
     @ViewBuilder func question(_ q: CardQuestion, alone: Bool) -> some View {
         Text(q.question).font(.system(size: 17, weight: .semibold))
@@ -282,6 +368,7 @@ struct CardView: View {
                 Text(label).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.mutedText)
                 TextField(f.kind == .date ? "2026-12-31" : (f.placeholder ?? ""), text: binding(f.id), axis: f.kind == .textarea ? .vertical : .horizontal)
                     .lineLimit(f.kind == .textarea ? 3...8 : 1...1)
+                    .keyboardType(f.kind == .number ? .decimalPad : .default)
                     .modifier(CardField())
             }
         }

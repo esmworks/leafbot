@@ -346,7 +346,9 @@ fn always() -> Vec<Tool> {
         name: "ask_form",
         description: "Show the person a form and wait for it to be filled in, when you need several details at once \
                       (an address, a booking). Returns JSON {\"status\":\"answered\",\"values\":{field id: value}} \
-                      (empty optional fields are left out), or skipped, expired, waiting as ask_user does.",
+                      (empty optional fields are left out), or skipped, expired, waiting as ask_user does. A number \
+                      field's value comes back as a plain number (1250.5); total shows the person the sum of the \
+                      number fields it names as they fill them in (an order, a budget).",
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -358,7 +360,7 @@ fn always() -> Vec<Tool> {
                         "type": "object",
                         "properties": {
                             "id": { "type": "string", "description": "Letters, digits, _ - . ; the key of its value." },
-                            "kind": { "type": "string", "enum": ["text", "textarea", "select", "date"] },
+                            "kind": { "type": "string", "enum": ["text", "textarea", "select", "date", "number"] },
                             "label": { "type": "string" },
                             "required": { "type": "boolean" },
                             "placeholder": { "type": "string" },
@@ -367,6 +369,14 @@ fn always() -> Vec<Tool> {
                         },
                         "required": ["id", "label"]
                     }
+                },
+                "total": {
+                    "type": "object",
+                    "properties": {
+                        "label": { "type": "string" },
+                        "of": { "type": "array", "items": { "type": "string" }, "description": "Ids of number fields." }
+                    },
+                    "required": ["label", "of"]
                 }
             },
             "required": ["title", "fields"]
@@ -396,7 +406,8 @@ fn always() -> Vec<Tool> {
             },
             "required": ["title"]
         }),
-    }]
+    },
+    crate::show_cards::tool()]
     .into_iter()
     .chain(crate::vault::tools())
     .collect()
@@ -472,6 +483,10 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
                 Some(id) => app.hub.update_status_card(&caller.chat, id, spec).await?,
                 None => app.hub.add_card(&caller.chat, spec).await?,
             };
+            Ok(json!({ "card": card.id }).to_string())
+        }
+        crate::show_cards::NAME => {
+            let card = app.hub.add_card(&caller.chat, crate::show_cards::spec(&args)?).await?;
             Ok(json!({ "card": card.id }).to_string())
         }
         crate::web_fetch::NAME => crate::web_fetch::call(app, caller, &args).await,

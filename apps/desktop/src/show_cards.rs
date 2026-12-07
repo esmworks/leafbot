@@ -1,0 +1,392 @@
+//! The cards a bot shows to be read, not answered: headline numbers, a chart over a few labels and a day's events
+//! on an hour track. Each is drawn from its spec alone; a value or an event tells more when the pointer rests on it.
+
+use crate::shell::hex;
+use protocol::{CardStat, ChartKind, ChartSeries, TimelineEvent, Trend};
+use rune::{Color, El, Icon, Shape, TextStyle, canvas, col, el, icon, row, spacer, text};
+use session_view::palette::Pal;
+
+/// The plot's height; values sit between [`PAD`] from its top and bottom, so the first and last tick's labels
+/// centre on their lines.
+const CHART_H: f32 = 180.0;
+const PAD: f32 = 8.0;
+/// A lane of the hour track and the gap between lanes.
+const LANE: f32 = 32.0;
+const LANE_GAP: f32 = 4.0;
+/// An event without an end is drawn this long, in minutes.
+const BARE_EVENT: u32 = 30;
+
+macro_rules! lucide {
+    ($name:ident, $id:literal, $body:literal) => {
+        static $name: Icon = Icon {
+            name: $id,
+            view: 24.0,
+            body: concat!(
+                r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">"#,
+                $body,
+                "</g>"
+            ),
+        };
+    };
+}
+
+lucide!(TRENDING_UP, "lb-trending-up", r#"<path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/>"#);
+lucide!(TRENDING_DOWN, "lb-trending-down", r#"<path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/>"#);
+lucide!(FLAT, "lb-move-right", r#"<path d="M18 8l4 4-4 4"/><path d="M2 12h20"/>"#);
+
+fn style(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight)
+}
+
+/// A chart colour the server named, in the step that reads on this theme; every app paints a chart alike.
+pub fn chart_color(p: &Pal, name: &str) -> Color {
+    let (light, dark) = match name {
+        "orange" => ("#eb6834", "#d95926"),
+        "aqua" => ("#1baf7a", "#199e70"),
+        "yellow" => ("#eda100", "#c98500"),
+        "magenta" => ("#e87ba4", "#d55181"),
+        "green" => ("#008300", "#0ca30c"),
+        "violet" => ("#6250d6", "#9085e9"),
+        "red" => ("#e34948", "#e66767"),
+        _ => ("#2a78d6", "#3987e5"),
+    };
+    hex(if p.dark { dark } else { light })
+}
+
+fn heading(p: &Pal, words: &str) -> El {
+    text(words.to_owned()).font(style(15.0, 500.0)).color(p.text).wrap()
+}
+
+/// Headline numbers as tiles side by side, each with what it counts, how it moved and a line under it.
+pub fn stats(p: &Pal, title: Option<&str>, stats: &[CardStat]) -> El {
+    let tiles = stats.iter().enumerate().map(|(i, s)| tile(p, i, s));
+    col()
+        .key("stats")
+        .w_full()
+        .gap(12.0)
+        .children(title.map(|t| heading(p, t)))
+        .child(row().key("stat-tiles").w_full().gap(10.0).flex_wrap().children(tiles))
+}
+
+fn tile(p: &Pal, i: usize, s: &CardStat) -> El {
+    let (mark, tint): (&Icon, Color) = match s.trend {
+        Some(Trend::Up) => (&TRENDING_UP, p.success),
+        Some(Trend::Down) => (&TRENDING_DOWN, p.danger),
+        _ => (&FLAT, p.muted),
+    };
+    let moved = (s.delta.is_some() || matches!(s.trend, Some(Trend::Up | Trend::Down))).then(|| {
+        row()
+            .key("stat-delta")
+            .gap(4.0)
+            .center_y()
+            .child(icon(mark, 14.0).color(tint))
+            .children(s.delta.clone().map(|d| text(d).font(style(13.0, 500.0)).color(tint)))
+    });
+    col()
+        .key(format!("stat-{i}"))
+        .w(150.0)
+        .grow(1.0)
+        .min_w(0.0)
+        .px(14.0)
+        .py(12.0)
+        .gap(4.0)
+        .radius(16.0)
+        .fill(p.layer2)
+        .border(1.0, p.border)
+        .child(text(s.label.clone()).font(style(13.0, 400.0)).color(p.muted).truncate())
+        .child(text(s.value.clone()).font(style(22.0, 600.0)).color(p.text).wrap())
+        .children(moved)
+        .children(s.caption.clone().map(|c| text(c).font(style(12.0, 400.0)).color(p.muted).wrap()))
+}
+
+/// A number as an axis or a tip shows it: whole numbers plain, large ones shortened, others to two places.
+fn number(v: f64) -> String {
+    let short = |v: f64, unit: &str| format!("{}{unit}", trim(format!("{v:.1}")));
+    match v.abs() {
+        a if a >= 1e9 => short(v / 1e9, "B"),
+        a if a >= 1e6 => short(v / 1e6, "M"),
+        a if a >= 1e4 => short(v / 1e3, "k"),
+        _ if v.fract() == 0.0 => format!("{}", v as i64),
+        _ => trim(format!("{v:.2}")),
+    }
+}
+
+fn trim(s: String) -> String {
+    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_owned() } else { s }
+}
+
+/// Round steps that cover `lo..hi` (which holds zero) in about four parts.
+fn ticks(lo: f64, hi: f64) -> Vec<f64> {
+    let span = hi - lo;
+    if span <= 0.0 {
+        return vec![0.0, 1.0];
+    }
+    let rough = span / 4.0;
+    let mag = 10f64.powf(rough.log10().floor());
+    let step = [1.0, 2.0, 2.5, 5.0, 10.0].iter().map(|m| m * mag).find(|s| *s >= rough).unwrap_or(10.0 * mag);
+    let (first, last) = ((lo / step).floor() as i64, (hi / step).ceil() as i64);
+    (first..=last).map(|i| i as f64 * step).collect()
+}
+
+/// Bars side by side, or lines, over the labels: one value per label in each series, a gap where there is none.
+/// The plot stretches to the card; a press-free column over each label tells its values when the pointer rests.
+pub fn chart(
+    p: &Pal,
+    inner: f32,
+    title: &str,
+    kind: ChartKind,
+    labels: &[String],
+    series: &[ChartSeries],
+    unit: Option<&str>,
+) -> El {
+    let shown = series.iter().flat_map(|s| s.values.iter().flatten().copied());
+    let (lo, hi) = shown.fold((0.0f64, 0.0f64), |(a, b), v| (a.min(v), b.max(v)));
+    let ticks = ticks(lo, hi);
+    let (bottom, top) = (ticks[0], ticks[ticks.len() - 1]);
+    let span = top - bottom;
+    let y = |v: f64| PAD + (CHART_H - 2.0 * PAD) * (1.0 - ((v - bottom) / span) as f32);
+    let n = labels.len().max(1) as f32;
+    let mut shape = Shape::new().view_box(n, CHART_H);
+    for t in &ticks {
+        let at = y(*t);
+        shape = shape.stroke(vec![[0.0, at], [n, at]], if *t == 0.0 { 1.0 } else { 0.5 }, p.border);
+    }
+    let zero = y(0.0f64.clamp(bottom, top));
+    if kind == ChartKind::Line {
+        for s in series {
+            let ink = chart_color(p, &s.color);
+            let mut run: Vec<[f32; 2]> = Vec::new();
+            let mut lines: Vec<Vec<[f32; 2]>> = Vec::new();
+            for (i, v) in s.values.iter().enumerate() {
+                match v {
+                    Some(v) => run.push([i as f32 + 0.5, y(*v)]),
+                    None => lines.push(std::mem::take(&mut run)),
+                }
+            }
+            lines.push(run);
+            for line in lines.into_iter().filter(|l| !l.is_empty()) {
+                // A lone value between gaps is a short dash, so it still shows.
+                let line = if let [[x, at]] = line[..] { vec![[x - 0.08, at], [x + 0.08, at]] } else { line };
+                shape = shape.stroke(line, 2.0, ink);
+            }
+        }
+    } else {
+        let width = 0.7 / series.len().max(1) as f32;
+        for (j, s) in series.iter().enumerate() {
+            let ink = chart_color(p, &s.color);
+            for (i, v) in s.values.iter().enumerate() {
+                let Some(v) = v else { continue };
+                let (a, b) = (y(*v), zero);
+                let x = i as f32 + 0.15 + j as f32 * width;
+                shape = shape.rect([x + width * 0.08, a.min(b), width * 0.84, (a - b).abs().max(1.0)], ink);
+            }
+        }
+    }
+    let tick_text: Vec<String> = ticks.iter().map(|t| number(*t)).collect();
+    let axis_w = tick_text.iter().map(|t| t.chars().count()).max().unwrap_or(1) as f32 * 6.5 + 8.0;
+    let axis = col()
+        .key("chart-axis")
+        .w(axis_w)
+        .h(CHART_H)
+        .justify_between()
+        .children(tick_text.into_iter().rev().map(|t| {
+            row().h(2.0 * PAD).w_full().center_y().child(spacer()).child(text(t).font(style(11.0, 400.0)).color(p.muted))
+        }));
+    // A label every few, so their words never run into each other.
+    let longest = labels.iter().map(|l| l.chars().count()).max().unwrap_or(1) as f32 * 6.5 + 8.0;
+    let every = ((longest * n) / (inner - axis_w - 8.0).max(1.0)).ceil().max(1.0) as usize;
+    let unit_words = unit.map(|u| format!(" {u}")).unwrap_or_default();
+    let bands = labels.iter().enumerate().map(|(i, l)| {
+        let tip: Vec<String> = series
+            .iter()
+            .map(|s| match s.values.get(i).copied().flatten() {
+                Some(v) => format!("{}: {}{unit_words}", s.label, trim(format!("{v:.2}"))),
+                None => format!("{}: —", s.label),
+            })
+            .collect();
+        el().key(format!("band-{i}")).w(0.0).grow(1.0).h_full().hover(p.hover).help(format!("{l}\n{}", tip.join("\n")))
+    });
+    let names = labels.iter().enumerate().map(|(i, l)| {
+        let words = if i % every == 0 { l.clone() } else { String::new() };
+        row()
+            .w(0.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .child(spacer())
+            .child(text(words).font(style(11.0, 400.0)).color(p.muted).truncate())
+            .child(spacer())
+    });
+    let plot = col()
+        .key("chart-plot")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(6.0)
+        .child(
+            el().key("chart-area")
+                .w_full()
+                .h(CHART_H)
+                .child(canvas(shape).w_full().h(CHART_H))
+                .child(row().key("chart-bands").absolute(0.0, 0.0).w_full().h(CHART_H).children(bands)),
+        )
+        .child(row().key("chart-labels").w_full().children(names));
+    let legend = (series.len() > 1).then(|| {
+        row().key("chart-legend").w_full().gap(14.0).flex_wrap().children(series.iter().map(|s| {
+            row()
+                .gap(6.0)
+                .center_y()
+                .child(el().w(10.0).h(10.0).radius(3.0).fill(chart_color(p, &s.color)))
+                .child(text(s.label.clone()).font(style(12.0, 400.0)).color(p.muted))
+        }))
+    });
+    col()
+        .key("chart")
+        .w_full()
+        .gap(12.0)
+        .child(
+            row()
+                .key("chart-head")
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(heading(p, title).grow(1.0).min_w(0.0))
+                .children(unit.map(|u| text(u.to_owned()).font(style(12.0, 400.0)).color(p.muted))),
+        )
+        .child(row().key("chart-body").w_full().gap(8.0).child(axis).child(plot))
+        .children(legend)
+}
+
+/// `09:30` as minutes into the day.
+fn minutes(clock: &str) -> Option<u32> {
+    let (h, m) = clock.split_once(':')?;
+    let (h, m): (u32, u32) = (h.trim().parse().ok()?, m.trim().get(..2).unwrap_or(m).parse().ok()?);
+    (h <= 24 && m < 60).then_some(h * 60 + m)
+}
+
+fn clock(at: u32) -> String {
+    format!("{:02}:{:02}", at / 60, at % 60)
+}
+
+/// A day on an hour track: each event a block in its colour, ones that overlap in lanes below. Resting the pointer
+/// on a block tells its time, its words and its detail.
+pub fn timeline(p: &Pal, title: &str, day: Option<&str>, events: &[TimelineEvent]) -> El {
+    let placed: Vec<(u32, u32, &TimelineEvent)> = events
+        .iter()
+        .filter_map(|e| {
+            let start = minutes(&e.start)?;
+            let end = e.end.as_deref().and_then(minutes).filter(|end| *end > start).unwrap_or(start + BARE_EVENT);
+            Some((start, end.min(24 * 60), e))
+        })
+        .collect();
+    let first = placed.iter().map(|e| e.0).min().unwrap_or(9 * 60);
+    let last = placed.iter().map(|e| e.1).max().unwrap_or(17 * 60);
+    let hours = (last.div_ceil(60) - first / 60).max(2);
+    let step = match hours {
+        0..=8 => 60,
+        9..=16 => 120,
+        _ => 180,
+    };
+    let lo = first / step * step;
+    let hi = (last.div_ceil(step) * step).max(lo + 2 * 60).min(24 * 60);
+    // The first lane whose last event has ended takes the next one.
+    let mut lanes: Vec<Vec<(u32, u32, &TimelineEvent)>> = Vec::new();
+    for e in &placed {
+        match lanes.iter_mut().find(|l| l.last().is_some_and(|x| x.1 <= e.0)) {
+            Some(lane) => lane.push(*e),
+            None => lanes.push(vec![*e]),
+        }
+    }
+    let track_h = lanes.len().max(1) as f32 * (LANE + LANE_GAP) - LANE_GAP + 8.0;
+    let span = (hi - lo) as f32;
+    let mut grid = Shape::new().view_box(span, 1.0);
+    for at in (lo..=hi).step_by(step as usize) {
+        let x = (at - lo) as f32;
+        grid = grid.stroke(vec![[x, 0.0], [x, 1.0]], 1.0, p.border.alpha(0.7));
+    }
+    let lane_rows = lanes.iter().enumerate().map(|(n, lane)| {
+        let mut out = row().key(format!("lane-{n}")).w_full().h(LANE);
+        let mut cursor = lo;
+        for (i, (start, end, e)) in lane.iter().enumerate() {
+            out = out.child(el().w(0.0).grow((start - cursor) as f32)).child(block(p, n, i, *start, *end, e));
+            cursor = *end;
+        }
+        out.child(el().w(0.0).grow(hi.saturating_sub(cursor) as f32))
+    });
+    let ticks = (lo..hi).step_by(step as usize).map(|at| {
+        row().w(0.0).grow(step as f32).min_w(0.0).child(text(clock(at)).font(style(11.0, 400.0)).color(p.muted))
+    });
+    col()
+        .key("timeline")
+        .w_full()
+        .gap(6.0)
+        .child(heading(p, title))
+        .children(day.map(|d| text(d.to_owned()).font(style(13.0, 400.0)).color(p.muted).mt(-4.0)))
+        .child(
+            // The hour lines lie under the lanes: an element out of flow is painted over the ones in it.
+            el().key("timeline-track")
+                .w_full()
+                .h(track_h)
+                .radius(10.0)
+                .border(1.0, p.border)
+                .fill(p.layer2.alpha(0.5))
+                .child(canvas(grid).w_full().h(track_h))
+                .child(col().key("timeline-lanes").absolute(0.0, 0.0).w_full().h(track_h).py(4.0).gap(LANE_GAP).children(lane_rows)),
+        )
+        .child(row().key("timeline-hours").w_full().children(ticks))
+}
+
+fn block(p: &Pal, lane: usize, i: usize, start: u32, end: u32, e: &TimelineEvent) -> El {
+    let ink = chart_color(p, &e.color);
+    let time = match &e.end {
+        Some(_) => format!("{}–{}", clock(start), clock(end)),
+        None => clock(start),
+    };
+    let tip = match &e.detail {
+        Some(d) => format!("{time} {}\n{d}", e.label),
+        None => format!("{time} {}", e.label),
+    };
+    // A tint of its colour on a solid ground, so the hour lines under it don't show through.
+    let inside = row()
+        .w_full()
+        .h_full()
+        .fill(ink.alpha(0.16))
+        .hover(ink.alpha(0.26))
+        .child(el().w(3.0).h_full().fill(ink))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .px(6.0)
+                .justify_center()
+                .child(text(e.label.clone()).font(style(12.0, 500.0)).color(p.text).truncate())
+                .child(text(time.clone()).font(style(11.0, 400.0)).color(p.muted).truncate()),
+        );
+    el().key(format!("event-{lane}-{i}"))
+        .label(format!("{time} {}", e.label))
+        .help(tip)
+        .w(0.0)
+        .grow((end - start) as f32)
+        .min_w(4.0)
+        .h_full()
+        .radius(6.0)
+        .clip_rounded(6.0)
+        .fill(p.layer1)
+        .child(inside)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ticks_are_round_and_hold_the_values_and_zero() {
+        assert_eq!(ticks(0.0, 7.0), vec![0.0, 2.0, 4.0, 6.0, 8.0]);
+        assert_eq!(ticks(-3.0, 9.0), vec![-5.0, 0.0, 5.0, 10.0]);
+        assert_eq!(ticks(0.0, 0.0), vec![0.0, 1.0]);
+    }
+
+    #[test]
+    fn numbers_read_short() {
+        assert_eq!((number(12.0), number(2.5), number(12500.0), number(3_400_000.0)), ("12".into(), "2.5".into(), "12.5k".into(), "3.4M".into()));
+        assert_eq!((minutes("09:30"), minutes("24:00"), minutes("x")), (Some(570), Some(1440), None));
+    }
+}

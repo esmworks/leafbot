@@ -1153,6 +1153,9 @@ pub enum CardSpec {
         /// The send button's label; the app's own when none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         submit: Option<String>,
+        /// A line adding up number fields as they are filled in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total: Option<FormTotal>,
     },
     /// What the bot is doing; nothing to answer.
     #[serde(rename = "status")]
@@ -1172,9 +1175,186 @@ pub enum CardSpec {
         /// Where the page opens, a path on the server ([`PageApp::link`]).
         link: String,
     },
+    /// Headline numbers side by side, each with what it counts and how it moved. Nothing to answer.
+    #[serde(rename = "stats")]
+    Stats {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        stats: Vec<CardStat>,
+    },
+    /// Bars or lines over a few labels: one value per label in each series. Nothing to answer.
+    #[serde(rename = "chart")]
+    Chart {
+        title: String,
+        #[serde(default)]
+        chart: ChartKind,
+        /// What runs along the bottom, in order.
+        labels: Vec<String>,
+        series: Vec<ChartSeries>,
+        /// What the values count (`TL`, `kWh`, `%`), written after them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+    },
+    /// A day's events on its hours. Nothing to answer.
+    #[serde(rename = "timeline")]
+    Timeline {
+        title: String,
+        /// The day, `YYYY-MM-DD`, when it is not today.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        day: Option<String>,
+        /// In the order they start.
+        events: Vec<TimelineEvent>,
+    },
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
+}
+
+/// A number as a person writes it in a form: `12,5`, `1.250,75`, `1,250.75` or `1250.75`. Whichever of a comma and
+/// a point comes last is the decimal mark; spaces are ignored. `None` for words.
+pub fn written_number(written: &str) -> Option<f64> {
+    let w: String = written.trim().chars().filter(|c| !c.is_whitespace()).collect();
+    let w = match (w.rfind(','), w.rfind('.')) {
+        (Some(c), Some(d)) if c > d => w.replace('.', "").replace(',', "."),
+        (Some(_), Some(_)) => w.replace(',', ""),
+        (Some(_), None) => w.replace(',', "."),
+        _ => w,
+    };
+    w.parse().ok().filter(|v: &f64| v.is_finite())
+}
+
+impl CardSpec {
+    /// A card that only shows something: it waits for no answer.
+    pub fn shows_only(&self) -> bool {
+        matches!(self, CardSpec::Status { .. } | CardSpec::Page { .. } | CardSpec::Stats { .. } | CardSpec::Chart { .. } | CardSpec::Timeline { .. })
+    }
+
+    /// A card that only shows something, in plain words: what a chat's text says for it, and what copying it
+    /// copies. `None` for the cards that are answered and for a status or a page, which say themselves.
+    pub fn summary(&self) -> Option<String> {
+        let num = |v: f64| if v.fract() == 0.0 && v.abs() < 1e15 { format!("{}", v as i64) } else { format!("{v}") };
+        match self {
+            CardSpec::Stats { title, stats } => {
+                let parts: Vec<String> = stats
+                    .iter()
+                    .map(|s| match &s.delta {
+                        Some(d) => format!("{}: {} ({d})", s.label, s.value),
+                        None => format!("{}: {}", s.label, s.value),
+                    })
+                    .collect();
+                Some(match title {
+                    Some(t) => format!("{t} — {}", parts.join(" · ")),
+                    None => parts.join(" · "),
+                })
+            }
+            CardSpec::Chart { title, labels, series, unit, .. } => {
+                let unit = unit.as_deref().map(|u| format!(" {u}")).unwrap_or_default();
+                let lines: Vec<String> = series
+                    .iter()
+                    .map(|s| {
+                        let shown: Vec<f64> = s.values.iter().flatten().copied().collect();
+                        let lo = shown.iter().copied().fold(f64::INFINITY, f64::min);
+                        let hi = shown.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                        match shown.len() {
+                            0 => format!("{}: —", s.label),
+                            _ if lo == hi => format!("{}: {}{unit}", s.label, num(lo)),
+                            _ => format!("{}: {}–{}{unit}", s.label, num(lo), num(hi)),
+                        }
+                    })
+                    .collect();
+                let span = match (labels.first(), labels.last()) {
+                    (Some(a), Some(b)) if a != b => format!(" ({a} – {b})"),
+                    _ => String::new(),
+                };
+                Some(format!("{title}{span}\n{}", lines.join("\n")))
+            }
+            CardSpec::Timeline { title, events, .. } => {
+                let lines: Vec<String> = events
+                    .iter()
+                    .map(|e| match &e.end {
+                        Some(end) => format!("{}–{end} {}", e.start, e.label),
+                        None => format!("{} {}", e.start, e.label),
+                    })
+                    .collect();
+                Some(format!("{title}\n{}", lines.join("\n")))
+            }
+            _ => None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CardStat {
+    pub label: String,
+    /// As it is shown: `1.284`, `₺12.500`, `%94`.
+    pub value: String,
+    /// How it moved, as it is shown: `+12%`, `-3`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trend: Option<Trend>,
+    /// A line under it: the period, the source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+}
+
+/// Which way a number moved; up is not always good, so the app colours only the arrow.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Trend {
+    Up,
+    Down,
+    Flat,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ChartKind {
+    #[default]
+    Bar,
+    Line,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChartSeries {
+    pub label: String,
+    /// One for each label; none where there is no value.
+    pub values: Vec<Option<f64>>,
+    /// One of the chart colours (`blue`, `orange`, `aqua`, `yellow`, `magenta`, `green`, `violet`, `red`), given by
+    /// the server so every app paints a chart alike.
+    pub color: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEvent {
+    pub label: String,
+    /// `HH:MM`.
+    pub start: String,
+    /// `HH:MM`, after `start`; none for a moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// One of the chart colours, as for [`ChartSeries::color`].
+    pub color: String,
+}
+
+/// A form's line that adds up its number fields as they are filled in.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct FormTotal {
+    pub label: String,
+    /// The ids of the number fields it adds.
+    pub of: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
@@ -1233,6 +1413,8 @@ pub enum FieldKind {
     Select,
     /// `YYYY-MM-DD`.
     Date,
+    /// A number, with `.` or `,` before its decimals.
+    Number,
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
