@@ -46,7 +46,7 @@
   "settings_pair_hint": "Untuk masuk ke server ini di aplikasi ponsel.",
   "settings_pair_title": "Hubungkan perangkat lain",
   "settings_people_hint": "Orang-orang yang memakai server ini. Obrolan setiap orang adalah milik mereka sendiri.",
-  "settings_people_invite": "Anda mengundang orang baru dari akun openrustbot.com Anda; mereka bergabung ke daftar dengan sendirinya selama server terhubung.",
+  "settings_people_invite": "Anda mengundang orang baru dari akun leafbot.app Anda; mereka bergabung ke daftar dengan sendirinya selama server terhubung.",
   "settings_pin": "Sematkan",
   "settings_pref_unsaved": "Pengaturan tidak bisa disimpan; kembali ke yang lama saat mulai berikutnya: {{error}}",
   "settings_profile_bots": "Bot Anda",

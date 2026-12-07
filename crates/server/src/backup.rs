@@ -174,7 +174,7 @@ pub fn is_sealed(archive: &Path) -> anyhow::Result<bool> {
     if n == MAGIC.len() && &head == MAGIC {
         return Ok(true);
     }
-    ensure!(n >= 2 && head[..2] == [0x1f, 0x8b], "{} is not an openrustbot backup", archive.display());
+    ensure!(n >= 2 && head[..2] == [0x1f, 0x8b], "{} is not a Leaf Bot server backup", archive.display());
     Ok(false)
 }
 
@@ -388,7 +388,7 @@ fn unpack(source: Box<dyn Read>, target: &Path) -> anyhow::Result<Manifest> {
         ensure!(seen.insert(item.path.clone(), item).is_none(), "{rel} is twice in the backup");
     }
     let manifest = manifest.context("the backup has no manifest; it is cut short")?;
-    ensure!(manifest.format == FORMAT, "not an openrustbot backup ({})", manifest.format);
+    ensure!(manifest.format == FORMAT, "not a Leaf Bot server backup ({})", manifest.format);
     ensure!(manifest.version == 1, "backup format {} is newer than this server", manifest.version);
     let listed: BTreeMap<_, _> = manifest.files.iter().map(|f| (f.path.clone(), f.clone())).collect();
     ensure!(listed.len() == manifest.files.len(), "the manifest names a file twice");
@@ -529,7 +529,7 @@ impl<R: Read> OpenReader<R> {
     fn new(mut inner: R, password: &str) -> anyhow::Result<Self> {
         let mut header = vec![0u8; HEADER];
         ensure!(read_full(&mut inner, &mut header)? == HEADER, "the backup is cut short");
-        ensure!(&header[..MAGIC.len()] == MAGIC, "not a sealed openrustbot backup");
+        ensure!(&header[..MAGIC.len()] == MAGIC, "not a sealed Leaf Bot server backup");
         let at = MAGIC.len();
         let cost = (header[at], header[at + 1], header[at + 2]);
         let salt = &header[at + 3..at + 3 + SALT];

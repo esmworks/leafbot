@@ -1,6 +1,6 @@
 [package]
 name = "openrustbot-server"
-description = "The openrustbot server binary."
+description = "The Leaf Bot server binary."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

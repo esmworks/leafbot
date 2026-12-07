@@ -1,4 +1,4 @@
-//! The openrustbot desktop app: one chat with a server, drawn by `session-view`.
+//! The Leaf Bot desktop app: one chat with a server, drawn by `session-view`.
 //!
 //! A background thread keeps the server connection (`client::connect`) and hands events to the window
 //! through `inbox`, waking it. The window applies them to a `client::ChatStore` and draws the store as a
@@ -2215,7 +2215,7 @@ fn main() {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("openrustbot", (1440.0, 900.0), Host::from_args, view)
+        ..AppSpec::new("Leaf Bot", (1440.0, 900.0), Host::from_args, view)
     };
     // The window's controls sit in a band as tall as the list's top row, so the traffic lights line up with its
     // buttons.
@@ -2235,8 +2235,8 @@ fn main() {
     if !headless {
         app = app.keep_running();
         let handle = app.handle();
-        let spec = rune::TraySpec::new("openrustbot", "openrustbot", tray_icon())
-            .tooltip("openrustbot")
+        let spec = rune::TraySpec::new("openrustbot", "Leaf Bot", tray_icon())
+            .tooltip("Leaf Bot")
             .menu(vec![rune::TrayItem::action("open", t!("main_tray_open")), rune::TrayItem::action("quit", t!("main_tray_quit"))]);
         match rune::Tray::new(spec, move |ev| match ev {
             rune::TrayEvent::Activate { .. } => handle.open(),

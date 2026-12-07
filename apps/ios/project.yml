@@ -37,9 +37,9 @@ targets:
         INFOPLIST_FILE: Info.plist
         INFOPLIST_KEY_NSCameraUsageDescription: "The camera reads the QR code that connects this phone to your server."
         # A server on the local network is often plain http.
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your openrustbot server may be on this network."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your Leaf Bot server may be on this network."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_CFBundleDisplayName: openrustbot
+        INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone
         # The simulator build is signed to run locally: an unsigned app has no Keychain, where the pairing key is
@@ -61,7 +61,7 @@ targets:
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: NoticeService/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: openrustbot
+        INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone.notices
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
   # A chat's running work on the Lock Screen and in the Dynamic Island.
@@ -78,6 +78,6 @@ targets:
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: TurnWidget/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: openrustbot
+        INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone.turns
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"

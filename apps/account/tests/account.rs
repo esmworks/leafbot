@@ -294,7 +294,7 @@ async fn mail_goes_out_through_smtp() {
         }
         data
     });
-    let smtp = openrustbot_account::mail::Smtp::new(&format!("smtp://127.0.0.1:{port}"), "openrustbot <hello@example.com>").unwrap();
+    let smtp = openrustbot_account::mail::Smtp::new(&format!("smtp://127.0.0.1:{port}"), "Leaf Bot <hello@example.com>").unwrap();
     let mail = openrustbot_account::mail::Mail { to: "ada@example.com".into(), subject: "123456 is your code".into(), text: "Your code is 123456.".into() };
     smtp.send(&mail).await.unwrap();
     drop(smtp);

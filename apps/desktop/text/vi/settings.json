@@ -46,7 +46,7 @@
   "settings_pair_hint": "Để đăng nhập vào máy chủ này trong ứng dụng điện thoại.",
   "settings_pair_title": "Kết nối thiết bị khác",
   "settings_people_hint": "Những người dùng máy chủ này. Cuộc trò chuyện của mỗi người là riêng của họ.",
-  "settings_people_invite": "Bạn mời người mới từ tài khoản openrustbot.com của mình; họ tự vào danh sách khi máy chủ đang kết nối.",
+  "settings_people_invite": "Bạn mời người mới từ tài khoản leafbot.app của mình; họ tự vào danh sách khi máy chủ đang kết nối.",
   "settings_pin": "Ghim",
   "settings_pref_unsaved": "Không thể lưu cài đặt; nó quay về cài đặt cũ ở lần khởi động sau: {{error}}",
   "settings_profile_bots": "Các bot của bạn",

@@ -8,7 +8,7 @@ use std::sync::Arc;
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[derive(Parser)]
-#[command(version, about = "The openrustbot account service")]
+#[command(version, about = "The Leaf Bot account service")]
 struct Args {
     /// Where the database is kept.
     #[arg(long, env = "OPENRUSTBOT_ACCOUNT_DATA", default_value = "./account-data")]
@@ -21,8 +21,8 @@ struct Args {
     /// The SMTP server, as a URL (`smtps://user:password@smtp.example.com:465`).
     #[arg(long, env = "OPENRUSTBOT_SMTP_URL", hide_env_values = true)]
     smtp_url: Option<String>,
-    /// The sender of the emails (`openrustbot <hello@openrustbot.com>`).
-    #[arg(long, env = "OPENRUSTBOT_MAIL_FROM", default_value = "openrustbot <hello@openrustbot.com>")]
+    /// The sender of the emails (`Leaf Bot <hello@openrustbot.com>`).
+    #[arg(long, env = "OPENRUSTBOT_MAIL_FROM", default_value = "Leaf Bot <hello@openrustbot.com>")]
     mail_from: String,
     /// Write the emails, sign-in codes included, to the log instead of sending them. For trying the service out.
     #[arg(long, conflicts_with = "smtp_url")]

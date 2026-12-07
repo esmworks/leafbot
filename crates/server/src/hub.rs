@@ -119,8 +119,8 @@ fn inner_live_turn(live: &HashMap<String, Live>, chat: &str) -> Option<String> {
 /// The owner's name until they choose one.
 pub const DEFAULT_OWNER_NAME: &str = "Owner";
 
-/// Records brought from another system (a Leaf Bot backup), keeping their ids so a second import adds only
-/// what is new.
+/// Records brought from another system (a backup of the earlier Leaf Bot app), keeping their ids so a second import
+/// adds only what is new.
 #[derive(Debug, Default)]
 pub struct Imported {
     pub owner_name: Option<String>,
@@ -196,7 +196,7 @@ pub struct Written {
     pub notes: usize,
     /// Notes left out because their bot or person had as many as a scope holds.
     pub notes_full: usize,
-    /// Notes that were always given in Leaf Bot but did not fit the budget here; they come in found by search.
+    /// Notes that were always given in the earlier Leaf Bot app but did not fit the budget here; they come in found by search.
     pub notes_unpinned: usize,
     pub routines: usize,
 }

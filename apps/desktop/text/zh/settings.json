@@ -46,7 +46,7 @@
   "settings_pair_hint": "用于在手机应用中登录此服务器。",
   "settings_pair_title": "连接其他设备",
   "settings_people_hint": "使用此服务器的人。每个人的会话都属于自己。",
-  "settings_people_invite": "你可以从你的 openrustbot.com 账号邀请新成员；服务器保持连接期间，他们会自动加入列表。",
+  "settings_people_invite": "你可以从你的 leafbot.app 账号邀请新成员；服务器保持连接期间，他们会自动加入列表。",
   "settings_pin": "固定",
   "settings_pref_unsaved": "无法保存该设置；下次启动时会恢复为旧设置：{{error}}",
   "settings_profile_bots": "你的机器人",

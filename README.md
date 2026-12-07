@@ -1,4 +1,4 @@
-# openrustbot
+# Leaf Bot
 
 ## On a server of your own
 
@@ -263,13 +263,13 @@ server's files whoever talks to it, so share one only with people you trust with
 
 ## The account service
 
-`apps/account` is the service behind openrustbot.com accounts: people sign in with a code sent to their email,
+`apps/account` is a Leaf Bot account service to run yourself: people sign in with a code sent to their email,
 link their servers, invite others by address and get short tickets a server checks on its own, against the keys
 the service publishes at `/.well-known/jwks.json`.
 
 ```sh
 cargo run -p openrustbot-account -- --data-dir ./account-data --issuer https://account.example.com \
-  --smtp-url 'smtps://user:password@smtp.example.com:465' --mail-from 'openrustbot <hello@example.com>'
+  --smtp-url 'smtps://user:password@smtp.example.com:465' --mail-from 'Leaf Bot <hello@example.com>'
 ```
 
 `--mail-to-log` writes the emails to the log instead, for trying the service out; the sign-in codes are then in the
@@ -291,9 +291,9 @@ The archive must be written outside the data folder; keep it somewhere else too.
 empty data folder and refuses a backup from a newer server. In Docker, write the backup to `/tmp` in the container,
 copy it out with `docker cp`, and restore it into a new volume with a one-off container.
 
-## Bringing bots over from Leaf Bot
+## Bringing bots over from the earlier Leaf Bot app
 
-Make a backup in Leaf Bot's settings, stop the openrustbot server, then:
+Make a backup in the earlier Leaf Bot app's settings, stop the server, then:
 
 ```sh
 OPENRUSTBOT_IMPORT_PASSWORD=… openrustbot-server import-leafbot ~/Downloads/leafbot.ybk --data-dir data
@@ -304,8 +304,8 @@ what the bots remember, the skills turned on for them and their routines. Each p
 conversation someone had with another person's bot, and a routine someone set on another person's bot, stay behind.
 Routines come in turned off, and what one did beyond its instruction and schedule is listed. The other people come
 in without a way to sign in: the importer prints each one's id, and an invite from the linked account that names the
-id gives that person their records. The importer reads backups of one Leaf Bot version; for another version it says
-so. Running it again adds only what is new.
+id gives that person their records. The importer reads backups of one version of the earlier app; for another version it
+says so. Running it again adds only what is new.
 
 ## Trademarks
 
@@ -314,7 +314,7 @@ Rust Foundation.
 
 ## License
 
-openrustbot is licensed under the PolyForm Noncommercial License 1.0.0: any noncommercial use is permitted, and
+Leaf Bot is licensed under the PolyForm Noncommercial License 1.0.0: any noncommercial use is permitted, and
 other use needs a separate commercial license. The full text is in [LICENSE](LICENSE) and the required notice in
 [NOTICE](NOTICE). Code copied from other projects keeps its own license; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

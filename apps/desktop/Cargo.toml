@@ -1,6 +1,6 @@
 [package]
 name = "openrustbot-desktop"
-description = "The openrustbot desktop app (macOS for now)."
+description = "The Leaf Bot desktop app (macOS for now)."
 version = "0.1.0"
 edition = "2024"
 license = "PolyForm-Noncommercial-1.0.0"

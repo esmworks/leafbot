@@ -123,7 +123,7 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
     let result = match (&served, method) {
         (_, "initialize") => {
             let (name, instructions) = match &served {
-                Served::Own => ("openrustbot".to_owned(), "Tools of the openrustbot server this bot runs on.".to_owned()),
+                Served::Own => ("openrustbot".to_owned(), "Tools of the Leaf Bot server this bot runs on.".to_owned()),
                 Served::Connection(slug) => match crate::connections::describe(&app, &caller, slug).await {
                     Ok(text) => (slug.clone(), text),
                     Err(e) => return rpc_error(id, -32002, &format!("{e:#}")),

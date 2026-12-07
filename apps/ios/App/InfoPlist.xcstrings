@@ -96,85 +96,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "قد يكون خادم openrustbot الخاص بك على هذه الشبكة."
+            "value" : "قد يكون خادم Leaf Bot الخاص بك على هذه الشبكة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein openrustbot-Server befindet sich möglicherweise in diesem Netzwerk."
+            "value" : "Dein Leaf-Bot-Server befindet sich möglicherweise in diesem Netzwerk."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu servidor de openrustbot puede estar en esta red."
+            "value" : "Tu servidor de Leaf Bot puede estar en esta red."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre serveur openrustbot se trouve peut-être sur ce réseau."
+            "value" : "Votre serveur Leaf Bot se trouve peut-être sur ce réseau."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "आपका openrustbot सर्वर इसी नेटवर्क पर हो सकता है।"
+            "value" : "आपका Leaf Bot सर्वर इसी नेटवर्क पर हो सकता है।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Server openrustbot Anda mungkin berada di jaringan ini."
+            "value" : "Server Leaf Bot Anda mungkin berada di jaringan ini."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il tuo server openrustbot potrebbe trovarsi su questa rete."
+            "value" : "Il tuo server Leaf Bot potrebbe trovarsi su questa rete."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Twój serwer openrustbot może być w tej sieci."
+            "value" : "Twój serwer Leaf Bot może być w tej sieci."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu servidor openrustbot pode estar nesta rede."
+            "value" : "Seu servidor Leaf Bot pode estar nesta rede."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваш сервер openrustbot может находиться в этой сети."
+            "value" : "Ваш сервер Leaf Bot может находиться в этой сети."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "openrustbot sunucunuz bu ağda olabilir."
+            "value" : "Leaf Bot sunucunuz bu ağda olabilir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваш сервер openrustbot може бути в цій мережі."
+            "value" : "Ваш сервер Leaf Bot може бути в цій мережі."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Máy chủ openrustbot của bạn có thể ở trong mạng này."
+            "value" : "Máy chủ Leaf Bot của bạn có thể ở trong mạng này."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的 openrustbot 服务器可能在此网络中。"
+            "value" : "你的 Leaf Bot 服务器可能在此网络中。"
           }
         }
       }

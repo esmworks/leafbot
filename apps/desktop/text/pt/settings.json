@@ -47,7 +47,7 @@
   "settings_pair_hint": "Para entrar neste servidor no app do celular.",
   "settings_pair_title": "Conectar outro dispositivo",
   "settings_people_hint": "As pessoas que usam este servidor. As conversas de cada um são só dele.",
-  "settings_people_invite": "Você convida novas pessoas pela sua conta openrustbot.com; elas entram na lista sozinhas enquanto o servidor estiver conectado.",
+  "settings_people_invite": "Você convida novas pessoas pela sua conta leafbot.app; elas entram na lista sozinhas enquanto o servidor estiver conectado.",
   "settings_pin": "Fixar",
   "settings_pref_unsaved": "A configuração não pôde ser salva; volta para a anterior na próxima inicialização: {{error}}",
   "settings_profile_bots": "Seus bots",

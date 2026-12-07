@@ -47,7 +47,7 @@
   "settings_pair_hint": "Um sich in der Handy-App an diesem Server anzumelden.",
   "settings_pair_title": "Weiteres Gerät verbinden",
   "settings_people_hint": "Die Personen, die diesen Server nutzen. Die Chats gehören jeweils der Person selbst.",
-  "settings_people_invite": "Du lädst neue Personen von deinem Konto auf openrustbot.com ein; sie kommen von selbst in die Liste, solange der Server verbunden ist.",
+  "settings_people_invite": "Du lädst neue Personen von deinem Konto auf leafbot.app ein; sie kommen von selbst in die Liste, solange der Server verbunden ist.",
   "settings_pin": "Anheften",
   "settings_pref_unsaved": "Die Einstellung konnte nicht gespeichert werden; beim nächsten Start gilt wieder die alte: {{error}}",
   "settings_profile_bots": "Deine Bots",

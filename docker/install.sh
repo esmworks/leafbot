@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up the openrustbot server on a fresh Ubuntu or Debian machine in one go: Docker, the server from its
+# Sets up the Leaf Bot server on a fresh Ubuntu or Debian machine in one go: Docker, the server from its
 # published image, HTTPS through Caddy, and the link to the owner's leafbot.app account. Running it again updates
 # the installation and keeps its settings and data. See "On a server of your own" in README.md.
 #
@@ -59,7 +59,7 @@ die() {
 usage() {
   if [ "$UI" = tr ]; then
     cat <<'EOF'
-openrustbot sunucusunu kurar ya da günceller.
+Leaf Bot sunucusunu kurar ya da günceller.
 
 Kullanım: install.sh [komut] [seçenekler]
 
@@ -85,7 +85,7 @@ Seçenekler:
 EOF
   else
     cat <<'EOF'
-Installs or updates the openrustbot server.
+Installs or updates the Leaf Bot server.
 
 Usage: install.sh [command] [options]
 
@@ -306,8 +306,8 @@ check_project_free() {
   [ -n "$id" ] || return 0
   dir=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null || true)
   [ -z "$dir" ] || [ "$(realpath -m "$dir")" = "$DIR" ] ||
-    die "Bu makinede $dir klasöründen kurulmuş bir openrustbot zaten var; onu yönetin: sudo bash $dir/install.sh status" \
-      "This machine already has openrustbot installed from $dir; manage that one: sudo bash $dir/install.sh status"
+    die "Bu makinede $dir klasöründen kurulmuş bir Leaf Bot zaten var; onu yönetin: sudo bash $dir/install.sh status" \
+      "This machine already has Leaf Bot installed from $dir; manage that one: sudo bash $dir/install.sh status"
 }
 
 # Caddy runs on the host's network, so the host's own firewall decides whether 80 and 443 reach it (a port Docker
@@ -417,7 +417,7 @@ save_script() {
   mv "$tmp" "$DIR/install.sh"
   cat >/usr/local/bin/openrustbot <<EOF
 #!/bin/sh
-# Manages the openrustbot installation in $DIR; see $DIR/install.sh --help.
+# Manages the Leaf Bot installation in $DIR; see $DIR/install.sh --help.
 exec bash "$DIR/install.sh" --dir "$DIR" "\$@"
 EOF
   chmod 755 /usr/local/bin/openrustbot
@@ -635,7 +635,7 @@ update() {
 
 summary() {
   printf '\n'
-  say "openrustbot hazır." "openrustbot is ready."
+  say "Leaf Bot hazır." "Leaf Bot is ready."
   if [ "$EDGE" = caddy ]; then
     say "  Adres:           https://$DOMAIN" "  Address:     https://$DOMAIN"
   else

@@ -47,7 +47,7 @@
   "settings_pair_hint": "Telefon uygulamasında bu sunucuya oturum açmak için.",
   "settings_pair_title": "Başka bir cihaz bağla",
   "settings_people_hint": "Bu sunucuyu kullanan kişiler. Herkesin sohbetleri kendine aittir.",
-  "settings_people_invite": "Yeni kişileri openrustbot.com hesabınızdan davet edersiniz; sunucu bağlıyken listeye kendiliğinden gelirler.",
+  "settings_people_invite": "Yeni kişileri leafbot.app hesabınızdan davet edersiniz; sunucu bağlıyken listeye kendiliğinden gelirler.",
   "settings_pin": "Sabitle",
   "settings_pref_unsaved": "Ayar kaydedilemedi, bir sonraki açılışta eskisine döner: {{error}}",
   "settings_profile_bots": "Botlarınız",

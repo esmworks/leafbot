@@ -207,7 +207,7 @@ async fn authorization_server(client: &reqwest::Client, issuer: &str, private_al
 
 async fn register(client: &reqwest::Client, endpoint: &str, redirect_uri: &str) -> anyhow::Result<(String, Option<String>)> {
     let body = serde_json::json!({
-        "client_name": "openrustbot",
+        "client_name": "Leaf Bot",
         "redirect_uris": [redirect_uri],
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],

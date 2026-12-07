@@ -21,7 +21,7 @@ fn agent_bin(text: &str) -> Result<(String, PathBuf), String> {
 }
 
 #[derive(Parser)]
-#[command(version, about = "The openrustbot server", args_conflicts_with_subcommands = true)]
+#[command(version, about = "The Leaf Bot server", args_conflicts_with_subcommands = true)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -51,8 +51,8 @@ enum Command {
         #[command(flatten)]
         password: PasswordArgs,
     },
-    /// Bring the owner's bots, groups, conversations and messages over from a Leaf Bot backup. Stop the server
-    /// first. Running it again adds only what is new.
+    /// Bring the owner's bots, groups, conversations and messages over from a backup of the earlier Leaf Bot app.
+    /// Stop the server first. Running it again adds only what is new.
     ImportLeafbot(ImportArgs),
     /// Link the running server to an account: to leafbot.app with an install code from its "Add a server" page, or to
     /// the server's own account service with the token from its server list. People the owner invites can then sign
@@ -82,7 +82,7 @@ enum Command {
 
 #[derive(clap::Args)]
 struct ImportArgs {
-    /// The Leaf Bot backup (`.ybk`), from Leaf Bot's settings.
+    /// The backup (`.ybk`), made in the earlier Leaf Bot app's settings.
     backup: PathBuf,
     #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
     data_dir: PathBuf,
@@ -252,7 +252,7 @@ async fn main() -> anyhow::Result<()> {
                 println!("notes left out ({why}): {n}");
             }
             if r.notes_unpinned > 0 {
-                println!("{} notes were always given in Leaf Bot; here they are found by search, for want of room", r.notes_unpinned);
+                println!("{} notes were always given in the earlier Leaf Bot app; here they are found by search, for want of room", r.notes_unpinned);
             }
             for (name, lost) in r.routines_changed {
                 println!("routine {name:?} comes without {}", lost.join(", "));
@@ -263,7 +263,7 @@ async fn main() -> anyhow::Result<()> {
             if !r.ids.is_empty() {
                 println!("people from the backup; an invite that names someone's id gives them their records:");
                 for (name, id, off) in r.ids {
-                    println!("  {name}: {id}{}", if off { " (turned off in Leaf Bot; an invite lets them in again)" } else { "" });
+                    println!("  {name}: {id}{}", if off { " (turned off in the earlier Leaf Bot app; an invite lets them in again)" } else { "" });
                 }
             }
             Ok(())

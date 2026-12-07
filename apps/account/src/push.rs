@@ -259,14 +259,14 @@ pub(crate) async fn unregister(State(app): State<Arc<App>>, Extension(Host(serve
 fn words(kind: PushKind, lang: Option<&str>) -> (&'static str, &'static str) {
     let tr = lang.is_some_and(|l| l.starts_with("tr"));
     match (kind, tr) {
-        (PushKind::Reply, true) => ("openrustbot", "Yeni bir cevap var"),
-        (PushKind::Reply, false) => ("openrustbot", "There is a new answer"),
-        (PushKind::NeedsYou, true) => ("openrustbot", "Bir bot seni bekliyor"),
-        (PushKind::NeedsYou, false) => ("openrustbot", "A bot is waiting for you"),
-        (PushKind::Error, true) => ("openrustbot", "Bir iş yarıda kaldı"),
-        (PushKind::Error, false) => ("openrustbot", "A task stopped before it finished"),
-        (PushKind::Test, true) => ("openrustbot", "Bildirimler çalışıyor"),
-        (PushKind::Test, false) => ("openrustbot", "Notifications work"),
+        (PushKind::Reply, true) => ("Leaf Bot", "Yeni bir cevap var"),
+        (PushKind::Reply, false) => ("Leaf Bot", "There is a new answer"),
+        (PushKind::NeedsYou, true) => ("Leaf Bot", "Bir bot seni bekliyor"),
+        (PushKind::NeedsYou, false) => ("Leaf Bot", "A bot is waiting for you"),
+        (PushKind::Error, true) => ("Leaf Bot", "Bir iş yarıda kaldı"),
+        (PushKind::Error, false) => ("Leaf Bot", "A task stopped before it finished"),
+        (PushKind::Test, true) => ("Leaf Bot", "Bildirimler çalışıyor"),
+        (PushKind::Test, false) => ("Leaf Bot", "Notifications work"),
     }
 }
 
