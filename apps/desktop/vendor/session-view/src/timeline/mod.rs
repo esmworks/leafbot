@@ -742,9 +742,13 @@ pub fn turn_rows(out: &mut Vec<RowSpec>, steps: &[Entry], start: usize, end: usi
                     out.push(RowSpec { key, content, streaming: false, under: 0.0, divider: None });
                 }
             }
-            Block::Text { key, msg, part, live, .. } => {
+            Block::Text { key, msg, part, live, body } => {
                 let content = if end - start == steps.len() { RowContent::TurnText { message: start + msg, part, live, pt } } else { content };
-                out.push(RowSpec { content, key, streaming: live, under: 0.0, divider: None });
+                // A part the host draws (a card, a file) arrives whole and is not paced like streaming
+                // words. As a streaming row, a card answered while its turn ran left its old height
+                // standing under it at the foot of a pinned chat until more words came.
+                let streaming = live && !body.starts_with(crate::HOST_PART);
+                out.push(RowSpec { content, key, streaming, under: 0.0, divider: None });
             }
             Block::Events { key, .. } | Block::Subagent { key, .. } => out.push(RowSpec { key, content, streaming: false, under: 0.0, divider: None }),
             Block::Question { id, .. } => out.push(RowSpec { key: format!("q-{id}"), content, streaming: false, under: 0.0, divider: None }),
