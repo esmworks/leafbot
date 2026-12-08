@@ -630,6 +630,7 @@ impl Host {
         self.screen = panels::Screen::Chat;
         self.close_chats_menu();
         self.model_menu = None;
+        self.plan_menu = false;
         self.account_menu = false;
         // A form's list and a file looked at belong to the chat left behind.
         self.form_open = None;
@@ -1969,9 +1970,11 @@ impl Host {
             || self.routine_page.set.missed_open
             || self.routine_page.sheet.is_some()
             || self.routine_page.full
-            || self.model_menu.is_some();
+            || self.model_menu.is_some()
+            || self.plan_menu;
         self.asking = None;
         self.model_menu = None;
+        self.plan_menu = false;
         self.menu = None;
         self.shortcuts_open = false;
         self.skills_open = false;

@@ -2,7 +2,6 @@
   "plan_meter_five_hour": "5-hour window",
   "plan_meter_label": "Claude plan: {{percent}}% used ({{window}})",
   "plan_meter_none": "Limit reached",
-  "plan_meter_percent": "{{percent}}%",
   "plan_meter_resets": "Resets {{time}}",
   "plan_meter_seen": "Last heard {{time}}",
   "plan_meter_seven_day": "Weekly",

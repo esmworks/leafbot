@@ -2,7 +2,6 @@
   "plan_meter_five_hour": "5 saatlik pencere",
   "plan_meter_label": "Claude planı: %{{percent}} kullanıldı ({{window}})",
   "plan_meter_none": "Sınıra ulaşıldı",
-  "plan_meter_percent": "%{{percent}}",
   "plan_meter_resets": "Yenilenme: {{time}}",
   "plan_meter_seen": "Son bilgi: {{time}}",
   "plan_meter_seven_day": "Haftalık",

@@ -7,6 +7,13 @@ start.
 
 ## Unreleased
 
+### Added
+
+- A Claude bot's chat header shows how much of the Claude subscription is used: a ring and the share of the fuller of
+  the five-hour and weekly limits, amber when it is being used faster than the window passes and red near the limit.
+  Pressed, it lists every window with when it starts over. It keeps current as chats run, and the server asks
+  Claude Code for it when nothing has run lately; a login with an API key has no such limits and shows none.
+
 ### Changed
 
 - A new bot is made from a name and a face in a small box, and then sets itself up: its chat opens, it greets the

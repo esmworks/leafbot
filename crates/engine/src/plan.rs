@@ -33,10 +33,16 @@ fn share(v: f64) -> Option<f64> {
     v.is_finite().then(|| v.clamp(0.0, 1.0))
 }
 
+/// A time to the nearest minute: the two sources tell the same reset a fraction of a second apart, and shown to the
+/// minute it would read as two times.
+fn to_minute(ms: i64) -> i64 {
+    (ms + 30_000).div_euclid(60_000) * 60_000
+}
+
 /// An ISO time (`2026-12-08T16:30:00.27+00:00`) in milliseconds since the epoch.
 fn iso_ms(v: &Value) -> Option<i64> {
     let ts: jiff::Timestamp = v.as_str()?.parse().ok()?;
-    Some(ts.as_millisecond())
+    Some(to_minute(ts.as_millisecond()))
 }
 
 /// The windows of the CLI's answer to `get_usage`, whose `utilization` is a percentage. An answer of another shape
@@ -78,7 +84,7 @@ pub fn from_event(info: &Value) -> Vec<PlanWindow> {
         kind: kind.into(),
         label: None,
         used: v.get("utilization").and_then(Value::as_f64).and_then(share),
-        resets_at: v.get("resetsAt").and_then(Value::as_i64).map(|s| s * 1000),
+        resets_at: v.get("resetsAt").and_then(Value::as_i64).map(|s| to_minute(s * 1000)),
     };
     let mut out: Vec<PlanWindow> = vec![];
     if let Some(unified) = info.get("unifiedWindows") {
@@ -152,7 +158,7 @@ mod tests {
         let w = from_usage(&answer);
         assert_eq!(w.iter().map(|w| w.kind.as_str()).collect::<Vec<_>>(), ["five_hour", "seven_day", "model:Fable"]);
         assert_eq!(w[0].used, Some(0.12));
-        assert_eq!(w[0].resets_at, Some(1_796_747_400_272));
+        assert_eq!(w[0].resets_at, Some(1_796_747_400_000), "to the minute");
         assert_eq!(w[2].label.as_deref(), Some("Fable"));
         assert_eq!(w[2].used, Some(0.3));
     }

@@ -1,4 +1,4 @@
-//! How much of the Claude plan is used, beside a Claude bot's model button in the chat header: a ring and the share
+//! How much of the Claude plan is used, at the left of a Claude bot's chat header: a ring and the share
 //! used of the fuller of the five-hour and weekly windows, and every window with when it starts over on a press.
 //! Nothing shows until the server has heard the plan (an API key never tells one).
 
@@ -115,8 +115,7 @@ pub fn chip(s: &Host, p: &Pal, bot: &Bot) -> Option<El> {
             .border(1.0, p.border)
             .hover(p.layer2)
             .child(ring(percent, tone, p.dark))
-            // Only the share, so the model's name beside it keeps its room; the menu says the rest.
-            .child(text(t!("plan_meter_percent", percent = percent)).font(style(14.0, 500.0)).color(color))
+            .child(text(t!("plan_meter_used", percent = percent)).font(style(14.0, 500.0)).color(color))
             .on_press(|s: &mut Host| s.plan_menu = !s.plan_menu),
     )
 }
@@ -174,7 +173,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
         .child(text(t!("plan_meter_seen", time = crate::shell::day_label(plan.at, now))).font(style(12.0, 400.0)).color(p.muted))
         .on_press(|_: &mut Host| {});
     let scrim = el().key("plan-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_press(|s: &mut Host| s.plan_menu = false);
-    Some(scrim.child(body.anchored("plan-meter", rune::Side::Bottom, rune::Align::End, 8.0)))
+    Some(scrim.child(body.anchored("plan-meter", rune::Side::Bottom, rune::Align::Start, 8.0)))
 }
 
 #[cfg(test)]

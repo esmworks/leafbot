@@ -10,7 +10,8 @@ use protocol::plan::{PlanUsage, PlanWindow};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How long what was heard stands before the CLI is asked again. A running chat keeps it newer on its own.
+/// How long the CLI's answer stands before it is asked again. A running chat keeps the five-hour and weekly windows
+/// newer on its own in between.
 const ASK_EVERY: Duration = Duration::from_secs(5 * 60);
 /// How long a login that cannot say (an API key has no plan) is left before it is asked again.
 const ASK_QUIET: Duration = Duration::from_secs(60 * 60);
@@ -53,8 +54,9 @@ impl Plan {
             let before = usage.windows.clone();
             usage.take(windows, crate::now_ms());
             let changed = usage.windows != before;
+            // A turn tells only the five-hour and weekly windows; `next_ask` is left as it is, so a model's own window
+            // is still asked for while chats run.
             inner.usage = Some(usage.clone());
-            inner.next_ask = Some(Instant::now() + ASK_EVERY);
             // A turn tells the same windows many times; the apps hear only a change.
             changed.then_some(usage)
         };

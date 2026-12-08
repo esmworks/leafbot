@@ -1820,6 +1820,10 @@ pub fn header(s: &Host, p: &Pal) -> El {
     if !s.connected {
         left = left.child(text(t!("shell_connecting")).font(style(13.0, 400.0)).color(p.muted));
     }
+    // How much of the Claude plan is used, in the side that is otherwise empty, so the model's name keeps its room.
+    if let Some(bot) = bot.filter(|_| s.connected) {
+        left = left.children(crate::plan_meter::chip(s, p, bot));
+    }
     let mut middle = row().key("head-middle").min_w(0.0).shrink().center_y();
     let group = group::open(s);
     if let Some(chat) = group {
@@ -1864,7 +1868,6 @@ pub fn header(s: &Host, p: &Pal) -> El {
     let finding = s.find.is_open();
     right = right.children(opencode_feature_find::bar(s, p).map(|b| b.key("find-bar").w(300.0).shrink().min_w(0.0)));
     if let Some(bot) = bot.filter(|_| !finding && group.is_none()) {
-        right = right.children(crate::plan_meter::chip(s, p, bot));
         // The model's own name, without its provider, so it fits beside the centred chip; pressed, it opens the
         // model menu.
         let model = crate::models::label(s, bot);
