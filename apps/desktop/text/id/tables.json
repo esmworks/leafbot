@@ -5,7 +5,7 @@
   "tables_delete": "Hapus",
   "tables_delete_row": "Hapus baris",
   "tables_delete_title": "Hapus tabel",
-  "tables_delete_words.other": "Hapus tabel \"{{name}}\" dan {{count}} barisnya? Petak dasbor yang menampilkan tabel ini akan kosong. Tindakan ini tidak dapat dibatalkan.",
+  "tables_delete_words.other": "Hapus tabel \"{{name}}\" dan {{count}} barisnya? Aplikasi yang menampilkan tabel ini tidak akan menemukannya lagi. Tindakan ini tidak dapat dibatalkan.",
   "tables_download": "Unduh CSV",
   "tables_found.one": "{{count}} baris ditemukan",
   "tables_found.other": "{{count}} baris ditemukan",

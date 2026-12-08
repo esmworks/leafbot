@@ -5,7 +5,7 @@
   "tables_delete": "Xóa",
   "tables_delete_row": "Xóa hàng",
   "tables_delete_title": "Xóa bảng",
-  "tables_delete_words.other": "Xóa bảng \"{{name}}\" và {{count}} hàng của nó? Các ô bảng điều khiển hiển thị bảng này sẽ để trống. Không thể hoàn tác.",
+  "tables_delete_words.other": "Xóa bảng \"{{name}}\" và {{count}} hàng của nó? Các ứng dụng hiển thị bảng này sẽ không còn tìm thấy nó. Không thể hoàn tác.",
   "tables_download": "Tải CSV",
   "tables_found.one": "Tìm thấy {{count}} hàng",
   "tables_found.other": "Tìm thấy {{count}} hàng",

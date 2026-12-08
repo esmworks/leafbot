@@ -243,7 +243,6 @@
   "meeting_no_minutes": "Notulen belum ditulis.",
   "no_such_table": "Tabel tidak ditemukan.",
   "no_such_row": "Baris tidak ditemukan; mungkin sudah dihapus.",
-  "no_such_dashboard": "Dasbor tidak ditemukan.",
   "approval_ask": "{bot} ingin: {what}",
   "approval_allow": "Izinkan",
   "approval_deny": "Tolak",

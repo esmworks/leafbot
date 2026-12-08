@@ -71,8 +71,6 @@ pub fn router(app: AppState) -> Router {
         .route("/api/tables/{id}/rows/{row}", axum::routing::patch(crate::table_routes::update).delete(crate::table_routes::delete))
         .route("/api/tables/{id}/csv", get(crate::table_routes::csv))
         .route("/api/tables/{id}", axum::routing::delete(delete_table))
-        .route("/api/dashboards", get(dashboards))
-        .route("/api/dashboards/{id}", axum::routing::delete(delete_dashboard))
         .route("/api/apps", get(crate::apps::list_route))
         .route("/api/apps/{id}/save", post(crate::apps::save_route))
         .route("/api/apps/{id}", axum::routing::delete(crate::apps::delete_route))
@@ -1869,20 +1867,6 @@ async fn delete_table(State(app): State<AppState>, axum::Extension(me): axum::Ex
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchTable.into()))
-    }
-}
-
-/// `GET /api/dashboards`: the person's dashboards with their tiles worked out now.
-async fn dashboards(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::Dashboards>, Failure> {
-    Ok(Json(protocol::Dashboards { dashboards: crate::dashboards::list(&app, &me.id).await? }))
-}
-
-/// `DELETE /api/dashboards/{id}`: the dashboard goes, the tables it showed stay.
-async fn delete_dashboard(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
-    if crate::dashboards::delete(&app, &me.id, &id).await? {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchDashboard.into()))
     }
 }
 

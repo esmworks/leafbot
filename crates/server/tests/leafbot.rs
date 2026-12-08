@@ -483,7 +483,7 @@ async fn the_task_board_and_html_apps_come_over_and_react_apps_are_named() {
     assert_eq!(comments, [("kc-1".into(), Some("b-claude".into()), "Yarısı bitti".into()), ("kc-2".into(), None, "Teşekkürler".into())]);
 
     let apps: Vec<(String, String, String, Option<i64>)> =
-        sqlx::query_as("SELECT id, name, page, saved_at FROM apps WHERE owner = ? ORDER BY id").bind(&owner).fetch_all(&s.app.hub.read).await.unwrap();
+        sqlx::query_as("SELECT id, name, page, saved_at FROM apps WHERE owner = ? AND path NOT LIKE '.dashboards/%' ORDER BY id").bind(&owner).fetch_all(&s.app.hub.read).await.unwrap();
     assert_eq!(apps.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["a-html", "a-old"]);
     assert_eq!((apps[0].1.as_str(), apps[0].2.as_str(), apps[0].3.is_some()), ("Kutup Filosu", "<html><body>Kutup</body></html>", true));
     assert_eq!((apps[1].2.as_str(), apps[1].3), ("<p>eski</p>", None), "one without its own copy takes the bot's page; an archived one is not among the apps");
@@ -500,7 +500,7 @@ async fn the_task_board_and_html_apps_come_over_and_react_apps_are_named() {
 }
 
 #[tokio::test]
-async fn tables_and_dashboards_come_over_split_by_bot_with_what_cannot_be_drawn_named() {
+async fn tables_and_dashboards_come_over_as_apps_split_by_bot_with_what_cannot_be_drawn_named() {
     let dir = tempfile::tempdir().unwrap();
     let backup = dir.path().join("leaf.ybk");
     write_backup(&backup, server::leafbot::LEAFBOT_SCHEMA, PASSWORD);
@@ -519,18 +519,29 @@ async fn tables_and_dashboards_come_over_split_by_bot_with_what_cannot_be_drawn_
     let row: Value = serde_json::from_str(&row).unwrap();
     assert_eq!((row["Tarih"].as_str(), row["Tutar"].as_f64()), (Some("2026-11-03"), Some(250.0)), "sealed values opened and checked: {row}");
 
-    let mut list = server::dashboards::list(&s.app, &owner).await.unwrap();
-    list.sort_by(|a, b| a.bot.cmp(&b.bot));
-    assert_eq!(list.iter().map(|d| (d.bot.as_str(), d.name.as_str(), d.tiles.len())).collect::<Vec<_>>(), [("b-claude", "3E Soğutma", 6), ("b-pi", "3E Soğutma", 1)]);
-    let tiles = &list[0].tiles;
-    assert!(tiles.iter().all(|t| !t.missing), "every tile works out: {tiles:?}");
-    let tile = |title: &str| tiles.iter().find(|t| t.title == title).unwrap();
-    assert_eq!(tile("Toplam").value, Some(400.0));
-    assert_eq!(tile("Düşmeyen").value, Some(2.0), "the filter came over");
-    assert_eq!(tile("Hedef").goal, Some(15.0));
-    assert_eq!(tile("Günlük").bars.iter().map(|b| b.label.as_str()).collect::<Vec<_>>(), ["", "2026-11-02", "2026-11-03"], "a row whose day was dropped has none");
-    assert_eq!(tile("Son ödemeler").rows.len(), 2);
-    assert_eq!(list[1].tiles[0].value, Some(1000.0));
+    // Each bot's part of the dashboard is an app of that bot's, among the person's apps, with its tiles in the page.
+    let apps: Vec<(String, String, String, Option<i64>)> = sqlx::query_as("SELECT bot, name, page, saved_at FROM apps WHERE owner = ? AND path LIKE '.dashboards/%' ORDER BY bot")
+        .bind(&owner)
+        .fetch_all(&s.app.hub.read)
+        .await
+        .unwrap();
+    let tiles_of = |page: &str| -> Vec<Value> {
+        let from = page.find(r#"id="tiles">"#).unwrap() + r#"id="tiles">"#.len();
+        let to = from + page[from..].find("</script>").unwrap();
+        let data: Value = serde_json::from_str(&page[from..to]).unwrap();
+        data["tiles"].as_array().unwrap().clone()
+    };
+    assert_eq!(
+        apps.iter().map(|(bot, name, page, saved)| (bot.as_str(), name.as_str(), tiles_of(page).len(), saved.is_some())).collect::<Vec<_>>(),
+        [("b-claude", "3E Soğutma", 6, true), ("b-pi", "3E Soğutma", 1, true)]
+    );
+    let tiles = tiles_of(&apps[0].2);
+    let tile = |title: &str| tiles.iter().find(|t| t["title"] == title).unwrap().clone();
+    assert_eq!((tile("Toplam")["aggregate"].as_str(), tile("Toplam")["column"].as_str()), (Some("sum"), Some("Tutar")));
+    assert_eq!(tile("Düşmeyen")["filter"], json!([{ "column": "Durum", "op": "eq", "value": "Düşmedi" }]), "the filter came over");
+    assert_eq!((tile("Hedef")["goal"].as_f64(), tile("Hedef")["period"]["span"].as_str()), (Some(15.0), Some("last7_days")));
+    assert_eq!((tile("Günlük")["group_by"].as_str(), tile("Günlük")["bucket"].as_str()), (Some("Tarih"), Some("day")), "a chart over time groups by its day");
+    assert_eq!((tile("Son ödemeler")["show"].as_str(), tile("Son ödemeler")["limit"].as_u64()), (Some("rows"), Some(2)));
 
     let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
     assert_eq!((again.tables, again.table_rows, again.dashboards), (0, 0, 0), "a second import adds nothing");

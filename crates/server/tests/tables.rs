@@ -75,14 +75,14 @@ async fn a_bot_without_a_table_is_offered_only_the_tool_that_makes_one() {
     let b = two_bots(&s).await;
     let names = tool_names(&s, &b.key).await;
     assert!(names.contains(&"table_define".to_owned()));
-    for gated in ["table_rows", "row_add", "row_update", "row_delete", "dashboards_read", "dashboard_tile_set", "dashboard_tile_remove"] {
+    for gated in ["table_rows", "row_add", "row_update", "row_delete"] {
         assert!(!names.iter().any(|n| n == gated), "{gated} is not offered yet");
     }
     assert!(refused(&s, &b.key, "row_add", json!({ "table": "x", "rows": [{}] })).await.contains("table_define"));
 
     ok(&s, &b.key, "table_define", json!({ "name": "Orders", "columns": [{ "name": "Item", "kind": "text" }] })).await;
     let names = tool_names(&s, &b.key).await;
-    for t in ["table_rows", "row_add", "row_update", "row_delete", "dashboards_read", "dashboard_tile_set", "dashboard_tile_remove"] {
+    for t in ["table_rows", "row_add", "row_update", "row_delete"] {
         assert!(names.iter().any(|n| n == t), "{t} is offered once there is a table");
     }
     assert!(!names.iter().any(|n| n.contains("table_delete") || n.contains("table_drop")), "dropping a table is the person's");

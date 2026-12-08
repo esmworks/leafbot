@@ -20,7 +20,6 @@ pub mod cards;
 pub mod connection_catalog;
 pub mod connections;
 pub mod apps;
-pub mod dashboards;
 pub mod db;
 pub mod files;
 pub mod fetch;
@@ -251,6 +250,12 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         leafbot_imports: Default::default(),
     });
     access::load(&app).await?;
+    match apps::tiles::convert_kept(&app).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("{n} dashboards are apps now"),
+        // Kept as they are, to come over the next time the server starts.
+        Err(e) => tracing::error!("dashboards did not become apps: {e:#}"),
+    }
     Ok(app)
 }
 

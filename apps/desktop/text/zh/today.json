@@ -42,7 +42,6 @@
   "today_sum_waiting.other": "{{count}} 个问题在等你",
   "today_summary": "今天：{{parts}}。",
   "today_tool_apps": "应用",
-  "today_tool_boards": "看板",
   "today_tool_discover": "发现",
   "today_tool_meetings": "会议",
   "today_tool_tasks": "任务",

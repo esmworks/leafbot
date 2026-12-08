@@ -27,7 +27,7 @@
 //! `--open connection-add:gmail`, `connection-add:<address>`, `key-add` and `login-add` open those forms, `import:<backup>`
 //! the Leaf Bot import with that backup chosen, `link:<address>` opens a link as one from outside the app; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
-//! with `--open bot:<name>` opens that table of the bot (`--table-edit` with its first cell open for writing), `--open tool:boards` shows the dashboards and `--open tool:apps`
+//! with `--open bot:<name>` opens that table of the bot (`--table-edit` with its first cell open for writing), `--open tool:apps`
 //! the apps. `--open discover:<part>` shows Keşfet on `connections`, `bots` or `skills`; see
 //! `discover::open_for_snapshot` for its pages.
 
@@ -54,7 +54,6 @@ mod show_cards;
 mod file_preview;
 mod chat_menu;
 mod side_chat;
-mod dashboards;
 mod discover;
 mod discover_apps;
 mod discover_bots;
@@ -289,7 +288,6 @@ struct Host {
     discover: discover::Discover,
     board: board::Board,
     meetings: meetings::Meetings,
-    dashboards: dashboards::Dashboards,
     apps: apps::Apps,
     /// The box asking for a name or a yes.
     asking: Option<ui::Ask>,
@@ -461,7 +459,6 @@ impl Host {
             discover: Default::default(),
             board: Default::default(),
             meetings: Default::default(),
-            dashboards: Default::default(),
             apps: Default::default(),
             asking: None,
             toast: None,

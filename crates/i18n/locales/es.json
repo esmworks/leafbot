@@ -243,7 +243,6 @@
   "meeting_no_minutes": "El acta aún no está redactada.",
   "no_such_table": "No existe esa tabla.",
   "no_such_row": "No existe esa fila; puede que se haya borrado.",
-  "no_such_dashboard": "No existe ese panel.",
   "approval_ask": "{bot} quiere: {what}",
   "approval_allow": "Permitir",
   "approval_deny": "Denegar",

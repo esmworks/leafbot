@@ -7,6 +7,13 @@ start.
 
 ## Unreleased
 
+### Changed
+
+- Panolar (dashboards) is gone, as apps do what it did and more. Each dashboard becomes an app of its bot's the next
+  time the server starts, among the person's apps: it reads the bot's tables whenever it opens, so its numbers stay
+  current, and it draws without the network. A backup of the earlier Leaf Bot app brings its dashboards in as apps
+  too. Asked for a dashboard, a bot makes a page.
+
 ## 0.18.0 — 2026-12-08
 
 The first release of the Rust Leaf Bot: a server, a Mac app and an iPhone app in place of the earlier Leaf Bot's

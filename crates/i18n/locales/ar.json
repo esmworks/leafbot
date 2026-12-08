@@ -243,7 +243,6 @@
   "meeting_no_minutes": "لم يُكتب المحضر بعد.",
   "no_such_table": "لا يوجد جدول كهذا.",
   "no_such_row": "لا يوجد صف كهذا؛ ربما حُذف.",
-  "no_such_dashboard": "لا توجد لوحة معلومات كهذه.",
   "approval_ask": "{bot} يريد: {what}",
   "approval_allow": "سماح",
   "approval_deny": "رفض",

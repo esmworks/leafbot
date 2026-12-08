@@ -243,7 +243,6 @@
   "meeting_no_minutes": "纪要尚未写好。",
   "no_such_table": "没有这个表格。",
   "no_such_row": "没有这一行；它可能已被删除。",
-  "no_such_dashboard": "没有这个仪表盘。",
   "approval_ask": "{bot} 想要：{what}",
   "approval_allow": "允许",
   "approval_deny": "拒绝",

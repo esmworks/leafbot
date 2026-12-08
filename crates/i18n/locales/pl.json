@@ -243,7 +243,6 @@
   "meeting_no_minutes": "Protokół nie jest jeszcze napisany.",
   "no_such_table": "Nie ma takiej tabeli.",
   "no_such_row": "Nie ma takiego wiersza; mógł zostać usunięty.",
-  "no_such_dashboard": "Nie ma takiego pulpitu.",
   "approval_ask": "{bot} chce: {what}",
   "approval_allow": "Zezwól",
   "approval_deny": "Odmów",

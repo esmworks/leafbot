@@ -1588,7 +1588,6 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<SetGroupMembers>();
     generator.subschema_for::<BotTables>();
     generator.subschema_for::<TableRows>();
-    generator.subschema_for::<Dashboards>();
     generator.subschema_for::<PageApps>();
     generator.subschema_for::<Meeting>();
     generator.subschema_for::<Meetings>();
@@ -2562,86 +2561,6 @@ pub struct RowCells {
 #[serde(rename_all = "camelCase")]
 pub struct RowAdded {
     pub id: String,
-}
-
-/// What a dashboard tile shows.
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum TileShow {
-    /// One number, with a goal when it has one.
-    Number,
-    /// Bars, one for each group.
-    Bar,
-    /// A short list of rows.
-    Rows,
-    #[serde(other)]
-    #[schemars(skip)]
-    Unknown,
-}
-
-/// How a tile's number is made of the rows.
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Aggregate {
-    Count,
-    Sum,
-    Avg,
-    #[serde(other)]
-    #[schemars(skip)]
-    Unknown,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct TileBar {
-    pub label: String,
-    pub value: f64,
-}
-
-/// A tile with the values the server worked out; the app only draws it. Of `value`, `bars` and `rows` the one
-/// the `show` names is filled; `missing` is set when its table (or a column of it) is gone and there is nothing to show.
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Tile {
-    pub title: String,
-    pub show: TileShow,
-    /// The table it reads.
-    pub table: String,
-    pub aggregate: Aggregate,
-    /// The column that is added up or averaged; empty for a count.
-    #[serde(default)]
-    pub column: String,
-    /// The number of a `number` tile; empty when there is nothing to average.
-    #[serde(default)]
-    pub value: Option<f64>,
-    #[serde(default)]
-    pub goal: Option<f64>,
-    #[serde(default)]
-    pub bars: Vec<TileBar>,
-    /// The columns of a `rows` tile, and its rows as cells in their order.
-    #[serde(default)]
-    pub columns: Vec<String>,
-    #[serde(default)]
-    pub rows: Vec<Vec<String>>,
-    #[serde(default)]
-    pub missing: bool,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Dashboard {
-    pub id: String,
-    pub bot: String,
-    pub name: String,
-    pub tiles: Vec<Tile>,
-    pub updated_at: i64,
-}
-
-/// `GET /api/dashboards`: the person's dashboards with their tiles worked out now, by bot and name.
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct Dashboards {
-    pub dashboards: Vec<Dashboard>,
 }
 
 /// A page a bot made, kept with the data it stores. Each is its person's own: a bot shows it in a chat, and the person

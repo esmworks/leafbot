@@ -25,7 +25,7 @@ pub const PAGE: usize = 200;
 pub const BATCH: usize = 100;
 const NAME_MAX: usize = 60;
 const TEXT_MAX: usize = 2_000;
-/// The most one row takes as stored, and one table in all: every read and every dashboard parses the whole table, so
+/// The most one row takes as stored, and one table in all: every read, and every page that reads it, takes the whole table, so
 /// what a bot writes there is kept to what stays quick to read.
 pub const ROW_BYTES_MAX: usize = 8 * 1024;
 pub const TABLE_BYTES_MAX: i64 = 2 * 1024 * 1024;
@@ -287,7 +287,7 @@ pub enum Op {
     Filled,
 }
 
-/// A condition as written, and kept in a dashboard's tile.
+/// A condition as written, and kept in a tile of a page (see `apps::tiles`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FilterSpec {
     pub column: String,
@@ -577,7 +577,7 @@ pub fn filter_schema() -> Value {
 }
 
 /// The table tools. A bot without a table is offered the first only, so a turn does not carry tools it cannot use
-/// yet; once it has one, the rest and the dashboard tools come with it.
+/// yet; once it has one, the rest come with it.
 pub fn tools(has_tables: bool) -> Vec<Tool> {
     let mut tools = vec![Tool {
         name: "table_define",
@@ -643,18 +643,14 @@ pub fn tools(has_tables: bool) -> Vec<Tool> {
             }),
         },
     ]);
-    tools.extend(crate::dashboards::tools());
     tools
 }
 
 pub fn is_tool(name: &str) -> bool {
-    matches!(name, "table_define" | "table_rows" | "row_add" | "row_update" | "row_delete") || crate::dashboards::is_tool(name)
+    matches!(name, "table_define" | "table_rows" | "row_add" | "row_update" | "row_delete")
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
-    if crate::dashboards::is_tool(name) {
-        return crate::dashboards::call(app, caller, name, args).await;
-    }
     if name == "table_define" {
         let columns = read_columns(&args["columns"])?;
         let (table, made) = define(app, caller, args["name"].as_str().context("name is needed")?, columns).await?;
