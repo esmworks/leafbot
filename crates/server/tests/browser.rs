@@ -116,6 +116,22 @@ async fn site() -> String {
                 "-"
             }),
         )
+        // What the browser tells a site of itself: the headers of the request, and what the page reads.
+        .route(
+            "/identity",
+            get(|headers: axum::http::HeaderMap| async move {
+                let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("none").to_owned();
+                Html(format!(
+                    r#"<html><head><title>Identity</title></head><body><p>Header UA: {}</p><p>Header brands: {}</p><p>Header languages: {}</p><p id="seen"></p>
+                       <script>const g = document.createElement('canvas').getContext('webgl');
+                         document.getElementById('seen').textContent = 'Page webdriver: ' + navigator.webdriver + ' | Page UA: ' + navigator.userAgent
+                           + ' | Page brands: ' + navigator.userAgentData.brands.map(b => b.brand).join(',') + ' | WebGL: ' + (g ? 'yes' : 'no');</script></body></html>"#,
+                    header("user-agent"),
+                    header("sec-ch-ua").replace('"', "'"),
+                    header("accept-language"),
+                ))
+            }),
+        )
         .route("/shop", get(|| async { Html(r#"<html><head><title>Shop</title></head><body><a href="/kettle">Blue kettle</a></body></html>"#) }))
         // A page that keeps a request open for as long as it is shown and asks again every moment, as live feeds do.
         .route(
@@ -252,6 +268,29 @@ async fn on_the_desktop_apps_server_a_window_the_site_opened_is_closed_within_tw
     let before = PINGS.load(SeqCst);
     tokio::time::sleep(std::time::Duration::from_millis(800)).await;
     assert!(PINGS.load(SeqCst) <= before + 1, "the window was closed: {before} then {}", PINGS.load(SeqCst));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_headless_browser_tells_sites_it_is_chrome_with_a_window_and_not_driven() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/identity") })).await;
+    assert!(!failed, "{page}");
+    // Bot guards refuse a browser that says it is headless or driven, or that has no WebGL.
+    assert!(!page.contains("Headless"), "{page}");
+    assert!(page.contains("Page webdriver: false") && page.contains("WebGL: yes"), "{page}");
+    assert!(page.contains("Header UA: Mozilla/5.0") && page.contains(".0.0.0 Safari/537.36"), "the major version only, as Chrome gives it: {page}");
+    assert!(page.contains("Header brands: 'Chromium'") || page.contains("'Chromium';v="), "{page}");
+    assert!(page.contains("Page brands: ") && page.contains("Chromium"), "{page}");
+    assert!(page.contains("Header languages: en-US"), "{page}");
     s.shutdown().await;
 }
 
