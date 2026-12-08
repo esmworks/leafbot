@@ -16,6 +16,8 @@ pub struct Imported {
     pub messages: Vec<ChatMessage>,
     pub notes: Vec<ImportNote>,
     pub routines: Vec<ImportRoutine>,
+    /// Bots shared with someone else: the bot, the person, how far.
+    pub shares: Vec<(String, String, ShareLevel)>,
 }
 
 #[derive(Debug)]
@@ -74,6 +76,15 @@ pub struct ImportChat {
     pub bot: String,
     pub title: String,
     pub created_at: i64,
+    /// The chat is a group chat with these bots and people.
+    pub room: Option<ImportRoom>,
+}
+
+/// Who is in a group chat brought over: its bots, in order, and the people besides its owner.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ImportRoom {
+    pub bots: Vec<String>,
+    pub people: Vec<String>,
 }
 
 /// How many records an import added.
@@ -93,6 +104,9 @@ pub struct Written {
     pub routines_filled: usize,
     /// Routines already here, left as they are.
     pub routines_kept: usize,
+    /// Group chats made, or chats an earlier import brought in plain that became the group chats they were.
+    pub group_chats: usize,
+    pub shares: usize,
 }
 
 impl Hub {
@@ -180,15 +194,51 @@ impl Hub {
                 events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Bot { rev, bot }).await?);
             }
         }
+        let mut grouped: Vec<(String, Vec<String>)> = vec![];
         for c in &data.chats {
-            let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM chats WHERE id = ?").bind(&c.id).fetch_optional(&mut *tx).await?;
-            if exists.is_some() {
+            let was: Option<(String, i64)> = sqlx::query_as("SELECT owner, group_chat FROM chats WHERE id = ?").bind(&c.id).fetch_optional(&mut *tx).await?;
+            if let Some((whose, group)) = was {
+                // An earlier import brought a room in as a plain chat: it becomes the group chat it was.
+                if let Some(room) = c.room.as_ref().filter(|_| whose == owner && group == 0) {
+                    make_group(&mut tx, &c.id, room).await?;
+                    events.push(chat_changed(&mut tx, &c.id, None).await?.1);
+                    grouped.push((c.id.clone(), room.people.clone()));
+                    written.group_chats += 1;
+                }
                 continue;
             }
             let chat = protocol::Chat { id: c.id.clone(), title: c.title.clone(), bot: c.bot.clone(), ..Default::default() };
             insert_chat(&mut tx, owner, &chat, c.created_at).await?;
             written.chats += 1;
-            events.push(write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?);
+            if let Some(room) = &c.room {
+                make_group(&mut tx, &c.id, room).await?;
+                events.push(chat_changed(&mut tx, &c.id, None).await?.1);
+                grouped.push((c.id.clone(), room.people.clone()));
+                written.group_chats += 1;
+            } else {
+                events.push(write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?);
+            }
+        }
+        let mut shared: Vec<(String, String, ShareLevel)> = vec![];
+        for (bot, person, level) in &data.shares {
+            let done = sqlx::query("INSERT OR IGNORE INTO bot_shares (bot, person, level, created_at) VALUES (?, ?, ?, ?)")
+                .bind(bot)
+                .bind(person)
+                .bind(level.as_str())
+                .bind(now_ms())
+                .execute(&mut *tx)
+                .await?;
+            if done.rows_affected() == 1 {
+                shared.push((bot.clone(), person.clone(), *level));
+                written.shares += 1;
+            }
+        }
+        let mut told: Vec<&str> = shared.iter().map(|(bot, ..)| bot.as_str()).collect();
+        told.dedup();
+        for bot in told {
+            let row = sqlx::query(&format!("SELECT {BOT_COLUMNS} FROM bots b WHERE b.id = ?")).bind(bot).fetch_one(&mut *tx).await?;
+            let bot = bot_from(&row, 0);
+            events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Bot { rev, bot }).await?);
         }
         for m in &data.messages {
             let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM messages WHERE id = ?").bind(&m.id).fetch_optional(&mut *tx).await?;
@@ -340,10 +390,36 @@ impl Hub {
             for c in data.chats.iter().map(|c| &c.id).chain(&routine_chats) {
                 owners.chats.insert(c.clone(), owner.into());
             }
+            for (chat, people) in grouped {
+                owners.members.insert(chat, people);
+            }
+            for (bot, person, level) in shared {
+                owners.shares.entry(bot).or_default().push((person, level));
+            }
         }
         for e in events {
             let _ = self.tx.send(Arc::new(e));
         }
         Ok(written)
     }
+}
+
+/// Makes a chat the group chat of `room`: each bot with a session of its own, and its people. What is there already
+/// stays.
+async fn make_group(tx: &mut SqliteConnection, chat: &str, room: &ImportRoom) -> anyhow::Result<()> {
+    sqlx::query("UPDATE chats SET group_chat = 1 WHERE id = ?").bind(chat).execute(&mut *tx).await?;
+    let now = now_ms();
+    for bot in &room.bots {
+        sqlx::query("INSERT OR IGNORE INTO group_chat_bots (chat, bot, session_id, added_at) VALUES (?, ?, ?, ?)")
+            .bind(chat)
+            .bind(bot)
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+    }
+    for person in &room.people {
+        sqlx::query("INSERT OR IGNORE INTO group_chat_members (chat, person, added_at) VALUES (?, ?, ?)").bind(chat).bind(person).bind(now).execute(&mut *tx).await?;
+    }
+    Ok(())
 }

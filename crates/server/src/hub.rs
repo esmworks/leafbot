@@ -121,7 +121,7 @@ pub const DEFAULT_OWNER_NAME: &str = "Owner";
 
 mod import;
 mod marks;
-pub use import::{ImportBot, ImportChat, ImportNote, ImportRoutine, Imported, Written};
+pub use import::{ImportBot, ImportChat, ImportNote, ImportRoom, ImportRoutine, Imported, Written};
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
     (SELECT json_group_array(json_object('person', NULLIF(s.person, '*'), 'level', s.level)) FROM bot_shares s WHERE s.bot = b.id),

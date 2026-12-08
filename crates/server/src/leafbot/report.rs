@@ -37,6 +37,9 @@ impl Report {
             ("messages", n(self.messages)),
             ("files", n(self.files)),
         ]));
+        if self.group_chats > 0 || self.shares > 0 {
+            out.push(say(Key::ImportGroupChatsShares, vec![("group_chats", n(self.group_chats)), ("shares", n(self.shares))]));
+        }
         for (kind, count) in &self.skipped_chats {
             out.push(say(Key::ImportChatsLeftOut, vec![("kind", reason(kind).render(locale)), ("count", n(*count))]));
         }

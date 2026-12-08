@@ -1,6 +1,7 @@
 //! Import from a Leaf Bot backup (`.ybk`): the owner's bots, groups, conversations, messages, notes, skills and
 //! routines, the bots' folders, the task board and saved apps (`board`), and the bots' tables, and their dashboards
-//! as apps (`panels`). Routines come in off; skills become `SKILL.md` folders in the bot's folder.
+//! as apps (`panels`). Rooms become group chats and a team space's people get its bots shared with them (`rooms`).
+//! Routines come in off; skills become `SKILL.md` folders in the bot's folder.
 //!
 //! The file: `LEAFBK2`, scrypt's cost (log2 N, r, p), a 16-byte salt, a 12-byte IV, then gzip of a run of records
 //! sealed whole with AES-256-GCM (the head bound as associated data, the 16-byte tag last). `LEAFBK1` files have
@@ -11,7 +12,7 @@
 //! stops the import before it writes anything. Rows carry Drizzle's field names (`botId`, `createdAt` as ISO
 //! text). Text sealed at rest (`yb1:iv:tag:data`) is opened with a key derived from the backup's `vault.key`.
 
-use crate::hub::{ImportBot, ImportChat, ImportNote, Imported};
+use crate::hub::{ImportBot, ImportChat, ImportNote, ImportRoom, Imported};
 use aes::cipher::{BlockEncrypt, KeyInit, KeyIvInit, StreamCipher};
 use anyhow::{Context, bail, ensure};
 use base64::Engine;
@@ -37,6 +38,7 @@ const TAG: usize = 16;
 pub mod board;
 pub mod panels;
 mod report;
+mod rooms;
 mod routines;
 
 type Ctr = ctr::Ctr32BE<aes::Aes256>;
@@ -121,6 +123,9 @@ pub struct Report {
     pub routines_filled: usize,
     /// Routines already here, left as they are: the person may have changed them since.
     pub routines_kept: usize,
+    /// Rooms that became group chats, and bots shared with the people of their team space.
+    pub group_chats: usize,
+    pub shares: usize,
     /// What a routine had that does not come over, by routine name.
     pub routines_changed: Vec<(String, Vec<i18n::Key>)>,
     /// People added (everyone but the owner).
@@ -525,6 +530,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
         all_bots.iter().filter_map(|b| Some((str_of(b, "id")?, str_of(b, "name").unwrap_or_default()))).collect();
     let mut bot_owner: HashMap<String, String> = HashMap::new();
     let mut wanted_groups: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut bot_spaces: Vec<(String, Option<String>)> = vec![];
     for b in &all_bots {
         let Some(whose) = str_of(b, "ownerUserId").filter(|u| by_leaf.contains_key(u)) else { continue };
         let id = str_of(b, "id").context("a bot without an id")?;
@@ -534,6 +540,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
         if let Some(g) = &group {
             wanted_groups.entry(whose.clone()).or_default().insert(g.clone());
         }
+        bot_spaces.push((id.clone(), group.clone()));
         bot_owner.insert(id.clone(), whose.clone());
         data.get_mut(&whose).context("a person of the backup is missing")?.bots.push(ImportBot {
             id,
@@ -579,6 +586,16 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
         }
     }
 
+    // A team space's people saw its bots; here each bot is shared with them.
+    let everyone: HashSet<String> = by_leaf.keys().cloned().collect();
+    let shares = rooms::read_shares(unpacked, &bot_spaces, &bot_owner, &everyone)?;
+    let shared: HashSet<(&str, &str)> = shares.iter().map(|s| (s.bot.as_str(), s.with.as_str())).collect();
+    for s in &shares {
+        let with = by_leaf.get(&s.with).context("a person of the backup is missing")?.id.clone();
+        data.get_mut(&s.whose).context("a person of the backup is missing")?.shares.push((s.bot.clone(), with, s.level));
+    }
+    let mut rooms = rooms::read_rooms(unpacked)?;
+
     let mut skipped: HashMap<String, usize> = HashMap::new();
     let mut thread_person: HashMap<String, String> = HashMap::new();
     for t in unpacked.rows("threads")? {
@@ -597,11 +614,24 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
         let id = str_of(&t, "id").context("a conversation without an id")?;
         let title = open.text(t.get("title")).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| bot_names.get(&bot).cloned().unwrap_or_default());
         thread_person.insert(id.clone(), whose.clone());
+        // A room's bots of its person, and the people who may talk with each of them; another person's bot in it
+        // stays out, as a group chat's bots must be ones its owner may use.
+        let room = rooms.remove(&id).filter(|_| kind == "room").and_then(|r| {
+            let bots: Vec<String> = r.bots.into_iter().filter(|b| bot_owner.get(b) == Some(&whose)).collect();
+            let people = r
+                .people
+                .iter()
+                .filter(|p| **p != whose && bots.iter().all(|b| shared.contains(&(b.as_str(), p.as_str()))))
+                .filter_map(|p| by_leaf.get(p).map(|x| x.id.clone()))
+                .collect();
+            (!bots.is_empty()).then_some(ImportRoom { bots, people })
+        });
         data.get_mut(&whose).context("a person of the backup is missing")?.chats.push(ImportChat {
             id,
             bot,
             title: if title.trim().is_empty() { "Chat".into() } else { title },
             created_at: millis(t.get("createdAt")).unwrap_or_else(crate::now_ms),
+            room,
         });
     }
 
@@ -880,6 +910,12 @@ pub async fn import(app: &crate::App, path: &Path, password: &str) -> anyhow::Re
         report.routines += written.routines;
         report.routines_filled += written.routines_filled;
         report.routines_kept += written.routines_kept;
+        report.group_chats += written.group_chats;
+        report.shares += written.shares;
+        // A chat that became a group chat starts its runner again as one.
+        for c in data.chats.iter().filter(|c| c.room.is_some()) {
+            app.runners.close(&c.id).await;
+        }
         if written.notes_full > 0 {
             match report.skipped_notes.iter_mut().find(|(why, _)| why == "full") {
                 Some(full) => full.1 += written.notes_full,

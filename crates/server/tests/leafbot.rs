@@ -202,9 +202,17 @@ fn tables() -> Vec<(&'static str, Value)> {
 
 /// A `LEAFBK2` file as Leaf Bot writes it (with a low scrypt cost, so the test is quick).
 fn write_backup(path: &Path, schema: u64, password: &str) {
+    write_backup_with(path, schema, password, vec![]);
+}
+
+/// The same backup with `extra` tables, each taking the place of the one of its name.
+fn write_backup_with(path: &Path, schema: u64, password: &str, extra: Vec<(&'static str, Value)>) {
+    let mut all = tables();
+    all.retain(|(name, _)| !extra.iter().any(|(e, _)| e == name));
+    all.extend(extra);
     let mut plain = vec![];
     record(&mut plain, json!({ "type": "manifest", "format": "leafbot-backup", "version": 1, "schema": schema, "createdAt": "2026-12-01T00:00:00.000Z", "size": 0 }), &[]);
-    for (name, rows) in tables() {
+    for (name, rows) in all {
         let data = serde_json::to_vec(&rows).unwrap();
         record(&mut plain, json!({ "type": "table", "name": name, "size": data.len() }), &data);
     }
@@ -712,6 +720,75 @@ async fn another_persons_records_become_theirs_and_only_theirs() {
     let (_, body) = s.http("GET", "/api/state", None, &[]).await;
     let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
     assert_eq!(state.me.name, "Erhan");
+    s.shutdown().await;
+}
+
+/// Rooms with their bots and people, and a team space with its people, which the backup above leaves out.
+fn rooms_and_spaces() -> Vec<(&'static str, Value)> {
+    vec![
+        ("groups", json!([
+            { "id": "g-own", "name": "İş", "position": 2, "ownerUserId": OWNER, "kind": "secret" },
+            { "id": "g-team", "name": "Ekip", "position": 0, "ownerUserId": null, "kind": "open", "membersEdit": true },
+            { "id": "g-other", "name": "Ada'nın", "position": 1, "ownerUserId": MEMBER, "kind": "secret" }
+        ])),
+        ("group_members", json!([
+            { "groupId": "g-team", "userId": OWNER },
+            { "groupId": "g-team", "userId": MEMBER }
+        ])),
+        ("room_members", json!([
+            { "roomId": "t-room", "botId": "b-claude", "position": 2 },
+            { "roomId": "t-room", "botId": "b-pi", "position": 0 },
+            { "roomId": "t-room", "botId": "b-ada", "position": 1 }
+        ])),
+        ("room_people", json!([{ "roomId": "t-room", "userId": MEMBER }]))
+    ]
+}
+
+#[tokio::test]
+async fn rooms_become_group_chats_and_a_team_spaces_people_get_its_bots_also_after_an_earlier_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plain, full) = (dir.path().join("plain.ybk"), dir.path().join("full.ybk"));
+    write_backup(&plain, server::leafbot::LEAFBOT_SCHEMA, PASSWORD);
+    write_backup_with(&full, server::leafbot::LEAFBOT_SCHEMA, PASSWORD, rooms_and_spaces());
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let seats = async |chat: &str| -> (Vec<String>, Vec<String>) {
+        let bots = sqlx::query_scalar("SELECT bot FROM group_chat_bots WHERE chat = ? ORDER BY rowid").bind(chat).fetch_all(&s.app.hub.read).await.unwrap();
+        let people = sqlx::query_scalar("SELECT person FROM group_chat_members WHERE chat = ?").bind(chat).fetch_all(&s.app.hub.read).await.unwrap();
+        (bots, people)
+    };
+
+    // A backup read before rooms came over left the room a plain chat.
+    server::leafbot::import(&s.app, &plain, PASSWORD).await.unwrap();
+    assert!(!s.app.hub.is_group_chat("t-room"));
+
+    let report = server::leafbot::import(&s.app, &full, PASSWORD).await.unwrap();
+    assert_eq!((report.group_chats, report.shares, report.chats, report.messages), (1, 1, 0, 0), "{report:?}");
+    assert!(report.lines(i18n::Locale::En).iter().any(|l| l.contains("1 rooms came in as group chats")));
+    assert!(s.app.hub.is_group_chat("t-room"));
+    // In its order, without the bot of someone else; Ada stays out, as she may not use the owner's writer.
+    assert_eq!(seats("t-room").await, (vec!["b-pi".to_owned(), "b-claude".to_owned()], vec![]));
+    let shares: Vec<(String, String, String)> = sqlx::query_as("SELECT bot, person, level FROM bot_shares").fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(shares, [("b-pi".to_owned(), MEMBER.to_owned(), "edit".to_owned())], "the space let its people edit");
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    let room = state.chats.iter().find(|c| c.id == "t-room").unwrap();
+    assert_eq!(room.group.as_ref().map(|g| g.bots.len()), Some(2));
+    let ada = format!("Bearer {}", sign_in(&data, MEMBER).await);
+    let (_, body) = s.http("GET", "/api/state", None, &[("Authorization", ada.as_str())]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    assert!(state.bots.iter().any(|b| b.id == "b-pi"), "the space's bot is shared with her");
+
+    let again = server::leafbot::import(&s.app, &full, PASSWORD).await.unwrap();
+    assert_eq!((again.group_chats, again.shares), (0, 0), "a second import adds nothing");
+    s.shutdown().await;
+
+    // Read at once, the room comes in as a group chat.
+    let fresh = dir.path().join("fresh");
+    let s = Server::start(&fresh).await;
+    let report = server::leafbot::import(&s.app, &full, PASSWORD).await.unwrap();
+    assert_eq!((report.group_chats, report.shares), (1, 1));
+    assert!(s.app.hub.is_group_chat("t-room"));
     s.shutdown().await;
 }
 

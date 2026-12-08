@@ -317,6 +317,7 @@
   "row_cell_count": "A row of this table has {count} cells, one for each column.",
   "import_newer_schema": "This backup comes from a newer Leaf Bot (database version {version}); what that version added is not read.",
   "import_counts": "Imported {groups} groups, {bots} bots, {chats} chats, {messages} messages and {files} files of the bots' folders.",
+  "import_group_chats_shares": "{group_chats} rooms came in as group chats, and {shares} bots were shared with the people of their team space.",
   "import_chats_left_out": "Conversations left out ({kind}): {count}",
   "import_chat_kind_other_bot": "with another person's bot",
   "import_chat_kind_routine": "routine runs",

@@ -317,6 +317,7 @@
   "row_cell_count": "Bu tablonun bir satırında her sütun için bir tane olmak üzere {count} hücre var.",
   "import_newer_schema": "Bu yedek daha yeni bir Leaf Bot'tan geliyor (veritabanı sürümü {version}); o sürümün eklediği şeyler okunmadı.",
   "import_counts": "{groups} grup, {bots} bot, {chats} sohbet, {messages} mesaj ve botların klasörlerinden {files} dosya aktarıldı.",
+  "import_group_chats_shares": "{group_chats} oda grup sohbeti olarak geldi; {shares} bot, ekip alanındaki kişilerle paylaşıldı.",
   "import_chats_left_out": "Dışarıda kalan sohbetler ({kind}): {count}",
   "import_chat_kind_other_bot": "başka birinin botuyla",
   "import_chat_kind_routine": "rutin çalışmaları",

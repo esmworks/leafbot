@@ -28,6 +28,10 @@ start.
 
 ### Fixed
 
+- A Leaf Bot backup's rooms come over as group chats with their bots, in their order, instead of as a chat with its
+  first bot; a person who was in a room comes too when they may use each of its bots. The people of a team space get
+  its bots shared with them (to edit, where the space let its people edit), as they saw them in Leaf Bot. Importing
+  the backup again fixes a room an earlier import brought in as a plain chat, and the report counts both.
 - A connection signed in to in the browser shows as connected in the Mac app at once; before, its page kept saying
   it was not signed in until Yenile was pressed.
 - The Mac app's opening screen stays until the chats' messages and cards have all come, so the window shows
