@@ -1371,6 +1371,8 @@ export const tr = {
     '{name} yeniden kurulduğunda ya da hesabınıza yeniden bağlandığında bu olur. Aradaki biri bağlantıya girmiş de olabilir. Az önce yeniden kurmadıysanız ya da yeniden bağlamadıysanız vazgeçin.',
   'bots.identity.trust': 'Yeni kimliğe güven',
   'bots.error.closed': '{name} ile bağlantı koptu.',
+  'bots.error.newServer':
+    '{name} yeni Leaf Bot sunucusunda çalışıyor; bu sayfa onu henüz açamıyor. Yeni Leaf Bot masaüstü uygulamasından açın.',
   'bots.error.lanOnly':
     '{name} yalnızca kendi ağından gelen bağlantıları alıyor ve bu cihaz o ağda değil. O ağa bağlanın ya da sahibinden “Yalnızca bu ağ” ayarını kapatmasını isteyin.',
   'bots.noAccess': 'Hesabınız bu sunucuyu kullanamıyor.',

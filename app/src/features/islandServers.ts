@@ -3,7 +3,7 @@ import { TunnelError, type Tunnel, type TunnelEndCode } from '@leafbot/client/tu
 import type { Approval, Bot, BotSummary } from '@leafbot/shared';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { account, type ServerEntry } from '@/bots/account';
-import { openServer, thisComputer } from '@/bots/connect';
+import { isNewServer, openServer, thisComputer } from '@/bots/connect';
 import { passing } from '@/bots/reconnect';
 import { getT, useLocale } from '@/i18n';
 import { desktop } from '@/lib/desktop';
@@ -224,7 +224,8 @@ class IslandHub {
     for (const s of servers) {
       const slot = this.slots.get(s.id);
       if (slot) slot.server = { id: s.id, name: s.name };
-      if (!this.stops.has(s.id)) this.watch(s);
+      // The new Leaf Bot server refuses this app's tunnel; trying it again and again would only load its relay.
+      if (!this.stops.has(s.id) && !isNewServer(s.id)) this.watch(s);
     }
     this.emit();
     const delay = hostRetryDelay(here, this.lastAccount.length, this.hostTries);

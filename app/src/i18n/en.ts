@@ -1409,6 +1409,8 @@ export const en: Catalog<MessageKey> = {
     'This happens when {name} was reinstalled or linked to your account again. It can also mean someone is in the middle of the connection. If you did not just reinstall or relink it, cancel.',
   'bots.identity.trust': 'Trust the new identity',
   'bots.error.closed': 'The connection to {name} was lost.',
+  'bots.error.newServer':
+    '{name} runs the new Leaf Bot server, which this page can’t open yet. Open it in the new Leaf Bot desktop app.',
   'bots.error.lanOnly':
     '{name} only takes connections from its own network, and this device is not on it. Connect to that network, or ask the owner to turn off “Only this network”.',
   'bots.noAccess': "Your account can't use this server.",

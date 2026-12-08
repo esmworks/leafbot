@@ -37,6 +37,16 @@ async function openThisComputer(onEnd: (code: TunnelEndCode) => void): Promise<T
   return tunnel;
 }
 
+/**
+ * Whether a server in the account's list is the new Leaf Bot server, which this page cannot open: it
+ * speaks another tunnel and answers this page's channels with `bye unsupported`. Its id at the account
+ * is a UUIDv7; this server's is a UUIDv4 (`newId`), so the list says which is which before any
+ * connection is tried.
+ */
+export function isNewServer(id: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+}
+
 /** The relay browsers and servers find each other through; another one only for development. */
 export const RELAY_URL: string =
   (import.meta.env.VITE_LEAFBOT_RELAY_URL as string | undefined) || 'wss://signal.leafbot.app/v1/signal';

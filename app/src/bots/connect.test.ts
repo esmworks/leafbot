@@ -77,3 +77,14 @@ describe('opening an account server with its pinned key', () => {
     expect((await pins.check('user-1', 's1', key(1))).status).toBe('first');
   });
 });
+
+describe('telling the new Leaf Bot server apart', () => {
+  it('takes a UUIDv7 id for the new server and leaves this server’s UUIDv4 ids alone', async () => {
+    const { isNewServer } = await import('./connect');
+    expect(isNewServer('019b0a6e-3c4f-7a21-9d3e-5f60718293a4')).toBe(true);
+    expect(isNewServer('019B0A6E-3C4F-7A21-9D3E-5F60718293A4')).toBe(true);
+    expect(isNewServer('3f2b8c1e-9d4a-4e6b-8f1c-2a3b4c5d6e7f')).toBe(false);
+    expect(isNewServer('this-computer')).toBe(false);
+    expect(isNewServer('019b0a6e-3c4f-7a21-1d3e-5f60718293a4')).toBe(false);
+  });
+});

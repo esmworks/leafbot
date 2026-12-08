@@ -27,7 +27,7 @@ import { setMissingFeatureHandler, setTunnel } from '@/lib/transport';
 import { AddServerDialog } from './AddServerDialog';
 import { ArrivingBots } from './ArrivingBots';
 import { account, AccountError, desktopAccount, signInUrl, type ServerEntry } from './account';
-import { openServer, THIS_COMPUTER, thisComputer } from './connect';
+import { isNewServer, openServer, THIS_COMPUTER, thisComputer } from './connect';
 import { IdentityChanged } from './IdentityChanged';
 import { DESKTOP_SCOPE, pins } from './pins';
 import { passing, reconnect } from './reconnect';
@@ -41,7 +41,17 @@ const kept = desktop?.kept ?? null;
 type SignInFailure = 'expired' | 'rejected' | 'unreachable' | 'failed';
 
 type Problem =
-  'offline' | 'outdated' | 'access' | 'revoked' | 'busy' | 'failed' | 'hostProof' | 'closed' | 'lanOnly';
+  | 'offline'
+  | 'outdated'
+  | 'access'
+  | 'revoked'
+  | 'busy'
+  | 'failed'
+  | 'hostProof'
+  | 'closed'
+  | 'lanOnly'
+  /** The new Leaf Bot server, which this page cannot open (`isNewServer`); nothing was tried. */
+  | 'newServer';
 
 type View =
   | { at: 'checking' }
@@ -227,6 +237,7 @@ export function BotsApp() {
       const n = ++attempt.current;
       const current = () => attempt.current === n;
       remember(server.id);
+      if (isNewServer(server.id)) return setView({ at: 'problem', servers, server, problem: 'newServer' });
       setView({ at: 'connecting', servers, server });
       // Read while the tunnel opens, which takes far longer.
       const keptCopy = kept ? kept.read(server.id).catch(() => null) : Promise.resolve(null);
@@ -591,7 +602,9 @@ export function BotsApp() {
             {view.at === 'unsupported' && <Notice text={t('bots.unsupported')} />}
             {view.at === 'problem' && (
               <Notice text={t(`bots.error.${view.problem}`, { name: view.server.name })}>
-                <Button onClick={() => open(view.servers, view.server)}>{t('bots.retry')}</Button>
+                {view.problem !== 'newServer' && (
+                  <Button onClick={() => open(view.servers, view.server)}>{t('bots.retry')}</Button>
+                )}
                 {view.servers.length > 1 && (
                   <Button variant="secondary" onClick={() => choose(view.servers)}>
                     {t('bots.otherServer')}
