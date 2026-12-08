@@ -207,6 +207,15 @@ impl Api {
         self.call(self.http.get(self.url(&path))).await
     }
 
+    /// How the person's bots keep notes: search by meaning and the review of chats.
+    pub async fn memory_settings(&self) -> anyhow::Result<protocol::MemorySettings> {
+        self.call(self.http.get(self.url("/api/memory"))).await
+    }
+
+    pub async fn edit_memory_settings(&self, change: &protocol::EditMemorySettings) -> anyhow::Result<protocol::MemorySettings> {
+        self.call(self.http.patch(self.url("/api/memory")).json(change)).await
+    }
+
     pub async fn new_note(&self, bot: Option<&str>, note: &protocol::NewNote) -> anyhow::Result<protocol::Note> {
         let path = bot.map_or_else(|| "/api/notes".to_owned(), |b| format!("/api/bots/{b}/notes"));
         self.call(self.http.post(self.url(&path)).json(note)).await

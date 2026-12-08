@@ -52,6 +52,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/notes", get(person_notes).post(new_person_note))
         .route("/api/bots/{bot}/notes", get(bot_notes).post(new_bot_note))
         .route("/api/notes/{note}", axum::routing::patch(edit_note).delete(forget_note))
+        .route("/api/memory", get(crate::memory_settings::get).patch(crate::memory_settings::edit))
         .route("/api/routines", get(list_routines))
         .route("/api/bots/{bot}/routines", post(new_routine))
         .route("/api/routines/{routine}", axum::routing::patch(edit_routine).delete(delete_routine))
@@ -1593,10 +1594,11 @@ async fn new_bot_note(
 }
 
 async fn add_note(app: &App, me: &Person, scope: crate::notes::Scope<'_>, new: protocol::NewNote) -> Result<Json<protocol::Note>, Failure> {
-    let (mut note, created) = crate::notes::create(&app.hub, &me.id, scope, &new.text, new.essential, "person").await?;
+    let (mut note, created) = crate::notes::create(&app.hub, &me.id, scope, &new.text, new.essential, "person", None).await?;
+    app.memory_work.notes_changed();
     // The same text was saved already, searchable: the person now wants it always given.
     if !created && new.essential && !note.essential {
-        note = crate::notes::update(&app.hub, &note.id, None, Some(true), "person").await?;
+        note = crate::notes::update(&app.hub, &note.id, None, Some(true), "person", None).await?;
     }
     if note.essential {
         crate::notes::restart_agents(app, &me.id, note.bot.as_deref()).await?;
@@ -1666,7 +1668,8 @@ async fn edit_note(
 ) -> Result<Json<protocol::Note>, Failure> {
     let edit = body(b)?;
     let before = own_note(&app, &me, &id).await?;
-    let note = crate::notes::update(&app.hub, &id, edit.text.as_deref(), edit.essential, "person").await?;
+    let note = crate::notes::update(&app.hub, &id, edit.text.as_deref(), edit.essential, "person", None).await?;
+    app.memory_work.notes_changed();
     if before.essential || note.essential {
         crate::notes::restart_agents(&app, &me.id, note.bot.as_deref()).await?;
     }

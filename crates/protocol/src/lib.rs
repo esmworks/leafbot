@@ -814,6 +814,10 @@ pub struct Note {
     pub origin: String,
     /// Unix milliseconds.
     pub updated_at: i64,
+    /// From this time (Unix milliseconds) the note is no longer given to the agent or found by search, but it stays
+    /// here until the person forgets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
 }
 
 /// `GET /api/notes` (the person's own) and `GET /api/bots/{bot}/notes`.
@@ -841,6 +845,27 @@ pub struct EditNote {
     pub text: Option<String>,
     #[serde(default)]
     pub essential: Option<bool>,
+}
+
+/// `GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MemorySettings {
+    /// `provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the
+    /// notes is sent to that provider, with the person's key for it.
+    pub embeddings: String,
+    /// A bot goes over a chat and updates its notes after this many of the person's turns: 0 (never), 10, 20 or 40.
+    pub review_every: u32,
+}
+
+/// `PATCH /api/memory`: only what is given changes.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditMemorySettings {
+    #[serde(default)]
+    pub embeddings: Option<String>,
+    #[serde(default)]
+    pub review_every: Option<u32>,
 }
 
 /// A model provider the person can give a key for, in `GET /api/providers`. The key itself is never sent back.
@@ -1588,6 +1613,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Notes>();
     generator.subschema_for::<NewNote>();
     generator.subschema_for::<EditNote>();
+    generator.subschema_for::<MemorySettings>();
+    generator.subschema_for::<EditMemorySettings>();
     generator.subschema_for::<NewRoutine>();
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();

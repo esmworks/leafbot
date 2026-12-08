@@ -404,5 +404,7 @@
   "folder_not_yours": "Bir klasöre yalnızca sahibi, kendi botlarını koyabilir.",
   "new_bot_private": "Yeni bot önce sahibinin Özel bölümüne düşer; sonra bir ekip alanına taşınabilir.",
   "space_not_yours": "Bir ekip alanına yalnızca kendi botunu, üyesi olduğun alana koyabilirsin.",
-  "private_not_yours": "Bir botu alandan yalnızca sahibi ya da sunucuyu yönetenler çıkarabilir."
+  "private_not_yours": "Bir botu alandan yalnızca sahibi ya da sunucuyu yönetenler çıkarabilir.",
+  "memory_embeddings_model": "Gömme modeli bir sağlayıcı ve model olmalı (openai/text-embedding-3-small gibi) ve sağlayıcı gömme sunmalı.",
+  "memory_review_every": "Notlar 0, 10, 20 ya da 40 turunda bir gözden geçirilir."
 }

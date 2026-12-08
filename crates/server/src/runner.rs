@@ -661,7 +661,13 @@ pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: 
 /// Tells whoever waits on a turn how it ended, with its message when it could be saved.
 async fn ended(app: &App, chat: &ChatRow, origin: Origin, message: Option<protocol::ChatMessage>) {
     match origin {
-        Origin::Person | Origin::Wake => {}
+        Origin::Person => {
+            // A turn that failed told the bot nothing worth keeping.
+            if message.as_ref().is_some_and(|m| m.status != protocol::MessageStatus::Failed) {
+                crate::memory_review::turn_ended(app, chat).await;
+            }
+        }
+        Origin::Wake => {}
         // Without a message the asking bot's wait ends as the sender drops.
         Origin::Bot(from) => {
             if let Some(message) = message {

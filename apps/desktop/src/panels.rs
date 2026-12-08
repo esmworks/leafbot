@@ -169,6 +169,9 @@ pub struct Settings {
     pub base_url: TextEdit,
     pub notes: Option<protocol::Notes>,
     pub note: TextEdit,
+    /// How the person's bots keep notes, and the embeddings model as it is being written.
+    pub memory: Option<protocol::MemorySettings>,
+    pub embeddings: TextEdit,
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
@@ -200,6 +203,7 @@ pub enum Loaded {
     MessageHits(String, Vec<protocol::MessageHit>),
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
+    Memory(protocol::MemorySettings),
     Agents(Vec<protocol::AgentInfo>),
     Connections(protocol::Connections),
     /// The list after a connection was added: the form closes.
@@ -378,6 +382,10 @@ impl Host {
                 }
             }
             Loaded::Providers(list) => self.settings.providers = Some(list),
+            Loaded::Memory(m) => {
+                self.settings.embeddings = TextEdit::new(&m.embeddings);
+                self.settings.memory = Some(m);
+            }
             Loaded::Agents(list) => self.settings.agents = Some(list),
             Loaded::Connections(list) => self.settings.connect.list = Some(list),
             Loaded::ConnectionAdded(list) => {
@@ -632,6 +640,7 @@ impl Host {
         self.said = None;
         self.settings.provider = None;
         self.load_notes(None);
+        self.load_memory_settings();
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         self.load_sessions();

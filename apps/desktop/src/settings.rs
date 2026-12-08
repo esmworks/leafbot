@@ -306,7 +306,7 @@ fn initials(name: &str) -> String {
 }
 
 /// A one-line field inside a row, sent with Enter or the button beside it.
-fn inline_field(
+pub(crate) fn inline_field(
     p: &Pal,
     key: &str,
     placeholder: &str,
@@ -512,11 +512,11 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
 
 /// A list of choices in a field, open while `key` is the open one; picking one closes it and runs `pick`.
 /// The option written at `at`; none shows as nothing chosen.
-fn label_at<'a>(options: &[&'a str], at: usize) -> &'a str {
+pub(crate) fn label_at<'a>(options: &[&'a str], at: usize) -> &'a str {
     options.get(at).copied().unwrap_or_default()
 }
 
-fn choose<O: AsRef<str>>(
+pub(crate) fn choose<O: AsRef<str>>(
     s: &Host,
     p: &Pal,
     key: &'static str,
@@ -671,7 +671,11 @@ fn memory(s: &Host, p: &Pal) -> Vec<El> {
             hint = t!("settings_memory_budget", used = n.essential_bytes, budget = n.essential_budget);
             for note in &n.notes {
                 let (id, id2, pinned) = (note.id.clone(), note.id.clone(), note.essential);
-                let by = if note.origin == "bot" { t!("settings_note_by_bot") } else { t!("settings_note_by_you") };
+                let mut by = (if note.origin == "bot" { t!("settings_note_by_bot") } else { t!("settings_note_by_you") }).to_owned();
+                // The server still lists a note that has run out, which it no longer gives or finds.
+                if note.expires_at.is_some_and(|t| t <= crate::now_ms()) {
+                    by = format!("{by} · {}", t!("settings_note_ended"));
+                }
                 let pin_label = if pinned { t!("settings_unpin") } else { t!("settings_pin") };
                 let mut pin = icon_press(p, &format!("pin-{}", note.id), &shell::PIN, pin_label)
                     .on_press(move |s: &mut Host| s.note_essential(None, id.clone(), !pinned));
@@ -683,7 +687,7 @@ fn memory(s: &Host, p: &Pal) -> Vec<El> {
                     &format!("note-{}", note.id),
                     None,
                     note.text.clone(),
-                    Some(by.into()),
+                    Some(by),
                     vec![
                         pin,
                         icon_press(p, &format!("forget-{}", note.id), &shell::TRASH, t!("settings_delete"))
@@ -717,6 +721,7 @@ fn memory(s: &Host, p: &Pal) -> Vec<El> {
             ),
     );
     let mut out = vec![card(p, "notes-you", Some(t!("settings_notes_you")), Some(hint), rows)];
+    out.extend(crate::memory_settings::cards(s, p));
     let bots: Vec<&protocol::Bot> = s.store.bots().iter().filter(|b| b.archived != Some(true)).collect();
     if !bots.is_empty() {
         let rows = bots

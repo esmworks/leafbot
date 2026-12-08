@@ -56,7 +56,8 @@ fn always() -> Vec<Tool> {
     Tool {
         name: "memory_search",
         description: "Search your notes: those about your work in this bot and those about the person you work for. \
-                      Any word may match; long words also match other endings (kestaneler finds kestane). Notes \
+                      Any word may match; long words also match other endings (kestaneler finds kestane). When the \
+                      person turned it on, notes with the same meaning are found too, without a shared word. Notes \
                       marked always given are in your instructions already.",
         input_schema: json!({
             "type": "object",
@@ -71,13 +72,16 @@ fn always() -> Vec<Tool> {
         name: "memory_write",
         description: "Save a note to remember later, one fact per note. about=bot (the default) is about your work \
                       and is seen in all of this bot's chats; about=person is about the person you work for and is \
-                      seen by all their bots. Give the id of a note to change it instead of adding one.",
+                      seen by all their bots. Give the id of a note to change it instead of adding one. A note that \
+                      is true only for a while (a trip, a deadline) takes until; after it the note is no longer \
+                      given or found.",
         input_schema: json!({
             "type": "object",
             "properties": {
                 "text": { "type": "string", "description": "The note, at most 2000 characters." },
                 "about": { "type": "string", "enum": ["bot", "person"] },
-                "id": { "type": "string", "description": "A note to change." }
+                "id": { "type": "string", "description": "A note to change." },
+                "until": { "type": "string", "description": "When the note ends: a date like 2026-03-31 (the end of that day) or a full time like 2026-03-31T18:00:00+03:00. With id, an empty string removes the end." }
             },
             "required": ["text"]
         }),
@@ -479,7 +483,7 @@ async fn search_chats(app: &App, caller: &Caller, args: &Value) -> anyhow::Resul
 async fn memory_search(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
     let query = args["query"].as_str().context("query is needed")?;
     let limit = args["limit"].as_i64().unwrap_or(5).clamp(1, 10);
-    let found = notes::search(&app.hub.read, &caller.person, &caller.bot, query, limit).await?;
+    let found = crate::memory_meaning::search(app, &caller.person, &caller.bot, query, limit).await?;
     if found.is_empty() {
         return Ok("No notes match.".into());
     }
@@ -488,7 +492,8 @@ async fn memory_search(app: &App, caller: &Caller, args: &Value) -> anyhow::Resu
         .map(|n| {
             let about = if n.bot.is_some() { "about your work" } else { "about the person" };
             let always = if n.essential { " · always given" } else { "" };
-            format!("(note {} · {about}{always} · {}) {}", n.id, iso(n.updated_at), n.text)
+            let ends = n.expires_at.map(|t| format!(" · until {}", iso(t))).unwrap_or_default();
+            format!("(note {} · {about}{always}{ends} · {}) {}", n.id, iso(n.updated_at), n.text)
         })
         .collect();
     Ok(lines.join("\n\n"))
@@ -504,9 +509,15 @@ async fn visible_note(app: &App, caller: &Caller, id: &str) -> anyhow::Result<(S
 
 async fn memory_write(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
     let text = args["text"].as_str().context("text is needed")?;
+    // Absent leaves a note's end as it is; empty removes it.
+    let until = match args["until"].as_str() {
+        Some(u) => Some(notes::parse_until(app, u).await?),
+        None => None,
+    };
     if let Some(id) = args["id"].as_str().filter(|i| !i.is_empty()) {
         let (owner, _) = visible_note(app, caller, id).await?;
-        let note = notes::update(&app.hub, id, Some(text), None, "bot").await?;
+        let note = notes::update(&app.hub, id, Some(text), None, "bot", until).await?;
+        app.memory_work.notes_changed();
         if note.essential {
             notes::restart_agents(app, &owner, note.bot.as_deref()).await?;
         }
@@ -518,7 +529,8 @@ async fn memory_write(app: &App, caller: &Caller, args: &Value) -> anyhow::Resul
         Some(other) => bail!("about is bot or person, not {other}"),
     };
     // Notes are the person's, those about the bot's work too: on a shared bot each person's stay apart.
-    let (note, new) = notes::create(&app.hub, &caller.person, scope, text, false, "bot").await?;
+    let (note, new) = notes::create(&app.hub, &caller.person, scope, text, false, "bot", until.flatten()).await?;
+    app.memory_work.notes_changed();
     Ok(if new { format!("Saved note {}.", note.id) } else { format!("That note was saved already as {}.", note.id) })
 }
 

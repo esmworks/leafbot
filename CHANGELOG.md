@@ -21,6 +21,12 @@ start.
   away, and lists the models a bot can be given. A change to what a bot does or runs on, and every skill given or
   taken, waits for the person's yes on a card, for the manager itself too; another manager is left to the person.
   Archiving a bot also stops what it was doing.
+- A bot's notes can be searched by meaning, not only by their words: with an embeddings model chosen under
+  Settings → Memory (off until chosen, as the notes' text goes to that provider with the person's own key), a search
+  also finds notes that say the same thing in other words. A note can be given an end date; after it, the bot is no
+  longer given it and search leaves it out, but the person still sees it, marked as ended. Every 20 turns of the
+  person's (10, 40 or never, in the same settings) the bot goes over the chat with a small model and writes,
+  corrects or forgets its own notes; it never changes what the person wrote or pinned.
 
 ### Changed
 

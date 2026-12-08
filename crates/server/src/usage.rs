@@ -103,7 +103,7 @@ pub async fn edit_settings(app: &App, e: EditServerSettings) -> Result<ServerSet
 }
 
 /// The server's time zone, by name and as a zone. A name that no longer reads falls back to UTC.
-async fn zone(app: &App) -> anyhow::Result<(String, TimeZone)> {
+pub(crate) async fn zone(app: &App) -> anyhow::Result<(String, TimeZone)> {
     let name = setting(app, "timezone").await?.unwrap_or_else(system_zone);
     let tz = TimeZone::get(&name).unwrap_or(TimeZone::UTC);
     Ok((name, tz))

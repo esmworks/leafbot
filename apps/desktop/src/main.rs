@@ -72,6 +72,7 @@ mod models;
 mod panels;
 mod places;
 mod settings;
+mod memory_settings;
 mod tables;
 mod palette;
 mod focus;
@@ -1151,6 +1152,7 @@ impl Host {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
+                    panels::Tab::Memory => f.memory.is_some(),
                     panels::Tab::Subscriptions => f.subs.list.is_some(),
                     panels::Tab::Connection => f.here_running.is_some(),
                     _ => true,
