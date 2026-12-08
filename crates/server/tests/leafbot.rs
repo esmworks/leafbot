@@ -217,6 +217,16 @@ fn write_backup(path: &Path, schema: u64, password: &str) {
         ("workspaces/apps/u-owner/a-html/index.html", b"<html><body>Kutup</body></html>".as_slice()),
         ("workspaces/apps/u-owner/a-jsx/index.jsx", b"export default () => null".as_slice()),
         ("workspaces/bots/b-claude/eski.html", b"<p>eski</p>".as_slice()),
+        // Installed packages and caches are rebuilt on use, so they are left behind; a file only named like one comes.
+        ("workspaces/bots/b-claude/threads/t1/app/node_modules/left/index.js", b"x".as_slice()),
+        ("workspaces/bots/b-claude/threads/t1/.cache/pnpm/store.bin", b"x".as_slice()),
+        ("workspaces/bots/b-claude/threads/t1/app/.next/build.js", b"x".as_slice()),
+        ("workspaces/bots/b-claude/threads/t1/app/node_modules.md", b"kept".as_slice()),
+        ("workspaces/bots/b-claude/threads/t1/.pstore/v11/files/00/abc", b"x".as_slice()),
+        ("workspaces/bots/b-claude/home/.npm/_cacache/index", b"x".as_slice()),
+        ("workspaces/bots/b-claude/home/.local/share/pnpm/store/v10/files/00/abc", b"x".as_slice()),
+        ("workspaces/bots/b-claude/home/.gitconfig", b"kept".as_slice()),
+        ("workspaces/bots/b-claude/threads/t1/rapor/v2/files/teklif.pdf", b"kept".as_slice()),
     ] {
         record(&mut plain, json!({ "type": "file", "path": file, "size": body.len(), "mode": 0o600 }), body);
     }
@@ -254,7 +264,7 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     let mut feed = s.connect(None).await;
 
     let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((report.groups, report.bots, report.chats, report.messages, report.files), (3, 3, 3, 5, 3), "{report:?}");
+    assert_eq!((report.groups, report.bots, report.chats, report.messages, report.files), (3, 3, 3, 5, 6), "{report:?}");
     let skipped: Vec<(&str, usize)> = report.skipped_chats.iter().map(|(k, n)| (k.as_str(), *n)).collect();
     assert_eq!(skipped, [("routine", 1), ("with another person's bot", 1)], "she could not use the owner's bot here");
     assert_eq!((report.people, report.ids.clone()), (1, vec![("Ada".to_string(), MEMBER.to_string(), false)]));
@@ -297,6 +307,15 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     assert_eq!(found, ["m1"], "imported text is searchable");
     assert_eq!(std::fs::read_to_string(data.join("workspaces/b-claude/notes/plan.md")).unwrap(), "# Plan\n");
     assert_eq!(std::fs::read_to_string(data.join("workspaces/b-ada/secret.txt")).unwrap(), "not mine");
+    let home = data.join("workspaces/b-claude/home");
+    assert_eq!(std::fs::read_to_string(home.join(".gitconfig")).unwrap(), "kept");
+    assert!(!home.join(".npm").exists() && !home.join(".local").exists(), "the home's caches stay behind");
+    let thread = data.join("workspaces/b-claude/threads/t1");
+    assert_eq!(std::fs::read_to_string(thread.join("app/node_modules.md")).unwrap(), "kept");
+    assert_eq!(std::fs::read_to_string(thread.join("rapor/v2/files/teklif.pdf")).unwrap(), "kept");
+    for gone in ["app/node_modules", ".cache", "app/.next", ".pstore"] {
+        assert!(!thread.join(gone).exists(), "{gone} is left behind");
+    }
 
     // Connected clients see the import as events.
     let mut saw_message = false;

@@ -334,6 +334,10 @@ fn read_records(source: &mut impl Read, work: &Path) -> anyhow::Result<Unpacked>
                     !rel.is_empty() && rel_path.components().all(|c| matches!(c, Component::Normal(_))),
                     "unsafe path {rel} in the backup"
                 );
+                if left_out(rel_path) {
+                    copy_n(source, &mut io::sink(), size)?;
+                    continue;
+                }
                 let dest = files.join(rel_path);
                 std::fs::create_dir_all(dest.parent().context("a path in the backup has no folder")?)?;
                 copy_n(source, &mut std::fs::File::create(&dest)?, size)?;
@@ -343,6 +347,32 @@ fn read_records(source: &mut impl Read, work: &Path) -> anyhow::Result<Unpacked>
     }
     let schema = schema.context("the backup is empty")?;
     Ok(Unpacked { schema, tables, files })
+}
+
+/// Folders in the bots' folders that are rebuilt on use rather than made: installed packages, package stores, caches
+/// and build output. A backup carries them (they can be most of its size), but they are not unpacked or brought over.
+const REBUILT: [&str; 5] = ["node_modules", ".pnpm-store", ".cache", ".next", ".npm"];
+
+/// Whether a file of the backup is inside one of the [`REBUILT`] folders of `workspaces/`, in pnpm's own folder of a
+/// bot's home (`.local/share/pnpm`, its store), or in a package store of another name: pnpm can be told to keep its
+/// store anywhere, and one bot kept a 2.6 GB one as `.pstore`. In one backup the homes' caches were 14 GB.
+fn left_out(rel: &Path) -> bool {
+    let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy());
+    let in_workspaces = parts.next().is_some_and(|first| first == "workspaces");
+    let folders: Vec<_> = parts.collect();
+    let Some((_, folders)) = folders.split_last() else { return false };
+    let pnpm_home = folders.windows(3).any(|w| matches!(w, [a, b, c] if a == ".local" && b == "share" && c == "pnpm"));
+    in_workspaces
+        && (pnpm_home
+            || folders.iter().any(|f| REBUILT.contains(&f.as_ref()))
+            || folders.windows(3).any(|w| matches!(w, [a, b, c] if package_store(a, b, c))))
+}
+
+/// pnpm's store, whatever it is named: a hidden folder holding `v<number>/files` (or, in older stores, `index`). A
+/// folder of the person's that happens to be `v2/files` is not hidden, so it stays.
+fn package_store(folder: &str, version: &str, inner: &str) -> bool {
+    let numbered = version.strip_prefix('v').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    folder.starts_with('.') && numbered && (inner == "files" || inner == "index")
 }
 
 fn copy_n(from: &mut impl Read, to: &mut impl io::Write, n: u64) -> anyhow::Result<()> {
