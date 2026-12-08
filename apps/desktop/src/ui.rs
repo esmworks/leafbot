@@ -81,6 +81,8 @@ pub(crate) enum NameFor {
     RenameGroup(String),
     /// A new folder, and the bot to move into it once it is made.
     NewFolder(Option<String>),
+    /// A new folder for the bot page's place, made when the page is saved.
+    PageFolder,
 }
 
 /// What a yes in the box does.
@@ -203,7 +205,7 @@ impl Host {
         self.toast = Some(Note { words, detail, undo: None, until: self.now_ms + TOAST_MS });
     }
 
-    fn ask_name(&mut self, title: &'static str, now: &str, then: NameFor, tx: &mut Tx) {
+    pub(crate) fn ask_name(&mut self, title: &'static str, now: &str, then: NameFor, tx: &mut Tx) {
         self.menu = None;
         self.asking = Some(Ask::Name { title, edit: TextEdit::new(now), then });
         tx.focus("name-dialog-input", false);
@@ -327,6 +329,10 @@ impl Host {
                 let group = api.edit_group(&id, &protocol::EditGroup { name: Some(name), position: None }).await?;
                 Ok(Loaded::Groups(vec![group]))
             }),
+            NameFor::PageFolder => {
+                self.bot_panel.new_group = TextEdit::new(&name);
+                self.bot_panel.group = None;
+            }
             NameFor::NewFolder(bot) => self.act(async move {
                 let group = api.new_group(&name).await?;
                 let moved = match bot {

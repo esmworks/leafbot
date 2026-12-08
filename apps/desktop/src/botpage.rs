@@ -8,7 +8,7 @@ use crate::text::t;
 use crate::{Host, Incoming, shell};
 use protocol::{Bot, ShareLevel};
 use rune::tok::type_;
-use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input};
 use rune_kit::{SegmentedControl, Select, SelectAppearance};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
@@ -421,9 +421,8 @@ pub fn view(s: &Host, p: &Pal) -> El {
     if !creating {
         sections.extend(crate::chatapps::list(p, f));
     }
+    // The routines are in the side panel beside the chat; the page keeps what is not there.
     if !creating {
-        sections.push(section_title(p, "t-routines", t!("botpage_routines")));
-        sections.extend(routines(s, p));
         if let Some(list) = &f.follow_ups {
             sections.push(follow_ups(p, list));
         }
@@ -710,37 +709,44 @@ fn face_grid(p: &Pal, f: &BotPanel, color: Color, key: &str, ids: &[&'static str
     grid
 }
 
-/// Where the bot sits in the list: a group or none, picked from a list, or a new one written under it.
+/// Where the bot sits in the list: a group or none, or a new one named in a box from the menu's last entry and made
+/// when the page is saved.
 fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
     let groups = s.store.groups();
+    let waiting = filled(&f.new_group.text);
     let mut options = vec![t!("botpage_place_private").to_owned()];
     options.extend(groups.iter().map(|g| g.name.clone()));
-    let current =
-        f.group.as_deref().and_then(|g| groups.iter().find(|x| x.id == g)).map_or(t!("botpage_place_private"), |g| g.name.as_str());
+    options.extend(waiting.clone());
+    options.push(t!("ui_new_folder_ellipsis").to_owned());
+    let current = waiting.clone().unwrap_or_else(|| {
+        f.group.as_deref().and_then(|g| groups.iter().find(|x| x.id == g)).map_or(t!("botpage_place_private"), |g| g.name.as_str()).to_owned()
+    });
     let select = Select::new("bot-place", &options)
         .label(t!("botpage_place"))
-        .current(Some(current))
+        .current(Some(current.as_str()))
         .appearance(SelectAppearance::Field)
         .width(304.0)
         .menu_width(304.0)
         .open(f.place_open)
         .on_toggle(|s: &mut Host| s.bot_panel.place_open = !s.bot_panel.place_open)
         .on_close(|s: &mut Host| s.bot_panel.place_open = false)
-        .on_choose(|s: &mut Host, chosen: &str, _: &mut Tx| {
+        .on_choose(|s: &mut Host, chosen: &str, tx: &mut Tx| {
             s.bot_panel.place_open = false;
+            if chosen == t!("ui_new_folder_ellipsis") {
+                let now = s.bot_panel.new_group.text.clone();
+                s.ask_name(t!("ui_new_folder"), &now, ui::NameFor::PageFolder, tx);
+                return;
+            }
+            // The folder named for this page is still to be made, so choosing it keeps it.
+            if filled(&s.bot_panel.new_group.text).as_deref() == Some(chosen) {
+                return;
+            }
+            s.bot_panel.new_group = TextEdit::new("");
             s.bot_panel.group = s.store.groups().iter().find(|g| g.name == chosen).map(|g| g.id.clone());
         });
     let mut trigger = el();
     ui::mount(p, |k, layer| trigger = select.build(k, layer));
-    labelled(p, "place", t!("botpage_place"), None).w(0.0).grow(1.0).min_w(0.0).child(trigger).child(input(
-        p,
-        "bot-folder",
-        t!("botpage_new_folder"),
-        t!("botpage_new_folder_placeholder"),
-        &f.new_group,
-        false,
-        |s| &mut s.bot_panel.new_group,
-    ))
+    labelled(p, "place", t!("botpage_place"), None).w(0.0).grow(1.0).min_w(0.0).child(trigger)
 }
 
 /// Who else may use the bot: everyone first, then each person, who either follows everyone or has a level of
@@ -889,51 +895,6 @@ impl Host {
             })
         });
     }
-}
-
-/// The bot's routines, each on or off, run now or deleted, then one to add, daily at a time.
-fn routines(s: &Host, p: &Pal) -> Vec<El> {
-    let f = &s.bot_panel;
-    let list: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| r.bot == f.bot).collect();
-    let mut card = col().key("routines").w_full().px(16.0).py(8.0).radius(16.0).fill(shell::soft(p));
-    if list.is_empty() {
-        card = card.child(panels::line("routines-none".into()).child(panels::faint(p, t!("botpage_no_routines"))));
-    }
-    for r in list {
-        let (a, b, open, bot) = (r.id.clone(), r.id.clone(), r.id.clone(), r.bot.clone());
-        let when = format!("{} · {}", panels::schedule_words(&r.schedule), r.timezone);
-        card = card.child(
-            panels::line(format!("routine-{}", r.id))
-                .child(
-                    col()
-                        .key("routine-text")
-                        .role("button")
-                        .label(t!("botpage_open_routine", name = r.name))
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text(r.name.clone()).color(p.text))
-                        .child(text(when).font(type_::LABEL).color(p.faint))
-                        .on_press(move |s: &mut Host| s.open_routine(Some(&open), &bot)),
-                )
-                .child(
-                    button(p, &format!("routine-run-{}", r.id), t!("botpage_run_now"), Variant::Neutral, None, true)
-                        .on_press(move |s: &mut Host| s.run_routine_in_chat(b.clone())),
-                )
-                .child(
-                    shell::switch(p, &format!("routine-on-{}", r.id), r.enabled)
-                        .on_press(move |s: &mut Host| s.routine(a.clone(), "toggle")),
-                ),
-        );
-    }
-    let bot = f.bot.clone();
-    vec![
-        card,
-        row().key("routine-new").w_full().child(spacer()).child(
-            button(p, "routine-add", t!("botpage_new_routine"), Variant::Neutral, None, true)
-                .on_press(move |s: &mut Host| s.open_routine(None, &bot)),
-        ),
-    ]
 }
 
 #[cfg(test)]
