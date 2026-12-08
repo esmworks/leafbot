@@ -489,7 +489,9 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         })
     };
     if matches!(agent, Agent::Script) {
-        return (Driver::Script(engine::script::Script::with_gate(gate(vec![]))), None);
+        // The model the agent would be started on, so a test can ask the script which one a turn ran on.
+        let model = crate::routines::model_of_chat(app, &chat.id).await.or_else(|| chat.bot.model.clone());
+        return (Driver::Script(engine::script::Script::with_gate(gate(vec![])).with_model(model)), None);
     }
     let data = &app.config.data_dir;
     // A group chat's agents get none of the server's tools and none of the owner's connections (the other people in
@@ -600,7 +602,8 @@ fn unrunnable(engine: &str) -> String {
 
 /// The provider and key a codezal bot's model needs, or why the bot cannot run, in words for the person.
 async fn codezal_provider(app: &App, chat: &ChatRow) -> Result<engine::codezal::Provider, String> {
-    let model = chat.bot.model.clone().unwrap_or_default();
+    // The model the chat runs on (a routine's, or a step's), whose provider's key is the one needed.
+    let model = crate::routines::model_of_chat(app, &chat.id).await.or_else(|| chat.bot.model.clone()).unwrap_or_default();
     if let Some(why) = engine::codezal::model_problem(&model) {
         return Err(why);
     }

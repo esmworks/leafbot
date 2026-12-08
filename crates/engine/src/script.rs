@@ -1,6 +1,8 @@
 //! A driver that answers without any agent: it writes back the person's text a few characters at a time.
 //! The server and both clients are tested with it, so no real turn is spent on them.
 //!
+//! `which model` in what is asked answers `model: <name>` of the model the chat's agent was started on, or `model: none`.
+//!
 //! In a group chat, `say "words"` in what is asked answers exactly those words, `(at)` read as `@` (so a test can make a bot name another), and `recall` answers everything the session was told.
 //!
 //! Text with the word `think` starts with a thought, `blank` with one without words, as Claude Code gives them; `tool` adds one tool call; `fail` ends the turn failed; `hush` answers only `NO_REPLY`, as a
@@ -23,6 +25,8 @@ pub struct Script {
     gate: Option<Gate>,
     /// A permission request that is not decided yet, and what the turn goes on with when it is.
     held: Option<Held>,
+    /// The model the turns run on, for `which model` to answer.
+    model: Option<String>,
 }
 
 struct Held {
@@ -52,6 +56,12 @@ impl Script {
         Script { gate, ..Script::default() }
     }
 
+    /// A script that says it ran on `model` (none for the agent's own) when asked `which model`.
+    pub fn with_model(mut self, model: Option<String>) -> Self {
+        self.model = model;
+        self
+    }
+
     pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
         anyhow::ensure!(!self.running, "a turn is already running");
         self.running = true;
@@ -70,6 +80,8 @@ impl Script {
         } else if asked.contains("recall") {
             // Everything the session was told, with the @ of a mention made harmless so it does not reach another bot.
             text.replace('@', "(at)")
+        } else if text.contains("which model") {
+            format!("model: {}", self.model.as_deref().unwrap_or("none"))
         } else if text.contains("hush") {
             "NO_REPLY".to_owned()
         } else if text.contains("Answer with only a JSON object") && !text.contains("[plain]") {

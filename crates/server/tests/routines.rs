@@ -436,7 +436,7 @@ async fn steps_that_cannot_run_are_not_saved() {
         (json!([{ "id": "a", "kind": "notify", "text": "x" }, { "id": "b", "kind": "notify", "text": "y", "next": "a" }]), "Step 2 goes on to a step"),
         (json!([{ "id": "a", "kind": "agent", "prompt": "x", "onError": "end" }]), "Step 1 goes on to a step"),
         (json!([{ "id": "a", "kind": "teleport" }]), "Step 1 is of a kind"),
-        (json!([{ "id": "a", "kind": "notify", "text": "x", "when": { "contains": " " } }]), "condition has no words"),
+        (json!([{ "id": "a", "kind": "notify", "text": "x", "when": { "contains": " " } }]), "condition has neither words"),
     ] {
         let (status, body) = s.http("POST", &path, Some(&make(steps)), &[]).await;
         assert!(status == 400 && body.contains(why), "{why}: {status} {body}");

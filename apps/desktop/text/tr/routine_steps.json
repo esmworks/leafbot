@@ -35,5 +35,20 @@
   "routine_steps_answered_no": "Çalışma reddedildi.",
   "routine_steps_watch": "Yalnız bu sayfa değişince (isteğe bağlı)",
   "routine_steps_watch_hint": "Zamanı gelince sayfa okunur: değişmemişse o zaman atlanır, değişmişse bot sayfanın şimdiki hâlini alır.",
-  "routine_steps_watch_format": "İzlenen sayfa bir http ya da https adresi olmalı."
+  "routine_steps_watch_format": "İzlenen sayfa bir http ya da https adresi olmalı.",
+  "routine_steps_command": "Komut",
+  "routine_steps_command_label": "Çalışacak komut",
+  "routine_steps_command_hint": "Botun kendi bilgisayarında çalışır, sunucuda asla. Önceki adımın verdiği şey girdisidir, yazdığı şey sonraki adıma gider. Çalışmanın bir değeri için {{example}} yazın: değişken olarak verilir, komutun parçası olmaz.",
+  "routine_steps_command_example": "grep -c ERROR",
+  "routine_steps_command_needs": "Çalışacak komutu yazın, en çok {{max}} karakter.",
+  "routine_steps_timeout": "En çok kaç saniye sürsün",
+  "routine_steps_timeout_range": "1 ile {{max}} saniye; daha uzun süren komut durdurulur.",
+  "routine_steps_model": "Bu adımın modeli",
+  "routine_steps_model_hint": "Boş bırakırsanız adım rutinin modelinde, o da yoksa botun modelinde çalışır. Sonraki adımlar yine o modele döner.",
+  "routine_steps_model_example": "claude-sonnet-4-5",
+  "routine_steps_model_bad": "Model adında boşluk olmaz ve en çok {{max}} karakterdir.",
+  "routine_steps_ask": "Ya da bir modele soru",
+  "routine_steps_ask_hint": "Adıma gelen şey hakkında evet ya da hayır diye cevaplanan bir soru. Adım yalnız cevap evetse çalışır; kelime de yazdıysanız ikisi birden tutmalı.",
+  "routine_steps_ask_example": "Fiyatın düştüğünü yazıyor mu?",
+  "routine_steps_ask_long": "Soru en çok {{max}} karakter olabilir."
 }

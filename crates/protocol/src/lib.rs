@@ -2164,6 +2164,8 @@ pub enum StepKind {
     Wait,
     /// The run waits until the person approves or turns it down.
     Approval,
+    /// Runs a shell command in the routine's bot's own computer, with what the step before gave on its input.
+    Command,
     /// A kind this version does not know (from a newer server). A run stops there.
     #[serde(other)]
     #[schemars(skip)]
@@ -2184,11 +2186,17 @@ pub enum Otherwise {
     Unknown,
 }
 
-/// A step runs only when what reached it has (or, with `absent`, lacks) these words; read without a bot.
+/// A step runs only when what reached it has (or, with `absent`, lacks) these words, and when the bot's model
+/// answers `ask` with yes. The words are looked for without a bot; either part may be left empty.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StepWhen {
+    #[serde(default)]
     pub contains: String,
+    /// A yes/no question a model judges on what reached the step (and on the words the run was given), up to 500
+    /// characters. No means the step does not run.
+    #[serde(default)]
+    pub ask: String,
     #[serde(default)]
     pub absent: bool,
     #[serde(default)]
@@ -2243,6 +2251,16 @@ pub struct RoutineStep {
     /// Where the run goes when an approval is turned down; none stops the run.
     #[serde(default)]
     pub on_reject: Option<String>,
+    /// A command step's shell command, up to 4000 characters. `{{name}}` stands for the run's input of that name
+    /// and is handed over as an environment variable, never pasted into the command.
+    #[serde(default)]
+    pub command: String,
+    /// How many seconds a command step may run before it is killed, 1 to 600; none is 60.
+    #[serde(default)]
+    pub timeout_seconds: Option<u32>,
+    /// The model an agent step on the routine's own bot runs on; none is the routine's, else the bot's.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// `POST /api/bots/{bot}/routines`.

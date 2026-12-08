@@ -18,6 +18,10 @@
 //! A routine may also start from a new mail, a table row the person writes, a Slack message or a calendar event
 //! (`routine_triggers`), each item once, with the item as the words the run is given.
 //!
+//! A step may hold a condition a model judges (`routine_ask`), an agent step on the routine's own bot may run on a
+//! model of its own (`routine_model`), and a command step runs a shell command in the bot's own computer
+//! (`routine_command`).
+//!
 //! Some steps need no bot: a fetch step reads an address, an extract step takes named values out of the JSON before
 //! it for the steps after it. A wait step and an approval step hold the run as `waiting` in the database, with when
 //! the wait ends: the scheduler goes on with it then (or stops an approval nobody answered), a person's answer goes
@@ -145,11 +149,13 @@ async fn checked_steps(app: &App, owner: &str, own_bot: &str, steps: &[RoutineSt
             others.insert(id.to_owned());
         }
     }
-    shaped_steps(own_bot, steps, &others)
+    let engine = app.hub.bot(own_bot).await?.and_then(|(_, b)| b.engine).unwrap_or_default();
+    shaped_steps(own_bot, &engine, steps, &others)
 }
 
-/// The steps as they are saved, or why they cannot be, with the other bots a step may ask given.
-pub(crate) fn shaped_steps(own_bot: &str, steps: &[RoutineStep], others: &std::collections::HashSet<String>) -> Result<Vec<RoutineStep>, Error> {
+/// The steps as they are saved, or why they cannot be, with the other bots a step may ask given and the engine of
+/// the routine's own bot (which a step's model has to suit).
+pub(crate) fn shaped_steps(own_bot: &str, engine: &str, steps: &[RoutineStep], others: &std::collections::HashSet<String>) -> Result<Vec<RoutineStep>, Error> {
     if steps.len() > STEPS_MAX {
         return Err(Error::Refused(Text::with(Key::RoutineStepsMax, [("max", STEPS_MAX.to_string())])));
     }
@@ -189,6 +195,11 @@ pub(crate) fn shaped_steps(own_bot: &str, steps: &[RoutineStep], others: &std::c
                     Some(id) if others.contains(id) => Some(id.to_owned()),
                     Some(_) => return Err(step_problem(Key::RoutineStepBot, n)),
                 };
+                // A model is the routine's own bot's: another bot runs on its own.
+                step.model = crate::routine_model::checked(engine, s.model.as_deref(), n)?;
+                if step.model.is_some() && step.bot.is_some() {
+                    return Err(step_problem(Key::RoutineStepModelBot, n));
+                }
                 step.on_error = route(i, &s.on_error, false)?;
             }
             StepKind::Notify => {
@@ -210,6 +221,18 @@ pub(crate) fn shaped_steps(own_bot: &str, steps: &[RoutineStep], others: &std::c
                 if step.fields.chars().count() > 2000 || !crate::fetch::fields(&step.fields).is_some_and(|f| (1..=INPUTS_MAX).contains(&f.len())) {
                     return Err(step_problem(Key::RoutineStepFields, n));
                 }
+                step.on_error = route(i, &s.on_error, false)?;
+            }
+            StepKind::Command => {
+                step.command = s.command.trim().to_owned();
+                if step.command.is_empty() || step.command.chars().count() > crate::routine_command::COMMAND_MAX || step.command.contains('\0') {
+                    return Err(Error::Refused(Text::with(Key::RoutineStepCommand, [("step", n.to_string()), ("max", crate::routine_command::COMMAND_MAX.to_string())])));
+                }
+                let seconds = s.timeout_seconds.unwrap_or(crate::routine_command::TIMEOUT_DEFAULT);
+                if !(1..=crate::routine_command::TIMEOUT_MAX).contains(&seconds) {
+                    return Err(Error::Refused(Text::with(Key::RoutineStepTimeout, [("step", n.to_string()), ("max", crate::routine_command::TIMEOUT_MAX.to_string())])));
+                }
+                step.timeout_seconds = Some(seconds);
                 step.on_error = route(i, &s.on_error, false)?;
             }
             StepKind::Wait => {
@@ -235,10 +258,14 @@ pub(crate) fn shaped_steps(own_bot: &str, steps: &[RoutineStep], others: &std::c
         }
         if let Some(when) = &s.when {
             let contains = when.contains.trim().to_owned();
-            if contains.is_empty() || when.otherwise == Otherwise::Unknown {
+            let ask = when.ask.trim().to_owned();
+            if (contains.is_empty() && ask.is_empty()) || when.otherwise == Otherwise::Unknown {
                 return Err(step_problem(Key::RoutineStepWhen, n));
             }
-            step.when = Some(protocol::StepWhen { contains, absent: when.absent, otherwise: when.otherwise });
+            if ask.chars().count() > crate::routine_ask::ASK_MAX {
+                return Err(Error::Refused(Text::with(Key::RoutineStepAsk, [("step", n.to_string()), ("max", crate::routine_ask::ASK_MAX.to_string())])));
+            }
+            step.when = Some(protocol::StepWhen { contains, ask, absent: when.absent, otherwise: when.otherwise });
         }
         step.next = route(i, &s.next, true)?;
         out.push(step);
@@ -372,6 +399,10 @@ pub(crate) fn checked_look_on(engine: &str, bot: &str, settings: &RoutineSetting
     if steps.iter().any(|s| s.kind == StepKind::Agent && s.bot.as_deref().is_some_and(|b| b != bot)) {
         return Err(Error::Refused(Key::RoutineReportOnlyBot.into()));
     }
+    // A command is not held to looking: it could change anything its computer reaches.
+    if steps.iter().any(|s| s.kind == StepKind::Command) {
+        return Err(Error::Refused(Key::RoutineReportOnlyCommand.into()));
+    }
     Ok(())
 }
 
@@ -466,11 +497,14 @@ pub(crate) async fn keep_version(tx: &mut sqlx::SqliteConnection, routine: &Rout
     Ok(())
 }
 
-/// The model of the routine that runs (or is tried) in `chat`, when it has one of its own.
+/// The model the agent of `chat` runs on, when it is not the bot's: the model of the step a run is at, else the
+/// routine's own for the routine that runs (or is tried) there.
 pub async fn model_of_chat(app: &App, chat: &str) -> Option<String> {
     let settings: Option<String> =
         sqlx::query_scalar("SELECT settings FROM routines WHERE chat = ?1 OR trial_chat = ?1").bind(chat).fetch_optional(&app.hub.read).await.ok().flatten();
-    settings.and_then(|s| serde_json::from_str::<RoutineSettings>(&s).ok()).and_then(|s| s.model)
+    let own = settings.and_then(|s| serde_json::from_str::<RoutineSettings>(&s).ok()).and_then(|s| s.model);
+    // A step with a model of its own, while it runs, comes before the routine's.
+    crate::routine_model::of_chat(app, chat).await.or(own)
 }
 
 /// A routine's kept versions, newest first.
@@ -1147,14 +1181,32 @@ fn step_ended_or_fail<'a>(app: &'a App, run: &'a str, ended: Ended) -> std::pin:
 
 async fn step_ended_or_fail_now(app: &App, run: &str, ended: Ended) {
     if let Err(e) = step_ended(app, run, ended).await {
-        tracing::error!(run, "cannot go on with a routine run: {e:#}");
-        let routine: Option<String> = sqlx::query_scalar("SELECT routine FROM routine_runs WHERE id = ?").bind(run).fetch_optional(&app.hub.read).await.ok().flatten();
-        if let Err(e) = end_run(app, run, RunStatus::Failed, Some(RunOutcome::Failed), Some(&format!("{e:#}")), None).await {
-            tracing::error!(run, "cannot end a routine run: {e:#}");
+        fail_run(app, run, &e).await;
+    }
+}
+
+/// Goes on at the step at `at` again, after its smart condition was answered. Boxed, as [`step_ended_or_fail`] is.
+fn go_on_again<'a>(app: &'a App, run: &'a str, at: u32, input: String) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+    Box::pin(async move {
+        let again = async {
+            let Some(w) = walk(app, run).await? else { return Ok(()) };
+            go_on(app, &w, at - 1, None, input).await
+        };
+        if let Err(e) = again.await {
+            fail_run(app, run, &e).await;
         }
-        if let Some(routine) = routine {
-            announce(app, &routine).await;
-        }
+    })
+}
+
+/// Ends a run failed because it cannot go on.
+async fn fail_run(app: &App, run: &str, e: &anyhow::Error) {
+    tracing::error!(run, "cannot go on with a routine run: {e:#}");
+    let routine: Option<String> = sqlx::query_scalar("SELECT routine FROM routine_runs WHERE id = ?").bind(run).fetch_optional(&app.hub.read).await.ok().flatten();
+    if let Err(e) = end_run(app, run, RunStatus::Failed, Some(RunOutcome::Failed), Some(&format!("{e:#}")), None).await {
+        tracing::error!(run, "cannot end a routine run: {e:#}");
+    }
+    if let Some(routine) = routine {
+        announce(app, &routine).await;
     }
 }
 
@@ -1233,20 +1285,50 @@ async fn go_on(app: &App, w: &Walk, mut from: u32, mut target: Option<String>, m
         }
         while at <= total {
             let Some(step) = w.steps.get(at as usize - 1) else { anyhow::bail!("the routine has no step {at}") };
+            // Why the step's condition does not hold, when it does not. The words are looked for first: a miss
+            // there asks no model.
+            let mut unmet: Option<String> = None;
             if let Some(when) = &step.when {
-                let has = input.to_lowercase().contains(&when.contains.to_lowercase());
-                if has == when.absent {
+                if !when.contains.is_empty() && input.to_lowercase().contains(&when.contains.to_lowercase()) == when.absent {
                     let what = if when.absent { "has" } else { "lacks" };
-                    skip_step(app, w, at, &format!("Its condition did not hold: what reached it {what} \"{}\".", when.contains)).await?;
-                    if when.otherwise == Otherwise::End {
-                        for p in at + 1..=total {
-                            skip_step(app, w, p, "The run ended before it.").await?;
-                        }
-                        break 'route;
-                    }
-                    at += 1;
-                    continue;
+                    unmet = Some(format!("Its condition did not hold: what reached it {what} \"{}\".", when.contains));
                 }
+                if unmet.is_none() && !when.ask.is_empty() {
+                    match crate::routine_ask::cached(app, &w.run, at).await? {
+                        Some(true) => {}
+                        Some(false) => unmet = Some(format!("Its condition did not hold: the answer to \"{}\" was no.", when.ask)),
+                        None => {
+                            // The model is asked apart from the caller, which may be the chat's runner ending a
+                            // turn; its answer is kept, and the run goes on at this step again.
+                            let Some(app) = app.runners.app() else { return Ok(()) };
+                            let (run, chat, ask, input, step_id) = (w.run.clone(), w.chat.clone(), when.ask.clone(), input.clone(), step.id.clone());
+                            tokio::spawn(async move {
+                                match crate::routine_ask::judge(&app, &run, &chat, at, &ask, &input).await {
+                                    Ok(()) => go_on_again(&app, &run, at, input).await,
+                                    Err(why) => {
+                                        // The step fails like any other, so its route for failures applies.
+                                        match step_started(&app, &run, at, Some(&step_id)).await {
+                                            Ok(()) => step_ended_or_fail(&app, &run, Ended::Failed(why)).await,
+                                            Err(e) => fail_run(&app, &run, &e).await,
+                                        }
+                                    }
+                                }
+                            });
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+            if let Some(reason) = unmet {
+                skip_step(app, w, at, &reason).await?;
+                if step.when.as_ref().is_some_and(|when| when.otherwise == Otherwise::End) {
+                    for p in at + 1..=total {
+                        skip_step(app, w, p, "The run ended before it.").await?;
+                    }
+                    break 'route;
+                }
+                at += 1;
+                continue;
             }
             match step.kind {
                 StepKind::Agent => {
@@ -1258,6 +1340,8 @@ async fn go_on(app: &App, w: &Walk, mut from: u32, mut target: Option<String>, m
                         None => {
                             let Some(chat) = app.hub.chat(&w.chat).await? else { anyhow::bail!("the routine's chat is gone") };
                             let person = app.hub.person(&w.owner).await?.ok_or_else(|| anyhow::anyhow!("the routine's owner is gone"))?;
+                            // On this step's model, else the routine's: the agent is started again if that differs.
+                            crate::routine_model::use_for_step(app, &w.run, &w.chat, step.model.as_deref()).await?;
                             let event = protocol::ChatEvent::RoutineRun { routine: w.routine.clone(), run: w.run.clone(), name: w.name.clone() };
                             app.hub.add_run_prompt(&w.chat, &person, &nonce(&w.run, at), &step_prompt, event).await?;
                             let prompt = format!("This is step {at} of {total} of your routine \"{}\". {QUIET_NOTE}\n\n{words}", w.name);
@@ -1356,8 +1440,26 @@ async fn go_on(app: &App, w: &Walk, mut from: u32, mut target: Option<String>, m
                         }
                     }
                 }
+                StepKind::Command => {
+                    step_started(app, &w.run, at, Some(&step.id)).await?;
+                    announce(app, &w.routine).await;
+                    let Some(app) = app.runners.app() else { return Ok(()) };
+                    let (run, bot, step, input, inputs) = (w.run.clone(), w.bot.clone(), step.clone(), input.clone(), inputs.clone());
+                    // Run apart from the caller, which may be the chat's runner ending a turn.
+                    tokio::spawn(async move {
+                        let ended = match crate::routine_command::run(&app, &run, &bot, &step, &input, &inputs).await {
+                            crate::routine_command::Outcome::Done(text) => Ended::Done(text, None),
+                            crate::routine_command::Outcome::Failed(why) => Ended::Failed(why),
+                            crate::routine_command::Outcome::Stopped => Ended::Stopped,
+                        };
+                        step_ended_or_fail(&app, &run, ended).await;
+                    });
+                    return Ok(());
+                }
                 StepKind::Wait | StepKind::Approval => {
                     step_started(app, &w.run, at, Some(&step.id)).await?;
+                    // A waiting run holds no model: the chat's agent is on its own again when it comes back.
+                    crate::routine_model::release(app, &w.run).await;
                     let (until, question) = if step.kind == StepKind::Wait {
                         (now_ms() + i64::from(step.minutes.unwrap_or(60)) * 60_000, None)
                     } else {
@@ -1526,6 +1628,8 @@ async fn end_run(app: &App, run: &str, status: RunStatus, outcome: Option<RunOut
         .bind(run)
         .execute(&mut *app.hub.writer().await)
         .await?;
+    // A step's own model does not outlive its run.
+    crate::routine_model::release(app, run).await;
     Ok(())
 }
 

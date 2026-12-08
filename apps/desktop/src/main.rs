@@ -82,6 +82,7 @@ mod routine;
 mod routine_flow;
 mod routine_canvas;
 mod routine_settings;
+mod routine_steps;
 mod routine_trial;
 mod routine_triggers;
 mod servers;

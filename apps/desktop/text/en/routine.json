@@ -126,7 +126,7 @@
   "routine_when": "When",
   "routine_when_has": "It contains",
   "routine_when_lacks": "It lacks",
-  "routine_when_needs_word": "Write the word to look for in the condition.",
+  "routine_when_needs_word": "Write a word to look for in the condition, or a question for a model.",
   "routine_when_on": "Run this step only if…",
   "routine_when_word": "Word to look for",
   "routine_when_word_example": "e.g. urgent",

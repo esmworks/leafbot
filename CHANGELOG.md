@@ -32,6 +32,11 @@ start.
   each with a filter of simple conditions (`from~=invoice`, `status=open`). Each email, row, message or event starts
   it once, mail that came before the trigger was turned on never does, and rows a bot writes do not, so a routine
   cannot keep starting itself.
+- A routine step can run a command in its bot's own computer, with what the step before gave as its input and the
+  routine's values as its environment, never pasted into the command; with no computer it fails rather than run on
+  the server. A step's condition can be a yes-or-no question the bot's model answers about what the step before
+  gave. An agent step can run on a model of its own, and the step after it goes back to the routine's. A backup of
+  the earlier Leaf Bot app now brings in command steps, steps' own models, and table, Slack and calendar triggers.
 
 ### Changed
 

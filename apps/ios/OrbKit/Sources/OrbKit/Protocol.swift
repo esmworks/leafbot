@@ -1259,8 +1259,15 @@ public struct RoutineStep: Codable, Sendable, Equatable {
     public var days: UInt32?
     /// Where the run goes when an approval is turned down; none stops the run.
     public var onReject: String?
+    /// A command step's shell command, up to 4000 characters. `{{name}}` stands for the run's input of that name
+    /// and is handed over as an environment variable, never pasted into the command.
+    public var command: String?
+    /// How many seconds a command step may run before it is killed, 1 to 600; none is 60.
+    public var timeoutSeconds: UInt32?
+    /// The model an agent step on the routine's own bot runs on; none is the routine's, else the bot's.
+    public var model: String?
 
-    public init(id: String, kind: StepKind, prompt: String? = nil, bot: String? = nil, text: String? = nil, withBefore: Bool? = nil, when: StepWhen? = nil, next: String? = nil, onError: String? = nil, url: String? = nil, fields: String? = nil, minutes: UInt32? = nil, question: String? = nil, days: UInt32? = nil, onReject: String? = nil) {
+    public init(id: String, kind: StepKind, prompt: String? = nil, bot: String? = nil, text: String? = nil, withBefore: Bool? = nil, when: StepWhen? = nil, next: String? = nil, onError: String? = nil, url: String? = nil, fields: String? = nil, minutes: UInt32? = nil, question: String? = nil, days: UInt32? = nil, onReject: String? = nil, command: String? = nil, timeoutSeconds: UInt32? = nil, model: String? = nil) {
         self.id = id
         self.kind = kind
         self.prompt = prompt
@@ -1276,6 +1283,9 @@ public struct RoutineStep: Codable, Sendable, Equatable {
         self.question = question
         self.days = days
         self.onReject = onReject
+        self.command = command
+        self.timeoutSeconds = timeoutSeconds
+        self.model = model
     }
 }
 
@@ -1287,6 +1297,7 @@ public enum StepKind: Codable, Sendable, Equatable {
     case extract
     case wait
     case approval
+    case command
     /// A value this app does not know yet.
     case unknown(String)
 
@@ -1299,6 +1310,7 @@ public enum StepKind: Codable, Sendable, Equatable {
         case "extract": self = .extract
         case "wait": self = .wait
         case "approval": self = .approval
+        case "command": self = .command
         default: self = .unknown(s)
         }
     }
@@ -1312,19 +1324,25 @@ public enum StepKind: Codable, Sendable, Equatable {
         case .extract: try c.encode("extract")
         case .wait: try c.encode("wait")
         case .approval: try c.encode("approval")
+        case .command: try c.encode("command")
         case .unknown(let s): try c.encode(s)
         }
     }
 }
 
-/// A step runs only when what reached it has (or, with `absent`, lacks) these words; read without a bot.
+/// A step runs only when what reached it has (or, with `absent`, lacks) these words, and when the bot's model
+/// answers `ask` with yes. The words are looked for without a bot; either part may be left empty.
 public struct StepWhen: Codable, Sendable, Equatable {
-    public var contains: String
+    public var contains: String?
+    /// A yes/no question a model judges on what reached the step (and on the words the run was given), up to 500
+    /// characters. No means the step does not run.
+    public var ask: String?
     public var absent: Bool?
     public var otherwise: Otherwise?
 
-    public init(contains: String, absent: Bool? = nil, otherwise: Otherwise? = nil) {
+    public init(contains: String? = nil, ask: String? = nil, absent: Bool? = nil, otherwise: Otherwise? = nil) {
         self.contains = contains
+        self.ask = ask
         self.absent = absent
         self.otherwise = otherwise
     }

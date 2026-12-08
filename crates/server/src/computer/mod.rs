@@ -15,6 +15,7 @@ pub mod rfb_filter;
 pub mod screen;
 pub mod screen_tools;
 pub mod sleep;
+pub(crate) mod step_command;
 pub mod tools;
 
 use crate::App;
@@ -246,6 +247,8 @@ struct Run {
     limit: Duration,
     out: Keep,
     err: Keep,
+    /// Set on docker's own client, never written on its command line, where any process on the host can read it.
+    env: Vec<(String, String)>,
 }
 
 impl Run {
@@ -257,11 +260,13 @@ impl Run {
             limit,
             out: Keep::Tail(OUT_MAX),
             err: Keep::Tail(OUT_MAX),
+            env: vec![],
         }
     }
 
     async fn go(self) -> anyhow::Result<Out> {
         let mut command = Command::new(&self.bin);
+        command.envs(self.env.iter().map(|(k, v)| (k, v)));
         command
             .args(&self.args)
             .kill_on_drop(true)
@@ -735,6 +740,16 @@ impl Computers {
         unreachable!("the second attempt returns")
     }
 
+    /// Kills what a command left running in the computer when docker's client was given up on: it is found by the
+    /// mark it carries (`ORB_RUN=<id>`, passed as `marker`).
+    async fn kill_marked(&self, bot: &str, marker: &str) {
+        let Ok(name) = container_name(bot) else { return };
+        let Ok(bin) = self.bin() else { return };
+        let id = marker.trim_start_matches("ORB_RUN=");
+        let script = r#"for p in /proc/[0-9]*; do if tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -qx "ORB_RUN=$1"; then kill -KILL "${p#/proc/}" 2>/dev/null; fi; done"#;
+        let _ = Run::new(&bin, &["exec", &name, "sh", "-c", script, "sh", id], QUICK).go().await;
+    }
+
     async fn run_command(&self, app: &App, bot: &str, command: &str, seconds: u64) -> anyhow::Result<String> {
         let marker = format!("ORB_RUN={}", crate::new_id());
         let limit = Duration::from_secs(seconds);
@@ -742,12 +757,7 @@ impl Computers {
             .in_container(app, bot, |bin, name| Run::new(bin, &["exec", "-w", "/root", "-e", &marker, name, "sh", "-lc", command], limit))
             .await?;
         if out.timed_out {
-            // Killing docker's client leaves the command running in the container: find it by the mark it carries.
-            let name = container_name(bot)?;
-            let id = marker.trim_start_matches("ORB_RUN=");
-            let script = r#"for p in /proc/[0-9]*; do if tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -qx "ORB_RUN=$1"; then kill -KILL "${p#/proc/}" 2>/dev/null; fi; done"#;
-            let bin = self.bin()?;
-            let _ = Run::new(&bin, &["exec", &name, "sh", "-c", script, "sh", id], QUICK).go().await;
+            self.kill_marked(bot, &marker).await;
         }
         Ok(describe(&out, seconds))
     }
