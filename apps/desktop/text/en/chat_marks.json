@@ -8,5 +8,6 @@
   "chat_marks_came_from": "Message from",
   "chat_marks_a_bot": "a bot",
   "chat_marks_between": "{{from}} and {{to}}",
-  "chat_marks_close": "Close chat"
+  "chat_marks_close": "Close chat",
+  "chat_marks_answered_by": "Answer from"
 }

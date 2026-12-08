@@ -12,7 +12,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     if let Some(members) = group::panel(s, p) {
         return Some(members);
     }
-    let bot = s.store.bots().iter().find(|b| Some(b.id.as_str()) == s.open_bot_id())?;
+    let bot = s.store.bots().iter().find(|b| Some(b.id.as_str()) == s.panel_bot_id())?;
     // What the bot says it does, if it says.
     let about = bot.description.clone().filter(|d| !d.trim().is_empty()).map(|i| {
         let words: Vec<&str> = i.split_whitespace().collect();

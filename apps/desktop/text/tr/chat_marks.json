@@ -8,5 +8,6 @@
   "chat_marks_came_from": "Mesajı gönderen",
   "chat_marks_a_bot": "bir bot",
   "chat_marks_between": "{{from}} ile {{to}}",
-  "chat_marks_close": "Sohbeti kapat"
+  "chat_marks_close": "Sohbeti kapat",
+  "chat_marks_answered_by": "Cevap veren"
 }

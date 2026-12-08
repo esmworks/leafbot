@@ -12,6 +12,8 @@ use session_view::palette::Pal;
 
 /// Marks a transcript line as one of these, then the chat and the message: `mark:<chat>:<message>`.
 const MARK: &str = "mark:";
+/// Marks the line over a bot's message that names it: `who:<bot>:<name>`, the name for a bot this app no longer has.
+const WHO: &str = "who:";
 
 pub static ARROWS: Icon = Icon {
     name: "lb-arrow-left-right",
@@ -39,6 +41,29 @@ pub fn line(chat: &str, m: &ChatMessage, shown: &mut Vec<String>) -> Option<Stri
     Some(format!("{}{MARK}{chat}:{}", session_view::HOST_PART, m.id))
 }
 
+/// The transcript's words for the line over a message of `bot` that names it.
+pub fn who(bot: &str, name: &str) -> String {
+    format!("{}{WHO}{bot}:{name}", session_view::HOST_PART)
+}
+
+/// The line over a bot's message that names it: its face and its name, in place of a plain note, so it reads as who
+/// speaks rather than as something that happened.
+fn who_part(s: &Host, p: &Pal, body: &str) -> Option<El> {
+    let (id, name) = body.strip_prefix(session_view::HOST_PART)?.strip_prefix(WHO)?.split_once(':')?;
+    let bot = s.store.bots().iter().find(|b| b.id == id);
+    let called = bot.map_or(name, |b| b.name.as_str()).to_owned();
+    Some(
+        row()
+            .key(format!("who-{id}"))
+            .w_full()
+            .pt(8.0)
+            .gap(6.0)
+            .center_y()
+            .children(bot.map(|b| crate::shell::avatar(b, 18.0)))
+            .child(text(called).font(style(13.0, 500.0)).color(p.muted).truncate().shrink().min_w(0.0)),
+    )
+}
+
 /// The chat and the message a line names.
 fn named(body: &str) -> Option<(&str, &str)> {
     body.strip_prefix(session_view::HOST_PART)?.strip_prefix(MARK)?.split_once(':')
@@ -50,6 +75,13 @@ fn run_going(s: &Host, chat: &str, at: usize) -> bool {
     s.store.live(chat).is_some() && !messages.get(at + 1..).unwrap_or_default().iter().any(|m| matches!(m.author, Author::Bot { .. }))
 }
 
+/// Whether a line before `at` in `chat` says a message went over the exchange `between`.
+fn asked_here(s: &Host, chat: &str, at: usize, between: &str) -> bool {
+    s.store.messages(chat).get(..at).unwrap_or_default().iter().any(|m| {
+        matches!(&m.event, Some(ChatEvent::BotMessage { sent: true, chat: c, .. }) if c == between)
+    })
+}
+
 /// The words before a line's name, for the line `m` in `chat`.
 fn words(s: &Host, chat: &str, at: usize, m: &ChatMessage) -> &'static str {
     match m.event.as_ref() {
@@ -59,12 +91,17 @@ fn words(s: &Host, chat: &str, at: usize, m: &ChatMessage) -> &'static str {
         Some(ChatEvent::Routine { change: RoutineChange::Deleted, .. }) => t!("chat_marks_routine_deleted"),
         Some(ChatEvent::Routine { .. }) => t!("chat_marks_routine_updated"),
         Some(ChatEvent::BotMessage { sent: true, .. }) => t!("chat_marks_sent_to"),
+        // Where this chat sent the message first, what comes back over the same exchange is its answer.
+        Some(ChatEvent::BotMessage { chat: between, .. }) if asked_here(s, chat, at, between) => t!("chat_marks_answered_by"),
         _ => t!("chat_marks_came_from"),
     }
 }
 
 /// A line of the transcript `line` made, or none for any other.
 pub fn part(s: &Host, p: &Pal, body: &str) -> Option<El> {
+    if let Some(who) = who_part(s, p, body) {
+        return Some(who);
+    }
     let (chat, id) = named(body)?;
     let messages = s.store.messages(chat);
     let at = messages.iter().position(|m| m.id == id)?;
@@ -168,8 +205,16 @@ pub fn pair_bar(s: &Host, p: &Pal) -> Option<El> {
 impl Host {
     /// Opens the chat in which two bots talk, keeping `back` to return to.
     pub(crate) fn open_between(&mut self, chat: &str, back: &str) {
-        self.between_back = Some(back.to_owned());
         self.select(chat);
+        self.between_back = Some(back.to_owned());
+    }
+
+    /// The bot the side panel shows: the one whose chat a chat between two bots was opened from, as the person is
+    /// still with that bot and only looking in on what it said to another; else the chat's own bot.
+    pub(crate) fn panel_bot_id(&self) -> Option<&str> {
+        let back = self.between_back.as_deref().filter(|_| between(self).is_some());
+        back.and_then(|b| self.store.chats().iter().find(|c| c.id == b && c.group.is_none()).map(|c| c.bot.as_str()))
+            .or_else(|| self.open_bot_id())
     }
 
     /// Goes back from a chat between two bots: to the chat it was opened from, else the main chat of the bot that

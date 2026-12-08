@@ -603,6 +603,8 @@ impl Host {
     pub(crate) fn select(&mut self, chat: &str) {
         self.chat_chosen = true;
         self.mark_seen();
+        // Opening any chat leaves the one between two bots; `open_between` sets it again after this.
+        self.between_back = None;
         self.screen = panels::Screen::Chat;
         self.close_chats_menu();
         self.model_menu = None;
@@ -1198,25 +1200,31 @@ fn needs_day(before: Option<i64>, at: i64) -> bool {
 
 fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>, marks: Option<&Marks>, open: &dyn Fn(&str) -> bool) -> Transcript {
     let saved: Vec<&protocol::ChatMessage> = store.messages(chat).iter().chain(store.pending(chat)).collect();
-    let live = store.live(chat);
+    let row = store.chats().iter().find(|c| c.id == chat);
+    // A chat not listed yet names every bot once more than one has spoken in it.
     let mut bots: Vec<&str> = saved.iter().filter_map(|m| match &m.author {
         Author::Bot { id, .. } => Some(id.as_str()),
         _ => None,
     }).collect();
-    bots.extend(live.map(|l| l.bot.as_str()));
     bots.sort_unstable();
     bots.dedup();
-    // In a group chat every bot message names its bot, whoever has spoken so far.
-    let many = bots.len() > 1 || store.chats().iter().any(|c| c.id == chat && c.group.is_some());
-    let label = |messages: &mut Vec<Message>, id: &str, name: &str, after: Option<MessageStatus>| {
-        if many || after.is_some() {
-            let words = match after {
-                _ if many => name.to_owned(),
+    // A bot's message names its bot where that is not plain from the chat: in a group, between two bots, or another
+    // bot's words in this bot's chat. The chat's own bot needs no name over its every answer.
+    let named = |bot: &str| match row {
+        Some(c) => c.group.is_some() || c.from_bot.is_some() || c.bot != bot,
+        None => bots.len() > 1,
+    };
+    let label = |messages: &mut Vec<Message>, id: &str, bot: &str, name: &str, after: Option<MessageStatus>| {
+        let words = if named(bot) {
+            chat_marks::who(bot, name)
+        } else {
+            match after {
                 Some(MessageStatus::Interrupted) => t!("main_notice_continued").to_owned(),
-                _ => t!("main_notice_new_reply").to_owned(),
-            };
-            messages.push(Message::Notice(Notice { id: format!("from-{id}"), kind: NoticeKind::Text(words) }));
-        }
+                Some(_) => t!("main_notice_new_reply").to_owned(),
+                None => return,
+            }
+        };
+        messages.push(Message::Notice(Notice { id: format!("from-{id}"), kind: NoticeKind::Text(words) }));
     };
     let mut messages = Vec::new();
     // The status of the bot message just before, when the last message was a bot's.
@@ -1245,7 +1253,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
             continue;
         }
         match &m.author {
-            Author::Bot { name, .. } => {
+            Author::Bot { id: bot, name } => {
                 let (error, completed) = match m.status {
                     MessageStatus::Interrupted => (Some(t!("main_turn_cut").to_owned()), Some(m.created_at)),
                     MessageStatus::Failed => (Some(m.error.clone().unwrap_or_else(|| t!("main_turn_failed").into())), Some(m.created_at)),
@@ -1253,7 +1261,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
                     _ => (None, Some(m.created_at)),
                 };
                 let id = m.turn.clone().unwrap_or_else(|| m.id.clone());
-                label(&mut messages, &id, name, after);
+                label(&mut messages, &id, bot, name, after);
                 messages.push(Message::Assistant(Assistant {
                     id: id.clone(),
                     created: m.created_at,
@@ -1283,7 +1291,7 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
     }
     if let Some(live) = store.live(chat) {
         let name = store.bots().iter().find(|b| b.id == live.bot).map_or(live.bot.as_str(), |b| b.name.as_str());
-        label(&mut messages, &live.turn, name, after);
+        label(&mut messages, &live.turn, &live.bot, name, after);
         messages.push(Message::Assistant(Assistant {
             id: live.turn.clone(),
             created: now_ms(),
@@ -2569,7 +2577,30 @@ mod tests {
             store.add_pending(m);
         }
         let t = transcript(&store, "c", &[], Some("me"), None, &|_| false);
-        assert_eq!(lines(&t), ["user Ada:\nhi", "line Claude", "bot one", "line Muhasebe", "bot two", "user mine"]);
+        let shown: Vec<String> = lines(&t).into_iter().map(|l| l.replace(session_view::HOST_PART, "")).collect();
+        assert_eq!(shown, ["user Ada:\nhi", "line who:a:Claude", "bot one", "line who:b:Muhasebe", "bot two", "user mine"]);
+    }
+
+    #[test]
+    fn a_bots_own_chat_names_only_other_bots_and_a_chat_between_two_bots_names_both() {
+        crate::text::for_tests();
+        let shown = |row: protocol::Chat| {
+            let mut store = ChatStore::default();
+            store.apply(ServerMsg::Chat { rev: 0, chat: row });
+            for m in [
+                said("ask", person("me", "Ben"), MessageStatus::Done),
+                said("own", bot("k", "Kahya"), MessageStatus::Done),
+                said("copy", bot("m", "Mimar"), MessageStatus::Done),
+            ] {
+                store.add_pending(m);
+            }
+            let t = transcript(&store, "c", &[], Some("me"), None, &|_| false);
+            lines(&t).into_iter().map(|l| l.replace(session_view::HOST_PART, "")).collect::<Vec<_>>()
+        };
+        let own = protocol::Chat { id: "c".into(), bot: "k".into(), ..Default::default() };
+        assert_eq!(shown(own.clone()), ["user ask", "bot own", "line who:m:Mimar", "bot copy"]);
+        let between = protocol::Chat { bot: "m".into(), from_bot: Some("k".into()), ..own };
+        assert_eq!(shown(between), ["user ask", "line who:k:Kahya", "bot own", "line who:m:Mimar", "bot copy"]);
     }
 
     #[test]
