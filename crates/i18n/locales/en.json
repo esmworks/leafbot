@@ -307,8 +307,6 @@
   "project_dir_data": "The server's data folder, or a folder holding it, cannot be a project folder.",
   "project_dir_private": "A home folder that keeps keys, sign-ins or settings (such as .ssh, .aws or .config), or a folder inside one, cannot be a project folder.",
   "project_dir_admin_only": "Only the person who runs the server, or one of its admins, gives a bot a project folder.",
-  "tools_too_many": "A tool list holds at most {most} names.",
-  "tools_bad_name": "{name} is not a tool name: one name a line, of letters, digits, _ . - and at most one * at the end.",
   "voice_name": "A voice's name is one line of at most 100 characters.",
   "computer_sleep_range": "A computer is put to sleep after 5 to 1440 minutes.",
   "computer_sleep_local_only": "Only the computers of the server on this computer can be set to sleep sooner or later; a server elsewhere puts them to sleep after 30 minutes.",

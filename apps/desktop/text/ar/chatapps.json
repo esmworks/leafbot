@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "الرمز",
   "chatapps_endpoint_hint": "الصق هذا العنوان في حقل Messaging endpoint في صفحة Configuration لمورد Azure Bot. لا تستطيع Teams استدعاء بوت إلا على عنوان HTTPS عام: يعمل ذلك إن كان خادمك مستضافًا أو خلف نفق، لا إن كان يعمل على هذا الحاسوب فقط.",
   "chatapps_endpoint_path_hint": "لا يعرف الخادم عنوانه العام: ضع العنوان العام للخادم (https://…) قبل هذا المسار.",
+  "chatapps_hint": "تحدّث إلى البوت من تطبيق تستخدمه بالفعل.",
   "chatapps_new_code": "رمز جديد",
   "chatapps_not_listening": "لا يستمع: {{reason}}",
   "chatapps_pair_code": "في {{app}}، أرسل هذا إلى التطبيق في رسالة مباشرة. الرمز صالح 15 دقيقة ويعمل مرة واحدة.",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "تحدّث مع البوت من Slack: أنشئ تطبيقًا في api.slack.com/apps، وفعّل Socket Mode، والصق هنا Bot User OAuth Token (xoxb-) وApp-Level Token (xapp-) بصلاحية connections:write.",
   "chatapps_slack_token_label": "رمز البوت (xoxb-)",
   "chatapps_slack_tokens_first": "الصق أولًا رمزَي تطبيق Slack.",
+  "chatapps_state_off": "غير متصل",
+  "chatapps_state_on": "متصل",
+  "chatapps_state_problem": "توجد مشكلة",
+  "chatapps_state_waiting": "بانتظار الربط",
   "chatapps_teams_app_id_label": "معرّف التطبيق (Microsoft App ID)",
   "chatapps_teams_connected": "تم الاتصال ببوت Azure {{name}}",
   "chatapps_teams_credentials_first": "أدخل أولًا معرّف التطبيق وسر العميل لبوت Azure.",
   "chatapps_teams_intro": "تحدّث مع البوت من Teams: أنشئ مورد Azure Bot في Azure (فعّل قناة Microsoft Teams)، وأدخل هنا معرّف التطبيق وقيمة سر العميل من صفحة Certificates & secrets. لبوت أحادي المستأجر أدخل أيضًا معرّف المستأجر؛ واتركه فارغًا لبوت متعدد المستأجرين.",
   "chatapps_teams_problem": "مشكلة: {{reason}}",
   "chatapps_teams_secret_label": "سر العميل",
-  "chatapps_teams_tenant_label": "معرّف المستأجر (اختياري)"
+  "chatapps_teams_tenant_label": "معرّف المستأجر (اختياري)",
+  "chatapps_title": "تطبيقات المحادثة"
 }

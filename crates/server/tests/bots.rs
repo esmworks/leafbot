@@ -261,3 +261,34 @@ async fn a_manager_sets_up_bots_only_when_the_person_says_yes() {
     assert!(!routines[0].enabled && routines[0].timezone == "Europe/Istanbul");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_bot_made_a_manager_is_pinned_for_its_owner_and_unpinning_it_keeps_it_a_manager() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let (owner, id) = (row.owner.clone(), row.bot.id.clone());
+    let pinned = async || s.app.hub.places(&owner).await.unwrap().iter().any(|p| p.bot == id && p.pinned);
+    let manager = async |on: bool| {
+        let (status, body) = s.http("PATCH", &format!("/api/bots/{id}"), Some(&json!({ "manager": on }).to_string()), &[]).await;
+        assert_eq!(status, 200, "{body}");
+    };
+    assert!(!pinned().await);
+    manager(true).await;
+    assert!(pinned().await, "a new manager goes up among the pinned faces");
+
+    // Unpinned, it stays a manager, and saving it as one again leaves it where the person put it.
+    let unpin = json!({ "places": [{ "bot": id, "pinned": false, "position": 0 }] });
+    let (status, body) = s.http("PUT", "/api/places", Some(&unpin.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    manager(true).await;
+    assert!(!pinned().await);
+    assert_eq!(bot(&s, &id).await.manager, Some(true));
+
+    // Made one again after it stopped being one, it goes up again.
+    manager(false).await;
+    manager(true).await;
+    assert!(pinned().await);
+    s.shutdown().await;
+}

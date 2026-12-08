@@ -46,7 +46,7 @@
   "botpage_limits_hint": "Al alcanzar el límite, el bot no inicia trabajo nuevo; el trabajo en curso termina. Vacío o 0 significa sin límite.",
   "botpage_manager": "Bot gestor",
   "botpage_manager_failed": "El bot se creó, pero no se pudo hacer gestor: {{error}}",
-  "botpage_manager_hint": "Puede leer tus chats con tus otros bots.",
+  "botpage_manager_hint": "Puede leer tus chats con tus otros bots y se fija arriba en tu lista.",
   "botpage_memory": "Memoria",
   "botpage_model": "Modelo",
   "botpage_model_hint": "Si está vacío, el predeterminado de la conexión",

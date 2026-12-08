@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "Token",
   "chatapps_endpoint_hint": "Wklej ten adres w polu Messaging endpoint na stronie Configuration zasobu Azure Bot. Teams może wywołać bota tylko pod publicznym adresem HTTPS: zadziała, jeśli Twój serwer jest hostowany lub stoi za tunelem, a nie, jeśli działa tylko na tym komputerze.",
   "chatapps_endpoint_path_hint": "Serwer nie zna swojego publicznego adresu: przed tą ścieżką wpisz publiczny adres serwera (https://…).",
+  "chatapps_hint": "Rozmawiaj z botem w aplikacji, której już używasz.",
   "chatapps_new_code": "Nowy kod",
   "chatapps_not_listening": "Nie nasłuchuje: {{reason}}",
   "chatapps_pair_code": "W {{app}} wyślij aplikacji to w wiadomości prywatnej. Kod jest ważny 15 minut i działa tylko raz.",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "Rozmawiaj z botem z poziomu Slacka: utwórz aplikację na api.slack.com/apps, włącz Socket Mode i wklej tutaj Bot User OAuth Token (xoxb-) oraz App-Level Token (xapp-) z uprawnieniem connections:write.",
   "chatapps_slack_token_label": "Bot token (xoxb-)",
   "chatapps_slack_tokens_first": "Najpierw wklej oba tokeny aplikacji Slack.",
+  "chatapps_state_off": "Niepołączona",
+  "chatapps_state_on": "Połączona",
+  "chatapps_state_problem": "Ma problem",
+  "chatapps_state_waiting": "Czeka na sparowanie",
   "chatapps_teams_app_id_label": "Identyfikator aplikacji (Microsoft App ID)",
   "chatapps_teams_connected": "Bot Azure {{name}} połączony",
   "chatapps_teams_credentials_first": "Najpierw wpisz Application ID i client secret bota Azure.",
   "chatapps_teams_intro": "Rozmawiaj z botem z poziomu Teams: utwórz w Azure zasób Azure Bot (włącz kanał Microsoft Teams) i wpisz tutaj Application ID aplikacji oraz wartość client secret ze strony Certificates & secrets. Dla bota jednodzierżawcowego wpisz też Tenant ID; dla bota wielodzierżawcowego zostaw puste.",
   "chatapps_teams_problem": "Problem: {{reason}}",
   "chatapps_teams_secret_label": "Client secret",
-  "chatapps_teams_tenant_label": "Tenant ID (opcjonalnie)"
+  "chatapps_teams_tenant_label": "Tenant ID (opcjonalnie)",
+  "chatapps_title": "Komunikatory"
 }

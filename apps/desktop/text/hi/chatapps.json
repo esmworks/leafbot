@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "टोकन",
   "chatapps_endpoint_hint": "इस पते को Azure Bot रिसोर्स के Configuration पेज पर Messaging endpoint फ़ील्ड में चिपकाएँ। Teams किसी बॉट को सिर्फ़ सार्वजनिक HTTPS पते पर बुला सकता है: यह तब काम करता है जब आपका सर्वर होस्टेड हो या टनल के पीछे हो, तब नहीं जब वह सिर्फ़ इसी कंप्यूटर पर चलता हो।",
   "chatapps_endpoint_path_hint": "सर्वर को अपना सार्वजनिक पता नहीं पता: इस पाथ के आगे सर्वर का सार्वजनिक पता (https://…) लगाएँ।",
+  "chatapps_hint": "जिस ऐप को आप पहले से इस्तेमाल करते हैं, उससे बॉट से बात करें।",
   "chatapps_new_code": "नया कोड",
   "chatapps_not_listening": "सुन नहीं रहा: {{reason}}",
   "chatapps_pair_code": "{{app}} में ऐप को डायरेक्ट मैसेज में यह भेजें। कोड 15 मिनट के लिए मान्य है और सिर्फ़ एक बार चलता है।",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "Slack से बॉट से बात करें: api.slack.com/apps पर एक ऐप बनाएँ, Socket Mode चालू करें और यहाँ Bot User OAuth Token (xoxb-) तथा connections:write वाला App-Level Token (xapp-) चिपकाएँ।",
   "chatapps_slack_token_label": "बॉट टोकन (xoxb-)",
   "chatapps_slack_tokens_first": "पहले Slack ऐप के दोनों टोकन चिपकाएँ।",
+  "chatapps_state_off": "जुड़ा नहीं",
+  "chatapps_state_on": "जुड़ा है",
+  "chatapps_state_problem": "कोई समस्या है",
+  "chatapps_state_waiting": "जोड़ी बनाने की प्रतीक्षा",
   "chatapps_teams_app_id_label": "एप्लिकेशन ID (Microsoft App ID)",
   "chatapps_teams_connected": "Azure बॉट {{name}} जुड़ गया",
   "chatapps_teams_credentials_first": "पहले Azure बॉट का Application ID और क्लाइंट सीक्रेट दर्ज करें।",
   "chatapps_teams_intro": "Teams से बॉट से बात करें: Azure में एक Azure Bot रिसोर्स बनाएँ (Microsoft Teams चैनल चालू करें), और ऐप का Application ID तथा Certificates & secrets पेज से क्लाइंट सीक्रेट का मान यहाँ दर्ज करें। सिंगल-टेनेंट बॉट के लिए Tenant ID भी दर्ज करें; मल्टी-टेनेंट बॉट के लिए उसे खाली छोड़ दें।",
   "chatapps_teams_problem": "समस्या: {{reason}}",
   "chatapps_teams_secret_label": "क्लाइंट सीक्रेट",
-  "chatapps_teams_tenant_label": "Tenant ID (वैकल्पिक)"
+  "chatapps_teams_tenant_label": "Tenant ID (वैकल्पिक)",
+  "chatapps_title": "चैट ऐप"
 }

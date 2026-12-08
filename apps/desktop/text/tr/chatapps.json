@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "Jeton",
   "chatapps_endpoint_hint": "Azure Bot kaynağının Configuration sayfasında Messaging endpoint alanına şu adresi yapıştırın. Teams botu yalnızca herkese açık bir HTTPS adresinden çağırabilir: sunucunuz barındırılıyorsa ya da bir tünelin arkasındaysa çalışır, yalnızca bu bilgisayarda çalışırsa çalışmaz.",
   "chatapps_endpoint_path_hint": "Sunucu herkese açık adresini bilmiyor: bu yolun önüne sunucunun herkese açık adresini (https://…) ekleyin.",
+  "chatapps_hint": "Botla zaten kullandığınız bir uygulamadan konuşun.",
   "chatapps_new_code": "Yeni kod",
   "chatapps_not_listening": "Dinlemiyor: {{reason}}",
   "chatapps_pair_code": "{{app}} içinde uygulamaya özel mesajla şunu yazın. Kod 15 dakika geçerli ve bir kez kullanılır.",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "Botla Slack'ten konuşun: api.slack.com/apps'te uygulama açın, Socket Mode'u açın, Bot User OAuth Token'ı (xoxb-) ve connections:write izinli App-Level Token'ı (xapp-) buraya yapıştırın.",
   "chatapps_slack_token_label": "Bot jetonu (xoxb-)",
   "chatapps_slack_tokens_first": "Önce Slack uygulamasının iki jetonunu da yapıştırın.",
+  "chatapps_state_off": "Bağlı değil",
+  "chatapps_state_on": "Bağlı",
+  "chatapps_state_problem": "Sorun var",
+  "chatapps_state_waiting": "Eşleşmeyi bekliyor",
   "chatapps_teams_app_id_label": "Uygulama Kimliği (Microsoft App ID)",
   "chatapps_teams_connected": "Azure botu {{name}} bağlı",
   "chatapps_teams_credentials_first": "Önce Azure botunun Uygulama Kimliğini ve istemci gizli anahtarını yazın.",
   "chatapps_teams_intro": "Botla Teams'ten konuşun: Azure'da bir Azure Bot kaynağı açın (Microsoft Teams kanalını etkinleştirin), uygulamanın Uygulama Kimliğini ve Certificates & secrets sayfasındaki istemci gizli anahtarının değerini buraya yazın. Tek kiracılı bot için Kiracı Kimliğini de yazın; çok kiracılı botta boş bırakın.",
   "chatapps_teams_problem": "Sorun: {{reason}}",
   "chatapps_teams_secret_label": "İstemci gizli anahtarı",
-  "chatapps_teams_tenant_label": "Kiracı Kimliği (isteğe bağlı)"
+  "chatapps_teams_tenant_label": "Kiracı Kimliği (isteğe bağlı)",
+  "chatapps_title": "Sohbet uygulamaları"
 }

@@ -48,7 +48,7 @@
   "botpage_limits_hint": "Sınıra ulaşınca bot yeni iş başlatmaz; süren iş biter. Boş ya da 0 sınır yok demektir.",
   "botpage_manager": "Yönetici bot",
   "botpage_manager_failed": "Bot oluşturuldu, ama yönetici yapılamadı: {{error}}",
-  "botpage_manager_hint": "Öbür botlarınızla yaptığınız sohbetleri okuyabilir.",
+  "botpage_manager_hint": "Öbür botlarınızla yaptığınız sohbetleri okuyabilir; listenizin en üstüne sabitlenir.",
   "botpage_memory": "Hafıza",
   "botpage_model": "Model",
   "botpage_model_hint": "Boşsa bağlantının varsayılanı",

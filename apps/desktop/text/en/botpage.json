@@ -48,7 +48,7 @@
   "botpage_limits_hint": "When the limit is reached the bot starts no new work; work in progress finishes. Empty or 0 means no limit.",
   "botpage_manager": "Manager bot",
   "botpage_manager_failed": "The bot was created, but could not be made a manager: {{error}}",
-  "botpage_manager_hint": "It can read your chats with your other bots.",
+  "botpage_manager_hint": "It can read your chats with your other bots, and is pinned at the top of your list.",
   "botpage_memory": "Memory",
   "botpage_model": "Model",
   "botpage_model_hint": "If empty, the connection's default",

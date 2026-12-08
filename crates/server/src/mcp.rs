@@ -109,17 +109,6 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
         };
         return Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response();
     }
-    // The tools the bot's owner left it, by the names the agents see: `mcp__<server>__<tool>`.
-    let selection = app.hub.bot(&caller.bot).await.ok().flatten().and_then(|(_, b)| b.tools).filter(|t| t.selects());
-    let server_name = match &served {
-        Served::Own => engine::MCP_SERVER_NAME.to_owned(),
-        Served::Connection(slug) => slug.clone(),
-    };
-    let picks = |tool: &str| selection.as_ref().is_none_or(|t| t.picks(&format!("mcp__{server_name}__{tool}")));
-    if method == "tools/call" && !picks(params.get("name").and_then(Value::as_str).unwrap_or("")) {
-        let result = json!({ "content": [{ "type": "text", "text": "This bot's owner did not give it this tool." }], "isError": true });
-        return Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response();
-    }
     let result = match (&served, method) {
         (_, "initialize") => {
             let (name, instructions) = match &served {
@@ -141,16 +130,12 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
             let tools: Vec<Value> = crate::tools::list(&app, &caller)
                 .await
                 .into_iter()
-                .filter(|t| picks(t.name))
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.input_schema }))
                 .collect();
             json!({ "tools": tools })
         }
         (Served::Connection(slug), "tools/list") => match crate::connections::tools(&app, &caller, slug).await {
-            Ok(mut tools) => {
-                tools.retain(|t| picks(t.get("name").and_then(Value::as_str).unwrap_or("")));
-                json!({ "tools": tools })
-            }
+            Ok(tools) => json!({ "tools": tools }),
             Err(e) => return rpc_error(id, -32002, &format!("{e:#}")),
         },
         (_, "tools/call") => {

@@ -9,7 +9,6 @@ use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 use crate::Host;
-use crate::botpage::section_title;
 use crate::panels::{self, BotPanel, Loaded};
 use crate::text::t;
 
@@ -81,9 +80,10 @@ impl Host {
     }
 }
 
+/// What is under Telegram's row in the chat apps, once it is opened.
 pub fn section(p: &Pal, f: &BotPanel, link: Option<&TelegramLink>) -> El {
     let hint = |words: &str| text(words.to_owned()).font(type_::LABEL).color(p.muted).wrap();
-    let mut c = col().key("telegram").w_full().gap(6.0).child(section_title(p, "t-telegram", t!("telegram_title")));
+    let mut c = col().key("telegram").w_full().gap(6.0);
     let Some(link) = link else {
         return c
             .child(hint(t!("telegram_intro")))

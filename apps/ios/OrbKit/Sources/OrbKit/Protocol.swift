@@ -683,10 +683,6 @@ public struct Bot: Codable, Sendable, Equatable {
     /// The folder on the server's computer the bot works in, in its owner's own chats; its own folder when none. Given
     /// only to the owner.
     public var projectDir: String?
-    /// `false` when the bot keeps no notes and reads none, its person's included; none when it does (the default).
-    public var memory: Bool?
-    /// Which tools the bot is given; none for every tool.
-    public var tools: ToolSelection?
     /// The voice its replies are read aloud in, as the reading device names it (macOS `say -v`); none, or one the
     /// device does not have, reads in the device's voice for the app's language.
     public var voice: String?
@@ -703,7 +699,7 @@ public struct Bot: Codable, Sendable, Equatable {
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -723,8 +719,6 @@ public struct Bot: Codable, Sendable, Equatable {
         self.computer = computer
         self.computerImage = computerImage
         self.projectDir = projectDir
-        self.memory = memory
-        self.tools = tools
         self.voice = voice
         self.instructionsDoc = instructionsDoc
         self.approval = approval
@@ -732,24 +726,6 @@ public struct Bot: Codable, Sendable, Equatable {
         self.askRules = askRules
         self.owner = owner
         self.shares = shares
-    }
-}
-
-/// Which tools a bot is given. Fewer tools leave a small model room to work and keep a bot to its job.
-/// 
-/// Tools are named as approval cards name them: an agent's own tool by its name (`Read`, `Bash`), a connection's as
-/// `mcp__<slug>__<tool>`, and the server's own as `mcp__openrustbot__<tool>`. A name ending in `*` takes every tool it
-/// starts (`mcp__gmail__*`). With `only`, the bot gets just the tools in `allow`; without it, every tool but those in
-/// `exclude`. `exclude` wins over `allow`.
-public struct ToolSelection: Codable, Sendable, Equatable {
-    public var only: Bool?
-    public var allow: [String]?
-    public var exclude: [String]?
-
-    public init(only: Bool? = nil, allow: [String]? = nil, exclude: [String]? = nil) {
-        self.only = only
-        self.allow = allow
-        self.exclude = exclude
     }
 }
 
@@ -2422,10 +2398,6 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     /// The folder the bot works in, as a full path; empty for its own. The owner's alone, and only one who runs or
     /// administers the server sets it.
     public var projectDir: String?
-    /// Turns the bot's notes on (true) or off (false). Anyone who may edit the bot.
-    public var memory: Bool?
-    /// Replaces which tools the bot is given; one that selects nothing gives it every tool again. The owner's alone.
-    public var tools: ToolSelection?
     /// The voice its replies are read aloud in; empty for the device's own. Anyone who may edit the bot.
     public var voice: String?
     /// The address of a document its instructions come from (https); empty to write them on its page again. While
@@ -2439,7 +2411,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     /// Replaces the bot's always-ask rules. The owner's alone.
     public var askRules: [String]?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, memory: Bool? = nil, tools: ToolSelection? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2458,8 +2430,6 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.computer = computer
         self.computerImage = computerImage
         self.projectDir = projectDir
-        self.memory = memory
-        self.tools = tools
         self.voice = voice
         self.instructionsUrl = instructionsUrl
         self.approval = approval

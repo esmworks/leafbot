@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "Token",
   "chatapps_endpoint_hint": "Pega esta dirección en el campo Messaging endpoint de la página Configuration del recurso Azure Bot. Teams solo puede llamar a un bot en una dirección HTTPS pública: funciona si tu servidor está alojado o detrás de un túnel, no si solo se ejecuta en este ordenador.",
   "chatapps_endpoint_path_hint": "El servidor no conoce su dirección pública: pon la dirección pública del servidor (https://…) delante de esta ruta.",
+  "chatapps_hint": "Habla con el bot desde una app que ya usas.",
   "chatapps_new_code": "Código nuevo",
   "chatapps_not_listening": "No escucha: {{reason}}",
   "chatapps_pair_code": "En {{app}}, envía esto a la aplicación en un mensaje directo. El código es válido durante 15 minutos y sirve una sola vez.",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "Habla con el bot desde Slack: crea una aplicación en api.slack.com/apps, activa Socket Mode y pega aquí el Bot User OAuth Token (xoxb-) y un App-Level Token (xapp-) con connections:write.",
   "chatapps_slack_token_label": "Token del bot (xoxb-)",
   "chatapps_slack_tokens_first": "Pega primero los dos tokens de la aplicación de Slack.",
+  "chatapps_state_off": "Sin conectar",
+  "chatapps_state_on": "Conectada",
+  "chatapps_state_problem": "Tiene un problema",
+  "chatapps_state_waiting": "Esperando el emparejamiento",
   "chatapps_teams_app_id_label": "ID de aplicación (Microsoft App ID)",
   "chatapps_teams_connected": "Bot de Azure {{name}} conectado",
   "chatapps_teams_credentials_first": "Introduce primero el ID de aplicación y el secreto de cliente del bot de Azure.",
   "chatapps_teams_intro": "Habla con el bot desde Teams: crea un recurso Azure Bot en Azure (activa el canal Microsoft Teams) e introduce aquí el ID de aplicación y el valor del secreto de cliente de la página Certificates & secrets. Para un bot de un solo inquilino, introduce también el ID de inquilino; déjalo vacío para un bot multiinquilino.",
   "chatapps_teams_problem": "Problema: {{reason}}",
   "chatapps_teams_secret_label": "Secreto de cliente",
-  "chatapps_teams_tenant_label": "ID de inquilino (opcional)"
+  "chatapps_teams_tenant_label": "ID de inquilino (opcional)",
+  "chatapps_title": "Apps de chat"
 }

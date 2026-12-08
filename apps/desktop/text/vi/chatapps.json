@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "Token",
   "chatapps_endpoint_hint": "Dán địa chỉ này vào trường Messaging endpoint ở trang Configuration của tài nguyên Azure Bot. Teams chỉ gọi được bot ở địa chỉ HTTPS công khai: dùng được nếu máy chủ của bạn được lưu trữ trực tuyến hoặc nằm sau một đường hầm, không dùng được nếu nó chỉ chạy trên máy tính này.",
   "chatapps_endpoint_path_hint": "Máy chủ không biết địa chỉ công khai của mình: hãy đặt địa chỉ công khai của máy chủ (https://…) trước đường dẫn này.",
+  "chatapps_hint": "Trò chuyện với bot từ một ứng dụng bạn đang dùng.",
   "chatapps_new_code": "Mã mới",
   "chatapps_not_listening": "Không lắng nghe: {{reason}}",
   "chatapps_pair_code": "Trong {{app}}, hãy gửi nội dung này cho ứng dụng bằng tin nhắn riêng. Mã có hiệu lực trong 15 phút và chỉ dùng được một lần.",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "Trò chuyện với bot từ Slack: tạo một ứng dụng tại api.slack.com/apps, bật Socket Mode, rồi dán Bot User OAuth Token (xoxb-) và App-Level Token (xapp-) có quyền connections:write vào đây.",
   "chatapps_slack_token_label": "Token của bot (xoxb-)",
   "chatapps_slack_tokens_first": "Hãy dán cả hai token của ứng dụng Slack trước.",
+  "chatapps_state_off": "Chưa kết nối",
+  "chatapps_state_on": "Đã kết nối",
+  "chatapps_state_problem": "Có sự cố",
+  "chatapps_state_waiting": "Đang chờ ghép đôi",
   "chatapps_teams_app_id_label": "Application ID (Microsoft App ID)",
   "chatapps_teams_connected": "Đã kết nối bot Azure {{name}}",
   "chatapps_teams_credentials_first": "Hãy nhập Application ID và client secret của bot Azure trước.",
   "chatapps_teams_intro": "Trò chuyện với bot từ Teams: tạo tài nguyên Azure Bot trong Azure (bật kênh Microsoft Teams), rồi nhập Application ID của ứng dụng và giá trị của client secret từ trang Certificates & secrets vào đây. Với bot một tenant, hãy nhập thêm Tenant ID; để trống nếu là bot đa tenant.",
   "chatapps_teams_problem": "Sự cố: {{reason}}",
   "chatapps_teams_secret_label": "Client secret",
-  "chatapps_teams_tenant_label": "Tenant ID (không bắt buộc)"
+  "chatapps_teams_tenant_label": "Tenant ID (không bắt buộc)",
+  "chatapps_title": "Ứng dụng trò chuyện"
 }

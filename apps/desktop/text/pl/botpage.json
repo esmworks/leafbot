@@ -46,7 +46,7 @@
   "botpage_limits_hint": "Gdy limit zostanie osiągnięty, bot nie rozpoczyna nowej pracy; rozpoczęta zostaje dokończona. Puste lub 0 oznacza brak limitu.",
   "botpage_manager": "Bot zarządzający",
   "botpage_manager_failed": "Bot został utworzony, ale nie udało się ustawić go jako menedżera: {{error}}",
-  "botpage_manager_hint": "Może czytać Twoje rozmowy z innymi botami.",
+  "botpage_manager_hint": "Może czytać Twoje rozmowy z innymi botami i zostaje przypięty na górze listy.",
   "botpage_memory": "Pamięć",
   "botpage_model": "Model",
   "botpage_model_hint": "Jeśli puste, domyślny model połączenia",

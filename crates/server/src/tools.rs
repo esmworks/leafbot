@@ -7,24 +7,13 @@ use crate::notes::{self, Scope};
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
 
-/// The tools that read and keep notes, offered only to a bot with memory.
-const MEMORY_TOOLS: &[&str] = &["memory_search", "memory_write", "memory_forget"];
-
-/// Whether `bot` keeps and reads notes.
-async fn remembers(app: &App, bot: &str) -> bool {
-    app.hub.bot(bot).await.ok().flatten().is_none_or(|(_, b)| b.memory != Some(false))
-}
-
-/// The tools offered to `caller`: the browser's and the computer's only when its bot has one, the notes' only when it
-/// has memory, and setting up bots only to a manager.
+/// The tools offered to `caller`: the browser's and the computer's only when its bot has one, and setting up bots only
+/// to a manager.
 pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     if app.hub.is_group_chat(&caller.chat) {
         return vec![];
     }
     let mut tools = always();
-    if !remembers(app, &caller.bot).await {
-        tools.retain(|t| !MEMORY_TOOLS.contains(&t.name));
-    }
     if crate::web_fetch::offered(app, &caller.bot).await {
         tools.push(crate::web_fetch::tool());
     }
@@ -431,9 +420,6 @@ async fn guard(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::
     // Also refused here, for a caller that reaches this without `/mcp` (see `mcp::serve`).
     if app.hub.is_group_chat(&caller.chat) {
         bail!("A group chat's bots have no tools.");
-    }
-    if MEMORY_TOOLS.contains(&name) && !remembers(app, &caller.bot).await {
-        bail!("This bot's memory is off: it keeps and reads no notes.");
     }
     // A chat that may only look is held here too: not every engine asks its gate before the server's own tools.
     if let Some(look) = crate::routine_trials::look_of_chat(app, &caller.chat).await?

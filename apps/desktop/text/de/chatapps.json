@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "Token",
   "chatapps_endpoint_hint": "Füge diese Adresse in das Feld „Messaging endpoint“ auf der Konfigurationsseite der Azure-Bot-Ressource ein. Teams kann einen Bot nur über eine öffentliche HTTPS-Adresse aufrufen: Das klappt, wenn dein Server gehostet ist oder hinter einem Tunnel liegt, nicht aber, wenn er nur auf diesem Computer läuft.",
   "chatapps_endpoint_path_hint": "Der Server kennt seine öffentliche Adresse nicht: Setze die öffentliche Adresse des Servers (https://…) vor diesen Pfad.",
+  "chatapps_hint": "Sprich mit dem Bot aus einer App, die du schon nutzt.",
   "chatapps_new_code": "Neuer Code",
   "chatapps_not_listening": "Hört nicht zu: {{reason}}",
   "chatapps_pair_code": "Sende der App in {{app}} dies als Direktnachricht. Der Code ist 15 Minuten gültig und funktioniert nur einmal.",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "Sprich mit dem Bot über Slack: Erstelle auf api.slack.com/apps eine App, aktiviere Socket Mode und füge hier das Bot User OAuth Token (xoxb-) und ein App-Level Token (xapp-) mit connections:write ein.",
   "chatapps_slack_token_label": "Bot-Token (xoxb-)",
   "chatapps_slack_tokens_first": "Füge zuerst beide Token der Slack-App ein.",
+  "chatapps_state_off": "Nicht verbunden",
+  "chatapps_state_on": "Verbunden",
+  "chatapps_state_problem": "Hat ein Problem",
+  "chatapps_state_waiting": "Wartet auf die Kopplung",
   "chatapps_teams_app_id_label": "Anwendungs-ID (Microsoft App ID)",
   "chatapps_teams_connected": "Azure-Bot {{name}} verbunden",
   "chatapps_teams_credentials_first": "Gib zuerst die Anwendungs-ID und das Client-Geheimnis des Azure-Bots ein.",
   "chatapps_teams_intro": "Sprich mit dem Bot über Teams: Erstelle in Azure eine Azure-Bot-Ressource (aktiviere den Kanal Microsoft Teams) und gib hier die Anwendungs-ID der App und den Wert des Client-Geheimnisses von der Seite „Certificates & secrets“ ein. Gib bei einem Bot für einen einzelnen Mandanten auch die Mandanten-ID an; bei einem Bot für mehrere Mandanten lass sie leer.",
   "chatapps_teams_problem": "Problem: {{reason}}",
   "chatapps_teams_secret_label": "Client-Geheimnis",
-  "chatapps_teams_tenant_label": "Mandanten-ID (optional)"
+  "chatapps_teams_tenant_label": "Mandanten-ID (optional)",
+  "chatapps_title": "Chat-Apps"
 }

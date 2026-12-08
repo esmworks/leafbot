@@ -46,7 +46,7 @@
   "botpage_limits_hint": "Khi đạt giới hạn, bot không bắt đầu việc mới; việc đang làm sẽ hoàn tất. Để trống hoặc 0 nghĩa là không giới hạn.",
   "botpage_manager": "Bot quản lý",
   "botpage_manager_failed": "Đã tạo bot nhưng không thể đặt làm người quản lý: {{error}}",
-  "botpage_manager_hint": "Nó có thể đọc các cuộc trò chuyện của bạn với những bot khác.",
+  "botpage_manager_hint": "Nó có thể đọc các cuộc trò chuyện của bạn với những bot khác và được ghim ở đầu danh sách.",
   "botpage_memory": "Bộ nhớ",
   "botpage_model": "Mô hình",
   "botpage_model_hint": "Nếu để trống, dùng mặc định của kết nối",

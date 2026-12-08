@@ -46,7 +46,7 @@
   "botpage_limits_hint": "达到上限后，机器人不会开始新的工作；进行中的工作会完成。留空或 0 表示不限。",
   "botpage_manager": "管理机器人",
   "botpage_manager_failed": "机器人已创建，但无法设为管理者：{{error}}",
-  "botpage_manager_hint": "它可以读取你与其他机器人的会话。",
+  "botpage_manager_hint": "它可以读取你与其他机器人的会话，并会固定在列表顶部。",
   "botpage_memory": "记忆",
   "botpage_model": "模型",
   "botpage_model_hint": "留空则使用连接的默认值",

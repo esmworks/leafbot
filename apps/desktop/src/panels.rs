@@ -55,12 +55,6 @@ pub struct BotPanel {
     pub computer_image: TextEdit,
     /// The folder the bot works in, as a full path on the server's computer; empty for its own.
     pub project_dir: TextEdit,
-    /// The bot keeps and reads no notes (its memory is off).
-    pub memory_off: bool,
-    /// The bot gets only the tools in `tools_allow`; and never those in `tools_exclude`. One name per line.
-    pub tools_only: bool,
-    pub tools_allow: TextEdit,
-    pub tools_exclude: TextEdit,
     /// The voice its replies are read aloud in; none for this computer's voice for the app's language.
     pub voice: Option<String>,
     pub voice_open: bool,
@@ -116,6 +110,8 @@ pub struct BotPanel {
     pub telegram: Option<Option<protocol::TelegramLink>>,
     pub telegram_token: TextEdit,
     pub telegram_qr: Option<crate::telegram::Qr>,
+    /// The chat app whose setup is open under its row, by its key; one at a time.
+    pub chat_app_open: Option<&'static str>,
     /// The bot's Slack, Discord and Teams links, read the same way.
     pub slack: ChatAppPanel,
     pub discord: ChatAppPanel,
@@ -563,14 +559,10 @@ impl Host {
             browser: bot.browser == Some(true),
             computer_image: edit(bot.computer_image.as_deref().unwrap_or("")),
             project_dir: edit(bot.project_dir.as_deref().unwrap_or("")),
-            memory_off: bot.memory == Some(false),
             voice: bot.voice.clone(),
             reports_to: bot.reports_to.clone(),
             reviewer: bot.reviewer.clone(),
             instructions_url: edit(bot.instructions_doc.as_ref().map_or("", |d| d.url.as_str())),
-            tools_only: bot.tools.as_ref().is_some_and(|t| t.only),
-            tools_allow: edit(&bot.tools.as_ref().map(|t| t.allow.join("\n")).unwrap_or_default()),
-            tools_exclude: edit(&bot.tools.as_ref().map(|t| t.exclude.join("\n")).unwrap_or_default()),
             model: edit(bot.model.as_deref().unwrap_or("")),
             effort: bot.effort.clone(),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),

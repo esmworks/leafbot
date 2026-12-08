@@ -433,7 +433,7 @@ async fn update_bot(
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
     let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
-        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.tools.is_some() || change.reports_to.is_some()
+        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.reports_to.is_some()
         || change.reviewer.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
@@ -477,25 +477,6 @@ async fn update_bot(
             let home = engine::platform::home().unwrap_or_default();
             let dir = crate::project_dir::check(written, &home, &app.config.data_dir).map_err(bad)?;
             change.project_dir = Some(dir.display().to_string());
-        }
-    }
-    if let Some(tools) = &mut change.tools {
-        for list in [&mut tools.allow, &mut tools.exclude] {
-            let mut seen = std::collections::HashSet::new();
-            list.retain_mut(|name| {
-                *name = name.trim().to_owned();
-                !name.is_empty() && seen.insert(name.clone())
-            });
-            if list.len() > protocol::ToolSelection::NAMES_MAX {
-                return Err(bad(Text::with(Key::ToolsTooMany, [("most", protocol::ToolSelection::NAMES_MAX.to_string())])));
-            }
-            if let Some(name) = list.iter().find(|n| !protocol::ToolSelection::valid_name(n)) {
-                return Err(bad(Text::with(Key::ToolsBadName, [("name", name.clone())])));
-            }
-        }
-        // An allow list counts only with `only`; kept without it, it would read as a choice the bot does not have.
-        if !tools.only {
-            tools.allow.clear();
         }
     }
     check_bot_fields(&change.avatar, &change.color, &change.description, &change.instructions, &change.model)?;
@@ -549,6 +530,10 @@ async fn update_bot(
             }
         }
     }
+    // A bot made a manager goes up among its owner's pinned faces, where the shield shows whose chats it may read.
+    if change.manager == Some(true) && current.manager != Some(true) {
+        pin_last(&app, &me.id, &bot).await?;
+    }
     // A document given is read at once, so the person sees what it says.
     if new_doc.is_some() {
         match crate::instructions_doc::check(&app, &bot).await {
@@ -560,7 +545,7 @@ async fn update_bot(
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
-    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some() || change.project_dir.is_some() || change.memory.is_some() || change.tools.is_some();
+    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some() || change.project_dir.is_some();
     if change.browser == Some(false) {
         app.browsers.close(&bot).await;
     }
@@ -588,6 +573,17 @@ async fn update_bot(
         return Ok(Json(protocol::Bot { group: None, project_dir: None, ..updated }));
     }
     Ok(Json(updated))
+}
+
+/// Pins `bot` last among `person`'s pinned bots, unless it is pinned already.
+async fn pin_last(app: &App, person: &str, bot: &str) -> anyhow::Result<()> {
+    let places = app.hub.places(person).await?;
+    if places.iter().any(|p| p.bot == bot && p.pinned) {
+        return Ok(());
+    }
+    let position = places.iter().filter(|p| p.pinned).map(|p| p.position + 1).max().unwrap_or(0);
+    app.hub.set_places(person, &[protocol::BotPlace { bot: bot.to_owned(), pinned: true, position }]).await?;
+    Ok(())
 }
 
 /// A bot as `me` sees it: where it works on its owner's computer, and the owner's sidebar, are the owner's.

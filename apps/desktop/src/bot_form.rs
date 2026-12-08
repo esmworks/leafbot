@@ -337,11 +337,6 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, manag
             .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
     )
     .children(reports_to(p, f, managers))
-    .child(
-        switch_card(p, "memory", t!("bot_form_memory"), t!("bot_form_memory_hint"), None, !f.memory_off)
-            .on_press(|s: &mut Host| s.bot_panel.memory_off = !s.bot_panel.memory_off),
-    )
-    .child(tools(p, f))
 }
 
 /// The manager bot it reports to, which answers the questions it asks; offered when the bot is not a manager itself
@@ -369,56 +364,6 @@ fn reports_to(p: &Pal, f: &BotPanel, managers: &[(String, String)]) -> Option<El
             s.bot_panel.reports_to = choices.iter().find(|(_, name)| name == chosen).and_then(|(id, _)| id.clone());
         });
     Some(labelled(p, "reports-to", t!("bot_form_reports_to"), Some(t!("bot_form_reports_to_hint"))).w(HALF_W).child(mounted(p, select)))
-}
-
-/// Which tools the bot gets: only those listed, when asked for, and never those excluded.
-fn tools(p: &Pal, f: &BotPanel) -> El {
-    let mut out = col().key("tools").w_full().gap(12.0).child(
-        switch_card(p, "tools-only", t!("bot_form_tools_only"), t!("bot_form_tools_hint"), None, f.tools_only)
-            .on_press(|s: &mut Host| s.bot_panel.tools_only = !s.bot_panel.tools_only),
-    );
-    if f.tools_only {
-        out = out.child(labelled(p, "tools-allow", t!("bot_form_tools_allow"), None).child(input(
-            p,
-            "tools-allow",
-            t!("bot_form_tools_allow"),
-            "Read\nmcp__openrustbot__memory_*\nmcp__gmail__search_threads",
-            &f.tools_allow,
-            true,
-            |s| &mut s.bot_panel.tools_allow,
-        )));
-    }
-    out.child(labelled(p, "tools-exclude", t!("bot_form_tools_exclude"), Some(t!("bot_form_tools_exclude_hint"))).child(
-        input(
-            p,
-            "tools-exclude",
-            t!("bot_form_tools_exclude"),
-            "Bash\nmcp__openrustbot__browser_*",
-            &f.tools_exclude,
-            true,
-            |s| &mut s.bot_panel.tools_exclude,
-        ),
-    ))
-}
-
-/// The tools the page picks: one name per line (or a comma between), as written; the server checks the names.
-pub(crate) fn tool_selection(f: &BotPanel) -> protocol::ToolSelection {
-    let names = |t: &TextEdit| -> Vec<String> {
-        let mut out: Vec<String> = vec![];
-        for name in t.text.split(['\n', ',']).map(str::trim).filter(|n| !n.is_empty()) {
-            if !out.iter().any(|o| o == name) {
-                out.push(name.to_owned());
-            }
-        }
-        out
-    };
-    let selection = protocol::ToolSelection { only: f.tools_only, allow: names(&f.tools_allow), exclude: names(&f.tools_exclude) };
-    // What the server keeps: no list when nothing is picked, and no allow list without `only`.
-    match (selection.only, selection.selects()) {
-        (_, false) => protocol::ToolSelection::default(),
-        (false, true) => protocol::ToolSelection { allow: vec![], ..selection },
-        (true, true) => selection,
-    }
 }
 
 /// Whether the bot works on its own or asks before a step, with what that means; nothing on an engine that cannot
@@ -587,10 +532,8 @@ pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
         effort: f.effort.clone(),
         browser: f.browser.then_some(true),
         computer_image: (!image.is_empty()).then(|| image.to_owned()),
-        memory: f.memory_off.then_some(false),
         reports_to: f.reports_to.clone().filter(|_| !f.manager),
         reviewer: f.reviewer.clone(),
-        tools: Some(tool_selection(f)).filter(|t| t.selects()),
         voice: f.voice.clone(),
         ..Default::default()
     };
@@ -654,21 +597,6 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_tool_lists_are_read_a_name_a_line_and_an_allow_list_counts_only_with_only() {
-        let lists = |only: bool, allow: &str, exclude: &str| BotPanel {
-            tools_only: only,
-            tools_allow: TextEdit::new(allow),
-            tools_exclude: TextEdit::new(exclude),
-            ..Default::default()
-        };
-        assert_eq!(tool_selection(&lists(false, "Read", "")), protocol::ToolSelection::default());
-        let picked = tool_selection(&lists(true, " Read\n\nmcp__gmail__*, Read ", "Bash\n"));
-        assert_eq!((picked.allow, picked.exclude), (vec!["Read".to_owned(), "mcp__gmail__*".to_owned()], vec!["Bash".to_owned()]));
-        let made = after_making(&lists(false, "Read", "Bash"));
-        assert_eq!(made[0].tools.as_ref().map(|t| (t.only, t.allow.len(), t.exclude.clone())), Some((false, 0, vec!["Bash".to_owned()])));
-    }
 
     #[test]
     fn a_new_bot_left_as_it_comes_sends_nothing_after_it_is_made() {

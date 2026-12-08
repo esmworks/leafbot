@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "Token",
   "chatapps_endpoint_hint": "Tempelkan alamat ini ke kolom Messaging endpoint di halaman Configuration pada resource Azure Bot. Teams hanya dapat memanggil bot di alamat HTTPS publik: ini berfungsi jika server Anda di-host atau berada di balik tunnel, tidak jika hanya berjalan di komputer ini.",
   "chatapps_endpoint_path_hint": "Server tidak mengetahui alamat publiknya: letakkan alamat publik server (https://…) di depan path ini.",
+  "chatapps_hint": "Bicara dengan bot dari aplikasi yang sudah Anda pakai.",
   "chatapps_new_code": "Kode baru",
   "chatapps_not_listening": "Tidak mendengarkan: {{reason}}",
   "chatapps_pair_code": "Di {{app}}, kirim ini ke aplikasi lewat pesan langsung. Kode berlaku 15 menit dan hanya bisa dipakai sekali.",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "Berbicara dengan bot dari Slack: buat aplikasi di api.slack.com/apps, aktifkan Socket Mode, lalu tempelkan Bot User OAuth Token (xoxb-) dan App-Level Token (xapp-) dengan connections:write di sini.",
   "chatapps_slack_token_label": "Token bot (xoxb-)",
   "chatapps_slack_tokens_first": "Tempelkan dulu kedua token aplikasi Slack.",
+  "chatapps_state_off": "Belum terhubung",
+  "chatapps_state_on": "Terhubung",
+  "chatapps_state_problem": "Ada masalah",
+  "chatapps_state_waiting": "Menunggu dipasangkan",
   "chatapps_teams_app_id_label": "ID aplikasi (Microsoft App ID)",
   "chatapps_teams_connected": "Bot Azure {{name}} terhubung",
   "chatapps_teams_credentials_first": "Masukkan dulu Application ID dan client secret bot Azure.",
   "chatapps_teams_intro": "Berbicara dengan bot dari Teams: buat resource Azure Bot di Azure (aktifkan kanal Microsoft Teams), lalu masukkan Application ID aplikasi dan nilai client secret dari halaman Certificates & secrets di sini. Untuk bot single-tenant, masukkan juga Tenant ID; kosongkan untuk bot multi-tenant.",
   "chatapps_teams_problem": "Masalah: {{reason}}",
   "chatapps_teams_secret_label": "Client secret",
-  "chatapps_teams_tenant_label": "Tenant ID (opsional)"
+  "chatapps_teams_tenant_label": "Tenant ID (opsional)",
+  "chatapps_title": "Aplikasi obrolan"
 }

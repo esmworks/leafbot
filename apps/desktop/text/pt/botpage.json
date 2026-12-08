@@ -46,7 +46,7 @@
   "botpage_limits_hint": "Quando o limite é atingido, o bot não inicia novo trabalho; o que está em andamento termina. Vazio ou 0 significa sem limite.",
   "botpage_manager": "Bot gerente",
   "botpage_manager_failed": "O bot foi criado, mas não foi possível torná-lo gerente: {{error}}",
-  "botpage_manager_hint": "Ele pode ler as suas conversas com os outros bots.",
+  "botpage_manager_hint": "Ele pode ler as suas conversas com os outros bots e fica fixado no topo da sua lista.",
   "botpage_memory": "Memória",
   "botpage_model": "Modelo",
   "botpage_model_hint": "Se vazio, o padrão da conexão",

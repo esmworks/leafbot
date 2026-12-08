@@ -46,7 +46,7 @@
   "botpage_limits_hint": "Une fois la limite atteinte, le bot ne démarre aucun nouveau travail ; le travail en cours se termine. Vide ou 0 signifie aucune limite.",
   "botpage_manager": "Bot gestionnaire",
   "botpage_manager_failed": "Le bot a été créé, mais n’a pas pu être nommé gestionnaire : {{error}}",
-  "botpage_manager_hint": "Il peut lire vos conversations avec vos autres bots.",
+  "botpage_manager_hint": "Il peut lire vos conversations avec vos autres bots et est épinglé en haut de votre liste.",
   "botpage_memory": "Mémoire",
   "botpage_model": "Modèle",
   "botpage_model_hint": "Si vide, celui par défaut de la connexion",

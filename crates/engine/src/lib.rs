@@ -138,11 +138,6 @@ pub struct ChatSetup {
     /// The working folder is a project of the person's, not one the server made: its own agent settings (hooks,
     /// permission rules) are not the bot's.
     pub project: bool,
-    /// The agent's own tools (not the MCP servers', which the server leaves out itself), by name or a name's start and
-    /// `*`: with `tools_only`, just those it names; never those in `tools_exclude`. An engine that cannot leave its own
-    /// tools out gives them all.
-    pub tools_only: Option<Vec<String>>,
-    pub tools_exclude: Vec<String>,
     /// A folder only the server reads, for files the agent is started with (mode 0700).
     pub private_dir: PathBuf,
     /// The agent's own session id. The first turn creates it, later processes resume it.

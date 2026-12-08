@@ -18,6 +18,13 @@ start.
 - Every bot has a browser and opens it when its work needs a page; the switch for it is gone from the bot's page.
   The bot's computer card, its image and how long it sleeps are gone too, and the instructions document and the
   project folder show only for a bot that already has one.
+- Every bot keeps and reads notes: the memory switch is gone, and a bot that had it off has its memory back. The
+  bot's own tool lists ("only the tools listed", "tools it never gets") are gone too, with the API fields `memory`
+  and `tools`: which bots use a connection's tools is chosen on the connection, in one place.
+- A bot made a manager is pinned at the top of its owner's list, where its shield shows whose chats it may read.
+  Unpinned, it stays a manager.
+- The bot page's chat apps (Telegram, Slack, Discord, Teams) are a row each under one heading, saying whether the
+  app is connected; a row opens to set the app up, one at a time, instead of four forms standing open.
 
 ### Fixed
 

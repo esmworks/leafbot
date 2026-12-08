@@ -443,12 +443,6 @@ pub struct Bot {
     /// only to the owner.
     #[serde(default)]
     pub project_dir: Option<String>,
-    /// `false` when the bot keeps no notes and reads none, its person's included; none when it does (the default).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory: Option<bool>,
-    /// Which tools the bot is given; none for every tool.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tools: Option<ToolSelection>,
     /// The voice its replies are read aloud in, as the reading device names it (macOS `say -v`); none, or one the
     /// device does not have, reads in the device's voice for the app's language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -497,49 +491,6 @@ pub struct InstructionsDoc {
 #[serde(rename_all = "camelCase")]
 pub struct AcceptInstructions {
     pub expected: String,
-}
-
-/// Which tools a bot is given. Fewer tools leave a small model room to work and keep a bot to its job.
-///
-/// Tools are named as approval cards name them: an agent's own tool by its name (`Read`, `Bash`), a connection's as
-/// `mcp__<slug>__<tool>`, and the server's own as `mcp__openrustbot__<tool>`. A name ending in `*` takes every tool it
-/// starts (`mcp__gmail__*`). With `only`, the bot gets just the tools in `allow`; without it, every tool but those in
-/// `exclude`. `exclude` wins over `allow`.
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolSelection {
-    #[serde(default)]
-    pub only: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub allow: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub exclude: Vec<String>,
-}
-
-impl ToolSelection {
-    /// The longest name, and the most names in one list.
-    pub const NAME_MAX: usize = 300;
-    pub const NAMES_MAX: usize = 256;
-
-    /// Whether `name` is a tool name or a name's start followed by `*`.
-    pub fn valid_name(name: &str) -> bool {
-        let stem = name.strip_suffix('*').unwrap_or(name);
-        !name.is_empty() && name.len() <= Self::NAME_MAX && stem.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
-    }
-
-    /// Whether it changes anything: the default gives every tool.
-    pub fn selects(&self) -> bool {
-        self.only || !self.exclude.is_empty()
-    }
-
-    /// Whether the bot gets the tool named `name`.
-    pub fn picks(&self, name: &str) -> bool {
-        let matches = |pattern: &String| match pattern.strip_suffix('*') {
-            Some(stem) => name.starts_with(stem),
-            None => pattern == name,
-        };
-        !self.exclude.iter().any(matches) && (!self.only || self.allow.iter().any(matches))
-    }
 }
 
 /// What a person a bot is shared with may do with it.
@@ -702,12 +653,6 @@ pub struct UpdateBot {
     /// administers the server sets it.
     #[serde(default)]
     pub project_dir: Option<String>,
-    /// Turns the bot's notes on (true) or off (false). Anyone who may edit the bot.
-    #[serde(default)]
-    pub memory: Option<bool>,
-    /// Replaces which tools the bot is given; one that selects nothing gives it every tool again. The owner's alone.
-    #[serde(default)]
-    pub tools: Option<ToolSelection>,
     /// The voice its replies are read aloud in; empty for the device's own. Anyone who may edit the bot.
     #[serde(default)]
     pub voice: Option<String>,
@@ -1679,23 +1624,6 @@ pub use library::{Library, LibraryItem, LibraryKind};
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_tool_selection_gives_the_listed_tools_and_never_the_excluded_ones() {
-        let all = ToolSelection::default();
-        assert!(!all.selects() && all.picks("Bash"));
-        let only = ToolSelection { only: true, allow: vec!["Read".into(), "mcp__gmail__*".into()], exclude: vec!["mcp__gmail__send".into()] };
-        assert!(only.picks("Read") && only.picks("mcp__gmail__search") && !only.picks("Bash"));
-        assert!(!only.picks("mcp__gmail__send"), "excluded wins");
-        let but = ToolSelection { exclude: vec!["mcp__openrustbot__browser_*".into()], ..Default::default() };
-        assert!(but.selects() && but.picks("Bash") && !but.picks("mcp__openrustbot__browser_open"));
-        for good in ["Bash", "mcp__gmail__*", "a.b-c_d", "*"] {
-            assert!(ToolSelection::valid_name(good), "{good}");
-        }
-        for bad in ["", "Bash(git *)", "mcp__*__send", "a b", "**"] {
-            assert!(!ToolSelection::valid_name(bad), "{bad}");
-        }
-    }
 
     #[test]
     fn unknown_types_are_read_not_rejected() {

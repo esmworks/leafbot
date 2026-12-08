@@ -142,26 +142,16 @@ async fn listed(s: &Server, key: &str) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_bot_with_memory_off_is_given_no_notes_and_no_tools_to_keep_them() {
+async fn every_bot_keeps_its_notes_even_when_an_older_app_asks_to_turn_memory_off() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let chat = s.chat().await;
     let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
     let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "memory": false }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
     assert!(listed(&s, &key).await.contains(&"memory_write".to_owned()));
     let (failed, said) = call(&s, &key, "memory_write", json!({ "text": "Ada çayı şekersiz içer.", "about": "person" })).await;
     assert!(!failed, "{said}");
-
-    let (status, body) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "memory": false }).to_string()), &[]).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().memory, Some(false));
-    let names = listed(&s, &key).await;
-    assert!(!names.iter().any(|n| n.starts_with("memory_")), "{names:?}");
-    let (failed, said) = call(&s, &key, "memory_search", json!({ "query": "çay" })).await;
-    assert!(failed, "a call made anyway is refused: {said}");
-
-    let (status, body) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "memory": true }).to_string()), &[]).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().memory, None, "on is the default, sent as nothing");
     s.shutdown().await;
 }

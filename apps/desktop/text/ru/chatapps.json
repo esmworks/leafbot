@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "Токен",
   "chatapps_endpoint_hint": "Вставьте этот адрес в поле Messaging endpoint на странице Configuration ресурса Azure Bot. Teams может обращаться к боту только по публичному HTTPS-адресу: это работает, если ваш сервер размещён в сети или за туннелем, но не если он запущен только на этом компьютере.",
   "chatapps_endpoint_path_hint": "Сервер не знает своего публичного адреса: допишите перед этим путём публичный адрес сервера (https://…).",
+  "chatapps_hint": "Пишите боту из приложения, которым уже пользуетесь.",
   "chatapps_new_code": "Новый код",
   "chatapps_not_listening": "Не слушает: {{reason}}",
   "chatapps_pair_code": "Отправьте это приложению в личном сообщении в {{app}}. Код действует 15 минут и срабатывает один раз.",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "Общайтесь с ботом из Slack: создайте приложение на api.slack.com/apps, включите Socket Mode и вставьте сюда Bot User OAuth Token (xoxb-) и App-Level Token (xapp-) с правом connections:write.",
   "chatapps_slack_token_label": "Токен бота (xoxb-)",
   "chatapps_slack_tokens_first": "Сначала вставьте оба токена приложения Slack.",
+  "chatapps_state_off": "Не подключено",
+  "chatapps_state_on": "Подключено",
+  "chatapps_state_problem": "Есть проблема",
+  "chatapps_state_waiting": "Ждёт привязки",
   "chatapps_teams_app_id_label": "ID приложения (Microsoft App ID)",
   "chatapps_teams_connected": "Бот Azure {{name}} подключён",
   "chatapps_teams_credentials_first": "Сначала введите ID приложения и секрет клиента бота Azure.",
   "chatapps_teams_intro": "Общайтесь с ботом из Teams: создайте в Azure ресурс Azure Bot (включите канал Microsoft Teams) и введите сюда ID приложения и значение секрета клиента со страницы Certificates & secrets. Для бота с одним арендатором введите ещё и Tenant ID; для мультитенантного бота оставьте поле пустым.",
   "chatapps_teams_problem": "Проблема: {{reason}}",
   "chatapps_teams_secret_label": "Секрет клиента",
-  "chatapps_teams_tenant_label": "Tenant ID (необязательно)"
+  "chatapps_teams_tenant_label": "Tenant ID (необязательно)",
+  "chatapps_title": "Мессенджеры"
 }

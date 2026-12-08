@@ -506,8 +506,6 @@ mod tests {
             computer: None,
             computer_image: None,
             project_dir: None,
-            memory: None,
-            tools: None,
             voice: None,
             instructions_doc: None,
             reports_to: None,

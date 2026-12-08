@@ -9,6 +9,7 @@
   "chatapps_discord_token_label": "Token",
   "chatapps_endpoint_hint": "把这个地址粘贴到 Azure Bot 资源 Configuration 页面的 Messaging endpoint 字段中。Teams 只能调用公网 HTTPS 地址上的机器人：如果你的服务器是托管的或在隧道之后就可以，如果它只在这台电脑上运行则不行。",
   "chatapps_endpoint_path_hint": "服务器不知道自己的公网地址：请把服务器的公网地址（https://…）放在这个路径前面。",
+  "chatapps_hint": "在你已经在用的应用里和机器人对话。",
   "chatapps_new_code": "新配对码",
   "chatapps_not_listening": "未在监听：{{reason}}",
   "chatapps_pair_code": "在 {{app}} 中，通过私信把这段内容发送给应用。配对码有效期为 15 分钟，只能使用一次。",
@@ -19,11 +20,16 @@
   "chatapps_slack_intro": "在 Slack 中与机器人对话：在 api.slack.com/apps 创建应用，打开 Socket Mode，然后把 Bot User OAuth Token (xoxb-) 和具有 connections:write 的 App-Level Token (xapp-) 粘贴到这里。",
   "chatapps_slack_token_label": "机器人 token (xoxb-)",
   "chatapps_slack_tokens_first": "请先粘贴 Slack 应用的两个 token。",
+  "chatapps_state_off": "未连接",
+  "chatapps_state_on": "已连接",
+  "chatapps_state_problem": "出了问题",
+  "chatapps_state_waiting": "等待配对",
   "chatapps_teams_app_id_label": "Application ID (Microsoft App ID)",
   "chatapps_teams_connected": "已连接 Azure 机器人 {{name}}",
   "chatapps_teams_credentials_first": "请先输入 Azure 机器人的 Application ID 和 client secret。",
   "chatapps_teams_intro": "在 Teams 中与机器人对话：在 Azure 中创建 Azure Bot 资源（启用 Microsoft Teams 渠道），然后把应用的 Application ID 和 Certificates & secrets 页面中 client secret 的值输入到这里。单租户机器人还需输入 Tenant ID；多租户机器人请留空。",
   "chatapps_teams_problem": "问题：{{reason}}",
   "chatapps_teams_secret_label": "Client secret",
-  "chatapps_teams_tenant_label": "Tenant ID（可选）"
+  "chatapps_teams_tenant_label": "Tenant ID（可选）",
+  "chatapps_title": "聊天应用"
 }
