@@ -216,21 +216,26 @@ pub(crate) fn tls() -> anyhow::Result<std::sync::Arc<rustls::ClientConfig>> {
     if let Some(c) = CONFIG.get() {
         return Ok(c.clone());
     }
-    let mut roots = rustls::RootCertStore::empty();
-    for cert in rustls_native_certs::load_native_certs().certs {
-        let _ = roots.add(cert);
-    }
-    // Said here rather than as every connection failing: a container image without its CA bundle has none.
-    anyhow::ensure!(!roots.is_empty(), "no root certificates were found on this machine (is ca-certificates installed?)");
     // ring, which WebRTC already brings, rather than a second C-built provider. It has no post-quantum key exchange,
     // which rustls now warns of; the socket carries only the handshake, and the connection it sets up is DTLS of
     // its own.
     #[allow(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
-    let config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(provider))
-        .with_safe_default_protocol_versions()?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+    let builder = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(provider)).with_safe_default_protocol_versions()?;
+    // An iPhone has no root certificates in files to read; its system checks the chain instead.
+    #[cfg(target_os = "ios")]
+    let builder = rustls_platform_verifier::BuilderVerifierExt::with_platform_verifier(builder)?;
+    #[cfg(not(target_os = "ios"))]
+    let builder = {
+        let mut roots = rustls::RootCertStore::empty();
+        for cert in rustls_native_certs::load_native_certs().certs {
+            let _ = roots.add(cert);
+        }
+        // Said here rather than as every connection failing: a container image without its CA bundle has none.
+        anyhow::ensure!(!roots.is_empty(), "no root certificates were found on this machine (is ca-certificates installed?)");
+        builder.with_root_certificates(roots)
+    };
+    let config = builder.with_no_client_auth();
     Ok(CONFIG.get_or_init(|| std::sync::Arc::new(config)).clone())
 }
 

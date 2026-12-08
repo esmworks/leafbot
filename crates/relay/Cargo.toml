@@ -27,6 +27,10 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 webrtc = "0.21.2"
 
+# An iPhone keeps its trusted roots in the system, not in files: the system checks the certificates there.
+[target.'cfg(target_os = "ios")'.dependencies]
+rustls-platform-verifier = "0.7"
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 

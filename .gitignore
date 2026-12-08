@@ -7,6 +7,7 @@
 target/
 /apps/ios/build/
 /apps/ios/*.xcodeproj/
+/apps/ios/Tunnel.xcframework/
 .build/
 DerivedData/
 
