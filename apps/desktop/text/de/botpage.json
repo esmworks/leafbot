@@ -99,6 +99,7 @@
   "botpage_spent_today_limit": "Heute {{spent}} / {{limit}}",
   "botpage_tab_avatar": "Avatar",
   "botpage_tab_describe": "Beschreiben",
+  "botpage_tab_shape": "Form",
   "botpage_tab_upload": "Hochladen",
   "botpage_unsaved_title": "Änderungen nicht gespeichert",
   "botpage_unsaved_words": "Nicht gespeicherte Änderungen verwerfen?"

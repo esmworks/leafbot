@@ -101,6 +101,7 @@
   "botpage_spent_today_limit": "Today {{spent}} / {{limit}}",
   "botpage_tab_avatar": "Avatar",
   "botpage_tab_describe": "Describe",
+  "botpage_tab_shape": "Shape",
   "botpage_tab_upload": "Upload",
   "botpage_unsaved_title": "Changes not saved",
   "botpage_unsaved_words": "Discard the unsaved changes?"

@@ -2489,6 +2489,71 @@ public struct ComputerStatus: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/bots/{bot}/library`.
+public struct Library: Codable, Sendable, Equatable {
+    public var items: [LibraryItem]
+
+    public init(items: [LibraryItem]) {
+        self.items = items
+    }
+}
+
+/// One entry of `GET /api/bots/{bot}/library`.
+public struct LibraryItem: Codable, Sendable, Equatable {
+    public var kind: LibraryKind
+    /// The file's name, or the page's title.
+    public var name: String
+    /// The bot made it (a picture it took, a page); otherwise the person sent it.
+    public var byBot: Bool
+    /// The chat it is in; none for a file of the bot's folder outside the folders of chats.
+    public var chat: String?
+    /// When it was sent or made, in milliseconds since 1970.
+    public var at: Int64
+    /// A file's id, type and size; for a file of the bot's folder the id is its path there, parts split by `/`.
+    public var file: FileInfo?
+    /// Where a page opens, a path on the server.
+    public var link: String?
+
+    public init(kind: LibraryKind, name: String, byBot: Bool, chat: String? = nil, at: Int64, file: FileInfo? = nil, link: String? = nil) {
+        self.kind = kind
+        self.name = name
+        self.byBot = byBot
+        self.chat = chat
+        self.at = at
+        self.file = file
+        self.link = link
+    }
+}
+
+/// What an entry of the library is.
+public enum LibraryKind: Codable, Sendable, Equatable {
+    case file
+    case page
+    case folder
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "file": self = .file
+        case "page": self = .page
+        case "folder": self = .folder
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .file: try c.encode("file")
+        case .page: try c.encode("page")
+        case .folder: try c.encode("folder")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
 /// `POST /api/bots/{bot}/computer/control`: the viewer takes the mouse and keyboard, or gives them back. A viewer
 /// takes them only while its screen is open, and gives them back when it closes.
 public struct ComputerControl: Codable, Sendable, Equatable {

@@ -1,0 +1,17 @@
+{
+  "library_all": "Tout",
+  "library_by_you": "envoyé par vous",
+  "library_files": "Fichiers",
+  "library_find": "Rechercher",
+  "library_media": "Médias",
+  "library_more": "Afficher plus",
+  "library_no_match": "Aucun résultat.",
+  "library_none": "Pas encore de fichiers ni de pages dans vos discussions avec ce bot.",
+  "library_older": "Plus ancien",
+  "library_open": "Ouvrir {{name}}",
+  "library_page": "Page",
+  "library_pages": "Pages",
+  "library_save": "Enregistrer {{name}}",
+  "library_today": "Aujourd’hui",
+  "library_week": "Cette semaine"
+}

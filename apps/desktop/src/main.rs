@@ -61,6 +61,7 @@ mod discover_apps;
 mod discover_bots;
 mod discover_skills;
 mod logos;
+mod library;
 mod mascots;
 mod doing;
 mod find;
@@ -278,10 +279,10 @@ struct Host {
     seen: std::collections::HashMap<String, i64>,
     /// Words written before the app started are not new to whoever opens it.
     started_ms: i64,
-    /// The open bot's notes, for its panel.
-    panel_notes: Option<(String, protocol::Notes)>,
-    /// The bot whose notes were last asked for.
-    notes_asked: Option<String>,
+    /// The open bot's library, for its panel.
+    shelf: library::Shelf,
+    /// The bot whose panel was last filled.
+    panel_asked: Option<String>,
     /// The menu a right press on the list opened.
     menu: Option<ui::OpenMenu>,
     /// Where a dragged bot would land, for the line drawn there; and whether one is being dragged.
@@ -457,8 +458,8 @@ impl Host {
             stray_edit: TextEdit::new(""),
             seen: Default::default(),
             started_ms: now_ms(),
-            panel_notes: None,
-            notes_asked: None,
+            shelf: Default::default(),
+            panel_asked: None,
             menu: None,
             drop_at: None,
             dragging: None,
@@ -610,7 +611,7 @@ impl Host {
         if !self.track_entry() {
             self.mark_seen();
         }
-        self.ask_panel_notes();
+        self.ask_panel();
         self.rebuild();
     }
 
@@ -970,13 +971,13 @@ impl Host {
             }
         }
         self.mark_seen();
-        self.ask_panel_notes();
+        self.ask_panel();
         self.rebuild();
         if stream { Drained::Stream } else { Drained::Other }
     }
 
-    /// The panel shows the open bot's notes: asks for them whenever another bot's chat comes up.
-    fn ask_panel_notes(&mut self) {
+    /// The panel shows the open bot's skills and library: asks for them whenever another bot's chat comes up.
+    fn ask_panel(&mut self) {
         // The proposals are read again whenever the server says they changed.
         let version = self.store.skill_suggestions_changes();
         if self.suggestions_version != Some(version) {
@@ -984,20 +985,21 @@ impl Host {
             self.load_suggestions();
         }
         let open = self.open_bot_id().map(str::to_owned);
-        if open != self.notes_asked {
-            self.panel_notes = None;
+        if open != self.panel_asked {
             self.panel_skills = None;
             // The box belongs to the bot that was open; the first bot shown after start keeps one opened for it.
-            if self.notes_asked.is_some() {
+            if self.panel_asked.is_some() {
                 self.skills_open = false;
                 self.skill_form = None;
                 self.suggestion_form = None;
             }
             if let Some(bot) = &open {
-                self.load_notes(Some(bot.clone()));
                 self.load_skills(bot.clone());
+                if self.prefs.library {
+                    self.load_library(bot.clone());
+                }
             }
-            self.notes_asked = open;
+            self.panel_asked = open;
         }
     }
 
@@ -1047,11 +1049,11 @@ impl Host {
 
     /// Fetches a file sent in the chat and opens it with the app the computer opens such files with, or saves it
     /// to Downloads and shows it in the Finder.
-    fn fetch_file(&self, id: String, name: String, save: bool) {
+    fn fetch_file(&self, source: file_preview::Source, name: String, save: bool) {
         let api = self.api.clone();
         self.spawn(async move {
             let run = async {
-                let at = file_preview::fetch(&api, &id, &name, save).await?;
+                let at = file_preview::fetch(&api, &source, &name, save).await?;
                 if save {
                     crate::system_open::reveal(&at)?;
                 } else {

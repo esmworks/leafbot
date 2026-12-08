@@ -1,0 +1,17 @@
+{
+  "library_all": "全部",
+  "library_by_you": "由你发送",
+  "library_files": "文件",
+  "library_find": "搜索",
+  "library_media": "媒体",
+  "library_more": "显示更多",
+  "library_no_match": "没有匹配的结果。",
+  "library_none": "你与这个机器人的聊天中还没有文件或页面。",
+  "library_older": "更早",
+  "library_open": "打开 {{name}}",
+  "library_page": "页面",
+  "library_pages": "页面",
+  "library_save": "保存 {{name}}",
+  "library_today": "今天",
+  "library_week": "本周"
+}

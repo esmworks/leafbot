@@ -99,6 +99,7 @@
   "botpage_spent_today_limit": "आज {{spent}} / {{limit}}",
   "botpage_tab_avatar": "अवतार",
   "botpage_tab_describe": "वर्णन",
+  "botpage_tab_shape": "आकृति",
   "botpage_tab_upload": "अपलोड करें",
   "botpage_unsaved_title": "बदलाव सहेजे नहीं गए",
   "botpage_unsaved_words": "जो बदलाव आपने सहेजे नहीं हैं उन्हें छोड़ दें?"

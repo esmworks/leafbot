@@ -1,0 +1,17 @@
+{
+  "library_all": "Semua",
+  "library_by_you": "dikirim oleh Anda",
+  "library_files": "File",
+  "library_find": "Cari",
+  "library_media": "Media",
+  "library_more": "Tampilkan lebih banyak",
+  "library_no_match": "Tidak ada yang cocok.",
+  "library_none": "Belum ada file atau halaman di obrolan Anda dengan bot ini.",
+  "library_older": "Lebih lama",
+  "library_open": "Buka {{name}}",
+  "library_page": "Halaman",
+  "library_pages": "Halaman",
+  "library_save": "Simpan {{name}}",
+  "library_today": "Hari ini",
+  "library_week": "Minggu ini"
+}

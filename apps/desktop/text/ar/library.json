@@ -1,0 +1,17 @@
+{
+  "library_all": "الكل",
+  "library_by_you": "أرسلتَه",
+  "library_files": "الملفات",
+  "library_find": "بحث",
+  "library_media": "الوسائط",
+  "library_more": "عرض المزيد",
+  "library_no_match": "لا توجد نتائج.",
+  "library_none": "لا توجد ملفات أو صفحات في محادثاتك مع هذا البوت بعد.",
+  "library_older": "أقدم",
+  "library_open": "فتح {{name}}",
+  "library_page": "صفحة",
+  "library_pages": "الصفحات",
+  "library_save": "حفظ {{name}}",
+  "library_today": "اليوم",
+  "library_week": "هذا الأسبوع"
+}

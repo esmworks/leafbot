@@ -1,0 +1,17 @@
+{
+  "library_all": "Alle",
+  "library_by_you": "von dir",
+  "library_files": "Dateien",
+  "library_find": "Suchen",
+  "library_media": "Medien",
+  "library_more": "Mehr anzeigen",
+  "library_no_match": "Nichts gefunden.",
+  "library_none": "In deinen Chats mit diesem Bot gibt es noch keine Dateien oder Seiten.",
+  "library_older": "Älter",
+  "library_open": "{{name}} öffnen",
+  "library_page": "Seite",
+  "library_pages": "Seiten",
+  "library_save": "{{name}} speichern",
+  "library_today": "Heute",
+  "library_week": "Diese Woche"
+}

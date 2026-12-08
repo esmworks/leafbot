@@ -1,0 +1,17 @@
+{
+  "library_all": "Tất cả",
+  "library_by_you": "bạn đã gửi",
+  "library_files": "Tệp",
+  "library_find": "Tìm kiếm",
+  "library_media": "Phương tiện",
+  "library_more": "Hiển thị thêm",
+  "library_no_match": "Không có kết quả.",
+  "library_none": "Chưa có tệp hay trang nào trong các cuộc trò chuyện của bạn với bot này.",
+  "library_older": "Cũ hơn",
+  "library_open": "Mở {{name}}",
+  "library_page": "Trang",
+  "library_pages": "Trang",
+  "library_save": "Lưu {{name}}",
+  "library_today": "Hôm nay",
+  "library_week": "Tuần này"
+}

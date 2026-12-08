@@ -1565,6 +1565,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<BrowserStatus>();
     generator.subschema_for::<ComputerStatus>();
     generator.subschema_for::<ComputerState>();
+    generator.subschema_for::<Library>();
     generator.subschema_for::<ComputerControl>();
     generator.subschema_for::<EditGroup>();
     generator.subschema_for::<SetPlaces>();
@@ -1663,10 +1664,12 @@ pub fn schema() -> serde_json::Value {
 
 pub mod account;
 pub mod computer;
+pub mod library;
 pub mod subscription;
 pub mod swift;
 
 pub use computer::{ComputerControl, ComputerPhase, ComputerState};
+pub use library::{Library, LibraryItem, LibraryKind};
 
 #[cfg(test)]
 mod tests {

@@ -1,0 +1,17 @@
+{
+  "library_all": "Wszystko",
+  "library_by_you": "wysłane przez ciebie",
+  "library_files": "Pliki",
+  "library_find": "Szukaj",
+  "library_media": "Multimedia",
+  "library_more": "Pokaż więcej",
+  "library_no_match": "Brak wyników.",
+  "library_none": "W twoich czatach z tym botem nie ma jeszcze plików ani stron.",
+  "library_older": "Starsze",
+  "library_open": "Otwórz {{name}}",
+  "library_page": "Strona",
+  "library_pages": "Strony",
+  "library_save": "Zapisz {{name}}",
+  "library_today": "Dzisiaj",
+  "library_week": "Ten tydzień"
+}

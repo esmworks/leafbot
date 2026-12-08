@@ -24,6 +24,10 @@ use crate::{Host, Incoming};
 
 const SCREEN_W: f32 = protocol::computer::SCREEN_WIDTH as f32;
 const SCREEN_H: f32 = protocol::computer::SCREEN_HEIGHT as f32;
+/// How long after its screen drops the server is asked how the computer is.
+const CHECK_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+/// The least time between two screens opened again on their own.
+const REOPEN_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 /// Wheel travel, in points, that makes one notch on the computer.
 const NOTCH: f32 = 40.0;
 
@@ -99,6 +103,8 @@ pub struct Desk {
     /// When it was last asked. It is asked again after a while: a request that failed leaves no answer, and a
     /// server can gain or lose what runs its computers while the app stays open.
     asked: Cell<Option<std::time::Instant>>,
+    /// When a dropped screen was last opened again on its own, so one that keeps dropping is not opened in a loop.
+    reopened: Cell<Option<std::time::Instant>>,
 }
 
 impl Default for Desk {
@@ -116,6 +122,7 @@ impl Default for Desk {
             card_shown: Cell::new(false),
             available: Cell::new(None),
             asked: Cell::new(None),
+            reopened: Cell::new(None),
         }
     }
 }
@@ -274,12 +281,51 @@ impl Host {
     }
 
     pub(crate) fn screen_link(&mut self, id: u64, state: LinkState) {
+        let mut check = None;
         if let Some(link) = self.desk.link.borrow_mut().as_mut().filter(|l| l.id == id) {
-            link.state = state;
+            if state == LinkState::Lost {
+                // A screen also drops when its computer goes to sleep, and the word of that on the live feed can come
+                // late or not at all, so the server is asked how the computer is before the drop is shown. One that
+                // was live shows as connecting meanwhile: it is opened again if the computer still runs.
+                let was_live = link.state == LinkState::Live;
+                link.state = if was_live { LinkState::Connecting } else { LinkState::Lost };
+                check = Some((link.bot.clone(), was_live));
+            } else {
+                link.state = state;
+            }
         }
         if state == LinkState::Lost {
             self.desk.buttons = 0;
         }
+        if let Some((bot, was_live)) = check {
+            let api = self.api.clone();
+            self.job(async move {
+                // A moment for the server to finish what closed the screen, such as stopping the computer.
+                tokio::time::sleep(CHECK_AFTER).await;
+                Ok(Loaded::ScreenChecked(id, api.computer(&bot).await.ok(), was_live))
+            });
+        }
+    }
+
+    /// What the server said of the computer after its screen dropped: one asleep shows asleep, one still on is opened
+    /// again if its screen had been live (not twice in `REOPEN_EVERY`), and otherwise the drop is shown with a way to
+    /// try again.
+    pub(crate) fn screen_checked(&mut self, id: u64, state: Option<ComputerState>, was_live: bool) {
+        let Some(bot) = self.desk.link.borrow().as_ref().filter(|l| l.id == id).map(|l| l.bot.clone()) else { return };
+        if let Some(state) = state {
+            self.store.set_computer(state);
+        }
+        let on = screen_on(&state_of(self, &bot));
+        let again = was_live && self.desk.reopened.get().is_none_or(|at| at.elapsed() >= REOPEN_EVERY);
+        if on && again {
+            self.desk.reopened.set(Some(std::time::Instant::now()));
+        }
+        if !on || again {
+            *self.desk.link.borrow_mut() = None;
+        } else if let Some(link) = self.desk.link.borrow_mut().as_mut() {
+            link.state = LinkState::Lost;
+        }
+        self.desk_sync();
     }
 
     pub(crate) fn computer_loaded(&mut self, state: ComputerState) {

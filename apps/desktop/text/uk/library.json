@@ -1,0 +1,17 @@
+{
+  "library_all": "Усе",
+  "library_by_you": "надіслано вами",
+  "library_files": "Файли",
+  "library_find": "Пошук",
+  "library_media": "Медіа",
+  "library_more": "Показати більше",
+  "library_no_match": "Нічого не знайдено.",
+  "library_none": "У ваших чатах із цим ботом ще немає файлів і сторінок.",
+  "library_older": "Раніше",
+  "library_open": "Відкрити {{name}}",
+  "library_page": "Сторінка",
+  "library_pages": "Сторінки",
+  "library_save": "Зберегти {{name}}",
+  "library_today": "Сьогодні",
+  "library_week": "Цього тижня"
+}

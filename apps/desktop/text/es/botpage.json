@@ -99,6 +99,7 @@
   "botpage_spent_today_limit": "Hoy {{spent}} / {{limit}}",
   "botpage_tab_avatar": "Avatar",
   "botpage_tab_describe": "Describir",
+  "botpage_tab_shape": "Forma",
   "botpage_tab_upload": "Subir",
   "botpage_unsaved_title": "Cambios sin guardar",
   "botpage_unsaved_words": "¿Descartar los cambios sin guardar?"

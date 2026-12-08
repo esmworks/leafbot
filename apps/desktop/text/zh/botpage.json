@@ -99,6 +99,7 @@
   "botpage_spent_today_limit": "今天 {{spent}} / {{limit}}",
   "botpage_tab_avatar": "头像",
   "botpage_tab_describe": "描述",
+  "botpage_tab_shape": "形状",
   "botpage_tab_upload": "上传",
   "botpage_unsaved_title": "更改未保存",
   "botpage_unsaved_words": "放弃未保存的更改？"

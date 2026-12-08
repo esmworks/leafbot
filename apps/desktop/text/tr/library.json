@@ -1,0 +1,17 @@
+{
+  "library_all": "Tümü",
+  "library_by_you": "sizden",
+  "library_files": "Dosyalar",
+  "library_find": "Ara",
+  "library_media": "Medya",
+  "library_more": "Daha fazla göster",
+  "library_no_match": "Uyan bir şey yok.",
+  "library_none": "Bu botla sohbetlerinizde henüz dosya ya da sayfa yok.",
+  "library_older": "Daha eski",
+  "library_open": "{{name}} aç",
+  "library_page": "Sayfa",
+  "library_pages": "Sayfalar",
+  "library_save": "{{name}} kaydet",
+  "library_today": "Bugün",
+  "library_week": "Bu hafta"
+}

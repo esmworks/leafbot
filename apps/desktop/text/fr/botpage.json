@@ -99,6 +99,7 @@
   "botpage_spent_today_limit": "Aujourd’hui {{spent}} / {{limit}}",
   "botpage_tab_avatar": "Avatar",
   "botpage_tab_describe": "Décrire",
+  "botpage_tab_shape": "Forme",
   "botpage_tab_upload": "Importer",
   "botpage_unsaved_title": "Modifications non enregistrées",
   "botpage_unsaved_words": "Abandonner les modifications non enregistrées ?"

@@ -29,6 +29,10 @@ pub(super) async fn own_computer(app: &App, caller: &Caller, bot: &str) -> Resul
 /// `GET /api/bots/{bot}/computer`
 pub async fn state(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(bot): Path<String>) -> Result<Json<ComputerState>, Failure> {
     own_computer(&app, &caller, &bot).await?;
+    // An app asks after the screen dropped: a computer stopped behind the server's back is found here and shown asleep.
+    if app.computers.is_running(&bot) {
+        still_running(&app, &bot).await;
+    }
     Ok(Json(app.computers.state(&bot)))
 }
 

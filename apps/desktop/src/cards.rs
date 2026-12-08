@@ -578,7 +578,7 @@ fn file(p: &Pal, id: &str, name: &str, size: u64) -> El {
                         .child(text(name.to_owned()).font(style(14.0, 500.0)).color(p.text).truncate())
                         .child(text(file_size(size)).font(style(12.0, 400.0)).color(p.muted)),
                 )
-                .on_press(move |s: &mut Host| s.open_file(open_id.clone(), open_name.clone())),
+                .on_press(move |s: &mut Host| s.open_file(crate::file_preview::Source::Sent(open_id.clone()), open_name.clone())),
         )
         .child(
             el().key("file-save")
@@ -591,7 +591,7 @@ fn file(p: &Pal, id: &str, name: &str, size: u64) -> El {
                 .center()
                 .hover(p.layer3)
                 .child(icon(&DOWNLOAD, 16.0).color(p.muted))
-                .on_press(move |s: &mut Host| s.fetch_file(save_id.clone(), save_name.clone(), true)),
+                .on_press(move |s: &mut Host| s.fetch_file(crate::file_preview::Source::Sent(save_id.clone()), save_name.clone(), true)),
         )
 }
 

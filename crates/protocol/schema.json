@@ -3647,6 +3647,98 @@
       ],
       "description": "`GET /api/computer`: whether this server can run the computers bots are given, and which Docker it would use."
     },
+    "Library": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LibraryItem"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "description": "`GET /api/bots/{bot}/library`."
+    },
+    "LibraryItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/LibraryKind"
+        },
+        "name": {
+          "type": "string",
+          "description": "The file's name, or the page's title."
+        },
+        "byBot": {
+          "type": "boolean",
+          "description": "The bot made it (a picture it took, a page); otherwise the person sent it."
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat it is in; none for a file of the bot's folder outside the folders of chats."
+        },
+        "at": {
+          "type": "integer",
+          "format": "int64",
+          "description": "When it was sent or made, in milliseconds since 1970."
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A file's id, type and size; for a file of the bot's folder the id is its path there, parts split by `/`."
+        },
+        "link": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where a page opens, a path on the server."
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "byBot",
+        "at"
+      ],
+      "description": "One entry of `GET /api/bots/{bot}/library`."
+    },
+    "LibraryKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": []
+        },
+        {
+          "type": "string",
+          "const": "file",
+          "description": "A file sent with a message; `GET /api/files/{id}` gives it."
+        },
+        {
+          "type": "string",
+          "const": "page",
+          "description": "A page the bot made, which opens at its link."
+        },
+        {
+          "type": "string",
+          "const": "folder",
+          "description": "A file in the bot's folder; `GET /api/bots/{bot}/library/file?path=` gives it, `file.id` being its path."
+        }
+      ],
+      "description": "What an entry of the library is."
+    },
     "ComputerControl": {
       "type": "object",
       "properties": {

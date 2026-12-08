@@ -1,0 +1,17 @@
+{
+  "library_all": "सभी",
+  "library_by_you": "आपने भेजा",
+  "library_files": "फ़ाइलें",
+  "library_find": "खोजें",
+  "library_media": "मीडिया",
+  "library_more": "और दिखाएँ",
+  "library_no_match": "कुछ नहीं मिला।",
+  "library_none": "इस बॉट के साथ आपकी चैट में अभी कोई फ़ाइल या पेज नहीं है।",
+  "library_older": "पुराने",
+  "library_open": "{{name}} खोलें",
+  "library_page": "पेज",
+  "library_pages": "पेज",
+  "library_save": "{{name}} सहेजें",
+  "library_today": "आज",
+  "library_week": "इस सप्ताह"
+}

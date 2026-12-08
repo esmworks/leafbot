@@ -62,6 +62,8 @@ pub struct Prefs {
     /// The language the person picked (an id of `text::languages`); `None` follows the computer's.
     pub language: Option<&'static str>,
     pub notify: Notify,
+    /// The bot's panel opens on its library rather than its activity, whichever bot it shows.
+    pub library: bool,
 }
 
 pub const SIDEBAR: f32 = 340.0;
@@ -70,7 +72,7 @@ pub const SIDEBAR_MAX: f32 = 480.0;
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All }
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false }
     }
 }
 
@@ -95,6 +97,7 @@ impl Prefs {
                 ("send", "mod") => prefs.send = SendKey::Mod,
                 ("density", "compact") => prefs.density = Density::Compact,
                 ("all", "yes") => prefs.all = true,
+                ("panel", "library") => prefs.library = true,
                 ("notify", "needs") => prefs.notify = Notify::NeedsYou,
                 ("notify", "off") => prefs.notify = Notify::Off,
                 ("language", id) => prefs.language = crate::text::languages().iter().map(|l| l.id()).find(|l| *l == id),
@@ -129,6 +132,9 @@ impl Prefs {
             Notify::NeedsYou => "notify=needs\n",
             Notify::Off => "notify=off\n",
         });
+        if self.library {
+            out.push_str("panel=library\n");
+        }
         if let Some(id) = self.language {
             out.push_str(&format!("language={id}\n"));
         }
@@ -168,7 +174,7 @@ mod tests {
 
     #[test]
     fn saved_choices_come_back_as_they_were_written() {
-        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou };
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true };
         assert_eq!(Prefs::parse(&prefs.render()), prefs);
         assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
     }

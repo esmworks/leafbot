@@ -99,6 +99,7 @@
   "botpage_spent_today_limit": "Dziś {{spent}} / {{limit}}",
   "botpage_tab_avatar": "Awatar",
   "botpage_tab_describe": "Opisz",
+  "botpage_tab_shape": "Kształt",
   "botpage_tab_upload": "Wgraj",
   "botpage_unsaved_title": "Zmiany nie zostały zapisane",
   "botpage_unsaved_words": "Odrzucić niezapisane zmiany?"

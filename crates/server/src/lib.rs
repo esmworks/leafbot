@@ -75,6 +75,7 @@ mod discord;
 mod slack;
 mod teams;
 pub mod instructions_doc;
+pub mod library;
 pub mod team;
 pub mod tools;
 pub mod totp;

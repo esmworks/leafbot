@@ -99,7 +99,7 @@ pub struct BotPanel {
     pub effort_open: bool,
     pub approval_open: bool,
     pub sleep_open: bool,
-    /// Which way of giving the bot a face is shown: 0 the drawn faces, 1 a picture, 2 a description.
+    /// Which way of giving the bot a face is shown: 0 the figures, 1 the drawn shapes, 2 a picture, 3 a description.
     pub avatar_tab: usize,
     /// The place list is open.
     pub place_open: bool,
@@ -232,6 +232,11 @@ pub enum Loaded {
     ComputerFailed(String),
     /// How the connection of the screen opened under this id stands.
     ScreenLink(u64, crate::computer::LinkState),
+    /// The library of a bot's chats with this person.
+    Library(String, Vec<protocol::LibraryItem>),
+    /// The bot's computer as the server saw it after the screen opened under this id dropped (none when it did not
+    /// answer), and whether the screen had been live, so it is opened again once if the computer still runs.
+    ScreenChecked(u64, Option<protocol::ComputerState>, bool),
     /// A bot as its page saved it.
     Saved(protocol::Bot),
     /// Why the group chat page was not saved.
@@ -377,9 +382,6 @@ impl Host {
         match loaded {
             Loaded::Notes(None, notes) => self.settings.notes = Some(notes),
             Loaded::Notes(Some(bot), notes) => {
-                if self.open_bot_id() == Some(bot.as_str()) {
-                    self.panel_notes = Some((bot.clone(), notes.clone()));
-                }
                 if bot == self.bot_panel.bot {
                     self.bot_panel.notes = Some(notes);
                 }
@@ -421,6 +423,8 @@ impl Host {
             Loaded::Computer(state) => self.computer_loaded(state),
             Loaded::ComputerFailed(words) => self.computer_failed(words),
             Loaded::ScreenLink(id, state) => self.screen_link(id, state),
+            Loaded::Library(bot, items) => self.library_loaded(bot, items),
+            Loaded::ScreenChecked(id, state, was_live) => self.screen_checked(id, state, was_live),
             Loaded::Refused(why, folder) => self.refused(why, folder),
             Loaded::GroupRefused(why) => self.group_refused(why),
             Loaded::Saved(bot) => self.saved(bot),
@@ -555,6 +559,8 @@ impl Host {
         let Some(bot) = self.store.bots().iter().find(|b| b.id == id) else { return };
         let avatar = bot.avatar.as_deref().unwrap_or("").trim();
         let face = avatar.strip_prefix("object:").map(str::to_owned);
+        // A bot with a drawn shape opens on the shapes, where its pick is shown.
+        let avatar_tab = usize::from(face.as_deref().is_some_and(|id| !crate::mascots::is_one(id)));
         self.bot_panel = BotPanel {
             bot: bot.id.clone(),
             name: edit(&bot.name),
@@ -580,6 +586,7 @@ impl Host {
             effort: bot.effort.clone(),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
             shares: bot.shares.clone(),
+            avatar_tab,
             ..Default::default()
         };
         self.screen = Screen::Bot(id.to_owned());

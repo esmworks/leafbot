@@ -99,6 +99,7 @@
   "botpage_spent_today_limit": "Сегодня {{spent}} / {{limit}}",
   "botpage_tab_avatar": "Аватар",
   "botpage_tab_describe": "Описание",
+  "botpage_tab_shape": "Фигура",
   "botpage_tab_upload": "Загрузить",
   "botpage_unsaved_title": "Изменения не сохранены",
   "botpage_unsaved_words": "Сбросить несохранённые изменения?"

@@ -4,6 +4,7 @@
 //! `rev`, and hands every event to the caller. [`ChatStore`] applies those events in the same way the iPhone
 //! app does, so both clients show the same chat.
 
+mod library;
 pub mod local;
 mod process;
 pub mod rfb;

@@ -18,12 +18,38 @@ use crate::text::t;
 const WORDS_MAX: usize = 2 * 1024 * 1024;
 const ROWS_MAX: usize = 5000;
 
+/// Where a file is on the server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// A file sent with a message, by its id.
+    Sent(String),
+    /// A file of a bot's folder, by its path there, as the bot's library lists it.
+    Folder { bot: String, path: String },
+}
+
+impl Source {
+    /// The folder its copy is kept in, one for each file: a sent file's id, or for a file of a bot's folder a name made
+    /// from its path, which may hold anything a name may.
+    fn place(&self) -> String {
+        match self {
+            Source::Sent(id) => id.clone(),
+            Source::Folder { bot, path } => {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                path.hash(&mut h);
+                let bot: String = bot.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+                format!("folder-{bot}-{:016x}", h.finish())
+            }
+        }
+    }
+}
+
 /// The file being looked at.
 #[derive(Clone, Debug)]
 pub struct Preview {
     /// The chat it was pressed in; a file that comes after the person left it is not laid over another.
     pub chat: Option<String>,
-    pub id: String,
+    pub source: Source,
     pub name: String,
     pub at: PathBuf,
 }
@@ -48,11 +74,16 @@ fn kind(name: &str) -> Option<Kind> {
     })
 }
 
-/// Fetches a file to where it is opened from (or to Downloads, to save it): fetched once, then that copy is used.
-pub async fn fetch(api: &Api, id: &str, name: &str, save: bool) -> anyhow::Result<PathBuf> {
-    let at = crate::cards::file_place(id, name, save).ok_or_else(|| anyhow::anyhow!(t!("main_file_no_place", name = name)))?;
-    if save || !at.exists() {
-        let bytes = api.download(id).await?;
+/// Fetches a file to where it is opened from (or to Downloads, to save it). A sent file is fetched once, then that
+/// copy is used; a file of a bot's folder each time, as the bot may have changed it since.
+pub async fn fetch(api: &Api, source: &Source, name: &str, save: bool) -> anyhow::Result<PathBuf> {
+    let at = crate::cards::file_place(&source.place(), name, save).ok_or_else(|| anyhow::anyhow!(t!("main_file_no_place", name = name)))?;
+    let again = matches!(source, Source::Folder { .. });
+    if save || again || !at.exists() {
+        let bytes = match source {
+            Source::Sent(id) => api.download(id).await?,
+            Source::Folder { bot, path } => api.library_file(bot, path).await?,
+        };
         if let Some(dir) = at.parent() {
             tokio::fs::create_dir_all(dir).await?;
         }
@@ -63,15 +94,15 @@ pub async fn fetch(api: &Api, id: &str, name: &str, save: bool) -> anyhow::Resul
 
 impl Host {
     /// A press on a file in the chat: looked at here when it can be, else opened in its own program.
-    pub(crate) fn open_file(&mut self, id: String, name: String) {
+    pub(crate) fn open_file(&mut self, source: Source, name: String) {
         if kind(&name).is_none() || !crate::web_pane::available() {
-            self.fetch_file(id, name, false);
+            self.fetch_file(source, name, false);
             return;
         }
         let (api, chat) = (self.api.clone(), self.chat.clone());
         self.job(async move {
-            let at = fetch(&api, &id, &name, false).await?;
-            Ok(Loaded::FilePreview(Preview { chat, id, name, at }))
+            let at = fetch(&api, &source, &name, false).await?;
+            Ok(Loaded::FilePreview(Preview { chat, source, name, at }))
         });
     }
 
@@ -122,7 +153,7 @@ pub(crate) fn in_sight(s: &Host) -> bool {
 
 /// The file in the chat's place: a bar with its name, and below it the place the web view is laid over.
 pub fn view(p: &Pal, preview: &Preview) -> El {
-    let (open_at, save_id, save_name) = (preview.at.clone(), preview.id.clone(), preview.name.clone());
+    let (open_at, save_from, save_name) = (preview.at.clone(), preview.source.clone(), preview.name.clone());
     let bar = row()
         .key("file-preview-bar")
         .w_full()
@@ -142,7 +173,7 @@ pub fn view(p: &Pal, preview: &Preview) -> El {
         )
         .child(
             crate::botpage::round(p, "file-preview-save", &DOWNLOAD, &t!("cards_save_file", name = preview.name))
-                .on_press(move |s: &mut Host| s.fetch_file(save_id.clone(), save_name.clone(), true)),
+                .on_press(move |s: &mut Host| s.fetch_file(save_from.clone(), save_name.clone(), true)),
         );
     let place = rune::el()
         .key("file-preview-place")

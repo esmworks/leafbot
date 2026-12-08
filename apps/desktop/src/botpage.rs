@@ -605,22 +605,26 @@ pub(crate) fn input(
     boxed
 }
 
-/// The face as it will look, beside three ways to give it one: a drawn face and a colour, a picture, or a
-/// description to draw one from.
+/// The face as it will look, beside four ways to give it one: a figure, a drawn shape and a colour, a picture,
+/// or a description to draw one from. The preview moves as the bot will at rest, so a shape shows how it lives.
 fn face_card(p: &Pal, f: &BotPanel) -> El {
     let preview =
         Bot { id: f.bot.clone(), avatar: filled(&avatar_value(f)), color: f.color.clone(), ..Default::default() };
     let color = shell::bot_color(&preview);
-    let tabs = SegmentedControl::new(&[t!("botpage_tab_avatar"), t!("botpage_tab_upload"), t!("botpage_tab_describe")], Some(f.avatar_tab))
-        .label(t!("botpage_tab_avatar"))
-        .as_tabs()
-        .fit()
-        .on_pick(|s: &mut Host, i, _: &mut Tx| s.bot_panel.avatar_tab = i)
-        .build(ui::kit(p));
+    let tabs = SegmentedControl::new(
+        &[t!("botpage_tab_avatar"), t!("botpage_tab_shape"), t!("botpage_tab_upload"), t!("botpage_tab_describe")],
+        Some(f.avatar_tab),
+    )
+    .label(t!("botpage_tab_avatar"))
+    .as_tabs()
+    .fit()
+    .on_pick(|s: &mut Host, i, _: &mut Tx| s.bot_panel.avatar_tab = i)
+    .build(ui::kit(p));
     let body = match f.avatar_tab {
         0 => faces(p, f, color),
+        1 => shapes(p, f, color),
         // Pictures and drawn-from-words faces need the server to keep an image, which it does not yet.
-        1 => col()
+        2 => col()
             .key("upload")
             .w_full()
             .gap(8.0)
@@ -639,19 +643,53 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
         .gap(16.0)
         .radius(24.0)
         .fill(shell::soft(p))
-        .child(el().key("face-preview").w(144.0).min_h(128.0).center().child(shell::avatar(&preview, 96.0)))
+        .child(
+            el().key("face-preview")
+                .w(144.0)
+                .min_h(128.0)
+                .center()
+                .child(shell::lively(&preview, 96.0, Some(shell::Doing::Idle), "face-preview")),
+        )
         .child(col().key("face-pick").grow(1.0).min_w(0.0).gap(12.0).child(tabs).child(body))
 }
 
 /// The figures a bot can be, seven to a row. Picking one gives the bot that figure's colour.
 fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
+    let ids: Vec<&'static str> = crate::mascots::ids().collect();
+    col().key("faces-tab").w_full().gap(12.0).child(face_grid(p, f, color, "faces", &ids))
+}
+
+/// The drawn shapes, whose eyes move wherever the bot is shown, then the colours they take; a figure keeps its own
+/// colour, so these are offered only here.
+fn shapes(p: &Pal, f: &BotPanel, color: Color) -> El {
+    let ids: Vec<&'static str> = shell::face_ids().collect();
+    let mut colors = row().key("colors").w_full().flex_wrap().gaps(8.0, 8.0);
+    for c in shell::COLORS {
+        let on = f.color.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(c));
+        colors = colors.child(
+            el().key(format!("color-{c}"))
+                .role("button")
+                .label(c.to_owned())
+                .w(32.0)
+                .h(32.0)
+                .radius(16.0)
+                .center()
+                .border(2.0, if on { p.text } else { Color::TRANSPARENT })
+                .child(el().key("dot").w(28.0).h(28.0).radius(14.0).fill(rune::color::hex(c).unwrap_or(Color::WHITE)))
+                .on_press(move |s: &mut Host| s.bot_panel.color = Some(c.to_owned())),
+        );
+    }
+    col().key("shapes-tab").w_full().gap(12.0).child(face_grid(p, f, color, "shapes", &ids)).child(colors)
+}
+
+/// Faces to pick from, seven to a row: a figure shows its picture, a drawn shape its outline in `color`.
+fn face_grid(p: &Pal, f: &BotPanel, color: Color, key: &str, ids: &[&'static str]) -> El {
     const PER_ROW: usize = 7;
     const TILE: f32 = 54.0;
-    let ids: Vec<&'static str> = crate::mascots::ids().collect();
     let rows = ids.chunks(PER_ROW);
-    let mut grid = col().key("faces").w_full().gap(6.0);
+    let mut grid = col().key(key.to_owned()).w_full().gap(6.0);
     for (r, chunk) in rows.enumerate() {
-        let mut line = row().key(format!("faces-{r}")).gap(6.0);
+        let mut line = row().key(format!("{key}-{r}")).gap(6.0);
         for &id in chunk {
             let on = f.emoji.text.trim().is_empty() && f.face.as_deref() == Some(id);
             line = line.child(
@@ -671,15 +709,18 @@ fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
                     })
                     .on_press(move |s: &mut Host| {
                         s.bot_panel.face = Some(id.to_owned());
-                        // Saved with the bot, for an app that draws its colour without knowing the figure.
-                        s.bot_panel.color = crate::mascots::color(id).map(str::to_owned);
+                        // Saved with the bot, for an app that draws its colour without knowing the figure. A drawn
+                        // shape keeps the colour the bot has, which the row under the shapes changes.
+                        if let Some(own) = crate::mascots::color(id) {
+                            s.bot_panel.color = Some(own.to_owned());
+                        }
                         s.bot_panel.emoji = TextEdit::new("");
                     }),
             );
         }
         grid = grid.child(line);
     }
-    col().key("faces-tab").w_full().gap(12.0).child(grid)
+    grid
 }
 
 /// Where the bot sits in the list: a group or none, picked from a list, or a new one written under it.

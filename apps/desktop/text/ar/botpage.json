@@ -99,6 +99,7 @@
   "botpage_spent_today_limit": "اليوم {{spent}} / {{limit}}",
   "botpage_tab_avatar": "الصورة الرمزية",
   "botpage_tab_describe": "وصف",
+  "botpage_tab_shape": "شكل",
   "botpage_tab_upload": "رفع",
   "botpage_unsaved_title": "تغييرات غير محفوظة",
   "botpage_unsaved_words": "أتريد تجاهل التغييرات التي لم تحفظها؟"

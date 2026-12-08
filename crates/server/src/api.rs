@@ -63,6 +63,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/meetings/{id}/minutes", post(rewrite_meeting))
         .route("/api/meetings/{id}/tasks", post(meeting_tasks))
         .route("/api/bots/{bot}/followups", get(bot_followups))
+        .route("/api/bots/{bot}/library", get(crate::library::list))
+        .route("/api/bots/{bot}/library/file", get(crate::library::file))
         .route("/api/followups/{id}", axum::routing::delete(drop_followup))
         .route("/api/chats/{chat}/threads", get(chat_threads))
         .route("/api/threads/{id}/stop", post(stop_thread))
