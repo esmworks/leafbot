@@ -109,6 +109,7 @@
   "discover_no_tools": "Bu sunucu hiç araç sunmuyor.",
   "discover_off": "Kapalı",
   "discover_on": "Açık",
+  "discover_own_app": "Kendi OAuth uygulamanı kullan",
   "discover_own_app_hint": "Kendi OAuth uygulamanı yalnızca sunucu kendiliğinden kayıt kabul etmiyorsa ver.",
   "discover_part_bots": "Hazır botlar",
   "discover_part_connections": "Bağlantılar",
