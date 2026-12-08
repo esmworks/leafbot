@@ -29,10 +29,12 @@ public struct SavedServer: Codable, Sendable, Hashable, Identifiable {
         SavedServer(name: URL(string: credentials.url)?.host() ?? credentials.url, credentials: credentials)
     }
 
-    /// Where it is, in words for the list: its host, or that it goes through leafbot.app.
+    /// Where it is, in words for the list: its host, with the port when the address names one so two servers on one
+    /// machine stay apart, or that it goes through leafbot.app.
     public var place: String {
-        if let credentials { return URL(string: credentials.url)?.host() ?? credentials.url }
-        return "leafbot.app"
+        guard let credentials else { return "leafbot.app" }
+        guard let url = URL(string: credentials.url), let host = url.host() else { return credentials.url }
+        return url.port.map { "\(host):\($0)" } ?? host
     }
 }
 

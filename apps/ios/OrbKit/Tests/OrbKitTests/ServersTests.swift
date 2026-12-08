@@ -27,6 +27,15 @@ struct ServersTests {
         #expect(list.current == nil)
     }
 
+    @Test func twoServersOnOneMachineAreToldApartByTheirPort() {
+        let a = SavedServer.direct(Credentials(url: "http://127.0.0.1:7498", token: "a"))
+        let b = SavedServer.direct(Credentials(url: "http://127.0.0.1:7499", token: "b"))
+        #expect(a.place == "127.0.0.1:7498")
+        #expect(b.place == "127.0.0.1:7499")
+        #expect(SavedServer.direct(Credentials(url: "https://home.example/", token: "c")).place == "home.example")
+        #expect(SavedServer(name: "Home", relayed: "s1").place == "leafbot.app")
+    }
+
     @Test func connectCodesAreReadAsTheAccountShowsThem() {
         #expect(connectCode("abcde fghjk") == "ABCDE-FGHJK")
         #expect(connectCode("leafbot://connect?code=abcde-fghjk") == "ABCDE-FGHJK")

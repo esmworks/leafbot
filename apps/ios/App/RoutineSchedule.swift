@@ -78,7 +78,7 @@ struct RoutineSchedule: View {
                 PageRow(label: String(localized: "A schedule this app cannot write"),
                         detail: String(localized: "This routine runs on a schedule this app cannot write; saving does not change it."))
             } else {
-                MenuRow(label: String(localized: "When"), value: name(draft.kind)) {
+                MenuRow(label: String(localized: "Repeats"), value: name(draft.kind)) {
                     ForEach(ScheduleDraft.Kind.allCases, id: \.self) { kind in
                         MenuChoice(title: name(kind), picked: draft.kind == kind) { draft.kind = kind }
                     }
