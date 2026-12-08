@@ -460,3 +460,45 @@ async fn a_file_sent_to_the_app_reaches_the_bot() {
     until_said(&fake, MY_DM, "more.txt").await;
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_message_in_a_watched_channel_starts_one_run_unless_it_is_the_apps_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    let body = json!({ "name": "Kanal", "prompt": "Mesaja bak.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+        "settings": { "slack": { "channel": "C0WATCH01", "filter": "text~=sipariş" } } });
+    let (status, text) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let routine: protocol::Routine = serde_json::from_str(&text).unwrap();
+    // A channel id is an id.
+    let wrong = body.to_string().replace("C0WATCH01", "general");
+    assert_eq!(s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&wrong), &[]).await.0, 400);
+
+    let line = |ts: &str, channel: &str, user: &str, text: &str| json!({ "type": "message", "channel_type": "channel", "user": user, "channel": channel, "ts": ts, "text": text });
+    {
+        let mut f = fake.lock().unwrap();
+        // Someone else's message that passes; the same one delivered again; the app's own; a reply in a thread; another
+        // channel's; a message that does not hold the word.
+        f.queue.push_back(event("w1", line("20.0", "C0WATCH01", "U_ADA", "Yeni sipariş geldi")));
+        f.queue.push_back(event("w2", line("20.0", "C0WATCH01", "U_ADA", "Yeni sipariş geldi")));
+        f.queue.push_back(event("w3", line("21.0", "C0WATCH01", "U_BOT", "sipariş: cevabım")));
+        let mut reply = line("22.0", "C0WATCH01", "U_ADA", "sipariş cevabı");
+        reply["thread_ts"] = json!("20.0");
+        f.queue.push_back(event("w4", reply));
+        f.queue.push_back(event("w5", line("23.0", "C0OTHER01", "U_ADA", "sipariş başka kanalda")));
+        f.queue.push_back(event("w6", line("24.0", "C0WATCH01", "U_ADA", "merhaba")));
+    }
+    for _ in 0..300 {
+        if fake.lock().unwrap().acks.len() >= 7 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let (_, text) = s.http("GET", &format!("/api/routines/{}/runs", routine.id), None, &[]).await;
+    let runs = serde_json::from_str::<protocol::RoutineRuns>(&text).unwrap().runs;
+    assert_eq!(runs.len(), 1, "{text}");
+    let given: String = sqlx::query_scalar("SELECT given FROM routine_runs WHERE routine = ?").bind(&routine.id).fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(given.contains("Yeni sipariş geldi") && given.contains("Ada L") && given.contains("C0WATCH01"), "{given}");
+    s.shutdown().await;
+}

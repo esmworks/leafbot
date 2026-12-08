@@ -15,6 +15,8 @@
 //! A run may also start by hand (with values of its own for the routine's `{{name}}` inputs), from the routine's
 //! outside address (with the words of the call, given to the bot as data) and as the server starts. A routine that
 //! watches a page runs at its time only when the page changed since the last look, and is given what it reads now.
+//! A routine may also start from a new mail, a table row the person writes, a Slack message or a calendar event
+//! (`routine_triggers`), each item once, with the item as the words the run is given.
 //!
 //! Some steps need no bot: a fetch step reads an address, an extract step takes named values out of the JSON before
 //! it for the steps after it. A wait step and an approval step hold the run as `waiting` in the database, with when
@@ -289,6 +291,7 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
     if model.as_ref().is_some_and(|m| m.chars().count() > MODEL_MAX) {
         return Err(Error::Refused(Text::with(Key::RoutineModelLength, [("max", MODEL_MAX.to_string())])));
     }
+    let triggers = crate::routine_triggers::checked(s)?;
     Ok(RoutineSettings {
         ends_on,
         inputs: checked_inputs(&s.inputs)?,
@@ -302,6 +305,10 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
             protocol::RunPlace::Own => protocol::RunPlace::Own,
             _ => protocol::RunPlace::Chat,
         },
+        email: triggers.email,
+        table: triggers.table,
+        slack: triggers.slack,
+        calendar: triggers.calendar,
     })
 }
 
@@ -490,6 +497,9 @@ pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutin
     let steps = checked_steps(app, owner, &bot.id, new.steps.as_deref().unwrap_or_default()).await?;
     let settings = checked_settings(&new.settings.clone().unwrap_or_default())?;
     checked_look(bot, &settings, &steps)?;
+    if let Some(t) = &settings.table {
+        crate::routine_triggers::check_table(app, owner, t).await?;
+    }
     let layout = checked_layout(new.layout.clone().unwrap_or_default())?;
     let notes = checked_notes(new.notes.clone().unwrap_or_default())?;
     let enabled = new.enabled.unwrap_or(true);
@@ -545,6 +555,7 @@ pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutin
     drop(conn);
     app.hub.publish(event);
     app.routines_changed.notify_one();
+    crate::routine_triggers::saved(app, &routine, false).await;
     Ok(routine)
 }
 
@@ -562,10 +573,16 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
     let old_model = routine.settings.model.clone();
     let old_look = routine.settings.report_only;
     let old_watch = routine.settings.watch_url.clone();
+    let old_table = routine.settings.table.clone();
+    let was_watching_mail = routine.enabled && routine.settings.email.is_some();
     let mut replan = change.schedule.is_some() || change.timezone.is_some() || change.enabled == Some(true) && !routine.enabled;
     if let Some(settings) = &change.settings {
         let settings = checked_settings(settings)?;
         replan |= settings.ends_on != routine.settings.ends_on;
+        // A table that was checked when it was chosen may be gone later; only a new choice is checked again.
+        if let Some(t) = settings.table.as_ref().filter(|t| old_table.as_ref() != Some(*t)) {
+            crate::routine_triggers::check_table(app, owner, t).await?;
+        }
         routine.settings = settings;
     }
     if let Some(s) = &change.schedule {
@@ -622,6 +639,7 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
     drop(conn);
     app.hub.publish(event);
     app.routines_changed.notify_one();
+    crate::routine_triggers::saved(app, &routine, was_watching_mail).await;
     // Its chat's agent is started again once no turn runs: on the new model, or held to looking only (or let go).
     if (routine.settings.model != old_model || routine.settings.report_only != old_look)
         && let Ok(Some(chat)) = app.hub.chat(&routine.chat).await
@@ -824,6 +842,7 @@ pub async fn health(app: &App, routine: &str) -> anyhow::Result<RoutineHealth> {
     .await?;
     h.cost_usd = cost.unwrap_or(0.0);
     h.cost_unknown = unknown > 0;
+    h.trigger_problems = crate::routine_triggers::problems(app, routine).await;
     Ok(h)
 }
 
@@ -875,6 +894,14 @@ pub async fn run_from_hook(app: &App, owner: &str, routine: &Routine, given: Str
         Started::Run(run) => Ok(*run),
         Started::Busy | Started::Taken => Err(Error::Refused(Key::RunStillGoing.into())),
     }
+}
+
+/// Starts a run for an item one of the routine's triggers found, with the item as the words the run is given.
+/// False when the previous run still goes; the trigger decides whether to try again.
+pub(crate) async fn run_from_trigger(app: &App, owner: &str, routine: &Routine, given: String) -> anyhow::Result<bool> {
+    let given = Some(given).filter(|g| !g.trim().is_empty());
+    let started = start(app, owner, routine, Start { slot: None, inputs: routine.settings.inputs.clone(), given }).await?;
+    Ok(matches!(started, Started::Run(_)))
 }
 
 /// Runs each routine that asks for it once, as the server starts.
@@ -1803,6 +1830,7 @@ pub fn spawn_scheduler(app: Arc<App>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut stopping = app.stopping.subscribe();
         run_at_startup(&app).await;
+        let mut polled = crate::routine_triggers::Polled::default();
         loop {
             if *stopping.borrow() {
                 return;
@@ -1824,6 +1852,8 @@ pub fn spawn_scheduler(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                 }
             };
             let next = [next, next_follow_up].into_iter().flatten().min();
+            // Mail and calendar triggers are looked at from the same beat, each at its own pace.
+            crate::routine_triggers::poll_due(&app, &mut polled, now).await;
             let wait = next.map_or(60_000, |n| (n - now_ms()).clamp(0, 60_000));
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_millis(wait as u64)) => {}

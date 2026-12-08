@@ -83,6 +83,7 @@ mod routine_flow;
 mod routine_canvas;
 mod routine_settings;
 mod routine_trial;
+mod routine_triggers;
 mod servers;
 mod leafbot;
 mod tunnel;
@@ -1958,6 +1959,7 @@ impl Host {
             || self.routine_page.menu.is_some()
             || self.routine_page.editing.is_some()
             || self.routine_page.set.missed_open
+            || self.routine_page.set.triggers.any_open()
             || self.routine_page.sheet.is_some()
             || self.routine_page.full
             || self.model_menu.is_some();
@@ -1975,7 +1977,7 @@ impl Host {
         self.form_open = None;
         self.routine_page.menu = None;
         // A menu open over a window closes alone; Escape again closes the window.
-        let menu_was_open = std::mem::take(&mut self.routine_page.kind_open) | std::mem::take(&mut self.routine_page.set.missed_open);
+        let menu_was_open = std::mem::take(&mut self.routine_page.kind_open) | std::mem::take(&mut self.routine_page.set.missed_open) | self.routine_page.set.triggers.close_menus();
         // A menu open inside a box's window closes first; then the window.
         if let Some(e) = &mut self.routine_page.editing
             && e.open.is_some()

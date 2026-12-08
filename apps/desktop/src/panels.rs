@@ -322,6 +322,8 @@ pub enum Loaded {
     FollowUps(String, Vec<protocol::FollowUp>),
     /// A bot's tables.
     BotTables(String, Vec<protocol::BotTable>),
+    /// The tables of the routine's bot, for its table trigger to choose from.
+    RoutineTables(String, Vec<protocol::BotTable>),
     /// A page of an open table's rows.
     /// A table's rows, read for what was looked for in it then.
     TableOpened(protocol::TableRows, String),
@@ -520,6 +522,7 @@ impl Host {
                 }
             }
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
+            Loaded::RoutineTables(bot, list) => self.routine_tables_loaded(bot, list),
             Loaded::TableOpened(rows, query) => self.table_opened(rows, query),
             Loaded::TableFailed(rows, query, why) => {
                 self.table_opened(rows, query);

@@ -47,6 +47,7 @@ pub struct Connections {
     /// One token refresh at a time for each connection, so a refresh token that works once is spent once.
     refreshing: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     gmail: RwLock<GmailAddresses>,
+    calendar_api: RwLock<String>,
 }
 
 /// Where Gmail is; tests point it at fakes.
@@ -87,6 +88,7 @@ impl Connections {
             sign_ins: Default::default(),
             refreshing: Default::default(),
             gmail: RwLock::new(GmailAddresses::default()),
+            calendar_api: RwLock::new("https://www.googleapis.com/calendar/v3".into()),
         })
     }
 
@@ -97,6 +99,15 @@ impl Connections {
 
     pub fn gmail(&self) -> GmailAddresses {
         self.gmail.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    /// For tests: where Google Calendar's API is.
+    pub fn set_calendar_api(&self, api: &str) {
+        *self.calendar_api.write().unwrap_or_else(std::sync::PoisonError::into_inner) = api.trim_end_matches('/').to_owned();
+    }
+
+    pub fn calendar_api(&self) -> String {
+        self.calendar_api.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     fn refresh_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -742,6 +753,15 @@ async fn remote(app: &App, row: &Row) -> anyhow::Result<Remote> {
         _ => None,
     };
     Ok(Remote { url: row.url.parse()?, authorization, headers: row.secrets.headers.clone(), private_allowed: private })
+}
+
+/// An access token for the person's signed-in connection made from the catalog entry `catalog` (`gmail`), for the
+/// server's own calls to the service; none when they have no such connection or it is signed out.
+pub(crate) async fn token_of(app: &App, person: &str, catalog: &str) -> anyhow::Result<Option<String>> {
+    let rows = of_person(app, person).await?;
+    let Some(row) = rows.into_iter().find(|r| r.catalog.as_deref() == Some(catalog) && r.status == ConnectionStatus::Connected) else { return Ok(None) };
+    let remote = remote(app, &row).await?;
+    Ok(remote.authorization.map(|a| a.trim_start_matches("Bearer ").to_owned()))
 }
 
 /// A new access token, once per connection at a time; `None` when the server refused (sign in again).

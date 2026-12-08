@@ -1945,6 +1945,83 @@ pub struct RoutineSettings {
     /// this says, as both hold for its chat.
     #[serde(default)]
     pub run_in: RunPlace,
+    /// It also runs for each new mail in its owner's connected Gmail inbox that passes the filter.
+    #[serde(default)]
+    pub email: Option<EmailTrigger>,
+    /// It also runs for each row the person adds or changes in one of their tables (a bot's own writes do not).
+    #[serde(default)]
+    pub table: Option<TableTrigger>,
+    /// It also runs for each new top-level message in a channel of the person's paired Slack workspace.
+    #[serde(default)]
+    pub slack: Option<SlackTrigger>,
+    /// It also runs shortly before or after an event of the person's primary Google Calendar.
+    #[serde(default)]
+    pub calendar: Option<CalendarTrigger>,
+}
+
+/// A filter is one condition a line, all of which must hold: `field=value` (the same, without regard to case),
+/// `field!=value`, `field~=text` (holds the text) or `field` alone (is not empty). Empty means always.
+/// Mail's fields are `from`, `to`, `subject` and `text`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailTrigger {
+    #[serde(default)]
+    pub filter: String,
+}
+
+/// A table row as the trigger: the filter's fields are the table's column names.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TableTrigger {
+    /// The table's id.
+    pub table: String,
+    #[serde(default)]
+    pub filter: String,
+}
+
+/// A Slack message as the trigger. The filter's fields are `from` and `text`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SlackTrigger {
+    /// The channel's id: `C…` for a channel, `G…` for a private one.
+    pub channel: String,
+    #[serde(default)]
+    pub filter: String,
+}
+
+/// Whether a calendar trigger runs before an event starts or after it ends.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum CalendarWhen {
+    #[default]
+    Before,
+    After,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+fn fifteen() -> u32 {
+    15
+}
+
+/// A calendar event as the trigger. The filter's fields are `title`, `guest`, `organizer` and `description`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarTrigger {
+    #[serde(default)]
+    pub when: CalendarWhen,
+    /// How many minutes before the start or after the end, 0 to 1440.
+    #[serde(default = "fifteen")]
+    pub minutes: u32,
+    #[serde(default)]
+    pub filter: String,
+}
+
+impl Default for CalendarTrigger {
+    fn default() -> Self {
+        CalendarTrigger { when: CalendarWhen::Before, minutes: fifteen(), filter: String::new() }
+    }
 }
 
 /// `POST /api/routines/{routine}/waiting`: the answer to the run that waits. An approval goes on or is turned
@@ -2336,6 +2413,9 @@ pub struct RoutineHealth {
     /// A turn's cost was not known (its model is not on the price list), so the runs cost more than `cost_usd`.
     #[serde(default)]
     pub cost_unknown: bool,
+    /// What keeps a trigger of the routine from working now, by code: `email-needs-gmail`, `calendar-needs-google`.
+    #[serde(default)]
+    pub trigger_problems: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]

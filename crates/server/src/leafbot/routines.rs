@@ -281,6 +281,7 @@ fn settings(r: &Map<String, Value>, lost: &mut Vec<Key>) -> (RoutineSettings, bo
         report_only: on("reportOnly"),
         // Leaf Bot ran a routine in the bot's main conversation unless told otherwise.
         run_in: if r.get("inMain") == Some(&Value::Bool(false)) { RunPlace::Own } else { RunPlace::Chat },
+        ..Default::default()
     };
     let mut inputs_kept = true;
     if !alone(RoutineSettings { inputs: s.inputs.clone(), ..Default::default() }) {
@@ -427,6 +428,7 @@ mod tests {
             watch_url: Some("https://example.com/fiyat".into()),
             report_only: true,
             run_in: RunPlace::Own,
+            ..Default::default()
         });
 
         let mut lost = vec![];

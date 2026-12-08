@@ -89,7 +89,10 @@ pub async fn add(State(app): State<Arc<App>>, axum::Extension(me): Me, Path(id):
     let table = table_of(&app, &me.id, &id).await?;
     let values = values_of(&table, &given.cells)?;
     let ids = tables::add_checked(&app, &Table::from(&table), std::slice::from_ref(&values)).await.map_err(refused)?;
-    Ok(Json(RowAdded { id: ids.into_iter().next().unwrap_or_default() }))
+    let id = ids.into_iter().next().unwrap_or_default();
+    // Only the person's own hands start routines: a bot's row writes and its pages' do not, so no bot starts itself.
+    crate::routine_triggers::table_row(&app, &me.id, &table, &id).await;
+    Ok(Json(RowAdded { id }))
 }
 
 /// `PATCH /api/tables/{id}/rows/{row}` with [`RowCells`]: writes the row's cells anew; an empty one empties its cell.
@@ -97,7 +100,11 @@ pub async fn update(State(app): State<Arc<App>>, axum::Extension(me): Me, Path((
     let given = body(given)?;
     let table = table_of(&app, &me.id, &id).await?;
     let values = values_of(&table, &given.cells)?;
-    if tables::update_checked(&app, &Table::from(&table), &row, &values).await.map_err(refused)? { Ok(StatusCode::NO_CONTENT) } else { Err(no_such_row()) }
+    if !tables::update_checked(&app, &Table::from(&table), &row, &values).await.map_err(refused)? {
+        return Err(no_such_row());
+    }
+    crate::routine_triggers::table_row(&app, &me.id, &table, &row).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `DELETE /api/tables/{id}/rows/{row}`: the row goes.

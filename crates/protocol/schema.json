@@ -1629,7 +1629,11 @@
             "model": null,
             "watchUrl": null,
             "reportOnly": false,
-            "runIn": "chat"
+            "runIn": "chat",
+            "email": null,
+            "table": null,
+            "slack": null,
+            "calendar": null
           }
         },
         "webhook": {
@@ -2053,6 +2057,54 @@
           "$ref": "#/$defs/RunPlace",
           "description": "Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever\nthis says, as both hold for its chat.",
           "default": "chat"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmailTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It also runs for each new mail in its owner's connected Gmail inbox that passes the filter.",
+          "default": null
+        },
+        "table": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It also runs for each row the person adds or changes in one of their tables (a bot's own writes do not).",
+          "default": null
+        },
+        "slack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlackTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It also runs for each new top-level message in a channel of the person's paired Slack workspace.",
+          "default": null
+        },
+        "calendar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CalendarTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It also runs shortly before or after an event of the person's primary Google Calendar.",
+          "default": null
         }
       },
       "description": "How a routine runs, besides what and when."
@@ -2099,6 +2151,79 @@
         "own"
       ],
       "description": "Where a routine's runs write: the bot's main chat with the person, where they read it with the rest, or the\nroutine's own chat, which keeps its runs apart."
+    },
+    "EmailTrigger": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "description": "A filter is one condition a line, all of which must hold: `field=value` (the same, without regard to case),\n`field!=value`, `field~=text` (holds the text) or `field` alone (is not empty). Empty means always.\nMail's fields are `from`, `to`, `subject` and `text`."
+    },
+    "TableTrigger": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string",
+          "description": "The table's id."
+        },
+        "filter": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "table"
+      ],
+      "description": "A table row as the trigger: the filter's fields are the table's column names."
+    },
+    "SlackTrigger": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "description": "The channel's id: `C…` for a channel, `G…` for a private one."
+        },
+        "filter": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "channel"
+      ],
+      "description": "A Slack message as the trigger. The filter's fields are `from` and `text`."
+    },
+    "CalendarTrigger": {
+      "type": "object",
+      "properties": {
+        "when": {
+          "$ref": "#/$defs/CalendarWhen",
+          "default": "before"
+        },
+        "minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many minutes before the start or after the end, 0 to 1440.",
+          "default": 15
+        },
+        "filter": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "description": "A calendar event as the trigger. The filter's fields are `title`, `guest`, `organizer` and `description`."
+    },
+    "CalendarWhen": {
+      "type": "string",
+      "enum": [
+        "before",
+        "after"
+      ],
+      "description": "Whether a calendar trigger runs before an event starts or after it ends."
     },
     "FlowPoint": {
       "type": "object",
@@ -4180,6 +4305,14 @@
           "type": "integer",
           "format": "int64",
           "description": "Unix milliseconds."
+        },
+        "expiresAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "From this time (Unix milliseconds) the note is no longer given to the agent or found by search, but it stays\nhere until the person forgets it."
         }
       },
       "required": [
@@ -4254,6 +4387,48 @@
         }
       },
       "description": "`PATCH /api/notes/{note}`."
+    },
+    "MemorySettings": {
+      "type": "object",
+      "properties": {
+        "embeddings": {
+          "type": "string",
+          "description": "`provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the\nnotes is sent to that provider, with the person's key for it."
+        },
+        "reviewEvery": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "A bot goes over a chat and updates its notes after this many of the person's turns: 0 (never), 10, 20 or 40."
+        }
+      },
+      "required": [
+        "embeddings",
+        "reviewEvery"
+      ],
+      "description": "`GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone."
+    },
+    "EditMemorySettings": {
+      "type": "object",
+      "properties": {
+        "embeddings": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "reviewEvery": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "default": null
+        }
+      },
+      "description": "`PATCH /api/memory`: only what is given changes."
     },
     "NewRoutine": {
       "type": "object",

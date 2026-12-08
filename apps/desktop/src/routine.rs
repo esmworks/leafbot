@@ -455,6 +455,7 @@ impl Host {
         if let Some(id) = routine {
             self.ask_runs(id);
         }
+        self.load_routine_tables();
     }
 
     /// Reads the routine's latest runs and health again.
@@ -678,6 +679,7 @@ impl Host {
         if fresh {
             self.ask_runs(&r.id);
         }
+        self.load_routine_tables();
         self.said = Some(t!("routine_saved").into());
     }
 
@@ -1040,6 +1042,9 @@ fn health(s: &Host, p: &Pal) -> El {
     if h.cost_usd > 0.0 || h.cost_unknown {
         let cost = cost_words(h.cost_usd);
         card = card.child(line("health-cost", if h.cost_unknown { t!("routine_health_cost_more", cost = cost) } else { t!("routine_health_cost", cost = cost) }));
+    }
+    for line in crate::routine_triggers::problems(p, h) {
+        card = card.child(line);
     }
     card = card.child(match h.since {
         Some(at) => line("health-since", t!("routine_health_since", time = shell::short_time(at, s.now_ms))),

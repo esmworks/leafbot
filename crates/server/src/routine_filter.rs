@@ -1,0 +1,159 @@
+//! The small filter a routine's trigger uses to pick the mails, rows, messages and events it runs for. One condition
+//! a line, all of which must hold: `field=value` (the same, without regard to case), `field!=value` (is not),
+//! `field~=text` (holds the text) and `field` alone (is not empty). Nothing written means every item passes.
+//!
+//! A field may hold several values (a mail's recipients, an event's guests). A condition that asks for a value
+//! holds when any of them does; `!=` holds only when none of them does, so "not from this guest" excludes the event
+//! if the guest is among several.
+
+/// Conditions in one filter, at most, and the length of the whole.
+pub const LINES_MAX: usize = 10;
+pub const FILTER_MAX: usize = 1000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Is,
+    IsNot,
+    Holds,
+    Present,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Condition {
+    field: String,
+    op: Op,
+    value: String,
+}
+
+impl Condition {
+    pub fn field(&self) -> &str {
+        &self.field
+    }
+}
+
+/// The conditions of a filter, or the line that is not one.
+pub fn parse(filter: &str) -> Result<Vec<Condition>, String> {
+    if filter.chars().count() > FILTER_MAX {
+        return Err(format!("The filter is longer than {FILTER_MAX} characters."));
+    }
+    let mut out = Vec::new();
+    for line in filter.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let (field, op, value) = match line.find('=') {
+            Some(at) => {
+                let (head, op) = match line[..at].chars().last() {
+                    Some('!') => (&line[..at - 1], Op::IsNot),
+                    Some('~') => (&line[..at - 1], Op::Holds),
+                    _ => (&line[..at], Op::Is),
+                };
+                (head.trim(), op, line[at + 1..].trim())
+            }
+            None => (line, Op::Present, ""),
+        };
+        if field.is_empty() {
+            return Err(format!("\"{line}\" is not a condition; write field=value, field!=value, field~=text or a field alone."));
+        }
+        out.push(Condition { field: field.to_lowercase(), op, value: value.to_lowercase() });
+    }
+    if out.len() > LINES_MAX {
+        return Err(format!("A filter has {LINES_MAX} conditions at most."));
+    }
+    Ok(out)
+}
+
+/// The filter's conditions, each naming a field `known` accepts.
+pub fn check(filter: &str, known: impl Fn(&str) -> bool) -> Result<(), String> {
+    for c in parse(filter)? {
+        if !known(&c.field) {
+            return Err(format!("\"{}\" is not a field of this trigger.", c.field));
+        }
+    }
+    Ok(())
+}
+
+/// Whether every condition holds, `values` giving what a field holds (nothing for a field the item lacks).
+pub fn holds(conditions: &[Condition], values: impl Fn(&str) -> Vec<String>) -> bool {
+    conditions.iter().all(|c| {
+        let have: Vec<String> = values(&c.field).iter().map(|v| v.to_lowercase()).collect();
+        match c.op {
+            Op::Is => have.contains(&c.value),
+            Op::IsNot => !have.contains(&c.value),
+            Op::Holds => have.iter().any(|v| v.contains(&c.value)),
+            Op::Present => have.iter().any(|v| !v.trim().is_empty()),
+        }
+    })
+}
+
+/// A filter written as text against `values`; a filter that does not parse passes nothing, so a damaged setting
+/// never runs a routine for every item.
+pub fn passes(filter: &str, values: impl Fn(&str) -> Vec<String>) -> bool {
+    match parse(filter) {
+        Ok(c) => holds(&c, values),
+        Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mail(field: &str) -> Vec<String> {
+        match field {
+            "from" => vec!["Ada <ada@example.com>".into(), "ada@example.com".into()],
+            "subject" => vec!["Invoice 42".into()],
+            "empty" => vec![String::new()],
+            _ => vec![],
+        }
+    }
+
+    #[test]
+    fn nothing_written_passes_everything() {
+        assert!(passes("", mail));
+        assert!(passes("  \n \n", mail));
+    }
+
+    #[test]
+    fn each_operator_reads_without_regard_to_case() {
+        assert!(passes("from=ADA@example.com", mail));
+        assert!(!passes("from=bob@example.com", mail));
+        assert!(passes("from!=bob@example.com", mail));
+        assert!(!passes("from!=ada@example.com", mail));
+        assert!(passes("subject~=invoice", mail));
+        assert!(!passes("subject~=receipt", mail));
+        assert!(passes("subject", mail));
+        assert!(!passes("empty", mail), "a blank value is not present");
+        assert!(!passes("missing", mail), "a field the item lacks is not present");
+        assert!(passes("missing!=x", mail), "and is not anything either");
+    }
+
+    #[test]
+    fn every_line_must_hold() {
+        assert!(passes("from~=example.com\nsubject~=invoice", mail));
+        assert!(!passes("from~=example.com\nsubject~=receipt", mail));
+    }
+
+    #[test]
+    fn a_field_with_several_values_matches_any_but_excludes_all() {
+        let guests = |f: &str| if f == "guest" { vec!["ann@x.io".to_owned(), "bob@x.io".to_owned()] } else { vec![] };
+        assert!(passes("guest=bob@x.io", guests));
+        assert!(!passes("guest!=bob@x.io", guests), "one guest that matches is enough to leave the event out");
+        assert!(passes("guest!=eve@x.io", guests));
+    }
+
+    #[test]
+    fn a_broken_filter_is_refused_and_never_passes() {
+        assert!(parse("=x").is_err());
+        assert!(check("two words", |f| f == "from").is_err(), "a column name may hold a space, but only one the item has");
+        assert!(parse(&"a\n".repeat(LINES_MAX + 1)).is_err());
+        assert!(parse(&"a".repeat(FILTER_MAX + 1)).is_err());
+        assert!(!passes("=x", mail));
+        assert!(check("from=a", |f| f == "from").is_ok());
+        assert!(check("whom=a", |f| f == "from").is_err());
+    }
+
+    #[test]
+    fn a_value_may_hold_equals_signs_and_spaces() {
+        assert!(passes("subject~=Invoice 42", mail));
+        let q = |f: &str| if f == "text" { vec!["a=b".to_owned()] } else { vec![] };
+        assert!(passes("text=a=b", q));
+    }
+}

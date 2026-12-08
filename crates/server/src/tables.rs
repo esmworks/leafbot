@@ -149,6 +149,12 @@ pub async fn all_rows(app: &App, table: &str) -> anyhow::Result<Vec<StoredRow>> 
     Ok(rows.iter().map(|r| StoredRow { id: r.get(0), values: serde_json::from_str(&r.get::<String, _>(1)).unwrap_or_default() }).collect())
 }
 
+/// One row of a table, when it has it.
+pub async fn row(app: &App, table: &str, id: &str) -> anyhow::Result<Option<StoredRow>> {
+    let found: Option<String> = sqlx::query_scalar("SELECT data FROM bot_table_rows WHERE id = ? AND tbl = ?").bind(id).bind(table).fetch_optional(&app.hub.read).await?;
+    Ok(found.map(|data| StoredRow { id: id.to_owned(), values: serde_json::from_str(&data).unwrap_or_default() }))
+}
+
 // ---- Columns and values --------------------------------------------------------------------------------------------
 
 fn kind_words(k: ColumnKind) -> &'static str {

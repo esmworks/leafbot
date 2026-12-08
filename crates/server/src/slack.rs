@@ -211,6 +211,11 @@ async fn session(app: &Arc<App>, link: &Link, stopping: &mut tokio::sync::watch:
             Some("disconnect") => return Ok(()),
             kind => {
                 if kind == Some("events_api")
+                    && let Some(post) = channel_post(v.pointer("/payload/event").unwrap_or(&Value::Null), bot_user(link))
+                {
+                    offer_to_routines(app, link, &post).await;
+                }
+                if kind == Some("events_api")
                     && let Some(heard) = heard(v.pointer("/payload/event").unwrap_or(&Value::Null), bot_user(link))
                     && first_time(&mut seen, &heard)
                     && let Err(e) = handle(app, &link.bot, Kind::Slack, &heard).await
@@ -246,6 +251,52 @@ fn first_time(seen: &mut std::collections::VecDeque<(String, String)>, heard: &H
 /// The bot user's id, from the link's `team/user`.
 fn bot_user(link: &Link) -> &str {
     link.account_id.rsplit('/').next().unwrap_or_default()
+}
+
+/// A message in a channel or private channel as a routine's Slack trigger reads it.
+struct ChannelPost {
+    channel: String,
+    ts: String,
+    user: String,
+    text: String,
+}
+
+/// A top-level message of a channel the app is in (a reply in a thread only when it is also sent to the channel),
+/// from anyone but the app itself; other apps' messages count, as a routine may watch a channel they post in.
+fn channel_post(event: &Value, bot: &str) -> Option<ChannelPost> {
+    if event["type"].as_str()? != "message" || !matches!(event["channel_type"].as_str(), Some("channel" | "group")) {
+        return None;
+    }
+    if !matches!(event["subtype"].as_str(), None | Some("file_share" | "thread_broadcast")) {
+        return None;
+    }
+    let ts = event["ts"].as_str()?;
+    let alone = event["thread_ts"].as_str().is_none_or(|t| t == ts) || event["subtype"].as_str() == Some("thread_broadcast");
+    let user = event["user"].as_str()?;
+    if !alone || user == bot {
+        return None;
+    }
+    Some(ChannelPost {
+        channel: event["channel"].as_str()?.to_owned(),
+        ts: ts.to_owned(),
+        user: user.to_owned(),
+        text: plain_text(event["text"].as_str().unwrap_or_default(), bot),
+    })
+}
+
+/// Gives the message to the routines of the paired person that watch its channel; the sender is named only then.
+async fn offer_to_routines(app: &Arc<App>, link: &Link, post: &ChannelPost) {
+    let routines = crate::routine_triggers::for_slack(app, &link.person, &post.channel).await;
+    if routines.is_empty() {
+        return;
+    }
+    // The socket's own copy of the link may be older than the pairing.
+    let Ok(Some(now)) = load(app, &link.bot, Kind::Slack).await else { return };
+    if now.paired_user.is_none() {
+        return;
+    }
+    let from = user_name(app, &link.token, &post.user).await;
+    crate::routine_triggers::slack_message(app, &routines, &crate::routine_triggers::SlackPost { channel: &post.channel, ts: &post.ts, from: &from, text: &post.text }).await;
 }
 
 /// A person's message to the app: a direct message, or a line of a channel, private channel or group DM the app is

@@ -1375,8 +1375,16 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
     /// this says, as both hold for its chat.
     public var runIn: RunPlace?
+    /// It also runs for each new mail in its owner's connected Gmail inbox that passes the filter.
+    public var email: EmailTrigger?
+    /// It also runs for each row the person adds or changes in one of their tables (a bot's own writes do not).
+    public var table: TableTrigger?
+    /// It also runs for each new top-level message in a channel of the person's paired Slack workspace.
+    public var slack: SlackTrigger?
+    /// It also runs shortly before or after an event of the person's primary Google Calendar.
+    public var calendar: CalendarTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1386,6 +1394,10 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.watchUrl = watchUrl
         self.reportOnly = reportOnly
         self.runIn = runIn
+        self.email = email
+        self.table = table
+        self.slack = slack
+        self.calendar = calendar
     }
 }
 
@@ -1448,6 +1460,81 @@ public enum RunPlace: Codable, Sendable, Equatable {
         switch self {
         case .chat: try c.encode("chat")
         case .own: try c.encode("own")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// A filter is one condition a line, all of which must hold: `field=value` (the same, without regard to case),
+/// `field!=value`, `field~=text` (holds the text) or `field` alone (is not empty). Empty means always.
+/// Mail's fields are `from`, `to`, `subject` and `text`.
+public struct EmailTrigger: Codable, Sendable, Equatable {
+    public var filter: String?
+
+    public init(filter: String? = nil) {
+        self.filter = filter
+    }
+}
+
+/// A table row as the trigger: the filter's fields are the table's column names.
+public struct TableTrigger: Codable, Sendable, Equatable {
+    /// The table's id.
+    public var table: String
+    public var filter: String?
+
+    public init(table: String, filter: String? = nil) {
+        self.table = table
+        self.filter = filter
+    }
+}
+
+/// A Slack message as the trigger. The filter's fields are `from` and `text`.
+public struct SlackTrigger: Codable, Sendable, Equatable {
+    /// The channel's id: `C…` for a channel, `G…` for a private one.
+    public var channel: String
+    public var filter: String?
+
+    public init(channel: String, filter: String? = nil) {
+        self.channel = channel
+        self.filter = filter
+    }
+}
+
+/// A calendar event as the trigger. The filter's fields are `title`, `guest`, `organizer` and `description`.
+public struct CalendarTrigger: Codable, Sendable, Equatable {
+    public var when: CalendarWhen?
+    /// How many minutes before the start or after the end, 0 to 1440.
+    public var minutes: UInt32?
+    public var filter: String?
+
+    public init(when: CalendarWhen? = nil, minutes: UInt32? = nil, filter: String? = nil) {
+        self.when = when
+        self.minutes = minutes
+        self.filter = filter
+    }
+}
+
+/// Whether a calendar trigger runs before an event starts or after it ends.
+public enum CalendarWhen: Codable, Sendable, Equatable {
+    case before
+    case after
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "before": self = .before
+        case "after": self = .after
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .before: try c.encode("before")
+        case .after: try c.encode("after")
         case .unknown(let s): try c.encode(s)
         }
     }
@@ -2888,14 +2975,18 @@ public struct Note: Codable, Sendable, Equatable {
     public var origin: String
     /// Unix milliseconds.
     public var updatedAt: Int64
+    /// From this time (Unix milliseconds) the note is no longer given to the agent or found by search, but it stays
+    /// here until the person forgets it.
+    public var expiresAt: Int64?
 
-    public init(id: String, bot: String? = nil, text: String, essential: Bool, origin: String, updatedAt: Int64) {
+    public init(id: String, bot: String? = nil, text: String, essential: Bool, origin: String, updatedAt: Int64, expiresAt: Int64? = nil) {
         self.id = id
         self.bot = bot
         self.text = text
         self.essential = essential
         self.origin = origin
         self.updatedAt = updatedAt
+        self.expiresAt = expiresAt
     }
 }
 
@@ -2932,6 +3023,31 @@ public struct EditNote: Codable, Sendable, Equatable {
     public init(text: String? = nil, essential: Bool? = nil) {
         self.text = text
         self.essential = essential
+    }
+}
+
+/// `GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone.
+public struct MemorySettings: Codable, Sendable, Equatable {
+    /// `provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the
+    /// notes is sent to that provider, with the person's key for it.
+    public var embeddings: String
+    /// A bot goes over a chat and updates its notes after this many of the person's turns: 0 (never), 10, 20 or 40.
+    public var reviewEvery: UInt32
+
+    public init(embeddings: String, reviewEvery: UInt32) {
+        self.embeddings = embeddings
+        self.reviewEvery = reviewEvery
+    }
+}
+
+/// `PATCH /api/memory`: only what is given changes.
+public struct EditMemorySettings: Codable, Sendable, Equatable {
+    public var embeddings: String?
+    public var reviewEvery: UInt32?
+
+    public init(embeddings: String? = nil, reviewEvery: UInt32? = nil) {
+        self.embeddings = embeddings
+        self.reviewEvery = reviewEvery
     }
 }
 
