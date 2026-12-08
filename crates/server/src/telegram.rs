@@ -576,11 +576,15 @@ async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> a
         say(Key::NoLongerShared.into(), locale).await;
         return Ok(());
     }
+    let nonce = format!("telegram:{tg_chat}:{id}");
+    // Read before (an update read twice): its turn started then, and its files are kept.
+    if crate::chatapp_in::seen(app, &chat.id, &nonce).await? {
+        return Ok(());
+    }
     let taken = files::take(app, client, &link, &media).await;
     if text.is_empty() && taken.is_empty() {
         return Ok(());
     }
-    let nonce = format!("telegram:{tg_chat}:{id}");
     if let Err(Failure(_, _, why)) = crate::api::deliver(app, &person, &chat, &nonce, text, taken, None).await {
         say(why, locale).await;
     }

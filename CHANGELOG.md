@@ -7,6 +7,16 @@ start.
 
 ## Unreleased
 
+### Added
+
+- A bot paired with Slack, Discord or Teams answers in channels too, not only in direct messages: when the paired
+  account mentions the bot in a channel, a private channel, a group DM, a server channel, a Teams group chat or a
+  channel thread, the bot starts a chat of its own for that thread and answers in the same Slack thread, Discord reply
+  chain or Teams thread. The bot is told where it is speaking and that others there read its answer. Slack apps
+  made before this need the new events and scopes listed on the pairing page, and a reinstall.
+- Files, photos and voice notes sent in Telegram, Slack and Discord reach the bot as files, and the files the bot
+  makes go back as files. Teams gets a note pointing to the app instead.
+
 ### Changed
 
 - A new bot is made from a name and a face in a small box, and then sets itself up: its chat opens, it greets the

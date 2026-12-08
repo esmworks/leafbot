@@ -606,11 +606,15 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, heard: &Heard)
         say(Key::NoLongerShared.into(), heard.channel.clone()).await;
         return Ok(());
     }
+    let nonce = format!("{}:{}:{}", kind.as_str(), heard.channel, heard.id);
+    // Read before (a replay after a reconnect): its turn started then, and its files are kept.
+    if crate::chatapp_in::seen(app, &chat.id, &nonce).await? {
+        return Ok(());
+    }
     let files = crate::chatapp_in::take_files(app, &link, &heard.channel, None, &heard.files).await;
     if text.is_empty() && files.is_empty() {
         return Ok(());
     }
-    let nonce = format!("{}:{}:{}", kind.as_str(), heard.channel, heard.id);
     if let Err(Failure(_, _, why)) = crate::api::deliver(app, &person, &chat, &nonce, text, files, None).await {
         say(why, heard.channel.clone()).await;
     }

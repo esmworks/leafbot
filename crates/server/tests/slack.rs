@@ -113,13 +113,17 @@ async fn serve_socket(fake: Shared, mut ws: WebSocket) {
     }
 }
 
-/// A file of the workspace: only the bot token opens it.
-async fn file(headers: HeaderMap, Path(name): Path<String>) -> (axum::http::StatusCode, Vec<u8>) {
+/// A file of the workspace: only the bot token opens it. `signin.pdf` is what an app without `files:read` gets: the
+/// sign-in page.
+async fn file(headers: HeaderMap, Path(name): Path<String>) -> axum::response::Response {
     let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
     if bearer != format!("Bearer {BOT_TOKEN}") {
-        return (axum::http::StatusCode::FORBIDDEN, vec![]);
+        return axum::http::StatusCode::FORBIDDEN.into_response();
     }
-    (axum::http::StatusCode::OK, format!("the words of {name}").into_bytes())
+    if name == "signin.pdf" {
+        return ([("content-type", "text/html; charset=utf-8")], "<html>Sign in to Slack</html>").into_response();
+    }
+    format!("the words of {name}").into_response()
 }
 
 async fn put_upload(State(fake): State<Shared>, body: axum::body::Bytes) -> &'static str {
@@ -437,12 +441,14 @@ async fn a_file_sent_to_the_app_reaches_the_bot() {
         "text": "read this", "files": [
             { "name": "notes.txt", "mimetype": "text/plain", "size": 18, "url_private_download": format!("{base}/files/notes.txt") },
             { "name": "secret.txt", "mimetype": "text/plain", "size": 3, "url_private_download": "https://evil.example/secret.txt" },
+            { "name": "signin.pdf", "mimetype": "application/pdf", "size": 9, "url_private_download": format!("{base}/files/signin.pdf") },
         ] });
     fake.lock().unwrap().queue.push_back(event("f1", message.clone()));
     until_said(&fake, MY_DM, "You wrote: read this").await;
     let answer = said(&fake, MY_DM).into_iter().find(|w| w.starts_with("You wrote: read this")).unwrap();
     assert!(answer.contains("notes.txt") && !answer.contains("secret.txt"), "{answer}");
     until_said(&fake, MY_DM, "secret.txt could not be downloaded").await;
+    until_said(&fake, MY_DM, "signin.pdf could not be downloaded").await;
     let kept: Vec<String> = sqlx::query_scalar("SELECT name FROM files").fetch_all(&s.app.hub.read).await.unwrap();
     assert_eq!(kept, ["notes.txt"]);
 

@@ -267,9 +267,11 @@ async fn flush(app: &App, route: Route) {
 /// Every chat's answers not sent yet: after a restart, when the event stream ran ahead, and now and then for those
 /// the platform did not take.
 pub(crate) async fn catch_up(app: &App) {
+    // Only the channel conversations with an answer not sent: there is one for every thread the bot was called into.
     let chats: Vec<String> = sqlx::query_scalar(
         "SELECT chat FROM chat_app_links WHERE chat IS NOT NULL AND paired_user IS NOT NULL
-         UNION SELECT chat FROM chat_app_channels",
+         UNION SELECT c.chat FROM chat_app_channels c
+         WHERE EXISTS (SELECT 1 FROM messages m WHERE m.chat = c.chat AND m.author_kind = 'bot' AND m.created_at > c.delivered_at)",
     )
     .fetch_all(&app.hub.read)
     .await
