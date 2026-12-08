@@ -110,7 +110,7 @@ impl Host {
         if let Some(open) = self.bot_panel.table_open.as_mut().filter(|o| o.id == rows.table.id && o.search.text.trim() == query) {
             // For headless checks: `--table-edit` opens the first row's first cell once the rows are read.
             let edit = (open.rows.is_none() && std::env::args().any(|a| a == "--table-edit"))
-                .then(|| rows.rows.first().map(|r| (r.id.clone(), editable(rows.table.columns[0].kind, &r.cells[0]))))
+                .then(|| rows.rows.first().and_then(|r| Some((r.id.clone(), editable(rows.table.columns.first()?.kind, r.cells.first()?)))))
                 .flatten();
             open.rows = Some(rows);
             if let Some((row, words)) = edit {
@@ -342,7 +342,10 @@ fn toolbar(p: &Pal, t: &BotTable, open: &TableOpen) -> El {
         .min_w(0.0)
         .color(p.text)
         .placeholder(t!("tables_search"), p.faint)
-        .on_edit(|s: &mut Host| &mut s.bot_panel.table_open.as_mut().expect("a table is open").search)
+        .on_edit(|s: &mut Host| match s.bot_panel.table_open.as_mut() {
+            Some(open) => &mut open.search,
+            None => &mut s.bot_panel.table_spare,
+        })
         .on_input_change(|s: &mut Host, _: &mut Tx| s.load_rows());
     let search = row()
         .key(format!("grid-search-box-{}", t.id))
@@ -398,9 +401,10 @@ fn grid(p: &Pal, t: &BotTable, open: &TableOpen) -> El {
                 None => {
                     let (row_id, kind) = (r.id.clone(), c.kind);
                     let words = shown(kind, words);
+                    let label = format!("{}: {}", c.name, words);
                     shown_cell(format!("grid-c-{}-{i}", r.id), words, false)
                         .role("button")
-                        .label(format!("{}: {}", c.name, shown(c.kind, &r.cells[i])))
+                        .label(label)
                         .radius(6.0)
                         .hover(shell::soft(p))
                         .on_press_tx(move |s: &mut Host, tx: &mut Tx| s.press_cell(&row_id, i, tx))
@@ -460,7 +464,10 @@ fn edit_cell(p: &Pal, c: &protocol::TableColumn, row: &str, column: usize, e: &C
                 .border(1.0, p.border)
                 .color(p.text)
                 .placeholder(hint, p.faint)
-                .on_edit(|s: &mut Host| &mut s.bot_panel.table_open.as_mut().and_then(|o| o.editing.as_mut()).expect("a cell is open").text)
+                .on_edit(|s: &mut Host| match s.bot_panel.table_open.as_mut().and_then(|o| o.editing.as_mut()) {
+                    Some(edit) => &mut edit.text,
+                    None => &mut s.bot_panel.table_spare,
+                })
                 .on_input_key(|s: &mut Host, ev: &KeyEvent, tx: &mut Tx| {
                     if ev.key != Key::Escape {
                         return false;

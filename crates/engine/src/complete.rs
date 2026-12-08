@@ -55,7 +55,7 @@ pub async fn claude(config: &ClaudeConfig, scratch: &Path, model: &str, system: 
     .kill_on_drop(true);
     crate::platform::own_group(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| crate::cannot_start(&config.bin, e))?;
-    let mut stdin = child.stdin.take().expect("piped");
+    let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("the Claude process has no piped stdin"))?;
     let ask = async {
         stdin.write_all(user.as_bytes()).await?;
         drop(stdin);
@@ -72,23 +72,24 @@ pub async fn claude(config: &ClaudeConfig, scratch: &Path, model: &str, system: 
 /// The answer and its cost from the CLI's `--output-format json` result; none when it is not a successful result.
 pub fn parse(output: &str) -> Option<Completion> {
     let v: Value = serde_json::from_str(output.trim()).ok()?;
-    if v["type"] != "result" || v["is_error"] == true {
+    if v.get("type").and_then(Value::as_str) != Some("result") || v.get("is_error").and_then(Value::as_bool) == Some(true) {
         return None;
     }
-    let text = v["result"].as_str()?.to_owned();
-    let models = v["modelUsage"]
-        .as_object()
+    let text = v.get("result")?.as_str()?.to_owned();
+    let models = v
+        .get("modelUsage")
+        .and_then(Value::as_object)
         .into_iter()
         .flatten()
         .map(|(model, t)| {
-            let n = |k: &str| t[k].as_u64().unwrap_or(0);
+            let n = |k: &str| t.get(k).and_then(Value::as_u64).unwrap_or(0);
             ModelUsage {
                 model: model.clone(),
                 input_tokens: n("inputTokens"),
                 output_tokens: n("outputTokens"),
                 cache_read_tokens: n("cacheReadInputTokens"),
                 cache_write_tokens: n("cacheCreationInputTokens"),
-                cost_usd: t["costUSD"].as_f64(),
+                cost_usd: t.get("costUSD").and_then(Value::as_f64),
             }
         })
         .filter(|m| !m.is_empty())

@@ -202,7 +202,7 @@ async fn wait_for_pid(info: &Path, bwrap: &mut Child) -> anyhow::Result<u32> {
 /// The first process's id in bubblewrap's `--info-fd` JSON.
 pub fn child_pid(info: &str) -> Option<u32> {
     let v: serde_json::Value = serde_json::from_str(info.trim()).ok()?;
-    v["child-pid"].as_u64().and_then(|p| u32::try_from(p).ok())
+    v.get("child-pid")?.as_u64().and_then(|p| u32::try_from(p).ok())
 }
 
 fn tail(log: &Path) -> String {

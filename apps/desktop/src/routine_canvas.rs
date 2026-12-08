@@ -136,10 +136,10 @@ impl Host {
     fn drag_note(&mut self, id: &str, d: &Drag) {
         let f = &mut self.routine_page;
         let zoom = zoom_of(f.zoom);
-        let Some(i) = f.notes.iter().position(|n| n.note.id == id) else { return };
+        let Some(entry) = f.notes.iter_mut().find(|n| n.note.id == id) else { return };
         match d.phase {
             Phase::Down => {
-                let n = &f.notes[i].note;
+                let n = &entry.note;
                 f.dragging = Dragging::Note { id: id.to_owned(), from: [n.x as f32, n.y as f32] };
             }
             Phase::Move | Phase::Up => {
@@ -148,8 +148,8 @@ impl Host {
                 {
                     let (x, y) = if d.cancelled() { (clamp(from[0]), clamp(from[1])) } else { (clamp(from[0] + d.dx / zoom), clamp(from[1] + d.dy / zoom)) };
                     if d.phase == Phase::Up || d.dx.abs() + d.dy.abs() > DRAG_SLOP {
-                        f.notes[i].note.x = x;
-                        f.notes[i].note.y = y;
+                        entry.note.x = x;
+                        entry.note.y = y;
                     }
                 }
                 if d.phase == Phase::Up {
@@ -162,10 +162,10 @@ impl Host {
     fn resize_note(&mut self, id: &str, d: &Drag) {
         let f = &mut self.routine_page;
         let zoom = zoom_of(f.zoom);
-        let Some(i) = f.notes.iter().position(|n| n.note.id == id) else { return };
+        let Some(entry) = f.notes.iter_mut().find(|n| n.note.id == id) else { return };
         match d.phase {
             Phase::Down => {
-                let n = &f.notes[i].note;
+                let n = &entry.note;
                 f.dragging = Dragging::Resize { id: id.to_owned(), from: (n.w, n.h) };
             }
             Phase::Move | Phase::Up => {
@@ -173,8 +173,8 @@ impl Host {
                     && k == id
                 {
                     let (w, h) = if d.cancelled() { from } else { (from.0 + (d.dx / zoom).round() as i32, from.1 + (d.dy / zoom).round() as i32) };
-                    f.notes[i].note.w = w.clamp(NOTE_W.0, NOTE_W.1);
-                    f.notes[i].note.h = h.clamp(NOTE_H.0, NOTE_H.1);
+                    entry.note.w = w.clamp(NOTE_W.0, NOTE_W.1);
+                    entry.note.h = h.clamp(NOTE_H.0, NOTE_H.1);
                 }
                 if d.phase == Phase::Up {
                     f.dragging = Dragging::None;
@@ -216,8 +216,8 @@ impl Host {
 fn note_edit(id: String) -> impl for<'a> Fn(&'a mut Host) -> &'a mut TextEdit + 'static {
     move |s: &mut Host| {
         let f = &mut s.routine_page;
-        match f.notes.iter().position(|n| n.note.id == id) {
-            Some(i) => &mut f.notes[i].text,
+        match f.notes.iter_mut().find(|n| n.note.id == id) {
+            Some(entry) => &mut entry.text,
             None => &mut f.note_spare,
         }
     }

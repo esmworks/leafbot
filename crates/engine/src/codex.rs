@@ -286,11 +286,11 @@ impl Codex {
             match line {
                 Some(line) => self.feed(&line).await,
                 None => {
-                    let mut process = self.process.take().unwrap();
+                    let Some(mut process) = self.process.take() else { continue };
                     self.phase = Phase::Ready { start: None };
                     self.carried = None;
                     let status = tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await;
-                    let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
+                    let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
                     tracing::warn!(?status, stderr = %tail.join("\n"), "codex exited during a turn");
                     let reason = match tail.iter().rev().find(|l| !l.trim().is_empty()) {
                         Some(last) => format!("The agent stopped unexpectedly: {last}"),
@@ -310,8 +310,8 @@ impl Codex {
             return;
         };
         match (v.get("method").and_then(Value::as_str), v.get("id")) {
-            (Some(method), Some(id)) => self.answer(method, id.clone(), &v["params"]),
-            (Some(method), None) => self.notification(method, &v["params"]),
+            (Some(method), Some(id)) => self.answer(method, id.clone(), v.get("params").unwrap_or(&Value::Null)),
+            (Some(method), None) => self.notification(method, v.get("params").unwrap_or(&Value::Null)),
             (None, Some(id)) => {
                 let id = id.as_u64().unwrap_or(u64::MAX);
                 self.response(id, &v).await;
@@ -345,7 +345,7 @@ impl Codex {
             // is a form for a person.
             "mcpServer/elicitation/request" => {
                 let ours = params["serverName"].as_str().is_some_and(|s| self.server_names().iter().any(|n| n == s));
-                let approval = params["_meta"]["codex_approval_kind"].as_str() == Some("mcp_tool_call");
+                let approval = params.pointer("/_meta/codex_approval_kind").and_then(Value::as_str) == Some("mcp_tool_call");
                 Ok(json!({ "action": if ours && approval { "accept" } else { "decline" } }))
             }
             "item/tool/call" => Ok(json!({ "success": false, "errorMessage": "This chat has no client tools." })),
@@ -388,15 +388,15 @@ impl Codex {
                 )
             }
             // One of the server's own tools is allowed as always; any other server's tool is the person's to allow.
-            "mcpServer/elicitation/request" if params["_meta"]["codex_approval_kind"].as_str() == Some("mcp_tool_call") => {
+            "mcpServer/elicitation/request" if params.pointer("/_meta/codex_approval_kind").and_then(Value::as_str) == Some("mcp_tool_call") => {
                 let server = params["serverName"].as_str().unwrap_or("mcp");
                 if self.server_names().iter().any(|n| n == server) && server == crate::MCP_SERVER_NAME {
                     return false;
                 }
-                let tool = params["_meta"]["tool_name"].as_str().or_else(|| params["_meta"]["tool"].as_str()).unwrap_or("tool");
-                let summary = params["message"].as_str().or_else(|| params["_meta"]["tool_title"].as_str()).map(str::to_owned);
+                let tool = params.pointer("/_meta/tool_name").and_then(Value::as_str).or_else(|| params.pointer("/_meta/tool").and_then(Value::as_str)).unwrap_or("tool");
+                let summary = params.get("message").and_then(Value::as_str).or_else(|| params.pointer("/_meta/tool_title").and_then(Value::as_str)).map(str::to_owned);
                 (
-                    PermissionRequest { tool: format!("mcp__{server}__{tool}"), command: None, input: params["_meta"]["tool_params"].clone(), summary },
+                    PermissionRequest { tool: format!("mcp__{server}__{tool}"), command: None, input: params.pointer("/_meta/tool_params").cloned().unwrap_or_default(), summary },
                     |d| json!({ "action": if *d == Decision::Allow { "accept" } else { "decline" } }),
                 )
             }
@@ -421,7 +421,7 @@ impl Codex {
             if p["threadId"].as_str() != self.thread.as_deref() {
                 return;
             }
-            let total = Totals::of(&p["tokenUsage"]["total"]);
+            let total = Totals::of(p.pointer("/tokenUsage/total").unwrap_or(&Value::Null));
             if self.turn.is_some() && p["turnId"].as_str() == self.turn.as_deref() {
                 self.ours = Some(total);
             } else if self.ours.is_none() {
@@ -437,11 +437,11 @@ impl Codex {
         }
         if method == "turn/started" {
             if self.turn.is_none() && p["threadId"].as_str() == self.thread.as_deref() {
-                self.turn_known(p["turn"]["id"].as_str());
+                self.turn_known(p.pointer("/turn/id").and_then(Value::as_str));
             }
             return;
         }
-        let turn = p["turnId"].as_str().or_else(|| p["turn"]["id"].as_str());
+        let turn = p["turnId"].as_str().or_else(|| p.pointer("/turn/id").and_then(Value::as_str));
         if !self.running || self.turn.is_none() || turn != self.turn.as_deref() {
             return;
         }
@@ -553,8 +553,8 @@ impl Codex {
                 self.phase = Phase::Skills(next);
             }
             Phase::Skills(want) if want == id => {
-                let paths: Vec<String> = v["result"]["data"]
-                    .as_array()
+                let paths: Vec<String> = v.pointer("/result/data")
+                    .and_then(Value::as_array)
                     .into_iter()
                     .flatten()
                     .flat_map(|d| d["skills"].as_array().into_iter().flatten())
@@ -593,10 +593,10 @@ impl Codex {
                     Some(e) => return self.fail_setup(&format!("Codex could not open the chat's thread: {}", error_text(e))).await,
                     None => {}
                 }
-                let Some(thread) = v["result"]["thread"]["id"].as_str() else {
+                let Some(thread) = v.pointer("/result/thread/id").and_then(Value::as_str) else {
                     return self.fail_setup("Codex opened a thread without an id.").await;
                 };
-                self.model = v["result"]["model"].as_str().map(str::to_owned);
+                self.model = v.pointer("/result/model").and_then(Value::as_str).map(str::to_owned);
                 if !resuming || self.thread.as_deref() != Some(thread) {
                     if let Err(e) = self.keep_thread(thread) {
                         tracing::warn!("cannot keep the codex thread's id: {e}");
@@ -613,7 +613,7 @@ impl Codex {
                 }
                 self.phase = Phase::Ready { start: None };
                 if self.turn.is_none() {
-                    self.turn_known(v["result"]["turn"]["id"].as_str());
+                    self.turn_known(v.pointer("/result/turn/id").and_then(Value::as_str));
                 }
             }
             _ => {}
@@ -684,17 +684,17 @@ impl Codex {
             "config": { "mcp_servers": mcp, "sandbox_workspace_write": { "network_access": true, "writable_roots": roots } },
         });
         if let Some(text) = self.setup.instructions.as_deref().filter(|t| !t.trim().is_empty()) {
-            params["developerInstructions"] = json!(text);
+            put(&mut params, "developerInstructions", json!(text));
         }
         if let Some(model) = self.setup.model.as_deref().filter(|m| !m.trim().is_empty()) {
-            params["model"] = json!(model);
+            put(&mut params, "model", json!(model));
         }
         match self.thread.clone().or_else(|| self.kept_thread()) {
             Some(thread) => {
                 self.thread = Some(thread.clone());
-                params["threadId"] = json!(thread);
+                put(&mut params, "threadId", json!(thread));
                 // Only the thread, not its turns: they are not needed and Codex deprecates sending them.
-                params["excludeTurns"] = json!(true);
+                put(&mut params, "excludeTurns", json!(true));
                 let id = self.request("thread/resume", params);
                 self.phase = Phase::Thread { id, resuming: true };
             }
@@ -739,7 +739,7 @@ impl Codex {
     fn forget_exited(&mut self) {
         let Some(process) = self.process.as_mut() else { return };
         let Ok(Some(status)) = process.child.try_wait() else { return };
-        let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
+        let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
         tracing::warn!(?status, stderr = %tail.join("\n"), "codex exited between turns; starting it again");
         self.process = None;
         self.phase = Phase::Ready { start: None };
@@ -794,13 +794,13 @@ impl Codex {
         };
         let mut params = json!({ "threadId": thread, "input": [{ "type": "text", "text": text }] });
         if let Some(effort) = self.setup.effort.as_deref().filter(|e| !e.is_empty()) {
-            params["effort"] = json!(effort);
+            put(&mut params, "effort", json!(effort));
         }
         // Only a turn can be told the sandbox is outside Codex; the thread starts in its own.
         if !self.config.own_sandbox {
-            params["sandboxPolicy"] = json!({ "type": "externalSandbox", "networkAccess": "enabled" });
+            put(&mut params, "sandboxPolicy", json!({ "type": "externalSandbox", "networkAccess": "enabled" }));
             if self.setup.read_only {
-                params["approvalPolicy"] = json!("untrusted");
+                put(&mut params, "approvalPolicy", json!("untrusted"));
             }
         }
         let id = self.request("turn/start", params);
@@ -908,7 +908,7 @@ fn spawn_process(config: &CodexConfig, home: &Path, workdir: &Path, key: Option<
     tracing::info!(pid = child.id(), "codex started");
 
     let record = Recorder::open(config.transcript.as_deref());
-    let mut stdin = child.stdin.take().unwrap();
+    let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("the Codex process has no piped stdin"))?;
     let (to_cli, mut from_driver) = mpsc::unbounded_channel::<String>();
     let rec = record.clone();
     tokio::spawn(async move {
@@ -920,7 +920,7 @@ fn spawn_process(config: &CodexConfig, home: &Path, workdir: &Path, key: Option<
         }
     });
     let (line_tx, lines) = mpsc::channel(1024);
-    let stdout = child.stdout.take().unwrap();
+    let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("the Codex process has no piped stdout"))?;
     tokio::spawn(async move {
         let mut reader = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = reader.next_line().await {
@@ -932,11 +932,11 @@ fn spawn_process(config: &CodexConfig, home: &Path, workdir: &Path, key: Option<
     });
     let stderr = Arc::new(Mutex::new(VecDeque::new()));
     let tail = stderr.clone();
-    let err = child.stderr.take().unwrap();
+    let err = child.stderr.take().ok_or_else(|| anyhow::anyhow!("the Codex process has no piped stderr"))?;
     tokio::spawn(async move {
         let mut reader = BufReader::new(err).lines();
         while let Ok(Some(line)) = reader.next_line().await {
-            let mut t = tail.lock().unwrap();
+            let mut t = tail.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if t.len() == 20 {
                 t.pop_front();
             }
@@ -987,14 +987,15 @@ pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<
             if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
                 anyhow::bail!("{}", error_text(e));
             }
-            match v["id"].as_u64() {
+            match v.get("id").and_then(Value::as_u64) {
                 Some(1) => {
                     let _ = process.to_cli.send(json!({ "jsonrpc": "2.0", "method": "initialized" }).to_string() + "\n");
                     send(&process, 2, "model/list", json!({ "includeHidden": false }));
                 }
                 Some(2) => {
-                    let list = v["result"]["data"]
-                        .as_array()
+                    let list = v
+                        .pointer("/result/data")
+                        .and_then(Value::as_array)
                         .into_iter()
                         .flatten()
                         .filter_map(|m| {
@@ -1049,8 +1050,15 @@ impl Recorder {
     fn write(&self, dir: &str, line: &str) {
         if let Some(f) = &self.0 {
             let entry = json!({ "dir": dir, "line": serde_json::from_str::<Value>(line).unwrap_or_else(|_| Value::String(line.into())) });
-            let _ = std::io::Write::write_all(&mut *f.lock().unwrap(), format!("{entry}\n").as_bytes());
+            let _ = std::io::Write::write_all(&mut *f.lock().unwrap_or_else(std::sync::PoisonError::into_inner), format!("{entry}\n").as_bytes());
         }
+    }
+}
+
+/// Sets one field of request params, which are always built as an object.
+fn put(params: &mut Value, key: &str, value: Value) {
+    if let Some(fields) = params.as_object_mut() {
+        fields.insert(key.to_owned(), value);
     }
 }
 

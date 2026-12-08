@@ -208,7 +208,7 @@ impl Host {
             None if by < 0 => order.len() - 1,
             None => 0,
         };
-        let id = order[next].clone();
+        let Some(id) = order.get(next).cloned() else { return false };
         self.open_bot_chat(&id);
         true
     }

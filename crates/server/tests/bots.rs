@@ -1,6 +1,8 @@
 //! Bots writing to bots: asking and waiting, giving work whose answer comes back later, the limits that keep bots
 //! from keeping each other busy, who may read other bots' chats, and a manager setting up bots once the person says
 //! yes.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

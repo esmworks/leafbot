@@ -35,8 +35,10 @@ pub fn address(written: &str) -> Result<String, Text> {
     // A file's page on GitHub is a page around it; its raw text is the document.
     if url.host_str() == Some("github.com") {
         let parts: Vec<&str> = url.path().trim_matches('/').split('/').collect();
-        if parts.len() > 4 && parts[2] == "blob" {
-            return Ok(format!("https://raw.githubusercontent.com/{}/{}/{}", parts[0], parts[1], parts[3..].join("/")));
+        if let [owner, repo, "blob", path @ ..] = parts.as_slice()
+            && path.len() > 1
+        {
+            return Ok(format!("https://raw.githubusercontent.com/{owner}/{repo}/{}", path.join("/")));
         }
     }
     Ok(url.to_string())

@@ -364,8 +364,9 @@ fn unpack(source: Box<dyn Read>, target: &Path) -> anyhow::Result<Manifest> {
                     if n == 0 {
                         break;
                     }
-                    hash.update(&buf[..n]);
-                    out.write_all(&buf[..n])?;
+                    let read = buf.get(..n).context("a read returned more than the buffer holds")?;
+                    hash.update(read);
+                    out.write_all(read)?;
                     size += n as u64;
                 }
                 engine::platform::set_mode(&dest, mode)?;
@@ -429,7 +430,8 @@ struct HashingReader<R> {
 impl<R: Read> Read for HashingReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
-        self.hash.update(&buf[..n]);
+        let read = buf.get(..n).ok_or_else(|| io::Error::other("a read returned more than the buffer holds"))?;
+        self.hash.update(read);
         self.read += n as u64;
         Ok(n)
     }
@@ -495,12 +497,14 @@ impl<W: Write> Write for SealWriter<W> {
                 let chunk = enc
                     .encrypt_next(Payload { msg: &self.buf, aad: &self.header })
                     .map_err(|_| io::Error::other("encrypt"))?;
-                self.inner.as_mut().unwrap().write_all(&chunk)?;
+                self.inner.as_mut().ok_or_else(|| io::Error::other("closed"))?.write_all(&chunk)?;
                 self.buf.clear();
             }
             let n = (CHUNK - self.buf.len()).min(rest.len());
-            self.buf.extend_from_slice(&rest[..n]);
-            rest = &rest[n..];
+            // `n` is at most `rest.len()`.
+            let (head, tail) = rest.split_at(n);
+            self.buf.extend_from_slice(head);
+            rest = tail;
         }
         Ok(data.len())
     }
@@ -529,11 +533,12 @@ impl<R: Read> OpenReader<R> {
     fn new(mut inner: R, password: &str) -> anyhow::Result<Self> {
         let mut header = vec![0u8; HEADER];
         ensure!(read_full(&mut inner, &mut header)? == HEADER, "the backup is cut short");
-        ensure!(&header[..MAGIC.len()] == MAGIC, "not a sealed Leaf Bot server backup");
-        let at = MAGIC.len();
-        let cost = (header[at], header[at + 1], header[at + 2]);
-        let salt = &header[at + 3..at + 3 + SALT];
-        let nonce = &header[at + 3 + SALT..];
+        ensure!(header.starts_with(MAGIC), "not a sealed Leaf Bot server backup");
+        let Some(([log_n, r, p], after)) = header.get(MAGIC.len()..).and_then(<[u8]>::split_first_chunk::<3>) else {
+            bail!("the backup is cut short");
+        };
+        let cost = (*log_n, *r, *p);
+        let Some((salt, nonce)) = after.split_at_checked(SALT) else { bail!("the backup is cut short") };
         let key = derive_key(password, salt, cost)?;
         let dec = DecryptorBE32::from_aead(Aes256Gcm::new(&key.into()), nonce.into());
         Ok(OpenReader { inner, dec: Some(dec), header, out: Vec::new(), pos: 0, ahead: None })
@@ -547,13 +552,14 @@ impl<R: Read> OpenReader<R> {
         }
         let start = chunk.len();
         chunk.resize(CHUNK + TAG, 0);
-        let n = read_full(&mut self.inner, &mut chunk[start..])?;
+        // `start` is at most the length just resized to.
+        let n = read_full(&mut self.inner, chunk.split_at_mut(start).1)?;
         chunk.truncate(start + n);
         let mut probe = [0u8; 1];
         let last = chunk.len() < CHUNK + TAG || read_full(&mut self.inner, &mut probe)? == 0;
         let bad = || io::Error::new(io::ErrorKind::InvalidData, "wrong password, or the backup is damaged");
         self.out = if last {
-            let dec = self.dec.take().unwrap();
+            let Some(dec) = self.dec.take() else { return Ok(()) };
             dec.decrypt_last(Payload { msg: &chunk, aad: &self.header }).map_err(|_| bad())?
         } else {
             self.ahead = Some(probe[0]);
@@ -573,7 +579,8 @@ impl<R: Read> Read for OpenReader<R> {
             self.next_chunk()?;
         }
         let n = (self.out.len() - self.pos).min(buf.len());
-        buf[..n].copy_from_slice(&self.out[self.pos..self.pos + n]);
+        let src = self.out.get(self.pos..self.pos + n).ok_or_else(|| io::Error::other("the chunk position is out of range"))?;
+        buf.get_mut(..n).ok_or_else(|| io::Error::other("a read asked for more than the buffer holds"))?.copy_from_slice(src);
         self.pos += n;
         Ok(n)
     }
@@ -581,8 +588,8 @@ impl<R: Read> Read for OpenReader<R> {
 
 fn read_full(r: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
     let mut n = 0;
-    while n < buf.len() {
-        match r.read(&mut buf[n..]) {
+    while let Some(rest) = buf.get_mut(n..).filter(|rest| !rest.is_empty()) {
+        match r.read(rest) {
             Ok(0) => break,
             Ok(k) => n += k,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}

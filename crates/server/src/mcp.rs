@@ -37,17 +37,17 @@ impl Keys {
         let mut bytes = [0u8; 32];
         rand::rng().fill_bytes(&mut bytes);
         let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        self.0.write().unwrap().insert(key.clone(), caller);
+        self.0.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key.clone(), caller);
         key
     }
 
     pub fn revoke(&self, key: &str) {
-        self.0.write().unwrap().remove(key);
+        self.0.write().unwrap_or_else(std::sync::PoisonError::into_inner).remove(key);
     }
 
     fn find(&self, given: &str) -> Option<Caller> {
         // Compared whole for every key, so the time taken says nothing about any key.
-        let keys = self.0.read().unwrap();
+        let keys = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut found = None;
         for (k, c) in keys.iter() {
             if crate::api::same(k.as_bytes(), given.as_bytes()) {
@@ -97,7 +97,7 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
     if msg.get("method").is_none() {
         return StatusCode::ACCEPTED.into_response();
     }
-    let method = msg["method"].as_str().unwrap_or("");
+    let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
     // A group chat's bots have no tools, the server's or a connection's: the other people in the chat would reach what
     // the owner keeps privately through them. Whatever key a process holds, this is answered first.
@@ -116,7 +116,7 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
         Served::Connection(slug) => slug.clone(),
     };
     let picks = |tool: &str| selection.as_ref().is_none_or(|t| t.picks(&format!("mcp__{server_name}__{tool}")));
-    if method == "tools/call" && !picks(params["name"].as_str().unwrap_or("")) {
+    if method == "tools/call" && !picks(params.get("name").and_then(Value::as_str).unwrap_or("")) {
         let result = json!({ "content": [{ "type": "text", "text": "This bot's owner did not give it this tool." }], "isError": true });
         return Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response();
     }
@@ -130,7 +130,7 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
                 },
             };
             json!({
-                "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+                "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": name, "version": env!("CARGO_PKG_VERSION") },
                 "instructions": instructions,
@@ -148,13 +148,13 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
         }
         (Served::Connection(slug), "tools/list") => match crate::connections::tools(&app, &caller, slug).await {
             Ok(mut tools) => {
-                tools.retain(|t| picks(t["name"].as_str().unwrap_or("")));
+                tools.retain(|t| picks(t.get("name").and_then(Value::as_str).unwrap_or("")));
                 json!({ "tools": tools })
             }
             Err(e) => return rpc_error(id, -32002, &format!("{e:#}")),
         },
         (_, "tools/call") => {
-            let name = params["name"].as_str().unwrap_or("");
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             let done = match &served {
                 Served::Own => crate::tools::call_content(&app, &caller, name, args).await,

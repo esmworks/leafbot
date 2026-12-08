@@ -385,14 +385,14 @@ impl ScreenWatch {
 
 impl Computers {
     pub(super) fn stuck(&self, chat: &str) -> bool {
-        self.watches.lock().unwrap().get(chat).is_some_and(ScreenWatch::stuck)
+        self.watches.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_some_and(ScreenWatch::stuck)
     }
 
     /// Notes a screen a chat's bot was shown; true when the bot is now stopped using the screen. A picture that
     /// cannot be read is not counted.
     pub(super) fn seen_screen(&self, chat: &str, png: &[u8]) -> bool {
         let Some(print) = fingerprint(png) else { return false };
-        let mut watches = self.watches.lock().unwrap();
+        let mut watches = self.watches.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // Chats whose bot has not looked for a while start afresh anyway; keeping them would only grow the map.
         watches.retain(|c, w| c == chat || w.last.is_some_and(|t| t.elapsed() < FORGET));
         watches.entry(chat.to_owned()).or_default().see(print)
@@ -418,14 +418,18 @@ fn fingerprint(png: &[u8]) -> Option<Vec<u8>> {
     let mut sums = vec![0u32; PRINT_W * PRINT_H];
     let mut counts = vec![0u32; PRINT_W * PRINT_H];
     for y in 0..h {
-        let row = &buf[y * info.line_size..];
+        let row = buf.get(y * info.line_size..)?;
         let cy = y * PRINT_H / h;
         for x in 0..w {
-            let p = &row[x * channels..];
-            let grey = if channels >= 3 { (p[0] as u32 * 3 + p[1] as u32 * 6 + p[2] as u32) / 10 } else { p[0] as u32 };
+            let p = row.get(x * channels..)?;
+            let grey = match p {
+                [r, g, b, ..] if channels >= 3 => (*r as u32 * 3 + *g as u32 * 6 + *b as u32) / 10,
+                [v, ..] if channels < 3 => *v as u32,
+                _ => return None,
+            };
             let cell = cy * PRINT_W + x * PRINT_W / w;
-            sums[cell] += grey;
-            counts[cell] += 1;
+            *sums.get_mut(cell)? += grey;
+            *counts.get_mut(cell)? += 1;
         }
     }
     Some(sums.iter().zip(&counts).map(|(s, c)| (s / (*c).max(1)) as u8).collect())

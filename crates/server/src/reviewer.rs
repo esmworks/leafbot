@@ -26,12 +26,12 @@ static SPENT: LazyLock<Mutex<HashMap<String, f64>>> = LazyLock::new(Default::def
 
 /// What the looks at `turn`'s steps have cost so far.
 pub fn spent_on(turn: &str) -> f64 {
-    SPENT.lock().unwrap().get(turn).copied().unwrap_or(0.0)
+    SPENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(turn).copied().unwrap_or(0.0)
 }
 
 /// Forgets what was counted for `turn`, once it has ended.
 pub fn forget(turn: &str) {
-    SPENT.lock().unwrap().remove(turn);
+    SPENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(turn);
 }
 
 /// Whether `value` is a reviewer setting the server knows.
@@ -79,7 +79,7 @@ async fn look(app: &App, chat: &str, turn: &str, card: &str, step: Step, locale:
     // On the card's turn, even if it ended meanwhile; and toward its limit while it runs.
     crate::usage::record_in(app, &row, turn, &answer.usage).await?;
     if app.hub.running_turn(chat).await.as_deref() == Some(turn) {
-        *SPENT.lock().unwrap().entry(turn.to_owned()).or_default() += crate::turn_limit::cost(app, &row.engine, &answer.usage);
+        *SPENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(turn.to_owned()).or_default() += crate::turn_limit::cost(app, &row.engine, &answer.usage);
     }
     if let Some(note) = parse(&answer.text) {
         app.hub.set_card_review(card, &note).await?;
@@ -149,11 +149,11 @@ fn parse(text: &str) -> Option<String> {
     // A model may break a long note over lines inside the string, which JSON does not allow.
     let json = text.get(start..=end)?.replace(['\r', '\n'], " ");
     let v: serde_json::Value = serde_json::from_str(&json).ok()?;
-    if v["concern"] != true {
+    if v.get("concern").and_then(serde_json::Value::as_bool) != Some(true) {
         return None;
     }
     // Plain text on the card: no line breaks or runs of spaces carried over.
-    let note = v["note"].as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
+    let note = v.get("note")?.as_str()?.split_whitespace().collect::<Vec<_>>().join(" ");
     (!note.is_empty()).then(|| cut(&note, NOTE_MAX))
 }
 

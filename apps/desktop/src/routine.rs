@@ -311,14 +311,14 @@ impl RoutinePage {
     fn mend_routes(&mut self) {
         let ids: Vec<String> = self.steps.iter().map(|s| s.id.clone()).collect();
         let later = |i: usize, target: &Option<String>| target.as_ref().is_some_and(|t| ids.iter().position(|x| x == t).is_some_and(|at| at > i));
-        for i in 0..self.steps.len() {
-            let next = self.steps[i].next.clone();
+        for (i, step) in self.steps.iter_mut().enumerate() {
+            let next = step.next.clone();
             if next.as_deref() != Some(STEP_END) && !later(i, &next) {
-                self.steps[i].next = None;
+                step.next = None;
             }
-            let on_error = self.steps[i].on_error.clone();
+            let on_error = step.on_error.clone();
             if !later(i, &on_error) {
-                self.steps[i].on_error = None;
+                step.on_error = None;
             }
         }
     }
@@ -433,7 +433,7 @@ pub(crate) fn when_words(ms: i64) -> String {
     } else if day(&t) == day(&tomorrow) {
         t!("routine_tomorrow_at", clock = clock)
     } else {
-        t!("routine_date_at", day = t.day, month = months[(t.month as usize).clamp(1, 12) - 1], clock = clock)
+        t!("routine_date_at", day = t.day, month = months.get((t.month as usize).clamp(1, 12) - 1).copied().unwrap_or_default(), clock = clock)
     }
 }
 
@@ -561,7 +561,11 @@ impl Host {
         if let Target::Step(i) = e.target {
             let Some(id) = f.steps.get(i).map(|s| s.id.clone()) else { return };
             match RoutinePage::step_of(&id, &e.draft) {
-                Ok(step) => f.steps[i] = step,
+                Ok(step) => {
+                    if let Some(slot) = f.steps.get_mut(i) {
+                        *slot = step;
+                    }
+                }
                 Err(why) => {
                     e.problem = Some(why);
                     return;
@@ -1314,7 +1318,7 @@ fn zone(f: &RoutinePage) -> String {
 fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
     let f = &s.routine_page;
     let names = kinds();
-    let current = f.kind.map(|k| names[k]);
+    let current = f.kind.and_then(|k| names.get(k).copied());
     let select = Select::new("routine-kind", &names)
         .label(t!("routine_when"))
         .current(current)

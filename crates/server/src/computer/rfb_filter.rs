@@ -54,27 +54,25 @@ impl RfbFilter {
         if self.handshake > 0 {
             let n = self.handshake.min(data.len());
             let seen = 14 - self.handshake;
-            for (i, b) in data[..n].iter().enumerate() {
+            let (head, rest) = data.split_at(n);
+            for (i, b) in head.iter().enumerate() {
                 if HANDSHAKE.get(seen + i).is_some_and(|want| want != b) {
                     return Err(Refused::Handshake);
                 }
             }
-            out.extend_from_slice(&data[..n]);
+            out.extend_from_slice(head);
             self.handshake -= n;
-            data = &data[n..];
+            data = rest;
         }
         self.buf.extend_from_slice(data);
         let mut at = 0;
-        while at < self.buf.len() {
-            let Some(len) = length(&self.buf[at..])? else { break };
-            if self.buf.len() - at < len {
-                break;
-            }
-            let msg = &self.buf[at..at + len];
+        while let Some(rest) = self.buf.get(at..).filter(|r| !r.is_empty()) {
+            let Some(len) = length(rest)? else { break };
+            let Some(msg) = rest.get(..len) else { break };
             at += len;
-            match msg[0] {
-                250 | 251 => {}
-                4 | 5 | 6 | 255 if !may_input => {}
+            match msg.first() {
+                Some(250 | 251) => {}
+                Some(4 | 5 | 6 | 255) if !may_input => {}
                 _ => out.extend_from_slice(msg),
             }
         }
@@ -85,29 +83,28 @@ impl RfbFilter {
 
 /// The whole length of the message at the start of `b`; none when more bytes are needed to tell.
 fn length(b: &[u8]) -> Result<Option<usize>, Refused> {
-    let u16_at = |i: usize| u16::from_be_bytes([b[i], b[i + 1]]) as usize;
-    Ok(match b[0] {
+    let Some(&kind) = b.first() else { return Ok(None) };
+    Ok(match kind {
         0 => Some(20),
-        2 => (b.len() >= 4).then(|| 4 + 4 * u16_at(2)),
+        2 => b.first_chunk::<4>().map(|[_, _, hi, lo]| 4 + 4 * u16::from_be_bytes([*hi, *lo]) as usize),
         3 => Some(10),
         4 => Some(8),
-        5 => (b.len() >= 2).then(|| if b[1] & 0x80 != 0 { 7 } else { 6 }),
-        6 => {
-            if b.len() < 8 {
-                None
-            } else {
+        5 => b.get(1).map(|flags| if flags & 0x80 != 0 { 7 } else { 6 }),
+        6 => match b.get(4..8).and_then(|s| s.first_chunk::<4>()) {
+            None => None,
+            Some(len) => {
                 // A negative length marks the extended clipboard format; its size is the absolute value.
-                let n = i32::from_be_bytes([b[4], b[5], b[6], b[7]]).unsigned_abs() as usize;
+                let n = i32::from_be_bytes(*len).unsigned_abs() as usize;
                 if n > MAX_CUT {
                     return Err(Refused::TooLarge);
                 }
                 Some(8 + n)
             }
-        }
+        },
         150 => Some(10),
-        248 => (b.len() >= 9).then(|| 9 + b[8] as usize),
+        248 => b.get(8).map(|n| 9 + *n as usize),
         250 => Some(4),
-        251 => (b.len() >= 7).then(|| 8 + 16 * b[6] as usize),
+        251 => b.get(6).map(|n| 8 + 16 * *n as usize),
         255 => match b.get(1) {
             None => None,
             Some(0) => Some(12),

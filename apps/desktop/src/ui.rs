@@ -299,7 +299,8 @@ impl Host {
         let groups = self.store.groups();
         let Some(at) = groups.iter().position(|g| g.id == id) else { return };
         let Some(other) = at.checked_add_signed(by).and_then(|i| groups.get(i)) else { return };
-        let (a, b) = (groups[at].clone(), other.clone());
+        let Some(this) = groups.get(at) else { return };
+        let (a, b) = (this.clone(), other.clone());
         let api = self.api.clone();
         // Equal positions would keep their order; the moved one takes the other's place and gives its own.
         let (pa, pb) =
@@ -531,7 +532,7 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
 
 fn group_menu(s: &Host, m: Menu, at: usize) -> Menu {
     let groups = s.store.groups();
-    let g = &groups[at];
+    let Some(g) = groups.get(at) else { return m };
     let (id, name) = (g.id.clone(), g.name.clone());
     let bots = s.bots_in(Some(&id));
     let unread = bots.iter().any(|b| !s.unread_chats(b).is_empty());

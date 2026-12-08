@@ -1,6 +1,8 @@
 //! The board: a task given to a bot starts it in a chat of the task's own, its reply comes back as the task's
 //! comment and the task waits for review, or is blocked when the turn fails; the person's comment sends the bot
 //! back. Bots read and change the board with tools, and another person sees none of it.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

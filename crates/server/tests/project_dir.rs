@@ -1,5 +1,7 @@
 //! A bot's project folder: who may give one, what folders are refused, the owner's chats starting their sessions anew
 //! in it, and the folder kept from the people the bot is shared with.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

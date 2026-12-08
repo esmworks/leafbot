@@ -193,15 +193,16 @@ async fn collect_into(
         if n == 0 {
             break;
         }
-        let mut got = into.lock().unwrap();
+        let Some(read) = buf.get(..n) else { break };
+        let mut got = into.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match keep {
             Keep::Head(max) => {
                 let room = max.saturating_sub(got.bytes.len()).min(n);
-                got.bytes.extend_from_slice(&buf[..room]);
+                got.bytes.extend_from_slice(read.get(..room).unwrap_or(read));
                 got.dropped += n - room;
             }
             Keep::Tail(max) => {
-                got.bytes.extend_from_slice(&buf[..n]);
+                got.bytes.extend_from_slice(read);
                 if got.bytes.len() > max * 2 {
                     let cut = got.bytes.len() - max;
                     got.bytes.drain(..cut);
@@ -211,7 +212,7 @@ async fn collect_into(
         }
     }
     if let Keep::Tail(max) = keep {
-        let mut got = into.lock().unwrap();
+        let mut got = into.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if got.bytes.len() > max {
             let cut = got.bytes.len() - max;
             got.bytes.drain(..cut);
@@ -221,7 +222,7 @@ async fn collect_into(
 }
 
 fn taken(from: &Arc<StdMutex<Collected>>) -> Collected {
-    std::mem::take(&mut *from.lock().unwrap())
+    std::mem::take(&mut *from.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
 struct Out {
@@ -327,7 +328,7 @@ fn brief(text: &str) -> String {
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
-    let joined = lines[lines.len().saturating_sub(3)..].join(" | ");
+    let joined = lines.iter().skip(lines.len().saturating_sub(3)).copied().collect::<Vec<_>>().join(" | ");
     let cut: String = joined.chars().take(400).collect();
     if cut.is_empty() {
         "no message".into()
@@ -394,32 +395,32 @@ pub enum Patience {
 impl Computers {
     /// Uses this docker program instead of looking one up (the setting that stands for `OPENRUSTBOT_DOCKER`).
     pub fn use_docker(&self, program: PathBuf) {
-        *self.docker.lock().unwrap() = Some(program);
-        *self.usable.lock().unwrap() = None;
+        *self.docker.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(program);
+        *self.usable.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     /// Looks the docker program up again, as when the server started.
     pub fn find_docker_again(&self) {
-        *self.docker.lock().unwrap() = None;
-        *self.usable.lock().unwrap() = None;
+        *self.docker.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self.usable.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     /// Whether computers can run on this server, asked of docker at most once a minute. Every bot has a computer
     /// wherever one can run; where none can, its bots are given no computer tools that would only fail, and browse
     /// with the server's own browser as before.
     pub async fn usable(&self) -> bool {
-        if let Some((at, ok)) = *self.usable.lock().unwrap()
+        if let Some((at, ok)) = *self.usable.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
             && at.elapsed() < USABLE_FOR
         {
             return ok;
         }
         let ok = self.status(Locale::En).await.available;
-        *self.usable.lock().unwrap() = Some((Instant::now(), ok));
+        *self.usable.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((Instant::now(), ok));
         ok
     }
 
     fn binary(&self) -> Result<PathBuf, Unavailable> {
-        let given = self.docker.lock().unwrap().clone().map(Into::into).or_else(|| std::env::var_os(ENV));
+        let given = self.docker.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().map(Into::into).or_else(|| std::env::var_os(ENV));
         find_docker(given, std::env::var_os("PATH"), kulube_installed())
     }
 
@@ -594,7 +595,7 @@ impl Computers {
 
     /// Puts to sleep the computers nobody has used for `idle` (see `sleepy`).
     pub async fn stop_idle(&self, app: &App, idle: Duration) {
-        let bots: Vec<String> = self.desks.lock().unwrap().keys().cloned().collect();
+        let bots: Vec<String> = self.desks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).keys().cloned().collect();
         for bot in bots {
             self.forget_ended_jobs(&bot, idle).await;
             if !self.sleepy(&bot, idle) {
@@ -662,7 +663,7 @@ impl Computers {
 
     /// Stops every computer, when the server stops.
     pub async fn stop_all(&self, app: &App) {
-        let bots: Vec<String> = self.desks.lock().unwrap().keys().cloned().collect();
+        let bots: Vec<String> = self.desks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).keys().cloned().collect();
         for bot in bots {
             self.stop(app, &bot).await;
         }

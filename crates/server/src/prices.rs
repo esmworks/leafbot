@@ -183,7 +183,7 @@ impl Prices {
     /// is Anthropic's id, a codex bot's is OpenAI's, a codezal bot's is `provider/model`. A model named without a provider takes the price
     /// the kept providers list it at, in their order.
     pub fn cost(&self, engine: &str, m: &engine::ModelUsage) -> Option<f64> {
-        let lists = self.lists.read().unwrap();
+        let lists = self.lists.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (provider, model) = match engine {
             "claude" => (Some("anthropic"), m.model.as_str()),
             // Codex runs OpenAI's models, named without a provider.
@@ -207,11 +207,12 @@ impl Prices {
     }
 
     fn replace(&self, fetched: PriceFile) {
-        let mut lists = self.lists.write().unwrap();
+        let mut lists = self.lists.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         *lists = vec![fetched, embedded()];
     }
 }
 
+#[expect(clippy::expect_used, reason = "the list is compiled into the binary")]
 fn embedded() -> PriceFile {
     serde_json::from_str(EMBEDDED).expect("the embedded price list is valid")
 }

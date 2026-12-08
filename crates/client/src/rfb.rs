@@ -17,6 +17,8 @@ const MAX_POINTER_SIDE: u32 = 256;
 /// The largest screen side taken. The bytes come from a computer the bot runs, so a size is checked before the frame
 /// is made: 65535 by 65535 would ask for 17 GB.
 const MAX_SIDE: u32 = 8192;
+/// What an update that is shorter than it measured says; its length was checked, so this is only a guard.
+const SHORT_UPDATE: &str = "an update of the screen ended early";
 
 fn check_size(width: u32, height: u32) -> anyhow::Result<()> {
     if width > MAX_SIDE || height > MAX_SIDE {
@@ -39,14 +41,18 @@ impl Frame {
         self.height = height;
         self.rgba = vec![0; width as usize * height as usize * 4];
         for px in self.rgba.chunks_exact_mut(4) {
-            px[3] = 255;
+            if let [_, _, _, alpha] = px {
+                *alpha = 255;
+            }
         }
     }
 
     fn put(&mut self, x: u32, y: u32, rgb: [u8; 3]) {
         if x < self.width && y < self.height {
             let at = (y as usize * self.width as usize + x as usize) * 4;
-            self.rgba[at..at + 3].copy_from_slice(&rgb);
+            if let Some(dst) = self.rgba.get_mut(at..at + 3) {
+                dst.copy_from_slice(&rgb);
+            }
         }
     }
 
@@ -63,15 +69,18 @@ impl Frame {
             return;
         }
         let stride = self.width as usize * 4;
-        let rows: Vec<Vec<u8>> = (0..h as usize)
+        let rows: Option<Vec<Vec<u8>>> = (0..h as usize)
             .map(|r| {
                 let at = (from_y as usize + r) * stride + from_x as usize * 4;
-                self.rgba[at..at + w as usize * 4].to_vec()
+                self.rgba.get(at..at + w as usize * 4).map(<[u8]>::to_vec)
             })
             .collect();
+        let Some(rows) = rows else { return };
         for (r, row) in rows.iter().enumerate() {
             let at = (y as usize + r) * stride + x as usize * 4;
-            self.rgba[at..at + row.len()].copy_from_slice(row);
+            if let Some(dst) = self.rgba.get_mut(at..at + row.len()) {
+                dst.copy_from_slice(row);
+            }
         }
     }
 }
@@ -174,7 +183,7 @@ impl Viewer {
         if self.buf.len() < 1 + n as usize {
             return Ok(None);
         }
-        if !self.buf[1..=n as usize].contains(&1) {
+        if !self.buf.get(1..=n as usize).context("the screen's security list ended early")?.contains(&1) {
             bail!("the screen wants a password, which this viewer does not have");
         }
         out.push(1);
@@ -186,7 +195,7 @@ impl Viewer {
         if self.buf.len() < 4 {
             return Ok(None);
         }
-        if self.buf[..4] != [0, 0, 0, 0] {
+        if !self.buf.starts_with(&[0, 0, 0, 0]) {
             let reason = self.reason(4)?.unwrap_or_default();
             bail!("the screen refused: {reason}");
         }
@@ -201,27 +210,23 @@ impl Viewer {
         if self.buf.len() < at + 4 {
             return Ok(None);
         }
-        let n = u32_at(&self.buf, at) as usize;
-        if self.buf.len() < at + 4 + n {
-            return Ok(None);
-        }
-        Ok(Some(String::from_utf8_lossy(&self.buf[at + 4..at + 4 + n]).into_owned()))
+        let n = u32_at(&self.buf, at)? as usize;
+        let Some(text) = self.buf.get(at + 4..at + 4 + n) else { return Ok(None) };
+        Ok(Some(String::from_utf8_lossy(text).into_owned()))
     }
 
     fn server_init(&mut self, events: &mut Vec<Event>, out: &mut Vec<u8>) -> anyhow::Result<Option<usize>> {
         if self.buf.len() < 24 {
             return Ok(None);
         }
-        let name_len = u32_at(&self.buf, 20) as usize;
+        let name_len = u32_at(&self.buf, 20)? as usize;
         if name_len > 1 << 16 {
             bail!("the screen's name is too long");
         }
-        if self.buf.len() < 24 + name_len {
-            return Ok(None);
-        }
-        let (width, height) = (u16_at(&self.buf, 0) as u32, u16_at(&self.buf, 2) as u32);
+        let Some(name) = self.buf.get(24..24 + name_len) else { return Ok(None) };
+        let name = String::from_utf8_lossy(name).into_owned();
+        let (width, height) = (u16_at(&self.buf, 0)? as u32, u16_at(&self.buf, 2)? as u32);
         check_size(width, height)?;
-        let name = String::from_utf8_lossy(&self.buf[24..24 + name_len]).into_owned();
         self.frame.resize(width, height);
         out.extend_from_slice(&set_pixel_format());
         out.extend_from_slice(&encodings(false));
@@ -239,7 +244,7 @@ impl Viewer {
                 if self.buf.len() < 6 {
                     return Ok(None);
                 }
-                let n = 6 + 6 * u16_at(&self.buf, 4) as usize;
+                let n = 6 + 6 * u16_at(&self.buf, 4)? as usize;
                 Ok((self.buf.len() >= n).then_some(n))
             }
             2 => {
@@ -250,23 +255,19 @@ impl Viewer {
                 if self.buf.len() < 8 {
                     return Ok(None);
                 }
-                let n = u32_at(&self.buf, 4) as usize;
+                let n = u32_at(&self.buf, 4)? as usize;
                 if n > 1 << 20 {
                     bail!("the clipboard sent is too large");
                 }
-                if self.buf.len() < 8 + n {
-                    return Ok(None);
-                }
+                let Some(text) = self.buf.get(8..8 + n) else { return Ok(None) };
                 // Latin-1, as RFB has it.
-                events.push(Event::Clipboard(self.buf[8..8 + n].iter().map(|&b| b as char).collect()));
+                events.push(Event::Clipboard(text.iter().map(|&b| b as char).collect()));
                 Ok(Some(8 + n))
             }
             150 => Ok(Some(1)),
             248 => {
-                if self.buf.len() < 9 {
-                    return Ok(None);
-                }
-                let n = 9 + self.buf[8] as usize;
+                let Some(&len) = self.buf.get(8) else { return Ok(None) };
+                let n = 9 + len as usize;
                 Ok((self.buf.len() >= n).then_some(n))
             }
             other => bail!("the screen sent message type {other}, which this viewer does not know"),
@@ -276,33 +277,35 @@ impl Viewer {
     /// A framebuffer update, drawn once all of it is there.
     fn update(&mut self, events: &mut Vec<Event>, out: &mut Vec<u8>) -> anyhow::Result<Option<usize>> {
         let Some(total) = self.update_length()? else { return Ok(None) };
-        let rects = u16_at(&self.buf, 2);
+        let rects = u16_at(&self.buf, 2)?;
         let mut at = 4;
         let data = std::mem::take(&mut self.buf);
         // An update with only the pointer's picture leaves the screen as it was, so the screen is not told again.
         let mut drew = false;
         let result = (|| {
             for _ in 0..rects {
-                let (x, y, w, h) = (u16_at(&data, at) as u32, u16_at(&data, at + 2) as u32, u16_at(&data, at + 4) as u32, u16_at(&data, at + 6) as u32);
-                let encoding = i32_at(&data, at + 8);
+                let (x, y, w, h) = (u16_at(&data, at)? as u32, u16_at(&data, at + 2)? as u32, u16_at(&data, at + 4)? as u32, u16_at(&data, at + 6)? as u32);
+                let encoding = i32_at(&data, at + 8)?;
                 at += 12;
                 drew |= encoding != CURSOR;
                 match encoding {
                     RAW => {
                         let n = w as usize * h as usize * 4;
-                        for (i, px) in data[at..at + n].chunks_exact(4).enumerate() {
+                        for (i, px) in data.get(at..at + n).context(SHORT_UPDATE)?.chunks_exact(4).enumerate() {
                             let i = i as u32;
-                            self.frame.put(x + i % w, y + i / w, [px[2], px[1], px[0]]);
+                            if let [b, g, r, _] = px {
+                                self.frame.put(x + i % w, y + i / w, [*r, *g, *b]);
+                            }
                         }
                         at += n;
                     }
                     COPY_RECT => {
-                        self.frame.copy(u16_at(&data, at) as u32, u16_at(&data, at + 2) as u32, x, y, w, h);
+                        self.frame.copy(u16_at(&data, at)? as u32, u16_at(&data, at + 2)? as u32, x, y, w, h);
                         at += 4;
                     }
                     ZRLE => {
-                        let n = u32_at(&data, at) as usize;
-                        self.zrle(&data[at + 4..at + 4 + n], x, y, w, h)?;
+                        let n = u32_at(&data, at)? as usize;
+                        self.zrle(data.get(at + 4..at + 4 + n).context(SHORT_UPDATE)?, x, y, w, h)?;
                         at += 4 + n;
                     }
                     DESKTOP_SIZE => {
@@ -312,7 +315,7 @@ impl Viewer {
                     }
                     CURSOR => {
                         let (pixels, mask) = pointer_lengths(w as usize, h as usize);
-                        events.push(Event::Pointer(pointer_shape(&data[at..at + pixels + mask], (x, y), w, h)));
+                        events.push(Event::Pointer(pointer_shape(data.get(at..at + pixels + mask).context(SHORT_UPDATE)?, (x, y), w, h)));
                         at += pixels + mask;
                     }
                     other => bail!("the screen used encoding {other}, which was not asked for"),
@@ -336,13 +339,13 @@ impl Viewer {
             return Ok(None);
         }
         let mut at = 4;
-        for _ in 0..u16_at(b, 2) {
+        for _ in 0..u16_at(b, 2)? {
             if b.len() < at + 12 {
                 return Ok(None);
             }
-            let (w, h) = (u16_at(b, at + 4) as usize, u16_at(b, at + 6) as usize);
+            let (w, h) = (u16_at(b, at + 4)? as usize, u16_at(b, at + 6)? as usize);
             check_size(w as u32, h as u32)?;
-            let encoding = i32_at(b, at + 8);
+            let encoding = i32_at(b, at + 8)?;
             at += 12;
             at += match encoding {
                 RAW => w * h * 4,
@@ -359,7 +362,7 @@ impl Viewer {
                     if b.len() < at + 4 {
                         return Ok(None);
                     }
-                    let n = u32_at(b, at) as usize;
+                    let n = u32_at(b, at)? as usize;
                     if n > 64 << 20 {
                         bail!("a picture of the screen is too large");
                     }
@@ -394,7 +397,7 @@ impl Viewer {
             if used == 0 && plain.len() == made && !input.is_empty() {
                 bail!("a picture of the screen could not be unpacked");
             }
-            input = &input[used..];
+            input = input.get(used..).context("a picture of the screen could not be unpacked")?;
             if input.is_empty() && plain.capacity() > plain.len() {
                 break;
             }
@@ -510,22 +513,26 @@ fn pointer_shape(data: &[u8], hot: (u32, u32), w: u32, h: u32) -> PointerShape {
     let mut rgba = Vec::with_capacity(pixels);
     for (i, px) in colours.chunks_exact(4).enumerate() {
         let (col, row) = (i % w as usize, i / w as usize);
-        let shown = mask[row * row_bytes + col / 8] & (0x80 >> (col % 8)) != 0;
-        rgba.extend_from_slice(&[px[2], px[1], px[0], if shown { 255 } else { 0 }]);
+        let shown = mask.get(row * row_bytes + col / 8).is_some_and(|m| m & (0x80 >> (col % 8)) != 0);
+        if let [b, g, r, _] = px {
+            rgba.extend_from_slice(&[*r, *g, *b, if shown { 255 } else { 0 }]);
+        }
     }
     PointerShape { width: w, height: h, hot, rgba }
 }
 
-fn u16_at(b: &[u8], at: usize) -> u16 {
-    u16::from_be_bytes([b[at], b[at + 1]])
+fn u16_at(b: &[u8], at: usize) -> anyhow::Result<u16> {
+    let bytes = b.get(at..at + 2).and_then(|s| <[u8; 2]>::try_from(s).ok());
+    Ok(u16::from_be_bytes(bytes.context("a message of the screen ended early")?))
 }
 
-fn u32_at(b: &[u8], at: usize) -> u32 {
-    u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+fn u32_at(b: &[u8], at: usize) -> anyhow::Result<u32> {
+    let bytes = b.get(at..at + 4).and_then(|s| <[u8; 4]>::try_from(s).ok());
+    Ok(u32::from_be_bytes(bytes.context("a message of the screen ended early")?))
 }
 
-fn i32_at(b: &[u8], at: usize) -> i32 {
-    u32_at(b, at) as i32
+fn i32_at(b: &[u8], at: usize) -> anyhow::Result<i32> {
+    Ok(u32_at(b, at)? as i32)
 }
 
 /// 32 bits a pixel, 24 of colour, little-endian, red at bit 16, green at 8, blue at 0.

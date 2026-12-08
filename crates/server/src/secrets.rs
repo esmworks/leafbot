@@ -45,13 +45,15 @@ impl Sealer {
         };
         let bytes = b64.decode(&text).context("the secret key is not base64")?;
         anyhow::ensure!(bytes.len() == 32, "the secret key must be 32 bytes, not {}", bytes.len());
-        Ok(Sealer(Aes256Gcm::new_from_slice(&bytes).expect("32 bytes")))
+        Ok(Sealer(Aes256Gcm::new_from_slice(&bytes).map_err(|_| anyhow::anyhow!("the secret key must be 32 bytes"))?))
     }
 
     /// `plain` sealed under a fresh nonce; `bound` names what it belongs to, and opening checks it.
     pub fn seal(&self, plain: &str, bound: &[u8]) -> Vec<u8> {
         let mut nonce = [0u8; 12];
         rand::rng().fill_bytes(&mut nonce);
+        // AES-GCM refuses only a message beyond 2^36 bytes, which no stored value approaches.
+        #[expect(clippy::expect_used, reason = "encryption fails only for a message beyond 2^36 bytes")]
         let sealed = self.0.encrypt(&Nonce::from(nonce), Payload { msg: plain.as_bytes(), aad: bound }).expect("seal");
         [VERSION, &nonce, &sealed].concat()
     }

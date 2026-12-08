@@ -67,7 +67,7 @@ struct Window {
 
 /// Counts one more in `server`'s hour; false when the hour's `max` is reached.
 fn take(map: &Mutex<HashMap<String, Window>>, server: &str, now: i64, n: u32, max: u32) -> bool {
-    let mut map = map.lock().unwrap();
+    let mut map = map.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let w = map.entry(server.to_owned()).or_insert(Window { start: now, count: 0 });
     if now - w.start >= HOUR_MS {
         *w = Window { start: now, count: 0 };
@@ -130,7 +130,7 @@ impl Apns {
 
     /// The provider token, made again when it is old or Apple refused it.
     fn jwt(&self, renew: bool) -> String {
-        let mut held = self.jwt.lock().unwrap();
+        let mut held = self.jwt.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((at, token)) = held.as_ref()
             && !renew
             && at.elapsed() < JWT_FOR
@@ -174,7 +174,7 @@ impl Apns {
             if status.is_success() {
                 return Sent::Ok;
             }
-            let reason = resp.json::<Value>().await.ok().and_then(|v| v["reason"].as_str().map(str::to_owned)).unwrap_or_default();
+            let reason = resp.json::<Value>().await.ok().and_then(|v| v.get("reason").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default();
             match (status.as_u16(), reason.as_str()) {
                 (410, _) | (400, "Unregistered") | (400, "ExpiredToken") => return Sent::Gone,
                 (400, "BadDeviceToken") | (400, "DeviceTokenNotForTopic") => return Sent::OtherEnvironment,
@@ -317,19 +317,21 @@ pub(crate) async fn push(State(app): State<Arc<App>>, Extension(Host(server)): E
         };
         let (title, text) = words(given.kind, lang.as_deref());
         let mut aps = json!({ "alert": { "title": title, "body": text }, "sound": "default" });
-        if let Some(c) = chat {
-            aps["thread-id"] = json!(c);
-        }
         let mut payload = json!({ "kind": kind_name(given.kind) });
-        if let Some(c) = chat {
-            payload["chat"] = json!(c);
+        if let (Some(aps), Some(payload)) = (aps.as_object_mut(), payload.as_object_mut()) {
+            if let Some(c) = chat {
+                aps.insert("thread-id".into(), json!(c));
+                payload.insert("chat".into(), json!(c));
+            }
+            if let Some(sealed) = given.sealed.get(&device) {
+                // The phone's extension opens it and writes the bot's words in place of the relay's.
+                aps.insert("mutable-content".into(), json!(1));
+                payload.insert("sealed".into(), json!(sealed));
+            }
         }
-        if let Some(sealed) = given.sealed.get(&device) {
-            // The phone's extension opens it and writes the bot's words in place of the relay's.
-            aps["mutable-content"] = json!(1);
-            payload["sealed"] = json!(sealed);
+        if let Some(payload) = payload.as_object_mut() {
+            payload.insert("aps".into(), aps);
         }
-        payload["aps"] = aps;
         let collapse = chat.map(|c| format!("{}:{c}", kind_name(given.kind)));
         match apns.deliver(environment.as_deref(), &token, "alert", collapse.as_deref(), &payload).await {
             Ok(env) => {
@@ -379,11 +381,13 @@ pub(crate) async fn activity(State(app): State<Arc<App>>, Extension(Host(server)
         "event": if given.end { "end" } else { "update" },
         "content-state": { "phase": phase_name(given.phase), "since": given.since as f64 / 1000.0 },
     });
-    if given.end {
-        let keep = if given.phase == ActivityPhase::Failed { 3600 } else { 900 };
-        aps["dismissal-date"] = json!(secs + keep);
-    } else {
-        aps["stale-date"] = json!(secs + 1800);
+    if let Some(aps) = aps.as_object_mut() {
+        if given.end {
+            let keep = if given.phase == ActivityPhase::Failed { 3600 } else { 900 };
+            aps.insert("dismissal-date".into(), json!(secs + keep));
+        } else {
+            aps.insert("stale-date".into(), json!(secs + 1800));
+        }
     }
     let gone = match apns.deliver(None, &token, "liveactivity", None, &json!({ "aps": aps })).await {
         Ok(_) => false,

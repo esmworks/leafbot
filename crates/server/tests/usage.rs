@@ -1,6 +1,8 @@
 //! What turns cost: the usage each turn reports is kept and added up by bot, model and day; limits on the server, a
 //! bot and a person stop new turns once spent, whoever asks for them; only the owner and the admins see everyone's
 //! spending and change the limits.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

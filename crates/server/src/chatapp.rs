@@ -98,13 +98,13 @@ pub struct ChatApps {
 impl ChatApps {
     /// Another REST address for `kind`, for tests.
     pub fn set_api(&self, kind: Kind, base: &str) {
-        self.apis.write().unwrap().insert(kind, base.trim_end_matches('/').to_owned());
+        self.apis.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(kind, base.trim_end_matches('/').to_owned());
     }
 
     /// Slack's Web API, Discord's REST API or the Microsoft sign-in address Teams asks tokens from;
     /// `OPENRUSTBOT_SLACK_API`, `OPENRUSTBOT_DISCORD_API` and `OPENRUSTBOT_TEAMS_LOGIN` name others.
     pub(crate) fn base(&self, kind: Kind) -> String {
-        if let Some(base) = self.apis.read().unwrap().get(&kind).cloned() {
+        if let Some(base) = self.apis.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&kind).cloned() {
             return base;
         }
         let (var, default) = match kind {
@@ -116,7 +116,7 @@ impl ChatApps {
     }
 
     fn stop_typing(&self, chat: &str) {
-        if let Some(task) = self.typing.lock().unwrap().remove(chat) {
+        if let Some(task) = self.typing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(chat) {
             task.abort();
         }
     }
@@ -281,7 +281,7 @@ fn find_tokens(kind: Kind, given: &ConnectChatApp) -> Result<(String, Option<Str
 /// A pairing code: no letter or digit that looks like another.
 fn new_code() -> String {
     const SYMBOLS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    rand::random::<[u8; 8]>().iter().map(|b| SYMBOLS[(*b & 31) as usize] as char).collect()
+    rand::random::<[u8; 8]>().iter().filter_map(|b| SYMBOLS.get((*b & 31) as usize).map(|c| *c as char)).collect()
 }
 
 /// What follows `pair` when the text is that command (`pair K7M2QX9A`).
@@ -384,7 +384,7 @@ pub async fn pair(app: &Arc<App>, bot: &str, kind: Kind) -> Result<ChatAppLink, 
 }
 
 pub async fn disconnect(app: &App, bot: &str, kind: Kind) -> anyhow::Result<()> {
-    if let Some(task) = app.chatapps.listeners.lock().unwrap().remove(&(bot.to_owned(), kind)) {
+    if let Some(task) = app.chatapps.listeners.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&(bot.to_owned(), kind)) {
         task.abort();
     }
     app.chatapps.teams.forget_token(bot);
@@ -409,7 +409,7 @@ fn start(app: &Arc<App>, bot: &str, kind: Kind) {
         // Teams calls the server; nothing listens.
         Kind::Teams => return,
     };
-    if let Some(old) = app.chatapps.listeners.lock().unwrap().insert((bot.to_owned(), kind), task.abort_handle()) {
+    if let Some(old) = app.chatapps.listeners.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert((bot.to_owned(), kind), task.abort_handle()) {
         old.abort();
     }
 }
@@ -630,9 +630,9 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                 _ = crate::stopped(&mut stopping) => break,
             }
         }
-        let typing: Vec<AbortHandle> = app.chatapps.typing.lock().unwrap().drain().map(|(_, t)| t).collect();
+        let typing: Vec<AbortHandle> = app.chatapps.typing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain().map(|(_, t)| t).collect();
         typing.iter().for_each(AbortHandle::abort);
-        let listeners: Vec<AbortHandle> = app.chatapps.listeners.lock().unwrap().drain().map(|(_, t)| t).collect();
+        let listeners: Vec<AbortHandle> = app.chatapps.listeners.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain().map(|(_, t)| t).collect();
         listeners.iter().for_each(AbortHandle::abort);
     })
 }
@@ -717,7 +717,7 @@ fn typing(app: &Arc<App>, link: &Link, chat: &str) {
             tokio::time::sleep(kind.typing_every()).await;
         }
     });
-    if let Some(old) = app.chatapps.typing.lock().unwrap().insert(chat.to_owned(), task.abort_handle()) {
+    if let Some(old) = app.chatapps.typing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.to_owned(), task.abort_handle()) {
         old.abort();
     }
 }

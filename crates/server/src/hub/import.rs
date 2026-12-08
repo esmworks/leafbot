@@ -330,7 +330,7 @@ impl Hub {
         }
         tx.commit().await?;
         {
-            let mut owners = self.owners.write().unwrap();
+            let mut owners = self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner);
             for (id, ..) in &data.groups {
                 owners.groups.insert(id.clone(), owner.into());
             }

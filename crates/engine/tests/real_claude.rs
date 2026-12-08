@@ -6,6 +6,8 @@
 //! ```
 //!
 //! With `ORB_RECORD` set, both sides of the stdio exchange are written there, for the fixtures.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use engine::claude::{Claude, ClaudeConfig};
 use engine::{ChatSetup, Driver, End, Event};

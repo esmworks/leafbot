@@ -4,6 +4,8 @@
 //! ```sh
 //! ORB_CODEZAL_BIN=/path/to/codezal ORB_RECORD=/tmp/codezal.jsonl cargo test -p engine --test real_codezal -- --ignored --nocapture
 //! ```
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use engine::codezal::{Codezal, CodezalConfig, Provider};
 use engine::{ChatSetup, Driver, End, Event, McpEndpoint};

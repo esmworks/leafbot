@@ -230,11 +230,11 @@ impl Host {
 fn row_edit(i: usize, value: bool) -> impl for<'a> Fn(&'a mut Host) -> &'a mut TextEdit + 'static {
     move |s: &mut Host| {
         let set = &mut s.routine_page.set;
-        if i < set.inputs.len() {
-            let r = &mut set.inputs[i];
-            if value { &mut r.value } else { &mut r.name }
-        } else {
-            &mut set.spare
+        match set.inputs.get_mut(i) {
+            Some(r) => {
+                if value { &mut r.value } else { &mut r.name }
+            }
+            None => &mut set.spare,
         }
     }
 }

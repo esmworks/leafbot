@@ -91,15 +91,15 @@ impl Connections {
 
     /// For tests: Gmail's addresses.
     pub fn set_gmail(&self, addresses: GmailAddresses) {
-        *self.gmail.write().unwrap() = addresses;
+        *self.gmail.write().unwrap_or_else(std::sync::PoisonError::into_inner) = addresses;
     }
 
     pub fn gmail(&self) -> GmailAddresses {
-        self.gmail.read().unwrap().clone()
+        self.gmail.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     fn refresh_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
-        self.refreshing.lock().unwrap().entry(id.to_owned()).or_default().clone()
+        self.refreshing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(id.to_owned()).or_default().clone()
     }
 }
 
@@ -481,7 +481,7 @@ pub async fn create(app: &Arc<App>, me: &Person, new: NewConnection) -> Result<C
         redirect: None,
     };
     let id = uuid::Uuid::now_v7().to_string();
-    let slug = new_slug(app, &me.id, if catalog.is_some() { catalog.as_deref().unwrap() } else { &name }).await?;
+    let slug = new_slug(app, &me.id, catalog.as_deref().unwrap_or(&name)).await?;
     let now = crate::now_ms();
     {
         let sealed = app.secrets.seal(&serde_json::to_string(&secrets).map_err(anyhow::Error::from)?, &bound(&id, &me.id));
@@ -576,7 +576,7 @@ pub async fn edit(app: &Arc<App>, me: &Person, id: &str, change: EditConnection)
         let mut secrets = row.secrets.clone();
         secrets.token = Some(token);
         save_secrets(app, &row, &secrets).await?;
-        app.connections.sessions.lock().unwrap().remove(&row.id);
+        app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&row.id);
         read_tools(app, &row.id).await?;
     }
     restart(app, &me.id).await;
@@ -592,7 +592,7 @@ pub async fn delete(app: &Arc<App>, me: &Person, id: &str) -> Result<(), Failure
         let mut w = app.hub.writer().await;
         sqlx::query("DELETE FROM connections WHERE id = ?").bind(id).execute(&mut *w).await.map_err(anyhow::Error::from)?;
     }
-    app.connections.sessions.lock().unwrap().remove(id);
+    app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
     restart(app, &me.id).await;
     Ok(())
 }
@@ -600,7 +600,7 @@ pub async fn delete(app: &Arc<App>, me: &Person, id: &str) -> Result<(), Failure
 /// Reads the tools again; the person asked, after a change on the server's side.
 pub async fn refresh(app: &Arc<App>, me: &Person, id: &str) -> Result<Connection, Failure> {
     mine(app, me, id).await?;
-    app.connections.sessions.lock().unwrap().remove(id);
+    app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
     read_tools(app, id).await?;
     restart(app, &me.id).await;
     Ok(load(app, id).await?.context("the connection is gone")?.view())
@@ -617,7 +617,7 @@ pub async fn sign_out(app: &Arc<App>, me: &Person, id: &str) -> Result<Connectio
     }
     save_secrets(app, &row, &secrets).await?;
     set_status(app, id, ConnectionStatus::SignedOut, None).await?;
-    app.connections.sessions.lock().unwrap().remove(id);
+    app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id);
     restart(app, &me.id).await;
     Ok(load(app, id).await?.context("the connection is gone")?.view())
 }
@@ -656,7 +656,7 @@ pub async fn sign_in(app: &Arc<App>, me: &Person, id: &str) -> Result<protocol::
     secrets.oauth = Some(state);
     secrets.redirect = Some(redirect.clone());
     save_secrets(app, &row, &secrets).await?;
-    let mut pending = app.connections.sign_ins.lock().unwrap();
+    let mut pending = app.connections.sign_ins.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let now = crate::now_ms();
     // Only the newest sign-in of a connection may finish; old and expired ones go.
     pending.retain(|_, p| p.connection != row.id && now - p.created_at < SIGN_IN_FOR_MS);
@@ -667,7 +667,7 @@ pub async fn sign_in(app: &Arc<App>, me: &Person, id: &str) -> Result<protocol::
 /// The browser comes back from a sign-in. Returns the connection's name, or what went wrong.
 pub async fn finish_sign_in(app: &Arc<App>, query: &HashMap<String, String>) -> Result<String, String> {
     let nonce = query.get("state").cloned().unwrap_or_default();
-    let pending = app.connections.sign_ins.lock().unwrap().remove(&nonce);
+    let pending = app.connections.sign_ins.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&nonce);
     let Some(p) = pending.filter(|p| crate::now_ms() - p.created_at < SIGN_IN_FOR_MS) else {
         return Err("This sign-in is not valid any more. Start it again from the app.".into());
     };
@@ -687,7 +687,7 @@ pub async fn finish_sign_in(app: &Arc<App>, query: &HashMap<String, String>) -> 
         return Err(row.mask(&format!("{e:#}")));
     }
     save_secrets(app, &row, &secrets).await.map_err(|e| format!("{e:#}"))?;
-    app.connections.sessions.lock().unwrap().remove(&row.id);
+    app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&row.id);
     if let Err(e) = read_tools(app, &row.id).await {
         return Err(format!("Signed in, but the tools cannot be read: {e:#}"));
     }
@@ -712,7 +712,7 @@ async fn remote(app: &App, row: &Row) -> anyhow::Result<Remote> {
         ConnectionAuth::Oauth => {
             let state = row.secrets.oauth.as_ref().filter(|s| s.access_token.is_some()).context("not signed in")?;
             let soon = state.expires_at.is_some_and(|at| at - crate::now_ms() < 60_000);
-            let token = if soon { refresh_token(app, row).await?.context("not signed in")? } else { state.access_token.clone().unwrap() };
+            let token = if soon { refresh_token(app, row).await?.context("not signed in")? } else { state.access_token.clone().context("not signed in")? };
             Some(format!("Bearer {token}"))
         }
         _ => None,
@@ -748,12 +748,12 @@ async fn refresh_token(app: &App, row: &Row) -> anyhow::Result<Option<String>> {
 
 /// An open session, or a new one.
 async fn session(app: &App, row: &Row, remote: &Remote) -> Result<Session, mcp_client::Failure> {
-    if let Some(s) = app.connections.sessions.lock().unwrap().get(&row.id) {
+    if let Some(s) = app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&row.id) {
         return Ok(s.clone());
     }
     let client = app.connections.outbound.client(remote.private_allowed);
     let s = mcp_client::initialize(client, remote).await?;
-    app.connections.sessions.lock().unwrap().insert(row.id.clone(), s.clone());
+    app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(row.id.clone(), s.clone());
     Ok(s)
 }
 
@@ -787,15 +787,15 @@ pub async fn read_tools(app: &App, id: &str) -> anyhow::Result<()> {
         Ok(tools) => {
             let mut kept: Vec<StoredTool> = Vec::new();
             for t in tools {
-                let Some(name) = t["name"].as_str() else { continue };
+                let Some(name) = t.get("name").and_then(Value::as_str) else { continue };
                 if row.catalog.as_deref() == Some(GMAIL) && crate::gmail::RUN_HERE.contains(&name) {
                     continue;
                 }
                 let enabled = row.tools.iter().find(|o| o.name == name).is_none_or(|o| o.enabled);
                 kept.push(StoredTool {
                     name: name.to_owned(),
-                    title: t["title"].as_str().or(t["annotations"]["title"].as_str()).map(str::to_owned),
-                    description: t["description"].as_str().map(str::to_owned),
+                    title: t.get("title").and_then(Value::as_str).or(t.pointer("/annotations/title").and_then(Value::as_str)).map(str::to_owned),
+                    description: t.get("description").and_then(Value::as_str).map(str::to_owned),
                     input_schema: t.get("inputSchema").cloned().unwrap_or_else(|| json!({ "type": "object" })),
                     annotations: t.get("annotations").cloned(),
                     enabled,
@@ -835,12 +835,12 @@ where
     let s = session(app, row, remote).await?;
     match f(client.clone(), s).await {
         Err(mcp_client::Failure::SessionGone) => {
-            app.connections.sessions.lock().unwrap().remove(&row.id);
+            app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&row.id);
             let s = session(app, row, remote).await?;
             f(client, s).await
         }
         Err(e @ mcp_client::Failure::Unauthorized { .. }) => {
-            app.connections.sessions.lock().unwrap().remove(&row.id);
+            app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&row.id);
             Err(e)
         }
         other => other,
@@ -882,11 +882,13 @@ pub async fn tools(app: &App, caller: &Caller, slug: &str) -> anyhow::Result<Vec
         .filter(|t| t.enabled)
         .map(|t| {
             let mut v = json!({ "name": t.name, "description": t.description.clone().unwrap_or_default(), "inputSchema": t.input_schema });
-            if let Some(title) = &t.title {
-                v["title"] = json!(title);
-            }
-            if let Some(a) = &t.annotations {
-                v["annotations"] = a.clone();
+            if let Some(obj) = v.as_object_mut() {
+                if let Some(title) = &t.title {
+                    obj.insert("title".into(), json!(title));
+                }
+                if let Some(a) = &t.annotations {
+                    obj.insert("annotations".into(), a.clone());
+                }
             }
             v
         })

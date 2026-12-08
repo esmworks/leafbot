@@ -200,7 +200,7 @@ impl Host {
         let pointer = Arc::new(Mutex::new(None));
         let (shown, redraw) = (pointer.clone(), waker.clone());
         let tell = move |state: LinkState| {
-            inbox.lock().unwrap().push_back(Incoming::Panel(Loaded::ScreenLink(id, state)));
+            inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(Incoming::Panel(Loaded::ScreenLink(id, state)));
             waker();
         };
         let task = rt.spawn(async move {
@@ -210,7 +210,7 @@ impl Host {
                     Screen::Live => live(LinkState::Live),
                     Screen::Frame(frame) => drawn.set(frame.width, frame.height, frame.rgba.clone()),
                     Screen::Pointer(shape) => {
-                        *shown.lock().unwrap() = Some(pointer_cursor(&shape));
+                        *shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pointer_cursor(&shape));
                         redraw();
                     }
                 })
@@ -244,7 +244,7 @@ impl Host {
         let _ = link.input.send(rfb::encodings(want));
         link.local_pointer.set(want);
         if !want {
-            *link.pointer.lock().unwrap() = None;
+            *link.pointer.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
     }
 
@@ -527,17 +527,16 @@ fn screen_stage(s: &Host, p: &Pal, bot: &str, c: &ComputerState, mine: bool, win
     let link = link.as_ref().filter(|l| l.bot == bot);
     let ring = if mine { hex("#f59e0b") } else if c.busy { p.accent.alpha(0.6) } else { rune::Color::WHITE.alpha(0.08) };
     let mut screen = el().key("screen").w(w).h(h).radius(8.0).clip_rounded(8.0).border(if mine { 2.0 } else { 1.0 }, ring).fill(rune::Color::BLACK);
-    match link.map(|l| l.state) {
-        Some(LinkState::Live) => {
-            let link = link.unwrap();
+    match link.map(|l| (l.state, l)) {
+        Some((LinkState::Live, link)) => {
             screen = screen.child(el().key("pixels").w_full().h_full().pixels(&link.pixels));
             if mine {
                 // The arrow until the computer's picture comes; the computer leaves the pointer out of the screen.
-                let pointer = link.pointer.lock().unwrap().unwrap_or_default();
+                let pointer = link.pointer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unwrap_or_default();
                 screen = with_input(screen).cursor(pointer);
             }
         }
-        Some(LinkState::Lost) => {
+        Some((LinkState::Lost, _)) => {
             screen = screen.center().child(
                 col()
                     .key("lost")
@@ -582,10 +581,10 @@ const MOST_POINTERS: usize = 32;
 /// viewer shows it. Each picture is made once and kept.
 fn pointer_cursor(shape: &rfb::PointerShape) -> rune::Cursor {
     static MADE: Mutex<Vec<(rfb::PointerShape, rune::CursorImage)>> = Mutex::new(Vec::new());
-    if shape.width == 0 || shape.height == 0 || shape.rgba.chunks_exact(4).all(|px| px[3] == 0) {
+    if shape.width == 0 || shape.height == 0 || shape.rgba.chunks_exact(4).all(|px| px.get(3) == Some(&0)) {
         return rune::Cursor::Hidden;
     }
-    let mut made = MADE.lock().unwrap();
+    let mut made = MADE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((_, image)) = made.iter().find(|(s, _)| s == shape) {
         return rune::Cursor::Image(*image);
     }

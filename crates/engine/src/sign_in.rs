@@ -125,7 +125,7 @@ pub async fn claude_signed_in(bin: &Path, config_dir: Option<&Path>) -> anyhow::
         .map_err(|_| anyhow::anyhow!("Claude Code did not answer"))?
         .map_err(|e| crate::cannot_start(bin, e))?;
     let status: Value = serde_json::from_slice(&out.stdout).map_err(|_| anyhow::anyhow!("Claude Code gave no status"))?;
-    Ok(status["loggedIn"].as_bool() == Some(true))
+    Ok(status.get("loggedIn").and_then(Value::as_bool) == Some(true))
 }
 
 // ----- Antigravity -----
@@ -169,10 +169,12 @@ where
     Fut: std::future::Future<Output = anyhow::Result<bool>> + Send,
 {
     let mut child = cmd.spawn().map_err(|e| crate::cannot_start(bin, e))?;
-    let stdin = child.stdin.take().expect("piped");
+    let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
+        anyhow::bail!("the sign-in process has no piped input or output");
+    };
     let (out_tx, mut out) = mpsc::channel::<String>(64);
-    forward(child.stdout.take().expect("piped"), out_tx.clone());
-    forward(child.stderr.take().expect("piped"), out_tx.clone());
+    forward(stdout, out_tx.clone());
+    forward(stderr, out_tx.clone());
     drop(out_tx);
     let mut text = String::new();
     let url = tokio::time::timeout(PROMPT_WAIT, async {
@@ -211,7 +213,8 @@ fn forward(mut pipe: impl tokio::io::AsyncRead + Unpin + Send + 'static, tx: mps
                 Ok(0) | Err(_) => break,
                 Ok(n) => n,
             };
-            if tx.send(String::from_utf8_lossy(&buf[..n]).into_owned()).await.is_err() {
+            let Some(read) = buf.get(..n) else { break };
+            if tx.send(String::from_utf8_lossy(read).into_owned()).await.is_err() {
                 break;
             }
         }
@@ -347,8 +350,10 @@ pub async fn codex(bin: &Path, login_home: &Path) -> anyhow::Result<SignIn> {
     let mut cmd = command(bin);
     cmd.env("CODEX_HOME", login_home).arg("app-server").stderr(Stdio::null());
     let mut child = cmd.spawn().map_err(|e| crate::cannot_start(bin, e))?;
-    let mut stdin = child.stdin.take().expect("piped");
-    let mut lines = BufReader::new(child.stdout.take().expect("piped")).lines();
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        anyhow::bail!("the Codex process has no piped input or output");
+    };
+    let mut lines = BufReader::new(stdout).lines();
     let started = tokio::time::timeout(PROMPT_WAIT, async {
         send(&mut stdin, json!({ "id": 1, "method": "initialize", "params": { "clientInfo": { "name": "openrustbot", "version": env!("CARGO_PKG_VERSION") } } })).await?;
         answer(&mut lines, 1).await?;
@@ -359,7 +364,11 @@ pub async fn codex(bin: &Path, login_home: &Path) -> anyhow::Result<SignIn> {
     .await
     .map_err(|_| anyhow::anyhow!("Codex did not start the sign-in"))??;
     let (Some(url), Some(code), Some(login)) =
-        (started["verificationUrl"].as_str(), started["userCode"].as_str(), started["loginId"].as_str().map(str::to_owned))
+        (
+            started.get("verificationUrl").and_then(Value::as_str),
+            started.get("userCode").and_then(Value::as_str),
+            started.get("loginId").and_then(Value::as_str).map(str::to_owned),
+        )
     else {
         anyhow::bail!("Codex gave no device code");
     };
@@ -371,13 +380,13 @@ pub async fn codex(bin: &Path, login_home: &Path) -> anyhow::Result<SignIn> {
             let done = tokio::time::timeout(PERSON_WAIT, completed(&mut lines, &login))
                 .await
                 .map_err(|_| anyhow::anyhow!("the code ran out; start the sign-in again"))??;
-            if !done["success"].as_bool().unwrap_or(false) {
-                anyhow::bail!("{}", done["error"].as_str().unwrap_or("the sign-in was not completed"));
+            if !done.get("success").and_then(Value::as_bool).unwrap_or(false) {
+                anyhow::bail!("{}", done.get("error").and_then(Value::as_str).unwrap_or("the sign-in was not completed"));
             }
             let _ = state_tx.send(State::Checking);
             send(&mut stdin, json!({ "id": 3, "method": "account/read", "params": { "refreshToken": false } })).await?;
             let read = tokio::time::timeout(PROMPT_WAIT, answer(&mut lines, 3)).await.map_err(|_| anyhow::anyhow!("Codex did not answer"))??;
-            anyhow::ensure!(read["account"]["type"].as_str() == Some("chatgpt"), "Codex is not signed in to a ChatGPT account");
+            anyhow::ensure!(read.pointer("/account/type").and_then(Value::as_str) == Some("chatgpt"), "Codex is not signed in to a ChatGPT account");
             anyhow::Ok(())
         }
         .await;
@@ -396,7 +405,10 @@ pub fn codex_login(login_home: &Path) -> PathBuf {
 }
 
 async fn send(stdin: &mut ChildStdin, mut message: Value) -> anyhow::Result<()> {
-    message["jsonrpc"] = json!("2.0");
+    let Some(fields) = message.as_object_mut() else {
+        anyhow::bail!("a request to Codex must be a JSON object");
+    };
+    fields.insert("jsonrpc".to_owned(), json!("2.0"));
     stdin.write_all(format!("{message}\n").as_bytes()).await?;
     stdin.flush().await?;
     Ok(())
@@ -408,11 +420,11 @@ type Lines = tokio::io::Lines<BufReader<tokio::process::ChildStdout>>;
 async fn answer(lines: &mut Lines, id: u64) -> anyhow::Result<Value> {
     while let Some(line) = lines.next_line().await? {
         let Ok(m) = serde_json::from_str::<Value>(&line) else { continue };
-        if m["id"].as_u64() == Some(id) && m.get("method").is_none() {
+        if m.get("id").and_then(Value::as_u64) == Some(id) && m.get("method").is_none() {
             if let Some(e) = m.get("error") {
-                anyhow::bail!("Codex refused: {}", e["message"].as_str().unwrap_or("no reason given"));
+                anyhow::bail!("Codex refused: {}", e.get("message").and_then(Value::as_str).unwrap_or("no reason given"));
             }
-            return Ok(m["result"].clone());
+            return Ok(m.get("result").cloned().unwrap_or_default());
         }
     }
     anyhow::bail!("Codex ended")
@@ -422,9 +434,9 @@ async fn answer(lines: &mut Lines, id: u64) -> anyhow::Result<Value> {
 async fn completed(lines: &mut Lines, login: &str) -> anyhow::Result<Value> {
     while let Some(line) = lines.next_line().await? {
         let Ok(m) = serde_json::from_str::<Value>(&line) else { continue };
-        if m["method"].as_str() == Some("account/login/completed") {
-            let p = &m["params"];
-            if p["loginId"].as_str().is_none_or(|id| id == login) {
+        if m.get("method").and_then(Value::as_str) == Some("account/login/completed") {
+            let p = m.get("params").unwrap_or(&Value::Null);
+            if p.get("loginId").and_then(Value::as_str).is_none_or(|id| id == login) {
                 return Ok(p.clone());
             }
         }

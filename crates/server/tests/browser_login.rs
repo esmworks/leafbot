@@ -1,6 +1,8 @@
 //! Signing in with the person's vault on a site of ours, in a real headless browser: the password and the code reach
 //! the site and never the bot, a form that sends elsewhere gets nothing, and a login not kept yet is asked for on a
 //! masked card.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

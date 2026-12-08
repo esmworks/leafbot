@@ -181,7 +181,7 @@ pub struct App {
 impl App {
     /// The language a person's app last asked for.
     pub fn locale_of(&self, person: &str) -> i18n::Locale {
-        self.locales.lock().unwrap().get(person).copied().unwrap_or_default()
+        self.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(person).copied().unwrap_or_default()
     }
 }
 
@@ -366,16 +366,31 @@ async fn shutdown_signal() {
     let ctrl_c = tokio::signal::ctrl_c();
     #[cfg(unix)]
     {
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal handler");
-        tokio::select! {
-            _ = ctrl_c => {}
-            _ = term.recv() => {}
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut term) => tokio::select! {
+                _ = ctrl_c => {}
+                _ = term.recv() => {}
+            },
+            Err(e) => {
+                // Without the terminate handler the server still stops on Ctrl-C.
+                tracing::warn!("no handler for the terminate signal: {e}");
+                let _ = ctrl_c.await;
+            }
         }
     }
     #[cfg(windows)]
     {
         use tokio::signal::windows::{ctrl_break, ctrl_close, ctrl_shutdown};
-        let (mut close, mut brk, mut down) = (ctrl_close().expect("signal handler"), ctrl_break().expect("signal handler"), ctrl_shutdown().expect("signal handler"));
+        let (Ok(mut close), Ok(mut brk), Ok(mut down)) = (ctrl_close(), ctrl_break(), ctrl_shutdown()) else {
+            // Without the console handlers the server still stops on Ctrl-C or the desktop app's request.
+            tracing::warn!("no handlers for the console signals");
+            tokio::select! {
+                _ = ctrl_c => {}
+                _ = stop_requested() => {}
+            }
+            tracing::info!("stopping");
+            return;
+        };
         tokio::select! {
             _ = ctrl_c => {}
             _ = close.recv() => {}
@@ -407,7 +422,8 @@ pub(crate) async fn stopped(stopping: &mut tokio::sync::watch::Receiver<bool>) {
 }
 
 pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+    // A clock set before 1970 reads as 0 rather than stopping the server.
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
 pub fn new_id() -> String {

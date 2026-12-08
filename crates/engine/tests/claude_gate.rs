@@ -1,6 +1,8 @@
 //! A permission request of the `claude` CLI (`control_request` `can_use_tool`) is answered by the chat's gate when it
 //! has one, and allowed as asked when it has none. A shell script stands in for the CLI: it asks about `git status`
 //! and writes back what the answer was.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use engine::claude::{Claude, ClaudeConfig};
 use engine::{ChatSetup, Decision, DecisionFuture, End, Event, Gate, PermissionGate, PermissionRequest};

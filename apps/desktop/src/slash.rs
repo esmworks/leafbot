@@ -400,7 +400,7 @@ impl Host {
             Key::Down => self.slash_pick = (self.slash_pick + 1) % n,
             Key::Up => self.slash_pick = (self.slash_pick + n - 1) % n,
             Key::Enter | Key::Tab if !ev.mods.shift => {
-                let pick = choices[self.slash_pick % n].clone();
+                let Some(pick) = choices.get(self.slash_pick % n).cloned() else { return false };
                 self.run_choice(pick, tx);
                 return true;
             }
@@ -451,7 +451,7 @@ fn when(ms: i64) -> String {
         t!("slash_month_12"),
     ];
     let t = rune::LocalTime::at(ms);
-    t!("slash_date", day = t.day, month = months[(t.month as usize).clamp(1, 12) - 1], year = t.year, clock = format!("{:02}:{:02}", t.hour, t.minute))
+    t!("slash_date", day = t.day, month = months.get((t.month as usize).clamp(1, 12) - 1).copied().unwrap_or_default(), year = t.year, clock = format!("{:02}:{:02}", t.hour, t.minute))
 }
 
 /// A chat as a Markdown document: a heading with its name, then each message under its author and time. Cards,

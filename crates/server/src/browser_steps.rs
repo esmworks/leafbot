@@ -152,7 +152,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                     Some(n) => _ = locate(s, n).await?,
                     None => {
                         let size: Value = serde_json::from_str(&s.eval("JSON.stringify([innerWidth, innerHeight])").await?)?;
-                        let (w, h) = (size[0].as_f64().unwrap_or(1280.0), size[1].as_f64().unwrap_or(800.0));
+                        let (w, h) = (size.pointer("/0").and_then(Value::as_f64).unwrap_or(1280.0), size.pointer("/1").and_then(Value::as_f64).unwrap_or(800.0));
                         let dy = if up { -1.0 } else { 1.0 } * pages * h * 0.8;
                         s.call("Input.dispatchMouseEvent", json!({ "type": "mouseWheel", "x": w / 2.0, "y": h / 2.0, "deltaX": 0, "deltaY": dy })).await?;
                     }
@@ -251,8 +251,8 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                         Err(e) if s.is_broken() => return Err(e),
                         Err(_) => {}
                     }
-                    let moved = url.as_ref().is_none_or(|u| last["url"].as_str().is_some_and(|now| now.contains(u.as_str())));
-                    if last["shown"] == true && last["left"] == true && moved {
+                    let moved = url.as_ref().is_none_or(|u| last.get("url").and_then(Value::as_str).is_some_and(|now| now.contains(u.as_str())));
+                    if flag(&last, "shown") && flag(&last, "left") && moved {
                         return page(s, true).await;
                     }
                     if Instant::now() >= end {
@@ -261,13 +261,13 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                     s.pump(LOOK).await?;
                 }
                 let mut missed = vec![];
-                if let Some(t) = text.as_ref().filter(|_| last["shown"] != true) {
+                if let Some(t) = text.as_ref().filter(|_| !flag(&last, "shown")) {
                     missed.push(format!("{t:?} did not show on the page in {seconds} seconds."));
                 }
-                if let Some(t) = left.as_ref().filter(|_| last["left"] != true) {
+                if let Some(t) = left.as_ref().filter(|_| !flag(&last, "left")) {
                     missed.push(format!("{t:?} was still on the page after {seconds} seconds."));
                 }
-                if let Some(u) = url.as_ref().filter(|u| !last["url"].as_str().is_some_and(|now| now.contains(u.as_str()))) {
+                if let Some(u) = url.as_ref().filter(|u| !last.get("url").and_then(Value::as_str).is_some_and(|now| now.contains(u.as_str()))) {
                     missed.push(format!("The address did not come to contain {u:?} in {seconds} seconds."));
                 }
                 Ok(format!("{}\n\n{}", missed.join("\n"), page(s, true).await?))
@@ -352,7 +352,7 @@ async fn upload(s: &mut Session, n: u64, files: &[String]) -> anyhow::Result<Str
     s.quiet().await?;
     if what == "field" {
         let found = s.call("Runtime.evaluate", json!({ "expression": script(&format!("return find({n});")) })).await?;
-        let object = found["result"]["objectId"].as_str().context("The file field could not be reached.")?;
+        let object = found.pointer("/result/objectId").and_then(Value::as_str).context("The file field could not be reached.")?;
         s.call("DOM.setFileInputFiles", json!({ "files": files, "objectId": object })).await?;
     } else {
         s.chooser = None;
@@ -456,13 +456,15 @@ async fn press(s: &mut Session, k: &KeyPress) -> anyhow::Result<()> {
         "type": if k.text.is_some() { "keyDown" } else { "rawKeyDown" },
         "key": k.key, "code": k.code, "windowsVirtualKeyCode": k.vk, "nativeVirtualKeyCode": k.vk, "modifiers": k.modifiers
     });
-    if let Some(t) = &k.text {
-        down["text"] = json!(t);
-        down["unmodifiedText"] = json!(t);
-    }
-    // Selecting everything is a command of the browser's own, which the key alone does not run everywhere.
-    if k.code == "KeyA" && k.modifiers & (2 | 4) != 0 {
-        down["commands"] = json!(["selectAll"]);
+    if let Some(o) = down.as_object_mut() {
+        if let Some(t) = &k.text {
+            o.insert("text".to_owned(), json!(t));
+            o.insert("unmodifiedText".to_owned(), json!(t));
+        }
+        // Selecting everything is a command of the browser's own, which the key alone does not run everywhere.
+        if k.code == "KeyA" && k.modifiers & (2 | 4) != 0 {
+            o.insert("commands".to_owned(), json!(["selectAll"]));
+        }
     }
     s.call("Input.dispatchKeyEvent", down).await?;
     s.call("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": k.key, "code": k.code, "windowsVirtualKeyCode": k.vk, "nativeVirtualKeyCode": k.vk, "modifiers": k.modifiers })).await?;
@@ -486,9 +488,15 @@ const SELECT: &str = r#"const e = find(__N__); if (!e) return 'gone'; if (e.tagN
 /// Where the view is on the page, as JSON.
 const PLACE: &str = "JSON.stringify({ y: Math.round(scrollY), view: innerHeight, height: Math.round(document.documentElement.scrollHeight) })";
 
+/// Whether the page's answer has `key` set to true; a missing answer or key is false.
+fn flag(answer: &Value, key: &str) -> bool {
+    answer.get(key).and_then(Value::as_bool) == Some(true)
+}
+
 fn where_now(place: &str) -> String {
     let p: Value = serde_json::from_str(place).unwrap_or(Value::Null);
-    let (y, view, height) = (p["y"].as_i64().unwrap_or(0), p["view"].as_i64().unwrap_or(0), p["height"].as_i64().unwrap_or(0));
+    let int = |k: &str| p.get(k).and_then(Value::as_i64).unwrap_or(0);
+    let (y, view, height) = (int("y"), int("view"), int("height"));
     let end = y + view;
     let at = if y <= 0 {
         " (the top)"

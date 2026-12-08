@@ -51,18 +51,18 @@ pub struct Telegram {
 impl Telegram {
     /// Another Bot API address, for tests.
     pub fn set_api(&self, base: &str) {
-        *self.api.write().unwrap() = Some(base.trim_end_matches('/').to_owned());
+        *self.api.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(base.trim_end_matches('/').to_owned());
     }
 
     fn base(&self) -> String {
-        if let Some(base) = self.api.read().unwrap().clone() {
+        if let Some(base) = self.api.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
             return base;
         }
         std::env::var("OPENRUSTBOT_TELEGRAM_API").map(|b| b.trim_end_matches('/').to_owned()).unwrap_or_else(|_| API.to_owned())
     }
 
     fn stop_typing(&self, chat: &str) {
-        if let Some(task) = self.typing.lock().unwrap().remove(chat) {
+        if let Some(task) = self.typing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(chat) {
             task.abort();
         }
     }
@@ -111,14 +111,14 @@ impl Client {
             .map_err(|e| CallError::Other(e.without_url().to_string()))?;
         let status = response.status().as_u16();
         let v: Value = response.json().await.map_err(|e| CallError::Other(e.without_url().to_string()))?;
-        if v["ok"].as_bool() == Some(true) {
-            return Ok(v["result"].clone());
+        if v.get("ok").and_then(Value::as_bool) == Some(true) {
+            return Ok(v.get("result").cloned().unwrap_or_default());
         }
-        let why = v["description"].as_str().unwrap_or("Telegram gave no reason").to_owned();
-        Err(match v["error_code"].as_u64().unwrap_or(status as u64) {
+        let why = v.get("description").and_then(Value::as_str).unwrap_or("Telegram gave no reason").to_owned();
+        Err(match v.get("error_code").and_then(Value::as_u64).unwrap_or(status as u64) {
             401 | 404 => CallError::Gone(why),
             409 => CallError::Conflict(why),
-            429 => CallError::Wait(v["parameters"]["retry_after"].as_u64().unwrap_or(5).clamp(1, 60)),
+            429 => CallError::Wait(v.pointer("/parameters/retry_after").and_then(Value::as_u64).unwrap_or(5).clamp(1, 60)),
             _ => CallError::Other(why),
         })
     }
@@ -291,9 +291,9 @@ pub async fn connect(app: &Arc<App>, me: &Person, bot: &str, given: &str) -> Res
         .call("getMe", json!({}), Duration::from_secs(20))
         .await
         .map_err(|e| bad(Text::with(Key::TelegramTokenRefused, [("why", e.to_string())])))?;
-    let id = account["id"].as_i64().ok_or_else(|| bad(Text::with(Key::TelegramTokenRefused, [("why", "no id".to_owned())])))?;
-    let username = account["username"].as_str().unwrap_or_default().to_owned();
-    let name = account["first_name"].as_str().unwrap_or(&username).to_owned();
+    let id = account.get("id").and_then(Value::as_i64).ok_or_else(|| bad(Text::with(Key::TelegramTokenRefused, [("why", "no id".to_owned())])))?;
+    let username = account.get("username").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let name = account.get("first_name").and_then(Value::as_str).unwrap_or(&username).to_owned();
     let taken: Option<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE account_id = ? AND bot <> ?")
         .bind(id)
         .bind(bot)
@@ -369,7 +369,7 @@ pub async fn pair(app: &Arc<App>, bot: &str) -> Result<TelegramLink, Failure> {
 }
 
 pub async fn disconnect(app: &App, bot: &str) -> anyhow::Result<()> {
-    if let Some(task) = app.telegram.pollers.lock().unwrap().remove(bot) {
+    if let Some(task) = app.telegram.pollers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(bot) {
         task.abort();
     }
     let chat: Option<Option<String>> = sqlx::query_scalar("SELECT chat FROM telegram_links WHERE bot = ?").bind(bot).fetch_optional(&app.hub.read).await?;
@@ -384,7 +384,7 @@ pub async fn disconnect(app: &App, bot: &str) -> anyhow::Result<()> {
 /// Starts polling for `bot`, in place of a poller it had.
 fn start(app: &Arc<App>, bot: &str) {
     let task = tokio::spawn(poll(app.clone(), bot.to_owned()));
-    if let Some(old) = app.telegram.pollers.lock().unwrap().insert(bot.to_owned(), task.abort_handle()) {
+    if let Some(old) = app.telegram.pollers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(bot.to_owned(), task.abort_handle()) {
         old.abort();
     }
 }
@@ -464,15 +464,15 @@ async fn poll(app: Arc<App>, bot: String) {
 /// One update: a pairing, a command, or words for the bot. Only private chats are read, and after pairing only
 /// the paired account's.
 async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> anyhow::Result<()> {
-    let m = &update["message"];
-    if m["chat"]["type"].as_str() != Some("private") {
+    let m = update.get("message").unwrap_or(&Value::Null);
+    if m.pointer("/chat/type").and_then(Value::as_str) != Some("private") {
         return Ok(());
     }
-    let (Some(from), Some(tg_chat), Some(id)) = (m["from"]["id"].as_i64(), m["chat"]["id"].as_i64(), m["message_id"].as_i64()) else {
+    let (Some(from), Some(tg_chat), Some(id)) = (m.pointer("/from/id").and_then(Value::as_i64), m.pointer("/chat/id").and_then(Value::as_i64), m.get("message_id").and_then(Value::as_i64)) else {
         return Ok(());
     };
     let Some(link) = load(app, bot).await? else { return Ok(()) };
-    let text = m["text"].as_str().or_else(|| m["caption"].as_str()).unwrap_or("").trim();
+    let text = m.get("text").and_then(Value::as_str).or_else(|| m.get("caption").and_then(Value::as_str)).unwrap_or("").trim();
     let paired = link.paired_user == Some(from);
     let say = |key: Text, locale: Locale| async move {
         if let Err(e) = client.say(tg_chat, &key.render(locale)).await {
@@ -481,13 +481,13 @@ async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> a
     };
 
     if let Some(code) = command(text, "start", &link.username) {
-        let asked = Locale::from_accept_language(m["from"]["language_code"].as_str().unwrap_or(""));
+        let asked = Locale::from_accept_language(m.pointer("/from/language_code").and_then(Value::as_str).unwrap_or(""));
         let valid = !code.is_empty()
             && link.pair_code.as_deref().is_some_and(|c| same(c, code))
             && link.pair_until.is_some_and(|until| until > crate::now_ms());
         if valid {
-            let first = m["from"]["first_name"].as_str().unwrap_or_default();
-            let name = match m["from"]["last_name"].as_str() {
+            let first = m.pointer("/from/first_name").and_then(Value::as_str).unwrap_or_default();
+            let name = match m.pointer("/from/last_name").and_then(Value::as_str) {
                 Some(last) => format!("{first} {last}"),
                 None => first.to_owned(),
             };
@@ -499,7 +499,7 @@ async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> a
                 )
                 .bind(from)
                 .bind(name)
-                .bind(m["from"]["language_code"].as_str())
+                .bind(m.pointer("/from/language_code").and_then(Value::as_str))
                 .bind(tg_chat)
                 .bind(bot)
                 .execute(&mut *w)
@@ -605,7 +605,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                 _ = crate::stopped(&mut stopping) => break,
             }
         }
-        let typing: Vec<AbortHandle> = app.telegram.typing.lock().unwrap().drain().map(|(_, t)| t).collect();
+        let typing: Vec<AbortHandle> = app.telegram.typing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain().map(|(_, t)| t).collect();
         typing.iter().for_each(AbortHandle::abort);
     })
 }
@@ -681,7 +681,7 @@ fn typing(app: &App, link: &Link, chat: &str) {
             tokio::time::sleep(TYPING_EVERY).await;
         }
     });
-    if let Some(old) = app.telegram.typing.lock().unwrap().insert(chat.to_owned(), task.abort_handle()) {
+    if let Some(old) = app.telegram.typing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.to_owned(), task.abort_handle()) {
         old.abort();
     }
 }

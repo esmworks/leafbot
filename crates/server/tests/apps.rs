@@ -1,6 +1,8 @@
 //! Apps: a bot writes a page in its folder and shows it in the chat; the page opens at its own address, sandboxed,
 //! keeps its data on the server, and the person keeps it among their apps. The page's address opens that page and its
 //! data only.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

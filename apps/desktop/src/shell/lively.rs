@@ -289,7 +289,8 @@ fn gaze(seed: u32, doing: Doing, k: f32) -> Sequence {
             Doing::Working | Doing::Done => 0.12,
         };
         let at = |(x, y): (f32, f32)| (x * LOOK_X * k, y * LOOK_Y * k);
-        let last = at(spots[spots.len() - 1].0);
+        // The list always holds the first spot; with none the look stays centred.
+        let last = spots.last().map_or((0.0, 0.0), |spot| at(spot.0));
         let mut beats = vec![beat(0.0).translate(last.0, last.1)];
         let mut t = 0.0;
         for (spot, held) in spots {

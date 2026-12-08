@@ -22,11 +22,17 @@ pub(crate) fn decode(bytes: &[u8]) -> Option<Pixels> {
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()?];
     let frame = reader.next_frame(&mut buf).ok()?;
-    let data = &buf[..frame.buffer_size()];
+    let data = buf.get(..frame.buffer_size())?;
     let rgba: Vec<u8> = match frame.color_type {
         png::ColorType::Rgba => data.to_vec(),
-        png::ColorType::Rgb => data.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => data.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+        png::ColorType::Rgb => data.chunks_exact(3).filter_map(|c| match *c {
+            [r, g, b] => Some([r, g, b, 255]),
+            _ => None,
+        }).flatten().collect(),
+        png::ColorType::GrayscaleAlpha => data.chunks_exact(2).filter_map(|c| match *c {
+            [g, a] => Some([g, g, g, a]),
+            _ => None,
+        }).flatten().collect(),
         png::ColorType::Grayscale => data.iter().flat_map(|&g| [g, g, g, 255]).collect(),
         png::ColorType::Indexed => return None,
     };

@@ -489,9 +489,15 @@ fn made_icon(name: String, body: String) -> &'static Icon {
     })
 }
 
+/// The face by its id; one that is not known gets the first.
+#[expect(clippy::indexing_slicing, reason = "FACES is a constant list that is not empty")]
+fn face_of(id: &str) -> &'static Face {
+    FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0])
+}
+
 /// A face's drawing, eyes and all.
 pub(crate) fn face_icon(id: &str) -> &'static Icon {
-    let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
+    let face = face_of(id);
     let Eyes { x, y, spacing, w, h } = eyes_of(face);
     let eye = |cx: f32| {
         format!(
@@ -509,7 +515,7 @@ pub(crate) fn face_icon(id: &str) -> &'static Icon {
 /// A face's eyes smiling, each an arc bowed upward over where the open eye stands, for a bot that has just finished
 /// its work. Drawn over the outline in the face's own box.
 pub(crate) fn happy_eyes(id: &str) -> &'static Icon {
-    let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
+    let face = face_of(id);
     let Eyes { x, y, spacing, w, h } = eyes_of(face);
     // As wide as the open eye and a half, its ends a little below the eye's middle, bowed up to near its top.
     let (half, base, peak, stroke) = (w * 0.72, y + h * 0.1, y - h * 0.42, w * 0.6);
@@ -525,7 +531,7 @@ pub(crate) fn happy_eyes(id: &str) -> &'static Icon {
 
 /// A face's outline without its eyes, and where the eyes go: for a face whose eyes move on their own.
 pub(crate) fn face_body(id: &str) -> (&'static Icon, Eyes) {
-    let face = FACES.iter().find(|f| f.id == id).unwrap_or(&FACES[0]);
+    let face = face_of(id);
     let body = format!(r#"<path d="{}" fill="currentColor"/>"#, face.path);
     (made_icon(format!("lb-body-{}", face.id), body), eyes_of(face))
 }
@@ -547,7 +553,8 @@ pub fn bot_color(bot: &Bot) -> Color {
         return own;
     }
     let sum = bot.id.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
-    hex(COLORS[sum as usize % COLORS.len()])
+    // The index is within the list; the fallback is the first colour, the app's own green.
+    hex(COLORS.get(sum as usize % COLORS.len()).copied().unwrap_or("#2b8152"))
 }
 
 /// A bot's face: an object of its own (`object:<id>`), drawn or pictured, else a short emoji on its colour, else a circle. A still
@@ -594,7 +601,7 @@ pub fn short_time(ms: i64, now: i64) -> String {
     }
     if now - ms < 6 * 86_400_000 && now >= ms {
         let days = (ms / 1000 + t.offset as i64).div_euclid(86_400);
-        return [t!("shell_weekday_short_0"), t!("shell_weekday_short_1"), t!("shell_weekday_short_2"), t!("shell_weekday_short_3"), t!("shell_weekday_short_4"), t!("shell_weekday_short_5"), t!("shell_weekday_short_6")][days.rem_euclid(7) as usize].to_owned();
+        return [t!("shell_weekday_short_0"), t!("shell_weekday_short_1"), t!("shell_weekday_short_2"), t!("shell_weekday_short_3"), t!("shell_weekday_short_4"), t!("shell_weekday_short_5"), t!("shell_weekday_short_6")].get(days.rem_euclid(7) as usize).copied().unwrap_or_default().to_owned();
     }
     format!("{:02}.{:02}", t.day, t.month)
 }
@@ -609,11 +616,11 @@ pub fn day_label(ms: i64, now: i64) -> String {
     let weekdays: [&str; 7] = [t!("shell_weekday_0"), t!("shell_weekday_1"), t!("shell_weekday_2"), t!("shell_weekday_3"), t!("shell_weekday_4"), t!("shell_weekday_5"), t!("shell_weekday_6")];
     let months: [&str; 12] =
         [t!("shell_month_0"), t!("shell_month_1"), t!("shell_month_2"), t!("shell_month_3"), t!("shell_month_4"), t!("shell_month_5"), t!("shell_month_6"), t!("shell_month_7"), t!("shell_month_8"), t!("shell_month_9"), t!("shell_month_10"), t!("shell_month_11")];
-    let month = months[(t.month as usize).clamp(1, 12) - 1];
+    let month = months.get((t.month as usize).clamp(1, 12) - 1).copied().unwrap_or_default();
     match today - when {
         0 => t!("shell_day_today", clock = clock),
         1 => t!("shell_day_yesterday", clock = clock),
-        2..=6 => t!("shell_day_weekday", day = weekdays[when.rem_euclid(7) as usize], clock = clock),
+        2..=6 => t!("shell_day_weekday", day = weekdays.get(when.rem_euclid(7) as usize).copied().unwrap_or_default(), clock = clock),
         _ if t.year == n.year => t!("shell_day_date", day = t.day, month = month, clock = clock),
         _ => t!("shell_day_date_year", day = t.day, month = month, year = t.year, clock = clock),
     }
@@ -631,8 +638,8 @@ pub fn next_when(ms: i64, now: i64) -> String {
     match when - today {
         0 => t!("shell_next_today", clock = clock),
         1 => t!("shell_next_tomorrow", clock = clock),
-        2..=6 => t!("shell_next_weekday", day = weekdays[when.rem_euclid(7) as usize], clock = clock),
-        _ => t!("shell_next_date", day = t.day, month = months[(t.month as usize).clamp(1, 12) - 1], clock = clock),
+        2..=6 => t!("shell_next_weekday", day = weekdays.get(when.rem_euclid(7) as usize).copied().unwrap_or_default(), clock = clock),
+        _ => t!("shell_next_date", day = t.day, month = months.get((t.month as usize).clamp(1, 12) - 1).copied().unwrap_or_default(), clock = clock),
     }
 }
 

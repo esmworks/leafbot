@@ -31,7 +31,7 @@ pub(super) struct Desk {
 
 impl Computers {
     pub(super) fn with_desk<R>(&self, bot: &str, f: impl FnOnce(&mut Desk) -> R) -> R {
-        f(self.desks.lock().unwrap().entry(bot.to_owned()).or_default())
+        f(self.desks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(bot.to_owned()).or_default())
     }
 
     /// The bot's computer as the app shows it.
@@ -52,7 +52,7 @@ impl Computers {
 
     /// The computers this server has seen since it started, for an app that just connected.
     pub fn states(&self) -> Vec<ComputerState> {
-        let bots: Vec<String> = self.desks.lock().unwrap().keys().cloned().collect();
+        let bots: Vec<String> = self.desks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).keys().cloned().collect();
         bots.iter().map(|b| self.state(b)).collect()
     }
 
@@ -86,13 +86,13 @@ impl Computers {
 
     /// A viewer opened the computer's screen.
     pub fn screen_opened(&self, bot: &str, viewer: &str) {
-        self.screens.lock().unwrap().entry(bot.to_owned()).or_default().push(viewer.to_owned());
+        self.screens.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(bot.to_owned()).or_default().push(viewer.to_owned());
     }
 
     /// A viewer's screen closed: the control it took is handed back.
     pub fn screen_closed(&self, app: &App, bot: &str, viewer: &str) {
         let still_open = {
-            let mut screens = self.screens.lock().unwrap();
+            let mut screens = self.screens.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let open = screens.entry(bot.to_owned()).or_default();
             if let Some(i) = open.iter().position(|v| v == viewer) {
                 open.remove(i);
@@ -120,7 +120,7 @@ impl Computers {
             if !self.is_running(bot) {
                 return Err(i18n::Key::ComputerAsleep);
             }
-            let open = self.screens.lock().unwrap().get(bot).is_some_and(|v| v.iter().any(|v| v == viewer));
+            let open = self.screens.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(bot).is_some_and(|v| v.iter().any(|v| v == viewer));
             if !open {
                 return Err(i18n::Key::ComputerOpenScreen);
             }

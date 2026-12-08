@@ -1,5 +1,7 @@
 //! Cards: a bot's tool call shows a card and returns the person's answer; only what the saved card offers is
 //! taken, a secret is never saved, and a card closes with its turn.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

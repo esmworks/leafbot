@@ -1,5 +1,7 @@
 //! `/mcp`: only a process key opens it, the key decides whose data a tool sees, and the JSON-RPC answers are
 //! what the `claude` CLI expects (unknown methods say "method not found", notifications get 202).
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

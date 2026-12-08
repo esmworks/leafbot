@@ -1,6 +1,8 @@
 //! Notices end to end: a server linked to its account service registers a phone there, and a bot's answer, a card
 //! and failed work reach a fake APNs through the relay, sealed so only the phone's key opens them; the phone's
 //! level and a muted bot hold notices back; a Live Activity ends with its turn.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

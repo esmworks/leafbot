@@ -1,5 +1,7 @@
 //! Provider keys: sealed at rest, never sent back, checked when given, and what a codezal bot says when its key or
 //! model is missing.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

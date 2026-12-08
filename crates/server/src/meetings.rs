@@ -294,8 +294,8 @@ fn prompt(title: &str, held_at: i64, transcript: &str) -> String {
         let half = PROMPT_MAX / 2;
         format!(
             "{}\n[... the middle of the transcript is left out because it is long ...]\n{}",
-            chars[..half].iter().collect::<String>(),
-            chars[chars.len() - half..].iter().collect::<String>()
+            chars.iter().take(half).collect::<String>(),
+            chars.iter().skip(chars.len() - half).collect::<String>()
         )
     } else {
         transcript.to_owned()
@@ -391,19 +391,19 @@ pub fn parse_minutes(answer: &str) -> Option<MeetingMinutes> {
     let object = text.find('{').zip(text.rfind('}')).filter(|(a, b)| a < b).and_then(|(a, b)| serde_json::from_str::<Value>(&text[a..=b]).ok()).filter(Value::is_object);
     let Some(v) = object else { return Some(plain(text)) };
     let strings = |key: &str| -> Vec<String> {
-        v[key].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(|s| cut(s, LINE_MAX)).filter(|s| !s.is_empty()).take(ITEMS_MAX).collect()).unwrap_or_default()
+        v.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str()).map(|s| cut(s, LINE_MAX)).filter(|s| !s.is_empty()).take(ITEMS_MAX).collect()).unwrap_or_default()
     };
-    let actions: Vec<ActionItem> = v["actions"]
-        .as_array()
-        .or_else(|| v["tasks"].as_array())
+    let actions: Vec<ActionItem> = v.get("actions")
+        .and_then(Value::as_array)
+        .or_else(|| v.get("tasks").and_then(Value::as_array))
         .map(|a| {
             a.iter()
                 .filter_map(|x| match x {
                     Value::String(s) => Some(ActionItem { text: cut(s, LINE_MAX), ..Default::default() }),
                     Value::Object(_) => Some(ActionItem {
-                        text: cut(x["text"].as_str().unwrap_or_default(), LINE_MAX),
-                        owner: cut(x["owner"].as_str().unwrap_or_default(), 120),
-                        due: x["due"].as_str().map(str::trim).filter(|d| d.parse::<Date>().is_ok()).map(str::to_owned),
+                        text: cut(x.get("text").and_then(Value::as_str).unwrap_or_default(), LINE_MAX),
+                        owner: cut(x.get("owner").and_then(Value::as_str).unwrap_or_default(), 120),
+                        due: x.get("due").and_then(Value::as_str).map(str::trim).filter(|d| d.parse::<Date>().is_ok()).map(str::to_owned),
                         ..Default::default()
                     }),
                     _ => None,
@@ -413,7 +413,7 @@ pub fn parse_minutes(answer: &str) -> Option<MeetingMinutes> {
                 .collect()
         })
         .unwrap_or_default();
-    let minutes = MeetingMinutes { summary: cut(v["summary"].as_str().unwrap_or_default(), SUMMARY_MAX), decisions: strings("decisions"), actions, questions: strings("questions") };
+    let minutes = MeetingMinutes { summary: cut(v.get("summary").and_then(Value::as_str).unwrap_or_default(), SUMMARY_MAX), decisions: strings("decisions"), actions, questions: strings("questions") };
     if minutes.summary.is_empty() && minutes.decisions.is_empty() && minutes.actions.is_empty() && minutes.questions.is_empty() {
         return Some(plain(text));
     }
@@ -437,7 +437,7 @@ pub async fn make_tasks(app: &App, owner: &str, id: &str, which: &[u32]) -> Resu
     let Some(mut minutes) = meeting.minutes.clone() else { return Err(Error::Refused(Key::MeetingNoMinutes.into())) };
     let day = crate::tools::iso(meeting.held_at);
     for i in 0..minutes.actions.len() {
-        let action = &minutes.actions[i];
+        let Some(action) = minutes.actions.get(i) else { break };
         if (!which.is_empty() && !which.contains(&(i as u32))) || action.task.is_some() {
             continue;
         }
@@ -456,7 +456,9 @@ pub async fn make_tasks(app: &App, owner: &str, id: &str, which: &[u32]) -> Resu
             labels: vec!["meeting".into()],
         };
         let task = crate::tasks::create(app, owner, &new, None, false).await?;
-        minutes.actions[i].task = Some(task.id);
+        if let Some(made) = minutes.actions.get_mut(i) {
+            made.task = Some(task.id);
+        }
         // Kept after each task, so one that fails further on (the task limit, a stop) leaves the ones made known and
         // a second try does not make them again.
         sqlx::query("UPDATE meetings SET minutes = ?, updated_at = ? WHERE id = ?")

@@ -13,7 +13,13 @@ fn main() {
     let mut all = std::env::args();
     let called = all.next().unwrap_or_default();
     let rest: Vec<String> = all.collect();
-    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("a runtime");
+    let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("orb-computer: the runtime could not start: {e}");
+            std::process::exit(1);
+        }
+    };
     let as_docker = std::path::Path::new(&called).file_name().is_some_and(|n| n == "orb-docker");
     let code = if as_docker {
         runtime.block_on(client::run(rest))
@@ -28,8 +34,8 @@ fn main() {
                 1
             }
         }
-    } else if rest.first().map(String::as_str) == Some("docker") {
-        runtime.block_on(client::run(rest[1..].to_vec()))
+    } else if let Some(("docker", docker_args)) = rest.split_first().map(|(first, others)| (first.as_str(), others)) {
+        runtime.block_on(client::run(docker_args.to_vec()))
     } else {
         eprintln!("usage: openrustbot-computer serve | openrustbot-computer docker <docker arguments> | orb-docker <docker arguments>");
         2

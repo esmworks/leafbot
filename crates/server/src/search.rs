@@ -157,7 +157,7 @@ fn first_match(text: &str, query: &str) -> Option<(usize, usize)> {
         .iter()
         .filter_map(|w| folded.windows(w.len()).position(|win| win == w.as_slice()).map(|i| (i, w.len())))
         .min()?;
-    Some((from[at], from[at + len - 1] + 1))
+    Some((*from.get(at)?, *from.get(at + len - 1)? + 1))
 }
 
 /// The words of `text` that matched `query` first, as they are written there, for the app to light in the chat.
@@ -174,17 +174,18 @@ pub fn snippet(text: &str, query: &str, width: usize) -> String {
     let mut start = first.saturating_sub(width / 3);
     if start > 0 {
         // Begin at a word, unless that would leave the found word out.
-        if let Some(space) = chars[start..first].iter().position(|c| *c == ' ') {
+        if let Some(space) = chars.get(start..first).and_then(|s| s.iter().position(|c| *c == ' ')) {
             start += space + 1;
         }
     }
     let mut end = (start + width).min(chars.len());
     if end < chars.len() {
-        if let Some(space) = chars[first.max(start)..end].iter().rposition(|c| *c == ' ') {
+        if let Some(space) = chars.get(first.max(start)..end).and_then(|s| s.iter().rposition(|c| *c == ' ')) {
             end = first.max(start) + space;
         }
     }
-    let body: String = chars[start..end].iter().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    // `start..end` always lies within `chars`; the empty fallback only keeps the function total.
+    let body: String = chars.get(start..end).unwrap_or_default().iter().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
     let lead = if start > 0 { "…" } else { "" };
     let tail = if end < chars.len() { "…" } else { "" };
     format!("{lead}{body}{tail}")

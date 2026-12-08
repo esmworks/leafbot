@@ -1,4 +1,6 @@
 //! A device and a server meeting at a stand-in relay, over real WebRTC on the loopback.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use relay::SigningKey;

@@ -1,6 +1,8 @@
 //! What can be done to a saved message: an emoji on a bot's reply, a pin over the chat, deleting it, answering it,
 //! taking the person's own message back, and copying the chat up to it into a new one. A client catching up from
 //! the start must see each message as it is now, and a deleted one not at all.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

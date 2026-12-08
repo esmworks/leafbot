@@ -1,5 +1,7 @@
 //! Local mode with the real server program: the app starts it once, joins it after that, and stops it; a
 //! second server never starts on the same folder.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::time::{Duration, Instant};
 

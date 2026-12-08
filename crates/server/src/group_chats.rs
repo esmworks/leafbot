@@ -67,10 +67,11 @@ pub fn mentioned(text: &str, bots: &[(String, String)]) -> Vec<String> {
     names.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
     let mut found: Vec<String> = vec![];
     let mut i = 0;
-    while i < chars.len() {
-        if chars[i] == '@' && (i == 0 || !word(chars[i - 1])) {
-            let rest = &chars[i + 1..];
-            if let Some((name, id)) = names.iter().find(|(n, _)| rest.len() >= n.len() && rest[..n.len()] == n[..] && rest.get(n.len()).is_none_or(|c| !word(*c))) {
+    while let Some(&c) = chars.get(i) {
+        if c == '@' && i.checked_sub(1).and_then(|j| chars.get(j)).is_none_or(|p| !word(*p)) {
+            // `i` is in range, so `i + 1` is at most the length.
+            let rest = chars.get(i + 1..).unwrap_or_default();
+            if let Some((name, id)) = names.iter().find(|(n, _)| rest.starts_with(n) && rest.get(n.len()).is_none_or(|c| !word(*c))) {
                 if !found.iter().any(|f| f == id) {
                     found.push((*id).to_owned());
                 }
@@ -86,7 +87,10 @@ pub fn mentioned(text: &str, bots: &[(String, String)]) -> Vec<String> {
 /// Who answers a message of a person: the bots it names, or the one bot of a chat with only one.
 pub fn addressed(text: &str, bots: &[(String, String)]) -> Vec<String> {
     let named = mentioned(text, bots);
-    if named.is_empty() && bots.len() == 1 { vec![bots[0].0.clone()] } else { named }
+    match bots {
+        [only] if named.is_empty() => vec![only.0.clone()],
+        _ => named,
+    }
 }
 
 fn failure(status: axum::http::StatusCode, code: protocol::ErrorCode, why: impl Into<i18n::Text>) -> Failure {
@@ -278,7 +282,7 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
                 if let Some(event) = event
                     && let Some(message) = crate::runner::apply(&app, &o.row, event).await
                 {
-                    let done = running.take().expect("checked");
+                    let Some(done) = running.take() else { continue };
                     if let Some(message) = message
                         && message.status == MessageStatus::Done
                     {
@@ -412,7 +416,7 @@ async fn begin<'a>(app: &'a App, room: &ChatRow, open: &mut HashMap<String, Open
         let (driver, key) = crate::runner::make_driver(app, &row).await;
         open.insert(bot.id.clone(), Open { session_saved: row.session_started, row: row.clone(), driver, _key: key });
     }
-    let o = open.get_mut(&bot.id).expect("just opened");
+    let o = open.get_mut(&bot.id).ok_or_else(|| "the bot's agent could not be opened".to_owned())?;
     o.row = row;
     let (prompt, upto) = prompt(app, room, seat, &seats, turn).await.map_err(|e| format!("{e:#}"))?;
     // An agent that cannot open its session again starts a new one that has to be told the chat.

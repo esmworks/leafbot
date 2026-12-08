@@ -5,6 +5,8 @@
 //! permission for a file inside and outside the folder, `echo` says back what it was sent, `slow` waits to be
 //! cancelled, `stubborn` ignores the cancel, `login` answers that its login is missing. What it receives is
 //! logged next to it for the tests to read.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use engine::agents::{self, Agent, AgentsConfig};
 use engine::{ChatSetup, Decision, DecisionFuture, End, Event, Gate, McpEndpoint, PermissionGate, PermissionRequest};

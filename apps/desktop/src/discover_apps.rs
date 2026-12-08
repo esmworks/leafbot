@@ -194,10 +194,12 @@ fn entry_tile(p: &Pal, e: &CatalogConnection) -> El {
 }
 
 fn service_tile(p: &Pal, sv: &Service<'_>) -> El {
+    // A service is made of its accounts; one without any draws nothing.
+    let Some(first) = sv.accounts.first() else { return el() };
     let ok = sv.accounts.iter().all(|a| a.status == ConnectionStatus::Connected);
-    let under = if sv.accounts.len() > 1 { plural!("discover_account_count", sv.accounts.len()) } else { status_name(sv.accounts[0]).to_owned() };
+    let under = if sv.accounts.len() > 1 { plural!("discover_account_count", sv.accounts.len()) } else { status_name(first).to_owned() };
     // Several accounts open the service's page, which lists them; one opens its own page.
-    let open = if sv.accounts.len() > 1 { sv.entry.map(|e| View::Service(e.id.clone())) } else { None }.unwrap_or_else(|| View::Manage(sv.accounts[0].id.clone()));
+    let open = if sv.accounts.len() > 1 { sv.entry.map(|e| View::Service(e.id.clone())) } else { None }.unwrap_or_else(|| View::Manage(first.id.clone()));
     tile(
         p,
         format!("yours-{}", sv.key),

@@ -1,4 +1,6 @@
 //! Installs from a server on this machine; nothing is downloaded from the internet.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use base64::Engine;
 use runtimes::{Artifact, Limits, Package, Pinned};

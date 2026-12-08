@@ -124,7 +124,7 @@ fn dashes(points: &[Pt], on: f32, off: f32) -> Vec<Vec<Pt>> {
     let mut current = Vec::new();
     let (mut drawing, mut left) = (true, on);
     for pair in points.windows(2) {
-        let (mut a, b) = (pair[0], pair[1]);
+        let &[mut a, b] = pair else { continue };
         let mut len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
         while len > 0.0 {
             let step = left.min(len);
@@ -157,7 +157,8 @@ fn dashes(points: &[Pt], on: f32, off: f32) -> Vec<Vec<Pt>> {
 /// The arrowhead at the line's end, pointing the way it goes in.
 fn arrow(points: &[Pt]) -> Vec<Pt> {
     let n = points.len();
-    let (a, b) = (points[n.saturating_sub(2)], points[n - 1]);
+    // A line with no points has no end to put a head on.
+    let (Some(&a), Some(&b)) = (points.get(n.saturating_sub(2)), points.last()) else { return Vec::new() };
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let len = (dx * dx + dy * dy).sqrt().max(0.001);
     let (ux, uy) = (dx / len, dy / len);
@@ -253,9 +254,9 @@ pub fn taken(steps: &[RoutineStep], parts: &[Option<Part>]) -> Vec<(usize, usize
     let mut out = Vec::new();
     let mut at = 0;
     while at < parts.len() {
-        let step = (at > 0).then(|| &steps[at - 1]);
+        let step = (at > 0).then(|| steps.get(at - 1)).flatten();
         let index_of = |id: &str| steps.iter().position(|s| s.id == id).map(|i| i + 1);
-        let to = match parts[at].as_ref().map(|p| p.shown) {
+        let to = match parts.get(at).and_then(Option::as_ref).map(|p| p.shown) {
             Some(Shown::Done) => match step.and_then(|s| s.next.as_deref()) {
                 None => Some(at + 1),
                 Some(STEP_END) => None,
@@ -267,7 +268,7 @@ pub fn taken(steps: &[RoutineStep], parts: &[Option<Part>]) -> Vec<(usize, usize
             _ => None,
         };
         let Some(to) = to.filter(|t| *t < parts.len()) else { break };
-        if !parts[to].as_ref().is_some_and(|p| p.shown != Shown::Pending) {
+        if !parts.get(to).and_then(Option::as_ref).is_some_and(|p| p.shown != Shown::Pending) {
             break;
         }
         out.push((at, to));
@@ -325,7 +326,7 @@ pub fn step_summary(step: &RoutineStep) -> String {
 
 /// The few facts about a step worth seeing without opening it.
 pub fn step_tags(steps: &[RoutineStep], i: usize) -> Vec<String> {
-    let step = &steps[i];
+    let Some(step) = steps.get(i) else { return Vec::new() };
     let name_of = |id: &str| steps.iter().position(|s| s.id == id).map(|at| t!("routine_flow_step_n", n = at + 1)).unwrap_or_default();
     let mut tags = Vec::new();
     if step.when.is_some() {
@@ -563,6 +564,8 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
     // Room is kept right of the boxes for the + after the last one. A box that was dragged sits where it was left.
     let auto = place(steps.len() + 2, (width / zoom - AFTER).max(BOX_W + 2.0 * EDGE));
     let spots = crate::routine_canvas::spots(&auto, &f.layout, steps);
+    // A spot for the start, the prompt and each step; a canvas without them has nothing to draw.
+    let [start_spot, prompt_spot, step_spots @ ..] = spots.as_slice() else { return el() };
     let (cw, ch) = canvas_size(&spots);
     let notes_w = f.notes.iter().map(|n| (n.note.x + n.note.w) as f32 + EDGE).fold(0.0, f32::max);
     let notes_h = f.notes.iter().map(|n| (n.note.y + n.note.h) as f32 + EDGE).fold(0.0, f32::max);
@@ -576,8 +579,9 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
     // The lines, under the boxes.
     let mut shape = Shape::new();
     let mut labels = Vec::new();
-    for k in 0..spots.len() - 1 {
-        let (points, _) = link(spots[k], spots[k + 1]);
+    for (k, pair) in spots.windows(2).enumerate() {
+        let &[from_spot, to_spot] = pair else { continue };
+        let (points, _) = link(from_spot, to_spot);
         // Past the start, the run's way is coloured once it went along it.
         let on = if k == 0 { run.is_some() } else { went(k - 1, k) };
         let color = if on { p.accent } else { p.border };
@@ -601,7 +605,8 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             if to == from + 1 && words == "sonra" {
                 continue;
             }
-            let (points, mid) = jump(spots[from], spots[to], lane);
+            let (Some(&from_spot), Some(&to_spot)) = (spots.get(from), spots.get(to)) else { continue };
+            let (points, mid) = jump(from_spot, to_spot, lane);
             lane += 1.0;
             let on = went(from - 1, to - 1);
             let color = if on && words == "sonra" { p.accent } else { color };
@@ -665,10 +670,10 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
         Some(next),
         Vec::new(),
         start_below,
-        ("start".to_owned(), spots[0]),
+        ("start".to_owned(), *start_spot),
     )
-    .absolute(spots[0][0], spots[0][1])];
-    let prompt_part = parts[0].as_ref();
+    .absolute(start_spot[0], start_spot[1])];
+    let prompt_part = parts.first().and_then(Option::as_ref);
     boxes.push(
         card(
             p,
@@ -683,15 +688,15 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
             None,
             Vec::new(),
             part_below(p, prompt_part),
-            ("prompt".to_owned(), spots[1]),
+            ("prompt".to_owned(), *prompt_spot),
         )
-        .absolute(spots[1][0], spots[1][1]),
+        .absolute(prompt_spot[0], prompt_spot[1]),
     );
-    let mut keys = vec![("box-start".to_owned(), spots[0]), ("box-prompt".to_owned(), spots[1])];
-    for (i, step) in steps.iter().enumerate() {
-        let part = parts[i + 1].as_ref();
+    let mut keys = vec![("box-start".to_owned(), *start_spot), ("box-prompt".to_owned(), *prompt_spot)];
+    for (i, (step, spot)) in steps.iter().zip(step_spots).enumerate() {
+        let part = parts.get(i + 1).and_then(Option::as_ref);
         let key = format!("box-{}-{}", step.id, part.map_or("none", |x| shown_words(x.shown)));
-        keys.push((key.clone(), spots[i + 2]));
+        keys.push((key.clone(), *spot));
         boxes.push(
             card(
                 p,
@@ -706,18 +711,19 @@ pub fn view(s: &Host, p: &Pal, width: f32) -> El {
                 None,
                 step_tags(steps, i),
                 part_below(p, part),
-                (step.id.clone(), spots[i + 2]),
+                (step.id.clone(), *spot),
             )
-            .absolute(spots[i + 2][0], spots[i + 2][1]),
+            .absolute(spot[0], spot[1]),
         );
     }
     // A + on each line from the prompt on, and one after the last box.
     let mut adds = Vec::new();
-    for k in 1..spots.len() - 1 {
-        let (_, mid) = link(spots[k], spots[k + 1]);
+    for (k, pair) in spots.windows(2).enumerate().skip(1) {
+        let &[from_spot, to_spot] = pair else { continue };
+        let (_, mid) = link(from_spot, to_spot);
         adds.push(add_button(s, p, k - 1, mid));
     }
-    let last = spots[spots.len() - 1];
+    let last = step_spots.last().unwrap_or(prompt_spot);
     adds.push(add_button(s, p, steps.len(), [last[0] + BOX_W + (EDGE + AFTER) / 2.0, last[1] + PORT_Y]));
 
     let inner = el()

@@ -60,7 +60,7 @@ pub fn page_text(html: &str) -> String {
     let mut i = 0;
     let bytes = html.as_bytes();
     while i < bytes.len() {
-        if bytes[i] != b'<' {
+        if bytes.get(i) != Some(&b'<') {
             let next = html[i..].find('<').map_or(html.len(), |n| i + n);
             out.push_str(&html[i..next]);
             i = next;

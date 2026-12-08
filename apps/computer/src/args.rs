@@ -74,11 +74,11 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         Some("version") => Ok(Command::Version),
         Some("build") => Ok(Command::Build),
         Some("image") if word(1) == Some("inspect") => {
-            let (format, rest) = format_and_rest(&args[2..])?;
+            let (format, rest) = format_and_rest(args.get(2..).unwrap_or_default())?;
             Ok(Command::ImageInspect { format, image: rest.first().cloned().ok_or("the image is missing")? })
         }
         Some("inspect") => {
-            let (format, rest) = format_and_rest(&args[1..])?;
+            let (format, rest) = format_and_rest(args.get(1..).unwrap_or_default())?;
             Ok(Command::Inspect { format, name: name_of(rest.first(), "container name")? })
         }
         Some("start") => Ok(Command::Start { name: name_of(args.get(1), "container name")? }),
@@ -99,8 +99,8 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             let i = if matches!(word(2), Some("-f" | "--force")) { 3 } else { 2 };
             Ok(Command::VolumeRemove { volume: name_of(args.get(i), "volume name")? })
         }
-        Some("run") => parse_run(&args[1..]).map(Command::Run),
-        Some("exec") => parse_exec(&args[1..]).map(Command::Exec),
+        Some("run") => parse_run(args.get(1..).unwrap_or_default()).map(Command::Run),
+        Some("exec") => parse_exec(args.get(1..).unwrap_or_default()).map(Command::Exec),
         _ => Err(format!("the computer service does not do `{}`", args.join(" "))),
     }
 }
@@ -119,7 +119,7 @@ fn format_and_rest(args: &[String]) -> Result<(String, &[String]), String> {
             _ => break,
         }
     }
-    Ok((format.ok_or("--format is missing")?, &args[i..]))
+    Ok((format.ok_or("--format is missing")?, args.get(i..).unwrap_or_default()))
 }
 
 fn parse_run(args: &[String]) -> Result<RunArgs, String> {
@@ -162,7 +162,7 @@ fn parse_run(args: &[String]) -> Result<RunArgs, String> {
         return Err("the volume is missing".into());
     }
     run.image = args.get(i).cloned().ok_or("the image is missing")?;
-    run.command = args[i + 1..].to_vec();
+    run.command = args.get(i + 1..).unwrap_or_default().to_vec();
     Ok(run)
 }
 
@@ -188,7 +188,7 @@ fn parse_exec(args: &[String]) -> Result<ExecArgs, String> {
         }
     }
     exec.name = name_of(args.get(i), "container name")?;
-    exec.command = args[i + 1..].to_vec();
+    exec.command = args.get(i + 1..).unwrap_or_default().to_vec();
     if exec.command.is_empty() {
         return Err("the command is missing".into());
     }

@@ -15,6 +15,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 /// The pinned versions, built into the server.
+#[expect(clippy::expect_used, reason = "the lock file is built into the binary and a test reads it")]
 pub static LOCK: LazyLock<Lock> =
     LazyLock::new(|| serde_json::from_str(include_str!("../runtimes.lock.json")).expect("runtimes.lock.json reads"));
 
@@ -284,7 +285,7 @@ fn unpack(archive: &Path, tree: &Path, artifact: &Artifact, limit: u64) -> anyho
                     }
                     ensure!((n as u64) <= left, "the archive unpacks larger than expected");
                     left -= n as u64;
-                    file.write_all(&buf[..n])?;
+                    file.write_all(buf.get(..n).context("the read is longer than the buffer")?)?;
                 }
                 total = limit - left;
                 set_mode(&out, mode)?;
@@ -331,7 +332,7 @@ fn digest<D: Digest>(mut from: impl Read) -> anyhow::Result<Vec<u8>> {
         if n == 0 {
             return Ok(d.finalize().to_vec());
         }
-        d.update(&buf[..n]);
+        d.update(buf.get(..n).context("the read is longer than the buffer")?);
     }
 }
 

@@ -85,6 +85,8 @@ pub struct BotPanel {
     /// The tables the bot keeps its data in, and the one open under them.
     pub tables: Option<Vec<protocol::BotTable>>,
     pub table_open: Option<crate::tables::TableOpen>,
+    /// Where a table box whose table has closed writes to, so its edit has somewhere to go.
+    pub table_spare: TextEdit,
     /// The advanced settings are unfolded.
     pub advanced: bool,
     /// How hard its model thinks, one of [`protocol::EFFORTS`]; none leaves it to the model.
@@ -833,8 +835,10 @@ pub(crate) fn qr(width: usize, dark: &[bool]) -> El {
         let mut r = row().key(format!("qr-{y}")).h(m);
         let mut x = 0;
         while x < width {
-            let (d, start) = (dark[y * width + x], x);
-            while x < width && dark[y * width + x] == d {
+            // A cell the code does not reach is drawn light.
+            let dark_at = |x: usize| dark.get(y * width + x).copied().unwrap_or(false);
+            let (d, start) = (dark_at(x), x);
+            while x < width && dark_at(x) == d {
                 x += 1;
             }
             r = r.child(el().w((x - start) as f32 * m).h(m).fill(if d { Color::BLACK } else { Color::WHITE }));

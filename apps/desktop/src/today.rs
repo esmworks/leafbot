@@ -232,7 +232,7 @@ fn summary(s: &Host, p: &Pal, d: &Today) -> El {
         .key("today-summary")
         .w_full()
         .gap(4.0)
-        .child(text(t!("today_date", day = t.day, month = months[(t.month as usize).clamp(1, 12) - 1])).font(type_::LABEL).color(p.muted))
+        .child(text(t!("today_date", day = t.day, month = months.get((t.month as usize).clamp(1, 12) - 1).copied().unwrap_or_default())).font(type_::LABEL).color(p.muted))
         .child(text(words).font(TextStyle::new(15.0, 500.0)).color(p.text).wrap())
 }
 

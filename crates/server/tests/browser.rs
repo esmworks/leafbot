@@ -1,6 +1,8 @@
 //! A bot's own browser: the tools exist only while its owner has turned the browser on, refuse addresses that
 //! are not web pages, drive a real headless browser through a page of ours, and leave no process behind when the
 //! server stops.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

@@ -142,7 +142,8 @@ pub fn chart(
     let shown = series.iter().flat_map(|s| s.values.iter().flatten().copied());
     let (lo, hi) = shown.fold((0.0f64, 0.0f64), |(a, b), v| (a.min(v), b.max(v)));
     let ticks = ticks(lo, hi);
-    let (bottom, top) = (ticks[0], ticks[ticks.len() - 1]);
+    // Ticks always hold at least two values; with none there is no chart to draw.
+    let (Some(&bottom), Some(&top)) = (ticks.first(), ticks.last()) else { return el() };
     let span = top - bottom;
     let y = |v: f64| PAD + (CHART_H - 2.0 * PAD) * (1.0 - ((v - bottom) / span) as f32);
     let n = labels.len().max(1) as f32;

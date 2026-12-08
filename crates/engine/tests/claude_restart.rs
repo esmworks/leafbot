@@ -1,6 +1,8 @@
 //! A `claude` process that ends while no turn runs is started again by the next turn, instead of the turn
 //! failing on a process that is gone. A small shell script stands in for the CLI: it answers each message with a
 //! line of text and a result.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use engine::claude::{Claude, ClaudeConfig};
 use engine::{ChatSetup, End, Event};

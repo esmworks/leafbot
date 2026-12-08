@@ -26,13 +26,13 @@ pub struct Memory {
 
 impl Memory {
     pub fn last_to(&self, to: &str) -> Option<Mail> {
-        self.sent.lock().unwrap().iter().rev().find(|m| m.to == to).cloned()
+        self.sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().rev().find(|m| m.to == to).cloned()
     }
 }
 
 impl Mailer for Memory {
     fn send<'a>(&'a self, mail: &'a Mail) -> Sending<'a> {
-        self.sent.lock().unwrap().push(mail.clone());
+        self.sent.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(mail.clone());
         Box::pin(async { Ok(()) })
     }
 }

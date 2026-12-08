@@ -1,6 +1,8 @@
 //! The reviewer: while an approval card waits, a second model looks at the step and writes one line on the card
 //! when it finds a reason to hesitate. It never decides, writes nothing on a card the person already answered, and
 //! what it costs is counted on the turn. The script engine's reviewer finds a concern in any `rm -rf`.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

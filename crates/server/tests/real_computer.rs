@@ -1,6 +1,8 @@
 //! A bot's computer made by the program the server finds on this computer (kulube, or docker), not a stand-in. It
 //! needs one, pulls a small image and starts a machine, so it runs only when asked:
 //! `cargo test -p server --test real_computer -- --ignored --nocapture`.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

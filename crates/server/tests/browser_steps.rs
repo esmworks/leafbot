@@ -1,5 +1,7 @@
 //! The browser's further steps on a page of ours, in a real headless browser: pointing, keys, lists, several fields,
 //! waiting, files from the bot's own folder only, the page's questions, scrolling to the end, and tabs.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

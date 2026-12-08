@@ -185,17 +185,18 @@ fn steps(old: &[Value], own_bot: &str, others: &HashSet<String>, lost: &mut Vec<
     let mut own_model = false;
     for (i, s) in old.iter().enumerate() {
         let Some(s) = s.as_object() else { return Err(STEPS_OTHER) };
+        let Some(id) = ids.get(i) else { return Err(STEPS_OTHER) };
         let text = |k: &str| s.get(k).and_then(Value::as_str).unwrap_or("").trim().to_owned();
         // A route to this step or one before it goes back, which runs here go only forward.
         let route = |k: &str| -> Result<Option<String>, Key> {
             match s.get(k).and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) {
                 None => Ok(None),
-                Some(t) if t != STEP_END && ids[..=i].contains(&t) => Err(STEPS_BACK),
+                Some(t) if t != STEP_END && ids.get(..=i).is_some_and(|before| before.contains(&t)) => Err(STEPS_BACK),
                 Some(t) => Ok(Some(t.to_owned())),
             }
         };
         let number = |k: &str| s.get(k).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
-        let mut step = RoutineStep { id: ids[i].to_owned(), next: route("next")?, ..Default::default() };
+        let mut step = RoutineStep { id: (*id).to_owned(), next: route("next")?, ..Default::default() };
         match s.get("kind").and_then(Value::as_str) {
             Some("agent") => {
                 step.kind = StepKind::Agent;

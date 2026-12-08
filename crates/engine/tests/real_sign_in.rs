@@ -4,6 +4,8 @@
 //! ```sh
 //! ORB_CLAUDE_BIN=… ORB_CODEX_BIN=… ORB_ANTIGRAVITY_BIN=… cargo test -p engine --test real_sign_in -- --ignored --nocapture
 //! ```
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use engine::sign_in::{self, Prompt, State};
 use std::path::PathBuf;

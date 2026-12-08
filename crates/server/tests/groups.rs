@@ -1,6 +1,8 @@
 //! Group chats: `@Name` picks the bot that answers, bots hand over to each other a few times and stop, each bot's session
 //! is told what it missed, members see the chat and others do not, only the owner changes who is in it, and a group's
 //! bots have no tools.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

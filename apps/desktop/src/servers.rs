@@ -52,7 +52,7 @@ impl Host {
                     Some(match found {
                         Ok(local) => {
                             crate::FAILED_RESTARTS.store(0, Ordering::Relaxed);
-                            *crate::STARTED.lock().unwrap() = local.stop_on_quit;
+                            *crate::STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = local.stop_on_quit;
                             Incoming::Switch { endpoint: local.endpoint, open: Open::Here, local_data: Some(data) }
                         }
                         Err(e) => Incoming::Panel(Loaded::ServerRefused(t!("servers_here_failed", error = format!("{e:#}")))),
@@ -236,7 +236,7 @@ impl Host {
                     tokio::time::sleep(Duration::from_millis(200)).await;
                 }
                 // Quitting the app must not later signal a pid that may by then be another program's.
-                let mut started = crate::STARTED.lock().unwrap();
+                let mut started = crate::STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if *started == Some(pid) {
                     *started = None;
                 }
@@ -300,10 +300,7 @@ fn why(e: &anyhow::Error) -> String {
 
 /// The client names an HTTP status the server gave as `(NNN Reason)`; a failure without one never reached it.
 fn answered(text: &str) -> bool {
-    text.match_indices('(').any(|(at, _)| {
-        let after = &text.as_bytes()[at + 1..];
-        after.len() > 3 && after[..3].iter().all(u8::is_ascii_digit) && after[3] == b' '
-    }) || text.contains("the server answered")
+    text.match_indices('(').any(|(at, _)| matches!(text.as_bytes().get(at + 1..), Some([a, b, c, b' ', ..]) if a.is_ascii_digit() && b.is_ascii_digit() && c.is_ascii_digit())) || text.contains("the server answered")
 }
 
 /// How the server lists this computer among its signed-in devices.
@@ -540,8 +537,11 @@ fn host_of(authority: &str) -> &str {
 /// gets none.
 fn file() -> Option<PathBuf> {
     let args: Vec<String> = std::env::args().collect();
-    match args.windows(2).find(|w| w[0] == "--servers") {
-        Some(w) => Some(PathBuf::from(&w[1])),
+    match args.windows(2).find_map(|w| match w {
+        [flag, path] if flag == "--servers" => Some(path),
+        _ => None,
+    }) {
+        Some(path) => Some(PathBuf::from(path)),
         None if args.iter().any(|a| a == "--snap") => None,
         None => Some(client::local::default_data_dir().join("desktop-servers")),
     }

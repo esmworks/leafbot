@@ -1,5 +1,7 @@
 //! The person's day: what bots wait on them for, what each bot did and how their routines ran, from the time the
 //! app gives; another person sees none of it.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

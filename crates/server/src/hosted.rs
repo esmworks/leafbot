@@ -459,11 +459,13 @@ pub async fn invite(app: &App, caller: &Caller, given: &NewInvite, lang: Option<
         return Err(forbidden(Key::OwnerManagesAdmins));
     }
     let mut body = serde_json::json!({ "email": given.email.trim(), "role": role_text(role) });
-    if let Some(p) = &given.person {
-        body["person"] = p.clone().into();
-    }
-    if let Some(l) = lang.filter(|l| matches!(*l, "en" | "tr")) {
-        body["lang"] = l.into();
+    if let Some(fields) = body.as_object_mut() {
+        if let Some(p) = &given.person {
+            fields.insert("person".into(), p.clone().into());
+        }
+        if let Some(l) = lang.filter(|l| matches!(*l, "en" | "tr")) {
+            fields.insert("lang".into(), l.into());
+        }
     }
     let response = app.http.post(format!("{service}/v1/host/invites")).bearer_auth(&token).json(&body).send().await.map_err(unreachable)?;
     if !response.status().is_success() {

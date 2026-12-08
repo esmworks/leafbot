@@ -136,9 +136,9 @@ impl Claude {
                 }
                 None => {
                     // stdout closed: the process is gone. Wait for it so its status and stderr are known.
-                    let mut process = self.process.take().unwrap();
+                    let Some(mut process) = self.process.take() else { continue };
                     let status = tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await;
-                    let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
+                    let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
                     // The session was created by an earlier process whose start was never recorded (the server
                     // stopped right after the CLI reported it). Resume it and send the turn again, once.
                     if !self.setup.resume && !self.resent && tail.iter().any(|l| l.contains("is already in use")) {
@@ -173,7 +173,7 @@ impl Claude {
     fn forget_exited(&mut self) {
         let Some(process) = self.process.as_mut() else { return };
         let Ok(Some(status)) = process.child.try_wait() else { return };
-        let tail: Vec<String> = process.stderr.lock().unwrap().iter().cloned().collect();
+        let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
         tracing::warn!(?status, stderr = %tail.join("\n"), "claude exited between turns; starting it again");
         self.process = None;
     }
@@ -201,17 +201,17 @@ impl Claude {
         let mut claude = Claude::new(ClaudeConfig { model: None, transcript: None, ..config }, setup);
         claude.process = Some(claude.spawn()?);
         let read = async {
-            let process = claude.process.as_mut().expect("started");
+            let process = claude.process.as_mut()?;
             while let Some(line) = process.lines.recv().await {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-                if v["type"] == "control_response" && v["response"]["request_id"] == "init-1" {
-                    return Some(v["response"]["response"]["models"].clone());
+                if v.get("type").and_then(Value::as_str) == Some("control_response") && v.pointer("/response/request_id").and_then(Value::as_str) == Some("init-1") {
+                    return Some(v.pointer("/response/response/models").cloned().unwrap_or_default());
                 }
             }
             None
         };
         let answer = tokio::time::timeout(Duration::from_secs(30), read).await;
-        let tail: Vec<String> = claude.process.as_ref().map(|p| p.stderr.lock().unwrap().iter().cloned().collect()).unwrap_or_default();
+        let tail: Vec<String> = claude.process.as_ref().map(|p| p.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect()).unwrap_or_default();
         claude.close().await;
         let models = match answer {
             Ok(Some(models)) => models,
@@ -357,7 +357,7 @@ impl Claude {
         tracing::info!(pid = child.id(), resume = self.setup.resume, "claude started");
 
         let record = Recorder::open(self.config.transcript.as_deref());
-        let mut stdin = child.stdin.take().unwrap();
+        let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("the Claude process has no piped stdin"))?;
         let (to_cli, mut from_driver) = mpsc::unbounded_channel::<String>();
         let rec = record.clone();
         tokio::spawn(async move {
@@ -370,7 +370,7 @@ impl Claude {
             }
         });
         let (line_tx, lines) = mpsc::channel(1024);
-        let stdout = child.stdout.take().unwrap();
+        let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("the Claude process has no piped stdout"))?;
         tokio::spawn(async move {
             let mut reader = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = reader.next_line().await {
@@ -382,11 +382,11 @@ impl Claude {
         });
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
         let tail = stderr.clone();
-        let err = child.stderr.take().unwrap();
+        let err = child.stderr.take().ok_or_else(|| anyhow::anyhow!("the Claude process has no piped stderr"))?;
         tokio::spawn(async move {
             let mut reader = BufReader::new(err).lines();
             while let Ok(Some(line)) = reader.next_line().await {
-                let mut t = tail.lock().unwrap();
+                let mut t = tail.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if t.len() == 20 {
                     t.pop_front();
                 }
@@ -423,7 +423,7 @@ impl Recorder {
     fn write(&self, dir: &str, line: &str) {
         if let Some(f) = &self.0 {
             let entry = json!({ "dir": dir, "line": serde_json::from_str::<Value>(line).unwrap_or_else(|_| Value::String(line.into())) });
-            let _ = std::io::Write::write_all(&mut *f.lock().unwrap(), format!("{entry}\n").as_bytes());
+            let _ = std::io::Write::write_all(&mut *f.lock().unwrap_or_else(std::sync::PoisonError::into_inner), format!("{entry}\n").as_bytes());
         }
     }
 }
@@ -472,13 +472,13 @@ impl Parser {
             return vec![];
         };
         // Events of sub-agents carry their parent tool call; only the main conversation is shown for now.
-        let top_level = v["parent_tool_use_id"].is_null();
-        match v["type"].as_str().unwrap_or("") {
-            "stream_event" if top_level => self.stream_event(&v["event"]),
+        let top_level = v.get("parent_tool_use_id").is_none_or(Value::is_null);
+        match v.get("type").and_then(Value::as_str).unwrap_or("") {
+            "stream_event" if top_level => self.stream_event(v.get("event").unwrap_or(&Value::Null)),
             "user" if top_level => tool_results(&v),
             // A sub-agent's calls cost the turn too.
             "assistant" => {
-                let mut out = self.spending(&v["message"]);
+                let mut out = self.spending(v.get("message").unwrap_or(&Value::Null));
                 if top_level {
                     out.extend(tool_titles(&v));
                 }
@@ -486,7 +486,7 @@ impl Parser {
             }
             "control_request" if self.gated => ask(&v).into_iter().collect(),
             "control_request" => allow(&v).into_iter().collect(),
-            "system" if v["subtype"] == "init" => {
+            "system" if v.get("subtype").and_then(Value::as_str) == Some("init") => {
                 self.session_reported = true;
                 vec![]
             }
@@ -523,14 +523,14 @@ impl Parser {
                     _ => vec![],
                 }
             }
-            "content_block_delta" if e["delta"]["type"] == "thinking_delta" => {
-                match e["delta"]["thinking"].as_str().filter(|t| !t.is_empty()) {
+            "content_block_delta" if e.pointer("/delta/type").and_then(Value::as_str) == Some("thinking_delta") => {
+                match e.pointer("/delta/thinking").and_then(Value::as_str).filter(|t| !t.is_empty()) {
                     Some(t) => vec![Output::Event(Event::Thought(t.into()))],
                     None => vec![],
                 }
             }
-            "content_block_delta" if e["delta"]["type"] == "text_delta" => {
-                let text = e["delta"]["text"].as_str().unwrap_or_default();
+            "content_block_delta" if e.pointer("/delta/type").and_then(Value::as_str) == Some("text_delta") => {
+                let text = e.pointer("/delta/text").and_then(Value::as_str).unwrap_or_default();
                 if text.is_empty() {
                     return vec![];
                 }
@@ -640,20 +640,20 @@ impl Parser {
 /// What the model says it does with each tool call of a finished message: a shell command and a sub-agent carry a
 /// short `description` of it ("Checking the disk space"), which shows while the call runs.
 fn tool_titles(v: &Value) -> Vec<Output> {
-    let Some(blocks) = v["message"]["content"].as_array() else { return vec![] };
+    let Some(blocks) = v.pointer("/message/content").and_then(Value::as_array) else { return vec![] };
     blocks
         .iter()
-        .filter(|b| b["type"] == "tool_use")
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))
         .filter_map(|b| {
             let id = b["id"].as_str().filter(|i| !i.is_empty())?;
-            let title = b["input"]["description"].as_str().map(str::trim).filter(|t| !t.is_empty())?;
+            let title = b.pointer("/input/description").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty())?;
             Some(Output::Event(Event::ToolTitled { id: id.into(), title: title.into() }))
         })
         .collect()
 }
 
 fn tool_results(v: &Value) -> Vec<Output> {
-    let Some(content) = v["message"]["content"].as_array() else { return vec![] };
+    let Some(content) = v.pointer("/message/content").and_then(Value::as_array) else { return vec![] };
     content
         .iter()
         .filter(|c| c["type"] == "tool_result")
@@ -668,10 +668,11 @@ fn tool_results(v: &Value) -> Vec<Output> {
 
 /// Full access: every tool request of the CLI is allowed as asked.
 fn allow(v: &Value) -> Option<Output> {
-    if v["request"]["subtype"] != "can_use_tool" {
+    if v.pointer("/request/subtype").and_then(Value::as_str) != Some("can_use_tool") {
         return None;
     }
-    Some(Output::Reply(reply(&v["request_id"], &v["request"]["input"], &Decision::Allow)))
+    let null = Value::Null;
+    Some(Output::Reply(reply(v.get("request_id").unwrap_or(&null), v.pointer("/request/input").unwrap_or(&null), &Decision::Allow)))
 }
 
 /// The line that answers a `can_use_tool` request: allowed with its input as asked, or refused with the reason.
@@ -685,19 +686,19 @@ fn reply(request_id: &Value, input: &Value, decision: &Decision) -> Value {
 
 /// A tool request of the CLI, for a gate to decide.
 fn ask(v: &Value) -> Option<Output> {
-    let r = &v["request"];
-    if r["subtype"] != "can_use_tool" {
+    let r = v.get("request").unwrap_or(&Value::Null);
+    if r.get("subtype").and_then(Value::as_str) != Some("can_use_tool") {
         return None;
     }
     let tool = r["tool_name"].as_str().unwrap_or_default().to_owned();
-    let input = r["input"].clone();
-    let command = (tool == "Bash").then(|| input["command"].as_str().map(str::to_owned)).flatten();
+    let input = r.get("input").cloned().unwrap_or_default();
+    let command = (tool == "Bash").then(|| input.get("command").and_then(Value::as_str).map(str::to_owned)).flatten();
     // A shell command says what it is for in its own input; other requests may carry a title of the CLI's.
     let summary = ["description", "title", "display_name"]
         .iter()
-        .find_map(|k| r[*k].as_str().or_else(|| input[*k].as_str()).filter(|s| !s.is_empty()))
+        .find_map(|k| r.get(*k).and_then(Value::as_str).or_else(|| input.get(*k).and_then(Value::as_str)).filter(|s| !s.is_empty()))
         .map(str::to_owned);
-    Some(Output::Ask { id: v["request_id"].clone(), request: PermissionRequest { tool, command, input, summary } })
+    Some(Output::Ask { id: v.get("request_id").cloned().unwrap_or_default(), request: PermissionRequest { tool, command, input, summary } })
 }
 
 /// Claude Code's own tools, to read a name with `*` against.
@@ -733,14 +734,15 @@ const ASKED_TOOLS: &[&str] = &["Bash", "Edit", "Write", "MultiEdit", "NotebookEd
 /// its skills and instructions; its hooks would run commands no one was asked about, so they are off, and when the bot
 /// asks first, the steps the CLI asks about are asked about whatever the project allows, so the bot's own rules decide.
 fn settings_for(setup: &ChatSetup) -> Value {
-    let mut settings = json!({ "disableClaudeAiConnectors": true });
+    let mut settings = serde_json::Map::new();
+    settings.insert("disableClaudeAiConnectors".to_owned(), json!(true));
     if setup.project {
-        settings["disableAllHooks"] = json!(true);
+        settings.insert("disableAllHooks".to_owned(), json!(true));
         if setup.permissions.is_some() {
-            settings["permissions"] = json!({ "ask": ASKED_TOOLS });
+            settings.insert("permissions".to_owned(), json!({ "ask": ASKED_TOOLS }));
         }
     }
-    settings
+    Value::Object(settings)
 }
 
 #[cfg(test)]

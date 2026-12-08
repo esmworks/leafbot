@@ -160,7 +160,7 @@ fn verification(v: Option<&Value>) -> UserVerificationRequirement {
 fn prepare(r: &KeyRequest) -> Result<Prepared, KeyError> {
     let o: Value = serde_json::from_str(&r.options).map_err(|_| error("NotAllowedError", "The page's options are not JSON."))?;
     let challenge = o.get("challenge").and_then(Value::as_str).ok_or_else(|| error("NotAllowedError", "The page gave no challenge."))?;
-    bytes(&o["challenge"], "challenge")?;
+    bytes(o.get("challenge").unwrap_or(&Value::Null), "challenge")?;
     let cross_origin = o
         .pointer("/extensions/remoteDesktopClientOverride/sameOriginWithAncestors")
         .and_then(Value::as_bool)
@@ -184,7 +184,7 @@ fn prepare(r: &KeyRequest) -> Result<Prepared, KeyError> {
                 }
                 None => ResidentKeyRequirement::Discouraged,
             };
-            let user = &o["user"];
+            let user = o.get("user").unwrap_or(&Value::Null);
             let mut params: Vec<PublicKeyCredentialParameters> = o
                 .get("pubKeyCredParams")
                 .and_then(Value::as_array)
@@ -212,7 +212,7 @@ fn prepare(r: &KeyRequest) -> Result<Prepared, KeyError> {
                 },
                 origin: r.origin.clone(),
                 user: PublicKeyCredentialUserEntity {
-                    id: bytes(&user["id"], "user id")?,
+                    id: bytes(user.get("id").unwrap_or(&Value::Null), "user id")?,
                     name: user.get("name").and_then(Value::as_str).map(str::to_owned),
                     display_name: user.get("displayName").and_then(Value::as_str).map(str::to_owned),
                 },
@@ -228,7 +228,10 @@ fn prepare(r: &KeyRequest) -> Result<Prepared, KeyError> {
         }
         KeyCeremony::Get => {
             let allow_list = descriptors(o.get("allowCredentials"))?;
-            let only = (allow_list.len() == 1).then(|| allow_list[0].id.clone());
+            let only = match allow_list.as_slice() {
+                [one] => Some(one.id.clone()),
+                _ => None,
+            };
             let args = SignArgs {
                 client_data_hash: hash,
                 origin: r.origin.clone(),
@@ -283,12 +286,12 @@ fn created(result: authenticator::RegisterResult, client_data: &[u8], cred_props
         "transports": ["usb"],
         "publicKeyAlgorithm": key.alg as i64,
     });
-    if let Ok(spki) = key.der_spki() {
-        response["publicKey"] = json!(B64.encode(spki));
+    if let (Ok(spki), Some(map)) = (key.der_spki(), response.as_object_mut()) {
+        map.insert("publicKey".to_owned(), json!(B64.encode(spki)));
     }
     let mut extensions = json!({});
-    if cred_props && let Some(props) = result.extensions.cred_props {
-        extensions["credProps"] = json!({"rk": props.rk});
+    if cred_props && let Some(props) = result.extensions.cred_props && let Some(map) = extensions.as_object_mut() {
+        map.insert("credProps".to_owned(), json!({"rk": props.rk}));
     }
     Ok(json!({
         "id": id,
@@ -316,12 +319,12 @@ fn signed(result: authenticator::SignResult, client_data: &[u8], only: Option<&[
         "signature": B64.encode(&a.signature),
     });
     // Chrome takes no `null` here: a key that names no user leaves the member out.
-    if let Some(user) = a.user.filter(|u| !u.id.is_empty()) {
-        response["userHandle"] = json!(B64.encode(&user.id));
+    if let (Some(user), Some(map)) = (a.user.filter(|u| !u.id.is_empty()), response.as_object_mut()) {
+        map.insert("userHandle".to_owned(), json!(B64.encode(&user.id)));
     }
     let mut extensions = json!({});
-    if let Some(app_id) = result.extensions.app_id {
-        extensions["appid"] = json!(app_id);
+    if let Some(app_id) = result.extensions.app_id && let Some(map) = extensions.as_object_mut() {
+        map.insert("appid".to_owned(), json!(app_id));
     }
     Ok(json!({
         "id": id,

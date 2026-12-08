@@ -229,30 +229,34 @@ fn check_tag(file: &mut std::fs::File, key: &[u8; 32], iv: &[u8; 12], aad: &[u8]
         if n == 0 {
             break;
         }
-        let mut data = &buf[..n];
+        let mut data = buf.get(..n).context("a read returned more bytes than its buffer holds")?;
         if !carry.is_empty() {
             let take = (16 - carry.len()).min(data.len());
-            carry.extend_from_slice(&data[..take]);
-            data = &data[take..];
+            let (head, rest) = data.split_at_checked(take).context("a block longer than the data")?;
+            carry.extend_from_slice(head);
+            data = rest;
             if carry.len() == 16 {
-                ghash.update(&[block(&carry)]);
+                ghash.update(&[block(&carry)?]);
                 carry.clear();
             }
         }
-        let whole = data.len() / 16 * 16;
-        let blocks: Vec<ghash::Block> = data[..whole].chunks_exact(16).map(block).collect();
+        let chunks = data.chunks_exact(16);
+        let rest = chunks.remainder();
+        let blocks: Vec<ghash::Block> = chunks.map(block).collect::<anyhow::Result<_>>()?;
         ghash.update(&blocks);
-        carry.extend_from_slice(&data[whole..]);
+        carry.extend_from_slice(rest);
     }
     ghash.update_padded(&carry);
     let mut lengths = [0u8; 16];
-    lengths[..8].copy_from_slice(&((aad.len() as u64) * 8).to_be_bytes());
-    lengths[8..].copy_from_slice(&((end - start) * 8).to_be_bytes());
+    let (aad_bits, text_bits) = lengths.split_at_mut(8);
+    aad_bits.copy_from_slice(&((aad.len() as u64) * 8).to_be_bytes());
+    text_bits.copy_from_slice(&((end - start) * 8).to_be_bytes());
     ghash.update(&[lengths.into()]);
     let mut expected = ghash.finalize();
     let mut j0 = aes::Block::default();
-    j0[..12].copy_from_slice(iv);
-    j0[15] = 1;
+    let (nonce, counter) = j0.split_at_mut(12);
+    nonce.copy_from_slice(iv);
+    counter.copy_from_slice(&[0, 0, 0, 1]);
     aes.encrypt_block(&mut j0);
     for (e, k) in expected.iter_mut().zip(j0.iter()) {
         *e ^= k;
@@ -262,8 +266,8 @@ fn check_tag(file: &mut std::fs::File, key: &[u8; 32], iv: &[u8; 12], aad: &[u8]
     Ok(())
 }
 
-fn block(sixteen: &[u8]) -> ghash::Block {
-    <[u8; 16]>::try_from(sixteen).expect("16 bytes").into()
+fn block(sixteen: &[u8]) -> anyhow::Result<ghash::Block> {
+    Ok(<[u8; 16]>::try_from(sixteen).context("a block of the backup is not 16 bytes")?.into())
 }
 
 struct CtrReader<R> {
@@ -274,7 +278,8 @@ struct CtrReader<R> {
 impl<R: Read> Read for CtrReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
-        self.cipher.apply_keystream(&mut buf[..n]);
+        let read = buf.get_mut(..n).ok_or_else(|| io::Error::other("a reader reported more bytes than it was given"))?;
+        self.cipher.apply_keystream(read);
         Ok(n)
     }
 }
@@ -299,15 +304,15 @@ fn read_records(source: &mut impl Read, work: &Path) -> anyhow::Result<Unpacked>
         let mut raw = vec![0u8; len];
         source.read_exact(&mut raw)?;
         let header: Value = serde_json::from_slice(&raw).context("the backup is damaged (a record header)")?;
-        let size = header["size"].as_u64().context("a record without a size")?;
+        let size = header.get("size").and_then(Value::as_u64).context("a record without a size")?;
         total += size;
         ensure!(total <= MAX_TOTAL, "the backup unpacks to more than this importer takes");
-        match header["type"].as_str() {
+        match header.get("type").and_then(Value::as_str) {
             Some("manifest") if schema.is_none() => {
-                let format = header["format"].as_str().unwrap_or("");
+                let format = header.get("format").and_then(Value::as_str).unwrap_or("");
                 ensure!(format == "leafbot-backup" || format == "yumakbot-backup", "not a backup of the earlier Leaf Bot app ({format})");
-                ensure!(header["version"] == 1, "backup format {} is not known", header["version"]);
-                let s = header["schema"].as_u64().context("the manifest has no schema")?;
+                ensure!(header.get("version").and_then(Value::as_i64) == Some(1), "backup format {} is not known", header.get("version").unwrap_or(&Value::Null));
+                let s = header.get("schema").and_then(Value::as_u64).context("the manifest has no schema")?;
                 ensure!(s >= LEAFBOT_SCHEMA, OlderSchema(s));
                 schema = Some(s);
                 copy_n(source, &mut io::sink(), size)?;
@@ -315,7 +320,7 @@ fn read_records(source: &mut impl Read, work: &Path) -> anyhow::Result<Unpacked>
             _ if schema.is_none() => bail!("the backup does not start with its manifest"),
             Some("table") => {
                 ensure!(size <= MAX_TABLE, "a table of the backup is too large");
-                let name = header["name"].as_str().context("a table without a name")?;
+                let name = header.get("name").and_then(Value::as_str).context("a table without a name")?;
                 ensure!(name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'), "a table with a strange name");
                 let path = table_dir.join(format!("{name}.json"));
                 copy_n(source, &mut std::fs::File::create(&path)?, size)?;
@@ -323,14 +328,14 @@ fn read_records(source: &mut impl Read, work: &Path) -> anyhow::Result<Unpacked>
             }
             Some("file") => {
                 ensure!(size <= MAX_FILE, "a file of the backup is too large");
-                let rel = header["path"].as_str().context("a file without a path")?;
+                let rel = header.get("path").and_then(Value::as_str).context("a file without a path")?;
                 let rel_path = Path::new(rel);
                 ensure!(
                     !rel.is_empty() && rel_path.components().all(|c| matches!(c, Component::Normal(_))),
                     "unsafe path {rel} in the backup"
                 );
                 let dest = files.join(rel_path);
-                std::fs::create_dir_all(dest.parent().unwrap())?;
+                std::fs::create_dir_all(dest.parent().context("a path in the backup has no folder")?)?;
                 copy_n(source, &mut std::fs::File::create(&dest)?, size)?;
             }
             other => bail!("unknown record {other:?} in the backup"),
@@ -479,10 +484,10 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
         }
     }
     ensure!(people.first().is_some_and(|p| p.owner), "the backup has no owner");
-    let leaf_owner = people[0].leaf.clone();
+    let leaf_owner = people.first().context("the backup has no owner")?.leaf.clone();
     let by_leaf: HashMap<String, LeafPerson> = people.iter().map(|p| (p.leaf.clone(), p.clone())).collect();
     let mut data: HashMap<String, Imported> = people.iter().map(|p| (p.leaf.clone(), Imported::default())).collect();
-    data.get_mut(&leaf_owner).unwrap().owner_name = owner_name;
+    data.get_mut(&leaf_owner).context("a person of the backup is missing")?.owner_name = owner_name;
 
     // Bots, by whose they are.
     let all_bots = unpacked.rows("bots")?;
@@ -500,7 +505,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
             wanted_groups.entry(whose.clone()).or_default().insert(g.clone());
         }
         bot_owner.insert(id.clone(), whose.clone());
-        data.get_mut(&whose).unwrap().bots.push(ImportBot {
+        data.get_mut(&whose).context("a person of the backup is missing")?.bots.push(ImportBot {
             id,
             name: str_of(b, "name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Bot".into()),
             group,
@@ -533,7 +538,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
             _ => continue,
         };
         let position = g.get("position").and_then(Value::as_i64).unwrap_or(0);
-        data.get_mut(&whose).unwrap().groups.push((id, str_of(&g, "name").unwrap_or_else(|| "Group".into()), position));
+        data.get_mut(&whose).context("a person of the backup is missing")?.groups.push((id, str_of(&g, "name").unwrap_or_else(|| "Group".into()), position));
     }
     for d in data.values_mut() {
         let groups: HashSet<String> = d.groups.iter().map(|g| g.0.clone()).collect();
@@ -562,7 +567,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
         let id = str_of(&t, "id").context("a conversation without an id")?;
         let title = open.text(t.get("title")).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| bot_names.get(&bot).cloned().unwrap_or_default());
         thread_person.insert(id.clone(), whose.clone());
-        data.get_mut(&whose).unwrap().chats.push(ImportChat {
+        data.get_mut(&whose).context("a person of the backup is missing")?.chats.push(ImportChat {
             id,
             bot,
             title: if title.trim().is_empty() { "Chat".into() } else { title },
@@ -580,7 +585,10 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
         let (author, status, error) = match role.as_str() {
             "user" => {
                 // In a room more than one person writes; each message names its own.
-                let writer = str_of(&m, "userId").and_then(|u| by_leaf.get(&u)).unwrap_or(&by_leaf[whose]);
+                let writer = match str_of(&m, "userId").and_then(|u| by_leaf.get(&u)) {
+                    Some(writer) => writer,
+                    None => by_leaf.get(whose).context("a person of the backup is missing")?,
+                };
                 (Author::Person { id: writer.id.clone(), name: writer.name.clone() }, MessageStatus::Done, None)
             }
             "assistant" | "error" => {
@@ -600,7 +608,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
             continue;
         }
         let parts = if status == MessageStatus::Failed { vec![] } else { vec![Part::Text { text }] };
-        data.get_mut(whose).unwrap().messages.push(ChatMessage {
+        data.get_mut(whose).context("a person of the backup is missing")?.messages.push(ChatMessage {
             id,
             chat,
             author,
@@ -619,7 +627,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
     }
 
     for (whose, note) in read_notes(unpacked, &open, &leaf_owner, &by_leaf, &bot_owner, &mut report)? {
-        data.get_mut(&whose).unwrap().notes.push(note);
+        data.get_mut(&whose).context("a person of the backup is missing")?.notes.push(note);
     }
     let bot_facts: HashMap<String, routines::BotFact> = data
         .iter()
@@ -628,7 +636,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
         })
         .collect();
     for (whose, routine) in routines::read_routines(unpacked, &bot_facts, &mut report)? {
-        data.get_mut(&whose).unwrap().routines.push(routine);
+        data.get_mut(&whose).context("a person of the backup is missing")?.routines.push(routine);
     }
     let skills = read_skills(unpacked, &bot_owner)?;
     let everyone: HashSet<String> = by_leaf.keys().cloned().collect();
@@ -767,7 +775,7 @@ pub fn write_skills(skills: &[ImportSkill], data_dir: &Path) -> anyhow::Result<u
             if path.exists() {
                 continue;
             }
-            std::fs::create_dir_all(path.parent().unwrap())?;
+            std::fs::create_dir_all(path.parent().context("a skill path has no folder")?)?;
             std::fs::write(&path, &s.text)?;
             any = true;
         }
@@ -801,7 +809,7 @@ pub fn copy_workspaces(unpacked: &Unpacked, bots: &[String], data_dir: &Path) ->
                     if dest.exists() {
                         continue;
                     }
-                    std::fs::create_dir_all(dest.parent().unwrap())?;
+                    std::fs::create_dir_all(dest.parent().context("a path in the backup has no folder")?)?;
                     std::fs::copy(entry.path(), &dest)?;
                     copied += 1;
                 }

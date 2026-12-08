@@ -54,7 +54,8 @@ pub fn stream(channel: Arc<dyn DataChannel>, pending: Vec<BytesMut>) -> DuplexSt
             match read_half.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if channel.send(BytesMut::from(&buf[..n])).await.is_err() {
+                    let Some(chunk) = buf.get(..n) else { break };
+                    if channel.send(BytesMut::from(chunk)).await.is_err() {
                         break;
                     }
                 }

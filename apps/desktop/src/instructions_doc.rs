@@ -110,28 +110,33 @@ pub(crate) enum Change {
 /// `new` against `old`, line by line: the longest run of lines both keep stays, the rest is taken out or put in.
 pub(crate) fn line_changes<'a>(old: &'a str, new: &'a str) -> Vec<(Change, &'a str)> {
     let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
-    // How many lines from each point on both keep.
-    let mut kept = vec![vec![0u32; b.len() + 1]; a.len() + 1];
-    for i in (0..a.len()).rev() {
-        for j in (0..b.len()).rev() {
-            kept[i][j] = if a[i] == b[j] { kept[i + 1][j + 1] + 1 } else { kept[i + 1][j].max(kept[i][j + 1]) };
+    // How many lines from each point on both keep, row by row in one flat table.
+    let width = b.len() + 1;
+    let mut kept = vec![0u32; (a.len() + 1) * width];
+    let cell = |kept: &[u32], i: usize, j: usize| kept.get(i * width + j).copied().unwrap_or(0);
+    for (i, x) in a.iter().enumerate().rev() {
+        for (j, y) in b.iter().enumerate().rev() {
+            let n = if x == y { cell(&kept, i + 1, j + 1) + 1 } else { cell(&kept, i + 1, j).max(cell(&kept, i, j + 1)) };
+            if let Some(slot) = kept.get_mut(i * width + j) {
+                *slot = n;
+            }
         }
     }
     let (mut i, mut j, mut out) = (0, 0, vec![]);
-    while i < a.len() && j < b.len() {
-        if a[i] == b[j] {
-            out.push((Change::Same, a[i]));
+    while let (Some(&x), Some(&y)) = (a.get(i), b.get(j)) {
+        if x == y {
+            out.push((Change::Same, x));
             (i, j) = (i + 1, j + 1);
-        } else if kept[i + 1][j] >= kept[i][j + 1] {
-            out.push((Change::Removed, a[i]));
+        } else if cell(&kept, i + 1, j) >= cell(&kept, i, j + 1) {
+            out.push((Change::Removed, x));
             i += 1;
         } else {
-            out.push((Change::Added, b[j]));
+            out.push((Change::Added, y));
             j += 1;
         }
     }
-    out.extend(a[i..].iter().map(|l| (Change::Removed, *l)));
-    out.extend(b[j..].iter().map(|l| (Change::Added, *l)));
+    out.extend(a.iter().skip(i).map(|l| (Change::Removed, *l)));
+    out.extend(b.iter().skip(j).map(|l| (Change::Added, *l)));
     out
 }
 

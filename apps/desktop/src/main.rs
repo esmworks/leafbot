@@ -491,7 +491,7 @@ impl Host {
         let inbox = self.inbox.clone();
         rt.spawn(async move {
             if let Some(item) = work.await {
-                inbox.lock().unwrap().push_back(item);
+                inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(item);
                 waker();
             }
         });
@@ -680,7 +680,7 @@ impl Host {
             });
             match read {
                 Ok(bytes) => {
-                    let mime = mime_for(path, &bytes[..bytes.len().min(4096)]);
+                    let mime = mime_for(path, bytes.get(..4096).unwrap_or(&bytes));
                     push_unique(&mut self.files, Attachment { mime: mime.into(), name, bytes: bytes.into(), media: None });
                 }
                 Err(e) => self.notes.push(t!("main_attach_failed", name = name, why = e)),
@@ -723,7 +723,7 @@ impl Host {
 
     /// Applies what the network thread delivered, and says how the change should land.
     fn drain(&mut self) -> Drained {
-        let items: Vec<Incoming> = self.inbox.lock().unwrap().drain(..).collect();
+        let items: Vec<Incoming> = self.inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain(..).collect();
         if items.is_empty() {
             return Drained::Nothing;
         }
@@ -1127,7 +1127,7 @@ impl Host {
             Some(nonce) => {
                 let msgs = self.store.messages(chat);
                 let mine = msgs.iter().position(|m| m.client_nonce.as_deref() == Some(nonce.as_str()));
-                mine.is_some_and(|i| msgs[i + 1..].iter().any(|m| matches!(m.author, Author::Bot { .. })))
+                mine.and_then(|i| msgs.get(i + 1..)).is_some_and(|after| after.iter().any(|m| matches!(m.author, Author::Bot { .. })))
                     && self.store.live(chat).is_none()
             }
         }
@@ -1256,7 +1256,7 @@ fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>, open: 
         .iter()
         .enumerate()
         .filter_map(|(i, p)| match p {
-            protocol::Part::Text { text } if open || keep[i] => Some(Part::Text { text: text.clone() }),
+            protocol::Part::Text { text } if open || keep.get(i).copied().unwrap_or(false) => Some(Part::Text { text: text.clone() }),
             protocol::Part::Text { .. } => None,
             // The running turn's last thought says it is still thinking, as a status that goes once the next part
             // arrives, with its words when the whole turn is open.
@@ -1363,7 +1363,7 @@ fn card_lines(card: &protocol::Card) -> String {
 
 /// A card that asks one secret question: what is written goes to the card only.
 fn is_secret(card: &protocol::Card) -> bool {
-    matches!(&card.spec, protocol::CardSpec::Question { questions } if questions.len() == 1 && questions[0].secret)
+    matches!(&card.spec, protocol::CardSpec::Question { questions } if matches!(questions.as_slice(), [q] if q.secret))
 }
 
 /// What is written while a card waits, as the card's own answer when it is one: the secret, or an option of a
@@ -1665,7 +1665,13 @@ impl DockHost for Host {
 fn setup(s: &mut Host, waker: Waker) {
     let headless = rune::is_headless();
     s.view.setup(waker.clone(), headless);
-    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("runtime");
+    let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            tracing_note(&format!("the runtime did not start: {e}"));
+            return;
+        }
+    };
     s.runtime = Some(runtime);
     s.waker = Some(waker.clone());
     opencode_feature_find::setup(s, waker.clone());
@@ -1701,7 +1707,7 @@ fn setup(s: &mut Host, waker: Waker) {
             rt.spawn(async {
                 let _one_at_a_time = RESTARTING.lock().await;
                 match client::local::join_or_start_with_work(&local_data_dir(), &client::local::server_bin()).await {
-                    Ok(Some(local)) => *STARTED.lock().unwrap() = local.stop_on_quit,
+                    Ok(Some(local)) => *STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = local.stop_on_quit,
                     Ok(None) => {}
                     Err(e) => tracing_note(&format!("this computer's server did not start: {e:#}")),
                 }
@@ -1721,7 +1727,7 @@ fn setup(s: &mut Host, waker: Waker) {
                 },
             };
             while let Some(update) = feed.recv().await {
-                inbox.lock().unwrap().push_back(Incoming::Update(update));
+                inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(Incoming::Update(update));
                 waker();
             }
         });
@@ -1750,7 +1756,7 @@ const SILENT_ASKS: u32 = 3;
 /// A hung server keeps its connections open, so the feed alone would wait on it for ever.
 async fn watch_local_server(data: std::path::PathBuf, (inbox, waker): (Inbox, Waker)) {
     let note = |text: String| {
-        inbox.lock().unwrap().push_back(Incoming::Failed(text));
+        inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(Incoming::Failed(text));
         waker();
     };
     let mut silent = 0;
@@ -1772,7 +1778,7 @@ async fn watch_local_server(data: std::path::PathBuf, (inbox, waker): (Inbox, Wa
         }
         match client::local::replace(&data, pid, &client::local::server_bin(), &[]).await {
             Ok(local) => {
-                *STARTED.lock().unwrap() = local.stop_on_quit;
+                *STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = local.stop_on_quit;
                 note(t!("main_server_restarted_silent").into());
             }
             Err(e) => note(t!("main_server_restart_failed", why = format!("{e:#}"))),
@@ -1786,7 +1792,7 @@ async fn find_local_server(data: &std::path::Path, headless: bool, (inbox, waker
     use client::local::Found;
     use std::sync::atomic::Ordering;
     let note = |text: String| {
-        inbox.lock().unwrap().push_back(Incoming::Failed(text));
+        inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(Incoming::Failed(text));
         waker();
     };
     let _one_at_a_time = RESTARTING.lock().await;
@@ -1813,7 +1819,7 @@ async fn find_local_server(data: &std::path::Path, headless: bool, (inbox, waker
         }
         Found::Stopped => return None,
     };
-    *STARTED.lock().unwrap() = local.stop_on_quit;
+    *STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = local.stop_on_quit;
     Some(local.endpoint)
 }
 
@@ -1829,7 +1835,13 @@ fn local_data_dir() -> std::path::PathBuf {
 /// Local mode: joins the server on the data folder or starts one. A headless check only joins.
 fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
     let headless = rune::is_headless();
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+    let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            notes.push(t!("main_local_server_failed", dir = data.display(), why = e));
+            return Endpoint { base: "http://127.0.0.1:7420".into(), key: String::new() };
+        }
+    };
     let found = rt.block_on(async {
         if headless {
             client::local::joined(data).await.ok_or_else(|| "no server runs there".to_owned())
@@ -1839,7 +1851,7 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
     });
     match found {
         Ok(local) => {
-            *STARTED.lock().unwrap() = local.stop_on_quit;
+            *STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = local.stop_on_quit;
             local.endpoint
         }
         Err(e) => {
@@ -1855,7 +1867,7 @@ fn stop_started_server() {
     if rune::is_headless() {
         return;
     }
-    if let Some(pid) = *STARTED.lock().unwrap() {
+    if let Some(pid) = *STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
         client::local::stop(pid);
     }
 }
@@ -2209,11 +2221,15 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
 
 fn arg(flag: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
-    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
+    args.windows(2).find_map(|w| match w {
+        [name, value] if name == flag => Some(value.clone()),
+        _ => None,
+    })
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+    // A clock set before 1970 reads as the epoch itself.
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
 /// How the windows rasterise text. Rune's macOS default grows every glyph the way CoreText's font smoothing does, which

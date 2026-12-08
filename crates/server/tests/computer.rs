@@ -2,6 +2,8 @@
 //! limits and nothing of the host in it, commands are killed when they overrun, files go in and out, and the
 //! container is stopped when idle or when the server stops and removed when the computer is taken away. Docker is
 //! never run: a script that plays it stands in, and writes down what it was asked.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

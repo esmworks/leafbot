@@ -1752,7 +1752,7 @@ mod tests {
         let on_disk = |p: &str| std::fs::read_to_string(root.join(p)).unwrap_or_default();
         let hint = "run `cargo run -p protocol --bin gen`";
         assert_eq!(on_disk("crates/protocol/schema.json"), serde_json::to_string_pretty(&schema).unwrap() + "\n", "{hint}");
-        assert_eq!(on_disk("apps/ios/OrbKit/Sources/OrbKit/Protocol.swift"), swift::swift(&schema), "{hint}");
+        assert_eq!(on_disk("apps/ios/OrbKit/Sources/OrbKit/Protocol.swift"), swift::swift(&schema).expect("schema fits the generator"), "{hint}");
     }
 }
 

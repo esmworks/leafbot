@@ -1,5 +1,7 @@
 //! Deleting a bot's other chats: the person's chats with it go with all they hold, but its main chat, the first
 //! of their own, and the ones its routines run in stay.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

@@ -56,7 +56,7 @@ struct Activity {
 impl Push {
     /// True the first time `id` is seen.
     fn first(&self, id: &str) -> bool {
-        let mut told = self.told.lock().unwrap();
+        let mut told = self.told.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !told.0.insert(id.to_owned()) {
             return false;
         }
@@ -113,6 +113,7 @@ pub fn seal(key: &[u8; 32], title: &str, body: &str, chat: Option<&str>) -> Stri
     loop {
         let plain = json!({ "t": title, "b": body, "c": chat }).to_string();
         let nonce: [u8; 12] = rand::random();
+        #[expect(clippy::expect_used, reason = "AES-GCM only fails to seal input beyond its length limit, and this is a short notice")]
         let sealed = cipher.encrypt(&Nonce::from(nonce), Payload { msg: plain.as_bytes(), aad: &[1] }).expect("sealing in memory");
         let mut out = vec![1u8];
         out.extend_from_slice(&nonce);
@@ -130,12 +131,13 @@ pub fn seal(key: &[u8; 32], title: &str, body: &str, chat: Option<&str>) -> Stri
 /// Opens [`seal`]'s output; the phone does the same.
 pub fn open(key: &[u8; 32], sealed: &str) -> Option<serde_json::Value> {
     let bytes = B64.decode(sealed).ok()?;
-    if bytes.len() < 1 + 12 + 16 || bytes[0] != 1 {
+    let [1, rest @ ..] = bytes.as_slice() else { return None };
+    if rest.len() < 12 + 16 {
         return None;
     }
     let cipher = Aes256Gcm::new(key.into());
-    let nonce: [u8; 12] = bytes[1..13].try_into().ok()?;
-    let plain = cipher.decrypt(&Nonce::from(nonce), Payload { msg: &bytes[13..], aad: &[1] }).ok()?;
+    let (nonce, body) = rest.split_first_chunk::<12>()?;
+    let plain = cipher.decrypt(&Nonce::from(*nonce), Payload { msg: body, aad: &[1] }).ok()?;
     serde_json::from_slice(&plain).ok()
 }
 
@@ -371,7 +373,7 @@ pub async fn start_activity(app: &App, caller: &Caller, chat: &str, given: Activ
     }
     let now = now_ms();
     {
-        let mut all = app.push.activities.lock().unwrap();
+        let mut all = app.push.activities.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let list = all.entry(chat.to_owned()).or_default();
         list.retain(|a| now - a.started_at < ACTIVITY_FOR_MS && a.token != token);
         // The phone gives a new token for the same activity now and then; one per person and start.
@@ -409,7 +411,7 @@ pub async fn start_activity(app: &App, caller: &Caller, chat: &str, given: Activ
 /// Moves a chat's activities to `phase`, or ends them.
 async fn move_activities(app: &App, chat: &str, phase: ActivityPhase, end: bool) {
     let due: Vec<Activity> = {
-        let mut all = app.push.activities.lock().unwrap();
+        let mut all = app.push.activities.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(list) = all.get_mut(chat) else { return };
         let due: Vec<Activity> = list.iter().filter(|a| end || a.phase != phase).cloned().collect();
         if end {
@@ -442,7 +444,7 @@ async fn move_activities(app: &App, chat: &str, phase: ActivityPhase, end: bool)
                 false
             }
         };
-        if gone && let Some(list) = app.push.activities.lock().unwrap().get_mut(chat) {
+        if gone && let Some(list) = app.push.activities.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(chat) {
             list.retain(|x| x.token != a.token);
         }
     }

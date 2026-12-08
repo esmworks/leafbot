@@ -153,8 +153,11 @@ impl Prefs {
 /// so a scripted run does not change the choices of the person using the app.
 fn file() -> PathBuf {
     let args: Vec<String> = std::env::args().collect();
-    match args.windows(2).find(|w| w[0] == "--prefs") {
-        Some(w) => PathBuf::from(&w[1]),
+    match args.windows(2).find_map(|w| match w {
+        [flag, path] if flag == "--prefs" => Some(path),
+        _ => None,
+    }) {
+        Some(path) => PathBuf::from(path),
         None => client::local::default_data_dir().join("desktop-prefs"),
     }
 }

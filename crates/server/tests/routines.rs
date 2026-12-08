@@ -1,5 +1,7 @@
 //! Routines: saved with a checked schedule, run at their time or by hand in a chat of their own, skipped rather
 //! than piled up, and set up by an agent from its chat.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

@@ -391,11 +391,11 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 })
                 .collect();
             let mut out = json!({ "apps": list });
-            if !others.is_empty() {
-                out["by_other_bots"] = others.into_iter().map(|(name, bot, icon)| json!({ "name": name, "bot": bot, "icon": icon })).collect();
+            if !others.is_empty() && let Some(fields) = out.as_object_mut() {
+                fields.insert("by_other_bots".into(), others.into_iter().map(|(name, bot, icon)| json!({ "name": name, "bot": bot, "icon": icon })).collect::<Value>());
                 // Said in the answer itself: a bot that only read the tool's name, or concluded earlier in the chat
                 // that only an app's maker draws its icon, otherwise asks that bot, which may be archived.
-                out["note"] = json!("These are the person's apps too. Give any of them an icon yourself with app_icon, by its name; you need not ask the bot that made it, even when that bot is archived.");
+                fields.insert("note".into(), json!("These are the person's apps too. Give any of them an icon yourself with app_icon, by its name; you need not ask the bot that made it, even when that bot is archived."));
             }
             Ok(out.to_string())
         }
@@ -506,9 +506,11 @@ fn with_helper(page: &str, helper: &str) -> String {
     // Comments are blanked, at the same length, so a `<head>` written in one is not taken for the page's.
     let mut lower = page.to_ascii_lowercase().into_bytes();
     let mut from = 0;
-    while let Some(start) = find(&lower[from..], b"<!--").map(|i| i + from) {
-        let end = find(&lower[start + 4..], b"-->").map_or(lower.len(), |i| start + 4 + i + 3);
-        lower[start..end].fill(b' ');
+    while let Some(start) = lower.get(from..).and_then(|rest| find(rest, b"<!--")).map(|i| i + from) {
+        let end = lower.get(start + 4..).and_then(|rest| find(rest, b"-->")).map_or(lower.len(), |i| start + 4 + i + 3);
+        if let Some(comment) = lower.get_mut(start..end) {
+            comment.fill(b' ');
+        }
         from = end;
     }
     let lower = String::from_utf8(lower).unwrap_or_default();
@@ -586,14 +588,14 @@ enum Change {
 fn change_of(body: &str) -> Result<Change, &'static str> {
     let v: Value = serde_json::from_str(body).map_err(|_| "not JSON")?;
     let key = |k: &str| -> Result<String, &'static str> {
-        let key = v[k].as_str().ok_or("key is text")?;
+        let key = v.get(k).and_then(Value::as_str).ok_or("key is text")?;
         if key.is_empty() || key.chars().count() > KEY_MAX {
             return Err("a key is 1 to 200 characters");
         }
         Ok(key.to_owned())
     };
     if v.get("set").is_some() {
-        let value = v["value"].as_str().ok_or("value is text")?;
+        let value = v.get("value").and_then(Value::as_str).ok_or("value is text")?;
         if value.len() > VALUE_MAX {
             return Err("a value is at most 1 MB");
         }
@@ -602,7 +604,7 @@ fn change_of(body: &str) -> Result<Change, &'static str> {
     if v.get("remove").is_some() {
         return Ok(Change::Remove(key("remove")?));
     }
-    if v["clear"] == json!(true) {
+    if v.get("clear") == Some(&json!(true)) {
         return Ok(Change::Clear);
     }
     Err("set, remove or clear")

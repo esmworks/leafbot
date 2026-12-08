@@ -1,6 +1,8 @@
 //! Approvals: a bot that asks first shows a card for a step its engine wants leave for, waits for the answer, keeps
 //! what "always allow" says, refuses what nobody answers or a stop closes, and a bot with full access is never asked.
 //! The script engine raises the requests (`permit Bash "git status"`), so no real agent runs.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

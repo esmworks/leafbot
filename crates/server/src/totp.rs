@@ -41,12 +41,14 @@ pub fn parse(given: &str) -> Result<Vec<u8>, &'static str> {
 }
 
 /// The code for the moment `unix` seconds.
+#[expect(clippy::expect_used, reason = "HMAC takes any key length, and the offset is at most 15 so four bytes of the 20-byte digest follow it")]
 pub fn code(secret: &[u8], unix: u64) -> String {
     let mut mac = Hmac::<Sha1>::new_from_slice(secret).expect("any key length");
     mac.update(&(unix / STEP).to_be_bytes());
-    let hash = mac.finalize().into_bytes();
+    let hash: [u8; 20] = mac.finalize().into_bytes().into();
     let at = (hash[19] & 0x0f) as usize;
-    let number = u32::from_be_bytes([hash[at] & 0x7f, hash[at + 1], hash[at + 2], hash[at + 3]]);
+    let &[b0, b1, b2, b3] = hash.get(at..).and_then(|rest| rest.first_chunk::<4>()).expect("four digest bytes follow the offset");
+    let number = u32::from_be_bytes([b0 & 0x7f, b1, b2, b3]);
     format!("{:0width$}", number % 10u32.pow(DIGITS), width = DIGITS as usize)
 }
 
@@ -65,12 +67,12 @@ pub fn encode(bytes: &[u8]) -> String {
         bits += 8;
         while bits >= 5 {
             bits -= 5;
-            out.push(ABC[((buffer >> bits) & 31) as usize] as char);
+            out.extend(ABC.get(((buffer >> bits) & 31) as usize).map(|c| *c as char));
         }
         buffer &= (1 << bits) - 1;
     }
     if bits > 0 {
-        out.push(ABC[((buffer << (5 - bits)) & 31) as usize] as char);
+        out.extend(ABC.get(((buffer << (5 - bits)) & 31) as usize).map(|c| *c as char));
     }
     out
 }

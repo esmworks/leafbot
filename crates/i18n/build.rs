@@ -2,6 +2,8 @@
 //! another language may lack some, and English stands in for them, so a text added in English is shown at once and
 //! translated later. A text whose `{placeholders}` differ from English, or a key English does not have, stops the
 //! build: a wrong key is a compile error, not a blank.
+// A build script reports a failure by panicking; cargo shows its message and stops the build.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;

@@ -49,7 +49,7 @@ fn cli(app: &App, id: &str) -> Cli {
             Cli::Codex { bin: app.config.codex.bin.clone(), login_home: app.config.codex.login_home() }
         }
         "antigravity" => {
-            let spec = engine::agents::spec("antigravity").expect("antigravity is an agent");
+            let Some(spec) = engine::agents::spec("antigravity") else { return Cli::Missing };
             match (app.config.agents.find(spec), engine::platform::home()) {
                 (Some(bin), Some(home)) => Cli::Antigravity { bin, home },
                 _ => Cli::Missing,
@@ -70,13 +70,13 @@ fn on_path(name: &Path) -> bool {
 async fn signed_in(app: &App, cli: &Cli) -> bool {
     match cli {
         Cli::Claude { bin, config_dir } => {
-            if let Some((at, yes)) = *app.sign_ins.1.lock().unwrap()
+            if let Some((at, yes)) = *app.sign_ins.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
                 && at.elapsed() < CLAUDE_STATUS_KEPT
             {
                 return yes;
             }
             let yes = engine::sign_in::claude_signed_in(bin, config_dir.as_deref()).await.unwrap_or(false);
-            *app.sign_ins.1.lock().unwrap() = Some((std::time::Instant::now(), yes));
+            *app.sign_ins.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((std::time::Instant::now(), yes));
             yes
         }
         Cli::Codex { login_home, .. } => engine::sign_in::codex_login(login_home).is_file(),
@@ -116,7 +116,7 @@ async fn subscription(app: &App, (id, name, cli_name): (&'static str, &'static s
     let sign_in = app.sign_ins.0.lock().await.get(id).map(shown);
     // A sign-in that ended changed the answer.
     if id == "claude" && sign_in.as_ref().is_some_and(|s| matches!(s.state, SignInState::Done | SignInState::Failed)) {
-        app.sign_ins.1.lock().unwrap().take();
+        app.sign_ins.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     }
     Subscription {
         id: id.into(),

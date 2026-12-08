@@ -156,7 +156,7 @@ pub(crate) fn shaped_steps(own_bot: &str, steps: &[RoutineStep], others: &std::c
         let ok = (1..=40).contains(&id.chars().count())
             && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
             && id != STEP_END
-            && !ids[..i].contains(id);
+            && !ids.iter().take(i).any(|earlier| earlier == id);
         if !ok {
             return Err(Error::Refused(Key::RoutineStepId.into()));
         }
@@ -173,9 +173,9 @@ pub(crate) fn shaped_steps(own_bot: &str, steps: &[RoutineStep], others: &std::c
         }
     };
     let mut out = Vec::with_capacity(steps.len());
-    for (i, s) in steps.iter().enumerate() {
+    for (i, (s, id)) in steps.iter().zip(&ids).enumerate() {
         let n = i + 1;
-        let mut step = RoutineStep { id: ids[i].clone(), kind: s.kind, ..Default::default() };
+        let mut step = RoutineStep { id: id.clone(), kind: s.kind, ..Default::default() };
         match s.kind {
             StepKind::Agent => {
                 step.prompt = s.prompt.trim().to_owned();
@@ -1132,7 +1132,7 @@ async fn step_ended_or_fail_now(app: &App, run: &str, ended: Ended) {
 async fn step_ended(app: &App, run: &str, ended: Ended) -> anyhow::Result<()> {
     let Some(w) = walk(app, run).await? else { return Ok(()) };
     let at = w.position;
-    let step = (at > 0).then(|| &w.steps[at as usize - 1]);
+    let step = (at > 0).then(|| w.steps.get(at as usize - 1)).flatten();
     match ended {
         Ended::Done(text, message) => {
             set_step(app, run, at, StepStatus::Done, Some(&text), None).await?;
@@ -1203,7 +1203,7 @@ async fn go_on(app: &App, w: &Walk, mut from: u32, mut target: Option<String>, m
             skip_step(app, w, p, "The run's route went past it.").await?;
         }
         while at <= total {
-            let step = &w.steps[at as usize - 1];
+            let Some(step) = w.steps.get(at as usize - 1) else { anyhow::bail!("the routine has no step {at}") };
             if let Some(when) = &step.when {
                 let has = input.to_lowercase().contains(&when.contains.to_lowercase());
                 if has == when.absent {
@@ -1537,7 +1537,7 @@ async fn go_on_from_wait(app: &App, run: &str, yes: bool, why: Option<&str>) -> 
         let at = w.position;
         let why = why.unwrap_or("Stopped.");
         set_step(app, run, at, StepStatus::Stopped, None, Some(why)).await?;
-        let step = (at > 0).then(|| &w.steps[at as usize - 1]);
+        let step = (at > 0).then(|| w.steps.get(at as usize - 1)).flatten();
         match step.filter(|s| s.kind == StepKind::Approval).and_then(|s| s.on_reject.clone()) {
             Some(target) => go_on(app, &w, at, Some(target), format!("The person turned this down:\n{held}")).await,
             None => {

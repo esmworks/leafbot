@@ -1,5 +1,7 @@
 //! A paused bot does no work: its running turn stops, what is written to it waits, its routines are skipped and
 //! cannot be run by hand. Resumed, what waited is answered, also after the server was restarted meanwhile.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

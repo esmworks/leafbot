@@ -243,7 +243,7 @@ pub fn match_any(query: &str) -> Option<String> {
         terms.push(format!("\"{word}\""));
         let letters: Vec<char> = word.chars().collect();
         if letters.len() >= 6 {
-            let stem: String = letters[..(letters.len() - 3).max(4)].iter().collect();
+            let stem: String = letters.iter().take((letters.len() - 3).max(4)).collect();
             terms.push(format!("\"{stem}\"*"));
         }
     }

@@ -1,5 +1,7 @@
 //! A server has work of its own while something there runs with nobody looking: the desktop app keeps its own
 //! server running behind another server's window only then.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

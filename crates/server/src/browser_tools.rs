@@ -136,7 +136,7 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
             with_page(app, bot, async |s| {
                 s.quiet().await?;
                 let r = s.call("Page.navigate", json!({ "url": url })).await?;
-                if let Some(e) = r["errorText"].as_str() {
+                if let Some(e) = r.get("errorText").and_then(Value::as_str) {
                     // The browser swaps in its error page; let it settle so the next call finds a page.
                     s.wait_loaded(Duration::from_secs(5)).await?;
                     bail!("The page could not be opened: {e}");
@@ -181,8 +181,8 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
         "browser_back" => {
             with_page(app, bot, async |s| {
                 let h = s.call("Page.getNavigationHistory", json!({})).await?;
-                let at = h["currentIndex"].as_i64().unwrap_or(0);
-                let Some(entry) = (at > 0).then(|| h["entries"][(at - 1) as usize]["id"].as_i64()).flatten() else {
+                let at = h.get("currentIndex").and_then(Value::as_i64).unwrap_or(0);
+                let Some(entry) = (at > 0).then(|| h.get("entries").and_then(|e| e.get((at - 1) as usize)).and_then(|e| e.get("id")).and_then(Value::as_i64)).flatten() else {
                     bail!("There is no earlier page.");
                 };
                 s.quiet().await?;
@@ -201,7 +201,7 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
                 }
                 let _ = s.call("Page.bringToFront", json!({})).await;
                 let r = s.call("Page.captureScreenshot", json!({ "format": "png" })).await?;
-                let data = r["data"].as_str().context("The browser sent no picture.")?;
+                let data = r.get("data").and_then(Value::as_str).context("The browser sent no picture.")?;
                 use base64::Engine;
                 Ok(base64::engine::general_purpose::STANDARD.decode(data)?)
             })
@@ -220,7 +220,8 @@ pub(crate) async fn locate(s: &mut Session, n: u64) -> anyhow::Result<Option<(f6
         bail!("{}", gone(n));
     }
     let at: Value = serde_json::from_str(&found)?;
-    Ok((at["empty"] != true).then(|| (at["x"].as_f64().unwrap_or(0.0), at["y"].as_f64().unwrap_or(0.0))))
+    let coordinate = |key: &str| at.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    Ok((at.get("empty") != Some(&Value::Bool(true))).then(|| (coordinate("x"), coordinate("y"))))
 }
 
 /// Presses element `n` where [`locate`] found it, as a person's mouse would.

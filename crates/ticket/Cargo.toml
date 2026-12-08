@@ -13,3 +13,6 @@ rand.workspace = true
 p256 = { version = "0.14", features = ["ecdsa", "std"] }
 sha2 = "0.10"
 base64 = "0.22"
+
+[lints]
+workspace = true

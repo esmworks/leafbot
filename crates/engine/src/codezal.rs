@@ -183,7 +183,9 @@ impl Codezal {
         if let Some(why) = model_problem(&model) {
             anyhow::bail!("{why}");
         }
-        let (provider, _) = split_model(&model).expect("checked");
+        let Some((provider, _)) = split_model(&model) else {
+            anyhow::bail!("The model {model} is not a provider/model pair.");
+        };
         anyhow::ensure!(provider == self.provider.id, "The model's provider is {provider}, but the key given is for {}.", self.provider.id);
         self.stop_requested = false;
         self.stream.reset();
@@ -222,7 +224,8 @@ impl Codezal {
                 Recv::Line(line) => self.feed(&line).await,
                 Recv::Timeout => self.fail_setup("Codezal did not get ready in time.").await,
                 Recv::Closed => {
-                    let exit = self.link.take().unwrap().exited().await;
+                    let Some(link) = self.link.take() else { continue };
+                    let exit = link.exited().await;
                     self.phase = Phase::Ready { prompt: None };
                     tracing::warn!(status = %exit.status, stderr = %exit.stderr.join("\n"), "codezal exited during a turn");
                     self.queue.push_back(Event::Ended(End::Failed(exit.reason())));
@@ -236,9 +239,9 @@ impl Codezal {
         match Msg::parse(line) {
             Some(Msg::Request { method, id, params }) => self.answer(&method, id, &params),
             Some(Msg::Notification { method, params }) if method == "session/update" => {
-                let ours = params["sessionId"].as_str() == self.session.as_deref();
+                let ours = params.get("sessionId").and_then(Value::as_str) == self.session.as_deref();
                 if ours && matches!(self.phase, Phase::Ready { prompt: Some(_) }) {
-                    self.update(&params["update"]);
+                    self.update(params.get("update").unwrap_or(&Value::Null));
                 }
             }
             Some(Msg::Response { id, value }) => self.response(id, &value).await,
@@ -254,7 +257,8 @@ impl Codezal {
                 acp::ask_gate(gate, link.sender(), id, params);
                 return;
             }
-            tracing::info!(title = %params["toolCall"]["title"], "codezal asked for permission; refused");
+            let title = params.pointer("/toolCall/title").unwrap_or(&Value::Null);
+            tracing::info!(title = %title, "codezal asked for permission; refused");
             acp::permission_answer(id, acp::pick_option(params, "reject"))
         } else {
             acp::method_not_found(id, method)
@@ -301,7 +305,7 @@ impl Codezal {
                     None => {}
                 }
                 if !resuming {
-                    let Some(session) = v["result"]["sessionId"].as_str() else {
+                    let Some(session) = v.pointer("/result/sessionId").and_then(Value::as_str) else {
                         return self.fail_setup("Codezal opened a session without an id.").await;
                     };
                     self.session = Some(session.to_owned());
@@ -330,8 +334,8 @@ impl Codezal {
             }
             Phase::Ready { prompt: Some(want) } if want == id => {
                 self.phase = Phase::Ready { prompt: None };
-                let end = acp::end_of(error, v["result"]["stopReason"].as_str(), self.stop_requested);
-                if let Some(usage) = self.usage(&v["result"]["usage"]) {
+                let end = acp::end_of(error, v.pointer("/result/stopReason").and_then(Value::as_str), self.stop_requested);
+                if let Some(usage) = self.usage(v.pointer("/result/usage").unwrap_or(&Value::Null)) {
                     self.queue.push_back(Event::Usage(usage));
                 }
                 self.queue.push_back(Event::Ended(end));

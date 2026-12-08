@@ -97,9 +97,9 @@ fn mail(args: &Value) -> anyhow::Result<Mail> {
         to: addresses(args, "to")?,
         cc: addresses(args, "cc")?,
         bcc: addresses(args, "bcc")?,
-        subject: args["subject"].as_str().map(|s| s.replace(['\r', '\n'], " ").trim().to_owned()).filter(|s| !s.is_empty()),
-        body: args["body"].as_str().context("body is needed")?.to_owned(),
-        reply_to: args["replyToMessageId"].as_str().map(str::to_owned).filter(|s| !s.is_empty()),
+        subject: args.get("subject").and_then(Value::as_str).map(|s| s.replace(['\r', '\n'], " ").trim().to_owned()).filter(|s| !s.is_empty()),
+        body: args.get("body").and_then(Value::as_str).context("body is needed")?.to_owned(),
+        reply_to: args.get("replyToMessageId").and_then(Value::as_str).map(str::to_owned).filter(|s| !s.is_empty()),
     };
     if m.to.is_empty() && m.cc.is_empty() && m.bcc.is_empty() {
         bail!("give at least one address in to");
@@ -127,15 +127,15 @@ pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str
     match name {
         "create_draft" => {
             let mut message = json!({ "raw": raw });
-            if let Some(t) = &thread {
-                message["threadId"] = json!(t);
+            if let (Some(t), Some(fields)) = (&thread, message.as_object_mut()) {
+                fields.insert("threadId".into(), json!(t));
             }
             let v = gmail(client, token, reqwest::Method::POST, &format!("{api}/drafts"), Some(json!({ "message": message }))).await?;
-            Ok(json!({ "status": "draft saved", "draftId": v["id"], "note": "Nothing was sent. The person sends the draft from Gmail." }).to_string())
+            Ok(json!({ "status": "draft saved", "draftId": v.get("id"), "note": "Nothing was sent. The person sends the draft from Gmail." }).to_string())
         }
         "send_message" => {
             let bot = app.hub.bot(&caller.bot).await?.map(|(_, b)| b.name).unwrap_or_default();
-            let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+            let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
             let list = |l: &[Mailbox]| l.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
             let mut detail = format!("{}: {}", Text::from(Key::MailTo).render(locale), list(&m.to));
             if !m.cc.is_empty() {
@@ -156,11 +156,11 @@ pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str
             match answer {
                 Confirmed::Yes => {
                     let mut body = json!({ "raw": raw });
-                    if let Some(t) = &thread {
-                        body["threadId"] = json!(t);
+                    if let (Some(t), Some(fields)) = (&thread, body.as_object_mut()) {
+                        fields.insert("threadId".into(), json!(t));
                     }
                     let v = gmail(client, token, reqwest::Method::POST, &format!("{api}/messages/send"), Some(body)).await?;
-                    Ok(json!({ "status": "sent", "messageId": v["id"], "threadId": v["threadId"] }).to_string())
+                    Ok(json!({ "status": "sent", "messageId": v.get("id"), "threadId": v.get("threadId") }).to_string())
                 }
                 Confirmed::No => Ok(not_sent("The person pressed Don't send.")),
                 Confirmed::Expired => Ok(not_sent("Nobody answered the card in time. Make a draft with create_draft so the person can send it.")),
@@ -180,7 +180,7 @@ fn not_sent(why: &str) -> String {
 /// The raw message, base64url, and the thread it joins.
 async fn compose(client: &reqwest::Client, api: &str, token: &str, m: &Mail) -> anyhow::Result<(String, Option<String>)> {
     let profile = gmail(client, token, reqwest::Method::GET, &format!("{api}/profile"), None).await?;
-    let from: Mailbox = profile["emailAddress"].as_str().context("Gmail did not say whose mail this is")?.parse().context("Gmail gave an invalid address")?;
+    let from: Mailbox = profile.get("emailAddress").and_then(Value::as_str).context("Gmail did not say whose mail this is")?.parse().context("Gmail gave an invalid address")?;
     let mut builder = lettre::Message::builder().from(from).keep_bcc();
     for t in &m.to {
         builder = builder.to(t.clone());
@@ -197,13 +197,13 @@ async fn compose(client: &reqwest::Client, api: &str, token: &str, m: &Mail) -> 
         let url = format!("{api}/messages/{id}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=References&metadataHeaders=Subject");
         let original = gmail(client, token, reqwest::Method::GET, &url, None).await?;
         let header = |name: &str| {
-            original["payload"]["headers"]
-                .as_array()
-                .and_then(|h| h.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name))))
-                .and_then(|x| x["value"].as_str())
+            original.pointer("/payload/headers")
+                .and_then(Value::as_array)
+                .and_then(|h| h.iter().find(|x| x.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(name))))
+                .and_then(|x| x.get("value").and_then(Value::as_str))
                 .map(str::to_owned)
         };
-        thread = original["threadId"].as_str().map(str::to_owned);
+        thread = original.get("threadId").and_then(Value::as_str).map(str::to_owned);
         if let Some(mid) = header("Message-ID") {
             let refs = header("References").map(|r| format!("{r} {mid}")).unwrap_or_else(|| mid.clone());
             builder = builder.in_reply_to(mid).references(refs);
@@ -231,7 +231,7 @@ async fn gmail(client: &reqwest::Client, token: &str, method: reqwest::Method, u
     let status = resp.status();
     let v: Value = resp.json().await.unwrap_or_default();
     if !status.is_success() {
-        bail!("Gmail refused: {}", v["error"]["message"].as_str().unwrap_or(status.as_str()));
+        bail!("Gmail refused: {}", v.pointer("/error/message").and_then(Value::as_str).unwrap_or(status.as_str()));
     }
     Ok(v)
 }

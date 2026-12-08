@@ -54,6 +54,7 @@ pub(crate) struct EntryClient {
     pub(crate) secret_optional: bool,
 }
 
+#[expect(clippy::expect_used, reason = "connections.json is embedded and a test parses it, so the parse cannot fail in a build that passed")]
 pub(crate) fn entries() -> &'static [Entry] {
     static ENTRIES: std::sync::OnceLock<Vec<Entry>> = std::sync::OnceLock::new();
     ENTRIES.get_or_init(|| serde_json::from_str(include_str!("../connections.json")).expect("connections.json is checked by its test"))

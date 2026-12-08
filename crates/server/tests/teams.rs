@@ -4,6 +4,8 @@
 //! in. The paired account's words reach the bot like the app's, answers go back once to the conversation, strangers
 //! are not read, and a message delivered twice starts one turn. Microsoft is played by a small server: the OpenID
 //! metadata with its keys, the token endpoint and the connector.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

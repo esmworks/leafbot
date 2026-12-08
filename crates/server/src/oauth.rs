@@ -80,26 +80,26 @@ pub async fn prepare(
         let prm = protected_resource(client, mcp_url, private_allowed, resource_metadata).await;
         let issuer = match &prm {
             Some(p) => {
-                if let Some(r) = p["resource"].as_str() {
+                if let Some(r) = p.get("resource").and_then(Value::as_str) {
                     let r: reqwest::Url = r.parse().context("the server's resource metadata names an invalid resource")?;
                     if r.origin() != mcp_url.origin() {
                         bail!("the server's resource metadata is for another server");
                     }
                 }
                 if scope.is_none() {
-                    scope = p["scopes_supported"].as_array().map(|s| s.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).filter(|s| !s.is_empty());
+                    scope = p.get("scopes_supported").and_then(Value::as_array).map(|s| s.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).filter(|s| !s.is_empty());
                 }
-                p["authorization_servers"][0].as_str().context("the server's resource metadata names no authorization server")?.to_owned()
+                p.pointer("/authorization_servers/0").and_then(Value::as_str).context("the server's resource metadata names no authorization server")?.to_owned()
             }
             // Servers older than the protected resource metadata are their own authorization server.
             None => mcp_url.origin().ascii_serialization(),
         };
         let meta = authorization_server(client, &issuer, private_allowed).await?;
-        auth_ep = meta["authorization_endpoint"].as_str().map(str::to_owned);
-        token_ep = meta["token_endpoint"].as_str().map(str::to_owned);
-        revoke_ep = revoke_ep.or(meta["revocation_endpoint"].as_str().map(str::to_owned));
-        registration = meta["registration_endpoint"].as_str().map(str::to_owned);
-        let methods: Vec<String> = meta["code_challenge_methods_supported"].as_array().map(|m| m.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+        auth_ep = meta.get("authorization_endpoint").and_then(Value::as_str).map(str::to_owned);
+        token_ep = meta.get("token_endpoint").and_then(Value::as_str).map(str::to_owned);
+        revoke_ep = revoke_ep.or(meta.get("revocation_endpoint").and_then(Value::as_str).map(str::to_owned));
+        registration = meta.get("registration_endpoint").and_then(Value::as_str).map(str::to_owned);
+        let methods: Vec<String> = meta.get("code_challenge_methods_supported").and_then(Value::as_array).map(|m| m.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
         if !methods.is_empty() && !methods.iter().any(|m| m == "S256") {
             bail!("the authorization server does not support PKCE with S256, which signing in needs");
         }
@@ -217,10 +217,10 @@ async fn register(client: &reqwest::Client, endpoint: &str, redirect_uri: &str) 
     let status = resp.status();
     let v: Value = resp.json().await.unwrap_or_default();
     if !status.is_success() {
-        bail!("the authorization server refused to register the app: {}", v["error_description"].as_str().or(v["error"].as_str()).unwrap_or(status.as_str()));
+        bail!("the authorization server refused to register the app: {}", v.get("error_description").and_then(Value::as_str).or(v.get("error").and_then(Value::as_str)).unwrap_or(status.as_str()));
     }
-    let id = v["client_id"].as_str().context("the authorization server registered no client id")?.to_owned();
-    Ok((id, v["client_secret"].as_str().map(str::to_owned)))
+    let id = v.get("client_id").and_then(Value::as_str).context("the authorization server registered no client id")?.to_owned();
+    Ok((id, v.get("client_secret").and_then(Value::as_str).map(str::to_owned)))
 }
 
 /// A new PKCE verifier and its challenge.
@@ -291,15 +291,15 @@ async fn token_request(client: &reqwest::Client, state: &mut State, mut form: Ve
     let status = resp.status();
     let v: Value = resp.json().await.unwrap_or_default();
     if !status.is_success() {
-        bail!("the authorization server refused: {}", v["error_description"].as_str().or(v["error"].as_str()).unwrap_or(status.as_str()));
+        bail!("the authorization server refused: {}", v.get("error_description").and_then(Value::as_str).or(v.get("error").and_then(Value::as_str)).unwrap_or(status.as_str()));
     }
-    let access = v["access_token"].as_str().context("the authorization server gave no access token")?;
+    let access = v.get("access_token").and_then(Value::as_str).context("the authorization server gave no access token")?;
     state.access_token = Some(access.to_owned());
     // A server that rotates refresh tokens gives a new one; one that does not keeps the old one valid.
-    if let Some(r) = v["refresh_token"].as_str() {
+    if let Some(r) = v.get("refresh_token").and_then(Value::as_str) {
         state.refresh_token = Some(r.to_owned());
     }
-    state.expires_at = v["expires_in"].as_i64().map(|s| crate::now_ms() + s * 1000);
+    state.expires_at = v.get("expires_in").and_then(Value::as_i64).map(|s| crate::now_ms() + s * 1000);
     Ok(())
 }
 

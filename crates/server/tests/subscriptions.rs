@@ -1,5 +1,7 @@
 //! The server's sign-ins to the subscriptions, against scripts that sign in the way the CLIs do: Codex with a device
 //! code over its app-server, Claude Code with a link and a pasted code. Only the owner and the admins reach them.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

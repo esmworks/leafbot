@@ -1,5 +1,7 @@
 //! A bot's tool lists: the server's own tools it lists and refuses by them, the names it turns down, and the lists as
 //! kept.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

@@ -1,4 +1,6 @@
 //! Skills written through the API land where both CLIs read them.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

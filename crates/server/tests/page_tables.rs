@@ -1,6 +1,8 @@
 //! A bot's page reaches its bot's tables by the page's token: it reads the rows, adds one and changes one, under the
 //! same checks a bot's own row tools meet. It reaches no other bot's table, and a token that opens no page reaches
 //! nothing.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

@@ -43,11 +43,12 @@ pub fn checked(raw: &str) -> Result<String, &'static str> {
 /// An attribute like ` onload=`: a space, `on`, letters, then `=`.
 fn has_handler(svg: &str) -> bool {
     let b = svg.as_bytes();
-    (0..b.len()).any(|i| {
-        b[i].is_ascii_whitespace() && svg[i + 1..].starts_with("on") && {
-            let rest = &b[i + 3..];
+    b.iter().enumerate().any(|(i, c)| {
+        // `i` is an ASCII space, so `i + 1` is a char boundary; the `on` check guarantees `i + 3` is in range.
+        c.is_ascii_whitespace() && svg.get(i + 1..).is_some_and(|t| t.starts_with("on")) && {
+            let rest = b.get(i + 3..).unwrap_or_default();
             let letters = rest.iter().take_while(|c| c.is_ascii_lowercase()).count();
-            letters > 0 && rest[letters..].iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'=')
+            letters > 0 && rest.iter().skip(letters).find(|c| !c.is_ascii_whitespace()) == Some(&b'=')
         }
     })
 }

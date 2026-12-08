@@ -138,7 +138,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 let field = numbered(s, n).await?;
                 check_field(s, &field, Kind::Password, &site).await?;
                 let r = s.call("Runtime.callFunctionOn", json!({ "objectId": field, "functionDeclaration": "function () { return this.value; }", "returnByValue": true })).await?;
-                let value = r["result"]["value"].as_str().unwrap_or_default().to_owned();
+                let value = r.pointer("/result/value").and_then(Value::as_str).unwrap_or_default().to_owned();
                 if value.is_empty() {
                     bail!("Field {n} is empty; there is no password to keep.");
                 }
@@ -153,7 +153,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                     None => bail!("No login for {host} is kept yet; give account, the username or email it is for."),
                 },
             };
-            let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+            let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
             let question = Text::with(Key::VaultLoginSave, [("bot", bot_name(app, caller).await), ("username", username.clone()), ("site", site.clone())]).render(locale);
             match cards::confirm(app, caller, &question, "", Key::VaultAllow.into(), Key::VaultDeny.into()).await? {
                 Confirmed::Yes => {}
@@ -181,7 +181,7 @@ fn unix() -> u64 {
 /// Where the page is, as the browser has it: the top frame's address and host.
 async fn here(s: &mut Session) -> anyhow::Result<(String, String)> {
     let tree = s.call("Page.getFrameTree", json!({})).await?;
-    let url = tree["frameTree"]["frame"]["url"].as_str().unwrap_or_default().to_owned();
+    let url = tree.pointer("/frameTree/frame/url").and_then(Value::as_str).unwrap_or_default().to_owned();
     let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
     Ok((url, host))
 }
@@ -223,7 +223,7 @@ async fn ask(app: &App, caller: &Caller, host: &str, account: Option<&str>) -> a
             "No login for {site} is kept in the person's vault. Ask the person in the chat which username or email to sign in with, then call browser_login again with account; they will be asked for the password on a card."
         )));
     };
-    let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+    let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
     let question = Text::with(Key::VaultLoginAsk, [("bot", bot_name(app, caller).await), ("username", account.to_owned()), ("site", site.clone())]).render(locale);
     let Some(password) = cards::ask_secret(app, caller, &question, "").await? else {
         return Ok(Err("The person did not give the password; nothing was typed.".into()));
@@ -250,7 +250,7 @@ async fn numbered(s: &mut Session, n: u64) -> anyhow::Result<String> {
 /// The element a script gives, as a handle; none when it gives none.
 async fn found(s: &mut Session, body: &str) -> anyhow::Result<Option<String>> {
     let r = s.call("Runtime.evaluate", json!({ "expression": script(body) })).await?;
-    Ok(r["result"]["objectId"].as_str().map(str::to_owned))
+    Ok(r.pointer("/result/objectId").and_then(Value::as_str).map(str::to_owned))
 }
 
 const VISIBLE: &str = "const seen = e => !!e && !e.disabled && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0);";
@@ -281,9 +281,9 @@ fn username_field(beside_password: bool) -> String {
 /// another site.
 async fn check_field(s: &mut Session, field: &str, kind: Kind, site: &str) -> anyhow::Result<()> {
     let node = s.call("DOM.describeNode", json!({ "objectId": field })).await?;
-    let node = &node["node"];
+    let node = node.get("node").unwrap_or(&Value::Null);
     let attrs: Vec<&str> = node["attributes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let attr = |name: &str| attrs.chunks(2).find(|p| p[0].eq_ignore_ascii_case(name)).and_then(|p| p.get(1)).map(|v| v.to_ascii_lowercase());
+    let attr = |name: &str| attrs.chunks(2).find(|p| p.first().is_some_and(|k| k.eq_ignore_ascii_case(name))).and_then(|p| p.get(1)).map(|v| v.to_ascii_lowercase());
     if node["nodeName"].as_str() != Some("INPUT") {
         bail!("That element is not a field to type into.");
     }
@@ -302,7 +302,7 @@ async fn check_field(s: &mut Session, field: &str, kind: Kind, site: &str) -> an
         bail!("That field ({kind_of}) is not {what}, so nothing from the vault is typed into it.");
     }
     let r = s.call("Runtime.callFunctionOn", json!({ "objectId": field, "functionDeclaration": "function () { return this.form ? this.form.action : ''; }", "returnByValue": true })).await?;
-    let action = r["result"]["value"].as_str().unwrap_or_default();
+    let action = r.pointer("/result/value").and_then(Value::as_str).unwrap_or_default();
     if !action.is_empty() && !action.to_ascii_lowercase().starts_with("javascript:") {
         let goes = url::Url::parse(action).ok();
         let ours = goes.as_ref().is_some_and(|u| secure(u.as_str()) && u.host_str().is_some_and(|h| site_has(site, h)));

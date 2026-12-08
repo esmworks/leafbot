@@ -108,7 +108,7 @@ impl Host {
         let (answers, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let (api, inbox, bot) = (self.api.clone(), self.inbox.clone(), bot.to_owned());
         let tell = move |event: Event| {
-            inbox.lock().unwrap().push_back(Incoming::Key(event));
+            inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(Incoming::Key(event));
             waker();
         };
         let task = rt.spawn(async move {
@@ -157,7 +157,7 @@ impl Host {
             }
             Event::Done(bot, id, outcome) => {
                 let Some(at) = self.keys.queue.iter().position(|w| w.bot == bot && w.request.id == id) else { return };
-                let w = self.keys.queue.remove(at).expect("found above");
+                let Some(w) = self.keys.queue.remove(at) else { return };
                 if let Err(e) = &outcome {
                     self.notes.push(t!("keys_failed", site = site(&w.request.origin), why = e.message));
                 }
@@ -204,11 +204,11 @@ impl Host {
         let started = key_ceremony::start(
             &request,
             move |progress| {
-                heard.0.lock().unwrap().push_back(Incoming::Key(Event::Progress(heard.2.clone(), id, progress)));
+                heard.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(Incoming::Key(Event::Progress(heard.2.clone(), id, progress)));
                 (heard.1)();
             },
             move |outcome| {
-                said.0.lock().unwrap().push_back(Incoming::Key(Event::Done(said.2, id, outcome)));
+                said.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push_back(Incoming::Key(Event::Done(said.2, id, outcome)));
                 (said.1)();
             },
         );

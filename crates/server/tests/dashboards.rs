@@ -1,5 +1,7 @@
 //! Dashboards: a bot puts tiles on named dashboards that read its tables; the server works the values out and the
 //! person sees them, and drops a dashboard (its tables stay).
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

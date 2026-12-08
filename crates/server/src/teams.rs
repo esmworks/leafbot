@@ -53,18 +53,18 @@ struct Keys {
 impl Teams {
     /// Drops the token kept for `bot`, when its credentials change or go.
     pub(crate) fn forget_token(&self, bot: &str) {
-        self.tokens.lock().unwrap().remove(bot);
+        self.tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(bot);
     }
 
     fn openid(&self) -> String {
-        self.openid.read().unwrap().clone().or_else(|| std::env::var("OPENRUSTBOT_TEAMS_OPENID").ok()).unwrap_or_else(|| OPENID.to_owned())
+        self.openid.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone().or_else(|| std::env::var("OPENRUSTBOT_TEAMS_OPENID").ok()).unwrap_or_else(|| OPENID.to_owned())
     }
 }
 
 impl crate::chatapp::ChatApps {
     /// Another address for the Bot Framework's OpenID metadata, for tests.
     pub fn set_teams_openid(&self, url: &str) {
-        *self.teams.openid.write().unwrap() = Some(url.to_owned());
+        *self.teams.openid.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(url.to_owned());
     }
 }
 
@@ -125,11 +125,11 @@ async fn fetch_token(app: &App, app_id: &str, tenant: Option<&str>, secret: &str
     let status = response.status().as_u16();
     let v: Value = response.json().await.unwrap_or(Value::Null);
     if (200..300).contains(&status) {
-        let token = v["access_token"].as_str().ok_or_else(|| CallError::Other("Microsoft gave no token".into()))?;
-        return Ok((token.to_owned(), Duration::from_secs(v["expires_in"].as_u64().unwrap_or(3600))));
+        let token = v.get("access_token").and_then(Value::as_str).ok_or_else(|| CallError::Other("Microsoft gave no token".into()))?;
+        return Ok((token.to_owned(), Duration::from_secs(v.get("expires_in").and_then(Value::as_u64).unwrap_or(3600))));
     }
     // Microsoft's description ends in trace and correlation ids; the first line says what is wrong.
-    let why = v["error_description"].as_str().and_then(|d| d.lines().next()).or_else(|| v["error"].as_str()).map_or_else(|| format!("HTTP {status}"), str::to_owned);
+    let why = v.get("error_description").and_then(Value::as_str).and_then(|d| d.lines().next()).or_else(|| v.get("error").and_then(Value::as_str)).map_or_else(|| format!("HTTP {status}"), str::to_owned);
     Err(match status {
         400 | 401 => CallError::Gone(why),
         429 => CallError::Wait(5),
@@ -145,12 +145,12 @@ pub(crate) async fn probe(app: &App, app_id: &str, tenant: Option<&str>, secret:
 
 /// The token to send with, kept until shortly before it runs out; `fresh` asks again.
 async fn token(app: &App, who: &Sender, fresh: bool) -> Result<String, CallError> {
-    if !fresh && let Some((token, until)) = app.chatapps.teams.tokens.lock().unwrap().get(&who.bot) && *until > Instant::now() {
+    if !fresh && let Some((token, until)) = app.chatapps.teams.tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&who.bot) && *until > Instant::now() {
         return Ok(token.clone());
     }
     let (token, lasts) = fetch_token(app, &who.app_id, who.tenant.as_deref(), &who.secret).await?;
     let until = Instant::now() + lasts.saturating_sub(TOKEN_EARLY).max(Duration::from_secs(60));
-    app.chatapps.teams.tokens.lock().unwrap().insert(who.bot.clone(), (token.clone(), until));
+    app.chatapps.teams.tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(who.bot.clone(), (token.clone(), until));
     Ok(token)
 }
 
@@ -204,12 +204,12 @@ async fn fetch_keys(app: &App) -> Result<HashMap<String, RsaPublicKey>, String> 
         r.error_for_status().map_err(|e| e.without_url().to_string())?.json::<Value>().await.map_err(|e| e.without_url().to_string())
     };
     let meta = get(app.chatapps.teams.openid()).await?;
-    let jwks = get(meta["jwks_uri"].as_str().ok_or("the Bot Framework's metadata names no keys")?.to_owned()).await?;
+    let jwks = get(meta.get("jwks_uri").and_then(Value::as_str).ok_or("the Bot Framework's metadata names no keys")?.to_owned()).await?;
     let number = |v: &Value| v.as_str().and_then(|s| URL_SAFE_NO_PAD.decode(s).ok()).map(|b| BigUint::from_bytes_be(&b));
     let mut keys = HashMap::new();
-    for k in jwks["keys"].as_array().into_iter().flatten() {
-        let (Some(kid), Some(n), Some(e)) = (k["kid"].as_str(), number(&k["n"]), number(&k["e"])) else { continue };
-        if k["kty"] == "RSA"
+    for k in jwks.get("keys").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(kid), Some(n), Some(e)) = (k.get("kid").and_then(Value::as_str), number(k.get("n").unwrap_or(&Value::Null)), number(k.get("e").unwrap_or(&Value::Null))) else { continue };
+        if k.get("kty").and_then(Value::as_str) == Some("RSA")
             && let Ok(key) = RsaPublicKey::new(n, e)
         {
             keys.insert(kid.to_owned(), key);
@@ -239,7 +239,7 @@ fn check_claims(claims: &Value, audience: &str, service_url: Option<&str>, now: 
     if claims["iss"] != ISSUER {
         return Err("wrong issuer");
     }
-    let for_us = match &claims["aud"] {
+    let for_us = match claims.get("aud").unwrap_or(&Value::Null) {
         Value::String(a) => a == audience,
         Value::Array(list) => list.iter().any(|a| a == audience),
         _ => false,
@@ -247,11 +247,11 @@ fn check_claims(claims: &Value, audience: &str, service_url: Option<&str>, now: 
     if !for_us {
         return Err("wrong audience");
     }
-    let exp = claims["exp"].as_i64().ok_or("no expiry")?;
+    let exp = claims.get("exp").and_then(Value::as_i64).ok_or("no expiry")?;
     if exp + SKEW_SECS < now {
         return Err("expired");
     }
-    if claims["nbf"].as_i64().is_some_and(|nbf| nbf - SKEW_SECS > now) {
+    if claims.get("nbf").and_then(Value::as_i64).is_some_and(|nbf| nbf - SKEW_SECS > now) {
         return Err("not valid yet");
     }
     let claimed = claims.get("serviceurl").or_else(|| claims.get("serviceUrl")).and_then(Value::as_str);
@@ -269,10 +269,10 @@ async fn verify(app: &App, jwt: &str, audience: &str, service_url: Option<&str>)
     let mut parts = jwt.split('.');
     let (Some(head), Some(body), Some(sig), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else { return Err("not a token".into()) };
     let header: Value = serde_json::from_slice(&decode(head)?).map_err(|_| "not a token".to_owned())?;
-    if header["alg"] != "RS256" {
+    if header.get("alg").and_then(Value::as_str) != Some("RS256") {
         return Err("not signed with RS256".into());
     }
-    let kid = header["kid"].as_str().ok_or("no key id")?;
+    let kid = header.get("kid").and_then(Value::as_str).ok_or("no key id")?;
     let key = key_for(app, kid).await?.ok_or_else(|| "signed with a key the Bot Framework does not publish".to_owned())?;
     let signature = Signature::try_from(decode(sig)?.as_slice()).map_err(|_| "not a signature".to_owned())?;
     VerifyingKey::<Sha256>::new(key).verify(format!("{head}.{body}").as_bytes(), &signature).map_err(|_| "the signature is wrong".to_owned())?;
@@ -293,7 +293,7 @@ pub(crate) async fn messages(State(app): State<Arc<App>>, Path(bot): Path<String
             return StatusCode::INTERNAL_SERVER_ERROR;
         }
     };
-    if let Err(why) = verify(&app, jwt.trim(), &link.account_id, activity["serviceUrl"].as_str()).await {
+    if let Err(why) = verify(&app, jwt.trim(), &link.account_id, activity.get("serviceUrl").and_then(Value::as_str)).await {
         tracing::debug!(bot, "refused a call to the Teams endpoint: {why}");
         return StatusCode::UNAUTHORIZED;
     }
@@ -311,23 +311,23 @@ pub(crate) async fn messages(State(app): State<Arc<App>>, Path(bot): Path<String
 
 /// A person's words in a one-to-one chat; typing signs, edits, group chats, channels and the bot's own are left.
 async fn take(app: &Arc<App>, bot: &str, a: &Value) -> anyhow::Result<()> {
-    if a["type"] != "message" || a["conversation"]["conversationType"] != "personal" || a["from"]["role"] == "bot" {
+    if a.get("type").and_then(Value::as_str) != Some("message") || a.pointer("/conversation/conversationType").and_then(Value::as_str) != Some("personal") || a.pointer("/from/role").and_then(Value::as_str) == Some("bot") {
         return Ok(());
     }
-    let from = &a["from"];
-    let user = [&from["aadObjectId"], &from["id"]].into_iter().find_map(|v| v.as_str().filter(|s| !s.is_empty()));
-    let (Some(user), Some(channel), Some(id), Some(service)) = (user, a["conversation"]["id"].as_str(), a["id"].as_str(), a["serviceUrl"].as_str()) else { return Ok(()) };
+    let from = a.get("from").unwrap_or(&Value::Null);
+    let user = [from.get("aadObjectId").unwrap_or(&Value::Null), &from["id"]].into_iter().find_map(|v| v.as_str().filter(|s| !s.is_empty()));
+    let (Some(user), Some(channel), Some(id), Some(service)) = (user, a.pointer("/conversation/id").and_then(Value::as_str), a.get("id").and_then(Value::as_str), a.get("serviceUrl").and_then(Value::as_str)) else { return Ok(()) };
     if !url::Url::parse(service).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
         return Ok(());
     }
     let dm = Dm {
         user: user.to_owned(),
-        user_name: from["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned),
+        user_name: from.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_owned),
         channel: channel.to_owned(),
         id: id.to_owned(),
-        text: a["text"].as_str().unwrap_or_default().to_owned(),
+        text: a.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
         // A message with formatting comes with an HTML copy of its text; any other attachment is a file or a card.
-        has_media: a["attachments"].as_array().is_some_and(|list| list.iter().any(|x| !x["contentType"].as_str().is_some_and(|t| t.starts_with("text/html")))),
+        has_media: a.get("attachments").and_then(Value::as_array).is_some_and(|list| list.iter().any(|x| !x.get("contentType").and_then(Value::as_str).is_some_and(|t| t.starts_with("text/html")))),
         service_url: Some(service.to_owned()),
     };
     handle(app, bot, Kind::Teams, &dm).await

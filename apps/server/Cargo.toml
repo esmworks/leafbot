@@ -26,3 +26,6 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 [dev-dependencies]
 client = { path = "../../crates/client" }
 tempfile.workspace = true
+
+[lints]
+workspace = true

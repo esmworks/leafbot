@@ -12,8 +12,12 @@ use relay::proof::Denial;
 
 use crate::text::t;
 
-static RUNTIME: LazyLock<tokio::runtime::Runtime> =
-    LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("tunnel").enable_all().build().expect("a runtime"));
+static RUNTIME: LazyLock<std::io::Result<tokio::runtime::Runtime>> =
+    LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("tunnel").enable_all().build());
+
+fn runtime() -> Result<&'static tokio::runtime::Runtime, String> {
+    RUNTIME.as_ref().map_err(|e| format!("the tunnel's runtime did not start: {e}"))
+}
 
 /// The tunnel kept now, and the account server it goes to.
 static KEPT: Mutex<Option<(String, Kept)>> = Mutex::new(None);
@@ -44,7 +48,7 @@ pub(crate) async fn open(server: String) -> Result<Endpoint, String> {
     let to = server.clone();
     // The new tunnel is held aside until it is up: the window stays on the server it shows until then, and that
     // server's tunnel with it, also when this one fails.
-    let kept = RUNTIME
+    let kept = runtime()?
         .spawn(async move {
             let tickets = std::sync::Arc::new(ServerTickets::new(account, &to, &key));
             keeper::keep(relay_url(), key, device, tickets, Default::default())
@@ -53,13 +57,14 @@ pub(crate) async fn open(server: String) -> Result<Endpoint, String> {
         .map_err(|e| e.to_string())?;
     let first = keeper::first(kept.watch()).await;
     let up = first.is_ok();
-    RUNTIME.spawn(async move {
-        // What goes, the one before or the one that failed, goes here, on this runtime, where its connection can close.
-        let _gone = match up {
-            true => KEPT.lock().unwrap().replace((server, kept)).map(|(_, k)| k),
-            false => Some(kept),
-        };
-    });
+    let gone = match up {
+        true => KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).replace((server, kept)).map(|(_, k)| k),
+        false => Some(kept),
+    };
+    // What goes, the one before or the one that failed, goes on the tunnel's runtime, where its connection can close.
+    if let Ok(rt) = runtime() {
+        rt.spawn(async move { drop(gone) });
+    }
     match first {
         Ok((base, token)) => Ok(Endpoint { base, key: token }),
         Err(trouble) => Err(trouble_text(&trouble)),
@@ -68,7 +73,7 @@ pub(crate) async fn open(server: String) -> Result<Endpoint, String> {
 
 /// Where requests to the account's server `server` go now, while its tunnel is up.
 pub(crate) fn current(server: &str) -> Option<Endpoint> {
-    let kept = KEPT.lock().unwrap();
+    let kept = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let (to, kept) = kept.as_ref()?;
     match kept.state() {
         State::Up { base, token } if to == server => Some(Endpoint { base, key: token }),
@@ -78,9 +83,11 @@ pub(crate) fn current(server: &str) -> Option<Endpoint> {
 
 /// Ends the tunnel; the window has moved to a server that does not need it.
 pub(crate) fn close() {
-    let taken = KEPT.lock().unwrap().take();
-    if let Some(kept) = taken {
-        RUNTIME.spawn(async move { drop(kept) });
+    let taken = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    if let Some(kept) = taken
+        && let Ok(rt) = runtime()
+    {
+        rt.spawn(async move { drop(kept) });
     }
 }
 

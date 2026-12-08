@@ -806,7 +806,7 @@ async fn authenticate(State(app): State<AppState>, mut req: Request, next: Next)
     };
     // The language the person's app speaks, for what the server says to them outside a request (card buttons).
     if let Some(lang) = req.headers().get(header::ACCEPT_LANGUAGE).and_then(|h| h.to_str().ok()) {
-        app.locales.lock().unwrap().insert(caller.person.id.clone(), Locale::from_accept_language(lang));
+        app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(caller.person.id.clone(), Locale::from_accept_language(lang));
     }
     req.extensions_mut().insert(caller.person.clone());
     req.extensions_mut().insert(caller);

@@ -215,11 +215,11 @@ struct Caps {
 
 impl Caps {
     fn read(result: &Value) -> Caps {
-        let c = &result["agentCapabilities"];
+        let c = result.get("agentCapabilities").unwrap_or(&Value::Null);
         Caps {
-            load: c["loadSession"].as_bool().unwrap_or(false),
-            resume: c["sessionCapabilities"]["resume"].is_object(),
-            http: c["mcpCapabilities"]["http"].as_bool().unwrap_or(false),
+            load: c.get("loadSession").and_then(Value::as_bool).unwrap_or(false),
+            resume: c.pointer("/sessionCapabilities/resume").is_some_and(Value::is_object),
+            http: c.pointer("/mcpCapabilities/http").and_then(Value::as_bool).unwrap_or(false),
             auth: result["authMethods"].as_array().and_then(|m| m.first()).and_then(|m| m["id"].as_str()).map(str::to_owned),
         }
     }
@@ -351,7 +351,8 @@ impl Agent {
                     _ => self.fail_setup(&format!("{} did not get ready in time.", self.spec.name)).await,
                 },
                 Recv::Closed => {
-                    let exit = self.link.take().unwrap().exited().await;
+                    let Some(link) = self.link.take() else { continue };
+                    let exit = link.exited().await;
                     self.phase = Phase::Ready { prompt: None };
                     tracing::warn!(agent = self.spec.id, status = %exit.status, stderr = %exit.stderr.join("\n"), "agent exited during a turn");
                     self.queue.push_back(Event::Ended(End::Failed(exit.reason())));
@@ -365,10 +366,10 @@ impl Agent {
         match Msg::parse(line) {
             Some(Msg::Request { method, id, params }) => self.answer(&method, id, &params),
             Some(Msg::Notification { method, params }) if method == "session/update" => {
-                if params["sessionId"].as_str() != self.session.as_deref() {
+                if params.get("sessionId").and_then(Value::as_str) != self.session.as_deref() {
                     return;
                 }
-                let u = &params["update"];
+                let u = params.get("update").unwrap_or(&Value::Null);
                 if u["sessionUpdate"].as_str() == Some("usage_update") {
                     // Also sent when a session is opened again, so the total is known before a turn starts.
                     self.spend.update(u);
@@ -386,7 +387,8 @@ impl Agent {
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
         let reply = if method == "session/request_permission" {
             let allow = allowed(&self.setup.workdir, &self.setup.extra_dirs, params);
-            tracing::info!(agent = self.spec.id, title = %params["toolCall"]["title"], allow, "asked for permission");
+            let title = params.pointer("/toolCall/title").unwrap_or(&Value::Null);
+            tracing::info!(agent = self.spec.id, title = %title, allow, "asked for permission");
             // Outside the folder stays refused. What is inside is the gate's to decide when the chat has one.
             if allow && let (Some(gate), Some(link)) = (&self.setup.permissions, &self.link) {
                 acp::ask_gate(gate, link.sender(), id, params);
@@ -447,7 +449,7 @@ impl Agent {
                     None => {}
                 }
                 if how == How::New {
-                    let Some(session) = v["result"]["sessionId"].as_str() else {
+                    let Some(session) = v.pointer("/result/sessionId").and_then(Value::as_str) else {
                         return self.fail_setup(&format!("{name} opened a session without an id.")).await;
                     };
                     self.session = Some(session.to_owned());
@@ -457,7 +459,7 @@ impl Agent {
                     }
                 }
                 self.spend.opened(how == How::New);
-                if let Some(options) = v["result"]["configOptions"].as_array() {
+                if let Some(options) = v.pointer("/result/configOptions").and_then(Value::as_array) {
                     self.options = options.clone();
                 }
                 match self.plan_config() {
@@ -473,7 +475,7 @@ impl Agent {
                     }
                     // The turn still runs, at the agent's own effort.
                     tracing::warn!(agent = self.spec.id, "did not take the bot's effort: {why}");
-                } else if let Some(options) = v["result"]["configOptions"].as_array() {
+                } else if let Some(options) = v.pointer("/result/configOptions").and_then(Value::as_array) {
                     self.options = options.clone();
                 }
                 self.next_config().await;
@@ -481,8 +483,8 @@ impl Agent {
             Phase::Ready { prompt: Some(want) } if want == id => {
                 self.phase = Phase::Ready { prompt: None };
                 self.deadline = None;
-                let end = acp::end_of(error, v["result"]["stopReason"].as_str(), self.stop_requested);
-                if let Some(usage) = self.usage(&v["result"]["usage"]) {
+                let end = acp::end_of(error, v.pointer("/result/stopReason").and_then(Value::as_str), self.stop_requested);
+                if let Some(usage) = self.usage(v.pointer("/result/usage").unwrap_or(&Value::Null)) {
                     self.queue.push_back(Event::Usage(usage));
                 }
                 self.queue.push_back(Event::Ended(end));
@@ -522,11 +524,11 @@ impl Agent {
         if let Some(model) = self.setup.model.clone().filter(|m| !m.is_empty()) {
             match find(&self.options, "model") {
                 Some(option) => {
-                    if option["currentValue"].as_str() != Some(&model) {
+                    if option.get("currentValue").and_then(Value::as_str) != Some(&model) {
                         if !values(&option).iter().any(|(v, _)| *v == model) {
                             return Err(format!("{} has no model {model}.", self.spec.name));
                         }
-                        self.todo.push_back((option["id"].as_str().unwrap_or("model").to_owned(), model, true));
+                        self.todo.push_back((option.get("id").and_then(Value::as_str).unwrap_or("model").to_owned(), model, true));
                     }
                 }
                 // Options the agent did not list (a session opened again may not): the agent is asked, and says.
@@ -537,9 +539,9 @@ impl Agent {
         if let (Some(effort), Some(option)) = (self.setup.effort.clone(), find(&self.options, "thought_level")) {
             let offered = values(&option);
             if let Some(level) = thought_level(&effort, &offered.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>())
-                && option["currentValue"].as_str() != Some(level)
+                && option.get("currentValue").and_then(Value::as_str) != Some(level)
             {
-                self.todo.push_back((option["id"].as_str().unwrap_or("thought_level").to_owned(), level.to_owned(), false));
+                self.todo.push_back((option.get("id").and_then(Value::as_str).unwrap_or("thought_level").to_owned(), level.to_owned(), false));
             }
         }
         Ok(())
@@ -589,10 +591,10 @@ impl Agent {
             }
             (None, _, _) => How::New,
         };
-        let id = match how {
-            How::New => self.request("session/new", json!({ "cwd": cwd, "mcpServers": mcp })),
-            How::Resume | How::Load => {
-                let session = kept.unwrap();
+        let id = match (how, kept) {
+            // `how` is never `Resume` or `Load` without a kept session; a new one is the safe reading if it ever were.
+            (How::New, _) | (_, None) => self.request("session/new", json!({ "cwd": cwd, "mcpServers": mcp })),
+            (How::Resume | How::Load, Some(session)) => {
                 self.session = Some(session.clone());
                 let method = if how == How::Resume { "session/resume" } else { "session/load" };
                 self.request(method, json!({ "sessionId": session, "cwd": cwd, "mcpServers": mcp }))
@@ -895,13 +897,13 @@ async fn read_models(link: &mut Link, spec: &AgentSpec, scratch: &Path) -> anyho
     let deadline = Instant::now() + Duration::from_secs(40);
     let init = call(link, spec, "initialize", json!({ "protocolVersion": 1, "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false } }), deadline).await?;
     let made = call(link, spec, "session/new", json!({ "cwd": scratch.display().to_string(), "mcpServers": [] }), deadline).await?;
-    let options = made["configOptions"].as_array().cloned().unwrap_or_default();
+    let options = made.get("configOptions").and_then(Value::as_array).cloned().unwrap_or_default();
     let option = options.iter().find(|o| o["category"].as_str() == Some("model") || o["id"].as_str() == Some("model"));
     let read = AgentModels { models: option.map(values).unwrap_or_default(), current: option.and_then(|o| o["currentValue"].as_str().map(str::to_owned)) };
     // The session was only for reading: it is deleted, or closed, where the agent can, so models listed again do
     // not fill the agent's session list.
-    let caps = &init["agentCapabilities"]["sessionCapabilities"];
-    if let (Some(method), Some(session)) = (["delete", "close"].into_iter().find(|m| caps[m].is_object()), made["sessionId"].as_str()) {
+    let caps = init.pointer("/agentCapabilities/sessionCapabilities").unwrap_or(&Value::Null);
+    if let (Some(method), Some(session)) = (["delete", "close"].into_iter().find(|m| caps.get(m).is_some_and(Value::is_object)), made.get("sessionId").and_then(Value::as_str)) {
         let _ = call(link, spec, &format!("session/{method}"), json!({ "sessionId": session }), Instant::now() + Duration::from_secs(3)).await;
     }
     Ok(read)
@@ -921,7 +923,7 @@ async fn call(link: &mut Link, spec: &AgentSpec, method: &str, params: Value, de
                         }
                         anyhow::bail!("{}", acp::error_text(e));
                     }
-                    return Ok(value["result"].clone());
+                    return Ok(value.get("result").cloned().unwrap_or_default());
                 }
                 _ => {}
             },

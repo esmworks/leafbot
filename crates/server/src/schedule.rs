@@ -106,6 +106,11 @@ pub fn next_run(s: &Schedule, tz: &TimeZone, after: i64, last: Option<i64>) -> O
     cron.next(tz, start, last.and_then(|l| wall(l, tz)))
 }
 
+/// Whether `set` has `i` on; an index past the set is off.
+fn has(set: &[bool], i: usize) -> bool {
+    set.get(i).copied().unwrap_or(false)
+}
+
 impl Cron {
     /// The first matching minute from `start` on, skipping the wall time of `last`.
     fn next(&self, tz: &TimeZone, start: i64, last: Option<DateTime>) -> Option<i64> {
@@ -114,7 +119,7 @@ impl Cron {
         let mut t = start;
         while t < limit {
             let w = wall(t, tz)?;
-            if !cron.months[w.month() as usize] {
+            if !has(&cron.months, w.month() as usize) {
                 t = t.max(start_of(first_of_next_month(w.date()), tz)?);
                 continue;
             }
@@ -122,11 +127,11 @@ impl Cron {
                 t = t.max(start_of(w.date().tomorrow().ok()?, tz)?);
                 continue;
             }
-            if !cron.hours[w.hour() as usize] {
+            if !has(&cron.hours, w.hour() as usize) {
                 t += i64::from(60 - w.minute()) * MINUTE;
                 continue;
             }
-            if cron.minutes[w.minute() as usize] && last != Some(w) {
+            if has(&cron.minutes, w.minute() as usize) && last != Some(w) {
                 return Some(t);
             }
             t += MINUTE;
@@ -209,7 +214,7 @@ impl Cron {
         let mut weekdays = [false; 8];
         field(weekday, 0, 7, &DAYS, &mut weekdays)?;
         for (i, on) in weekdays.iter().enumerate() {
-            c.weekdays[i % 7] |= on;
+            *c.weekdays.get_mut(i % 7)? |= on;
         }
         Some(c)
     }
@@ -242,7 +247,7 @@ impl Cron {
     }
 
     fn day_matches(&self, day: u8, weekday: u8) -> bool {
-        let (d, w) = (self.days[day as usize], self.weekdays[weekday as usize]);
+        let (d, w) = (has(&self.days, day as usize), has(&self.weekdays, weekday as usize));
         if !self.any_day && !self.any_weekday {
             d || w
         } else {
@@ -301,7 +306,7 @@ fn field(text: &str, min: u8, max: u8, names: &[&str], out: &mut [bool]) -> Opti
         }
         let mut v = from;
         while v <= to {
-            out[v as usize] = true;
+            *out.get_mut(v as usize)? = true;
             v = v.checked_add(step)?;
         }
     }

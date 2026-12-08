@@ -1,6 +1,8 @@
 //! Telegram: a bot's owner connects a Telegram bot by its token and pairs their account with a single-use link;
 //! that account's words reach the bot like the app's, the answers go back once, strangers are not read, and a
 //! revoked token stops the polling. Telegram is played by a small server here.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

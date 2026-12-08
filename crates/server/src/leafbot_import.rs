@@ -93,7 +93,7 @@ async fn remove(path: Option<PathBuf>) {
 /// `PUT /api/import/leafbot/file`: keeps the backup the body holds, in place of one sent before.
 pub async fn upload(State(app): State<Arc<App>>, axum::Extension(caller): axum::Extension<Caller>, b: axum::body::Body) -> Result<Json<LeafbotUpload>, Failure> {
     owner_only(&caller)?;
-    if matches!(app.leafbot_imports.0.lock().unwrap().run, Run::Running) {
+    if matches!(app.leafbot_imports.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).run, Run::Running) {
         return Err(busy());
     }
     let id = crate::new_id();
@@ -130,7 +130,7 @@ pub async fn upload(State(app): State<Arc<App>>, axum::Extension(caller): axum::
             return Err(e.into());
         }
     }
-    let before = app.leafbot_imports.0.lock().unwrap().upload.replace(Upload { id: id.clone(), path, at: Instant::now() });
+    let before = app.leafbot_imports.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).upload.replace(Upload { id: id.clone(), path, at: Instant::now() });
     remove(before.map(|u| u.path)).await;
     Ok(Json(LeafbotUpload { upload: id }))
 }
@@ -140,7 +140,7 @@ pub async fn start(State(app): State<Arc<App>>, axum::Extension(caller): axum::E
     owner_only(&caller)?;
     let given = body(b)?;
     let (path, stale) = {
-        let mut inner = app.leafbot_imports.0.lock().unwrap();
+        let mut inner = app.leafbot_imports.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if matches!(inner.run, Run::Running) {
             return Err(busy());
         }
@@ -173,7 +173,7 @@ pub async fn start(State(app): State<Arc<App>>, axum::Extension(caller): axum::E
             Err(_) => (Run::Failed(Key::Internal.into()), None),
         };
         remove(path).await;
-        app.leafbot_imports.0.lock().unwrap().run = run;
+        app.leafbot_imports.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).run = run;
     });
     Ok(StatusCode::ACCEPTED)
 }
@@ -201,7 +201,7 @@ pub async fn status(State(app): State<Arc<App>>, axum::Extension(caller): axum::
         .map(Locale::from_accept_language)
         .unwrap_or_else(|| app.locale_of(&caller.person.id));
     let (shown, stale) = {
-        let mut inner = app.leafbot_imports.0.lock().unwrap();
+        let mut inner = app.leafbot_imports.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let stale = Imports::expired(&mut inner);
         let shown = match &inner.run {
             Run::Idle => LeafbotImport { state: LeafbotImportState::Idle, ..Default::default() },

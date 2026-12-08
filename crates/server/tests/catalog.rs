@@ -1,4 +1,6 @@
 //! Bots, groups and chats: made and changed over HTTP, seen by connected clients as events, kept across restarts.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

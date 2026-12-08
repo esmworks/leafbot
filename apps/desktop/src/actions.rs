@@ -296,8 +296,9 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
     let Some(chat) = s.chat.clone() else { return out };
     let messages = s.store.messages(&chat);
     let Some(at) = messages.iter().position(|m| m.id == id) else { return out };
+    let Some(message) = messages.get(at) else { return out };
     let running = s.store.live(&chat).is_some();
-    let own = matches!(&messages[at].author, Author::Person { id: who, .. } if s.me.as_ref().is_some_and(|me| &me.id == who));
+    let own = matches!(&message.author, Author::Person { id: who, .. } if s.me.as_ref().is_some_and(|me| &me.id == who));
     // The server keeps a prompt the running turn still answers, and takes back nothing while a turn runs.
     if own && !running {
         let (m, chat) = (id.to_owned(), chat.clone());
@@ -310,7 +311,7 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
             });
         }));
     }
-    let answered = messages[at + 1..].iter().any(|m| matches!(m.author, Author::Bot { .. }));
+    let answered = messages.get(at + 1..).is_some_and(|after| after.iter().any(|m| matches!(m.author, Author::Bot { .. })));
     if !running || answered {
         let m = id.to_owned();
         out.push(button(p, format!("delete-{id}"), t!("actions_delete"), &shell::TRASH).on_press(move |s: &mut Host| ask_delete(s, m.clone())));

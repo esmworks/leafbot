@@ -1,6 +1,8 @@
 //! More than one person on a server: linking it to an account service, people coming in with tickets and paired
 //! devices, nobody reaching another person's bots, chats, notes or routines, and access ending when the account
 //! service says so.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

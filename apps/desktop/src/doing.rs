@@ -124,11 +124,11 @@ fn elapsed(secs: u64) -> String {
 /// gave, which says no more than that it works.
 fn open_tool(parts: &[Part]) -> Option<(&str, Option<&str>, &str)> {
     let i = parts.iter().rposition(|p| matches!(p, Part::Tool { .. }))?;
-    let Part::Tool { id, name, status, title } = &parts[i] else { return None };
+    let Part::Tool { id, name, status, title } = parts.get(i)? else { return None };
     if matches!(status, ToolStatus::Completed | ToolStatus::Failed) {
         return None;
     }
-    let answered = parts[i + 1..].iter().any(|p| match p {
+    let answered = parts.get(i + 1..)?.iter().any(|p| match p {
         Part::Text { text } => !text.trim().is_empty(),
         Part::Card { .. } | Part::File { .. } => true,
         _ => false,

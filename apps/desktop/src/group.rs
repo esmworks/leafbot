@@ -81,7 +81,7 @@ fn person_face(p: &Pal, name: &str, side: f32) -> El {
 
 /// "2 kişi, 3 bot".
 fn count_line(chat: &Chat) -> String {
-    let g = chat.group.as_ref().expect("a group chat");
+    let Some(g) = chat.group.as_ref() else { return String::new() };
     plural!("group_count", g.people.len() + 1, bots = plural!("group_bots", g.bots.len()))
 }
 

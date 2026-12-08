@@ -82,7 +82,7 @@ pub(crate) fn engine_and_model(s: &Host, p: &Pal, f: &BotPanel, creating: bool) 
         let mut choices: Vec<(String, Option<String>)> = engines().iter().map(|(l, id)| ((*l).to_owned(), id.map(str::to_owned))).collect();
         choices.extend(agents.iter().filter(|a| a.installed).map(|a| (a.name.clone(), Some(a.id.clone()))));
         let options: Vec<String> = choices.iter().map(|(l, _)| l.clone()).collect();
-        let current = choices.iter().find(|(_, id)| *id == f.engine).map_or(options[0].clone(), |(l, _)| l.clone());
+        let current = choices.iter().find(|(_, id)| *id == f.engine).map_or_else(|| options.first().cloned().unwrap_or_default(), |(l, _)| l.clone());
         let select = Select::new("bot-engine", &options)
             .label(t!("botpage_engine"))
             .current(Some(current.as_str()))
@@ -152,7 +152,7 @@ fn model_list(s: &Host, p: &Pal, f: &BotPanel, source: &str) -> El {
         choices.push((written.clone(), written.clone()));
     }
     let options: Vec<String> = choices.iter().map(|(_, name)| name.clone()).collect();
-    let current = choices.iter().find(|(id, _)| *id == written).map_or(options[0].clone(), |(_, name)| name.clone());
+    let current = choices.iter().find(|(id, _)| *id == written).map_or_else(|| options.first().cloned().unwrap_or_default(), |(_, name)| name.clone());
     let select = Select::new("bot-model", &options)
         .label(t!("botpage_model"))
         .current(Some(current.as_str()))
@@ -191,7 +191,7 @@ pub(crate) fn effort(s: &Host, p: &Pal, f: &BotPanel) -> Option<El> {
     let mut choices: Vec<(Option<&'static str>, &'static str)> = vec![(None, t!("models_effort_default"))];
     choices.extend(names.iter().filter(|(e, _)| takes.iter().any(|t| t == e)).map(|(e, name)| (Some(*e), *name)));
     let options: Vec<String> = choices.iter().map(|(_, name)| (*name).to_owned()).collect();
-    let current = choices.iter().find(|(e, _)| e.map(str::to_owned) == f.effort).map_or(options[0].clone(), |(_, name)| (*name).to_owned());
+    let current = choices.iter().find(|(e, _)| e.map(str::to_owned) == f.effort).map_or_else(|| options.first().cloned().unwrap_or_default(), |(_, name)| (*name).to_owned());
     let select = Select::new("bot-effort", &options)
         .label(t!("bot_form_effort"))
         .current(Some(current.as_str()))

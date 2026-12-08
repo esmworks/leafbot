@@ -1,5 +1,7 @@
 //! The server's own backup: written while the server is open, checked, refused when damaged, and restored into an
 //! empty folder where the server opens with the same key, chat and messages.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use server::backup::{self, Seal};
 use std::path::Path;

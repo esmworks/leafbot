@@ -399,7 +399,7 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
     let prefs = s.prefs;
     let zooms: Vec<String> = ZOOMS.iter().map(|z| t!("settings_zoom_percent", value = (z * 100.0).round())).collect();
     let zoom = ZOOMS.iter().position(|z| (z - prefs.zoom).abs() < 0.001).unwrap_or(3);
-    let theme = choose(s, p, "theme", t!("settings_theme"), &themes, themes[theme], |s, chosen| {
+    let theme = choose(s, p, "theme", t!("settings_theme"), &themes, label_at(&themes, theme), |s, chosen| {
         if chosen == t!("settings_theme_system") {
             s.follow_system_theme()
         } else if chosen == t!("settings_theme_light") {
@@ -408,7 +408,7 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
             s.set_theme(true)
         }
     });
-    let width = choose(s, p, "chat-width", t!("settings_chat_width"), &widths, widths[prefs.width as usize], |s, chosen| {
+    let width = choose(s, p, "chat-width", t!("settings_chat_width"), &widths, label_at(&widths, prefs.width as usize), |s, chosen| {
         s.prefs.width = if chosen == t!("settings_width_wide") {
             ChatWidth::Wide
         } else if chosen == t!("settings_width_full") {
@@ -419,16 +419,16 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
         s.save_prefs();
     });
     let density =
-        choose(s, p, "density", t!("settings_sidebar"), &densities, densities[prefs.density as usize], |s, chosen| {
+        choose(s, p, "density", t!("settings_sidebar"), &densities, label_at(&densities, prefs.density as usize), |s, chosen| {
             s.prefs.density = if chosen == t!("settings_density_compact") { Density::Compact } else { Density::Comfortable };
             s.save_prefs();
         });
-    let zoom = choose(s, p, "zoom", t!("settings_zoom"), &zooms, &zooms[zoom], |s, chosen| {
+    let zoom = choose(s, p, "zoom", t!("settings_zoom"), &zooms, zooms.get(zoom).map_or("", String::as_str), |s, chosen| {
         let percent = chosen.trim_matches(|c: char| !c.is_ascii_digit()).parse::<f32>().unwrap_or(100.0);
         s.prefs.zoom = ZOOMS.iter().copied().find(|z| (z * 100.0).round() == percent).unwrap_or(1.0);
         s.save_prefs();
     });
-    let send = choose(s, p, "send-key", t!("settings_send"), &send_keys, send_keys[prefs.send as usize], |s, chosen| {
+    let send = choose(s, p, "send-key", t!("settings_send"), &send_keys, label_at(&send_keys, prefs.send as usize), |s, chosen| {
         s.prefs.send = if chosen == t!("settings_send_mod") { SendKey::Mod } else { SendKey::Enter };
         s.save_prefs();
     });
@@ -437,7 +437,7 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
     let mut languages: Vec<&str> = vec![t!("settings_language_system")];
     languages.extend(crate::text::languages().iter().map(|l| l.label()));
     let shown = match prefs.language {
-        None => languages[0],
+        None => label_at(&languages, 0),
         Some(_) => crate::text::current().label(),
     };
     let language = choose(s, p, "language", t!("settings_language"), &languages, shown, |s, chosen| {
@@ -445,7 +445,7 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
         s.set_language(picked);
     });
     let turn_views = [t!("settings_turns_answer"), t!("settings_turns_all")];
-    let turns = choose(s, p, "turns", t!("settings_turns_while"), &turn_views, turn_views[prefs.all as usize], |s, chosen| {
+    let turns = choose(s, p, "turns", t!("settings_turns_while"), &turn_views, label_at(&turn_views, prefs.all as usize), |s, chosen| {
         s.prefs.all = chosen == t!("settings_turns_all");
         s.save_prefs();
         s.rebuild();
@@ -511,6 +511,11 @@ fn general(s: &Host, p: &Pal) -> Vec<El> {
 }
 
 /// A list of choices in a field, open while `key` is the open one; picking one closes it and runs `pick`.
+/// The option written at `at`; none shows as nothing chosen.
+fn label_at<'a>(options: &[&'a str], at: usize) -> &'a str {
+    options.get(at).copied().unwrap_or_default()
+}
+
 fn choose<O: AsRef<str>>(
     s: &Host,
     p: &Pal,

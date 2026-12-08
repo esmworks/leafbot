@@ -2,6 +2,8 @@
 //! coming in with the account's tickets, invites and role changes passed on to the account, and access ending when
 //! the account's access counter rises or it forgets the server. The account is played by a stand-in that answers its
 //! host routes as the real one does.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

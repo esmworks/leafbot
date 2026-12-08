@@ -78,12 +78,12 @@ static SAVED: LazyLock<Mutex<Saved>> =
 
 /// The account as kept now.
 pub(crate) fn saved() -> Saved {
-    SAVED.lock().unwrap().clone()
+    SAVED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 /// Changes what is kept and writes it.
 pub(crate) fn update(change: impl FnOnce(&mut Saved)) -> std::io::Result<Saved> {
-    let mut saved = SAVED.lock().unwrap();
+    let mut saved = SAVED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     change(&mut saved);
     if let Some(file) = file() {
         crate::servers::write_private(&file, &saved.render())?;

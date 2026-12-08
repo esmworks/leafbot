@@ -1,5 +1,7 @@
 //! Tables: a bot defines typed tables and reads, adds, changes and deletes rows with MCP tools; it reaches only its own
 //! tables, and the person sees them and may delete one.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

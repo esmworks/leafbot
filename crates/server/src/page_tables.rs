@@ -126,11 +126,11 @@ pub async fn add(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath(token)
         Ok(b) => b,
         Err(r) => return r,
     };
-    let t = match table(&app, &owner, &bot, body["table"].as_str()).await {
+    let t = match table(&app, &owner, &bot, body.get("table").and_then(Value::as_str)).await {
         Ok(t) => t,
         Err(r) => return r,
     };
-    match tables::add_checked(&app, &t, std::slice::from_ref(&body["values"])).await {
+    match tables::add_checked(&app, &t, std::slice::from_ref(body.get("values").unwrap_or(&Value::Null))).await {
         Ok(ids) => answer(StatusCode::OK, json!({ "id": ids.first() })),
         Err(e) => failed(e),
     }
@@ -146,14 +146,14 @@ pub async fn update(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath(tok
         Ok(b) => b,
         Err(r) => return r,
     };
-    let t = match table(&app, &owner, &bot, body["table"].as_str()).await {
+    let t = match table(&app, &owner, &bot, body.get("table").and_then(Value::as_str)).await {
         Ok(t) => t,
         Err(r) => return r,
     };
-    let Some(id) = body["id"].as_str().filter(|i| !i.is_empty()) else {
+    let Some(id) = body.get("id").and_then(Value::as_str).filter(|i| !i.is_empty()) else {
         return refused(StatusCode::BAD_REQUEST, "Name the row by its id.");
     };
-    match tables::update_checked(&app, &t, id, &body["values"]).await {
+    match tables::update_checked(&app, &t, id, body.get("values").unwrap_or(&Value::Null)).await {
         Ok(true) => answer(StatusCode::OK, json!({})),
         Ok(false) => refused(StatusCode::NOT_FOUND, format!("The table {} has no row {id}.", t.name)),
         Err(e) => failed(e),
@@ -170,11 +170,11 @@ pub async fn delete(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath(tok
         Ok(b) => b,
         Err(r) => return r,
     };
-    let t = match table(&app, &owner, &bot, body["table"].as_str()).await {
+    let t = match table(&app, &owner, &bot, body.get("table").and_then(Value::as_str)).await {
         Ok(t) => t,
         Err(r) => return r,
     };
-    let Some(id) = body["id"].as_str().filter(|i| !i.is_empty()) else {
+    let Some(id) = body.get("id").and_then(Value::as_str).filter(|i| !i.is_empty()) else {
         return refused(StatusCode::BAD_REQUEST, "Name the row by its id.");
     };
     match tables::delete_checked(&app, &t, &[id]).await {

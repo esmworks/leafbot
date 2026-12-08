@@ -53,7 +53,7 @@ pub fn part(s: &Host, p: &Pal, body: &str) -> Option<El> {
 
 /// A card that asks one question with options, of which one is chosen: answered with a press on an option.
 pub fn pressable(card: &Card) -> bool {
-    matches!(&card.spec, CardSpec::Question { questions } if questions.len() == 1 && !questions[0].secret && !questions[0].multiple && !questions[0].options.is_empty())
+    matches!(&card.spec, CardSpec::Question { questions } if matches!(questions.as_slice(), [q] if !q.secret && !q.multiple && !q.options.is_empty()))
 }
 
 /// The letter an option goes by: A, B, C…; past Z, its number.
@@ -204,7 +204,7 @@ fn question(s: &Host, p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: C
     } else if card.state == CardState::Answered {
         for (i, v) in chosen.iter().enumerate() {
             let at = q.options.iter().position(|o| &o.id == v);
-            let label = at.map_or(v.clone(), |i| q.options[i].label.clone());
+            let label = at.and_then(|i| q.options.get(i)).map_or(v.clone(), |o| o.label.clone());
             let mark = match at {
                 Some(i) => letter_badge(p, i, &label, color),
                 None => badge_pen(p),
@@ -303,7 +303,7 @@ fn toggle(values: &mut Vec<CardValue>, question: &str, option: &str, many: bool)
             values.len() - 1
         }
     };
-    let chosen = &mut values[at].values;
+    let Some(CardValue { values: chosen, .. }) = values.get_mut(at) else { return };
     match chosen.iter().position(|o| o == option) {
         Some(i) if many => _ = chosen.remove(i),
         Some(_) => {}
@@ -330,7 +330,7 @@ fn send_picks(s: &mut Host, card: &str) {
         let values: Vec<CardValue> = fields
             .iter()
             .map(|f| CardValue { id: f.id.clone(), values: vec![form_value(s, card, f)] })
-            .filter(|v| !v.values[0].is_empty())
+            .filter(|v| v.values.first().is_some_and(|value| !value.is_empty()))
             .collect();
         // What was written stays until the card is answered: a form the server refuses can be put right and sent again.
         s.answer_card(card.to_owned(), values);

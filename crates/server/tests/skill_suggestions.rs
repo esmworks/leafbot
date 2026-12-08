@@ -1,5 +1,7 @@
 //! A bot proposes a skill with `skill_propose`; nothing reaches its folder until the person accepts, and only the
 //! person it worked for, who may change the bot, is asked.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

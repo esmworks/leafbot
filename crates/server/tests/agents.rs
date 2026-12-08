@@ -1,6 +1,8 @@
 //! Bots on the other coding agents (here `opencode`): made and moved to through the API, answered by a script that
 //! speaks the Agent Client Protocol in place of the agent, and their models listed from its session options.
 //! The server runs the script engine for `claude` bots; these engines do not depend on that choice.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

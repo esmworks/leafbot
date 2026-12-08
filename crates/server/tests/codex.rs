@@ -1,6 +1,8 @@
 //! Bots on the `codex` engine: made and moved to through the API, answered by `codex app-server` (a script that
 //! speaks its protocol stands in for it), and their models listed from it. The server runs the script engine for
 //! `claude` bots; the codex engine does not depend on that choice.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

@@ -54,12 +54,12 @@ impl Api {
     }
 
     pub fn endpoint(&self) -> Endpoint {
-        self.endpoint.read().unwrap().clone()
+        self.endpoint.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     /// Sends this and every clone's later requests to `endpoint`, as when the server came back on another port.
     pub fn set_endpoint(&self, endpoint: Endpoint) {
-        *self.endpoint.write().unwrap() = endpoint;
+        *self.endpoint.write().unwrap_or_else(std::sync::PoisonError::into_inner) = endpoint;
     }
 
     /// The language the server's error texts come in (`en`, `tr`), as the app shows its own.
@@ -806,7 +806,7 @@ impl Api {
     /// Sends a test notice to the person's phones; how many took it.
     pub async fn push_test(&self) -> anyhow::Result<u32> {
         let v: serde_json::Value = self.call(self.http.post(self.url("/api/push/test"))).await?;
-        Ok(v["sent"].as_u64().unwrap_or(0) as u32)
+        Ok(v.get("sent").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32)
     }
 
     /// A short-lived code a phone trades for a session of its own; its link goes in a QR code.
@@ -898,7 +898,7 @@ impl Api {
     }
 
     fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.endpoint.read().unwrap().base)
+        format!("{}{path}", self.endpoint.read().unwrap_or_else(std::sync::PoisonError::into_inner).base)
     }
 
     async fn call<T: serde::de::DeserializeOwned>(&self, req: reqwest::RequestBuilder) -> anyhow::Result<T> {
@@ -915,7 +915,7 @@ impl Api {
             Some(tag) => req.header(reqwest::header::ACCEPT_LANGUAGE, tag),
             None => req,
         };
-        let key = self.endpoint.read().unwrap().key.clone();
+        let key = self.endpoint.read().unwrap_or_else(std::sync::PoisonError::into_inner).key.clone();
         let res = req.bearer_auth(key).send().await?;
         if res.status().is_success() {
             return Ok(res);

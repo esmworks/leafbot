@@ -26,10 +26,12 @@ pub fn kept(parts: &[Part], running: bool) -> Vec<bool> {
         })
         .collect();
     let words = |p: &Part| matches!(p, Part::Text { text } if !text.trim().is_empty());
-    if !running && !parts.iter().zip(&keep).any(|(p, k)| *k && words(p)) {
-        if let Some(last) = parts.iter().rposition(words) {
-            keep[last] = true;
-        }
+    if !running
+        && !parts.iter().zip(&keep).any(|(p, k)| *k && words(p))
+        && let Some(last) = parts.iter().rposition(words)
+        && let Some(k) = keep.get_mut(last)
+    {
+        *k = true;
     }
     keep
 }

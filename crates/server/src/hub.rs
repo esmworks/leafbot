@@ -198,7 +198,7 @@ impl Hub {
         for r in sqlx::query("SELECT bot, person, level FROM bot_shares").fetch_all(&self.read).await? {
             owners.shares.entry(r.get(0)).or_default().push((r.get(1), ShareLevel::parse(r.get(2))));
         }
-        *self.owners.write().unwrap() = owners;
+        *self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner) = owners;
         Ok(())
     }
 
@@ -210,7 +210,7 @@ impl Hub {
 
     /// Whether `person` receives `msg`. The one place the access rule for the live feed lives.
     pub fn shows(&self, person: &str, msg: &ServerMsg) -> bool {
-        let owners = self.owners.read().unwrap();
+        let owners = self.owners.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let is = |map: &HashMap<String, String>, id: &str| map.get(id).is_some_and(|o| o == person);
         match msg {
             ServerMsg::Message { message, .. } => owners.sees(person, &message.chat),
@@ -326,7 +326,7 @@ impl Hub {
 
     /// What `person` may do with `bot`; none when it is neither theirs nor shared with them.
     pub fn use_of(&self, person: &str, bot: &str) -> Option<Use> {
-        self.owners.read().unwrap().use_of(person, bot)
+        self.owners.read().unwrap_or_else(std::sync::PoisonError::into_inner).use_of(person, bot)
     }
 
     /// Replaces who a bot is shared with. Those who lose it learn so; their chats with it stay.
@@ -350,7 +350,7 @@ impl Hub {
         let shown = write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Bot { rev, bot: updated.clone() }).await?;
         let gone = write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::BotUnshared { rev, id: bot.to_owned() }).await?;
         tx.commit().await?;
-        self.owners.write().unwrap().shares.insert(bot.to_owned(), shares.to_vec());
+        self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner).shares.insert(bot.to_owned(), shares.to_vec());
         let _ = self.tx.send(Arc::new(shown));
         let _ = self.tx.send(Arc::new(gone));
         Ok(updated)
@@ -374,11 +374,11 @@ impl Hub {
     }
 
     pub fn bot_owner(&self, id: &str) -> Option<String> {
-        self.owners.read().unwrap().bots.get(id).cloned()
+        self.owners.read().unwrap_or_else(std::sync::PoisonError::into_inner).bots.get(id).cloned()
     }
 
     pub fn group_owner(&self, id: &str) -> Option<String> {
-        self.owners.read().unwrap().groups.get(id).cloned()
+        self.owners.read().unwrap_or_else(std::sync::PoisonError::into_inner).groups.get(id).cloned()
     }
 
     /// The sealed key and the endpoint a person gave for a model provider.
@@ -561,7 +561,7 @@ impl Hub {
         }
         drop(inner);
         {
-            let mut owners = self.owners.write().unwrap();
+            let mut owners = self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner);
             for id in &ids {
                 owners.chats.remove(id);
                 owners.members.remove(id);
@@ -651,7 +651,7 @@ impl Hub {
         let e2 = write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
         tx.commit().await?;
         {
-            let mut owners = self.owners.write().unwrap();
+            let mut owners = self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner);
             owners.bots.insert(bot.id.clone(), owner.into());
             owners.chats.insert(chat.id.clone(), owner.into());
         }
@@ -835,7 +835,7 @@ impl Hub {
             .await?;
         let event = write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Group { rev, group: group.clone() }).await?;
         tx.commit().await?;
-        self.owners.write().unwrap().groups.insert(group.id.clone(), owner.into());
+        self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner).groups.insert(group.id.clone(), owner.into());
         let _ = self.tx.send(Arc::new(event));
         Ok(group)
     }
@@ -905,7 +905,7 @@ impl Hub {
         }
         events.push(write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::GroupDeleted { rev, id: id.into() }).await?);
         tx.commit().await?;
-        self.owners.write().unwrap().groups.remove(id);
+        self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner).groups.remove(id);
         for e in events {
             let _ = self.tx.send(Arc::new(e));
         }
@@ -924,7 +924,7 @@ impl Hub {
         insert_chat(&mut tx, owner, &chat, now_ms()).await?;
         let event = write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
         tx.commit().await?;
-        self.owners.write().unwrap().chats.insert(chat.id.clone(), owner.into());
+        self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner).chats.insert(chat.id.clone(), owner.into());
         let _ = self.tx.send(Arc::new(event));
         Ok(chat)
     }
@@ -932,14 +932,14 @@ impl Hub {
     /// Makes a group chat for `owner` with `bots` (at least one) and `people`, which the caller has checked. Each bot
     /// gets a session of its own.
     pub async fn create_group_chat(&self, owner: &str, title: &str, bots: &[String], people: &[String]) -> anyhow::Result<protocol::Chat> {
-        anyhow::ensure!(!bots.is_empty(), "a group chat needs a bot");
+        let Some(first_bot) = bots.first() else { anyhow::bail!("a group chat needs a bot") };
         let mut inner = self.inner.lock().await;
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
         let (id, now) = (new_id(), now_ms());
         sqlx::query("INSERT INTO chats (id, owner, bot, title, session_id, created_at, group_chat) VALUES (?, ?, ?, ?, ?, ?, 1)")
             .bind(&id)
             .bind(owner)
-            .bind(&bots[0])
+            .bind(first_bot)
             .bind(title)
             .bind(uuid::Uuid::new_v4().to_string())
             .bind(now)
@@ -960,7 +960,7 @@ impl Hub {
         let (chat, event) = chat_changed(&mut tx, &id, None).await?;
         tx.commit().await?;
         {
-            let mut owners = self.owners.write().unwrap();
+            let mut owners = self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner);
             owners.chats.insert(id.clone(), owner.into());
             owners.members.insert(id, people.to_vec());
         }
@@ -1016,7 +1016,7 @@ impl Hub {
             events.push(write_event(&mut tx, None, Some(person), |rev| ServerMsg::ChatsDeleted { rev, person: (*person).clone(), chats: gone }).await?);
         }
         tx.commit().await?;
-        self.owners.write().unwrap().members.insert(chat.to_owned(), people.to_vec());
+        self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner).members.insert(chat.to_owned(), people.to_vec());
         for event in events {
             let _ = self.tx.send(Arc::new(event));
         }
@@ -1099,7 +1099,7 @@ impl Hub {
 
     /// A member leaves a group chat: it is gone for them, as when the owner removes them.
     pub async fn leave_group_chat(&self, chat: &str, person: &str) -> anyhow::Result<()> {
-        let people: Vec<String> = self.owners.read().unwrap().members.get(chat).cloned().unwrap_or_default().into_iter().filter(|p| p != person).collect();
+        let people: Vec<String> = self.owners.read().unwrap_or_else(std::sync::PoisonError::into_inner).members.get(chat).cloned().unwrap_or_default().into_iter().filter(|p| p != person).collect();
         let bots: Vec<String> = sqlx::query_scalar("SELECT bot FROM group_chat_bots WHERE chat = ?").bind(chat).fetch_all(&self.read).await?;
         self.set_group_members(chat, &bots, &people).await?;
         Ok(())
@@ -1289,7 +1289,7 @@ impl Hub {
             events.push(write_message(&mut tx, &m).await?.1);
         }
         tx.commit().await?;
-        self.owners.write().unwrap().chats.insert(made.id.clone(), owner.into());
+        self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner).chats.insert(made.id.clone(), owner.into());
         for event in events {
             let _ = self.tx.send(Arc::new(event));
         }
@@ -1322,12 +1322,12 @@ impl Hub {
 
     /// Whether `person` may see what happens in `chat`. The one place the access rule lives.
     pub async fn can_see(&self, person: &str, chat: &str) -> bool {
-        self.owners.read().unwrap().sees(person, chat)
+        self.owners.read().unwrap_or_else(std::sync::PoisonError::into_inner).sees(person, chat)
     }
 
     /// Whether the chat is a group chat.
     pub fn is_group_chat(&self, chat: &str) -> bool {
-        self.owners.read().unwrap().members.contains_key(chat)
+        self.owners.read().unwrap_or_else(std::sync::PoisonError::into_inner).members.contains_key(chat)
     }
 
     /// `hello`, the saved changes after `since`, and the turns running now, followed by the live feed.
@@ -1494,7 +1494,7 @@ impl Hub {
                 insert_chat(&mut tx, owner, &chat, now_ms()).await?;
                 let event = write_event(&mut tx, Some(&chat.id), Some(owner), |rev| ServerMsg::Chat { rev, chat: chat.clone() }).await?;
                 tx.commit().await?;
-                self.owners.write().unwrap().chats.insert(chat.id.clone(), owner.into());
+                self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner).chats.insert(chat.id.clone(), owner.into());
                 let _ = self.tx.send(Arc::new(event));
                 chat.id
             }
@@ -1780,7 +1780,7 @@ impl Hub {
         if changed.rows_affected() == 0 {
             return Ok(None);
         }
-        let card = load_card(&mut tx, id).await?.expect("the card was just changed");
+        let card = load_card(&mut tx, id).await?.ok_or_else(|| anyhow::anyhow!("the card that was just changed is gone"))?;
         let event = write_event(&mut tx, Some(&card.chat), None, |rev| ServerMsg::Card { rev, card: Box::new(card.clone()) }).await?;
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
@@ -1808,7 +1808,7 @@ impl Hub {
         if done.rows_affected() == 0 {
             return Ok(None);
         }
-        let card = load_card(&mut tx, id).await?.expect("the card was just changed");
+        let card = load_card(&mut tx, id).await?.ok_or_else(|| anyhow::anyhow!("the card that was just changed is gone"))?;
         let event = write_event(&mut tx, Some(&card.chat), None, |rev| ServerMsg::Card { rev, card: Box::new(card.clone()) }).await?;
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
@@ -2083,7 +2083,7 @@ async fn expire_cards(conn: &mut SqliteConnection, chat: Option<&str>) -> anyhow
     let mut events = vec![];
     for id in ids {
         sqlx::query("UPDATE cards SET state = 'expired' WHERE id = ?").bind(&id).execute(&mut *tx).await?;
-        let card = load_card(&mut tx, &id).await?.expect("the card was just changed");
+        let card = load_card(&mut tx, &id).await?.ok_or_else(|| anyhow::anyhow!("the card that was just changed is gone"))?;
         events.push(write_event(&mut tx, Some(&card.chat), None, |rev| ServerMsg::Card { rev, card: Box::new(card.clone()) }).await?);
     }
     tx.commit().await?;

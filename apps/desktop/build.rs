@@ -5,6 +5,8 @@
 //! English is the source: a text another language lacks is shown in English. Turkish was the app's first language, so
 //! it must have every text, as English must. A key two areas both define, a key English does not have, or a text whose
 //! `{{placeholders}}` differ from English's stops the build, so a wrong text is a build error and not a blank.
+// A build script reports a failure by panicking; cargo shows its message and stops the build.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

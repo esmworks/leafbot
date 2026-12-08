@@ -60,16 +60,16 @@ impl Links {
             *n += 1;
             number = *n;
         });
-        self.latest.lock().unwrap().insert(bot.to_owned(), number);
+        self.latest.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(bot.to_owned(), number);
         number
     }
 
     fn is_latest(&self, bot: &str, number: u64) -> bool {
-        self.latest.lock().unwrap().get(bot) == Some(&number)
+        self.latest.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(bot) == Some(&number)
     }
 
     fn release(&self, bot: &str, number: u64) {
-        let mut latest = self.latest.lock().unwrap();
+        let mut latest = self.latest.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if latest.get(bot) == Some(&number) {
             latest.remove(bot);
         }

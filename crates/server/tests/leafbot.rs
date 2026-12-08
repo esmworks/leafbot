@@ -1,5 +1,7 @@
 //! Import from a Leaf Bot backup. No real backup is opened here: the test writes one in Leaf Bot's format (as its
 //! `services/backup.ts` writes it), with text sealed at rest the way its `db/sealed.ts` seals it.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

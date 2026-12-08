@@ -3,27 +3,31 @@
 
 use std::path::{Path, PathBuf};
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let check = std::env::args().any(|a| a == "--check");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let schema = protocol::schema();
     let mut stale = false;
-    let mut put = |path: PathBuf, text: String| {
+    let mut put = |path: PathBuf, text: String| -> std::io::Result<()> {
         if std::fs::read_to_string(&path).unwrap_or_default() == text {
-            return;
+            return Ok(());
         }
         if check {
             eprintln!("out of date: {}", path.display());
             stale = true;
         } else {
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, text).unwrap();
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&path, text)?;
             println!("wrote {}", path.display());
         }
+        Ok(())
     };
-    put(root.join("crates/protocol/schema.json"), serde_json::to_string_pretty(&schema).unwrap() + "\n");
-    put(root.join("apps/ios/OrbKit/Sources/OrbKit/Protocol.swift"), protocol::swift::swift(&schema));
+    put(root.join("crates/protocol/schema.json"), serde_json::to_string_pretty(&schema)? + "\n")?;
+    put(root.join("apps/ios/OrbKit/Sources/OrbKit/Protocol.swift"), protocol::swift::swift(&schema)?)?;
     if stale {
         std::process::exit(1);
     }
+    Ok(())
 }

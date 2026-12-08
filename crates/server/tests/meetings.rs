@@ -1,5 +1,7 @@
 //! Meetings: a person gives a transcript, their bot writes the minutes in a chat of the meeting's own, an action
 //! item becomes a task with one action, and the bots find what was said.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

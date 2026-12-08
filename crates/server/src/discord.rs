@@ -33,10 +33,10 @@ async fn rest(http: &reqwest::Client, base: &str, token: &str, method: reqwest::
     if (200..300).contains(&status) {
         return Ok(v);
     }
-    let why = v["message"].as_str().map(str::to_owned).unwrap_or_else(|| format!("HTTP {status}"));
+    let why = v.get("message").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| format!("HTTP {status}"));
     Err(match status {
         401 => CallError::Gone(why),
-        429 => CallError::Wait(v["retry_after"].as_f64().unwrap_or(5.0).ceil().clamp(1.0, 60.0) as u64),
+        429 => CallError::Wait(v.get("retry_after").and_then(Value::as_f64).unwrap_or(5.0).ceil().clamp(1.0, 60.0) as u64),
         _ => CallError::Other(why),
     })
 }
@@ -44,8 +44,8 @@ async fn rest(http: &reqwest::Client, base: &str, token: &str, method: reqwest::
 /// Checks the token and names the bot it belongs to.
 pub(crate) async fn probe(app: &App, token: &str) -> Result<Account, CallError> {
     let me = rest(&app.http, &app.chatapps.base(Kind::Discord), token, reqwest::Method::GET, "/users/@me", None).await?;
-    let id = me["id"].as_str().ok_or_else(|| CallError::Other("Discord named no bot".into()))?;
-    Ok(Account { id: id.to_owned(), name: me["username"].as_str().unwrap_or(id).to_owned() })
+    let id = me.get("id").and_then(Value::as_str).ok_or_else(|| CallError::Other("Discord named no bot".into()))?;
+    Ok(Account { id: id.to_owned(), name: me.get("username").and_then(Value::as_str).unwrap_or(id).to_owned() })
 }
 
 pub(crate) async fn say(app: &App, token: &str, channel: &str, text: &str) -> Result<(), CallError> {
@@ -149,15 +149,15 @@ async fn session(app: &Arc<App>, link: &Link, resume: &mut Resume, stopping: &mu
         Some(url) => url.clone(),
         None => {
             let g = rest(&app.http, &base, &link.token, reqwest::Method::GET, "/gateway/bot", None).await?;
-            g["url"].as_str().ok_or_else(|| CallError::Other("Discord gave no gateway address".into()))?.to_owned()
+            g.get("url").and_then(Value::as_str).ok_or_else(|| CallError::Other("Discord gave no gateway address".into()))?.to_owned()
         }
     };
     let (mut ws, _) = tokio_tungstenite::connect_async(format!("{}/?v=10&encoding=json", url.trim_end_matches('/'))).await.map_err(|e| CallError::Other(e.to_string()))?;
     let Some(Ok(hello)) = frame(&mut ws, stopping).await else { return Ok(()) };
-    if hello["op"] != 10 {
+    if hello.get("op").and_then(Value::as_i64) != Some(10) {
         return Err(CallError::Other("Discord did not say hello".into()));
     }
-    let every = Duration::from_millis(hello["d"]["heartbeat_interval"].as_u64().unwrap_or(41_250).max(100));
+    let every = Duration::from_millis(hello.pointer("/d/heartbeat_interval").and_then(Value::as_u64).unwrap_or(41_250).max(100));
     let first = every.mul_f64(rand::random::<f64>());
     let send = |v: Value| Message::text(v.to_string());
     let hand = match (&resume.session, resume.seq) {
@@ -190,21 +190,21 @@ async fn session(app: &Arc<App>, link: &Link, resume: &mut Resume, stopping: &mu
                 None => return Ok(()),
             },
         };
-        if let Some(s) = v["s"].as_i64() {
+        if let Some(s) = v.get("s").and_then(Value::as_i64) {
             resume.seq = Some(s);
         }
-        match v["op"].as_i64() {
-            Some(0) => match v["t"].as_str() {
+        match v.get("op").and_then(Value::as_i64) {
+            Some(0) => match v.get("t").and_then(Value::as_str) {
                 Some("READY") => {
-                    resume.session = v["d"]["session_id"].as_str().map(str::to_owned);
-                    resume.url = v["d"]["resume_gateway_url"].as_str().map(str::to_owned);
+                    resume.session = v.pointer("/d/session_id").and_then(Value::as_str).map(str::to_owned);
+                    resume.url = v.pointer("/d/resume_gateway_url").and_then(Value::as_str).map(str::to_owned);
                     if had_error {
                         had_error = false;
                         set_error(app, &link.bot, Kind::Discord, None).await;
                     }
                 }
                 Some("MESSAGE_CREATE") => {
-                    if let Some(dm) = direct_message(&v["d"])
+                    if let Some(dm) = direct_message(v.get("d").unwrap_or(&Value::Null))
                         && let Err(e) = handle(app, &link.bot, Kind::Discord, &dm).await
                     {
                         tracing::warn!(bot = link.bot, "cannot take a Discord message: {e:#}");
@@ -219,14 +219,14 @@ async fn session(app: &Arc<App>, link: &Link, resume: &mut Resume, stopping: &mu
             }
             Some(7) => return Ok(()),
             Some(9) => {
-                if v["d"] != true {
+                if v.get("d").and_then(Value::as_bool) != Some(true) {
                     *resume = Resume::default();
                 }
                 // Discord asks for a pause of one to five seconds before the next identify.
                 return Err(CallError::Wait(1 + (rand::random::<u8>() % 5) as u64));
             }
             Some(11) => acked = true,
-            Some(-1) => return closed(resume, v["code"].as_u64()),
+            Some(-1) => return closed(resume, v.get("code").and_then(Value::as_u64)),
             _ => {}
         }
     }
@@ -248,17 +248,17 @@ fn closed(resume: &mut Resume, code: Option<u64>) -> Result<(), CallError> {
 
 /// A person's direct message to the bot; nothing for a bot's messages, those of a server, and system messages.
 fn direct_message(d: &Value) -> Option<Dm> {
-    if !d["guild_id"].is_null() || d["author"]["bot"].as_bool() == Some(true) || !matches!(d["type"].as_i64().unwrap_or(0), 0 | 19) {
+    if !d.get("guild_id").is_none_or(Value::is_null) || d.pointer("/author/bot").and_then(Value::as_bool) == Some(true) || !matches!(d.get("type").and_then(Value::as_i64).unwrap_or(0), 0 | 19) {
         return None;
     }
-    let author = &d["author"];
+    let author = d.get("author").unwrap_or(&Value::Null);
     Some(Dm {
-        user: author["id"].as_str()?.to_owned(),
-        user_name: author["global_name"].as_str().or_else(|| author["username"].as_str()).map(str::to_owned),
-        channel: d["channel_id"].as_str()?.to_owned(),
-        id: d["id"].as_str()?.to_owned(),
-        text: d["content"].as_str().unwrap_or_default().to_owned(),
-        has_media: d["attachments"].as_array().is_some_and(|a| !a.is_empty()),
+        user: author.get("id").and_then(Value::as_str)?.to_owned(),
+        user_name: author.get("global_name").and_then(Value::as_str).or_else(|| author.get("username").and_then(Value::as_str)).map(str::to_owned),
+        channel: d.get("channel_id").and_then(Value::as_str)?.to_owned(),
+        id: d.get("id").and_then(Value::as_str)?.to_owned(),
+        text: d.get("content").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        has_media: d.get("attachments").and_then(Value::as_array).is_some_and(|a| !a.is_empty()),
         service_url: None,
     })
 }

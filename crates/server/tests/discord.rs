@@ -2,6 +2,8 @@
 //! message; that account's words reach the bot like the app's, the answers go back once, strangers are not read, a
 //! message Discord sends twice starts one turn, a dropped session is resumed, and a revoked token stops the listener.
 //! Discord is played by a small server: the REST API over HTTP and the Gateway over a WebSocket.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

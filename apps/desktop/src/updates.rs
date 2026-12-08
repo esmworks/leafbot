@@ -368,7 +368,7 @@ fn relaunch(app: &Path) {
 
 /// Called after the window has gone: a version that was ready replaces the app, which the next start opens.
 pub fn install_on_quit() {
-    let Some((app, staged)) = STAGED.lock().unwrap().take() else { return };
+    let Some((app, staged)) = STAGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() else { return };
     if let Err(e) = install(&app, &staged, &work_dir()) {
         eprintln!("openrustbot-desktop: the update was not installed: {e}");
     }
@@ -377,13 +377,13 @@ pub fn install_on_quit() {
 /// Stops the server this app started and waits for it, so the new app starts the new server instead of joining the
 /// old one.
 async fn stop_local_server() {
-    let Some(pid) = *crate::STARTED.lock().unwrap() else { return };
+    let Some(pid) = *crate::STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) else { return };
     client::local::stop(pid);
     let until = std::time::Instant::now() + STOP_WITHIN;
     while client::local::alive(pid) && std::time::Instant::now() < until {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    let mut started = crate::STARTED.lock().unwrap();
+    let mut started = crate::STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if *started == Some(pid) {
         *started = None;
     }
@@ -452,7 +452,7 @@ impl Host {
             Event::Downloaded(Err(why)) => self.updates.stage = Stage::Failed(why),
             Event::Downloaded(Ok((version, staged))) => {
                 if let Some(Place::Here { app, .. }) = &self.updates.place {
-                    *STAGED.lock().unwrap() = Some((app.clone(), staged));
+                    *STAGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((app.clone(), staged));
                     self.updates.stage = Stage::Ready(version.clone());
                     self.ask_restart(&version);
                 } else {
@@ -460,7 +460,7 @@ impl Host {
                 }
             }
             Event::Installed => {
-                STAGED.lock().unwrap().take();
+                STAGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
                 if let Some(quit) = QUIT.get() {
                     quit();
                 }
@@ -498,12 +498,12 @@ impl Host {
 
     pub(crate) fn restart_for_update(&mut self) {
         let Stage::Ready(version) = self.updates.stage.clone() else { return };
-        let Some((app, staged)) = STAGED.lock().unwrap().clone() else { return };
+        let Some((app, staged)) = STAGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else { return };
         self.updates.stage = Stage::Installing(version);
         self.spawn(async move {
             // Held until the app has quit: the feed must not start the server again from the new bundle meanwhile.
             let hold = crate::RESTARTING.lock().await;
-            let had_server = crate::STARTED.lock().unwrap().is_some();
+            let had_server = crate::STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some();
             stop_local_server().await;
             let installed = {
                 let (app, staged) = (app.clone(), staged.clone());
@@ -519,7 +519,7 @@ impl Host {
                     if had_server {
                         let data = crate::local_data_dir();
                         if let Ok(local) = client::local::join_or_start(&data, &client::local::server_bin(), &[]).await {
-                            *crate::STARTED.lock().unwrap() = local.stop_on_quit;
+                            *crate::STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = local.stop_on_quit;
                         }
                     }
                     drop(hold);

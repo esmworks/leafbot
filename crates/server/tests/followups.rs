@@ -1,5 +1,7 @@
 //! Follow-ups: a bot keeps one for itself with an MCP tool, is woken once in the same chat at its time, and the
 //! person sees and drops a bot's open ones. They are not routines.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

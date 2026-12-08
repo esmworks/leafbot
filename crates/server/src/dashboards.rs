@@ -300,7 +300,7 @@ async fn work_out(app: &App, owner: &str, bot: &str, specs: &[Spec]) -> anyhow::
             };
             read.insert(key.clone(), found);
         }
-        out.push(match &read[&key] {
+        out.push(match read.get(&key).and_then(Option::as_ref) {
             Some((table, rows)) => compute(spec, table, rows, today()).unwrap_or_else(|_| gone(spec)),
             None => gone(spec),
         });
@@ -463,8 +463,8 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 }
             };
             let same = |s: &Spec| s.title.trim().to_lowercase() == spec.title.trim().to_lowercase();
-            let replaced = if let Some(at) = specs.iter().position(same) {
-                specs[at] = spec;
+            let replaced = if let Some(slot) = specs.iter_mut().find(|s| same(s)) {
+                *slot = spec;
                 true
             } else {
                 if specs.len() >= TILES_MAX {

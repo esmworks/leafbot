@@ -243,7 +243,7 @@ mod imp {
                 content.addSubview(&view);
                 *slot = Some(Pane { view, delegate, rect: None, shown: false });
             }
-            let pane = slot.as_mut().unwrap();
+            let Some(pane) = slot.as_mut() else { return };
             *pane.delegate.ivars().origin.borrow_mut() = origin.to_owned();
             load(&pane.view);
             // The place for it is where the last page stood until it reports otherwise.

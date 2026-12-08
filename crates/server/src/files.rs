@@ -157,7 +157,7 @@ pub async fn hand_to_agent(app: &App, bot: &str, owner: &str, files: &[(FileInfo
     for (info, path) in files {
         let rel = Path::new("attachments").join(owner).join(&info.id).join(&info.name);
         let to = app.config.data_dir.join("workspaces").join(bot).join(&rel);
-        tokio::fs::create_dir_all(to.parent().expect("a file has a folder")).await?;
+        tokio::fs::create_dir_all(anyhow::Context::context(to.parent(), "a file has no folder")?).await?;
         if !tokio::fs::try_exists(&to).await? {
             tokio::fs::copy(path, &to).await?;
         }

@@ -57,7 +57,7 @@ pub async fn call(app: &App, bot: &str, args: &Value) -> anyhow::Result<String> 
                 Some(url) => {
                     s.quiet().await?;
                     let r = s.call("Page.navigate", json!({ "url": url })).await?;
-                    if let Some(e) = r["errorText"].as_str() {
+                    if let Some(e) = r.get("errorText").and_then(Value::as_str) {
                         bail!("The tab was opened, but the page could not be: {e}");
                     }
                     s.settle(Duration::ZERO).await?
@@ -81,10 +81,10 @@ pub async fn call(app: &App, bot: &str, args: &Value) -> anyhow::Result<String> 
             let tab = pick(&all, index)?.clone();
             if tab.id == s.target {
                 // Over the connection to another tab: the one closed takes its own connection with it.
-                match all.iter().rposition(|t| t.id != tab.id) {
-                    Some(i) => {
-                        let _ = s.call("Target.activateTarget", json!({ "targetId": all[i].id })).await;
-                        s.drive(app, bot, &all[i].id).await?;
+                match all.iter().rev().find(|t| t.id != tab.id) {
+                    Some(other) => {
+                        let _ = s.call("Target.activateTarget", json!({ "targetId": other.id })).await;
+                        s.drive(app, bot, &other.id).await?;
                     }
                     None => {
                         create(s, app, bot).await?;
@@ -119,7 +119,7 @@ struct Tab {
 /// close. The browser's own pages (its tools, its extensions) are left out.
 async fn tabs(s: &mut Session) -> anyhow::Result<Vec<Tab>> {
     let r = s.call("Target.getTargets", json!({})).await?;
-    let found = pages(&r["targetInfos"]);
+    let found = pages(r.get("targetInfos").unwrap_or(&Value::Null));
     Ok(ordered(&mut s.tabs, found))
 }
 
@@ -172,7 +172,7 @@ fn pick(all: &[Tab], index: Option<u64>) -> anyhow::Result<&Tab> {
 /// Opens an empty tab that the bot keeps, and goes on in it.
 async fn create(s: &mut Session, app: &App, bot: &str) -> anyhow::Result<String> {
     let r = s.call("Target.createTarget", json!({ "url": "about:blank" })).await?;
-    let id = r["targetId"].as_str().context("The browser did not open a tab")?.to_owned();
+    let id = r.get("targetId").and_then(Value::as_str).context("The browser did not open a tab")?.to_owned();
     s.keep_tab(&id, true);
     s.drive(app, bot, &id).await?;
     Ok(id)

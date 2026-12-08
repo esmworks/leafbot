@@ -1,5 +1,7 @@
 //! The catalog: read in the app's language, and every ready-made bot made into a bot with its skills in its folder,
 //! its routines switched off and, for the ones that lead others, the manager's reach.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

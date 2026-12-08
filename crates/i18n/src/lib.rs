@@ -133,7 +133,8 @@ impl Text {
         match self {
             Text::Raw(s) => s.clone(),
             Text::Key(key, values) => {
-                let mut out = locale.table()[*key as usize].to_owned();
+                // build.rs writes every table with one entry per key, so the fallback only guards a broken build.
+                let mut out = locale.table().get(*key as usize).copied().unwrap_or_default().to_owned();
                 for (name, value) in values {
                     out = out.replace(&format!("{{{name}}}"), value);
                 }

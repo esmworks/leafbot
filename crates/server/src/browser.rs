@@ -266,7 +266,7 @@ impl Session {
             self.loaded = true;
         }
         if event["method"] == "Page.fileChooserOpened" {
-            self.chooser = event["params"]["backendNodeId"].as_i64();
+            self.chooser = event.pointer("/params/backendNodeId").and_then(Value::as_i64);
         }
         if let Some(step) = &mut self.step {
             step.note(event, Instant::now());
@@ -289,8 +289,8 @@ impl Session {
                     let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else { continue };
                     if v.get("id").is_none() {
                         self.note(&v);
-                        if v["method"] == "Page.javascriptDialogOpening" {
-                            self.answer_dialog(&v["params"]).await?;
+                        if v.get("method").and_then(Value::as_str) == Some("Page.javascriptDialogOpening") {
+                            self.answer_dialog(v.get("params").unwrap_or(&Value::Null)).await?;
                         }
                     }
                     return Ok(Some(v));
@@ -312,8 +312,10 @@ impl Session {
             None => (matches!(kind.as_str(), "alert" | "beforeunload"), None),
         };
         let mut params = json!({ "accept": accept });
-        if let Some(t) = &text {
-            params["promptText"] = json!(t);
+        if let Some(t) = &text
+            && let Some(o) = params.as_object_mut()
+        {
+            o.insert("promptText".to_owned(), json!(t));
         }
         self.next_id += 1;
         let msg = json!({ "id": self.next_id, "method": "Page.handleJavaScriptDialog", "params": params }).to_string();
@@ -350,11 +352,11 @@ impl Session {
                     self.broken = true;
                     bail!("The browser did not answer {method} in {} seconds.", CALL.as_secs());
                 }
-                Some(v) if v["id"].as_u64() == Some(id) => {
+                Some(v) if v.get("id").and_then(Value::as_u64) == Some(id) => {
                     if let Some(e) = v.get("error") {
                         bail!("{method} failed: {}", e["message"].as_str().unwrap_or("unknown error"));
                     }
-                    return Ok(v["result"].clone());
+                    return Ok(v.get("result").cloned().unwrap_or(Value::Null));
                 }
                 Some(_) => {}
             }
@@ -365,9 +367,9 @@ impl Session {
     pub(crate) async fn eval(&mut self, expression: &str) -> anyhow::Result<String> {
         let r = self.call("Runtime.evaluate", json!({ "expression": expression, "returnByValue": true, "awaitPromise": true })).await?;
         if let Some(e) = r.get("exceptionDetails") {
-            bail!("The page script failed: {}", e["exception"]["description"].as_str().or(e["text"].as_str()).unwrap_or("error"));
+            bail!("The page script failed: {}", e.pointer("/exception/description").and_then(Value::as_str).or(e.get("text").and_then(Value::as_str)).unwrap_or("error"));
         }
-        Ok(match &r["result"]["value"] {
+        Ok(match r.pointer("/result/value").unwrap_or(&Value::Null) {
             Value::String(s) => s.clone(),
             Value::Null => String::new(),
             other => other.to_string(),
@@ -422,7 +424,7 @@ impl Session {
         self.eval("1").await?;
         self.loaded = false;
         let tree = self.call("Page.getFrameTree", json!({})).await?;
-        let top = tree["frameTree"]["frame"]["id"].as_str().unwrap_or_default().to_owned();
+        let top = tree.pointer("/frameTree/frame/id").and_then(Value::as_str).unwrap_or_default().to_owned();
         self.call("Network.enable", json!({})).await?;
         self.step = Some(StepRequests::new(top, Instant::now()));
         Ok(())
@@ -682,7 +684,7 @@ pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&m
     if slot.session.is_none() {
         slot.session = Some(if desktop { launch_desktop(app, bot).await? } else { launch(app, bot).await? });
     }
-    let session = slot.session.as_mut().expect("just started");
+    let Some(session) = slot.session.as_mut() else { bail!("The browser did not start.") };
     session.last_used = Instant::now();
     let done = work(session).await;
     let now = Instant::now();
@@ -695,7 +697,7 @@ pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&m
     session.last_used = Instant::now();
     slot.hidden.retain(|(_, until)| *until > now);
     slot.hidden.extend(typed);
-    let session = slot.session.as_mut().expect("still there");
+    let Some(session) = slot.session.as_mut() else { bail!("The browser session was lost.") };
     if session.broken
         && let Some(dead) = slot.session.take()
     {
@@ -759,7 +761,7 @@ pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String
     let mut read = read_page(s).await?;
     let mut checked = s.eval(crate::browser_check::DETECT).await? == "true";
     // A check that clears by itself is given a few seconds before anyone is asked.
-    if checked && crate::browser_check::clears_by_itself(read["title"].as_str().unwrap_or("")) {
+    if checked && crate::browser_check::clears_by_itself(read.get("title").and_then(Value::as_str).unwrap_or("")) {
         let end = Instant::now() + crate::browser_check::SELF_CLEARING;
         while checked && Instant::now() < end {
             s.pump(Duration::from_secs(1)).await?;
@@ -832,7 +834,8 @@ fn render(read: &Value) -> String {
     out
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use std::ffi::OsString;

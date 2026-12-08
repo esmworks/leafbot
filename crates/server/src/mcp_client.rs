@@ -60,7 +60,7 @@ pub async fn initialize(client: &reqwest::Client, remote: &Remote) -> Result<Ses
     });
     let (result, id) = post(client, remote, None, "initialize", Some(params)).await?;
     let result = result.ok_or_else(|| Failure::Other("the server did not answer initialize".into()))?;
-    let version = result["protocolVersion"].as_str().unwrap_or(VERSION).to_owned();
+    let version = result.get("protocolVersion").and_then(Value::as_str).unwrap_or(VERSION).to_owned();
     let session = Session { id, version };
     post(client, remote, Some(&session), "notifications/initialized", None).await?;
     Ok(session)
@@ -74,10 +74,10 @@ pub async fn list_tools(client: &reqwest::Client, remote: &Remote, session: &Ses
         let params = cursor.as_ref().map(|c| json!({ "cursor": c }));
         let (result, _) = post(client, remote, Some(session), "tools/list", params).await?;
         let result = result.unwrap_or_default();
-        if let Some(list) = result["tools"].as_array() {
+        if let Some(list) = result.get("tools").and_then(Value::as_array) {
             tools.extend(list.iter().cloned());
         }
-        match result["nextCursor"].as_str() {
+        match result.get("nextCursor").and_then(Value::as_str) {
             Some(c) if !c.is_empty() => cursor = Some(c.to_owned()),
             _ => break,
         }
@@ -102,12 +102,14 @@ async fn post(
 ) -> Result<(Option<Value>, Option<String>), Failure> {
     let notification = method.starts_with("notifications/");
     let mut body = json!({ "jsonrpc": "2.0", "method": method });
-    if let Some(p) = params {
-        body["params"] = p;
-    }
     let id = rand::random::<u32>() as u64;
-    if !notification {
-        body["id"] = json!(id);
+    if let Some(obj) = body.as_object_mut() {
+        if let Some(p) = params {
+            obj.insert("params".into(), p);
+        }
+        if !notification {
+            obj.insert("id".into(), json!(id));
+        }
     }
     let mut req = client
         .post(remote.url.clone())

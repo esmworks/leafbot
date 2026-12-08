@@ -81,6 +81,7 @@ struct FileSkill {
     body: Two,
 }
 
+#[expect(clippy::expect_used, reason = "catalog.json is embedded and a test parses it, so the parse cannot fail in a build that passed")]
 fn file() -> &'static File {
     static FILE: OnceLock<File> = OnceLock::new();
     FILE.get_or_init(|| serde_json::from_str(include_str!("../catalog.json")).expect("catalog.json is checked by its test"))

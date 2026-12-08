@@ -85,7 +85,7 @@ impl Link {
         let mut child = cmd.spawn().map_err(|e| crate::cannot_start(l.bin, e))?;
 
         let record = Recorder::open(l.transcript);
-        let mut stdin = child.stdin.take().unwrap();
+        let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("the agent process has no piped stdin"))?;
         let (to_cli, mut from_driver) = mpsc::unbounded_channel::<String>();
         let rec = record.clone();
         let hide = l.hide;
@@ -102,7 +102,7 @@ impl Link {
             }
         });
         let (line_tx, lines) = mpsc::channel(1024);
-        let stdout = child.stdout.take().unwrap();
+        let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("the agent process has no piped stdout"))?;
         tokio::spawn(async move {
             let mut reader = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = reader.next_line().await {
@@ -114,11 +114,11 @@ impl Link {
         });
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
         let tail = stderr.clone();
-        let err = child.stderr.take().unwrap();
+        let err = child.stderr.take().ok_or_else(|| anyhow::anyhow!("the agent process has no piped stderr"))?;
         tokio::spawn(async move {
             let mut reader = BufReader::new(err).lines();
             while let Ok(Some(line)) = reader.next_line().await {
-                let mut t = tail.lock().unwrap();
+                let mut t = tail.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if t.len() == 20 {
                     t.pop_front();
                 }
@@ -171,13 +171,13 @@ impl Link {
     /// Whether the process has ended; nothing reads its output while no turn runs, so its end is seen only here.
     pub fn try_exited(&mut self) -> Option<Exit> {
         let status = self.child.try_wait().ok().flatten()?;
-        Some(Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap().iter().cloned().collect() })
+        Some(Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() })
     }
 
     /// The process closed its output: waits briefly for its status.
     pub async fn exited(mut self) -> Exit {
         let status = tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await;
-        Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap().iter().cloned().collect() }
+        Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() }
     }
 
     /// Ends the process: closing its input first, then its process group (it leads one, so this ends the commands
@@ -208,8 +208,8 @@ impl Msg {
         let v = serde_json::from_str::<Value>(line).ok()?;
         let method = v.get("method").and_then(Value::as_str).map(str::to_owned);
         match (method, v.get("id")) {
-            (Some(method), Some(id)) => Some(Msg::Request { method, id: id.clone(), params: v["params"].clone() }),
-            (Some(method), None) => Some(Msg::Notification { method, params: v["params"].clone() }),
+            (Some(method), Some(id)) => Some(Msg::Request { method, id: id.clone(), params: v.get("params").cloned().unwrap_or_default() }),
+            (Some(method), None) => Some(Msg::Notification { method, params: v.get("params").cloned().unwrap_or_default() }),
             (None, Some(id)) => Some(Msg::Response { id: id.as_u64().unwrap_or(u64::MAX), value: v }),
             (None, None) => None,
         }
@@ -223,8 +223,8 @@ pub fn error_of(v: &Value) -> Option<&Value> {
 
 /// A JSON-RPC error in words: its details when the agent gives them.
 pub fn error_text(e: &Value) -> String {
-    let message = e["message"].as_str().unwrap_or("error");
-    match e["data"]["details"].as_str() {
+    let message = e.get("message").and_then(Value::as_str).unwrap_or("error");
+    match e.pointer("/data/details").and_then(Value::as_str) {
         Some(details) => format!("{message}: {details}"),
         None => message.to_owned(),
     }
@@ -238,35 +238,36 @@ pub fn method_not_found(id: Value, method: &str) -> Value {
 /// The id of an option of a permission request of the wanted kind (`allow` or `reject`), the once-only one first:
 /// a rule an agent keeps ("always allow") would outlive the step it was given for.
 pub fn pick_option(params: &Value, kind: &str) -> Option<String> {
-    let options = params["options"].as_array()?;
-    let of_kind = |suffix: &str| options.iter().find(|o| o["kind"].as_str() == Some(&format!("{kind}_{suffix}")));
+    let options = params.get("options")?.as_array()?;
+    let kind_of = |o: &Value| o.get("kind").and_then(Value::as_str).map(str::to_owned);
+    let of_kind = |suffix: &str| options.iter().find(|o| kind_of(o).as_deref() == Some(&format!("{kind}_{suffix}")));
     of_kind("once")
         .or_else(|| of_kind("always"))
-        .or_else(|| options.iter().find(|o| o["kind"].as_str().is_some_and(|k| k.starts_with(kind))))
-        .and_then(|o| o["optionId"].as_str())
+        .or_else(|| options.iter().find(|o| kind_of(o).is_some_and(|k| k.starts_with(kind))))
+        .and_then(|o| o.get("optionId")?.as_str())
         .map(str::to_owned)
 }
 
 /// What a permission request asks, in the terms of a [`PermissionRequest`]: the tool by one name across engines,
 /// the command when it runs one, and the agent's own title as the summary.
 pub fn permission_request(params: &Value) -> PermissionRequest {
-    let call = &params["toolCall"];
-    let input = call["rawInput"].clone();
+    let call = params.get("toolCall").unwrap_or(&Value::Null);
+    let input = call.get("rawInput").cloned().unwrap_or_default();
     let tool = match tool_name(call).as_str() {
-        "" => call["kind"].as_str().unwrap_or("tool").to_owned(),
+        "" => call.get("kind").and_then(Value::as_str).unwrap_or("tool").to_owned(),
         "bash" => "Bash".to_owned(),
         "edit" => "Edit".to_owned(),
         "read" => "Read".to_owned(),
         other => other.to_owned(),
     };
     let command = (tool == "Bash")
-        .then(|| match &input["command"] {
-            Value::String(c) => Some(c.clone()),
-            Value::Array(a) => Some(a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")),
+        .then(|| match input.get("command") {
+            Some(Value::String(c)) => Some(c.clone()),
+            Some(Value::Array(a)) => Some(a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")),
             _ => None,
         })
         .flatten();
-    PermissionRequest { tool, command, input, summary: call["title"].as_str().map(str::to_owned) }
+    PermissionRequest { tool, command, input, summary: call.get("title").and_then(Value::as_str).map(str::to_owned) }
 }
 
 /// Has the gate decide a permission request; the agent is answered with its once-only allow or reject option when it
@@ -303,9 +304,9 @@ impl Stream {
     /// What a `session/update` of the running turn says, as events. Updates that are about neither text nor tools
     /// (the session's total cost, a plan) are the driver's to read.
     pub fn update(&mut self, u: &Value, queue: &mut VecDeque<Event>) {
-        match u["sessionUpdate"].as_str().unwrap_or("") {
+        match u.get("sessionUpdate").and_then(Value::as_str).unwrap_or("") {
             "agent_message_chunk" => {
-                let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty()) else { return };
+                let Some(text) = u.pointer("/content/text").and_then(Value::as_str).filter(|t| !t.is_empty()) else { return };
                 let text = if self.separate_next && self.wrote { format!("\n\n{text}") } else { text.to_owned() };
                 self.separate_next = false;
                 self.wrote = true;
@@ -313,21 +314,21 @@ impl Stream {
             }
             // Thoughts are not the answer: they leave `wrote` and `separate_next` as the answer's text set them.
             "agent_thought_chunk" => {
-                let Some(text) = u["content"]["text"].as_str().filter(|t| !t.is_empty()) else { return };
+                let Some(text) = u.pointer("/content/text").and_then(Value::as_str).filter(|t| !t.is_empty()) else { return };
                 queue.push_back(Event::Thought(text.to_owned()));
             }
             "tool_call" => {
                 self.separate_next = true;
-                let id: String = u["toolCallId"].as_str().unwrap_or_default().into();
+                let id: String = u.get("toolCallId").and_then(Value::as_str).unwrap_or_default().into();
                 queue.push_back(Event::ToolStarted { id: id.clone(), name: tool_name(u) });
                 // Some agents tell of a step only once it is over, with no update that ends it.
-                if let Some(status @ ("completed" | "failed")) = u["status"].as_str() {
+                if let Some(status @ ("completed" | "failed")) = u.get("status").and_then(Value::as_str) {
                     queue.push_back(Event::ToolEnded { id, failed: status == "failed" });
                 }
             }
             "tool_call_update" => {
-                if let Some(status @ ("completed" | "failed")) = u["status"].as_str() {
-                    queue.push_back(Event::ToolEnded { id: u["toolCallId"].as_str().unwrap_or_default().into(), failed: status == "failed" });
+                if let Some(status @ ("completed" | "failed")) = u.get("status").and_then(Value::as_str) {
+                    queue.push_back(Event::ToolEnded { id: u.get("toolCallId").and_then(Value::as_str).unwrap_or_default().into(), failed: status == "failed" });
                 }
             }
             _ => {}
@@ -338,8 +339,8 @@ impl Stream {
 /// A tool call's name as the chat shows it: the agent's own tools by their kind, the server's as
 /// `mcp__server__tool` (agents title them `server: tool` or `server_tool`), anything else by its title.
 pub fn tool_name(u: &Value) -> String {
-    let title = u["title"].as_str().unwrap_or_default();
-    match u["kind"].as_str().unwrap_or("") {
+    let title = u.get("title").and_then(Value::as_str).unwrap_or_default();
+    match u.get("kind").and_then(Value::as_str).unwrap_or("") {
         "execute" => "bash".into(),
         "read" => "read".into(),
         "edit" | "delete" | "move" => "edit".into(),
@@ -377,7 +378,7 @@ pub struct Spend {
 impl Spend {
     /// A `usage_update` of the session: its total, also sent when a session is opened again.
     pub fn update(&mut self, u: &Value) {
-        if let Some(cost) = u["cost"].as_object().filter(|c| c.get("currency").and_then(Value::as_str) == Some("USD")) {
+        if let Some(cost) = u.get("cost").and_then(Value::as_object).filter(|c| c.get("currency").and_then(Value::as_str) == Some("USD")) {
             self.spent = cost.get("amount").and_then(Value::as_f64);
         }
     }
@@ -429,7 +430,7 @@ impl Recorder {
     fn write(&self, dir: &str, line: &str) {
         if let Some(f) = &self.0 {
             let entry = json!({ "dir": dir, "line": serde_json::from_str::<Value>(line).unwrap_or_else(|_| Value::String(line.into())) });
-            let _ = std::io::Write::write_all(&mut *f.lock().unwrap(), format!("{entry}\n").as_bytes());
+            let _ = std::io::Write::write_all(&mut *f.lock().unwrap_or_else(std::sync::PoisonError::into_inner), format!("{entry}\n").as_bytes());
         }
     }
 }

@@ -245,7 +245,7 @@ async fn credential_request(app: &App, caller: &Caller, args: &Value) -> anyhow:
     let placement: KeyPlacement = serde_json::from_value(args.get("placement").cloned().unwrap_or(json!("bearer"))).unwrap_or(KeyPlacement::Unknown);
     let param = check_param(placement, args["param"].as_str()).map_err(|_| anyhow::anyhow!("param: give the header or query parameter's name"))?;
     let why = args["why"].as_str().unwrap_or("").chars().take(500).collect::<String>();
-    let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+    let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
     let question = Text::with(Key::VaultAsk, [("bot", bot_name(app, caller).await), ("name", name.clone()), ("origin", origin.clone())]).render(locale);
     let Some(secret) = cards::ask_secret(app, caller, &question, &why).await? else {
         return Ok(json!({ "status": "not given", "note": "The person did not give the key." }).to_string());
@@ -291,7 +291,7 @@ async fn request(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Str
         }
     }
     if !matches!(method.as_str(), "GET" | "HEAD") {
-        let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+        let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
         let question = Text::with(
             Key::VaultConfirm,
             [("bot", bot_name(app, caller).await), ("method", method.to_string()), ("key", key_name.to_owned())],
@@ -353,12 +353,14 @@ async fn request(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Str
     }
     let text = String::from_utf8_lossy(&bytes).replace(&key.secret, "[key]");
     let mut out = json!({ "status": status, "contentType": content_type, "body": text });
-    if cut {
-        out["note"] = json!("The body was cut at 100 kB.");
-    }
-    if let Some(l) = location {
-        out["location"] = json!(l);
-        out["redirectNote"] = json!("Redirects are not followed; call again with that address if it is on the key's origin.");
+    if let Some(o) = out.as_object_mut() {
+        if cut {
+            o.insert("note".to_owned(), json!("The body was cut at 100 kB."));
+        }
+        if let Some(l) = location {
+            o.insert("location".to_owned(), json!(l));
+            o.insert("redirectNote".to_owned(), json!("Redirects are not followed; call again with that address if it is on the key's origin."));
+        }
     }
     Ok(out.to_string())
 }

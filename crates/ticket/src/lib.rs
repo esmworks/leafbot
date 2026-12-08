@@ -72,12 +72,15 @@ impl Signer {
     /// The signed ticket.
     pub fn sign(&self, claims: &TicketClaims) -> String {
         let header = serde_json::json!({ "alg": TICKET_ALG, "typ": "JWT", "kid": self.kid });
-        let input = format!("{}.{}", B64.encode(header.to_string()), B64.encode(serde_json::to_vec(claims).expect("claims serialize")));
+        #[expect(clippy::expect_used, reason = "the claims are plain strings and numbers, which always serialize")]
+        let claims_json = serde_json::to_vec(claims).expect("claims serialize");
+        let input = format!("{}.{}", B64.encode(header.to_string()), B64.encode(claims_json));
         let signature: Signature = self.key.sign(input.as_bytes());
         format!("{input}.{}", B64.encode(signature.to_bytes()))
     }
 }
 
+#[expect(clippy::expect_used, reason = "the point is asked for uncompressed, so it always has both coordinates")]
 fn jwk_parts(key: &VerifyingKey) -> (String, String) {
     let point = key.to_sec1_point(false);
     (B64.encode(point.x().expect("uncompressed point")), B64.encode(point.y().expect("uncompressed point")))
@@ -142,7 +145,7 @@ impl Verifier {
 
     /// Takes the keys the service publishes now, keeping the tickets already seen.
     pub fn set_keys(&self, jwks: &Jwks) {
-        *self.keys.write().unwrap() = keys_of(jwks);
+        *self.keys.write().unwrap_or_else(std::sync::PoisonError::into_inner) = keys_of(jwks);
     }
 
     pub fn server(&self) -> &str {
@@ -164,7 +167,7 @@ impl Verifier {
         if header.alg != TICKET_ALG {
             return Err(Refused::UnknownKey);
         }
-        let key = header.kid.as_ref().and_then(|k| self.keys.read().unwrap().get(k).copied()).ok_or(Refused::UnknownKey)?;
+        let key = header.kid.as_ref().and_then(|k| self.keys.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(k).copied()).ok_or(Refused::UnknownKey)?;
         let signature = B64.decode(s).ok().and_then(|b| Signature::from_slice(&b).ok()).ok_or(Refused::Malformed)?;
         key.verify(format!("{h}.{p}").as_bytes(), &signature).map_err(|_| Refused::BadSignature)?;
         let claims: TicketClaims = B64.decode(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or(Refused::Malformed)?;
@@ -183,7 +186,7 @@ impl Verifier {
         if claims.iat > now + TICKET_SKEW_S || claims.exp - claims.iat > TICKET_TTL_S || claims.exp < claims.iat {
             return Err(Refused::BadTimes);
         }
-        let mut seen = self.seen.lock().unwrap();
+        let mut seen = self.seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         seen.retain(|_, exp| *exp + TICKET_SKEW_S > now);
         if seen.insert(claims.jti.clone(), claims.exp).is_some() {
             return Err(Refused::Reused);

@@ -2,6 +2,8 @@
 //! message; that account's words reach the bot like the app's, the answers go back once, strangers are not read,
 //! a message Slack sends twice starts one turn, and a revoked token stops the socket. Slack is played by a small
 //! server: the Web API over HTTP and Socket Mode over a WebSocket.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

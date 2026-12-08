@@ -3,6 +3,8 @@
 //! last usage repeated when a thread is resumed). What it receives is logged in its home for the tests to read.
 //! The prompt picks what a turn does: `approve` asks to run a command, `slow` waits to be interrupted, `boom`
 //! fails, `die` exits.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use engine::codex::{Codex, CodexConfig};
 use engine::{ChatSetup, Decision, DecisionFuture, End, Event, Gate, McpEndpoint, PermissionGate, PermissionRequest};

@@ -1,6 +1,8 @@
 //! Connections to remote MCP servers, Gmail and the vault, against fake servers: an agent reaches a connection's
 //! tools through the server and never holds its token; an OAuth sign-in finds its server, registers, uses PKCE and
 //! refreshes; mail goes only when the person presses Send; a vault key goes to its own origin only and never back.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

@@ -466,7 +466,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "thread_start" => thread_start(app, caller, &args).await,
         "thread_list" => thread_list(app, caller).await,
         "skill_propose" => {
-            let text = |key: &str| args[key].as_str().map(str::to_owned).with_context(|| format!("{key} is needed"));
+            let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_owned).with_context(|| format!("{key} is needed"));
             crate::skill_suggestions::propose(app, caller, text("name")?.trim(), &text("description")?, &text("body")?).await
         }
         "followup_list" => followup_list(app, caller).await,
@@ -476,10 +476,10 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "task_update" => task_update(app, caller, &args).await,
         "ask_user" => crate::cards::ask(app, caller, crate::cards::question_spec(&args)?).await,
         "ask_form" => crate::cards::ask(app, caller, crate::cards::form_spec(&args)?).await,
-        "wait_for_card" => crate::cards::wait(app, caller, args["card"].as_str().context("card is needed")?).await,
+        "wait_for_card" => crate::cards::wait(app, caller, args.get("card").and_then(Value::as_str).context("card is needed")?).await,
         "show_status" => {
             let spec = crate::cards::status_spec(&args)?;
-            let card = match args["card"].as_str() {
+            let card = match args.get("card").and_then(Value::as_str) {
                 Some(id) => app.hub.update_status_card(&caller.chat, id, spec).await?,
                 None => app.hub.add_card(&caller.chat, spec).await?,
             };

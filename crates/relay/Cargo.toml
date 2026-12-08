@@ -29,3 +29,6 @@ webrtc = "0.21.2"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

@@ -63,27 +63,27 @@ pub struct Waiters(std::sync::Mutex<HashMap<String, Waiter>>);
 
 impl Waiters {
     pub(crate) fn open(&self, card: &str, chat: &str) {
-        self.0.lock().unwrap().insert(card.into(), (chat.into(), watch::channel(None).0));
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(card.into(), (chat.into(), watch::channel(None).0));
     }
 
     fn subscribe(&self, card: &str, chat: &str) -> Option<watch::Receiver<Option<Outcome>>> {
-        self.0.lock().unwrap().get(card).filter(|(c, _)| c == chat).map(|(_, tx)| tx.subscribe())
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(card).filter(|(c, _)| c == chat).map(|(_, tx)| tx.subscribe())
     }
 
     /// Gives the outcome to the bot; kept until it reads it or its turn ends.
     fn resolve(&self, card: &str, outcome: Outcome) {
-        if let Some((_, tx)) = self.0.lock().unwrap().get(card) {
+        if let Some((_, tx)) = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(card) {
             tx.send_replace(Some(outcome));
         }
     }
 
     fn forget(&self, card: &str) {
-        self.0.lock().unwrap().remove(card);
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(card);
     }
 
     /// The chat's turn ended: whoever still waits learns the card expired, and answers not read are dropped.
     pub(crate) fn expire_chat(&self, chat: &str) {
-        self.0.lock().unwrap().retain(|_, (c, tx)| {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|_, (c, tx)| {
             if c != chat {
                 return true;
             }
@@ -309,7 +309,7 @@ pub fn check(spec: &CardSpec, given: &[CardValue]) -> Result<CardAnswer, Text> {
                     if values.len() > 1 {
                         return Err(label(Key::CardOneOption, &q.question));
                     }
-                    if values[0].chars().count() > ANSWER_MAX {
+                    if values.first().is_some_and(|v| v.chars().count() > ANSWER_MAX) {
                         return Err(Text::with(Key::CardTooLong, [("label", q.question.clone()), ("max", ANSWER_MAX.to_string())]));
                     }
                 } else {
@@ -346,7 +346,7 @@ pub fn check(spec: &CardSpec, given: &[CardValue]) -> Result<CardAnswer, Text> {
 /// The card of a permission request an engine made (see `approvals`): one question with the id `approval`, whose
 /// options are `allow`, `deny` and `always`.
 pub fn is_approval(card: &protocol::Card) -> bool {
-    matches!(&card.spec, CardSpec::Question { questions } if questions.len() == 1 && questions[0].id == APPROVAL)
+    matches!(&card.spec, CardSpec::Question { questions } if matches!(questions.as_slice(), [only] if only.id == APPROVAL))
 }
 
 /// The id of an approval card's one question.
@@ -521,7 +521,7 @@ pub enum Confirmed {
 /// yes: words written in the chat are not, since a bot's message could have put them there.
 pub async fn confirm(app: &App, caller: &Caller, question: &str, detail: &str, yes: Text, no: Text) -> anyhow::Result<Confirmed> {
     let detail: String = if detail.chars().count() > DETAIL_MAX { format!("{}…", detail.chars().take(DETAIL_MAX - 1).collect::<String>()) } else { detail.to_owned() };
-    let locale = app.locales.lock().unwrap().get(&caller.person).copied().unwrap_or_default();
+    let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
     let spec = CardSpec::Question {
         questions: vec![CardQuestion {
             id: "confirm".into(),

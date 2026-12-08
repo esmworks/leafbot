@@ -144,7 +144,8 @@ async fn bridge(app: &App, caller: &Caller, bot: &str, viewer: &str, mut socket:
                 if n == 0 {
                     break;
                 }
-                socket.send(WsMessage::Binary(buf[..n].to_vec().into())).await?;
+                let chunk = buf.get(..n).ok_or_else(|| anyhow::anyhow!("the screen pipe read more than its buffer"))?;
+                socket.send(WsMessage::Binary(chunk.to_vec().into())).await?;
             }
             incoming = socket.recv() => match incoming {
                 Some(Ok(WsMessage::Binary(data))) => {

@@ -245,7 +245,8 @@ impl Service {
                     match r.read(&mut buf).await {
                         Ok(0) | Err(_) => break,
                         Ok(n) => {
-                            if to.send((kind, buf[..n].to_vec())).await.is_err() {
+                            let Some(chunk) = buf.get(..n) else { break };
+                            if to.send((kind, chunk.to_vec())).await.is_err() {
                                 break;
                             }
                         }
@@ -253,8 +254,13 @@ impl Service {
                 }
             })
         };
-        let out = pump(Box::new(child.stdout.take().expect("piped")), wire::OUT, to.clone());
-        let err = pump(Box::new(child.stderr.take().expect("piped")), wire::ERR, to.clone());
+        let (Some(child_out), Some(child_err)) = (child.stdout.take(), child.stderr.take()) else {
+            let _ = to.send((wire::ERR, b"the command's output could not be read\n".to_vec())).await;
+            let _ = to.send((wire::EXIT, 126i32.to_be_bytes().to_vec())).await;
+            return;
+        };
+        let out = pump(Box::new(child_out), wire::OUT, to.clone());
+        let err = pump(Box::new(child_err), wire::ERR, to.clone());
         let mut input = child.stdin.take();
         // The client's input goes to the command; the client going away ends it.
         let gone = tokio::spawn(async move {

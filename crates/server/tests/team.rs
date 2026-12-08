@@ -1,5 +1,7 @@
 //! A manager bot's team: which bot may report to which, the questions the team waits on that the manager answers in
 //! the person's place, and the team gone with the manager mark.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

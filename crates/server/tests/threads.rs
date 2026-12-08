@@ -1,6 +1,8 @@
 //! Threads: a bot hands long work to a chat of its own with `thread_start`, the chat goes on, and when the thread's
 //! turn ends its answer wakes the bot in the chat it came from. A thread that fails reports the failure; the person
 //! can stop one.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 

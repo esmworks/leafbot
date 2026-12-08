@@ -27,7 +27,8 @@ pub async fn run(args: Vec<String>) -> i32 {
             match stdin.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if wire::write_frame(&mut write, wire::INPUT, &buf[..n]).await.is_err() {
+                    let Some(chunk) = buf.get(..n) else { return };
+                    if wire::write_frame(&mut write, wire::INPUT, chunk).await.is_err() {
                         return;
                     }
                 }
@@ -50,7 +51,12 @@ pub async fn run(args: Vec<String>) -> i32 {
                 let _ = err.write_all(&data).await;
                 let _ = err.flush().await;
             }
-            Ok(Some((wire::EXIT, data))) if data.len() == 4 => return i32::from_be_bytes([data[0], data[1], data[2], data[3]]),
+            Ok(Some((wire::EXIT, data))) => {
+                // A status of another length is passed over, as any other frame the client does not know.
+                if let Ok(code) = <[u8; 4]>::try_from(data.as_slice()) {
+                    return i32::from_be_bytes(code);
+                }
+            }
             Ok(Some(_)) => {}
             Ok(None) | Err(_) => {
                 eprintln!("The computer service closed the connection before the command ended.");

@@ -152,7 +152,7 @@ pub struct Waiting<'a> {
 
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        self.runners.waits.lock().unwrap().remove(&self.chat);
+        self.runners.waits.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.chat);
     }
 }
 
@@ -169,7 +169,7 @@ impl Runners {
     /// Marks `chat` as waiting for `on`, unless `on` already waits, directly or through others, for `chat`: then
     /// the two would wait for each other and `None` is returned.
     pub fn wait_for(&self, chat: &str, on: &str) -> Option<Waiting<'_>> {
-        let mut waits = self.waits.lock().unwrap();
+        let mut waits = self.waits.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut at = on;
         while let Some(next) = waits.get(at) {
             if next == chat {
@@ -186,19 +186,19 @@ impl Runners {
 
     /// Whether a person's message started the chat's running turn, so a person is there to answer a card.
     pub fn asked_by_person(&self, chat: &str) -> bool {
-        self.turns.lock().unwrap().get(chat).is_none_or(|t| t.person)
+        self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_none_or(|t| t.person)
     }
 
     /// How many steps of bots writing to bots led to the chat's running turn.
     pub fn depth(&self, chat: &str) -> u32 {
-        self.turns.lock().unwrap().get(chat).map_or(0, |t| t.depth)
+        self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).map_or(0, |t| t.depth)
     }
 
     /// Counts a message to another bot sent from the chat's running turn, against the turn's `max` and what is
     /// left for everything that follows from the person's message. Gives that budget, for the turn it starts.
     pub fn count_sent(&self, chat: &str, max: u32) -> Result<Budget, Refused> {
         use std::sync::atomic::Ordering;
-        let mut turns = self.turns.lock().unwrap();
+        let mut turns = self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let info = turns.entry(chat.to_owned()).or_insert_with(|| TurnInfo::new(0, None));
         if info.sent >= max {
             return Err(Refused::Turn);
@@ -251,7 +251,7 @@ impl Runners {
             let _ = tx.send(Command::Close);
             let _ = tokio::time::timeout(std::time::Duration::from_secs(10), task).await;
         }
-        self.turns.lock().unwrap().remove(chat);
+        self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(chat);
     }
 
     /// Stops every runner and waits for its agent process to close.
@@ -307,7 +307,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
         let paused = chat.bot.paused == Some(true);
         if !running && !paused && let Some((text, from)) = queue.pop_front() {
             let info = TurnInfo { person: matches!(from, Origin::Person), ..TurnInfo::new(from.depth(), from.budget()) };
-            app.runners.turns.lock().unwrap().insert(chat.id.clone(), info);
+            app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.id.clone(), info);
             let person = matches!(from, Origin::Person) && text != CONTINUE_PROMPT;
             answering = from;
             let text = if chat.handoff { with_handoff(&app, &chat.id, person, &text).await } else { text };
@@ -332,7 +332,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     }
                 }
                 Err(failed) => {
-                    app.runners.turns.lock().unwrap().remove(&chat.id);
+                    app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat.id);
                     // Without a saved message the asking bot or the run still learns the turn did not run.
                     ended(&app, &chat, std::mem::take(&mut answering), failed).await;
                 }
@@ -382,7 +382,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     && let Some(message) = apply(&app, &chat, event).await
                 {
                     running = false;
-                    app.runners.turns.lock().unwrap().remove(&chat.id);
+                    app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat.id);
                     // Even when the message could not be saved, so a waiting bot_ask or a run learns the turn ended.
                     ended(&app, &chat, std::mem::take(&mut answering), message).await;
                 }
@@ -591,7 +591,9 @@ async fn codezal_provider(app: &App, chat: &ChatRow) -> Result<engine::codezal::
     if let Some(why) = engine::codezal::model_problem(&model) {
         return Err(why);
     }
-    let (provider, _) = engine::codezal::split_model(&model).expect("checked");
+    let Some((provider, _)) = engine::codezal::split_model(&model) else {
+        return Err(format!("The model {model} names no provider."));
+    };
     let name = engine::codezal::PROVIDERS.iter().find(|(p, _)| *p == provider).map_or(provider, |(_, n)| n);
     // The bot runs on its owner's key, also in the chats of people it is shared with.
     let owner = chat.bot.owner.as_deref().unwrap_or(&chat.owner);
@@ -755,7 +757,7 @@ mod tests {
         let runners = Runners::new(Weak::new());
         let budget: Budget = std::sync::Arc::new(SENDS_IN_ALL.into());
         for chat in ["a", "b", "c"] {
-            runners.turns.lock().unwrap().insert(chat.into(), TurnInfo::new(1, Some(budget.clone())));
+            runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.into(), TurnInfo::new(1, Some(budget.clone())));
         }
         for _ in 0..SENDS_PER_TURN {
             runners.count_sent("a", SENDS_PER_TURN).unwrap();

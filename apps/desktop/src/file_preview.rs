@@ -83,7 +83,7 @@ impl Host {
         let shown = match kind(&preview.name) {
             Some(Kind::Itself) => crate::web_pane::load_file(&preview.at),
             Some(k) => {
-                let words = std::fs::read(&preview.at).map(|b| String::from_utf8_lossy(&b[..b.len().min(WORDS_MAX)]).into_owned());
+                let words = std::fs::read(&preview.at).map(|b| String::from_utf8_lossy(b.get(..WORDS_MAX).unwrap_or(&b)).into_owned());
                 match words {
                     Ok(words) => crate::web_pane::load_html(&page(&preview.name, &words, k == Kind::Table)),
                     Err(_) => false,

@@ -4,7 +4,7 @@
 //! new one and every computer is made again from it, keeping its files.
 
 use super::{Run, brief};
-use anyhow::bail;
+use anyhow::{bail, Context};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex as StdMutex};
@@ -140,7 +140,7 @@ impl Image {
 
     /// Starts a build unless one runs or one failed a moment ago.
     fn start(&self, bin: &Path) {
-        let _one = self.started.lock().unwrap();
+        let _one = self.started.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match &*self.state.borrow() {
             Build::Building | Build::Present => return,
             Build::Failed(_, at) if at.elapsed() < RETRY => return,
@@ -189,7 +189,7 @@ async fn build(bin: &Path) -> anyhow::Result<()> {
 fn write_context(root: &Path) -> anyhow::Result<()> {
     for (path, bytes) in FILES {
         let to: PathBuf = root.join(path);
-        std::fs::create_dir_all(to.parent().expect("every file is in a folder"))?;
+        std::fs::create_dir_all(to.parent().context("a context file has no folder")?)?;
         std::fs::write(&to, bytes)?;
         let mode = if path.starts_with("rootfs/usr/local/bin/") { 0o755 } else { 0o644 };
         engine::platform::set_mode(&to, mode)?;

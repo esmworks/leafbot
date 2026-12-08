@@ -123,7 +123,7 @@ pub fn put(data_dir: &Path, bot: &str, name: &str, description: &str, body: &str
     let text = text(name, description, body);
     for place in PLACES {
         let to = path(data_dir, bot, place, name);
-        let dir = to.parent().expect("a file has a folder");
+        let dir = anyhow::Context::context(to.parent(), "a file has no folder")?;
         std::fs::create_dir_all(dir)?;
         let temp = dir.join(format!(".SKILL.md.{}", crate::new_id()));
         std::fs::write(&temp, &text)?;

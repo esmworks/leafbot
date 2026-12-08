@@ -1,5 +1,7 @@
 //! The account service end to end over HTTP: signing in with an emailed code, device sessions, linking a server,
 //! members and invites under the owner and admin rules, tickets a server checks on its own, and SMTP.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use openrustbot_account::mail::{Mailer, Memory};
 use protocol::account::*;

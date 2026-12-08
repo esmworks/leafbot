@@ -1,4 +1,6 @@
 //! The server end to end with the script engine: HTTP, the WebSocket feed and restarts.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 
