@@ -26,6 +26,7 @@
   "ui_new_chat": "Nouvelle conversation",
   "ui_new_folder": "Nouveau dossier",
   "ui_new_folder_ellipsis": "Nouveau dossier…",
+  "ui_new_group_chat": "Nouvelle discussion de groupe",
   "ui_no_other_chats": "Il n’y a pas d’autres conversations à supprimer",
   "ui_pause": "Mettre en pause",
   "ui_paused": "{{name}} en pause",

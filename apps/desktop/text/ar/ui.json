@@ -30,6 +30,7 @@
   "ui_new_chat": "محادثة جديدة",
   "ui_new_folder": "مجلد جديد",
   "ui_new_folder_ellipsis": "مجلد جديد…",
+  "ui_new_group_chat": "محادثة جماعية جديدة",
   "ui_no_other_chats": "لا توجد محادثات أخرى لحذفها",
   "ui_pause": "إيقاف مؤقت",
   "ui_paused": "أُوقف {{name}} مؤقتًا",

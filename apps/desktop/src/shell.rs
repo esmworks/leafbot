@@ -1117,12 +1117,11 @@ fn strip(s: &Host, p: &Pal, leading: f32) -> El {
         icon_button(p, "only-unread", &CIRCLE_DOT, unread_label, unread_on)
             .on_press(|s: &mut Host| s.only_unread = !s.only_unread),
     )
-    .child(icon_button(p, "new-bot", &PLUS, t!("shell_new_bot"), s.screen == panels::Screen::NewBot).on_press_tx(
-        |s: &mut Host, tx: &mut Tx| {
-            s.open_new_bot();
-            tx.focus("bot-name-input", false);
-        },
-    ))
+    // A group chat is made here too: its section shows only once there is one.
+    .child(icon_button(p, "new-bot", &PLUS, t!("shell_new"), s.screen == panels::Screen::NewBot).on_press(|s: &mut Host| {
+        let right = s.prefs.sidebar - 236.0;
+        s.menu = Some(ui::OpenMenu { on: ui::MenuFor::New, x: right.max(8.0), y: TOP_ROW - 6.0, sub: false });
+    }))
 }
 
 /// A bot's row. In a section the person arranges (`spot`), a dragged bot dropped on it goes before it or, on its

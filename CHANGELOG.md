@@ -9,6 +9,8 @@ start.
 
 ### Changed
 
+- The plus at the top of the bot list opens a menu: a new bot, a new group chat or a new folder. A group chat could
+  be started only from the group chats section, which shows once there is one, so nobody could start the first.
 - Panolar (dashboards) is gone, as apps do what it did and more. Each dashboard becomes an app of its bot's the next
   time the server starts, among the person's apps: it reads the bot's tables whenever it opens, so its numbers stay
   current, and it draws without the network. A backup of the earlier Leaf Bot app brings its dashboards in as apps

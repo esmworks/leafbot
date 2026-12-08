@@ -26,6 +26,7 @@
   "ui_new_chat": "Nova conversa",
   "ui_new_folder": "Nova pasta",
   "ui_new_folder_ellipsis": "Nova pasta…",
+  "ui_new_group_chat": "Nova conversa de grupo",
   "ui_no_other_chats": "Não há outras conversas para excluir",
   "ui_pause": "Pausar",
   "ui_paused": "{{name}} pausado",

@@ -25,6 +25,7 @@
   "ui_new_chat": "新建会话",
   "ui_new_folder": "新建文件夹",
   "ui_new_folder_ellipsis": "新建文件夹…",
+  "ui_new_group_chat": "新建群聊",
   "ui_no_other_chats": "没有其他可删除的会话",
   "ui_pause": "暂停",
   "ui_paused": "已暂停 {{name}}",

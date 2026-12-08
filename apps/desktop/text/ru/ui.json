@@ -28,6 +28,7 @@
   "ui_new_chat": "Новый чат",
   "ui_new_folder": "Новая папка",
   "ui_new_folder_ellipsis": "Новая папка…",
+  "ui_new_group_chat": "Новый групповой чат",
   "ui_no_other_chats": "Других чатов для удаления нет",
   "ui_pause": "Приостановить",
   "ui_paused": "{{name}} приостановлен",

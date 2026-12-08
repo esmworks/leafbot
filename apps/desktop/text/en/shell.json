@@ -37,7 +37,7 @@
   "shell_month_7": "August",
   "shell_month_8": "September",
   "shell_month_9": "October",
-  "shell_new_bot": "New bot",
+  "shell_new": "New",
   "shell_new_chat": "New chat",
   "shell_new_messages": "New messages",
   "shell_next_date": "{{month}} {{day}} {{clock}}",

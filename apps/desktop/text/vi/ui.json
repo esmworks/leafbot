@@ -25,6 +25,7 @@
   "ui_new_chat": "Cuộc trò chuyện mới",
   "ui_new_folder": "Thư mục mới",
   "ui_new_folder_ellipsis": "Thư mục mới…",
+  "ui_new_group_chat": "Cuộc trò chuyện nhóm mới",
   "ui_no_other_chats": "Không có cuộc trò chuyện nào khác để xóa",
   "ui_pause": "Tạm dừng",
   "ui_paused": "Đã tạm dừng {{name}}",

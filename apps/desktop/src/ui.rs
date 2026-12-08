@@ -57,6 +57,8 @@ pub(crate) enum MenuFor {
     Group(String),
     /// The bot list's empty room.
     List,
+    /// What the list's plus makes: a bot, a group chat or a folder.
+    New,
 }
 
 #[derive(Clone, Debug)]
@@ -419,6 +421,7 @@ fn menu(s: &Host, p: &Pal) {
         MenuFor::Bot(id) => s.store.bots().iter().find(|b| &b.id == id).map(|b| bot_menu(s, base, b, open.sub)),
         MenuFor::Group(id) => s.store.groups().iter().position(|g| &g.id == id).map(|at| group_menu(s, base, at)),
         MenuFor::List => Some(list_menu(s, base)),
+        MenuFor::New => Some(new_items(base)),
     };
     if let Some(m) = built {
         mount(p, |k, layer| {
@@ -572,18 +575,28 @@ fn group_menu(s: &Host, m: Menu, at: usize) -> Menu {
     }))
 }
 
-fn list_menu(s: &Host, m: Menu) -> Menu {
-    let bots: Vec<String> = s.store.bots().iter().filter(|b| b.archived != Some(true)).map(|b| b.id.clone()).collect();
-    let unread = bots.iter().any(|b| !s.unread_chats(b).is_empty());
+/// A bot, a group chat with several bots, or a folder to keep bots in.
+fn new_items(m: Menu) -> Menu {
     m.item(item(t!("ui_new_bot"), &shell::PLUS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
         s.menu = None;
         s.open_new_bot();
         tx.focus("bot-name-input", false);
     }))
+    .item(item(t!("ui_new_group_chat"), &shell::USERS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
+        s.menu = None;
+        s.open_group_form(None);
+        tx.focus("group-title-input", false);
+    }))
     .item(
         item(t!("ui_new_folder"), &shell::FOLDER_PLUS)
             .on_select_tx(|s: &mut Host, tx: &mut Tx| s.ask_name(t!("ui_new_folder"), "", NameFor::NewFolder(None), tx)),
     )
+}
+
+fn list_menu(s: &Host, m: Menu) -> Menu {
+    let bots: Vec<String> = s.store.bots().iter().filter(|b| b.archived != Some(true)).map(|b| b.id.clone()).collect();
+    let unread = bots.iter().any(|b| !s.unread_chats(b).is_empty());
+    new_items(m)
     .separator()
     .item(
         item(t!("ui_mark_all_read"), &shell::MAIL_OPEN)

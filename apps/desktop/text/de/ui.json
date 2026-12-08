@@ -26,6 +26,7 @@
   "ui_new_chat": "Neuer Chat",
   "ui_new_folder": "Neuer Ordner",
   "ui_new_folder_ellipsis": "Neuer Ordner…",
+  "ui_new_group_chat": "Neuer Gruppenchat",
   "ui_no_other_chats": "Es gibt keine anderen Chats zum Löschen",
   "ui_pause": "Pausieren",
   "ui_paused": "{{name}} pausiert",
