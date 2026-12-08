@@ -92,6 +92,8 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         project_dir: changed(&f.project_dir.text, bot.project_dir.as_deref()).filter(|_| mine),
         voice: changed(f.voice.as_deref().unwrap_or(""), bot.voice.as_deref()),
         effort: changed(f.effort.as_deref().unwrap_or(""), bot.effort.as_deref()),
+        account: crate::accounts::changes(f, bot).0.filter(|_| mine),
+        backup_accounts: crate::accounts::changes(f, bot).1.filter(|_| mine),
         ..Default::default()
     }
 }
@@ -278,6 +280,7 @@ impl Host {
                 self.bot_panel.instructions = TextEdit::new(bot.instructions.as_deref().unwrap_or(""));
             }
             self.bot_panel.effort = bot.effort.clone();
+            self.bot_panel.accounts = crate::accounts::BotAccounts::of(&bot);
         }
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
         self.said = Some(t!("botpage_saved").into());
@@ -409,6 +412,9 @@ pub fn view(s: &Host, p: &Pal) -> El {
     }
     sections.push(crate::bot_form::engine_and_model(s, p, f, creating));
     sections.extend(crate::bot_form::effort(s, p, f));
+    if mine && !creating {
+        sections.extend(crate::accounts::bot_picker(s, p, f));
+    }
     sections.extend(crate::bot_form::voice(p, f));
     if mine && !creating {
         sections.push(shares(s, p));

@@ -39,6 +39,9 @@ struct Fake {
     revoked: bool,
     /// This many message posts fail before they work again.
     failing_posts: u32,
+    /// Posts with a file: the channel and the whole multipart body.
+    uploads: Vec<(String, String)>,
+    base: String,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -62,17 +65,31 @@ async fn gateway_bot(State(fake): State<Shared>, headers: HeaderMap) -> impl Int
     (StatusCode::OK, Json(json!({ "url": fake.lock().unwrap().gateway_url })))
 }
 
-async fn post_message(State(fake): State<Shared>, headers: HeaderMap, Path(channel): Path<String>, Json(body): Json<Value>) -> impl IntoResponse {
+async fn post_message(State(fake): State<Shared>, headers: HeaderMap, Path(channel): Path<String>, raw: axum::body::Bytes) -> impl IntoResponse {
     if !authorized(&fake, &headers) {
         return (StatusCode::UNAUTHORIZED, Json(json!({ "message": "401: Unauthorized" })));
     }
     let mut f = fake.lock().unwrap();
+    let multipart = headers.get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("multipart/form-data"));
+    if multipart {
+        f.uploads.push((channel, String::from_utf8_lossy(&raw).into_owned()));
+        return (StatusCode::OK, Json(json!({ "id": "2" })));
+    }
+    let body: Value = serde_json::from_slice(&raw).unwrap();
     if f.failing_posts > 0 {
         f.failing_posts -= 1;
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "message": "oops" })));
     }
     f.posts.push((channel, body));
     (StatusCode::OK, Json(json!({ "id": "1" })))
+}
+
+async fn get_channel(Path(id): Path<String>) -> Json<Value> {
+    Json(json!({ "id": id, "name": "general", "type": 0 }))
+}
+
+async fn cdn(Path(name): Path<String>) -> Vec<u8> {
+    format!("the words of {name}").into_bytes()
 }
 
 async fn post_typing(State(fake): State<Shared>, Path(channel): Path<String>) -> StatusCode {
@@ -144,11 +161,14 @@ async fn fake_discord() -> (String, Shared) {
         .route("/gateway/bot", get(gateway_bot))
         .route("/channels/{id}/messages", post(post_message))
         .route("/channels/{id}/typing", post(post_typing))
+        .route("/channels/{id}", get(get_channel))
+        .route("/cdn/{name}", get(cdn))
         .route("/gw/", get(gateway))
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     fake.lock().unwrap().gateway_url = format!("ws://{addr}/gw");
+    fake.lock().unwrap().base = format!("http://{addr}");
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     (format!("http://{addr}"), fake)
 }
@@ -230,7 +250,8 @@ async fn the_paired_account_talks_to_the_bot_and_nobody_else_does() {
     let stored: Vec<u8> = sqlx::query_scalar("SELECT token FROM chat_app_links WHERE bot = ?").bind(&bot).fetch_one(&s.app.hub.read).await.unwrap();
     assert!(!String::from_utf8_lossy(&stored).contains("abcdefghij"), "the token is sealed at rest");
 
-    // The session identifies with the direct-message and message-content intents, and keeps its heartbeat.
+    // The session identifies with the server-message, direct-message and message-content intents, and keeps its
+    // heartbeat.
     for _ in 0..200 {
         if fake.lock().unwrap().received.iter().any(|v| v["op"] == 1) {
             break;
@@ -239,7 +260,7 @@ async fn the_paired_account_talks_to_the_bot_and_nobody_else_does() {
     }
     let received = fake.lock().unwrap().received.clone();
     let identify = received.iter().find(|v| v["op"] == 2).expect("identified");
-    assert_eq!(identify["d"]["intents"], (1 << 12) | (1 << 15));
+    assert_eq!(identify["d"]["intents"], (1 << 9) | (1 << 12) | (1 << 15));
     assert!(received.iter().any(|v| v["op"] == 1), "no heartbeat");
 
     // A wrong code pairs nobody; a stranger's other words are not answered; the right code pairs its sender, once.
@@ -357,5 +378,72 @@ async fn an_answer_discord_did_not_take_goes_before_the_next_one() {
     until_said(&fake, MY_DM, "You wrote: second").await;
     let answers: Vec<String> = said(&fake, MY_DM).into_iter().filter(|w| w.starts_with("You wrote")).collect();
     assert_eq!(answers, vec!["You wrote: first".to_owned(), "You wrote: second".to_owned()]);
+    s.shutdown().await;
+}
+
+fn posts_to(fake: &Shared, channel: &str) -> Vec<Value> {
+    fake.lock().unwrap().posts.iter().filter(|(c, _)| c == channel).map(|(_, b)| b.clone()).collect()
+}
+
+#[tokio::test]
+async fn a_mention_in_a_server_starts_a_chain_of_the_bots_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    let base = fake.lock().unwrap().base.clone();
+    let in_server = |id: &str, author: &str, text: &str| {
+        let mut m = dispatch(id, author, "5000", text);
+        m["d"]["guild_id"] = json!("G1");
+        m
+    };
+
+    // A mention starts a chain: every post replies to the first message, the bot is told where it speaks, and the
+    // file sent with it is taken.
+    let mut first = in_server("600", ME, "<@4242> what is in this?");
+    first["d"]["mentions"] = json!([{ "id": "4242", "username": "leafbot" }]);
+    first["d"]["attachments"] = json!([{ "id": "a1", "filename": "plan.txt", "content_type": "text/plain", "size": 21, "url": format!("{base}/cdn/plan.txt") }]);
+    fake.lock().unwrap().queue.push_back(first);
+    until_said(&fake, "5000", "what is in this?").await;
+    let answer = posts_to(&fake, "5000").into_iter().find(|b| b["content"].as_str().unwrap().starts_with("You wrote")).unwrap();
+    let words = answer["content"].as_str().unwrap();
+    assert!(words.contains("#general on Discord") && words.contains("plan.txt") && !words.contains("4242"), "{words}");
+    assert_eq!(answer["message_reference"]["message_id"], "600");
+    assert_eq!(answer["allowed_mentions"]["parse"], json!([]));
+    let chat: String = sqlx::query_scalar("SELECT chat FROM chat_app_channels WHERE channel = '5000' AND root = '600'").fetch_one(&s.app.hub.read).await.unwrap();
+    assert_ne!(Some(chat.clone()), link(&s, &bot).await.unwrap().chat);
+
+    // A reply to the bot's post goes on with the chain without a mention; a line that does not call the bot, a reply
+    // to someone else and a stranger's mention are not read.
+    {
+        let mut f = fake.lock().unwrap();
+        f.queue.push_back(in_server("601", ME, "just chatting"));
+        let mut elsewhere = in_server("602", ME, "agreed");
+        elsewhere["d"]["referenced_message"] = json!({ "id": "590", "author": { "id": "7999" } });
+        f.queue.push_back(elsewhere);
+        let mut stranger = in_server("603", "7999", "<@4242> me too");
+        stranger["d"]["mentions"] = json!([{ "id": "4242" }]);
+        f.queue.push_back(stranger);
+        let mut reply = in_server("604", ME, "and the second part?");
+        reply["d"]["referenced_message"] = json!({ "id": "1", "author": { "id": "4242" }, "message_reference": { "message_id": "600" } });
+        f.queue.push_back(reply);
+    }
+    until_said(&fake, "5000", "and the second part?").await;
+    let read: Vec<String> = sqlx::query_scalar("SELECT text FROM messages WHERE author_kind = 'person' AND chat = ? ORDER BY created_at").bind(&chat).fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(read, ["what is in this?", "and the second part?"]);
+    assert!(posts_to(&fake, "5000").iter().all(|b| b["message_reference"]["message_id"] == "600"));
+
+    // A file the bot shows goes to the chain as a post of its own.
+    let info = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let saved = server::files::save(&s.app, &info.owner, "chart.png", Some("image/png"), axum::body::Body::from(vec![1u8; 64])).await.ok().unwrap();
+    s.app.hub.add_bot_file(&chat, &info.bot, &saved).await.unwrap();
+    for _ in 0..300 {
+        if !fake.lock().unwrap().uploads.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let (channel, body) = fake.lock().unwrap().uploads[0].clone();
+    assert_eq!(channel, "5000");
+    assert!(body.contains("chart.png") && body.contains("\"message_id\":\"600\""), "{body}");
     s.shutdown().await;
 }

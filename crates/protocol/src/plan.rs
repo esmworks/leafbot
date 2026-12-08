@@ -1,5 +1,6 @@
-//! How much of the Claude subscription's usage limits is used. The server has one Claude login for every bot on it,
-//! so there is one plan; the server sends it as `plan` whenever it learns more (a turn tells it, or the CLI is asked).
+//! How much of a Claude account's usage limits is used. Each account the server's Claude bots run on (its own sign-in
+//! and those added beside it) has its own plan; the server sends one as `plan` whenever it learns more of it (a turn
+//! on that account tells it, or the CLI is asked).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

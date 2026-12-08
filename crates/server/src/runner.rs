@@ -2,6 +2,7 @@
 //! that arrive while a turn runs (each becomes the next turn). The agent process stays open between turns and
 //! is closed after a quiet spell.
 
+use crate::turn_trouble::Recovery;
 use crate::{App, EngineChoice, hub::ChatRow};
 use engine::{ChatSetup, Driver, End, Event};
 use protocol::ToolStatus;
@@ -142,6 +143,8 @@ pub struct Runners {
     turns: std::sync::Mutex<HashMap<String, TurnInfo>>,
     /// Chats whose turn waits in `bot_ask` for another chat's answer.
     waits: std::sync::Mutex<HashMap<String, String>>,
+    /// The AI accounts that hit a limit lately.
+    pub resting: crate::turn_trouble::Resting,
 }
 
 /// Marks a chat's turn as waiting for another chat until dropped.
@@ -163,7 +166,7 @@ impl Runners {
     }
 
     pub fn new(app: Weak<App>) -> Self {
-        Runners { app, map: Mutex::new(HashMap::new()), turns: Default::default(), waits: Default::default() }
+        Runners { app, map: Mutex::new(HashMap::new()), turns: Default::default(), waits: Default::default(), resting: Default::default() }
     }
 
     /// Marks `chat` as waiting for `on`, unless `on` already waits, directly or through others, for `chat`: then
@@ -281,6 +284,14 @@ fn boxed_run(app: Arc<App>, chat: ChatRow, rx: mpsc::UnboundedReceiver<Command>)
 
 async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<Command>) {
     let (mut driver, mut _key) = make_driver(&app, &chat).await;
+    // The account the chat's Claude agent runs on, so a turn that starts when another one is due starts that one.
+    let mut on = account_now(&app, &chat);
+    // What is known of the running turn, for running it again when its account or model cannot answer.
+    let mut attempt = crate::turn_trouble::Attempt::default();
+    // While one turn runs on the fallback model: the chat's own agent set aside, and what the fallback run is on.
+    let mut parked: Option<Driver> = None;
+    let mut fallback_row: Option<ChatRow> = None;
+    let mut _fallback_key: Option<McpKey> = None;
     let mut queue: VecDeque<(String, Origin)> = VecDeque::new();
     // Who learns how the running turn ends.
     let mut answering = Origin::Person;
@@ -302,6 +313,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             }
             chat = *changed;
             (driver, _key) = make_driver(&app, &chat).await;
+            on = account_now(&app, &chat);
         }
         // A paused bot keeps what is written to it until it is resumed, which reloads the chat.
         let paused = chat.bot.paused == Some(true);
@@ -310,7 +322,19 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.id.clone(), info);
             let person = matches!(from, Origin::Person) && text != CONTINUE_PROMPT;
             answering = from;
+            let plain = text.clone();
             let text = if chat.handoff { with_handoff(&app, &chat.id, person, &text).await } else { text };
+            // The account due now is not the one the agent runs on (the one it ran on rested, or has recovered): the
+            // same session goes on under the other, which the CLI reads from the same folder.
+            if let Some(want) = account_now(&app, &chat)
+                && on.as_deref() != Some(want.as_str())
+            {
+                let started = session_saved || driver.session_started();
+                driver.close().await;
+                (driver, _key) = make_driver_with(&app, &with_session(&chat, started), &Plan { account: Some(want.clone()), ..Plan::default() }).await;
+                on = Some(want);
+            }
+            attempt = crate::turn_trouble::Attempt::new(&plain, &text, person, on.clone());
             // An agent that cannot open the chat's session again starts a new one that has to be told the chat.
             if matches!(driver, Driver::Agent(_)) && !driver.is_open() {
                 driver.set_recap(recap(&app, &chat.id, person, HANDOFF_MESSAGES).await);
@@ -357,6 +381,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
                 Some(Command::Reload(changed)) => reload = Some(changed),
                 Some(Command::Stop) => {
+                    attempt.stopped |= running;
                     // The agent is refused what it waits to be allowed, so it is not left waiting on a card.
                     crate::cards::skip_approvals(&app, &chat.id).await;
                     if running && let Err(e) = driver.stop().await {
@@ -365,6 +390,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
                 Some(Command::Close) | None => {
                     driver.close().await;
+                    if let Some(mut own) = parked.take() {
+                        own.close().await;
+                    }
                     if running {
                         // The server is stopping mid-turn: leave the turn running in the database, so the
                         // next start marks it interrupted with what was written.
@@ -375,18 +403,69 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             },
             event = driver.next_event(), if running => {
                 let event = match event {
-                    Some(event) => watch.pass(&app, &chat, &mut driver, event).await,
+                    Some(event) => watch.pass(&app, fallback_row.as_ref().unwrap_or(&chat), &mut driver, event).await,
                     None => None,
                 };
+                if let Some(event) = &event {
+                    attempt.see(event);
+                }
+                let mut event = event;
+                // A turn that failed because its account or model cannot answer, before it did anything, runs again.
+                let failed = match &event {
+                    Some(Event::Ended(End::Failed(why))) => Some(why.clone()),
+                    _ => None,
+                };
+                if let Some(why) = failed {
+                    let model = failed_model(&app, &chat).await;
+                    event = match crate::turn_trouble::recover(&app, &chat, &mut attempt, &why, watch.was_cut(), &model).await {
+                        Recovery::Pass => event,
+                        Recovery::Failed(text) => Some(Event::Ended(End::Failed(text))),
+                        Recovery::Account(next) => {
+                            let started = session_saved || driver.session_started();
+                            driver.close().await;
+                            (driver, _key) = make_driver_with(&app, &with_session(&chat, started), &Plan { account: Some(next.clone()), ..Plan::default() }).await;
+                            on = Some(next);
+                            match driver.start_turn(&attempt.sent).await {
+                                Ok(()) => None,
+                                Err(e) => Some(Event::Ended(End::Failed(format!("{e:#}")))),
+                            }
+                        }
+                        Recovery::Fallback { row, text, line } => {
+                            let plan = Plan { model: row.bot.model.clone(), private_sub: Some(crate::fallback::PRIVATE_SUB), ..Plan::default() };
+                            let (own, key) = make_driver_with(&app, &row, &plan).await;
+                            parked = Some(std::mem::replace(&mut driver, own));
+                            _fallback_key = key;
+                            fallback_row = Some(*row);
+                            match driver.start_turn(&text).await {
+                                Ok(()) => {
+                                    crate::turn_trouble::say(&app, &chat, &line).await;
+                                    None
+                                }
+                                Err(e) => match crate::turn_trouble::recover(&app, &chat, &mut attempt, &format!("{e:#}"), false, "").await {
+                                    Recovery::Failed(text) => Some(Event::Ended(End::Failed(text))),
+                                    _ => Some(Event::Ended(End::Failed(format!("{e:#}")))),
+                                },
+                            }
+                        }
+                    };
+                }
                 if let Some(event) = event
-                    && let Some(message) = apply(&app, &chat, event).await
+                    && let Some(message) = apply(&app, fallback_row.as_ref().unwrap_or(&chat), event).await
                 {
                     running = false;
                     app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat.id);
+                    // The chat's own agent takes the next turn; the fallback's was for this one.
+                    if let Some(own) = parked.take() {
+                        driver.close().await;
+                        driver = own;
+                        fallback_row = None;
+                        _fallback_key = None;
+                    }
                     // Even when the message could not be saved, so a waiting bot_ask or a run learns the turn ended.
                     ended(&app, &chat, std::mem::take(&mut answering), message).await;
                 }
-                if !session_saved && driver.session_started() {
+                // The fallback's session is not the chat's.
+                if parked.is_none() && !session_saved && driver.session_started() {
                     match app.hub.mark_session_started(&chat.id, &chat.session_id).await {
                         Ok(()) => session_saved = true,
                         Err(e) => tracing::error!(chat = chat.id, "cannot save that the session started: {e:#}"),
@@ -401,13 +480,28 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     }
 }
 
+/// The account a chat's Claude agent should run on now: the first of the bot's accounts that does not rest.
+fn account_now(app: &App, chat: &ChatRow) -> Option<String> {
+    (chat.engine == "claude").then(|| crate::turn_trouble::start_account(&app.runners.resting, &chat.bot, crate::now_ms()))
+}
+
+/// `chat` with its session known to have started, for an agent made again while the session goes on.
+fn with_session(chat: &ChatRow, started: bool) -> ChatRow {
+    ChatRow { session_started: chat.session_started || started, ..chat.clone() }
+}
+
+/// The model the chat's own agent runs on, which a failed turn names to the fallback.
+async fn failed_model(app: &App, chat: &ChatRow) -> String {
+    crate::routines::model_of_chat(app, &chat.id).await.or_else(|| chat.bot.model.clone()).unwrap_or_default()
+}
+
 /// How many of the chat's last messages a new session is told.
 const HANDOFF_MESSAGES: i64 = 40;
 
 /// `text` with the chat so far before it, for an agent session that started again (the chat was taken back to an
 /// earlier message, or copied from another): the new session remembers nothing of it. `person` says the newest
 /// saved message is the one being sent now, so it is not told twice.
-async fn with_handoff(app: &App, chat: &str, person: bool, text: &str) -> String {
+pub(crate) async fn with_handoff(app: &App, chat: &str, person: bool, text: &str) -> String {
     match recap(app, chat, person, HANDOFF_MESSAGES).await {
         Some(said) => engine::handoff_text(&said, text),
         None => text.to_owned(),
@@ -435,6 +529,40 @@ async fn recap(app: &App, chat: &str, person: bool, limit: i64) -> Option<String
 }
 
 pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Option<McpKey<'a>>) {
+    make_driver_with(app, chat, &Plan::default()).await
+}
+
+/// How a driver differs from the chat's usual one when a failed turn runs again.
+#[derive(Default)]
+pub(crate) struct Plan {
+    /// The account a Claude chat runs on, instead of the bot's first one that does not rest.
+    pub account: Option<String>,
+    /// The model to run on, instead of the chat's or the bot's.
+    pub model: Option<String>,
+    /// A folder inside the chat's private one for the agent's files, for a run beside the chat's own agent.
+    pub private_sub: Option<&'static str>,
+}
+
+/// The account a chat's Claude turn runs on and what the CLI is given for it: the key of the account, and the credential
+/// when it is not the server's own sign-in. An account that is gone or cannot be read falls back to the sign-in.
+async fn account_for(app: &App, chat: &ChatRow, plan: &Plan) -> Option<(String, Option<engine::Credential>)> {
+    if chat.engine != "claude" {
+        return None;
+    }
+    let wanted = plan.account.clone().unwrap_or_else(|| crate::turn_trouble::start_account(&app.runners.resting, &chat.bot, crate::now_ms()));
+    if wanted == protocol::DEFAULT_ACCOUNT {
+        return Some((wanted, None));
+    }
+    match crate::ai_accounts::credential(app, &wanted).await {
+        Some((_, credential)) => Some((wanted, Some(credential))),
+        None => {
+            tracing::warn!(chat = chat.id, account = wanted, "the account is gone or unreadable; running on the default sign-in");
+            Some((protocol::DEFAULT_ACCOUNT.to_owned(), None))
+        }
+    }
+}
+
+pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Plan) -> (Driver, Option<McpKey<'a>>) {
     // Which agent runs the chat. The script engine answers for the claude engine only (it is for trying the server
     // out); an engine the server cannot run at all fails every turn with the reason, instead of being answered by
     // a script that would hide it.
@@ -445,8 +573,14 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         Acp(&'static engine::agents::AgentSpec),
         Codezal(engine::codezal::Provider),
     }
+    let model = match &plan.model {
+        Some(m) => Some(m.clone()),
+        // A routine's chat runs on the routine's model when it has one.
+        None => crate::routines::model_of_chat(app, &chat.id).await.or_else(|| chat.bot.model.clone()),
+    };
+    let account = account_for(app, chat, plan).await;
     let agent = match chat.engine.as_str() {
-        "codezal" => match codezal_provider(app, chat).await {
+        "codezal" => match codezal_provider(app, chat, &model.clone().unwrap_or_default()).await {
             Ok(p) => Agent::Codezal(p),
             Err(why) => return (Driver::Unavailable(why), None),
         },
@@ -489,7 +623,9 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         })
     };
     if matches!(agent, Agent::Script) {
-        return (Driver::Script(engine::script::Script::with_gate(gate(vec![]))), None);
+        // The model and account the agent would be started on, so a test can ask the script which one a turn ran on.
+        let shown = account.map(|(key, c)| (key, c.map_or("sign-in", |c| if c.kind == engine::CredentialKind::ApiKey { "api_key" } else { "token" }).to_owned()));
+        return (Driver::Script(engine::script::Script::with_gate(gate(vec![])).with_model(model).with_account(shown)), None);
     }
     let data = &app.config.data_dir;
     // A group chat's agents get none of the server's tools and none of the owner's connections (the other people in
@@ -506,7 +642,16 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
     } else {
         (crate::project_dir::place(data, chat), data.join("private").join(&chat.id))
     };
+    let private_dir = match plan.private_sub {
+        Some(sub) => private_dir.join(sub),
+        None => private_dir,
+    };
     let project = place.workdir != crate::project_dir::bot_dir(data, &chat.bot.id) && !chat.group;
+    // A fallback run is another model in a session of its own, and a run on a named model is not the bot's own.
+    let advisor_model = match (&agent, plan.model.is_none() && plan.private_sub.is_none()) {
+        (Agent::Claude(_), true) => crate::advisor::for_claude(app, model.as_deref()).await,
+        _ => None,
+    };
     let setup = ChatSetup {
         permissions: gate(key.iter().map(|(_, k)| k.1.clone()).collect()),
         workdir: place.workdir,
@@ -515,8 +660,7 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         private_dir,
         session_id: chat.session_id.clone(),
         resume: chat.session_started,
-        // A routine's chat runs on the routine's model when it has one.
-        model: crate::routines::model_of_chat(app, &chat.id).await.or_else(|| chat.bot.model.clone()),
+        model,
         effort: chat.bot.effort.clone(),
         instructions: instructions(app, chat).await.map(|text| match &place.note {
             Some(note) => format!("{text}\n\n{note}"),
@@ -524,6 +668,8 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
         }),
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
         read_only: look.is_some(),
+        credential: account.and_then(|(_, c)| c),
+        advisor_model,
     };
     let driver = match agent {
         Agent::Codezal(provider) => Driver::Codezal(Box::new(engine::codezal::Codezal::new(app.config.codezal.clone(), setup, provider))),
@@ -599,12 +745,12 @@ fn unrunnable(engine: &str) -> String {
 }
 
 /// The provider and key a codezal bot's model needs, or why the bot cannot run, in words for the person.
-async fn codezal_provider(app: &App, chat: &ChatRow) -> Result<engine::codezal::Provider, String> {
-    let model = chat.bot.model.clone().unwrap_or_default();
-    if let Some(why) = engine::codezal::model_problem(&model) {
+pub(crate) async fn codezal_provider(app: &App, chat: &ChatRow, model: &str) -> Result<engine::codezal::Provider, String> {
+    // The model the chat runs on (a routine's, or a step's), whose provider's key is the one needed.
+    if let Some(why) = engine::codezal::model_problem(model) {
         return Err(why);
     }
-    let Some((provider, _)) = engine::codezal::split_model(&model) else {
+    let Some((provider, _)) = engine::codezal::split_model(model) else {
         return Err(format!("The model {model} names no provider."));
     };
     let name = engine::codezal::PROVIDERS.iter().find(|(p, _)| *p == provider).map_or(provider, |(_, n)| n);
@@ -661,7 +807,13 @@ pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: 
 /// Tells whoever waits on a turn how it ended, with its message when it could be saved.
 async fn ended(app: &App, chat: &ChatRow, origin: Origin, message: Option<protocol::ChatMessage>) {
     match origin {
-        Origin::Person | Origin::Wake => {}
+        Origin::Person => {
+            // A turn that failed told the bot nothing worth keeping.
+            if message.as_ref().is_some_and(|m| m.status != protocol::MessageStatus::Failed) {
+                crate::memory_review::turn_ended(app, chat).await;
+            }
+        }
+        Origin::Wake => {}
         // Without a message the asking bot's wait ends as the sender drops.
         Origin::Bot(from) => {
             if let Some(message) = message {
@@ -735,10 +887,13 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
         Event::Usage(usage) => crate::usage::record(app, row, usage).await,
         // Checked against the turn's limit before it gets here.
         Event::Spent(_) => Ok(()),
+        // The turn runs on the account the runner starts it on: the bot's first that does not rest.
         Event::Plan(windows) => {
-            app.plan.take(app, windows.clone());
+            app.plan.take(app, &account_now(app, row).unwrap_or_else(|| protocol::DEFAULT_ACCOUNT.into()), windows.clone());
             Ok(())
         }
+        // Read by the runner before it gets here.
+        Event::Trouble(_) => Ok(()),
         Event::Text(t) => app.hub.text(chat, t).await,
         Event::Thought(t) => app.hub.thought(chat, t).await,
         Event::ToolStarted { id, name } => app.hub.tool(chat, id, Some(name), ToolStatus::Running).await,
@@ -748,8 +903,10 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             app.hub.tool(chat, id, None, status).await
         }
         Event::Ended(end) => {
-            // A turn on another engine, or a quiet login, tells nothing of the plan; it is asked when it is stale.
-            app.plan.refresh(app);
+            // A turn tells only part of its account's plan; the rest is asked for when it is stale.
+            if let Some(account) = account_now(app, row) {
+                app.plan.refresh(app, &account);
+            }
             return Some(app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
                 tracing::error!(chat, "cannot save the end of a turn: {e:#}");
                 None

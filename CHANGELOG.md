@@ -9,6 +9,44 @@ start.
 
 ### Added
 
+- A server can name an advisor model, a stronger one that bots consult while they work: Claude bots on another model
+  family are given it as the Claude CLI's advisor, and codezal bots get an `advisor` tool that asks it (at most three
+  times a turn, on the owner's provider key). Its use is billed at its own rates.
+- A bot paired with Slack, Discord or Teams answers in channels too, not only in direct messages: when the paired
+  account mentions the bot in a channel, a private channel, a group DM, a server channel, a Teams group chat or a
+  channel thread, the bot starts a chat of its own for that thread and answers in the same Slack thread, Discord reply
+  chain or Teams thread. The bot is told where it is speaking and that others there read its answer. Slack apps
+  made before this need the new events and scopes listed on the pairing page, and a reinstall.
+- Files, photos and voice notes sent in Telegram, Slack and Discord reach the bot as files, and the files the bot
+  makes go back as files. Teams gets a note pointing to the app instead.
+- A manager bot looks after the person's bots once they are made: it changes a bot's name, description,
+  instructions, engine, model or manager, archives a bot, gives a bot one of its own or a catalog skill or takes one
+  away, and lists the models a bot can be given. A change to what a bot does or runs on, and every skill given or
+  taken, waits for the person's yes on a card, for the manager itself too; another manager is left to the person.
+  Archiving a bot also stops what it was doing.
+- A bot's notes can be searched by meaning, not only by their words: with an embeddings model chosen under
+  Settings → Memory (off until chosen, as the notes' text goes to that provider with the person's own key), a search
+  also finds notes that say the same thing in other words. A note can be given an end date; after it, the bot is no
+  longer given it and search leaves it out, but the person still sees it, marked as ended. Every 20 turns of the
+  person's (10, 40 or never, in the same settings) the bot goes over the chat and writes, corrects or forgets its
+  own notes, with Haiku on Claude and with its own model on codezal (bots on other agents are not reviewed); it never
+  changes what the person wrote or pinned.
+- A routine can be started by a new email in the person's Gmail, by a row the person adds or changes in one of
+  their tables, by a message in a Slack channel, or some minutes before or after an event in their Google Calendar,
+  each with a filter of simple conditions (`from~=invoice`, `status=open`). Each email, row, message or event starts
+  it once, mail that came before the trigger was turned on never does, and rows a bot writes do not, so a routine
+  cannot keep starting itself.
+- A routine step can run a command in its bot's own computer, with what the step before gave as its input and the
+  routine's values as its environment, never pasted into the command; with no computer it fails rather than run on
+  the server. A step's condition can be a yes-or-no question the bot's model answers about what the step before
+  gave. An agent step can run on a model of its own, and the step after it goes back to the routine's. A backup of
+  the earlier Leaf Bot app now brings in command steps, steps' own models, and table, Slack and calendar triggers.
+- A server can hold more Claude accounts beside its own sign-in, each a token or an API key added by its managers,
+  and a Claude bot can be given an account of its own and up to five backups. When an account hits its limit before
+  the bot has done anything in that turn, the turn runs again on the next account in the same conversation, the chat
+  says so, and the spent account rests until its limit resets. A fallback model (`provider/model`) in the server's
+  settings answers such a turn when no account is left or the bot is not on Claude, in a session of its own, so the
+  bot's own conversation is untouched. A turn that already did something is never run again.
 - A Claude bot's chat header shows how much of the Claude subscription is used: a ring and the share of the fuller of
   the five-hour and weekly limits, amber when it is being used faster than the window passes and red near the limit.
   Pressed, it lists every window with when it starts over. It keeps current as chats run, and the server asks

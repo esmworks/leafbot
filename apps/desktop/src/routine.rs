@@ -72,6 +72,7 @@ pub struct StepDraft {
     pub question: TextEdit,
     pub days: TextEdit,
     pub on_reject: Option<String>,
+    pub extra: crate::routine_steps::Extra,
 }
 
 /// The longest a wait waits, and an approval waits for its answer, as the server takes it.
@@ -342,6 +343,7 @@ impl RoutinePage {
             question: TextEdit::new(&step.question),
             days: TextEdit::new(&step.days.unwrap_or(7).to_string()),
             on_reject: step.on_reject.clone(),
+            extra: crate::routine_steps::Extra::of(step),
         }
     }
 
@@ -393,15 +395,17 @@ impl RoutinePage {
                 step.days = Some(days.ok_or_else(|| t!("routine_steps_days_range", max = WAIT_DAYS_MAX))?);
                 step.on_reject = d.on_reject.clone();
             }
+            StepKind::Command => step.on_error = d.on_error.clone(),
             StepKind::Unknown => return Err(t!("routine_steps_unknown").into()),
         }
+        d.extra.write(&mut step)?;
         if d.when_on {
-            let contains = d.when.text.trim().to_owned();
-            if contains.is_empty() {
+            let (contains, ask) = (d.when.text.trim().to_owned(), d.extra.ask());
+            if contains.is_empty() && ask.is_empty() {
                 return Err(t!("routine_when_needs_word").into());
             }
             let otherwise = if d.when_end { protocol::Otherwise::End } else { protocol::Otherwise::Skip };
-            step.when = Some(StepWhen { contains, absent: d.absent, otherwise });
+            step.when = Some(StepWhen { contains, ask, absent: d.absent, otherwise });
         }
         Ok(step)
     }
@@ -455,6 +459,7 @@ impl Host {
         if let Some(id) = routine {
             self.ask_runs(id);
         }
+        self.load_routine_tables();
     }
 
     /// Reads the routine's latest runs and health again.
@@ -678,6 +683,7 @@ impl Host {
         if fresh {
             self.ask_runs(&r.id);
         }
+        self.load_routine_tables();
         self.said = Some(t!("routine_saved").into());
     }
 
@@ -949,6 +955,7 @@ fn step_list(s: &Host, p: &Pal) -> El {
             .child(button(p, "step-add-wait", t!("routine_steps_wait"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Wait)))
             .child(button(p, "step-add-approval", t!("routine_steps_approval"), Variant::Neutral, None, !full).on_press(move |s: &mut Host| s.add_step(at, StepKind::Approval))),
     )
+    .child(crate::routine_steps::add_row(p, at, full))
 }
 
 /// The run that waits, with the answers it takes: an approval is approved or turned down, a wait goes on now or
@@ -1040,6 +1047,9 @@ fn health(s: &Host, p: &Pal) -> El {
     if h.cost_usd > 0.0 || h.cost_unknown {
         let cost = cost_words(h.cost_usd);
         card = card.child(line("health-cost", if h.cost_unknown { t!("routine_health_cost_more", cost = cost) } else { t!("routine_health_cost", cost = cost) }));
+    }
+    for line in crate::routine_triggers::problems(p, h) {
+        card = card.child(line);
     }
     card = card.child(match h.since {
         Some(at) => line("health-since", t!("routine_health_since", time = shell::short_time(at, s.now_ms))),
@@ -1207,7 +1217,10 @@ fn step_fields(s: &Host, p: &Pal, i: usize, d: &StepDraft, popups: &mut Vec<El>)
                 values.push(Some(b.id.clone()));
             }
             out = out.child(choice(s, "bot", t!("routine_doer"), labels, values, &d.bot, |d, v| d.bot = v, popups, p));
+            // Another bot runs on its own model.
+            out = out.children(d.bot.is_none().then(|| crate::routine_steps::model_field(p, &d.extra)));
         }
+        StepKind::Command => out = out.child(crate::routine_steps::command_fields(p, &d.extra)),
         StepKind::Fetch => {
             out = out.child(
                 labelled(p, "step-url", t!("routine_steps_url"), Some(&t!("routine_steps_url_hint", example = "{{ad}}")))
@@ -1270,6 +1283,7 @@ fn step_fields(s: &Host, p: &Pal, i: usize, d: &StepDraft, popups: &mut Vec<El>)
                         .child(check(p, "step-when-lacks", t!("routine_when_lacks"), d.absent, |d| d.absent = true)),
                 )
                 .child(input(p, "step-when", t!("routine_when_word"), t!("routine_when_word_example"), &d.when, false, |s| &mut draft(s).when))
+                .child(crate::routine_steps::ask_field(p, &d.extra))
                 .child(
                     row()
                         .key("step-when-else")
@@ -1297,7 +1311,7 @@ fn step_fields(s: &Host, p: &Pal, i: usize, d: &StepDraft, popups: &mut Vec<El>)
         }
         out = out.child(choice(s, "reject", t!("routine_steps_on_reject"), labels, values, &d.on_reject, |d, v| d.on_reject = v, popups, p));
     }
-    if matches!(d.kind, StepKind::Agent | StepKind::Fetch | StepKind::Extract) {
+    if matches!(d.kind, StepKind::Agent | StepKind::Fetch | StepKind::Extract | StepKind::Command) {
         let mut labels = vec![t!("routine_stop_run").to_owned()];
         let mut values = vec![None];
         for (id, name) in &later {

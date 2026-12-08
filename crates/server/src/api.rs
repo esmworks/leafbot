@@ -52,6 +52,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/notes", get(person_notes).post(new_person_note))
         .route("/api/bots/{bot}/notes", get(bot_notes).post(new_bot_note))
         .route("/api/notes/{note}", axum::routing::patch(edit_note).delete(forget_note))
+        .route("/api/memory", get(crate::memory_settings::get).patch(crate::memory_settings::edit))
         .route("/api/routines", get(list_routines))
         .route("/api/bots/{bot}/routines", post(new_routine))
         .route("/api/routines/{routine}", axum::routing::patch(edit_routine).delete(delete_routine))
@@ -130,6 +131,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/models/codex", get(codex_models))
         .route("/api/models/{agent}", get(agent_models))
         .route("/api/agents", get(list_agents))
+        .route("/api/accounts", get(crate::ai_accounts::list_route).post(crate::ai_accounts::create_route))
+        .route("/api/accounts/{id}", axum::routing::patch(crate::ai_accounts::edit_route).delete(crate::ai_accounts::delete_route))
         .route("/api/subscriptions", get(crate::subscriptions::list_route))
         .route("/api/subscriptions/{id}/sign-in", post(crate::subscriptions::start_route).delete(crate::subscriptions::cancel_route))
         .route("/api/subscriptions/{id}/code", post(crate::subscriptions::code_route))
@@ -442,21 +445,32 @@ async fn update_bot(
     Path(bot): Path<String>,
     b: Body<UpdateBot>,
 ) -> Result<Json<protocol::Bot>, Failure> {
-    let mut change = body(b)?;
+    let updated = change_bot(&app, &me, &caller, &bot, body(b)?).await?;
+    // Where the bot works on its owner's computer is the owner's, as in `/api/state`.
+    if updated.owner.as_deref() != Some(me.id.as_str()) {
+        return Ok(Json(protocol::Bot { group: None, project_dir: None, ..updated }));
+    }
+    Ok(Json(updated))
+}
+
+/// Checks a change to a bot and makes it, with what follows from it: chats started again, a computer stopped,
+/// held words handed over. The app's page and a manager bot's tools change bots through this.
+pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &str, mut change: UpdateBot) -> Result<protocol::Bot, Failure> {
+    let bot = bot.to_owned();
     // Every bot has a computer. Apps from before still send their switch; taking a computer away removed it with
     // its files, so what they say is let go.
     change.computer = None;
-    let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
+    let current = usable_bot(app, me, &bot, Use::Edit).await?;
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
     let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
         || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.reports_to.is_some()
-        || change.reviewer.is_some();
+        || change.reviewer.is_some() || change.account.is_some() || change.backup_accounts.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && for_everyone {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
     if let Some(to) = &change.group {
-        crate::spaces::check_place(&app, &caller, &current, to)?;
+        crate::spaces::check_place(app, caller, &current, to)?;
     }
     // A bot moves to the other engine with a model that engine runs; `pi` is what the engine was called before.
     change.engine = match change.engine.as_deref() {
@@ -478,6 +492,7 @@ async fn update_bot(
         return Err(bad(Text::with(Key::CodezalModelShape, [providers])));
     }
     check_codezal_model(&engine, &change.model)?;
+    crate::ai_accounts::check_change(app, &current, &engine, &mut change).await?;
     if let Some(effort) = change.effort.as_deref().filter(|e| !e.is_empty() && !protocol::EFFORTS.contains(e)) {
         let efforts = ("efforts", protocol::EFFORTS.join(", "));
         return Err(bad(Text::with(Key::UnknownEffort, [("effort", effort.to_owned()), efforts])));
@@ -491,7 +506,7 @@ async fn update_bot(
     if let Some(written) = change.project_dir.as_deref().filter(|d| !d.trim().is_empty()) {
         // A place on the server's computer: given by the one who runs the server or administers it.
         if current.project_dir.as_deref() != Some(written) {
-            if !is_manager(&caller) {
+            if !is_manager(caller) {
                 return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::ProjectDirAdminOnly.into()));
             }
             let home = engine::platform::home().unwrap_or_default();
@@ -551,11 +566,11 @@ async fn update_bot(
     }
     // A bot made a manager goes up among its owner's pinned faces, where the shield shows whose chats it may read.
     if change.manager == Some(true) && current.manager != Some(true) {
-        pin_last(&app, &me.id, &bot).await?;
+        pin_last(app, &me.id, &bot).await?;
     }
     // A document given is read at once, so the person sees what it says.
     if new_doc.is_some() {
-        match crate::instructions_doc::check(&app, &bot).await {
+        match crate::instructions_doc::check(app, &bot).await {
             Ok(Some(read)) => updated = read,
             Ok(None) => {}
             Err(e) => tracing::warn!(bot, "cannot read an instructions document: {e:#}"),
@@ -564,13 +579,18 @@ async fn update_bot(
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
-    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some() || change.project_dir.is_some();
+    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some() || change.project_dir.is_some()
+        || change.account.is_some() || change.backup_accounts.is_some();
     if change.browser == Some(false) {
         app.browsers.close(&bot).await;
     }
     // Archiving stops the computer; its files stay.
     if change.archived == Some(true) {
-        app.computers.stop(&app, &bot).await;
+        app.computers.stop(app, &bot).await;
+        // What it was doing stops too, as an archived bot takes no work.
+        for chat in app.hub.bot_chats(&bot).await? {
+            app.runners.stop(&chat).await;
+        }
     }
     if restarts || change.name.is_some() || paused.is_some() {
         for chat in app.hub.bot_chats(&bot).await? {
@@ -582,16 +602,12 @@ async fn update_bot(
                 if paused == Some(false)
                     && let Some(since) = paused_at
                 {
-                    hand_held_words(&app, &row, since).await?;
+                    hand_held_words(app, &row, since).await?;
                 }
             }
         }
     }
-    // Where the bot works on its owner's computer is the owner's, as in `/api/state`.
-    if updated.owner.as_deref() != Some(me.id.as_str()) {
-        return Ok(Json(protocol::Bot { group: None, project_dir: None, ..updated }));
-    }
-    Ok(Json(updated))
+    Ok(updated)
 }
 
 /// Pins `bot` last among `person`'s pinned bots, unless it is pinned already.
@@ -968,6 +984,22 @@ pub(crate) async fn deliver(
     files: Vec<(protocol::FileInfo, std::path::PathBuf)>,
     reply_to: Option<&str>,
 ) -> Result<protocol::Sent, Failure> {
+    deliver_with(app, me, chat, nonce, text, files, reply_to, None).await
+}
+
+/// [`deliver`], with `aside` put before the words the bot reads (not before those saved in the chat): where the
+/// message was written, when that changes how the bot should answer.
+#[expect(clippy::too_many_arguments, reason = "the message's parts, each needed where it is written")]
+pub(crate) async fn deliver_with(
+    app: &App,
+    me: &Person,
+    chat: &crate::hub::ChatRow,
+    nonce: &str,
+    text: &str,
+    files: Vec<(protocol::FileInfo, std::path::PathBuf)>,
+    reply_to: Option<&str>,
+    aside: Option<&str>,
+) -> Result<protocol::Sent, Failure> {
     if chat.archived {
         return Err(bad(Key::BotArchived));
     }
@@ -1017,6 +1049,7 @@ pub(crate) async fn deliver(
                 Some((_, words)) => replying(words, &said),
                 None => said,
             };
+            let said = format!("{}{said}", aside.unwrap_or_default());
             app.runners.send(chat, Command::Message(said)).await;
         }
     }
@@ -1298,6 +1331,8 @@ async fn download_file(
 async fn stop(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<StatusCode, Failure> {
     let chat = member_chat(&app, &me, &chat).await?;
     app.runners.send(&chat, Command::Stop).await;
+    // A routine's command step has no turn to stop: it is stopped here.
+    crate::routine_command::stop_in_chat(&app, &chat.id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1366,11 +1401,11 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
             socket.send(WsMessage::Text(text(&msg)?.into())).await?;
         }
     }
-    // Nor does the plan's usage: the last one heard, and asked for anew when it is stale.
-    if let Some(plan) = app.plan.usage() {
-        socket.send(WsMessage::Text(text(&ServerMsg::Plan { plan })?.into())).await?;
+    // Nor do the accounts' plans: the last of each heard, and the sign-in's asked for anew when it is stale.
+    for (account, plan) in app.plan.all() {
+        socket.send(WsMessage::Text(text(&ServerMsg::Plan { account, plan })?.into())).await?;
     }
-    app.plan.refresh(&app);
+    app.plan.refresh(&app, protocol::DEFAULT_ACCOUNT);
     // A session made from a ticket ends with its lease; the socket goes with it.
     let lease = caller.expires_at.map(|at| Duration::from_millis((at - crate::now_ms()).max(0) as u64));
     let lease_end = tokio::time::sleep(lease.unwrap_or(Duration::from_secs(86_400 * 365)));
@@ -1570,10 +1605,11 @@ async fn new_bot_note(
 }
 
 async fn add_note(app: &App, me: &Person, scope: crate::notes::Scope<'_>, new: protocol::NewNote) -> Result<Json<protocol::Note>, Failure> {
-    let (mut note, created) = crate::notes::create(&app.hub, &me.id, scope, &new.text, new.essential, "person").await?;
+    let (mut note, created) = crate::notes::create(&app.hub, &me.id, scope, &new.text, new.essential, "person", None).await?;
+    app.memory_work.notes_changed();
     // The same text was saved already, searchable: the person now wants it always given.
     if !created && new.essential && !note.essential {
-        note = crate::notes::update(&app.hub, &note.id, None, Some(true), "person").await?;
+        note = crate::notes::update(&app.hub, &note.id, None, Some(true), "person", None).await?;
     }
     if note.essential {
         crate::notes::restart_agents(app, &me.id, note.bot.as_deref()).await?;
@@ -1643,7 +1679,8 @@ async fn edit_note(
 ) -> Result<Json<protocol::Note>, Failure> {
     let edit = body(b)?;
     let before = own_note(&app, &me, &id).await?;
-    let note = crate::notes::update(&app.hub, &id, edit.text.as_deref(), edit.essential, "person").await?;
+    let note = crate::notes::update(&app.hub, &id, edit.text.as_deref(), edit.essential, "person", None).await?;
+    app.memory_work.notes_changed();
     if before.essential || note.essential {
         crate::notes::restart_agents(&app, &me.id, note.bot.as_deref()).await?;
     }

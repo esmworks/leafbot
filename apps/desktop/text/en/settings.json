@@ -163,5 +163,15 @@
   "settings_here_stop_words": "The bots and routines on this computer do not run until its server is opened again. Its data stays; opening it starts it again.",
   "settings_server_here_stopped_hint": "Stopped. Opening it starts it again; its data stays.",
   "settings_section_import": "Import",
-  "settings_words_import": "import backup leaf bot move"
+  "settings_words_import": "import backup leaf bot move",
+  "settings_memory_meaning_title": "Search by meaning",
+  "settings_memory_meaning": "Embeddings model",
+  "settings_memory_meaning_hint": "Lets a bot find notes that mean the same as its question without sharing a word. Write a provider and a model, like openai/text-embedding-3-small; your key for that provider is used. The text of your notes is sent to that provider. Empty is off.",
+  "settings_memory_meaning_placeholder": "provider/model, empty is off",
+  "settings_memory_review_title": "Review",
+  "settings_memory_review": "Update notes from conversations",
+  "settings_memory_review_hint": "After this many of your turns in a chat, the bot goes over what was said and updates the notes it wrote. Notes you wrote or pinned are never changed.",
+  "settings_memory_review_off": "Off",
+  "settings_memory_review_every": "Every {{n}} turns",
+  "settings_note_ended": "ended, no longer given or found"
 }

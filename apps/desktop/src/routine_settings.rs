@@ -41,6 +41,8 @@ pub struct Draft {
     pub apart: bool,
     pub model: TextEdit,
     pub watch: TextEdit,
+    /// What starts it besides its time.
+    pub triggers: crate::routine_triggers::Draft,
     /// What an edit of a row that is gone writes into, so a late keystroke has somewhere to go.
     spare: TextEdit,
 }
@@ -58,6 +60,7 @@ impl Draft {
             apart: s.run_in == RunPlace::Own,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
+            triggers: crate::routine_triggers::Draft::of(s),
             ..Default::default()
         }
     }
@@ -92,7 +95,7 @@ impl Draft {
         if watch_url.as_deref().is_some_and(|u| !(u.starts_with("https://") || u.starts_with("http://")) || u.contains(char::is_whitespace)) {
             return Err(t!("routine_steps_watch_format").into());
         }
-        Ok(RoutineSettings {
+        let mut settings = RoutineSettings {
             ends_on,
             inputs,
             missed: self.missed,
@@ -102,7 +105,10 @@ impl Draft {
             watch_url,
             report_only: self.report_only,
             run_in: if self.apart { RunPlace::Own } else { RunPlace::Chat },
-        })
+            ..Default::default()
+        };
+        self.triggers.apply(&mut settings)?;
+        Ok(settings)
     }
 }
 
@@ -246,7 +252,7 @@ fn boxed(p: &Pal, key: String, label: &str, placeholder: &str, value: &TextEdit,
 }
 
 /// A card with a title, a line under it and a switch; a press anywhere on it flips the switch.
-fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, on: bool, flip: fn(&mut Draft)) -> El {
+pub(crate) fn switch_card(p: &Pal, key: &str, title: &str, hint: &str, on: bool, flip: fn(&mut Draft)) -> El {
     row()
         .key(key.to_owned())
         .role("button")
@@ -283,11 +289,11 @@ fn apart_card(p: &Pal, d: &Draft) -> El {
 }
 
 /// A quiet card, as the page's other groups.
-fn card(key: &str, p: &Pal) -> El {
+pub(crate) fn card(key: &str, p: &Pal) -> El {
     col().key(key.to_owned()).w_full().px(16.0).py(12.0).gap(10.0).radius(16.0).fill(shell::soft(p))
 }
 
-fn card_head(p: &Pal, title: &str, hint: &str) -> El {
+pub(crate) fn card_head(p: &Pal, title: &str, hint: &str) -> El {
     col()
         .key("head")
         .w_full()
@@ -321,6 +327,7 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
     let d = &f.set;
     let mut out = col().key("routine-settings").w_full().gap(12.0);
 
+    out = out.child(crate::routine_triggers::section(s, p, popups));
     out = out.child(switch_card(p, "set-ends", t!("routine_settings_ends"), t!("routine_settings_ends_hint"), d.ends, |d| d.ends = !d.ends));
     if d.ends {
         out = out.child(labelled(p, "set-ends-on", t!("routine_settings_ends_on"), Some(t!("routine_settings_ends_on_hint"))).w(220.0).child(input(
@@ -584,6 +591,10 @@ mod tests {
             watch_url: Some("https://example.com/fiyat".into()),
             report_only: true,
             run_in: RunPlace::Own,
+            email: Some(protocol::EmailTrigger { filter: "from~=@example.com".into() }),
+            table: Some(protocol::TableTrigger { table: "t1".into(), filter: "Status=new".into() }),
+            slack: Some(protocol::SlackTrigger { channel: "C0123ABCD".into(), filter: String::new() }),
+            calendar: Some(protocol::CalendarTrigger { when: protocol::CalendarWhen::After, minutes: 0, filter: "title~=sync".into() }),
         };
         assert_eq!(Draft::of(&kept).settings().unwrap(), kept);
         assert_eq!(Draft::of(&RoutineSettings::default()).settings().unwrap(), RoutineSettings::default());

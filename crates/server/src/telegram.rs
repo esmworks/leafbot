@@ -11,7 +11,11 @@
 //! written there from the app go to Telegram too, so both show the same conversation. An answer is sent once: the
 //! link keeps the time of the last one sent, which also carries over a restart.
 //!
+//! Files sent there reach the bot as files, and the bot's files go back (`telegram/files.rs`).
+//!
 //! The token is part of every request's address, so no request error is logged or kept with its address.
+
+mod files;
 
 use crate::App;
 use crate::api::{Failure, bad};
@@ -68,6 +72,22 @@ impl Telegram {
     }
 }
 
+/// What Telegram answered: the call's result, or why not.
+async fn answer(response: reqwest::Response) -> Result<Value, CallError> {
+    let status = response.status().as_u16();
+    let v: Value = response.json().await.map_err(|e| CallError::Other(e.without_url().to_string()))?;
+    if v.get("ok").and_then(Value::as_bool) == Some(true) {
+        return Ok(v.get("result").cloned().unwrap_or_default());
+    }
+    let why = v.get("description").and_then(Value::as_str).unwrap_or("Telegram gave no reason").to_owned();
+    Err(match v.get("error_code").and_then(Value::as_u64).unwrap_or(status as u64) {
+        401 | 404 => CallError::Gone(why),
+        409 => CallError::Conflict(why),
+        429 => CallError::Wait(v.pointer("/parameters/retry_after").and_then(Value::as_u64).unwrap_or(5).clamp(1, 60)),
+        _ => CallError::Other(why),
+    })
+}
+
 /// One Telegram bot, by its token.
 struct Client {
     http: reqwest::Client,
@@ -109,19 +129,30 @@ impl Client {
             .send()
             .await
             .map_err(|e| CallError::Other(e.without_url().to_string()))?;
-        let status = response.status().as_u16();
-        let v: Value = response.json().await.map_err(|e| CallError::Other(e.without_url().to_string()))?;
-        if v.get("ok").and_then(Value::as_bool) == Some(true) {
-            return Ok(v.get("result").cloned().unwrap_or_default());
-        }
-        let why = v.get("description").and_then(Value::as_str).unwrap_or("Telegram gave no reason").to_owned();
-        Err(match v.get("error_code").and_then(Value::as_u64).unwrap_or(status as u64) {
-            401 | 404 => CallError::Gone(why),
-            409 => CallError::Conflict(why),
-            429 => CallError::Wait(v.pointer("/parameters/retry_after").and_then(Value::as_u64).unwrap_or(5).clamp(1, 60)),
-            _ => CallError::Other(why),
-        })
+        answer(response).await
     }
+
+    /// A call with a file in it.
+    async fn upload(&self, method: &str, form: reqwest::multipart::Form) -> Result<Value, CallError> {
+        let response = self
+            .http
+            .post(format!("{}/{method}", self.url))
+            .timeout(Duration::from_secs(120))
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|e| CallError::Other(e.without_url().to_string()))?;
+        answer(response).await
+    }
+
+    /// Where a file Telegram named by its `file_path` is downloaded from; the address holds the token.
+    fn file_url(&self, path: &str) -> String {
+        match self.url.rfind("/bot") {
+            Some(at) => format!("{}/file{}/{path}", &self.url[..at], &self.url[at..]),
+            None => format!("{}/{path}", self.url),
+        }
+    }
+
 
     /// A call that waits out "too many requests" up to three times.
     async fn send(&self, method: &str, body: Value) -> Result<Value, CallError> {
@@ -528,9 +559,9 @@ async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> a
         say(Key::TelegramNewChat.into(), locale).await;
         return Ok(());
     }
-    let has_media = ["photo", "document", "audio", "voice", "video", "video_note", "animation", "sticker"].iter().any(|k| !m[*k].is_null());
-    if text.is_empty() {
-        say(Key::TelegramTextOnly.into(), locale).await;
+    let media = files::found(m, id);
+    // A sticker, a location or a contact alone says nothing the bot reads.
+    if text.is_empty() && media.is_empty() {
         return Ok(());
     }
     let person = app.hub.person(&link.person).await?.context("the link's person is gone")?;
@@ -546,11 +577,16 @@ async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> a
         return Ok(());
     }
     let nonce = format!("telegram:{tg_chat}:{id}");
-    if let Err(Failure(_, _, why)) = crate::api::deliver(app, &person, &chat, &nonce, text, vec![], None).await {
-        say(why, locale).await;
+    // Read before (an update read twice): its turn started then, and its files are kept.
+    if crate::chatapp_in::seen(app, &chat.id, &nonce).await? {
+        return Ok(());
     }
-    if has_media {
-        say(Key::TelegramTextOnly.into(), locale).await;
+    let taken = files::take(app, client, &link, &media).await;
+    if text.is_empty() && taken.is_empty() {
+        return Ok(());
+    }
+    if let Err(Failure(_, _, why)) = crate::api::deliver(app, &person, &chat, &nonce, text, taken, None).await {
+        say(why, locale).await;
     }
     Ok(())
 }
@@ -704,12 +740,28 @@ async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
         let why = Text::with(Key::TelegramFailed, [("why", m.error.clone().unwrap_or_default())]).render(link.locale());
         text = if text.is_empty() { why } else { format!("{text}\n\n{why}") };
     }
-    if !text.is_empty() {
-        let client = Client::new(app, &link.token);
-        if let Err(e) = client.say(link.tg_chat.unwrap_or_default(), &text).await {
-            // Not marked sent: the next answer, or the next round of retries, sends it first.
-            tracing::warn!(bot = link.bot, "cannot send an answer to Telegram: {e}");
-            return false;
+    let client = Client::new(app, &link.token);
+    let tg_chat = link.tg_chat.unwrap_or_default();
+    if !text.is_empty() && let Err(e) = client.say(tg_chat, &text).await {
+        // Not marked sent: the next answer, or the next round of retries, sends it first.
+        tracing::warn!(bot = link.bot, "cannot send an answer to Telegram: {e}");
+        return false;
+    }
+    // The words went; a file that does not is named instead, and the message counts as sent, so its words do not go
+    // a second time.
+    for part in &m.parts {
+        let Part::File { id, name, mime, .. } = part else { continue };
+        let sent = match crate::files::get(app, &link.person, id).await {
+            Ok(Some((_, path))) => files::send(&client, tg_chat, name, mime, &path).await,
+            Ok(None) => Err(CallError::Other("the file is gone".into())),
+            Err(e) => Err(CallError::Other(format!("{e:#}"))),
+        };
+        if let Err(e) = sent {
+            tracing::debug!(bot = link.bot, "cannot send a file to Telegram: {e}");
+            let note = Text::with(Key::ChatAppFileInApp, [("name", name.clone())]).render(link.locale());
+            if let Err(e) = client.say(tg_chat, &note).await {
+                tracing::warn!(bot = link.bot, "cannot tell Telegram of a file: {e}");
+            }
         }
     }
     let mut w = app.hub.writer().await;

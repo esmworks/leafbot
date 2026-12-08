@@ -8,7 +8,7 @@
 //! is sealed at rest and never logged or kept in an error.
 
 use crate::App;
-use crate::chatapp::{Account, CallError, Dm, Kind, Link, handle, load, plain, set_error};
+use crate::chatapp::{Account, CallError, Heard, Kind, Link, Place, handle, load, plain, set_error};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -309,28 +309,62 @@ pub(crate) async fn messages(State(app): State<Arc<App>>, Path(bot): Path<String
     StatusCode::OK
 }
 
-/// A person's words in a one-to-one chat; typing signs, edits, group chats, channels and the bot's own are left.
+/// A person's words: in a one-to-one chat, or in a group chat or channel thread when they mention the bot (Teams
+/// sends a bot only those, unless the app asks for more). Typing signs, edits and the bot's own are left.
 async fn take(app: &Arc<App>, bot: &str, a: &Value) -> anyhow::Result<()> {
-    if a.get("type").and_then(Value::as_str) != Some("message") || a.pointer("/conversation/conversationType").and_then(Value::as_str) != Some("personal") || a.pointer("/from/role").and_then(Value::as_str) == Some("bot") {
-        return Ok(());
+    match heard(a) {
+        Some(heard) => handle(app, bot, Kind::Teams, &heard).await,
+        None => Ok(()),
     }
+}
+
+fn heard(a: &Value) -> Option<Heard> {
+    if a.get("type").and_then(Value::as_str) != Some("message") || a.pointer("/from/role").and_then(Value::as_str) == Some("bot") {
+        return None;
+    }
+    let personal = match a.pointer("/conversation/conversationType").and_then(Value::as_str) {
+        Some("personal") => true,
+        Some("groupChat" | "channel") => false,
+        _ => return None,
+    };
     let from = a.get("from").unwrap_or(&Value::Null);
-    let user = [from.get("aadObjectId").unwrap_or(&Value::Null), &from["id"]].into_iter().find_map(|v| v.as_str().filter(|s| !s.is_empty()));
-    let (Some(user), Some(channel), Some(id), Some(service)) = (user, a.pointer("/conversation/id").and_then(Value::as_str), a.get("id").and_then(Value::as_str), a.get("serviceUrl").and_then(Value::as_str)) else { return Ok(()) };
+    let user = [from.get("aadObjectId").unwrap_or(&Value::Null), &from["id"]].into_iter().find_map(|v| v.as_str().filter(|s| !s.is_empty()))?;
+    let channel = a.pointer("/conversation/id").and_then(Value::as_str)?;
+    let id = a.get("id").and_then(Value::as_str)?;
+    let service = a.get("serviceUrl").and_then(Value::as_str)?;
     if !url::Url::parse(service).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
-        return Ok(());
+        return None;
     }
-    let dm = Dm {
+    let mut text = a.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let place = if personal {
+        None
+    } else {
+        // Only a line that mentions the bot is for it; the mention itself is not part of what was said.
+        let me = a.pointer("/recipient/id").and_then(Value::as_str)?;
+        let mine = a.get("entities").and_then(Value::as_array)?.iter().filter(|e| e.get("type").and_then(Value::as_str) == Some("mention") && e.pointer("/mentioned/id").and_then(Value::as_str) == Some(me)).collect::<Vec<_>>();
+        if mine.is_empty() {
+            return None;
+        }
+        for m in mine {
+            if let Some(said) = m.get("text").and_then(Value::as_str) {
+                text = text.replace(said, "");
+            }
+        }
+        let name = a.pointer("/channelData/channel/name").or_else(|| a.pointer("/conversation/name")).and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_owned);
+        Some(Place { root: String::new(), called: true, to_someone_else: false, name })
+    };
+    Some(Heard {
         user: user.to_owned(),
         user_name: from.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(str::to_owned),
         channel: channel.to_owned(),
         id: id.to_owned(),
-        text: a.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        text: text.trim().to_owned(),
         // A message with formatting comes with an HTML copy of its text; any other attachment is a file or a card.
         has_media: a.get("attachments").and_then(Value::as_array).is_some_and(|list| list.iter().any(|x| !x.get("contentType").and_then(Value::as_str).is_some_and(|t| t.starts_with("text/html")))),
+        files: vec![],
         service_url: Some(service.to_owned()),
-    };
-    handle(app, bot, Kind::Teams, &dm).await
+        place,
+    })
 }
 
 #[cfg(test)]
@@ -371,6 +405,18 @@ mod tests {
         assert!(ids(&given("not-a-guid", None)).is_err());
         assert!(ids(&ConnectChatApp::default()).is_err());
         assert!(ids(&given(id, Some("a/../b"))).is_err());
+    }
+
+    #[test]
+    fn a_group_line_is_read_only_when_it_mentions_the_bot() {
+        let line = |entities: Value| json!({ "type": "message", "id": "m1", "serviceUrl": "https://smba.example/", "text": "<at>Leaf</at> sum it up",
+            "from": { "id": "29:u", "aadObjectId": "aad-1", "name": "Ada" }, "recipient": { "id": "28:app" },
+            "conversation": { "id": "19:c@thread.tacv2;messageid=5", "conversationType": "channel" },
+            "channelData": { "channel": { "name": "General" } }, "entities": entities });
+        let h = heard(&line(json!([{ "type": "mention", "text": "<at>Leaf</at>", "mentioned": { "id": "28:app" } }]))).unwrap();
+        assert_eq!((h.text.as_str(), h.place.unwrap().name.as_deref()), ("sum it up", Some("General")));
+        assert!(heard(&line(json!([{ "type": "mention", "text": "<at>Bo</at>", "mentioned": { "id": "29:bo" } }]))).is_none());
+        assert!(heard(&line(json!([]))).is_none());
     }
 
     #[test]

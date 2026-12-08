@@ -6,9 +6,13 @@ use super::{Report, Unpacked, millis, str_of};
 use crate::hub::ImportRoutine;
 use anyhow::Context;
 use i18n::Key;
-use protocol::{FlowNote, FlowPoint, Missed, Otherwise, RoutineInput, RoutineSettings, RoutineStep, RunPlace, STEP_END, Schedule, StepKind, StepWhen};
+use protocol::{CalendarTrigger, CalendarWhen, FlowNote, FlowPoint, Missed, Otherwise, RoutineInput, RoutineSettings, RoutineStep, RunPlace, STEP_END, Schedule, SlackTrigger, StepKind, StepWhen, TableTrigger};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// The columns (lower case) of each table that comes over, by whose table and its id: what a table trigger's filter
+/// may name.
+pub(super) type TableColumns = HashMap<(String, String), Vec<String>>;
 
 /// What a routine needs to know of a bot of the backup.
 pub(super) struct BotFact {
@@ -85,7 +89,7 @@ pub(super) fn fill_inputs(text: &str, inputs: Option<&Value>) -> String {
 
 /// The routines that the bot's own person set up (or that predate people), by whose they are: a routine runs in
 /// one person's name, and here only on their own bot. Each comes in off, with a chat of its own.
-pub(super) fn read_routines(unpacked: &Unpacked, bots: &HashMap<String, BotFact>, report: &mut Report) -> anyhow::Result<Vec<(String, ImportRoutine)>> {
+pub(super) fn read_routines(unpacked: &Unpacked, bots: &HashMap<String, BotFact>, tables: &TableColumns, report: &mut Report) -> anyhow::Result<Vec<(String, ImportRoutine)>> {
     let mut routines = vec![];
     for r in unpacked.rows("routines")? {
         let Some((bot, fact)) = str_of(&r, "botId").and_then(|b| bots.get(&b).map(|f| (b, f))) else { continue };
@@ -118,17 +122,20 @@ pub(super) fn read_routines(unpacked: &Unpacked, bots: &HashMap<String, BotFact>
         let others: HashSet<String> = bots.iter().filter(|(_, f)| f.whose == whose && !f.archived).map(|(id, _)| id.clone()).collect();
         let steps = match r.get("steps").and_then(Value::as_array).filter(|s| !s.is_empty()) {
             None => vec![],
-            Some(old) => steps(old, &bot, &others, &mut lost).unwrap_or_else(|why| {
+            Some(old) => steps(old, &bot, &fact.engine, &others, &mut lost).unwrap_or_else(|why| {
                 lost.push(why);
                 vec![]
             }),
         };
-        let (settings, inputs_kept) = settings(&r, &mut lost);
+        let own_tables: HashMap<&str, &Vec<String>> = tables.iter().filter(|((w, _), _)| *w == whose).map(|((_, id), c)| (id.as_str(), c)).collect();
+        let (settings, inputs_kept) = settings(&r, &own_tables, &mut lost);
         let mut settings = settings;
         let mut steps = steps;
         if !inputs_kept {
             // The values go where the names were, in the steps as in the instruction.
             for step in &mut steps {
+                // Not the command: a value written into a command would be shell text, and a command reads
+                // `{{name}}` from its environment.
                 for text in [&mut step.prompt, &mut step.text, &mut step.question, &mut step.url] {
                     *text = fill_inputs(text, r.get("inputs"));
                 }
@@ -141,10 +148,12 @@ pub(super) fn read_routines(unpacked: &Unpacked, bots: &HashMap<String, BotFact>
         if set("condition") || set("check") {
             lost.push(Key::ImportLostCheck);
         }
-        if ["webhookToken", "emailTrigger", "slackTrigger", "slackReaction", "teamsTrigger", "whatsappGroup", "whatsappPeople", "tableTrigger", "calendarTrigger"]
-            .iter()
-            .any(|k| set(k))
-        {
+        // The table, Slack and calendar starts come over in `settings`. A start from mail does not: there it meant mail
+        // sent to the bot's own address, and here it means the person's Gmail inbox.
+        if set("emailTrigger") {
+            lost.push(Key::ImportLostEmailTrigger);
+        }
+        if ["webhookToken", "slackReaction", "teamsTrigger", "whatsappGroup", "whatsappPeople"].iter().any(|k| set(k)) {
             lost.push(Key::ImportLostTriggers);
         }
         if set("slackChannel") {
@@ -179,10 +188,10 @@ pub(super) fn read_routines(unpacked: &Unpacked, bots: &HashMap<String, BotFact>
 }
 
 /// Leaf Bot's steps as this server's, or why they cannot come over.
-fn steps(old: &[Value], own_bot: &str, others: &HashSet<String>, lost: &mut Vec<Key>) -> Result<Vec<RoutineStep>, Key> {
+fn steps(old: &[Value], own_bot: &str, engine: &str, others: &HashSet<String>, lost: &mut Vec<Key>) -> Result<Vec<RoutineStep>, Key> {
     let ids: Vec<&str> = old.iter().map(|s| s.get("id").and_then(Value::as_str).map_or("", str::trim)).collect();
     let mut out = Vec::with_capacity(old.len());
-    let mut own_model = false;
+    let mut model_lost = false;
     for (i, s) in old.iter().enumerate() {
         let Some(s) = s.as_object() else { return Err(STEPS_OTHER) };
         let Some(id) = ids.get(i) else { return Err(STEPS_OTHER) };
@@ -206,7 +215,15 @@ fn steps(old: &[Value], own_bot: &str, others: &HashSet<String>, lost: &mut Vec<
                     return Err(STEPS_BOT);
                 }
                 step.on_error = route("onError")?;
-                own_model |= !text("model").is_empty();
+                // A step's own model comes over when this bot's engine takes it and the step is the routine's own
+                // bot's (another bot runs on its own model).
+                let model = text("model");
+                if !model.is_empty() {
+                    match crate::routine_model::checked(engine, Some(&model), i + 1) {
+                        Ok(m) if step.bot.is_none() => step.model = m,
+                        _ => model_lost = true,
+                    }
+                }
             }
             Some("approval") => {
                 step.kind = StepKind::Approval;
@@ -234,7 +251,15 @@ fn steps(old: &[Value], own_bot: &str, others: &HashSet<String>, lost: &mut Vec<
                 step.fields = s.get("fields").and_then(Value::as_str).unwrap_or("").to_owned();
                 step.on_error = route("onError")?;
             }
-            Some("command") => return Err(STEPS_COMMAND),
+            Some("command") => {
+                step.kind = StepKind::Command;
+                step.command = text("command");
+                if step.command.is_empty() || step.command.chars().count() > crate::routine_command::COMMAND_MAX {
+                    return Err(STEPS_COMMAND);
+                }
+                step.timeout_seconds = Some(number("timeoutSeconds").unwrap_or(crate::routine_command::TIMEOUT_DEFAULT).clamp(1, crate::routine_command::TIMEOUT_MAX));
+                step.on_error = route("onError")?;
+            }
             _ => return Err(STEPS_OTHER),
         }
         if let Some(w) = s.get("when").and_then(Value::as_object) {
@@ -249,12 +274,12 @@ fn steps(old: &[Value], own_bot: &str, others: &HashSet<String>, lost: &mut Vec<
             if contains.is_empty() || !filter.is_empty() {
                 return Err(STEPS_CONDITION);
             }
-            step.when = Some(StepWhen { contains, absent: w.get("absent").and_then(Value::as_bool).unwrap_or(false), otherwise });
+            step.when = Some(StepWhen { contains, ask: String::new(), absent: w.get("absent").and_then(Value::as_bool).unwrap_or(false), otherwise });
         }
         out.push(step);
     }
-    let shaped = crate::routines::shaped_steps(own_bot, &out, others).map_err(|_| STEPS_OTHER)?;
-    if own_model {
+    let shaped = crate::routines::shaped_steps(own_bot, engine, &out, others).map_err(|_| STEPS_OTHER)?;
+    if model_lost {
         lost.push(Key::ImportLostStepModel);
     }
     Ok(shaped)
@@ -262,7 +287,7 @@ fn steps(old: &[Value], own_bot: &str, others: &HashSet<String>, lost: &mut Vec<
 
 /// How the routine ran, and whether its inputs came with it (otherwise their values are written into its
 /// instruction). A setting this server would refuse is left out on its own, so the others still come.
-fn settings(r: &Map<String, Value>, lost: &mut Vec<Key>) -> (RoutineSettings, bool) {
+fn settings(r: &Map<String, Value>, tables: &HashMap<&str, &Vec<String>>, lost: &mut Vec<Key>) -> (RoutineSettings, bool) {
     let on = |k: &str| r.get(k).and_then(Value::as_bool).unwrap_or(false);
     let text = |k: &str| str_of(r, k).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
     let alone = |one: RoutineSettings| crate::routines::checked_settings(&one).is_ok();
@@ -281,6 +306,7 @@ fn settings(r: &Map<String, Value>, lost: &mut Vec<Key>) -> (RoutineSettings, bo
         report_only: on("reportOnly"),
         // Leaf Bot ran a routine in the bot's main conversation unless told otherwise.
         run_in: if r.get("inMain") == Some(&Value::Bool(false)) { RunPlace::Own } else { RunPlace::Chat },
+        ..Default::default()
     };
     let mut inputs_kept = true;
     if !alone(RoutineSettings { inputs: s.inputs.clone(), ..Default::default() }) {
@@ -300,6 +326,36 @@ fn settings(r: &Map<String, Value>, lost: &mut Vec<Key>) -> (RoutineSettings, bo
         s.watch_url = None;
         lost.push(Key::ImportLostWatchUrl);
     }
+    // Starts from a table, a Slack channel or the calendar, each kept only when this server takes it as it was set.
+    let mut starts = RoutineSettings::default();
+    if let Some(id) = text("tableTrigger") {
+        let filter = text("tableFilter").unwrap_or_default();
+        starts.table = tables.get(id.as_str()).filter(|columns| crate::routine_filter::check(&filter, |f| columns.iter().any(|c| c == f)).is_ok()).map(|_| TableTrigger { table: id, filter });
+        if starts.table.is_none() {
+            lost.push(Key::ImportLostTriggerFilter);
+        }
+    }
+    if let Some(channel) = text("slackTrigger") {
+        starts.slack = Some(SlackTrigger { channel, filter: text("slackFilter").unwrap_or_default() }).filter(|t| alone(RoutineSettings { slack: Some(t.clone()), ..Default::default() }));
+        if starts.slack.is_none() {
+            lost.push(Key::ImportLostTriggerFilter);
+        }
+    }
+    if let Some(c) = r.get("calendarTrigger").and_then(Value::as_object) {
+        let when = match c.get("when").and_then(Value::as_str) {
+            Some("after") => CalendarWhen::After,
+            _ => CalendarWhen::Before,
+        };
+        let minutes = c.get("minutes").and_then(Value::as_u64).and_then(|m| u32::try_from(m).ok()).unwrap_or(15);
+        let filter = c.get("filter").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+        starts.calendar = Some(CalendarTrigger { when, minutes, filter }).filter(|t| alone(RoutineSettings { calendar: Some(t.clone()), ..Default::default() }));
+        if starts.calendar.is_none() {
+            lost.push(Key::ImportLostTriggerFilter);
+        }
+    }
+    s.table = starts.table;
+    s.slack = starts.slack;
+    s.calendar = starts.calendar;
     match crate::routines::checked_settings(&s) {
         Ok(s) => (s, inputs_kept),
         Err(_) => {
@@ -353,11 +409,76 @@ mod tests {
         assert_eq!(fill_inputs("sade", None), "sade");
     }
 
-    fn read(old: Value) -> (Result<Vec<RoutineStep>, Key>, Vec<Key>) {
+    fn read_on(engine: &str, old: Value) -> (Result<Vec<RoutineStep>, Key>, Vec<Key>) {
         let others: HashSet<String> = ["b-other".to_owned()].into();
         let mut lost = vec![];
-        let steps = steps(old.as_array().unwrap(), "b-own", &others, &mut lost);
+        let steps = steps(old.as_array().unwrap(), "b-own", engine, &others, &mut lost);
         (steps, lost)
+    }
+
+    fn read(old: Value) -> (Result<Vec<RoutineStep>, Key>, Vec<Key>) {
+        read_on("claude", old)
+    }
+
+    #[test]
+    fn a_command_step_and_an_own_bots_model_come_over_and_what_cannot_stays_behind() {
+        let (steps, lost) = read(json!([
+            { "id": "draft", "kind": "agent", "prompt": "Yaz", "model": "claude-opus-4-1" },
+            { "id": "run", "kind": "command", "command": "wc -c", "timeoutSeconds": 9000, "onError": "tell" },
+            { "id": "short", "kind": "command", "command": "ls" },
+            { "id": "tell", "kind": "notify", "text": "Bitti" }
+        ]));
+        let steps = steps.unwrap();
+        assert!(lost.is_empty(), "{lost:?}");
+        assert_eq!(steps[0].model.as_deref(), Some("claude-opus-4-1"));
+        // The timeout is kept, as far as this server gives one.
+        assert_eq!((steps[1].kind, steps[1].command.as_str(), steps[1].timeout_seconds, steps[1].on_error.as_deref()), (StepKind::Command, "wc -c", Some(600), Some("tell")));
+        assert_eq!(steps[2].timeout_seconds, Some(60));
+
+        // A model the bot's engine cannot take, or on a step that asks another bot, is dropped and reported; the steps stay.
+        let (steps, lost) = read_on("codezal", json!([{ "id": "a", "kind": "agent", "prompt": "x", "model": "opus" }]));
+        assert_eq!((steps.unwrap()[0].model.clone(), lost), (None, vec![Key::ImportLostStepModel]));
+        let (steps, lost) = read(json!([{ "id": "a", "kind": "agent", "prompt": "x", "model": "claude opus" }]));
+        assert_eq!((steps.unwrap()[0].model.clone(), lost), (None, vec![Key::ImportLostStepModel]));
+        let (steps, _) = read_on("codezal", json!([{ "id": "a", "kind": "agent", "prompt": "x", "model": "openai/gpt-5" }]));
+        assert_eq!(steps.unwrap()[0].model.as_deref(), Some("openai/gpt-5"));
+    }
+
+    #[test]
+    fn table_slack_and_calendar_starts_come_over_when_this_server_takes_them() {
+        let row = |v: Value| v.as_object().unwrap().clone();
+        let columns = vec!["durum".to_owned()];
+        let tables: HashMap<&str, &Vec<String>> = [("tb-pay", &columns)].into();
+        let mut lost = vec![];
+        let (s, _) = settings(
+            &row(json!({
+                "tableTrigger": "tb-pay", "tableFilter": "Durum=todo",
+                "slackTrigger": "C0123456789", "slackFilter": "text~=down",
+                "calendarTrigger": { "when": "after", "minutes": 10, "filter": "title~=müşteri" }
+            })),
+            &tables,
+            &mut lost,
+        );
+        assert!(lost.is_empty(), "{lost:?}");
+        assert_eq!(s.table, Some(TableTrigger { table: "tb-pay".into(), filter: "Durum=todo".into() }));
+        assert_eq!(s.slack, Some(SlackTrigger { channel: "C0123456789".into(), filter: "text~=down".into() }));
+        assert_eq!(s.calendar, Some(CalendarTrigger { when: CalendarWhen::After, minutes: 10, filter: "title~=müşteri".into() }));
+
+        // A table that did not come over, a column it lacks, a channel this server does not read and a filter field
+        // it does not know are each reported, and the other starts stay.
+        let mut lost = vec![];
+        let (s, _) = settings(
+            &row(json!({
+                "tableTrigger": "tb-gone", "slackTrigger": "general", "calendarTrigger": { "when": "before", "minutes": 5, "filter": "mood=happy" }
+            })),
+            &tables,
+            &mut lost,
+        );
+        assert_eq!((s.table, s.slack, s.calendar), (None, None, None));
+        assert_eq!(lost, [Key::ImportLostTriggerFilter; 3]);
+        let mut lost = vec![];
+        let (s, _) = settings(&row(json!({ "tableTrigger": "tb-pay", "tableFilter": "Tutar=1" })), &tables, &mut lost);
+        assert_eq!((s.table, lost), (None, vec![Key::ImportLostTriggerFilter]));
     }
 
     #[test]
@@ -385,7 +506,7 @@ mod tests {
         ]);
         assert_eq!((steps[0].bot.as_deref(), steps[0].on_error.as_deref(), steps[0].next.as_deref()), (Some("b-other"), Some("tell"), None));
         assert_eq!((steps[1].days, steps[1].on_reject.as_deref()), (Some(3), Some("end2")));
-        assert_eq!(steps[1].when, Some(StepWhen { contains: "taslak".into(), absent: false, otherwise: Otherwise::End }));
+        assert_eq!(steps[1].when, Some(StepWhen { contains: "taslak".into(), ask: String::new(), absent: false, otherwise: Otherwise::End }));
         assert_eq!(steps[2].minutes, Some(30));
         assert_eq!((steps[5].with_before, steps[5].next.as_deref()), (true, Some("end")));
         assert!(!steps[6].with_before);
@@ -394,7 +515,7 @@ mod tests {
     #[test]
     fn steps_this_server_cannot_run_as_they_ran_stay_behind_whole() {
         let one = |s: Value| read(json!([{ "id": "a", "kind": "notify", "text": "x" }, s])).0;
-        assert_eq!(one(json!({ "id": "b", "kind": "command", "command": "ls" })), Err(STEPS_COMMAND));
+        assert_eq!(one(json!({ "id": "b", "kind": "command", "command": "  " })), Err(STEPS_COMMAND));
         assert_eq!(one(json!({ "id": "b", "kind": "wait", "on": "webhook" })), Err(STEPS_EVENT));
         assert_eq!(one(json!({ "id": "b", "kind": "notify", "text": "x", "next": "a" })), Err(STEPS_BACK));
         assert_eq!(one(json!({ "id": "b", "kind": "notify", "text": "x", "next": "b" })), Err(STEPS_BACK));
@@ -414,6 +535,7 @@ mod tests {
         let (s, inputs) = settings(
             &row(json!({ "inputs": { "konu": "İzmir" }, "endsOn": "2027-01-31", "missed": "skip", "carryReport": true, "onStartup": true,
                          "model": "claude-opus-4-1", "watchUrl": "https://example.com/fiyat", "reportOnly": true, "inMain": false })),
+            &HashMap::new(),
             &mut lost,
         );
         assert!(inputs && lost.is_empty(), "{lost:?}");
@@ -427,10 +549,11 @@ mod tests {
             watch_url: Some("https://example.com/fiyat".into()),
             report_only: true,
             run_in: RunPlace::Own,
+            ..Default::default()
         });
 
         let mut lost = vec![];
-        let (s, inputs) = settings(&row(json!({ "endsOn": "someday", "watchUrl": "ftp://example.com", "missed": "run", "inMain": true })), &mut lost);
+        let (s, inputs) = settings(&row(json!({ "endsOn": "someday", "watchUrl": "ftp://example.com", "missed": "run", "inMain": true })), &HashMap::new(), &mut lost);
         assert!(inputs);
         assert_eq!(lost, [Key::ImportLostLastDay, Key::ImportLostWatchUrl]);
         assert_eq!((s.ends_on, s.watch_url, s.missed, s.run_in), (None, None, Missed::Run, RunPlace::Chat));

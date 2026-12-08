@@ -1,7 +1,8 @@
 //! Slack: a bot's owner connects a Slack app by its tokens and pairs their account with a code sent in a direct
 //! message; that account's words reach the bot like the app's, the answers go back once, strangers are not read,
-//! a message Slack sends twice starts one turn, and a revoked token stops the socket. Slack is played by a small
-//! server: the Web API over HTTP and Socket Mode over a WebSocket.
+//! a message Slack sends twice starts one turn, and a revoked token stops the socket. A mention in a channel starts a
+//! thread of the bot's own there, and files go both ways. Slack is played by a small server: the Web API over HTTP
+//! and Socket Mode over a WebSocket.
 // A test crate: a panic here is a failed test, which is what it should be.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -39,6 +40,13 @@ struct Fake {
     revoked: bool,
     /// This many `chat.postMessage` calls fail before they work again.
     failing_posts: u32,
+    /// `chat.postMessage` in a thread: the channel, the thread and the text.
+    threaded: Vec<(String, String, String)>,
+    /// The fake's own address.
+    base: String,
+    /// Bytes put at the upload address, and `files.completeUploadExternal`: the channel, the thread and the files.
+    uploaded: Vec<usize>,
+    shared: Vec<(String, Option<String>, String)>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -63,6 +71,15 @@ async fn web(State(fake): State<Shared>, Path(method): Path<String>, headers: He
                 return Json(json!({ "ok": false, "error": "internal_error" }));
             }
             f.posts.push((form["channel"].clone(), form["text"].clone()));
+            if let Some(ts) = form.get("thread_ts") {
+                f.threaded.push((form["channel"].clone(), ts.clone(), form["text"].clone()));
+            }
+            json!({ "ok": true })
+        }
+        "conversations.info" => json!({ "ok": true, "channel": { "name": "general", "is_mpim": false } }),
+        "files.getUploadURLExternal" => json!({ "ok": true, "upload_url": format!("{}/upload/F1", f.base), "file_id": "F1" }),
+        "files.completeUploadExternal" => {
+            f.shared.push((form["channel_id"].clone(), form.get("thread_ts").cloned(), form["files"].clone()));
             json!({ "ok": true })
         }
         _ => json!({ "ok": false, "error": "unknown_method" }),
@@ -96,12 +113,36 @@ async fn serve_socket(fake: Shared, mut ws: WebSocket) {
     }
 }
 
+/// A file of the workspace: only the bot token opens it. `signin.pdf` is what an app without `files:read` gets: the
+/// sign-in page.
+async fn file(headers: HeaderMap, Path(name): Path<String>) -> axum::response::Response {
+    let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    if bearer != format!("Bearer {BOT_TOKEN}") {
+        return axum::http::StatusCode::FORBIDDEN.into_response();
+    }
+    if name == "signin.pdf" {
+        return ([("content-type", "text/html; charset=utf-8")], "<html>Sign in to Slack</html>").into_response();
+    }
+    format!("the words of {name}").into_response()
+}
+
+async fn put_upload(State(fake): State<Shared>, body: axum::body::Bytes) -> &'static str {
+    fake.lock().unwrap().uploaded.push(body.len());
+    "OK - F1"
+}
+
 async fn fake_slack() -> (String, Shared) {
     let fake = Shared::default();
-    let router = Router::new().route("/socket", get(socket)).route("/{method}", post(web)).with_state(fake.clone());
+    let router = Router::new()
+        .route("/socket", get(socket))
+        .route("/files/{name}", get(file))
+        .route("/upload/{id}", post(put_upload))
+        .route("/{method}", post(web))
+        .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     fake.lock().unwrap().socket_url = format!("ws://{addr}/socket");
+    fake.lock().unwrap().base = format!("http://{addr}");
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     (format!("http://{addr}"), fake)
 }
@@ -298,5 +339,166 @@ async fn an_answer_slack_did_not_take_goes_before_the_next_one() {
     until_said(&fake, MY_DM, "You wrote: second").await;
     let answers: Vec<String> = said(&fake, MY_DM).into_iter().filter(|w| w.starts_with("You wrote")).collect();
     assert_eq!(answers, vec!["You wrote: first".to_owned(), "You wrote: second".to_owned()]);
+    s.shutdown().await;
+}
+
+fn event(envelope: &str, event: Value) -> Value {
+    json!({ "envelope_id": envelope, "type": "events_api", "accepts_response_payload": false, "payload": { "event": event } })
+}
+
+fn in_thread(fake: &Shared, channel: &str, thread: &str) -> Vec<String> {
+    fake.lock().unwrap().threaded.iter().filter(|(c, t, _)| c == channel && t == thread).map(|(_, _, w)| w.clone()).collect()
+}
+
+async fn until_in_thread(fake: &Shared, channel: &str, thread: &str, words: &str) {
+    for _ in 0..300 {
+        if in_thread(fake, channel, thread).iter().any(|s| s.contains(words)) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("never said {words:?} in {channel}/{thread}; said {:?}", in_thread(fake, channel, thread));
+}
+
+#[tokio::test]
+async fn a_mention_in_a_channel_starts_a_thread_of_the_bots_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    let direct = |text: &str| json!({ "type": "message", "channel_type": "channel", "user": ME, "channel": "C1", "text": text });
+
+    // Slack sends a mention twice, as `app_mention` and as a channel line; it starts one turn, answered in a thread
+    // under the message, and the bot is told where it speaks.
+    let mut mention = json!({ "type": "app_mention", "user": ME, "channel": "C1", "ts": "10.0", "text": "<@U_BOT> hello there" });
+    {
+        let mut f = fake.lock().unwrap();
+        f.queue.push_back(event("c1", mention.clone()));
+        let mut line = direct("<@U_BOT> hello there");
+        line["ts"] = json!("10.0");
+        f.queue.push_back(event("c2", line));
+    }
+    until_in_thread(&fake, "C1", "10.0", "hello there").await;
+    let answer = in_thread(&fake, "C1", "10.0").into_iter().find(|w| w.starts_with("You wrote")).unwrap();
+    assert!(answer.contains("#general on Slack") && !answer.contains("U_BOT"), "{answer}");
+    let (chat, title): (String, String) = sqlx::query_as("SELECT c.id, c.title FROM chat_app_channels p JOIN chats c ON c.id = p.chat WHERE p.channel = 'C1' AND p.root = '10.0'")
+        .fetch_one(&s.app.hub.read)
+        .await
+        .unwrap();
+    assert_eq!(title, "Slack · #general");
+    assert_ne!(Some(chat.clone()), link(&s, &bot).await.unwrap().chat, "the thread is a chat of its own");
+
+    // In that thread the account goes on without a mention; a line for someone else, a stranger's mention and a line
+    // outside the thread are not read.
+    {
+        let mut f = fake.lock().unwrap();
+        let mut other = direct("<@U_ADA> what do you think?");
+        other["ts"] = json!("10.1");
+        other["thread_ts"] = json!("10.0");
+        f.queue.push_back(event("c3", other));
+        mention["user"] = json!("U_X");
+        mention["ts"] = json!("11.0");
+        f.queue.push_back(event("c4", mention.clone()));
+        let mut outside = direct("lunch?");
+        outside["ts"] = json!("12.0");
+        f.queue.push_back(event("c5", outside));
+        let mut more = direct("and the rest?");
+        more["ts"] = json!("10.2");
+        more["thread_ts"] = json!("10.0");
+        f.queue.push_back(event("c6", more));
+    }
+    until_in_thread(&fake, "C1", "10.0", "and the rest?").await;
+    let read: Vec<String> = sqlx::query_scalar("SELECT text FROM messages WHERE author_kind = 'person' AND chat = ? ORDER BY created_at").bind(&chat).fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(read, ["hello there", "and the rest?"]);
+    assert!(in_thread(&fake, "C1", "11.0").is_empty() && in_thread(&fake, "C1", "12.0").is_empty());
+
+    // A file the bot shows goes to the thread it belongs to.
+    let info = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let person = sqlx::query_scalar::<_, String>("SELECT owner FROM chats WHERE id = ?").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+    let saved = server::files::save(&s.app, &person, "chart.png", Some("image/png"), axum::body::Body::from(vec![1u8; 64])).await.ok().unwrap();
+    s.app.hub.add_bot_file(&chat, &info.bot, &saved).await.unwrap();
+    for _ in 0..300 {
+        if !fake.lock().unwrap().shared.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    {
+        let f = fake.lock().unwrap();
+        assert_eq!(f.uploaded, [64]);
+        assert_eq!((f.shared[0].0.as_str(), f.shared[0].1.as_deref()), ("C1", Some("10.0")));
+        assert!(f.shared[0].2.contains("chart.png"));
+    }
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_file_sent_to_the_app_reaches_the_bot() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, fake) = paired(&s).await;
+    let base = fake.lock().unwrap().base.clone();
+    let mut message = json!({ "type": "message", "subtype": "file_share", "channel_type": "im", "user": ME, "channel": MY_DM, "ts": "20.0",
+        "text": "read this", "files": [
+            { "name": "notes.txt", "mimetype": "text/plain", "size": 18, "url_private_download": format!("{base}/files/notes.txt") },
+            { "name": "secret.txt", "mimetype": "text/plain", "size": 3, "url_private_download": "https://evil.example/secret.txt" },
+            { "name": "signin.pdf", "mimetype": "application/pdf", "size": 9, "url_private_download": format!("{base}/files/signin.pdf") },
+        ] });
+    fake.lock().unwrap().queue.push_back(event("f1", message.clone()));
+    until_said(&fake, MY_DM, "You wrote: read this").await;
+    let answer = said(&fake, MY_DM).into_iter().find(|w| w.starts_with("You wrote: read this")).unwrap();
+    assert!(answer.contains("notes.txt") && !answer.contains("secret.txt"), "{answer}");
+    until_said(&fake, MY_DM, "secret.txt could not be downloaded").await;
+    until_said(&fake, MY_DM, "signin.pdf could not be downloaded").await;
+    let kept: Vec<String> = sqlx::query_scalar("SELECT name FROM files").fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(kept, ["notes.txt"]);
+
+    // A file alone, with no words, is a message too.
+    message["ts"] = json!("21.0");
+    message["text"] = json!("");
+    message["files"] = json!([{ "name": "more.txt", "mimetype": "text/plain", "size": 17, "url_private_download": format!("{base}/files/more.txt") }]);
+    fake.lock().unwrap().queue.push_back(event("f2", message));
+    until_said(&fake, MY_DM, "more.txt").await;
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_message_in_a_watched_channel_starts_one_run_unless_it_is_the_apps_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    let body = json!({ "name": "Kanal", "prompt": "Mesaja bak.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+        "settings": { "slack": { "channel": "C0WATCH01", "filter": "text~=sipariş" } } });
+    let (status, text) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let routine: protocol::Routine = serde_json::from_str(&text).unwrap();
+    // A channel id is an id.
+    let wrong = body.to_string().replace("C0WATCH01", "general");
+    assert_eq!(s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&wrong), &[]).await.0, 400);
+
+    let line = |ts: &str, channel: &str, user: &str, text: &str| json!({ "type": "message", "channel_type": "channel", "user": user, "channel": channel, "ts": ts, "text": text });
+    {
+        let mut f = fake.lock().unwrap();
+        // Someone else's message that passes; the same one delivered again; the app's own; a reply in a thread; another
+        // channel's; a message that does not hold the word.
+        f.queue.push_back(event("w1", line("20.0", "C0WATCH01", "U_ADA", "Yeni sipariş geldi")));
+        f.queue.push_back(event("w2", line("20.0", "C0WATCH01", "U_ADA", "Yeni sipariş geldi")));
+        f.queue.push_back(event("w3", line("21.0", "C0WATCH01", "U_BOT", "sipariş: cevabım")));
+        let mut reply = line("22.0", "C0WATCH01", "U_ADA", "sipariş cevabı");
+        reply["thread_ts"] = json!("20.0");
+        f.queue.push_back(event("w4", reply));
+        f.queue.push_back(event("w5", line("23.0", "C0OTHER01", "U_ADA", "sipariş başka kanalda")));
+        f.queue.push_back(event("w6", line("24.0", "C0WATCH01", "U_ADA", "merhaba")));
+    }
+    for _ in 0..300 {
+        if fake.lock().unwrap().acks.len() >= 7 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let (_, text) = s.http("GET", &format!("/api/routines/{}/runs", routine.id), None, &[]).await;
+    let runs = serde_json::from_str::<protocol::RoutineRuns>(&text).unwrap().runs;
+    assert_eq!(runs.len(), 1, "{text}");
+    let given: String = sqlx::query_scalar("SELECT given FROM routine_runs WHERE routine = ?").bind(&routine.id).fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(given.contains("Yeni sipariş geldi") && given.contains("Ada L") && given.contains("C0WATCH01"), "{given}");
     s.shutdown().await;
 }

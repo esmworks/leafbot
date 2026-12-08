@@ -3,7 +3,8 @@
 //! Two sources say it. Every turn's `rate_limit_event` line carries the five-hour and weekly windows read from the
 //! API's answer, so a running chat keeps them current at no cost. Before any turn has run (a server just started)
 //! the CLI is asked with a `get_usage` control request, in a process started for that alone: no message is sent, so
-//! no model runs and nothing is spent. An API key has no such limits; then both say nothing.
+//! no model runs and nothing is spent. An API key has no such limits; then both say nothing. Each Claude account has
+//! its own plan, so the server keeps what it hears by the account the turn or the question ran as.
 
 use crate::ChatSetup;
 use crate::claude::{Claude, ClaudeConfig};
@@ -107,13 +108,15 @@ pub fn from_event(info: &Value) -> Vec<PlanWindow> {
 }
 
 impl Claude {
-    /// The plan's windows, asked of a CLI started in `scratch` for this alone and closed after. Empty when the login
-    /// is an API key or the CLI does not know the request.
-    pub async fn plan_usage(config: ClaudeConfig, scratch: &std::path::Path) -> anyhow::Result<Vec<PlanWindow>> {
+    /// The plan's windows, asked of a CLI started in `scratch` for this alone and closed after, as the server's own
+    /// sign-in or, given `credential`, as that account. Empty when the login is an API key or the CLI does not know
+    /// the request.
+    pub async fn plan_usage(config: ClaudeConfig, credential: Option<crate::Credential>, scratch: &std::path::Path) -> anyhow::Result<Vec<PlanWindow>> {
         let setup = ChatSetup {
             workdir: scratch.join("work"),
             private_dir: scratch.join("private"),
             session_id: uuid::Uuid::new_v4().to_string(),
+            credential,
             ..Default::default()
         };
         let mut claude = Claude::new(ClaudeConfig { model: None, transcript: None, ..config }, setup);
@@ -129,7 +132,11 @@ impl Claude {
                 Ok(from_usage(v.get("response").unwrap_or(&Value::Null)))
             }
             // A CLI that does not know the request answers it with an error.
-            Ok(Some(_)) => Ok(vec![]),
+            Ok(Some(v)) => {
+                let error = v.get("error").cloned().unwrap_or_default();
+                tracing::debug!(%error, "Claude did not say the plan's usage");
+                Ok(vec![])
+            }
             Ok(None) => anyhow::bail!("Claude stopped before it said the plan's usage"),
             Err(_) => anyhow::bail!("Claude did not say the plan's usage in time"),
         }

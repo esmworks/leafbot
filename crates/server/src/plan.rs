@@ -1,28 +1,30 @@
-//! How much of the Claude subscription's usage limits is used, kept in memory and sent to the apps as `plan`.
+//! How much of each Claude account's usage limits is used, kept in memory and sent to the apps as `plan`.
 //!
-//! The server has one Claude login, so one plan. Every Claude turn tells its windows as it goes; before any turn has
-//! (a server just started, or long quiet) the CLI is asked, at most once every few minutes, when an app connects and
-//! after a turn ends. Nothing is stored: after a restart the first app to connect has it asked again.
+//! Every account the Claude bots run on (the server's own sign-in, `default`, and those added beside it) has its own
+//! plan. Every Claude turn tells its account's five-hour and weekly windows as it goes; the CLI is asked, as that
+//! account, at most once every few minutes: when an app connects (the sign-in) and after a turn on the account ends.
+//! Only the CLI tells a model's own weekly window. Nothing is stored: after a restart it is asked again.
 
 use crate::{App, EngineChoice};
-use protocol::ServerMsg;
 use protocol::plan::{PlanUsage, PlanWindow};
+use protocol::{DEFAULT_ACCOUNT, ServerMsg};
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// How long the CLI's answer stands before it is asked again. A running chat keeps the five-hour and weekly windows
 /// newer on its own in between.
 const ASK_EVERY: Duration = Duration::from_secs(5 * 60);
-/// How long a login that cannot say (an API key has no plan) is left before it is asked again.
+/// How long an account that cannot say (an API key has no plan) is left before it is asked again.
 const ASK_QUIET: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Default)]
 pub struct Plan {
-    inner: Mutex<Inner>,
+    accounts: Mutex<HashMap<String, Account>>,
 }
 
 #[derive(Default)]
-struct Inner {
+struct Account {
     usage: Option<PlanUsage>,
     /// When the CLI may be asked again, so a quiet server does not ask on every turn.
     next_ask: Option<Instant>,
@@ -30,17 +32,17 @@ struct Inner {
 }
 
 impl Plan {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Account>> {
+        self.accounts.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The plan as last heard; none before anything was.
-    pub fn usage(&self) -> Option<PlanUsage> {
-        self.lock().usage.clone()
+    /// Every account's plan as last heard.
+    pub fn all(&self) -> Vec<(String, PlanUsage)> {
+        self.lock().iter().filter_map(|(id, a)| a.usage.clone().map(|u| (id.clone(), u))).collect()
     }
 
-    /// Takes the windows a turn or the CLI told and sends the plan to the apps. Nothing changes for none.
-    pub fn take(&self, app: &App, windows: Vec<engine::plan::PlanWindow>) {
+    /// Takes the windows a turn on `account` or the CLI told and sends that account's plan to the apps when it changed.
+    pub fn take(&self, app: &App, account: &str, windows: Vec<engine::plan::PlanWindow>) {
         if windows.is_empty() {
             return;
         }
@@ -48,51 +50,80 @@ impl Plan {
             .into_iter()
             .map(|w| PlanWindow { kind: w.kind, label: w.label, used: w.used, resets_at: w.resets_at })
             .collect();
-        let usage = {
-            let mut inner = self.lock();
-            let mut usage = inner.usage.take().unwrap_or_default();
+        let changed = {
+            let mut accounts = self.lock();
+            let entry = accounts.entry(account.to_owned()).or_default();
+            let mut usage = entry.usage.take().unwrap_or_default();
             let before = usage.windows.clone();
             usage.take(windows, crate::now_ms());
             let changed = usage.windows != before;
-            // A turn tells only the five-hour and weekly windows; `next_ask` is left as it is, so a model's own window
-            // is still asked for while chats run.
-            inner.usage = Some(usage.clone());
+            entry.usage = Some(usage.clone());
             // A turn tells the same windows many times; the apps hear only a change.
             changed.then_some(usage)
         };
-        if let Some(plan) = usage {
-            app.hub.announce(ServerMsg::Plan { plan });
+        if let Some(plan) = changed {
+            app.hub.announce(ServerMsg::Plan { account: account.to_owned(), plan });
         }
     }
 
-    /// Asks the CLI for the plan on a task of its own, unless it was heard or asked for lately, is being asked, or
-    /// the server runs no Claude.
-    pub fn refresh(&self, app: &App) {
+    /// Asks the CLI for `account`'s plan on a task of its own, unless it was asked for lately, is being asked, or the
+    /// server runs no Claude. An added account is asked with its own credential; one that cannot be read is not asked.
+    pub fn refresh(&self, app: &App, account: &str) {
         let EngineChoice::Claude(config) = &app.config.engine else { return };
         {
-            let mut inner = self.lock();
-            if inner.asking || inner.next_ask.is_some_and(|at| Instant::now() < at) {
+            let mut accounts = self.lock();
+            let entry = accounts.entry(account.to_owned()).or_default();
+            if entry.asking || entry.next_ask.is_some_and(|at| Instant::now() < at) {
                 return;
             }
-            inner.asking = true;
+            entry.asking = true;
             // Asked, whatever comes of it: a CLI that fails is not asked again at once.
-            inner.next_ask = Some(Instant::now() + ASK_EVERY);
+            entry.next_ask = Some(Instant::now() + ASK_EVERY);
         }
         let Some(app) = app.runners.app() else {
-            self.lock().asking = false;
+            self.done(account, false);
             return;
         };
-        let config = config.clone();
+        let (config, account) = (config.clone(), account.to_owned());
         tokio::spawn(async move {
+            let credential = if account == DEFAULT_ACCOUNT {
+                None
+            } else {
+                match crate::ai_accounts::credential(&app, &account).await {
+                    Some((_, c)) => Some(c),
+                    None => {
+                        app.plan.done(&account, true);
+                        return;
+                    }
+                }
+            };
             let scratch = app.config.data_dir.join("private").join(format!("plan-{}", uuid::Uuid::new_v4()));
-            let read = engine::claude::Claude::plan_usage(config, &scratch).await;
+            let read = engine::claude::Claude::plan_usage(config, credential, &scratch).await;
             let _ = tokio::fs::remove_dir_all(&scratch).await;
-            app.plan.lock().asking = false;
             match read {
-                Ok(windows) if windows.is_empty() => app.plan.lock().next_ask = Some(Instant::now() + ASK_QUIET),
-                Ok(windows) => app.plan.take(&app, windows),
-                Err(e) => tracing::debug!("cannot ask Claude for the plan's usage: {e:#}"),
+                Ok(windows) if windows.is_empty() => {
+                    tracing::debug!(account, "the account tells no plan; asking again later");
+                    app.plan.done(&account, true);
+                }
+                Ok(windows) => {
+                    app.plan.done(&account, false);
+                    app.plan.take(&app, &account, windows);
+                }
+                Err(e) => {
+                    app.plan.done(&account, false);
+                    tracing::debug!(account, "cannot ask Claude for the plan's usage: {e:#}");
+                }
             }
         });
+    }
+
+    /// The question for `account` is over; `quiet` when it cannot say, so it is left for longer.
+    fn done(&self, account: &str, quiet: bool) {
+        let mut accounts = self.lock();
+        let entry = accounts.entry(account.to_owned()).or_default();
+        entry.asking = false;
+        if quiet {
+            entry.next_ask = Some(Instant::now() + ASK_QUIET);
+        }
     }
 }

@@ -1,13 +1,14 @@
 //! Telegram: a bot's owner connects a Telegram bot by its token and pairs their account with a single-use link;
 //! that account's words reach the bot like the app's, the answers go back once, strangers are not read, and a
-//! revoked token stops the polling. Telegram is played by a small server here.
+//! revoked token stops the polling; photos and voice notes reach the bot as files, and the bot's files go back.
+//! Telegram is played by a small server here.
 // A test crate: a panic here is a failed test, which is what it should be.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 mod common;
 
 use axum::extract::{Path, State};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use common::*;
 use protocol::TelegramLink;
@@ -27,15 +28,22 @@ struct Fake {
     revoked: bool,
     /// This many `sendMessage` calls fail before they work again.
     failing_sends: u32,
+    /// Calls with a file in them: the method and the whole multipart body.
+    uploads: Vec<(String, String)>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
 
-async fn bot_api(State(fake): State<Shared>, Path((bot, method)): Path<(String, String)>, Json(body): Json<Value>) -> Json<Value> {
+async fn bot_api(State(fake): State<Shared>, Path((bot, method)): Path<(String, String)>, headers: axum::http::HeaderMap, raw: axum::body::Bytes) -> Json<Value> {
     let token = bot.strip_prefix("bot").unwrap_or_default().to_owned();
     if token != TOKEN || fake.lock().unwrap().revoked {
         return Json(json!({ "ok": false, "error_code": 401, "description": "Unauthorized" }));
     }
+    if headers.get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("multipart/form-data")) {
+        fake.lock().unwrap().uploads.push((method, String::from_utf8_lossy(&raw).into_owned()));
+        return Json(json!({ "ok": true, "result": { "message_id": 2 } }));
+    }
+    let body: Value = serde_json::from_slice(&raw).unwrap();
     if method == "getUpdates" {
         let offset = body["offset"].as_i64().unwrap_or(0);
         for _ in 0..20 {
@@ -54,18 +62,27 @@ async fn bot_api(State(fake): State<Shared>, Path((bot, method)): Path<(String, 
             return Json(json!({ "ok": false, "error_code": 500, "description": "Internal Server Error" }));
         }
     }
-    fake.lock().unwrap().calls.push((method.clone(), body));
+    fake.lock().unwrap().calls.push((method.clone(), body.clone()));
     let result = match method.as_str() {
         "getMe" => json!({ "id": 42, "is_bot": true, "first_name": "Leaf", "username": "leaf_test_bot" }),
         "sendMessage" => json!({ "message_id": 1 }),
+        "getFile" => json!({ "file_id": body["file_id"], "file_path": format!("media/{}", body["file_id"].as_str().unwrap()) }),
         _ => json!(true),
     };
     Json(json!({ "ok": true, "result": result }))
 }
 
+/// A file's bytes, only for this bot's token.
+async fn download(Path((bot, path)): Path<(String, String)>) -> (axum::http::StatusCode, Vec<u8>) {
+    if bot != format!("bot{TOKEN}") {
+        return (axum::http::StatusCode::NOT_FOUND, vec![]);
+    }
+    (axum::http::StatusCode::OK, format!("the bytes of {path}").into_bytes())
+}
+
 async fn fake_telegram() -> (String, Shared) {
     let fake = Shared::default();
-    let router = Router::new().route("/{bot}/{method}", post(bot_api)).with_state(fake.clone());
+    let router = Router::new().route("/file/{bot}/{*path}", get(download)).route("/{bot}/{method}", post(bot_api)).with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -257,5 +274,61 @@ async fn a_removed_persons_account_is_not_read() {
     let taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE text LIKE '%still here%'").fetch_one(&s.app.hub.read).await.unwrap();
     assert_eq!(taken, 0);
     assert!(!said(&fake, MY_CHAT).iter().any(|w| w.contains("still here")));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn photos_and_voice_notes_reach_the_bot_and_its_files_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (url, fake) = fake_telegram().await;
+    s.app.telegram.set_api(&url);
+    let first = s.chat().await;
+    let bot = s.app.hub.chat(&first).await.unwrap().unwrap().bot.id;
+    let (status, body) = s.http("PUT", &format!("/api/bots/{bot}/telegram"), Some(&json!({ "token": TOKEN }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let code = serde_json::from_str::<TelegramLink>(&body).unwrap().pair_link.unwrap().rsplit('=').next().unwrap().to_owned();
+    fake.lock().unwrap().updates.push(message(1, 10, ME, MY_CHAT, &format!("/start {code}")));
+    until_said(&fake, MY_CHAT, "Eşlendi").await;
+
+    // A photo with a caption: the largest size is taken, and the caption is the message.
+    let mut photo = message(2, 11, ME, MY_CHAT, "");
+    photo["message"].as_object_mut().unwrap().remove("text");
+    photo["message"]["caption"] = json!("what is this?");
+    photo["message"]["photo"] = json!([{ "file_id": "small", "file_size": 10 }, { "file_id": "big", "file_size": 900 }]);
+    fake.lock().unwrap().updates.push(photo);
+    until_said(&fake, MY_CHAT, "You wrote: what is this?").await;
+    let answer = said(&fake, MY_CHAT).into_iter().find(|w| w.starts_with("You wrote: what is this?")).unwrap();
+    assert!(answer.contains("photo-11.jpg"), "{answer}");
+
+    // A voice note alone is a message too: the sound file it is; one too large is named, not taken.
+    let mut voice = message(3, 12, ME, MY_CHAT, "");
+    voice["message"].as_object_mut().unwrap().remove("text");
+    voice["message"]["voice"] = json!({ "file_id": "v1", "mime_type": "audio/ogg", "file_size": 30 });
+    voice["message"]["document"] = json!({ "file_id": "huge", "file_name": "film.mov", "file_size": 900_000_000 });
+    fake.lock().unwrap().updates.push(voice);
+    until_said(&fake, MY_CHAT, "voice-12.ogg").await;
+    until_said(&fake, MY_CHAT, "film.mov").await;
+    let kept: Vec<(String, String)> = sqlx::query_as("SELECT name, mime FROM files ORDER BY created_at").fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(kept, [("photo-11.jpg".to_owned(), "image/jpeg".to_owned()), ("voice-12.ogg".to_owned(), "audio/ogg".to_owned())]);
+    assert!(!fake.lock().unwrap().calls.iter().any(|(m, b)| m == "getFile" && b["file_id"] == "huge"), "too large to ask for");
+
+    // A picture the bot shows goes back as a photo, anything else as a document.
+    let chat = link(&s, &bot).await.unwrap().chat.unwrap();
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    for (name, mime) in [("shot.png", "image/png"), ("report.pdf", "application/pdf")] {
+        let saved = server::files::save(&s.app, &row.owner, name, Some(mime), axum::body::Body::from(vec![1u8; 64])).await.ok().unwrap();
+        s.app.hub.add_bot_file(&chat, &row.bot, &saved).await.unwrap();
+    }
+    for _ in 0..200 {
+        if fake.lock().unwrap().uploads.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let uploads = fake.lock().unwrap().uploads.clone();
+    assert_eq!(uploads.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["sendPhoto", "sendDocument"]);
+    assert!(uploads[0].1.contains("shot.png") && uploads[0].1.contains(&MY_CHAT.to_string()));
+    assert!(uploads[1].1.contains("report.pdf"));
     s.shutdown().await;
 }

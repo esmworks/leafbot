@@ -89,9 +89,13 @@ fn window_name(w: &PlanWindow) -> String {
     }
 }
 
-/// The plan, when the bot runs on Claude and the server has told it.
+/// The plan of the account the bot runs on, when it runs on Claude and the server has told it. A bot on a backup
+/// account while its own rests still shows its own, used up: that is why it moved.
 fn plan_for<'a>(s: &'a Host, bot: &Bot) -> Option<&'a PlanUsage> {
-    (crate::models::connection_of(bot) == crate::models::CLAUDE).then(|| s.store.plan()).flatten()
+    if crate::models::connection_of(bot) != crate::models::CLAUDE {
+        return None;
+    }
+    s.store.plan(bot.account.as_deref().unwrap_or(protocol::DEFAULT_ACCOUNT))
 }
 
 /// The header's button: the ring and the share used of the fuller window; `None` when there is nothing to show.

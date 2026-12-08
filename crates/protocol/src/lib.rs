@@ -20,6 +20,8 @@ pub const MIN_APP: &str = "0.1.0";
 pub const WS_PATH: &str = "/api/ws";
 
 /// From the server to a client, over the WebSocket.
+// A bot is the largest of the messages and most are bots or chats; boxing it would change every place that reads one.
+#[allow(clippy::large_enum_variant)]
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all_fields = "camelCase")]
 pub enum ServerMsg {
@@ -106,10 +108,11 @@ pub enum ServerMsg {
     /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
     #[serde(rename = "computer")]
     Computer { state: ComputerState },
-    /// How much of the Claude subscription's usage limits is used, newly heard; carries no `rev`. Sent to everyone,
-    /// as every bot on the server's Claude login runs against it; a client that connects is sent the last one.
+    /// How much of a Claude account's usage limits is used, newly heard; carries no `rev`. `account` is an id from
+    /// `GET /api/accounts`, `default` for the server's own sign-in. Sent to everyone, as every bot on the account runs
+    /// against it; a client that connects is sent the last one of each account.
     #[serde(rename = "plan")]
-    Plan { plan: plan::PlanUsage },
+    Plan { account: String, plan: plan::PlanUsage },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -497,6 +500,14 @@ pub struct Bot {
     /// What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ask_rules: Vec<String>,
+    /// The server-wide AI account a Claude bot runs on (an id from `GET /api/accounts`); none for the server's own
+    /// sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Accounts it moves to, in this order, when its own hits a limit; at most five. `default` names the server's
+    /// own sign-in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backup_accounts: Vec<String>,
     /// The person whose bot it is; someone else's for a bot shared with the person.
     #[serde(default)]
     pub owner: Option<String>,
@@ -725,6 +736,12 @@ pub struct UpdateBot {
     /// Replaces the bot's always-ask rules. The owner's alone.
     #[serde(default)]
     pub ask_rules: Option<Vec<String>>,
+    /// The account a Claude bot runs on; empty for the server's own sign-in. The owner's alone.
+    #[serde(default)]
+    pub account: Option<String>,
+    /// Replaces the accounts the bot moves to when its own hits a limit (five at most). The owner's alone.
+    #[serde(default)]
+    pub backup_accounts: Option<Vec<String>>,
 }
 
 /// `GET /api/browser`: whether this server can run the browsers bots are given, and which program it would use.
@@ -819,6 +836,10 @@ pub struct Note {
     pub origin: String,
     /// Unix milliseconds.
     pub updated_at: i64,
+    /// From this time (Unix milliseconds) the note is no longer given to the agent or found by search, but it stays
+    /// here until the person forgets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
 }
 
 /// `GET /api/notes` (the person's own) and `GET /api/bots/{bot}/notes`.
@@ -846,6 +867,27 @@ pub struct EditNote {
     pub text: Option<String>,
     #[serde(default)]
     pub essential: Option<bool>,
+}
+
+/// `GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MemorySettings {
+    /// `provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the
+    /// notes is sent to that provider, with the person's key for it.
+    pub embeddings: String,
+    /// A bot goes over a chat and updates its notes after this many of the person's turns: 0 (never), 10, 20 or 40.
+    pub review_every: u32,
+}
+
+/// `PATCH /api/memory`: only what is given changes.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditMemorySettings {
+    #[serde(default)]
+    pub embeddings: Option<String>,
+    #[serde(default)]
+    pub review_every: Option<u32>,
 }
 
 /// A model provider the person can give a key for, in `GET /api/providers`. The key itself is never sent back.
@@ -1593,6 +1635,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Notes>();
     generator.subschema_for::<NewNote>();
     generator.subschema_for::<EditNote>();
+    generator.subschema_for::<MemorySettings>();
+    generator.subschema_for::<EditMemorySettings>();
     generator.subschema_for::<NewRoutine>();
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();
@@ -1677,6 +1721,7 @@ pub fn schema() -> serde_json::Value {
 }
 
 pub mod account;
+pub mod ai_account;
 pub mod computer;
 pub mod library;
 pub mod plan;
@@ -1684,6 +1729,7 @@ pub mod spaces;
 pub mod subscription;
 pub mod swift;
 
+pub use ai_account::{AiAccount, DEFAULT_ACCOUNT, EditAiAccount, NewAiAccount};
 pub use computer::{ComputerControl, ComputerPhase, ComputerState};
 pub use library::{Library, LibraryItem, LibraryKind};
 pub use spaces::{AnswerSpaceRequest, JoinState, Joined, SetSpaceMembers, SpaceKind};
@@ -1924,6 +1970,83 @@ pub struct RoutineSettings {
     /// this says, as both hold for its chat.
     #[serde(default)]
     pub run_in: RunPlace,
+    /// It also runs for each new mail in its owner's connected Gmail inbox that passes the filter.
+    #[serde(default)]
+    pub email: Option<EmailTrigger>,
+    /// It also runs for each row the person adds or changes in one of their tables (a bot's own writes do not).
+    #[serde(default)]
+    pub table: Option<TableTrigger>,
+    /// It also runs for each new top-level message in a channel of the person's paired Slack workspace.
+    #[serde(default)]
+    pub slack: Option<SlackTrigger>,
+    /// It also runs shortly before or after an event of the person's primary Google Calendar.
+    #[serde(default)]
+    pub calendar: Option<CalendarTrigger>,
+}
+
+/// A filter is one condition a line, all of which must hold: `field=value` (the same, without regard to case),
+/// `field!=value`, `field~=text` (holds the text) or `field` alone (is not empty). Empty means always.
+/// Mail's fields are `from`, `to`, `subject` and `text`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailTrigger {
+    #[serde(default)]
+    pub filter: String,
+}
+
+/// A table row as the trigger: the filter's fields are the table's column names.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TableTrigger {
+    /// The table's id.
+    pub table: String,
+    #[serde(default)]
+    pub filter: String,
+}
+
+/// A Slack message as the trigger. The filter's fields are `from` and `text`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SlackTrigger {
+    /// The channel's id: `C…` for a channel, `G…` for a private one.
+    pub channel: String,
+    #[serde(default)]
+    pub filter: String,
+}
+
+/// Whether a calendar trigger runs before an event starts or after it ends.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum CalendarWhen {
+    #[default]
+    Before,
+    After,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+fn fifteen() -> u32 {
+    15
+}
+
+/// A calendar event as the trigger. The filter's fields are `title`, `guest`, `organizer` and `description`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarTrigger {
+    #[serde(default)]
+    pub when: CalendarWhen,
+    /// How many minutes before the start or after the end, 0 to 1440.
+    #[serde(default = "fifteen")]
+    pub minutes: u32,
+    #[serde(default)]
+    pub filter: String,
+}
+
+impl Default for CalendarTrigger {
+    fn default() -> Self {
+        CalendarTrigger { when: CalendarWhen::Before, minutes: fifteen(), filter: String::new() }
+    }
 }
 
 /// `POST /api/routines/{routine}/waiting`: the answer to the run that waits. An approval goes on or is turned
@@ -2066,6 +2189,8 @@ pub enum StepKind {
     Wait,
     /// The run waits until the person approves or turns it down.
     Approval,
+    /// Runs a shell command in the routine's bot's own computer, with what the step before gave on its input.
+    Command,
     /// A kind this version does not know (from a newer server). A run stops there.
     #[serde(other)]
     #[schemars(skip)]
@@ -2086,11 +2211,17 @@ pub enum Otherwise {
     Unknown,
 }
 
-/// A step runs only when what reached it has (or, with `absent`, lacks) these words; read without a bot.
+/// A step runs only when what reached it has (or, with `absent`, lacks) these words, and when the bot's model
+/// answers `ask` with yes. The words are looked for without a bot; either part may be left empty.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StepWhen {
+    #[serde(default)]
     pub contains: String,
+    /// A yes/no question a model judges on what reached the step (and on the words the run was given), up to 500
+    /// characters. No means the step does not run.
+    #[serde(default)]
+    pub ask: String,
     #[serde(default)]
     pub absent: bool,
     #[serde(default)]
@@ -2145,6 +2276,16 @@ pub struct RoutineStep {
     /// Where the run goes when an approval is turned down; none stops the run.
     #[serde(default)]
     pub on_reject: Option<String>,
+    /// A command step's shell command, up to 4000 characters. `{{name}}` stands for the run's input of that name
+    /// and is handed over as an environment variable, never pasted into the command.
+    #[serde(default)]
+    pub command: String,
+    /// How many seconds a command step may run before it is killed, 1 to 600; none is 60.
+    #[serde(default)]
+    pub timeout_seconds: Option<u32>,
+    /// The model an agent step on the routine's own bot runs on; none is the routine's, else the bot's.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// `POST /api/bots/{bot}/routines`.
@@ -2315,6 +2456,9 @@ pub struct RoutineHealth {
     /// A turn's cost was not known (its model is not on the price list), so the runs cost more than `cost_usd`.
     #[serde(default)]
     pub cost_unknown: bool,
+    /// What keeps a trigger of the routine from working now, by code: `email-needs-gmail`, `calendar-needs-google`.
+    #[serde(default)]
+    pub trigger_problems: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
@@ -3030,6 +3174,18 @@ pub struct ServerSettings {
     pub daily_limit_usd: Option<f64>,
     #[serde(default)]
     pub monthly_limit_usd: Option<f64>,
+    /// `provider/model` (as a codezal bot's model is written) that answers a turn when a bot's own account or model
+    /// cannot, on the bot owner's key for that provider; empty for none.
+    #[serde(default)]
+    pub fallback_model: String,
+    /// The Claude model (`fable`, `opus` or `sonnet`) Claude bots may consult mid-turn when their own model is of
+    /// another family; empty for none. Its use is billed at its own rates.
+    #[serde(default)]
+    pub claude_advisor_model: String,
+    /// `provider/model` that codezal bots may ask through the `advisor` tool, on the bot owner's key for that
+    /// provider; empty for none. Its use is billed at its own rates.
+    #[serde(default)]
+    pub codezal_advisor_model: String,
 }
 
 /// `PATCH /api/settings`: only what is given changes. A limit of 0 removes it; an empty time zone goes back to the
@@ -3043,6 +3199,15 @@ pub struct EditServerSettings {
     pub daily_limit_usd: Option<f64>,
     #[serde(default)]
     pub monthly_limit_usd: Option<f64>,
+    /// Empty removes the fallback model.
+    #[serde(default)]
+    pub fallback_model: Option<String>,
+    /// Empty removes the Claude advisor.
+    #[serde(default)]
+    pub claude_advisor_model: Option<String>,
+    /// Empty removes the codezal advisor.
+    #[serde(default)]
+    pub codezal_advisor_model: Option<String>,
 }
 
 /// `GET /api/bots/{bot}/limits` and `GET /api/people/{person}/limits`: the limits and what was spent against

@@ -44,5 +44,11 @@
   "usage_unpriced.other": "{{count}} without cost",
   "usage_unpriced_of.one": "{{count}} of them has an unknown cost",
   "usage_unpriced_of.other": "{{count}} of them have an unknown cost",
-  "usage_zone": "Time zone (e.g. Europe/Istanbul)"
+  "usage_zone": "Time zone (e.g. Europe/Istanbul)",
+  "usage_fallback_model": "Fallback model",
+  "usage_fallback_hint": "provider/model, for example openai/gpt-5. When a bot's account or model cannot answer, that one turn runs on this model with the bot owner's key for the provider. Empty for none.",
+  "usage_claude_advisor": "Claude advisor model",
+  "usage_claude_advisor_hint": "fable, opus or sonnet. A Claude bot on another model family can consult this model while it works; it is billed at its own rates. Empty for none.",
+  "usage_codezal_advisor": "Advisor model for codezal bots",
+  "usage_codezal_advisor_hint": "provider/model, for example openai/gpt-5. A bot on the codezal engine gets an advisor tool that asks this model, with the bot owner's key for the provider; it is billed at its own rates. Empty for none."
 }

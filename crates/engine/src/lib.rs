@@ -12,6 +12,7 @@ pub mod plan;
 pub mod platform;
 pub mod script;
 pub mod sign_in;
+pub mod trouble;
 
 use std::path::PathBuf;
 
@@ -35,6 +36,9 @@ pub enum Event {
     /// How much of the subscription's usage limits is used, as the turn's engine last heard it (Claude). Not part of
     /// the turn: what every bot on the same login runs against.
     Plan(Vec<plan::PlanWindow>),
+    /// What the engine knows of why the turn is about to fail, sent just before `Ended(Failed)` when it knows more
+    /// than the text says (Claude names the limit and when it resets).
+    Trouble(trouble::Trouble),
     /// The turn is over; no more events follow for it.
     Ended(End),
 }
@@ -158,6 +162,42 @@ pub struct ChatSetup {
     pub mcp: Option<McpEndpoint>,
     /// The agent may only look: an engine with a sandbox of its own keeps it from writing, besides the gate.
     pub read_only: bool,
+    /// The account the agent runs as when it is not the server's default sign-in (Claude only).
+    pub credential: Option<Credential>,
+    /// A stronger Claude model the agent may consult mid-turn (Claude only); the CLI drops it when the agent's own
+    /// model outranks it.
+    pub advisor_model: Option<String>,
+}
+
+/// A credential an agent CLI is started with, in its environment and nowhere else.
+#[derive(Clone, PartialEq)]
+pub struct Credential {
+    pub kind: CredentialKind,
+    pub secret: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CredentialKind {
+    /// A token from `claude setup-token`.
+    Token,
+    ApiKey,
+}
+
+impl CredentialKind {
+    /// The environment variable the CLI reads it from.
+    pub fn env(self) -> &'static str {
+        match self {
+            CredentialKind::Token => "CLAUDE_CODE_OAUTH_TOKEN",
+            CredentialKind::ApiKey => "ANTHROPIC_API_KEY",
+        }
+    }
+}
+
+// A setup is logged and printed in test failures; the secret must never be in either.
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credential").field("kind", &self.kind).field("secret", &"<hidden>").finish()
+    }
 }
 
 /// Where the agent reaches the server's MCP tools, and the key that names its chat.

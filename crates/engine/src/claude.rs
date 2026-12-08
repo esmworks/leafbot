@@ -353,6 +353,10 @@ impl Claude {
         if let Some(dir) = &self.config.config_dir {
             cmd.env("CLAUDE_CONFIG_DIR", dir);
         }
+        // Another account than the sign-in: same config dir (so the session files stay), its own credential.
+        if let Some(c) = &self.setup.credential {
+            cmd.env(c.kind.env(), &c.secret);
+        }
         cmd.args(&args)
             .current_dir(&self.setup.workdir)
             .stdin(Stdio::piped())
@@ -453,6 +457,8 @@ pub struct Parser {
     pub stop_requested: bool,
     /// The CLI said which session it runs (its `system` `init` line), so the session exists.
     pub session_reported: bool,
+    /// The last `rate_limit_event` of this turn that said requests are refused.
+    refused: Option<crate::trouble::Trouble>,
     turns: u64,
     text_blocks: u32,
     separate_next: bool,
@@ -469,6 +475,7 @@ impl Parser {
         self.turns += 1;
         self.stop_requested = false;
         self.spent.clear();
+        self.refused = None;
         self.text_blocks = 0;
         self.separate_next = false;
     }
@@ -497,8 +504,12 @@ impl Parser {
                 self.session_reported = true;
                 vec![]
             }
+            // The event does not end the turn; the `result` after it does, and says whether it failed. It also tells
+            // how much of the plan's limits is used.
             "rate_limit_event" => {
-                let windows = crate::plan::from_event(v.get("rate_limit_info").unwrap_or(&Value::Null));
+                let info = v.get("rate_limit_info").unwrap_or(&Value::Null);
+                self.refused = crate::trouble::rejection(info).or(self.refused);
+                let windows = crate::plan::from_event(info);
                 if windows.is_empty() { vec![] } else { vec![Output::Event(Event::Plan(windows))] }
             }
             "result" => {
@@ -506,7 +517,11 @@ impl Parser {
                 if let Some(usage) = self.usage(&v) {
                     out.push(Output::Event(Event::Usage(usage)));
                 }
-                out.push(Output::Event(Event::Ended(self.end(&v))));
+                let end = self.end(&v);
+                if let End::Failed(reason) = &end {
+                    out.push(Output::Event(Event::Trouble(self.trouble(&v, reason))));
+                }
+                out.push(Output::Event(Event::Ended(end)));
                 out
             }
             _ => vec![],
@@ -630,6 +645,17 @@ impl Parser {
         (!models.is_empty()).then_some(Usage { models })
     }
 
+    /// Why a failed `result` failed: a refusal the CLI reported, else the provider's status it carries, else its text.
+    fn trouble(&self, v: &Value, reason: &str) -> crate::trouble::Trouble {
+        use crate::trouble::{Trouble, classify, from_status};
+        let by_text = classify(reason);
+        match (self.refused, v["api_error_status"].as_u64().and_then(from_status)) {
+            (Some(refused), _) => refused,
+            (None, Some(kind)) => Trouble { kind, ..by_text },
+            (None, None) => by_text,
+        }
+    }
+
     fn end(&mut self, v: &Value) -> End {
         let failed = v["is_error"].as_bool().unwrap_or(false) || v["subtype"] != "success";
         if self.stop_requested {
@@ -726,6 +752,9 @@ fn settings_for(setup: &ChatSetup) -> Value {
         if setup.permissions.is_some() {
             settings.insert("permissions".to_owned(), json!({ "ask": ASKED_TOOLS }));
         }
+    }
+    if let Some(advisor) = setup.advisor_model.as_deref().filter(|a| !a.is_empty()) {
+        settings.insert("advisorModel".to_owned(), json!(advisor));
     }
     Value::Object(settings)
 }
@@ -863,6 +892,33 @@ mod tests {
         assert_eq!(ended(p.feed(line)), Some(Output::Event(Event::Ended(End::Stopped))));
     }
 
+    /// A refusal arrives as its own event and the turn ends in a later `result`; the failure must carry the
+    /// reset time the event gave, and a turn that is not refused must carry none.
+    #[test]
+    fn a_rejected_rate_limit_event_names_the_trouble_of_the_failed_result() {
+        let event = |status: &str| {
+            json!({"type": "rate_limit_event", "rate_limit_info": {"status": status, "resetsAt": 1796350200, "rateLimitType": "five_hour", "overageStatus": "rejected", "isUsingOverage": false}}).to_string()
+        };
+        let failed = json!({"type": "result", "subtype": "success", "is_error": true, "result": "You've hit your limit"}).to_string();
+        let trouble = |lines: &[String]| {
+            let mut p = Parser::default();
+            p.begin_turn();
+            let out: Vec<Output> = lines.iter().flat_map(|l| p.feed(l)).collect();
+            out.into_iter().find_map(|o| match o {
+                Output::Event(Event::Trouble(t)) => Some(t),
+                _ => None,
+            })
+        };
+        use crate::trouble::{Kind, Trouble};
+        assert_eq!(trouble(&[event("rejected"), failed.clone()]), Some(Trouble { kind: Kind::Limit, resets_at: Some(1796350200) }));
+        // Without the event the text is all there is: still a limit, with no time.
+        assert_eq!(trouble(std::slice::from_ref(&failed)), Some(Trouble::of(Kind::Limit)));
+        let other = json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "result": "boom"}).to_string();
+        assert_eq!(trouble(&[event("allowed"), other]), Some(Trouble::of(Kind::Other)));
+        let done = json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok"}).to_string();
+        assert_eq!(trouble(&[event("rejected"), done]), None, "a turn that finished is no failure");
+    }
+
     /// Both sides of a recorded chat: the driver's stdin decides where turns begin and stops are asked.
     #[test]
     fn recorded_exchange_with_stdin_replays_to_the_same_ends() {
@@ -928,6 +984,16 @@ mod tests {
         assert!(settings_for(&full).get("permissions").is_none(), "with full access nothing is asked");
         let asks = ChatSetup { project: true, permissions: Some(crate::Gate(std::sync::Arc::new(Yes))), ..Default::default() };
         assert_eq!(settings_for(&asks)["permissions"]["ask"], json!(ASKED_TOOLS));
+    }
+
+    #[test]
+    fn the_cli_is_given_an_advisor_only_when_the_chat_has_one() {
+        assert!(settings_for(&ChatSetup::default()).get("advisorModel").is_none());
+        let none = ChatSetup { advisor_model: Some(String::new()), ..Default::default() };
+        assert!(settings_for(&none).get("advisorModel").is_none(), "an empty advisor is no advisor");
+        let with = ChatSetup { advisor_model: Some("opus".into()), project: true, ..Default::default() };
+        assert_eq!(settings_for(&with)["advisorModel"], json!("opus"));
+        assert_eq!(settings_for(&with)["disableAllHooks"], json!(true), "the other settings stay");
     }
 
     #[test]

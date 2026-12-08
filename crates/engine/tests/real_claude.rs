@@ -38,7 +38,7 @@ async fn turn(driver: &mut Driver, text: &str, stop_after: Option<usize>) -> (St
                 }
             }
             Event::ToolStarted { name, .. } => tools.push(name),
-            Event::ToolEnded { .. } | Event::Thought(_) | Event::Usage(_) | Event::Spent(_) | Event::ToolTitled { .. } | Event::Plan(_) => {}
+            Event::ToolEnded { .. } | Event::Thought(_) | Event::Usage(_) | Event::Spent(_) | Event::Trouble(_) | Event::ToolTitled { .. } | Event::Plan(_) => {}
             Event::Ended(end) => return (said, tools, end),
         }
     }

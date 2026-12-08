@@ -83,6 +83,8 @@ pub struct BotPanel {
     pub advanced: bool,
     /// How hard its model thinks, one of [`protocol::EFFORTS`]; none leaves it to the model.
     pub effort: Option<String>,
+    /// The Claude account it runs on and its backups.
+    pub accounts: crate::accounts::BotAccounts,
     /// A bot being made asks before a step; one that exists sends its mode as it is picked.
     pub ask_first: bool,
     /// Which of the page's lists is open.
@@ -169,6 +171,9 @@ pub struct Settings {
     pub base_url: TextEdit,
     pub notes: Option<protocol::Notes>,
     pub note: TextEdit,
+    /// How the person's bots keep notes, and the embeddings model as it is being written.
+    pub memory: Option<protocol::MemorySettings>,
+    pub embeddings: TextEdit,
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
@@ -190,6 +195,8 @@ pub struct Settings {
     pub connect: crate::connect::Connect,
     /// The server's sign-ins to the subscriptions.
     pub subs: crate::subscriptions::Subs,
+    /// The Claude accounts besides the server's own sign-in.
+    pub accounts: crate::accounts::Accounts,
 }
 
 /// What a panel's request brought back.
@@ -200,6 +207,7 @@ pub enum Loaded {
     MessageHits(String, Vec<protocol::MessageHit>),
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
+    Memory(protocol::MemorySettings),
     Agents(Vec<protocol::AgentInfo>),
     Connections(protocol::Connections),
     /// The list after a connection was added: the form closes.
@@ -312,12 +320,16 @@ pub enum Loaded {
     MeetingsPoll,
     Subscriptions(Vec<protocol::subscription::Subscription>),
     SubscriptionsPoll,
+    Accounts(Vec<protocol::AiAccount>),
+    AccountFailed(String),
     /// A subscription's request failed: why.
     SubscriptionFailed(String),
     /// A bot's open follow-ups.
     FollowUps(String, Vec<protocol::FollowUp>),
     /// A bot's tables.
     BotTables(String, Vec<protocol::BotTable>),
+    /// The tables of the routine's bot, for its table trigger to choose from.
+    RoutineTables(String, Vec<protocol::BotTable>),
     /// A page of an open table's rows.
     /// A table's rows, read for what was looked for in it then.
     TableOpened(protocol::TableRows, String),
@@ -378,6 +390,10 @@ impl Host {
                 }
             }
             Loaded::Providers(list) => self.settings.providers = Some(list),
+            Loaded::Memory(m) => {
+                self.settings.embeddings = TextEdit::new(&m.embeddings);
+                self.settings.memory = Some(m);
+            }
             Loaded::Agents(list) => self.settings.agents = Some(list),
             Loaded::Connections(list) => self.settings.connect.list = Some(list),
             Loaded::ConnectionAdded(list) => {
@@ -505,6 +521,8 @@ impl Host {
             Loaded::MeetingsPoll => self.meetings_poll(),
             Loaded::Subscriptions(list) => self.subscriptions_loaded(list),
             Loaded::SubscriptionsPoll => self.subscriptions_poll(),
+            Loaded::Accounts(list) => self.accounts_loaded(list),
+            Loaded::AccountFailed(why) => self.account_failed(why),
             Loaded::SubscriptionFailed(why) => self.subscription_failed(why),
             Loaded::FollowUps(bot, list) => {
                 if self.bot_panel.bot == bot {
@@ -512,6 +530,7 @@ impl Host {
                 }
             }
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
+            Loaded::RoutineTables(bot, list) => self.routine_tables_loaded(bot, list),
             Loaded::TableOpened(rows, query) => self.table_opened(rows, query),
             Loaded::TableFailed(rows, query, why) => {
                 self.table_opened(rows, query);
@@ -565,6 +584,7 @@ impl Host {
             instructions_url: edit(bot.instructions_doc.as_ref().map_or("", |d| d.url.as_str())),
             model: edit(bot.model.as_deref().unwrap_or("")),
             effort: bot.effort.clone(),
+            accounts: crate::accounts::BotAccounts::of(bot),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
             shares: bot.shares.clone(),
             avatar_tab,
@@ -576,6 +596,7 @@ impl Host {
         self.model_menu = None;
         self.said = None;
         self.load_notes(Some(id.to_owned()));
+        self.load_accounts();
         self.load_bot_limits(id.to_owned());
         self.load_telegram(id.to_owned());
         self.load_computer_status(id.to_owned());
@@ -632,6 +653,7 @@ impl Host {
         self.said = None;
         self.settings.provider = None;
         self.load_notes(None);
+        self.load_memory_settings();
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         self.load_sessions();

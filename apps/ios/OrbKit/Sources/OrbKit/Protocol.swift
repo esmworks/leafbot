@@ -264,9 +264,11 @@ public struct ServerMsgComputer: Codable, Sendable, Equatable {
 }
 
 public struct ServerMsgPlan: Codable, Sendable, Equatable {
+    public var account: String
     public var plan: PlanUsage
 
-    public init(plan: PlanUsage) {
+    public init(account: String, plan: PlanUsage) {
+        self.account = account
         self.plan = plan
     }
 }
@@ -324,8 +326,9 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     /// A bot's computer changed: it woke, slept, a person took or gave back its mouse and keyboard, or the bot began
     /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
     case computer(ServerMsgComputer)
-    /// How much of the Claude subscription's usage limits is used, newly heard; carries no `rev`. Sent to everyone,
-    /// as every bot on the server's Claude login runs against it; a client that connects is sent the last one.
+    /// How much of a Claude account's usage limits is used, newly heard; carries no `rev`. `account` is an id from
+    /// `GET /api/accounts`, `default` for the server's own sign-in. Sent to everyone, as every bot on the account runs
+    /// against it; a client that connects is sent the last one of each account.
     case plan(ServerMsgPlan)
     /// A `type` this app does not know yet.
     case unknown(String)
@@ -812,12 +815,18 @@ public struct Bot: Codable, Sendable, Equatable {
     public var allowRules: [String]?
     /// What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins.
     public var askRules: [String]?
+    /// The server-wide AI account a Claude bot runs on (an id from `GET /api/accounts`); none for the server's own
+    /// sign-in.
+    public var account: String?
+    /// Accounts it moves to, in this order, when its own hits a limit; at most five. `default` names the server's
+    /// own sign-in.
+    public var backupAccounts: [String]?
     /// The person whose bot it is; someone else's for a bot shared with the person.
     public var owner: String?
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -842,6 +851,8 @@ public struct Bot: Codable, Sendable, Equatable {
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
+        self.account = account
+        self.backupAccounts = backupAccounts
         self.owner = owner
         self.shares = shares
     }
@@ -1272,8 +1283,15 @@ public struct RoutineStep: Codable, Sendable, Equatable {
     public var days: UInt32?
     /// Where the run goes when an approval is turned down; none stops the run.
     public var onReject: String?
+    /// A command step's shell command, up to 4000 characters. `{{name}}` stands for the run's input of that name
+    /// and is handed over as an environment variable, never pasted into the command.
+    public var command: String?
+    /// How many seconds a command step may run before it is killed, 1 to 600; none is 60.
+    public var timeoutSeconds: UInt32?
+    /// The model an agent step on the routine's own bot runs on; none is the routine's, else the bot's.
+    public var model: String?
 
-    public init(id: String, kind: StepKind, prompt: String? = nil, bot: String? = nil, text: String? = nil, withBefore: Bool? = nil, when: StepWhen? = nil, next: String? = nil, onError: String? = nil, url: String? = nil, fields: String? = nil, minutes: UInt32? = nil, question: String? = nil, days: UInt32? = nil, onReject: String? = nil) {
+    public init(id: String, kind: StepKind, prompt: String? = nil, bot: String? = nil, text: String? = nil, withBefore: Bool? = nil, when: StepWhen? = nil, next: String? = nil, onError: String? = nil, url: String? = nil, fields: String? = nil, minutes: UInt32? = nil, question: String? = nil, days: UInt32? = nil, onReject: String? = nil, command: String? = nil, timeoutSeconds: UInt32? = nil, model: String? = nil) {
         self.id = id
         self.kind = kind
         self.prompt = prompt
@@ -1289,6 +1307,9 @@ public struct RoutineStep: Codable, Sendable, Equatable {
         self.question = question
         self.days = days
         self.onReject = onReject
+        self.command = command
+        self.timeoutSeconds = timeoutSeconds
+        self.model = model
     }
 }
 
@@ -1300,6 +1321,7 @@ public enum StepKind: Codable, Sendable, Equatable {
     case extract
     case wait
     case approval
+    case command
     /// A value this app does not know yet.
     case unknown(String)
 
@@ -1312,6 +1334,7 @@ public enum StepKind: Codable, Sendable, Equatable {
         case "extract": self = .extract
         case "wait": self = .wait
         case "approval": self = .approval
+        case "command": self = .command
         default: self = .unknown(s)
         }
     }
@@ -1325,19 +1348,25 @@ public enum StepKind: Codable, Sendable, Equatable {
         case .extract: try c.encode("extract")
         case .wait: try c.encode("wait")
         case .approval: try c.encode("approval")
+        case .command: try c.encode("command")
         case .unknown(let s): try c.encode(s)
         }
     }
 }
 
-/// A step runs only when what reached it has (or, with `absent`, lacks) these words; read without a bot.
+/// A step runs only when what reached it has (or, with `absent`, lacks) these words, and when the bot's model
+/// answers `ask` with yes. The words are looked for without a bot; either part may be left empty.
 public struct StepWhen: Codable, Sendable, Equatable {
-    public var contains: String
+    public var contains: String?
+    /// A yes/no question a model judges on what reached the step (and on the words the run was given), up to 500
+    /// characters. No means the step does not run.
+    public var ask: String?
     public var absent: Bool?
     public var otherwise: Otherwise?
 
-    public init(contains: String, absent: Bool? = nil, otherwise: Otherwise? = nil) {
+    public init(contains: String? = nil, ask: String? = nil, absent: Bool? = nil, otherwise: Otherwise? = nil) {
         self.contains = contains
+        self.ask = ask
         self.absent = absent
         self.otherwise = otherwise
     }
@@ -1388,8 +1417,16 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
     /// this says, as both hold for its chat.
     public var runIn: RunPlace?
+    /// It also runs for each new mail in its owner's connected Gmail inbox that passes the filter.
+    public var email: EmailTrigger?
+    /// It also runs for each row the person adds or changes in one of their tables (a bot's own writes do not).
+    public var table: TableTrigger?
+    /// It also runs for each new top-level message in a channel of the person's paired Slack workspace.
+    public var slack: SlackTrigger?
+    /// It also runs shortly before or after an event of the person's primary Google Calendar.
+    public var calendar: CalendarTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1399,6 +1436,10 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.watchUrl = watchUrl
         self.reportOnly = reportOnly
         self.runIn = runIn
+        self.email = email
+        self.table = table
+        self.slack = slack
+        self.calendar = calendar
     }
 }
 
@@ -1461,6 +1502,81 @@ public enum RunPlace: Codable, Sendable, Equatable {
         switch self {
         case .chat: try c.encode("chat")
         case .own: try c.encode("own")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// A filter is one condition a line, all of which must hold: `field=value` (the same, without regard to case),
+/// `field!=value`, `field~=text` (holds the text) or `field` alone (is not empty). Empty means always.
+/// Mail's fields are `from`, `to`, `subject` and `text`.
+public struct EmailTrigger: Codable, Sendable, Equatable {
+    public var filter: String?
+
+    public init(filter: String? = nil) {
+        self.filter = filter
+    }
+}
+
+/// A table row as the trigger: the filter's fields are the table's column names.
+public struct TableTrigger: Codable, Sendable, Equatable {
+    /// The table's id.
+    public var table: String
+    public var filter: String?
+
+    public init(table: String, filter: String? = nil) {
+        self.table = table
+        self.filter = filter
+    }
+}
+
+/// A Slack message as the trigger. The filter's fields are `from` and `text`.
+public struct SlackTrigger: Codable, Sendable, Equatable {
+    /// The channel's id: `C…` for a channel, `G…` for a private one.
+    public var channel: String
+    public var filter: String?
+
+    public init(channel: String, filter: String? = nil) {
+        self.channel = channel
+        self.filter = filter
+    }
+}
+
+/// A calendar event as the trigger. The filter's fields are `title`, `guest`, `organizer` and `description`.
+public struct CalendarTrigger: Codable, Sendable, Equatable {
+    public var when: CalendarWhen?
+    /// How many minutes before the start or after the end, 0 to 1440.
+    public var minutes: UInt32?
+    public var filter: String?
+
+    public init(when: CalendarWhen? = nil, minutes: UInt32? = nil, filter: String? = nil) {
+        self.when = when
+        self.minutes = minutes
+        self.filter = filter
+    }
+}
+
+/// Whether a calendar trigger runs before an event starts or after it ends.
+public enum CalendarWhen: Codable, Sendable, Equatable {
+    case before
+    case after
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "before": self = .before
+        case "after": self = .after
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .before: try c.encode("before")
+        case .after: try c.encode("after")
         case .unknown(let s): try c.encode(s)
         }
     }
@@ -2604,8 +2720,12 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var allowRules: [String]?
     /// Replaces the bot's always-ask rules. The owner's alone.
     public var askRules: [String]?
+    /// The account a Claude bot runs on; empty for the server's own sign-in. The owner's alone.
+    public var account: String?
+    /// Replaces the accounts the bot moves to when its own hits a limit (five at most). The owner's alone.
+    public var backupAccounts: [String]?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2629,6 +2749,8 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
+        self.account = account
+        self.backupAccounts = backupAccounts
     }
 }
 
@@ -2932,14 +3054,18 @@ public struct Note: Codable, Sendable, Equatable {
     public var origin: String
     /// Unix milliseconds.
     public var updatedAt: Int64
+    /// From this time (Unix milliseconds) the note is no longer given to the agent or found by search, but it stays
+    /// here until the person forgets it.
+    public var expiresAt: Int64?
 
-    public init(id: String, bot: String? = nil, text: String, essential: Bool, origin: String, updatedAt: Int64) {
+    public init(id: String, bot: String? = nil, text: String, essential: Bool, origin: String, updatedAt: Int64, expiresAt: Int64? = nil) {
         self.id = id
         self.bot = bot
         self.text = text
         self.essential = essential
         self.origin = origin
         self.updatedAt = updatedAt
+        self.expiresAt = expiresAt
     }
 }
 
@@ -2976,6 +3102,31 @@ public struct EditNote: Codable, Sendable, Equatable {
     public init(text: String? = nil, essential: Bool? = nil) {
         self.text = text
         self.essential = essential
+    }
+}
+
+/// `GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone.
+public struct MemorySettings: Codable, Sendable, Equatable {
+    /// `provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the
+    /// notes is sent to that provider, with the person's key for it.
+    public var embeddings: String
+    /// A bot goes over a chat and updates its notes after this many of the person's turns: 0 (never), 10, 20 or 40.
+    public var reviewEvery: UInt32
+
+    public init(embeddings: String, reviewEvery: UInt32) {
+        self.embeddings = embeddings
+        self.reviewEvery = reviewEvery
+    }
+}
+
+/// `PATCH /api/memory`: only what is given changes.
+public struct EditMemorySettings: Codable, Sendable, Equatable {
+    public var embeddings: String?
+    public var reviewEvery: UInt32?
+
+    public init(embeddings: String? = nil, reviewEvery: UInt32? = nil) {
+        self.embeddings = embeddings
+        self.reviewEvery = reviewEvery
     }
 }
 
@@ -3827,11 +3978,23 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     public var timezone: String
     public var dailyLimitUsd: Double?
     public var monthlyLimitUsd: Double?
+    /// `provider/model` (as a codezal bot's model is written) that answers a turn when a bot's own account or model
+    /// cannot, on the bot owner's key for that provider; empty for none.
+    public var fallbackModel: String?
+    /// The Claude model (`fable`, `opus` or `sonnet`) Claude bots may consult mid-turn when their own model is of
+    /// another family; empty for none. Its use is billed at its own rates.
+    public var claudeAdvisorModel: String?
+    /// `provider/model` that codezal bots may ask through the `advisor` tool, on the bot owner's key for that
+    /// provider; empty for none. Its use is billed at its own rates.
+    public var codezalAdvisorModel: String?
 
-    public init(timezone: String, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil) {
+    public init(timezone: String, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil, claudeAdvisorModel: String? = nil, codezalAdvisorModel: String? = nil) {
         self.timezone = timezone
         self.dailyLimitUsd = dailyLimitUsd
         self.monthlyLimitUsd = monthlyLimitUsd
+        self.fallbackModel = fallbackModel
+        self.claudeAdvisorModel = claudeAdvisorModel
+        self.codezalAdvisorModel = codezalAdvisorModel
     }
 }
 
@@ -3841,11 +4004,20 @@ public struct EditServerSettings: Codable, Sendable, Equatable {
     public var timezone: String?
     public var dailyLimitUsd: Double?
     public var monthlyLimitUsd: Double?
+    /// Empty removes the fallback model.
+    public var fallbackModel: String?
+    /// Empty removes the Claude advisor.
+    public var claudeAdvisorModel: String?
+    /// Empty removes the codezal advisor.
+    public var codezalAdvisorModel: String?
 
-    public init(timezone: String? = nil, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil) {
+    public init(timezone: String? = nil, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil, claudeAdvisorModel: String? = nil, codezalAdvisorModel: String? = nil) {
         self.timezone = timezone
         self.dailyLimitUsd = dailyLimitUsd
         self.monthlyLimitUsd = monthlyLimitUsd
+        self.fallbackModel = fallbackModel
+        self.claudeAdvisorModel = claudeAdvisorModel
+        self.codezalAdvisorModel = codezalAdvisorModel
     }
 }
 
