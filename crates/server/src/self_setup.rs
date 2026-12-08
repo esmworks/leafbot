@@ -97,11 +97,13 @@ fn prompt(bot: &str, person: &str, language: &str) -> String {
          they do and take work off their hands. No list of what you can do.\n\
          2. Ask with ask_user what they want to use you first for. Give four or five options drawn from what you know \
          of them (search memory first: their work, companies, projects, the other bots they have), plus one for \
-         just trying you out; the person can always write something else.\n\
+         just trying you out, and set multiple, as most people want help with more than one thing; the person can \
+         always write something else.\n\
          3. From the answer, ask at most three short follow-up questions with ask_user, one at a time, only about what \
          changes how you work: the details of the job, what you may do on your own and what you ask about first, and \
-         how you should write. Offer options wherever the answers are guessable. If they only want to try you out, \
-         skip this.\n\
+         how you should write. Offer options wherever the answers are guessable, and set multiple whenever they do \
+         not exclude each other (which tasks, which topics, which days). If they only want to try you out, skip \
+         this.\n\
          4. Call {tool} with a one-line description and your instructions, written to yourself so that they work \
          with no memory of this chat. Keep what you learned about the person (not about the job) with memory_write.\n\
          5. Tell them in one or two sentences what you will do from now on, that they can change it on your page, and \
@@ -122,5 +124,7 @@ mod tests {
         assert!(p.starts_with("[Not written by the person"));
         assert!(p.contains("named Deneme") && p.contains("Greet Erhan") && p.contains("in Turkish") && p.contains(NAME));
         assert!(prompt("Deneme", " ", "English").contains("Greet the person"));
+        // A question whose answers can all be true lets the person pick several.
+        assert!(p.contains("set multiple"));
     }
 }

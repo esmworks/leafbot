@@ -287,7 +287,7 @@ fn always() -> Vec<Tool> {
                                     "required": ["label"]
                                 }
                             },
-                            "multiple": { "type": "boolean", "description": "More than one option may be chosen." },
+                            "multiple": { "type": "boolean", "description": "More than one option may be chosen. Set it whenever the options do not exclude each other (which tasks, which topics, which days)." },
                             "secret": { "type": "boolean", "description": "Masked and never saved, such as a one-time code. No options." }
                         },
                         "required": ["question"]
