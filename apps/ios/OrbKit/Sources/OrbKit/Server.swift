@@ -305,7 +305,7 @@ public final class Feed {
             do {
                 let sub = ClientMsg.subscribe(ClientMsgSubscribe(since: store.lastRev))
                 try await ws.send(.string(String(decoding: try JSONEncoder().encode(sub), as: UTF8.self)))
-                while true {
+                receiving: while true {
                     let message = try await ws.receive()
                     store.connected = true
                     store.problem = nil
@@ -314,6 +314,13 @@ public final class Feed {
                     case .string(let s): store.apply(json: Data(s.utf8))
                     case .data(let d): store.apply(json: d)
                     @unknown default: break
+                    }
+                    if store.startOver {
+                        // What was kept is gone; this socket subscribed from its rev, so a new one asks for all.
+                        store.startOver = false
+                        ws.cancel(with: .normalClosure, reason: nil)
+                        wait = 0
+                        break receiving
                     }
                 }
             } catch {

@@ -73,6 +73,24 @@ struct CacheTests {
         #expect(again.messages.map(\.id) == ["m2"])
     }
 
+    @Test func aServerWhoseHistoryEndsBeforeTheKeptRevStartsOver() throws {
+        let store = ChatStore()
+        store.apply(.hello(ServerMsgHello(rev: 50, minApp: "0", serverVersion: "1")))
+        store.apply(.message(ServerMsgMessage(rev: 50, message: message("old", chat: "c1", at: 10))))
+        let kept = try #require(store.snapshot(me: nil, people: []))
+
+        let again = ChatStore()
+        again.restore(kept)
+        // The data folder was reset: the server is at rev 3 and says so instead of the kept 50.
+        again.apply(.hello(ServerMsgHello(rev: 3, minApp: "0", serverVersion: "1")))
+        again.select(chat: "c1")
+        #expect(again.messages.isEmpty)
+        #expect(again.latest.isEmpty)
+        #expect(again.lastRev == nil)
+        #expect(again.startOver)
+        #expect(again.snapshot(me: nil, people: []) == nil, "nothing is kept until the new history is caught up")
+    }
+
     @Test func aChatBetweenTwoBotsIsNotTheBotsOwn() {
         let store = ChatStore()
         store.setCatalog(bots: [], groups: [], chats: [

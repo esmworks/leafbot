@@ -1392,10 +1392,16 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
         })
     };
     let (first, mut feed) = app.hub.subscribe(since).await?;
+    let server_rev = match first.first() {
+        Some(ServerMsg::Hello { rev, .. }) => *rev,
+        _ => 0,
+    };
     let first: Vec<&ServerMsg> = first.iter().filter(|m| shows(m)).collect();
     // `hello` names the last change this person is sent now, not the server's last: a client waits until it has
-    // reached that rev, and one of someone else's changes would never come.
-    let caught_up = first.iter().filter_map(|m| m.rev()).max().unwrap_or(since.unwrap_or(0));
+    // reached that rev, and one of someone else's changes would never come. A `since` past the server's own last
+    // change was kept from another history (the data folder was reset, or another server took this address), so
+    // `hello` then names the server's rev, lower than `since`, for the client to drop what it kept and start over.
+    let caught_up = first.iter().filter_map(|m| m.rev()).max().unwrap_or(since.unwrap_or(0).min(server_rev));
     for msg in first {
         let msg = match msg {
             ServerMsg::Hello { min_app, server_version, .. } => {

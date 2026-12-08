@@ -141,6 +141,24 @@ async fn reconnecting_with_since_brings_only_what_was_missed() {
 }
 
 #[tokio::test]
+async fn a_rev_kept_from_another_history_is_answered_with_the_servers_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let mut feed = s.connect(None).await;
+    feed.next().await;
+    s.send(&chat, "a", "first").await;
+    feed.until_bot_message().await;
+    drop(feed);
+
+    // A phone that kept rev 500 from a server that was at this address before.
+    let mut feed = s.connect(Some(500)).await;
+    let ServerMsg::Hello { rev, .. } = feed.next().await else { panic!("hello first") };
+    assert_eq!(rev, 2, "hello names this server's last change, lower than what the client kept");
+    s.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_client_joining_mid_turn_gets_the_parts_so_far() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;

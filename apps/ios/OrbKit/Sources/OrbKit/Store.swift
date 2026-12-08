@@ -30,6 +30,8 @@ public final class ChatStore {
     public var live: LiveTurn? { chat.flatMap { lives[$0] } }
     /// The highest rev applied; sent as `since` on the next connection.
     public private(set) var lastRev: UInt64?
+    /// What was kept turned out to be from another history; the feed subscribes again from the start.
+    var startOver = false
     public private(set) var decodeErrors: [String] = []
     /// The server's bots, groups (in sidebar order) and chats; `GET /api/state` fills them, events keep them current.
     public private(set) var bots: [Bot] = []
@@ -189,6 +191,19 @@ public final class ChatStore {
         switch event {
         case .hello(let h):
             lives = [:]
+            if let kept = lastRev, h.rev < kept {
+                // The server's history ends before what this phone kept, so what it kept came from another one (a
+                // reset data folder, another server at the address). The messages go; the feed asks for all again.
+                saved = [:]
+                latest = [:]
+                cards = [:]
+                unread = []
+                lastRev = nil
+                caughtUp = false
+                connectedAt = nil
+                startOver = true
+                return
+            }
             connectedAt = h.rev
             if h.rev <= lastRev ?? 0 { caughtUp = true }
         case .message(let m):
