@@ -597,10 +597,8 @@ impl Codex {
                     return self.fail_setup("Codex opened a thread without an id.").await;
                 };
                 self.model = v.pointer("/result/model").and_then(Value::as_str).map(str::to_owned);
-                if !resuming || self.thread.as_deref() != Some(thread) {
-                    if let Err(e) = self.keep_thread(thread) {
-                        tracing::warn!("cannot keep the codex thread's id: {e}");
-                    }
+                if (!resuming || self.thread.as_deref() != Some(thread)) && let Err(e) = self.keep_thread(thread) {
+                    tracing::warn!("cannot keep the codex thread's id: {e}");
                 }
                 self.thread = Some(thread.to_owned());
                 self.ready();

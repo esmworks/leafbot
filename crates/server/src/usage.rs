@@ -73,7 +73,7 @@ pub fn check_limit(usd: Option<f64>) -> Result<Option<f64>, Text> {
     match usd {
         None => Ok(None),
         Some(v) if !v.is_finite() || !(0.0..=MAX_LIMIT_USD).contains(&v) => Err(Key::LimitRange.into()),
-        Some(v) if v == 0.0 => Ok(None),
+        Some(0.0) => Ok(None),
         // Kept to the cent, as it is shown; one under a cent is a cent, not a limit of nothing that stops everything.
         Some(v) => Ok(Some(((v * 100.0).round() / 100.0).max(0.01))),
     }

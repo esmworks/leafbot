@@ -84,7 +84,7 @@ pub async fn codex(app: &App, locale: Locale) -> ModelList {
                 Ok(list) if !list.is_empty() => {
                     let efforts = |m: &engine::codex::Model| m.efforts.iter().filter(|e| protocol::EFFORTS.contains(&e.as_str())).cloned().collect::<Vec<_>>();
                     // The bot without a model of its own is listed with an empty id, for the efforts its default takes.
-                    let default = list.iter().find(|m| m.is_default).or(list.first()).map(|m| efforts(m));
+                    let default = list.iter().find(|m| m.is_default).or(list.first()).map(&efforts);
                     let mut models = vec![ModelChoice { id: String::new(), name: "Default".into(), efforts: default }];
                     models.extend(list.iter().map(|m| ModelChoice { id: m.id.clone(), name: m.name.clone(), efforts: Some(efforts(m)) }));
                     app.models.put("codex".into(), models.clone(), None).await;

@@ -671,10 +671,10 @@ async fn on_event(app: &Arc<App>, msg: &ServerMsg) {
         // Numbers, a chart or a day's events have no picture there: they go as their words.
         ServerMsg::Card { card, .. } if card.state == CardState::Shown => {
             let Some(words) = card.spec.summary() else { return };
-            if let Some(link) = link_of(app, &card.chat).await {
-                if let Err(e) = say_to(app, &link, link.dm.as_deref().unwrap_or_default(), &words).await {
-                    tracing::warn!(bot = link.bot, "cannot show {} a card: {e}", link.kind.label());
-                }
+            if let Some(link) = link_of(app, &card.chat).await
+                && let Err(e) = say_to(app, &link, link.dm.as_deref().unwrap_or_default(), &words).await
+            {
+                tracing::warn!(bot = link.bot, "cannot show {} a card: {e}", link.kind.label());
             }
         }
         ServerMsg::Card { card, .. } if card.state == CardState::Pending => {
@@ -740,15 +740,13 @@ async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
         let why = Text::with(Key::ChatAppFailed, [("why", m.error.clone().unwrap_or_default())]).render(app.locale_of(&link.person));
         text = if text.is_empty() { why } else { format!("{text}\n\n{why}") };
     }
-    if !text.is_empty() {
-        if let Err(e) = say_to(app, link, link.dm.as_deref().unwrap_or_default(), &text).await {
-            // Not marked sent: the next answer, or the next round of retries, sends it first.
-            tracing::warn!(bot = link.bot, "cannot send an answer to {}: {e}", link.kind.label());
-            if let CallError::Gone(why) = e {
-                set_error(app, &link.bot, link.kind, Some(&format!("{} refused the token: {why}", link.kind.label()))).await;
-            }
-            return false;
+    if !text.is_empty() && let Err(e) = say_to(app, link, link.dm.as_deref().unwrap_or_default(), &text).await {
+        // Not marked sent: the next answer, or the next round of retries, sends it first.
+        tracing::warn!(bot = link.bot, "cannot send an answer to {}: {e}", link.kind.label());
+        if let CallError::Gone(why) = e {
+            set_error(app, &link.bot, link.kind, Some(&format!("{} refused the token: {why}", link.kind.label()))).await;
         }
+        return false;
     }
     if link.error.is_some() && !text.is_empty() {
         set_error(app, &link.bot, link.kind, None).await;

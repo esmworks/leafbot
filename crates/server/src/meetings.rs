@@ -141,11 +141,9 @@ pub fn clean_transcript(text: &str) -> String {
 fn strip_tags(line: &str) -> String {
     let mut rest = line;
     let mut speaker = None;
-    if let Some(after) = rest.strip_prefix("<v ").or_else(|| rest.strip_prefix("<v.")) {
-        if let Some((name, tail)) = after.split_once('>') {
-            speaker = Some(name.rsplit_once(' ').filter(|(a, _)| a.starts_with('.')).map_or(name, |(_, b)| b).trim().to_owned());
-            rest = tail;
-        }
+    if let Some(after) = rest.strip_prefix("<v ").or_else(|| rest.strip_prefix("<v.")) && let Some((name, tail)) = after.split_once('>') {
+        speaker = Some(name.rsplit_once(' ').filter(|(a, _)| a.starts_with('.')).map_or(name, |(_, b)| b).trim().to_owned());
+        rest = tail;
     }
     let mut text = String::new();
     let mut in_tag = false;

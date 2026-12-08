@@ -485,7 +485,7 @@ pub(crate) async fn make_driver<'a>(app: &'a App, chat: &ChatRow) -> (Driver, Op
     let gate = |secrets: Vec<String>| {
         (chat.bot.approval.as_deref() == Some("ask") || look.is_some()).then(|| {
             let app = app.runners.app().map(|a| Arc::downgrade(&a)).unwrap_or_default();
-            crate::approvals::Gate::new(app, &chat.id, &chat.bot.id, &chat.owner, secrets)
+            crate::approvals::Gate::for_engine(app, &chat.id, &chat.bot.id, &chat.owner, secrets)
         })
     };
     if matches!(agent, Agent::Script) {

@@ -970,8 +970,8 @@ mod tests {
         assert!(!allowed(&work, &[], &call(json!({ "path": "link/secret" }), json!([]))));
         assert!(!allowed(&work, &[], &json!({ "toolCall": { "kind": "switch_mode" } })));
         // A folder given beside the working one is as inside: the outside one becomes reachable, only by its full path.
-        assert!(allowed(&work, &[outside.clone()], &call(json!({}), json!([{ "path": outside.join("x").display().to_string() }]))));
-        assert!(!allowed(&work, &[outside.clone()], &call(json!({ "paths": ["/etc/passwd"] }), json!([]))));
+        assert!(allowed(&work, std::slice::from_ref(&outside), &call(json!({}), json!([{ "path": outside.join("x").display().to_string() }]))));
+        assert!(!allowed(&work, std::slice::from_ref(&outside), &call(json!({ "paths": ["/etc/passwd"] }), json!([]))));
         // Paths may be anywhere in the request, written as an absolute, home or parent path.
         assert!(!allowed(&work, &[], &json!({ "toolCall": { "kind": "other", "rawInput": { "patterns": ["/etc/*"] } } })));
         assert!(!allowed(&work, &[], &json!({ "toolCall": { "kind": "other", "rawInput": { "args": { "target": "~/.ssh/id_rsa" } } } })));

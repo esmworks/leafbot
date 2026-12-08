@@ -342,7 +342,7 @@ async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Exte
 pub(crate) async fn make_bot(app: &App, me: &Person, mut new: CreateBot) -> Result<protocol::Created, Failure> {
     new.name = name(&new.name, Key::BotNameLength, 80)?;
     check_bot_fields(&new.avatar, &new.color, &new.description, &new.instructions, &new.model)?;
-    own_group(&app, &me, &new.group)?;
+    own_group(app, me, &new.group)?;
     let none_if_empty = |v: &mut Option<String>| {
         if v.as_deref().is_some_and(|s| s.trim().is_empty()) {
             *v = None;
@@ -524,10 +524,8 @@ async fn update_bot(
     }
     let new_doc = change.instructions_url.clone().filter(|u| !u.is_empty() && current.instructions_doc.as_ref().is_none_or(|d| d.url != *u));
     own_group(&app, &me, &change.group)?;
-    if let Some(mode) = change.approval.as_deref() {
-        if !matches!(mode, "full" | "ask") {
-            return Err(bad(Key::ApprovalBadMode));
-        }
+    if let Some(mode) = change.approval.as_deref() && !matches!(mode, "full" | "ask") {
+        return Err(bad(Key::ApprovalBadMode));
     }
     let asks = change.approval.as_deref().or(current.approval.as_deref()) == Some("ask");
     if asks && !crate::approvals::can_ask(&engine) {
@@ -881,7 +879,7 @@ async fn delete_chat(State(app): State<AppState>, axum::Extension(me): axum::Ext
     }
     if chat.owner == me.id {
         app.runners.close(&chat.id).await;
-        remove_chats(&app, &me.id, &[chat.id.clone()]).await?;
+        remove_chats(&app, &me.id, std::slice::from_ref(&chat.id)).await?;
     } else {
         app.hub.leave_group_chat(&chat.id, &me.id).await?;
     }
@@ -943,7 +941,7 @@ pub(crate) async fn deliver(
     // Words never answer an approval for someone else: a member of a group chat writes to the chat, not to the card.
     let waiting = waiting.filter(|c| infos.is_empty() && (!crate::cards::is_approval(c) || chat.owner == me.id));
     // Said at once, rather than as a failed turn after the message; the runner checks again for every turn.
-    if waiting.is_none() && chat.bot.paused != Some(true) && let Some(why) = crate::usage::reached(app, &chat).await? {
+    if waiting.is_none() && chat.bot.paused != Some(true) && let Some(why) = crate::usage::reached(app, chat).await? {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, why));
     }
     // The words answer a bot's message of this chat: the bot is shown which, since it may be far back.
@@ -2239,25 +2237,6 @@ async fn remove_member(State(app): State<AppState>, axum::Extension(caller): axu
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn host_names_drop_the_port() {
-        assert_eq!(host_name("127.0.0.1:7420"), "127.0.0.1");
-        assert_eq!(host_name("[::1]:7420"), "[::1]");
-        assert_eq!(host_name("localhost"), "localhost");
-    }
-
-    #[test]
-    fn keys_compare_whole() {
-        assert!(same(b"abc", b"abc"));
-        assert!(!same(b"abc", b"abd"));
-        assert!(!same(b"abc", b"ab"));
-    }
-}
-
 // ---- Connections and the vault --------------------------------------------------------------------------------
 
 async fn list_connections(
@@ -2395,4 +2374,23 @@ async fn start_activity(
     b: Body<protocol::ActivityStart>,
 ) -> Result<Json<protocol::ActivityStarted>, Failure> {
     Ok(Json(crate::push::start_activity(&app, &caller, &chat, body(b)?).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_names_drop_the_port() {
+        assert_eq!(host_name("127.0.0.1:7420"), "127.0.0.1");
+        assert_eq!(host_name("[::1]:7420"), "[::1]");
+        assert_eq!(host_name("localhost"), "localhost");
+    }
+
+    #[test]
+    fn keys_compare_whole() {
+        assert!(same(b"abc", b"abc"));
+        assert!(!same(b"abc", b"abd"));
+        assert!(!same(b"abc", b"ab"));
+    }
 }

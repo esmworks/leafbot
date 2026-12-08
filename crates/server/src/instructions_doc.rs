@@ -118,7 +118,8 @@ pub async fn check(app: &App, bot: &str) -> anyhow::Result<Option<Bot>> {
 
 /// What taking or turning down the waiting text came to.
 pub enum Settled {
-    Done(Bot),
+    // Boxed: a bot is large beside `Changed`, which carries nothing.
+    Done(Box<Bot>),
     /// Nothing waits, or what waits is not the text the person saw.
     Changed,
 }
@@ -144,7 +145,7 @@ pub async fn accept(app: &App, bot: &str, expected: &str) -> anyhow::Result<Sett
             app.runners.reload(&row).await;
         }
     }
-    Ok(Settled::Done(updated))
+    Ok(Settled::Done(Box::new(updated)))
 }
 
 /// Turns down the waiting text; the document is asked about again only once it changes.
@@ -155,7 +156,7 @@ pub async fn decline(app: &App, bot: &str) -> anyhow::Result<Settled> {
         let mut w = app.hub.writer().await;
         sqlx::query("UPDATE bots SET instructions_pending = NULL, instructions_doc_hash = ? WHERE id = ?").bind(digest(&text)).bind(bot).execute(&mut *w).await?;
     }
-    Ok(Settled::Done(app.hub.update_bot(bot, &protocol::UpdateBot::default()).await?))
+    Ok(Settled::Done(Box::new(app.hub.update_bot(bot, &protocol::UpdateBot::default()).await?)))
 }
 
 // ---------- requests ----------
@@ -191,7 +192,7 @@ pub(crate) async fn decline_waiting(State(app): State<Arc<App>>, Extension(me): 
 
 fn settled(me: &Person, s: Settled) -> Answer {
     match s {
-        Settled::Done(updated) => Ok(Json(seen_by(me, updated))),
+        Settled::Done(updated) => Ok(Json(seen_by(me, *updated))),
         Settled::Changed => Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, Key::InstructionsDocMoved.into())),
     }
 }

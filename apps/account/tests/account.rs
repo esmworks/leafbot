@@ -315,6 +315,9 @@ struct Delivered {
     payload: Value,
 }
 
+/// What each fake APNs host is given: the list it records into, the key the tokens are checked with, and its environment.
+type FakeApns = (Arc<std::sync::Mutex<Vec<Delivered>>>, p256::ecdsa::VerifyingKey, &'static str);
+
 /// Apple's two hosts, played by one HTTP/2 server each. Token `aa…` belongs to production, `bb…` to the sandbox,
 /// `cc…` was removed from its phone (410). The provider token's signature is checked with the key's public half.
 async fn fake_apns(key: p256::ecdsa::VerifyingKey) -> (String, String, Arc<std::sync::Mutex<Vec<Delivered>>>) {
@@ -329,7 +332,7 @@ async fn fake_apns(key: p256::ecdsa::VerifyingKey) -> (String, String, Arc<std::
             .route(
                 "/3/device/{token}",
                 axum::routing::post(
-                    |State((seen, key, env)): State<(Arc<std::sync::Mutex<Vec<Delivered>>>, p256::ecdsa::VerifyingKey, &'static str)>,
+                    |State((seen, key, env)): State<FakeApns>,
                      Path(token): Path<String>,
                      headers: HeaderMap,
                      axum::Json(payload): axum::Json<Value>| async move {

@@ -643,10 +643,10 @@ async fn on_event(app: &App, msg: &ServerMsg) {
         // Numbers, a chart or a day's events have no picture there: they go as their words.
         ServerMsg::Card { card, .. } if card.state == CardState::Shown => {
             let Some(words) = card.spec.summary() else { return };
-            if let Some(link) = link_of(app, &card.chat).await {
-                if let Err(e) = Client::new(app, &link.token).say(link.tg_chat.unwrap_or_default(), &words).await {
-                    tracing::warn!(bot = link.bot, "cannot show Telegram a card: {e}");
-                }
+            if let Some(link) = link_of(app, &card.chat).await
+                && let Err(e) = Client::new(app, &link.token).say(link.tg_chat.unwrap_or_default(), &words).await
+            {
+                tracing::warn!(bot = link.bot, "cannot show Telegram a card: {e}");
             }
         }
         ServerMsg::Card { card, .. } if card.state == CardState::Pending => {

@@ -60,13 +60,19 @@ pub struct OwnClient {
     pub secret: Option<String>,
 }
 
+/// What the MCP server's 401 named: where its metadata is and the scopes it wants.
+#[derive(Default, Clone, Copy)]
+pub struct Asked<'a> {
+    pub resource_metadata: Option<&'a str>,
+    pub scope: Option<&'a str>,
+}
+
 /// Finds where to sign in for the MCP server at `mcp_url`, and the client to sign in as.
 pub async fn prepare(
     client: &reqwest::Client,
     mcp_url: &reqwest::Url,
     private_allowed: bool,
-    resource_metadata: Option<&str>,
-    asked_scope: Option<&str>,
+    asked: Asked<'_>,
     known: &Known,
     own: Option<&OwnClient>,
     redirect_uri: &str,
@@ -75,9 +81,9 @@ pub async fn prepare(
     let (mut auth_ep, mut token_ep, mut revoke_ep) =
         (known.authorization_endpoint.clone(), known.token_endpoint.clone(), known.revocation_endpoint.clone());
     let mut registration = None;
-    let mut scope = asked_scope.map(str::to_owned).or(known.scope.clone());
+    let mut scope = asked.scope.map(str::to_owned).or(known.scope.clone());
     if auth_ep.is_none() || token_ep.is_none() {
-        let prm = protected_resource(client, mcp_url, private_allowed, resource_metadata).await;
+        let prm = protected_resource(client, mcp_url, private_allowed, asked.resource_metadata).await;
         let issuer = match &prm {
             Some(p) => {
                 if let Some(r) = p.get("resource").and_then(Value::as_str) {

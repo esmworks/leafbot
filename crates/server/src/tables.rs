@@ -464,7 +464,7 @@ async fn add_rows(app: &App, table: &Table, rows: Vec<Map<String, Value>>) -> an
         row_fits(d)?;
     }
     let added: i64 = data.iter().map(|d| d.len() as i64).sum();
-    table_fits(&mut *w, table, added).await?;
+    table_fits(&mut w, table, added).await?;
     let now = now_ms();
     let mut ids = Vec::new();
     for data in data {
@@ -510,7 +510,7 @@ pub(crate) async fn update_checked(app: &App, table: &Table, id: &str, values: &
     }
     let data = Value::Object(values).to_string();
     row_fits(&data)?;
-    table_fits(&mut *w, table, data.len() as i64 - old.len() as i64).await?;
+    table_fits(&mut w, table, data.len() as i64 - old.len() as i64).await?;
     let now = now_ms();
     sqlx::query("UPDATE bot_table_rows SET data = ?, updated_at = ? WHERE id = ?").bind(data).bind(now).bind(id).execute(&mut *w).await?;
     sqlx::query("UPDATE bot_tables SET updated_at = ? WHERE id = ?").bind(now).bind(&table.id).execute(&mut *w).await?;
@@ -666,7 +666,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
     }
     if name == "table_rows" && args["table"].as_str().is_none_or(|t| t.trim().is_empty()) {
         let tables = list(app, &caller.person, &caller.bot).await?;
-        let out: Vec<Value> = tables.iter().map(|t| json!({ "table": t.name, "rows": t.rows, "columns": t.columns.iter().map(|c| column_json(c)).collect::<Vec<_>>() })).collect();
+        let out: Vec<Value> = tables.iter().map(|t| json!({ "table": t.name, "rows": t.rows, "columns": t.columns.iter().map(column_json).collect::<Vec<_>>() })).collect();
         return Ok(json!({ "tables": out }).to_string());
     }
     let table = own_table(app, caller, args).await?;

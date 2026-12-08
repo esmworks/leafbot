@@ -645,14 +645,14 @@ pub async fn sign_in(app: &Arc<App>, me: &Person, id: &str) -> Result<protocol::
             };
             let own = secrets.own_client.as_ref().map(|(id, secret)| oauth::OwnClient { id: id.clone(), secret: secret.clone() });
             let known = known(app, row.catalog.as_deref());
-            oauth::prepare(client, &url, private, metadata.as_deref(), scope.as_deref(), &known, own.as_ref(), &redirect)
+            oauth::prepare(client, &url, private, oauth::Asked { resource_metadata: metadata.as_deref(), scope: scope.as_deref() }, &known, own.as_ref(), &redirect)
                 .await
                 .map_err(|e| refuse_why(Key::ConnectionSignInFailed, &row.mask(&format!("{e:#}"))))?
         }
     };
     let (verifier, challenge) = oauth::pkce();
     let nonce = oauth::random_token();
-    let url = oauth::sign_in_url(&state, &redirect, &nonce, &challenge).map_err(anyhow::Error::from)?;
+    let url = oauth::sign_in_url(&state, &redirect, &nonce, &challenge)?;
     secrets.oauth = Some(state);
     secrets.redirect = Some(redirect.clone());
     save_secrets(app, &row, &secrets).await?;

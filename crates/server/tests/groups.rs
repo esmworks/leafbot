@@ -377,7 +377,7 @@ async fn a_search_finds_words_in_the_chats_a_person_can_see_and_no_others() {
     assert_eq!(ada.hits[0].author_kind, "person");
     assert!(ada.hits[0].snippet.contains("arızası"), "{ada:?}");
     assert_eq!(ada.hits[0].matched.as_deref(), Some("Kombi"));
-    assert_eq!(search_as(&s, None, "camasir").await.hits.iter().map(|h| h.chat.clone()).collect::<Vec<_>>(), [own.clone()]);
+    assert_eq!(search_as(&s, None, "camasir").await.hits.iter().map(|h| h.chat.clone()).collect::<Vec<_>>(), std::slice::from_ref(&own));
     assert_eq!(search_as(&s, None, "kombi").await.hits.len(), 1);
 
     // The owner's own chat is not the member's, and someone outside the group sees neither.

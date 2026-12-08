@@ -74,11 +74,13 @@ fn failed(e: anyhow::Error) -> Response {
     refused(StatusCode::BAD_REQUEST, e.to_string())
 }
 
-fn body_json(body: &str) -> Result<Value, Response> {
-    match serde_json::from_str::<Value>(body) {
-        Ok(v) if v.is_object() => Ok(v),
-        _ => Err(refused(StatusCode::BAD_REQUEST, "The body is a JSON object.")),
-    }
+/// The body as a JSON object; none when it is anything else, which `not_an_object` answers.
+fn body_json(body: &str) -> Option<Value> {
+    serde_json::from_str::<Value>(body).ok().filter(Value::is_object)
+}
+
+fn not_an_object() -> Response {
+    refused(StatusCode::BAD_REQUEST, "The body is a JSON object.")
 }
 
 /// `GET /p/{token}/tables`: the bot's tables, with their columns and row counts.
@@ -122,10 +124,7 @@ pub async fn add(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath(token)
         Ok(s) => s,
         Err(r) => return r,
     };
-    let body = match body_json(&body) {
-        Ok(b) => b,
-        Err(r) => return r,
-    };
+    let Some(body) = body_json(&body) else { return not_an_object() };
     let t = match table(&app, &owner, &bot, body.get("table").and_then(Value::as_str)).await {
         Ok(t) => t,
         Err(r) => return r,
@@ -142,10 +141,7 @@ pub async fn update(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath(tok
         Ok(s) => s,
         Err(r) => return r,
     };
-    let body = match body_json(&body) {
-        Ok(b) => b,
-        Err(r) => return r,
-    };
+    let Some(body) = body_json(&body) else { return not_an_object() };
     let t = match table(&app, &owner, &bot, body.get("table").and_then(Value::as_str)).await {
         Ok(t) => t,
         Err(r) => return r,
@@ -166,10 +162,7 @@ pub async fn delete(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath(tok
         Ok(s) => s,
         Err(r) => return r,
     };
-    let body = match body_json(&body) {
-        Ok(b) => b,
-        Err(r) => return r,
-    };
+    let Some(body) = body_json(&body) else { return not_an_object() };
     let t = match table(&app, &owner, &bot, body.get("table").and_then(Value::as_str)).await {
         Ok(t) => t,
         Err(r) => return r,

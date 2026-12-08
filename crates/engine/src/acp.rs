@@ -65,7 +65,7 @@ impl Exit {
 
 impl Link {
     pub fn spawn(l: Launch<'_>) -> anyhow::Result<Link> {
-        let mut cmd = crate::platform::command(l.bin.as_ref());
+        let mut cmd = crate::platform::command(l.bin);
         cmd.env_clear();
         for key in PASSED_ENV {
             if let Some(v) = std::env::var_os(key) {

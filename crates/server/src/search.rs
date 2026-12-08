@@ -179,10 +179,8 @@ pub fn snippet(text: &str, query: &str, width: usize) -> String {
         }
     }
     let mut end = (start + width).min(chars.len());
-    if end < chars.len() {
-        if let Some(space) = chars.get(first.max(start)..end).and_then(|s| s.iter().rposition(|c| *c == ' ')) {
-            end = first.max(start) + space;
-        }
+    if end < chars.len() && let Some(space) = chars.get(first.max(start)..end).and_then(|s| s.iter().rposition(|c| *c == ' ')) {
+        end = first.max(start) + space;
     }
     // `start..end` always lies within `chars`; the empty fallback only keeps the function total.
     let body: String = chars.get(start..end).unwrap_or_default().iter().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");

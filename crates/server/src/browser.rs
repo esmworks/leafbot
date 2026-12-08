@@ -109,7 +109,7 @@ fn playwright_shell(cache: &Path) -> Option<PathBuf> {
             Some((n, e.path()))
         })
         .collect();
-    builds.sort_by(|a, b| b.0.cmp(&a.0));
+    builds.sort_by_key(|b| std::cmp::Reverse(b.0));
     for (_, dir) in builds {
         let Ok(inner) = std::fs::read_dir(&dir) else { continue };
         let mut inner: Vec<PathBuf> = inner.flatten().map(|e| e.path()).filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("chrome-headless-shell-"))).collect();

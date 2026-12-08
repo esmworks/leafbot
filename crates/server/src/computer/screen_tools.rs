@@ -482,7 +482,7 @@ mod tests {
         }
         assert!(!watch.see(other.clone()), "a new screen starts the count again");
         for _ in 0..STUCK_AFTER - 1 {
-            assert!(!watch.see(blank.clone()) || false);
+            assert!(!watch.see(blank.clone()));
         }
         assert!(watch.see(other));
         assert!(watch.stuck());

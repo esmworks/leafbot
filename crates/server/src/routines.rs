@@ -843,7 +843,7 @@ pub async fn run_now(app: &App, owner: &str, routine: &Routine, inputs: &[Routin
     }
     let start_with = Start { slot: None, inputs: inputs_for(routine, inputs), given: None };
     match start(app, owner, routine, start_with).await? {
-        Started::Run(run) => Ok(run),
+        Started::Run(run) => Ok(*run),
         Started::Busy => Err(Error::Refused(Key::RunStillGoing.into())),
         Started::Taken => Err(Error::Refused(Key::RunStarted.into())),
     }
@@ -872,7 +872,7 @@ pub async fn run_from_hook(app: &App, owner: &str, routine: &Routine, given: Str
     }
     let given = Some(given).filter(|g| !g.trim().is_empty());
     match start(app, owner, routine, Start { slot: None, inputs: routine.settings.inputs.clone(), given }).await? {
-        Started::Run(run) => Ok(run),
+        Started::Run(run) => Ok(*run),
         Started::Busy | Started::Taken => Err(Error::Refused(Key::RunStillGoing.into())),
     }
 }
@@ -898,7 +898,8 @@ async fn run_at_startup(app: &App) {
 }
 
 enum Started {
-    Run(RoutineRun),
+    // Boxed: a run is large beside the other two, which carry nothing.
+    Run(Box<RoutineRun>),
     Busy,
     /// The slot ran already.
     Taken,
@@ -957,7 +958,7 @@ async fn start(app: &App, owner: &str, routine: &Routine, with: Start) -> anyhow
         return Err(e);
     }
     announce(app, &routine.id).await;
-    Ok(Started::Run(run))
+    Ok(Started::Run(Box::new(run)))
 }
 
 /// What the bot is told of a run's work besides the person's words.

@@ -163,7 +163,7 @@ async fn an_agent_that_cannot_open_a_session_again_is_told_the_chat_by_the_serve
     .await;
     let created = agent_bot(&s, None).await;
     let mut feed = s.connect(None).await;
-    let mut answer = async |nonce: &str, text: &str| loop {
+    let mut answer = async |nonce: &str, text: &str| {
         s.send(&created.chat.id, nonce, text).await;
         loop {
             let (_, m) = feed.until_bot_message().await;

@@ -124,7 +124,7 @@ pub async fn start(app: &App, owner: &str, bot: &protocol::Bot, parent: &str, ti
         let _ = set_end(app, &id, ThreadStatus::Failed, &format!("The thread could not be started: {e:#}")).await;
         return Err(e.context("the thread could not be started"));
     }
-    Ok(get(app, owner, &id).await?.context("the thread is gone")?)
+    get(app, owner, &id).await?.context("the thread is gone")
 }
 
 /// What the thread's agent is asked: the task, and that its last answer is what the chat it came from gets.

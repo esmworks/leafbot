@@ -237,7 +237,7 @@ fn closed(resume: &mut Resume, code: Option<u64>) -> Result<(), CallError> {
     match code {
         Some(4004) => Err(CallError::Gone("the token is wrong or was reset".into())),
         Some(4014) => Err(CallError::Gone("turn on MESSAGE CONTENT INTENT on the bot's page in the Developer Portal".into())),
-        Some(c @ (4010 | 4011 | 4012 | 4013)) => Err(CallError::Gone(format!("Discord closed the connection with code {c}"))),
+        Some(c @ (4010..=4013)) => Err(CallError::Gone(format!("Discord closed the connection with code {c}"))),
         Some(4007 | 4009) => {
             *resume = Resume::default();
             Ok(())

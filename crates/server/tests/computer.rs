@@ -263,7 +263,7 @@ async fn the_container_is_made_once_with_limits_and_nothing_of_the_host_and_comm
         fake.log()
             .last()
             .unwrap()
-            .starts_with(&format!("exec -w /root -e ORB_RUN=")),
+            .starts_with(&"exec -w /root -e ORB_RUN=".to_string()),
         "{:?}",
         fake.log()
     );
@@ -622,8 +622,7 @@ async fn the_image_is_the_owners_choice_and_nothing_that_docker_would_read_as_an
     assert!(
         fake.log()
             .iter()
-            .filter(|l| l.starts_with("run "))
-            .last()
+            .rfind(|l| l.starts_with("run "))
             .unwrap()
             .contains(" ubuntu:24.04 sleep infinity")
     );

@@ -328,7 +328,7 @@ async fn a_server_claimed_on_leafbot_app_lets_its_people_in_and_out() {
     // The account forgets the server: the link goes, the server keeps its id, and a new code brings it back as itself.
     let before = a.epoch();
     a.state.lock().unwrap().host.as_mut().unwrap().token = "forgotten".into();
-    until("the link goes", async || !s.app.link.lock().await.link.is_some()).await;
+    until("the link goes", async || s.app.link.lock().await.link.is_none()).await;
     let (status, text) = as_(&s, KEY, "POST", "/api/link", Some(json!({ "service": a.url, "token": SECOND_CODE }))).await;
     assert_eq!(status, 200, "{text}");
     assert_eq!(a.state.lock().unwrap().host.as_ref().unwrap().id, host_id);

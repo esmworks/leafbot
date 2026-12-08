@@ -202,7 +202,7 @@ fn covers(rule: &Rule, request: &PermissionRequest, allow: bool) -> bool {
             }
             // An ask rule asks for anything starting with its words, wherever a command starts in a compound one.
             command
-                .split(|c: char| matches!(c, ';' | '&' | '|' | '`' | '\n' | '\r' | '(' | ')'))
+                .split([';', '&', '|', '`', '\n', '\r', '(', ')'])
                 .any(|part| starts_with_words(&words(part.trim_start_matches(['$', '{'])), prefix))
         }
     }
@@ -475,7 +475,7 @@ pub struct Gate {
 }
 
 impl Gate {
-    pub fn new(app: Weak<App>, chat: &str, bot: &str, owner: &str, secrets: Vec<String>) -> engine::Gate {
+    pub fn for_engine(app: Weak<App>, chat: &str, bot: &str, owner: &str, secrets: Vec<String>) -> engine::Gate {
         engine::Gate(Arc::new(Gate { app, chat: chat.into(), bot: bot.into(), owner: owner.into(), secrets }))
     }
 }
@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn a_card_never_shows_a_secret() {
         let key = "orbkey_0123456789abcdef".to_owned();
-        let out = redact(&format!("curl -H 'Authorization: Bearer abc.def' https://u:hunter2@h/x?k={key} API_TOKEN=zzz --password=p sk-abcdefghijklmnop ok"), &[key.clone()]);
+        let out = redact(&format!("curl -H 'Authorization: Bearer abc.def' https://u:hunter2@h/x?k={key} API_TOKEN=zzz --password=p sk-abcdefghijklmnop ok"), std::slice::from_ref(&key));
         for leak in ["abc.def", "hunter2", &key, "zzz", "=p ", "sk-abc"] {
             assert!(!out.contains(leak), "{leak} leaked in {out}");
         }

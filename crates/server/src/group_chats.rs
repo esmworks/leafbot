@@ -407,10 +407,8 @@ async fn begin<'a>(app: &'a App, room: &ChatRow, open: &mut HashMap<String, Open
         group: true,
     };
     // The agent is made again when its bot or session changed since it was opened.
-    if open.get(&bot.id).is_some_and(|o| o.row.bot != row.bot || o.row.session_id != row.session_id) {
-        if let Some(mut old) = open.remove(&bot.id) {
-            old.driver.close().await;
-        }
+    if open.get(&bot.id).is_some_and(|o| o.row.bot != row.bot || o.row.session_id != row.session_id) && let Some(mut old) = open.remove(&bot.id) {
+        old.driver.close().await;
     }
     if !open.contains_key(&bot.id) {
         let (driver, key) = crate::runner::make_driver(app, &row).await;
