@@ -3934,12 +3934,20 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     /// `provider/model` (as a codezal bot's model is written) that answers a turn when a bot's own account or model
     /// cannot, on the bot owner's key for that provider; empty for none.
     public var fallbackModel: String?
+    /// The Claude model (`fable`, `opus` or `sonnet`) Claude bots may consult mid-turn when their own model is of
+    /// another family; empty for none. Its use is billed at its own rates.
+    public var claudeAdvisorModel: String?
+    /// `provider/model` that codezal bots may ask through the `advisor` tool, on the bot owner's key for that
+    /// provider; empty for none. Its use is billed at its own rates.
+    public var codezalAdvisorModel: String?
 
-    public init(timezone: String, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil) {
+    public init(timezone: String, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil, claudeAdvisorModel: String? = nil, codezalAdvisorModel: String? = nil) {
         self.timezone = timezone
         self.dailyLimitUsd = dailyLimitUsd
         self.monthlyLimitUsd = monthlyLimitUsd
         self.fallbackModel = fallbackModel
+        self.claudeAdvisorModel = claudeAdvisorModel
+        self.codezalAdvisorModel = codezalAdvisorModel
     }
 }
 
@@ -3951,12 +3959,18 @@ public struct EditServerSettings: Codable, Sendable, Equatable {
     public var monthlyLimitUsd: Double?
     /// Empty removes the fallback model.
     public var fallbackModel: String?
+    /// Empty removes the Claude advisor.
+    public var claudeAdvisorModel: String?
+    /// Empty removes the codezal advisor.
+    public var codezalAdvisorModel: String?
 
-    public init(timezone: String? = nil, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil) {
+    public init(timezone: String? = nil, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil, claudeAdvisorModel: String? = nil, codezalAdvisorModel: String? = nil) {
         self.timezone = timezone
         self.dailyLimitUsd = dailyLimitUsd
         self.monthlyLimitUsd = monthlyLimitUsd
         self.fallbackModel = fallbackModel
+        self.claudeAdvisorModel = claudeAdvisorModel
+        self.codezalAdvisorModel = codezalAdvisorModel
     }
 }
 

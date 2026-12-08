@@ -404,6 +404,7 @@ const READING_OWN: &[&str] = &[
     "models_list",
     "routines_list",
     "meetings_search",
+    "advisor",
     "thread_list",
     "followup_list",
     "tasks_list",

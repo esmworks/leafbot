@@ -647,6 +647,11 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         None => private_dir,
     };
     let project = place.workdir != crate::project_dir::bot_dir(data, &chat.bot.id) && !chat.group;
+    // A fallback run is another model in a session of its own, and a run on a named model is not the bot's own.
+    let advisor_model = match (&agent, plan.model.is_none() && plan.private_sub.is_none()) {
+        (Agent::Claude(_), true) => crate::advisor::for_claude(app, model.as_deref()).await,
+        _ => None,
+    };
     let setup = ChatSetup {
         permissions: gate(key.iter().map(|(_, k)| k.1.clone()).collect()),
         workdir: place.workdir,
@@ -664,6 +669,7 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
         read_only: look.is_some(),
         credential: account.and_then(|(_, c)| c),
+        advisor_model,
     };
     let driver = match agent {
         Agent::Codezal(provider) => Driver::Codezal(Box::new(engine::codezal::Codezal::new(app.config.codezal.clone(), setup, provider))),

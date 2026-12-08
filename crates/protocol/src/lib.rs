@@ -3171,6 +3171,14 @@ pub struct ServerSettings {
     /// cannot, on the bot owner's key for that provider; empty for none.
     #[serde(default)]
     pub fallback_model: String,
+    /// The Claude model (`fable`, `opus` or `sonnet`) Claude bots may consult mid-turn when their own model is of
+    /// another family; empty for none. Its use is billed at its own rates.
+    #[serde(default)]
+    pub claude_advisor_model: String,
+    /// `provider/model` that codezal bots may ask through the `advisor` tool, on the bot owner's key for that
+    /// provider; empty for none. Its use is billed at its own rates.
+    #[serde(default)]
+    pub codezal_advisor_model: String,
 }
 
 /// `PATCH /api/settings`: only what is given changes. A limit of 0 removes it; an empty time zone goes back to the
@@ -3187,6 +3195,12 @@ pub struct EditServerSettings {
     /// Empty removes the fallback model.
     #[serde(default)]
     pub fallback_model: Option<String>,
+    /// Empty removes the Claude advisor.
+    #[serde(default)]
+    pub claude_advisor_model: Option<String>,
+    /// Empty removes the codezal advisor.
+    #[serde(default)]
+    pub codezal_advisor_model: Option<String>,
 }
 
 /// `GET /api/bots/{bot}/limits` and `GET /api/people/{person}/limits`: the limits and what was spent against

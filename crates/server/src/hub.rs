@@ -428,6 +428,11 @@ impl Hub {
             .await?)
     }
 
+    /// Every chat of a bot that runs on `engine`, whoever owns the bot.
+    pub async fn chats_on_engine(&self, engine: &str) -> anyhow::Result<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT c.id FROM chats c JOIN bots b ON b.id = c.bot WHERE b.engine = ?").bind(engine).fetch_all(&self.read).await?)
+    }
+
     pub async fn chat(&self, id: &str) -> anyhow::Result<Option<ChatRow>> {
         let row = sqlx::query(&format!(
             "SELECT c.id, c.owner, c.session_id, c.session_started, c.handoff, c.group_chat, {BOT_COLUMNS}

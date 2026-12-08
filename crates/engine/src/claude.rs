@@ -736,6 +736,9 @@ fn settings_for(setup: &ChatSetup) -> Value {
             settings.insert("permissions".to_owned(), json!({ "ask": ASKED_TOOLS }));
         }
     }
+    if let Some(advisor) = setup.advisor_model.as_deref().filter(|a| !a.is_empty()) {
+        settings.insert("advisorModel".to_owned(), json!(advisor));
+    }
     Value::Object(settings)
 }
 
@@ -964,6 +967,16 @@ mod tests {
         assert!(settings_for(&full).get("permissions").is_none(), "with full access nothing is asked");
         let asks = ChatSetup { project: true, permissions: Some(crate::Gate(std::sync::Arc::new(Yes))), ..Default::default() };
         assert_eq!(settings_for(&asks)["permissions"]["ask"], json!(ASKED_TOOLS));
+    }
+
+    #[test]
+    fn the_cli_is_given_an_advisor_only_when_the_chat_has_one() {
+        assert!(settings_for(&ChatSetup::default()).get("advisorModel").is_none());
+        let none = ChatSetup { advisor_model: Some(String::new()), ..Default::default() };
+        assert!(settings_for(&none).get("advisorModel").is_none(), "an empty advisor is no advisor");
+        let with = ChatSetup { advisor_model: Some("opus".into()), project: true, ..Default::default() };
+        assert_eq!(settings_for(&with)["advisorModel"], json!("opus"));
+        assert_eq!(settings_for(&with)["disableAllHooks"], json!(true), "the other settings stay");
     }
 
     #[test]

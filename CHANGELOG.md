@@ -9,6 +9,9 @@ start.
 
 ### Added
 
+- A server can name an advisor model, a stronger one that bots consult while they work: Claude bots on another model
+  family are given it as the Claude CLI's advisor, and codezal bots get an `advisor` tool that asks it (at most three
+  times a turn, on the owner's provider key). Its use is billed at its own rates.
 - A bot paired with Slack, Discord or Teams answers in channels too, not only in direct messages: when the paired
   account mentions the bot in a channel, a private channel, a group DM, a server channel, a Teams group chat or a
   channel thread, the bot starts a chat of its own for that thread and answers in the same Slack thread, Discord reply

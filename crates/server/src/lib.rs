@@ -1,6 +1,7 @@
 //! The Leaf Bot server: HTTP API, live events over WebSocket, SQLite storage and one turn runner per chat.
 
 pub mod access;
+mod advisor;
 pub mod ai_accounts;
 pub mod api;
 pub mod approvals;

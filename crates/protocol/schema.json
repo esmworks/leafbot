@@ -5964,6 +5964,16 @@
           "type": "string",
           "description": "`provider/model` (as a codezal bot's model is written) that answers a turn when a bot's own account or model\ncannot, on the bot owner's key for that provider; empty for none.",
           "default": ""
+        },
+        "claudeAdvisorModel": {
+          "type": "string",
+          "description": "The Claude model (`fable`, `opus` or `sonnet`) Claude bots may consult mid-turn when their own model is of\nanother family; empty for none. Its use is billed at its own rates.",
+          "default": ""
+        },
+        "codezalAdvisorModel": {
+          "type": "string",
+          "description": "`provider/model` that codezal bots may ask through the `advisor` tool, on the bot owner's key for that\nprovider; empty for none. Its use is billed at its own rates.",
+          "default": ""
         }
       },
       "required": [
@@ -6003,6 +6013,22 @@
             "null"
           ],
           "description": "Empty removes the fallback model.",
+          "default": null
+        },
+        "claudeAdvisorModel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Empty removes the Claude advisor.",
+          "default": null
+        },
+        "codezalAdvisorModel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Empty removes the codezal advisor.",
           "default": null
         }
       },
