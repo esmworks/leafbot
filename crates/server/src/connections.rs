@@ -840,7 +840,13 @@ pub async fn read_tools(app: &App, id: &str) -> anyhow::Result<()> {
                 .execute(&mut *w)
                 .await?;
         }
-        Err(mcp_client::Failure::Unauthorized { insufficient_scope, .. }) => {
+        Err(mcp_client::Failure::Unauthorized { insufficient_scope, resource_metadata, .. }) => {
+            // A server added as needing no sign-in that answers with its OAuth metadata wants one: without the
+            // switch the connection says "sign in" and offers no way to.
+            if row.auth == ConnectionAuth::None && resource_metadata.is_some() {
+                let mut w = app.hub.writer().await;
+                sqlx::query("UPDATE connections SET auth = 'oauth' WHERE id = ?").bind(id).execute(&mut *w).await?;
+            }
             let why = if insufficient_scope { "The service wants more permissions; sign in again." } else { "Sign in to use it." };
             set_status(app, id, ConnectionStatus::SignedOut, Some(why)).await?;
         }
