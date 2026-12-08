@@ -166,17 +166,12 @@ fn running_in_group(pgid: u32) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn the_tools_come_only_with_the_setting_and_refuse_what_is_not_a_web_page() {
+async fn every_bot_has_the_tools_and_they_refuse_what_is_not_a_web_page() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let (key, _, bot, _) = caller(&s).await;
 
-    let names = tool_names(&s, &key).await;
-    assert!(names.contains(&"memory_search".to_owned()) && !names.iter().any(|n| n.starts_with("browser_")), "{names:?}");
-    let (failed, said) = call(&s, &key, "browser_open", json!({ "url": "https://example.com" })).await;
-    assert!(failed && said.contains("no browser"), "{said}");
-
-    assert_eq!(turn_browser(&s, &bot, true).await.browser, Some(true));
+    // No setting comes first: the bot browses when its work needs a page.
     let names = tool_names(&s, &key).await;
     for n in ["browser_open", "browser_read", "browser_click", "browser_type", "browser_back", "browser_screenshot"] {
         assert!(names.contains(&n.to_owned()), "{n} in {names:?}");
@@ -188,8 +183,9 @@ async fn the_tools_come_only_with_the_setting_and_refuse_what_is_not_a_web_page(
     // Nothing was started for them.
     assert!(s.app.browsers.pids().await.is_empty());
 
-    assert_eq!(turn_browser(&s, &bot, false).await.browser, None);
-    assert!(!tool_names(&s, &key).await.iter().any(|n| n.starts_with("browser_")));
+    // An older app that still sends the switch off does not take the browser away.
+    turn_browser(&s, &bot, false).await;
+    assert!(tool_names(&s, &key).await.contains(&"browser_open".to_owned()));
     s.shutdown().await;
 }
 
@@ -212,9 +208,7 @@ async fn pages_are_read_without_a_browser_only_on_the_desktop_apps_server_and_ne
     elsewhere.shutdown().await;
 
     let local = Server::start_with(&dir.path().join("local"), |c| c.local = true).await;
-    let (key, _, bot, _) = caller(&local).await;
-    assert!(!tool_names(&local, &key).await.contains(&"web_fetch".to_owned()), "not without the browser");
-    turn_browser(&local, &bot, true).await;
+    let (key, _, _, _) = caller(&local).await;
     assert!(tool_names(&local, &key).await.contains(&"web_fetch".to_owned()));
     assert!(description(&local, &key, "browser_open").await.contains("use web_fetch instead"));
 
@@ -339,11 +333,10 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert_eq!(now.len(), 1);
     assert_ne!(now, pids);
 
-    // Taking the browser away closes it.
+    // Sending the switch off, as an older app does, closes the browser open now; the next page opens one again.
     turn_browser(&s, &bot, false).await;
     assert!(s.app.browsers.pids().await.is_empty());
     assert!(!process_alive(now[0]));
-    turn_browser(&s, &bot, true).await;
     let (failed, _) = call(&s, &key, "browser_open", json!({ "url": base })).await;
     assert!(!failed);
     let last = s.app.browsers.pids().await;

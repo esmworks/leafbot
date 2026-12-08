@@ -1,7 +1,7 @@
 //! A manager bot setting up new bots for the person it works for: every bot it means to make, with its skills and
 //! routines, is shown on one card, and nothing is made before the person presses yes there. What is made is held to
-//! what the person could make by hand: the same checks as the app's own form, never a manager, never a browser, and
-//! routines that start switched off.
+//! what the person could make by hand: the same checks as the app's own form, never a manager, and routines that start
+//! switched off.
 
 use crate::App;
 use crate::cards::{self, Confirmed};
@@ -24,7 +24,7 @@ pub fn tools() -> Vec<Tool> {
                       none is made unless the person presses yes there. Give each bot a name, one line on what it \
                       does, and instructions that work with no memory of this chat. Skills are catalog skill names \
                       (`skills`) or new ones written out (`new_skills`); routines start switched off, for the person \
-                      to turn on. The new bots are never managers and have no browser. Only for a manager bot.",
+                      to turn on. The new bots are never managers. Only for a manager bot.",
         input_schema: json!({
             "type": "object",
             "properties": {

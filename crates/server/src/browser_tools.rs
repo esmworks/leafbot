@@ -86,10 +86,11 @@ pub fn is_tool(name: &str) -> bool {
     name.starts_with("browser_") && tools(false).iter().any(|t| t.name == name)
 }
 
-/// Whether the bot has a browser: one of its own on the server, or the one on its computer's desktop.
+/// Whether the bot has a browser: every bot does, the one on its computer's desktop or else one of its own on the
+/// server, and opens it when its work needs a page. Whether to browse is the bot's to decide, not a setting the
+/// person has to find first; a server that cannot run one says why when the bot tries.
 pub async fn enabled(app: &App, bot: &str) -> bool {
-    let Some((_, b)) = app.hub.bot(bot).await.ok().flatten() else { return false };
-    b.browser == Some(true) || (crate::computer::screen_tools::desktop_wanted(&b) && app.computers.usable().await)
+    app.hub.bot(bot).await.ok().flatten().is_some()
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
@@ -120,7 +121,7 @@ fn mask(mut text: String, hidden: &[String]) -> String {
 
 async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
     if !enabled(app, &caller.bot).await {
-        bail!("This bot has no browser; its owner can turn one on in the bot's page.");
+        bail!("This bot is gone.");
     }
     let bot = caller.bot.as_str();
     // While the person has the computer, the bot waits; a step chosen on the page before is not taken on what may be

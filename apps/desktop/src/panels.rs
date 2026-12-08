@@ -51,8 +51,6 @@ pub struct BotPanel {
     pub manager: bool,
     /// The bot has a browser of its own (the switch on the page, saved with it).
     pub browser: bool,
-    /// Whether the server can run a browser, once read.
-    pub browser_status: Option<protocol::BrowserStatus>,
     /// The image the bot's computer is made from (empty: the server's default).
     pub computer_image: TextEdit,
     /// The folder the bot works in, as a full path on the server's computer; empty for its own.
@@ -98,7 +96,6 @@ pub struct BotPanel {
     pub model_open: bool,
     pub effort_open: bool,
     pub approval_open: bool,
-    pub sleep_open: bool,
     /// Which way of giving the bot a face is shown: 0 the figures, 1 the drawn shapes, 2 a picture, 3 a description.
     pub avatar_tab: usize,
     /// The place list is open.
@@ -294,7 +291,6 @@ pub enum Loaded {
     Today(protocol::Today),
     BotLimits(String, protocol::Limits),
     Telegram(String, Option<protocol::TelegramLink>),
-    BrowserStatus(String, protocol::BrowserStatus),
     ComputerStatus(String, protocol::ComputerStatus),
     ChatApp(String, crate::chatapps::App, Option<protocol::ChatAppLink>),
     /// The usage report and the server's settings, for Settings › Kullanım.
@@ -492,11 +488,6 @@ impl Host {
                 }
             }
             Loaded::Telegram(bot, link) => self.telegram_loaded(bot, link),
-            Loaded::BrowserStatus(bot, status) => {
-                if self.bot_panel.bot == bot {
-                    self.bot_panel.browser_status = Some(status);
-                }
-            }
             Loaded::ComputerStatus(bot, status) => {
                 self.desk.available.set(Some(status.available));
                 if self.bot_panel.bot == bot {
@@ -595,7 +586,6 @@ impl Host {
         self.load_notes(Some(id.to_owned()));
         self.load_bot_limits(id.to_owned());
         self.load_telegram(id.to_owned());
-        self.load_browser_status(id.to_owned());
         self.load_computer_status(id.to_owned());
         self.read_form_models();
         self.load_follow_ups(id.to_owned());

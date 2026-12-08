@@ -9,7 +9,7 @@
 use crate::botpage::{Rules, input, labelled};
 use crate::models::{CLAUDE, CODEX};
 use crate::panels::{BotPanel, Loaded};
-use crate::text::{plural, t};
+use crate::text::t;
 use crate::ui::{self, Ask, YesFor};
 use crate::{Host, shell};
 use protocol::Bot;
@@ -326,7 +326,12 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, manag
             .child(rule_list(p, "allow", t!("botpage_allow_title"), t!("botpage_allow_hint"), &bot.allow_rules, &f.allow_rule, |s| &mut s.bot_panel.allow_rule, Rules::Allow))
             .child(rule_list(p, "ask", t!("botpage_ask_title"), t!("botpage_ask_hint"), &bot.ask_rules, &f.ask_rule, |s| &mut s.bot_panel.ask_rule, Rules::Ask));
     }
-    out = out.child(crate::instructions_doc::field(p, f, bot, now)).child(project_dir(p, f)).child(browser(p, f)).children(computer(p, f, bot.is_some()));
+    // The browser switch and the computer's image and sleep are left out: the bot browses when it needs to, and the
+    // rest is a machine's detail most people never need. An instructions document and a project folder are shown only
+    // for a bot that was given one before, so it can still be changed, and a document's new text still be taken.
+    let doc = bot.filter(|b| b.instructions_doc.is_some()).map(|b| crate::instructions_doc::field(p, f, Some(b), now));
+    let folder = bot.filter(|b| b.project_dir.is_some()).map(|_| project_dir(p, f));
+    out = out.children(doc).children(folder).children(reset_computer(f, p, bot.is_some()));
     out.child(
         switch_card(p, "manager", t!("botpage_manager"), t!("botpage_manager_hint"), None, f.manager)
             .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
@@ -489,19 +494,6 @@ fn reviewer(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
 /// The reviewer setting for Claude's small model.
 const REVIEWER_CLAUDE: &str = "claude";
 
-/// The bot's own browser: the switch, and whether this server can run one (which program, or why not).
-fn browser(p: &Pal, f: &BotPanel) -> El {
-    let status = f.browser_status.as_ref().map(|st| {
-        if st.available {
-            (t!("botpage_program_used", program = st.binary.as_deref().unwrap_or("")), p.muted)
-        } else {
-            (t!("botpage_browser_unavailable", reason = st.reason.as_deref().unwrap_or("")), p.danger)
-        }
-    });
-    switch_card(p, "browser", t!("botpage_browser_use"), t!("botpage_browser_hint"), status, f.browser)
-        .on_press(|s: &mut Host| s.bot_panel.browser = !s.bot_panel.browser)
-}
-
 /// The folder on the server's computer the bot works in, written or chosen.
 fn project_dir(p: &Pal, f: &BotPanel) -> El {
     let field = el().key("project-dir-field").grow(1.0).min_w(0.0).child(input(
@@ -519,72 +511,14 @@ fn project_dir(p: &Pal, f: &BotPanel) -> El {
         .child(row().key("project-dir-row").w_full().gap(8.0).center_y().child(field).child(pick))
 }
 
-/// The bot's own computer: whether this server can run one, the image it is made from, and for a bot that has one a
-/// reset that removes it together with its files. Every bot has a computer wherever one can run, so there is nothing
-/// to switch.
-fn computer(p: &Pal, f: &BotPanel, made: bool) -> Vec<El> {
-    let status = f.computer_status.as_ref().map(|st| {
-        if st.available {
-            (t!("botpage_program_used", program = st.binary.as_deref().unwrap_or("")), p.muted)
-        } else {
-            (t!("botpage_computer_unavailable", reason = st.reason.as_deref().unwrap_or("")), p.danger)
-        }
-    });
-    let mut out = vec![card(p, "computer", t!("botpage_computer_use"), t!("botpage_computer_hint"), status)];
-    let default_image = f.computer_status.as_ref().map(|st| st.default_image.clone()).unwrap_or_else(|| "debian:stable-slim".into());
-    out.push(labelled(p, "computer-image", t!("botpage_image"), Some(t!("botpage_image_hint"))).child(input(
-        p,
-        "computer-image",
-        t!("botpage_image"),
-        &default_image,
-        &f.computer_image,
-        false,
-        |s| &mut s.bot_panel.computer_image,
-    )));
-    if let Some(minutes) = f.computer_status.as_ref().and_then(|st| st.sleep_minutes) {
-        out.push(computer_sleep(p, f, minutes));
-    }
-    if made {
-        out.push(row().key("computer-reset-row").w_full().child(
+/// For a bot that has a computer, a way to start it afresh when it has gone wrong: the computer goes with its files
+/// and is made new when next used.
+fn reset_computer(f: &BotPanel, p: &Pal, made: bool) -> Option<El> {
+    made.then(|| {
+        row().key("computer-reset-row").w_full().child(
             button(p, "computer-reset", t!("botpage_computer_reset"), Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.ask_reset_computer()),
-        ));
-    }
-    out
-}
-
-/// The times a computer may be left on unused, in minutes.
-const SLEEP_CHOICES: [u32; 9] = [5, 10, 15, 30, 60, 120, 240, 480, 1440];
-
-/// After how long unused the computers of the server on this computer sleep. It holds for every bot's computer, so it
-/// is saved at once rather than with the bot; only that server offers it.
-fn computer_sleep(p: &Pal, f: &BotPanel, minutes: u32) -> El {
-    let mut choices = SLEEP_CHOICES.to_vec();
-    if !choices.contains(&minutes) {
-        choices.push(minutes);
-        choices.sort_unstable();
-    }
-    let names: Vec<String> = choices.iter().map(|m| sleep_name(*m)).collect();
-    let current = sleep_name(minutes);
-    let select = Select::new("computer-sleep", &names)
-        .label(t!("bot_form_computer_sleep"))
-        .current(Some(current.as_str()))
-        .appearance(SelectAppearance::Field)
-        .width(FULL_W)
-        .menu_width(FULL_W)
-        .open(f.sleep_open)
-        .on_toggle(|s: &mut Host| s.bot_panel.sleep_open = !s.bot_panel.sleep_open)
-        .on_close(|s: &mut Host| s.bot_panel.sleep_open = false)
-        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
-            s.bot_panel.sleep_open = false;
-            if let Some(m) = choices.iter().copied().find(|m| sleep_name(*m) == chosen) {
-                s.set_computer_sleep(m);
-            }
-        });
-    labelled(p, "computer-sleep", t!("bot_form_computer_sleep"), Some(t!("bot_form_computer_sleep_hint"))).child(mounted(p, select))
-}
-
-fn sleep_name(minutes: u32) -> String {
-    if minutes % 60 == 0 { plural!("bot_form_sleep_hours", minutes / 60) } else { plural!("bot_form_sleep_minutes", minutes) }
+        )
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -893,19 +893,6 @@ impl Host {
 
 impl Host {
     /// Read quietly: the answer is the same for every bot, and a server that does not know it has nothing to say.
-    pub(crate) fn load_browser_status(&self, bot: String) {
-        let api = self.api.clone();
-        self.job(async move {
-            Ok(match api.browser_status().await {
-                Ok(status) => Loaded::BrowserStatus(bot, status),
-                Err(_) => Loaded::Done,
-            })
-        });
-    }
-}
-
-impl Host {
-    /// Read quietly: the answer is the same for every bot, and a server that does not know it has nothing to say.
     pub(crate) fn load_computer_status(&self, bot: String) {
         let api = self.api.clone();
         self.job(async move {
@@ -914,11 +901,6 @@ impl Host {
                 Err(_) => Loaded::Done,
             })
         });
-    }
-
-    pub(crate) fn set_computer_sleep(&self, minutes: u32) {
-        let (api, bot) = (self.api.clone(), self.bot_panel.bot.clone());
-        self.job(async move { Ok(Loaded::ComputerStatus(bot, api.set_computer_sleep(minutes).await?)) });
     }
 }
 

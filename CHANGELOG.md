@@ -15,6 +15,9 @@ start.
   too. Asked for a dashboard, a bot makes a page.
 - The ready-made bots come with one of the app's figures for a face, each in its figure's colour, instead of a drawn
   shape: the figures are the faces a bot can be given, so a ready-made bot looks like one made by hand.
+- Every bot has a browser and opens it when its work needs a page; the switch for it is gone from the bot's page.
+  The bot's computer card, its image and how long it sleeps are gone too, and the instructions document and the
+  project folder show only for a bot that already has one.
 
 ### Fixed
 
