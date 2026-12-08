@@ -253,3 +253,40 @@ async fn anyone_joins_an_open_space_and_an_admin_sets_its_people() {
     assert!(group_in(&state_of(&s, b).await, &folder.id).is_none());
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_folder_becomes_a_space_and_keeps_its_bots_and_chats() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_a, s, bob, _carol) = three(dir.path()).await;
+    let b = bob.token.as_str();
+    let ada_chat = s.chat().await;
+    let ada_bot = s.app.hub.chat(&ada_chat).await.unwrap().unwrap().bot.id.clone();
+    let (_, text) = as_(&s, KEY, "POST", "/api/groups", Some(json!({ "name": "Books" }))).await;
+    let folder: Group = serde_json::from_str(&text).unwrap();
+    assert_eq!(as_(&s, KEY, "PATCH", &format!("/api/bots/{ada_bot}"), Some(json!({ "group": folder.id }))).await.0, 200);
+
+    // Only those who manage the server make spaces, so Bob's folder stays a folder.
+    let (_, text) = as_(&s, b, "POST", "/api/groups", Some(json!({ "name": "Bob's" }))).await;
+    let bobs: Group = serde_json::from_str(&text).unwrap();
+    assert_eq!(as_(&s, b, "PATCH", &format!("/api/groups/{}", bobs.id), Some(json!({ "kind": "secret" }))).await.0, 403);
+    // Nor does anyone turn someone else's folder into one.
+    assert_eq!(as_(&s, KEY, "PATCH", &format!("/api/groups/{}", bobs.id), Some(json!({ "kind": "secret" }))).await.0, 404);
+
+    // Ada's folder becomes a secret space with her in it; Bob sees nothing of it yet.
+    let (status, text) = as_(&s, KEY, "PATCH", &format!("/api/groups/{}", folder.id), Some(json!({ "kind": "secret" }))).await;
+    assert_eq!(status, 200, "{text}");
+    let space: Group = serde_json::from_str(&text).unwrap();
+    assert_eq!((space.kind, space.members.len()), (Some(SpaceKind::Secret), 1));
+    let st = state_of(&s, b).await;
+    assert!(group_in(&st, &folder.id).is_none() && !st.bots.iter().any(|x| x.id == ada_bot));
+
+    // Let in, Bob gets the bot live, in the space, and talks with it; Ada's chat with it is still there.
+    let mut bob_feed = s.connect_as(b, None).await;
+    let people = json!({ "people": [space.members[0].clone(), bob.me.id.clone()] });
+    assert_eq!(as_(&s, KEY, "PUT", &format!("/api/groups/{}/members", folder.id), Some(people)).await.0, 200);
+    let id = folder.id.clone();
+    until_msg(&mut bob_feed, |m| matches!(m, ServerMsg::Bot { bot, .. } if bot.id == ada_bot && bot.group.as_deref() == Some(id.as_str()))).await;
+    assert_eq!(as_(&s, b, "POST", &format!("/api/bots/{ada_bot}/chats"), Some(json!({}))).await.0, 200);
+    assert!(state_of(&s, KEY).await.chats.iter().any(|x| x.id == ada_chat));
+    s.shutdown().await;
+}

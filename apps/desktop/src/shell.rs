@@ -905,6 +905,8 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     let narrowed = !s.drag_on();
     for (key, name, bots) in sections {
         let folder = groups.iter().any(|g| g.id == key);
+        // A space takes bots from the other side of the list, which a drag cannot reach, so it offers to add them.
+        let adds = groups.iter().any(|g| g.id == key && g.kind.is_some()) && !s.space_candidates(&key).is_empty();
         // A section a bot can be dropped in; the waiting and shared ones are not the person's to arrange.
         let spot = (folder || key == PRIVATE).then(|| Spot::Section(key.clone()));
         // An empty folder stays, to drop bots in; "Özel" shows empty only while a bot is dragged or beside folders.
@@ -924,6 +926,8 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 .gap(6.0)
                 .center_y()
                 .child(text(name).font(style(13.0, 600.0)).color(p.muted).truncate())
+                .children(adds.then(spacer))
+                .children(adds.then(|| crate::space_pick::add_button(p, &key)))
                 .children((key == "waiting").then(|| {
                     el().key("waiting-count")
                         .px(6.0)
@@ -948,8 +952,12 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         }
         if let Some(spot) = &spot {
             if ids.is_empty() {
-                let words = if dragging { t!("shell_drop_here") } else { t!("shell_drag_here") };
-                rows = rows.child(drop_hint(p, &key, words));
+                if adds && !dragging {
+                    rows = rows.child(crate::space_pick::add_hint(p, &key));
+                } else {
+                    let words = if dragging { t!("shell_drop_here") } else { t!("shell_drag_here") };
+                    rows = rows.child(drop_hint(p, &key, words));
+                }
             }
             let whole = s.drop_at.as_ref() == Some(&DropAt { spot: spot.clone(), before: None, whole: true });
             let boxed = col()

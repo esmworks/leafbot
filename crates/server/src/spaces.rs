@@ -70,6 +70,18 @@ pub(crate) async fn update(app: &App, caller: &Caller, group: &str, mut edit: Ed
     Ok(app.hub.set_space_rules(group, kind, edit.members_edit).await?)
 }
 
+/// `PATCH /api/groups/{group}` with a `kind` on the person's own folder: the folder becomes a space. Only those who
+/// manage the server make spaces, so only they turn a folder into one.
+pub(crate) async fn from_folder(app: &App, caller: &Caller, group: &str, edit: EditGroup) -> Result<Group, Failure> {
+    managers_only(caller)?;
+    let kind = kind_given(edit.kind)?.unwrap_or(SpaceKind::Secret);
+    if let Some(n) = &edit.name {
+        let n = name(n, Key::GroupNameLength, 60)?;
+        app.hub.update_group(group, &EditGroup { name: Some(n), ..Default::default() }).await?;
+    }
+    Ok(app.hub.folder_to_space(group, &caller.person.id, kind, edit.members_edit.unwrap_or(false)).await?)
+}
+
 /// `DELETE /api/groups/{group}` on a space: its bots go back to their owners' own lists.
 pub(crate) async fn delete(app: &App, caller: &Caller, group: &str) -> Result<(), Failure> {
     seen_space(app, &caller.person, group)?;

@@ -224,6 +224,28 @@ impl Hub {
         Ok(group)
     }
 
+    /// Turns `owner`'s folder into a space with them as its first member. Its bots go with it, chats and all, so a
+    /// team can start from bots that already know their work instead of new ones.
+    pub async fn folder_to_space(&self, folder: &str, owner: &str, kind: SpaceKind, members_edit: bool) -> anyhow::Result<Group> {
+        let owner = owner.to_owned();
+        self.change_space(folder, move |tx, space| {
+            Box::pin(async move {
+                let position: i64 =
+                    sqlx::query_scalar("SELECT COALESCE(MAX(position), -1) + 1 FROM groups WHERE kind IS NOT NULL").fetch_one(&mut *tx).await?;
+                sqlx::query("UPDATE groups SET kind = ?, members_edit = ?, position = ? WHERE id = ? AND kind IS NULL")
+                    .bind(kind.as_str())
+                    .bind(members_edit)
+                    .bind(position)
+                    .bind(space)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("INSERT OR IGNORE INTO space_members (space, person, added_at) VALUES (?, ?, ?)").bind(space).bind(&owner).bind(now_ms()).execute(&mut *tx).await?;
+                Ok(())
+            })
+        })
+        .await
+    }
+
     /// Changes who sees a space or what its members may do.
     pub async fn set_space_rules(&self, space: &str, kind: Option<SpaceKind>, members_edit: Option<bool>) -> anyhow::Result<Group> {
         self.change_space(space, |tx, space| {
@@ -346,6 +368,10 @@ impl Hub {
                 space.to_owned(),
                 Space { kind, members_edit: group.members_edit == Some(true), members: group.members.clone(), requests: group.requests.clone() },
             );
+            // A folder that just became a space brings its bots; for a space that already was one this changes nothing.
+            for r in &bots {
+                owners.space_bots.insert(r.get(0), space.to_owned());
+            }
         }
         for e in events {
             let _ = self.tx.send(Arc::new(e));

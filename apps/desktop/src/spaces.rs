@@ -47,7 +47,7 @@ impl Host {
             .is_some_and(|x| matches!(x.role, protocol::account::Role::Owner | protocol::account::Role::Admin))
     }
 
-    fn is_mine(&self, bot: &Bot) -> bool {
+    pub(crate) fn is_mine(&self, bot: &Bot) -> bool {
         let me = self.me.as_ref().map(|m| m.id.as_str());
         bot.owner.as_deref().is_none_or(|o| Some(o) == me)
     }
@@ -295,6 +295,10 @@ pub(crate) fn space_menu(s: &Host, m: Menu, space: &Group) -> Menu {
             s.mark_read(&bots);
         }),
     );
+    if !s.space_candidates(&id).is_empty() {
+        let i = id.clone();
+        m = m.item(crate::ui::item(t!("spaces_pick_add"), &shell::PLUS).on_select(move |s: &mut Host| s.open_space_pick(i.clone())));
+    }
     if s.manages() {
         let (i, n) = (id.clone(), space.name.clone());
         m = m

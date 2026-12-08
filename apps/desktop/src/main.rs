@@ -94,6 +94,7 @@ mod tunnel;
 mod shell;
 mod skills;
 mod spaces;
+mod space_pick;
 mod subscriptions;
 mod slash;
 mod system_open;
@@ -324,6 +325,8 @@ struct Host {
     apps: apps::Apps,
     /// The box asking for a name or a yes.
     asking: Option<ui::Ask>,
+    /// The box that puts bots in a team space.
+    space_pick: Option<space_pick::Pick>,
     /// The note at the bottom of the window, with its undo.
     toast: Option<ui::Note>,
     marked_unread: ui::Marked,
@@ -507,6 +510,7 @@ impl Host {
             meetings: Default::default(),
             apps: Default::default(),
             asking: None,
+            space_pick: None,
             toast: None,
             marked_unread: Default::default(),
             bot_search: None,
@@ -1981,6 +1985,7 @@ impl Host {
     /// Closes whatever box, menu or list is open over the page; false when none was.
     fn close_front(&mut self) -> bool {
         let open = self.asking.is_some()
+            || self.space_pick.is_some()
             || self.menu.is_some()
             || self.shortcuts_open
             || self.skills_open
@@ -1999,6 +2004,7 @@ impl Host {
             || self.model_menu.is_some()
             || self.plan_menu;
         self.asking = None;
+        self.space_pick = None;
         self.model_menu = None;
         self.plan_menu = false;
         self.menu = None;

@@ -776,7 +776,10 @@ async fn update_group(
         return Ok(Json(crate::spaces::update(&app, &caller, &group, edit).await?));
     }
     own_group(&app, &me, &Some(group.clone()))?;
-    if edit.kind.is_some() || edit.members_edit.is_some() {
+    if edit.kind.is_some() {
+        return Ok(Json(crate::spaces::from_folder(&app, &caller, &group, edit).await?));
+    }
+    if edit.members_edit.is_some() {
         return Err(bad(Key::NotASpace));
     }
     if let Some(n) = &edit.name {

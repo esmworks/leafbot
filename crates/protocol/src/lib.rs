@@ -789,7 +789,7 @@ pub struct EditComputerSettings {
 }
 
 /// `POST /api/groups` and `PATCH /api/groups/{group}`. A `kind` on a new group makes a team space, which only the
-/// owner and the admins make and change; `kind` and `membersEdit` mean nothing to a folder.
+/// owner and the admins make and change; a `kind` on one's own folder turns it into a space, its bots with it.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct EditGroup {

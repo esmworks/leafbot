@@ -2869,7 +2869,7 @@ public struct ComputerControl: Codable, Sendable, Equatable {
 }
 
 /// `POST /api/groups` and `PATCH /api/groups/{group}`. A `kind` on a new group makes a team space, which only the
-/// owner and the admins make and change; `kind` and `membersEdit` mean nothing to a folder.
+/// owner and the admins make and change; a `kind` on one's own folder turns it into a space, its bots with it.
 public struct EditGroup: Codable, Sendable, Equatable {
     public var name: String?
     public var position: Int64?

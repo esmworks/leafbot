@@ -201,6 +201,8 @@ pub struct Settings {
 
 /// What a panel's request brought back.
 pub enum Loaded {
+    /// A folder that became a team space: the list turns to the team's side, where it now is.
+    SpaceFromFolder(protocol::Group),
     /// News of the app's own updates.
     Updates(crate::updates::Event),
     /// Messages found for what ⌘K was given.
@@ -456,6 +458,7 @@ impl Host {
             Loaded::Beside(chat) => self.made_beside(chat),
             Loaded::Places(places) => self.store.put_places(places),
             Loaded::ArchivedFromList(bot) => self.archived_from_list(bot),
+            Loaded::SpaceFromFolder(group) => self.space_from_folder(group),
             Loaded::Groups(groups) => {
                 for group in groups {
                     self.store.apply(protocol::ServerMsg::Group { rev: 0, group });
