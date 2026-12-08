@@ -1,0 +1,46 @@
+//! More AI accounts than the server's own sign-in, for a bot to move to when its account hits a limit. The server
+//! holds each one's token or API key sealed and never sends it back; only the owner and the admins change them.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// The id the server's own sign-in goes by in a bot's `account` and `backupAccounts`.
+pub const DEFAULT_ACCOUNT: &str = "default";
+
+/// `GET /api/accounts`: one account a Claude bot can run on. The secret is never part of it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiAccount {
+    /// [`DEFAULT_ACCOUNT`] for the server's own sign-in, which comes first and cannot be changed here.
+    pub id: String,
+    /// `claude`.
+    pub kind: String,
+    pub label: String,
+    /// `token` (from `claude setup-token`), `api_key`, or `sign_in` for the default account.
+    pub credential: String,
+    /// Unix milliseconds; 0 for the default account.
+    pub created_at: i64,
+}
+
+/// `POST /api/accounts`
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NewAiAccount {
+    /// `claude`; the only kind so far.
+    #[serde(default)]
+    pub kind: Option<String>,
+    pub label: String,
+    /// `token` or `api_key`.
+    pub credential: String,
+    pub secret: String,
+}
+
+/// `PATCH /api/accounts/{id}`: only what is given changes. A new secret replaces the old one.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditAiAccount {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub secret: Option<String>,
+}

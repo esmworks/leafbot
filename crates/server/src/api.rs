@@ -131,6 +131,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/models/codex", get(codex_models))
         .route("/api/models/{agent}", get(agent_models))
         .route("/api/agents", get(list_agents))
+        .route("/api/accounts", get(crate::ai_accounts::list_route).post(crate::ai_accounts::create_route))
+        .route("/api/accounts/{id}", axum::routing::patch(crate::ai_accounts::edit_route).delete(crate::ai_accounts::delete_route))
         .route("/api/subscriptions", get(crate::subscriptions::list_route))
         .route("/api/subscriptions/{id}/sign-in", post(crate::subscriptions::start_route).delete(crate::subscriptions::cancel_route))
         .route("/api/subscriptions/{id}/code", post(crate::subscriptions::code_route))
@@ -463,7 +465,7 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
     // may edit it may pause it.
     let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
         || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.reports_to.is_some()
-        || change.reviewer.is_some();
+        || change.reviewer.is_some() || change.account.is_some() || change.backup_accounts.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && for_everyone {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
@@ -490,6 +492,7 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
         return Err(bad(Text::with(Key::CodezalModelShape, [providers])));
     }
     check_codezal_model(&engine, &change.model)?;
+    crate::ai_accounts::check_change(app, &current, &engine, &mut change).await?;
     if let Some(effort) = change.effort.as_deref().filter(|e| !e.is_empty() && !protocol::EFFORTS.contains(e)) {
         let efforts = ("efforts", protocol::EFFORTS.join(", "));
         return Err(bad(Text::with(Key::UnknownEffort, [("effort", effort.to_owned()), efforts])));
@@ -576,7 +579,8 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
     // A running agent keeps the instructions and model it started with until it is started again. Paused, the
     // running turns stop and what is written waits; resumed, it starts.
     let paused = change.paused.filter(|p| Some(*p) != current.paused.or(Some(false)));
-    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some() || change.project_dir.is_some();
+    let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some() || change.project_dir.is_some()
+        || change.account.is_some() || change.backup_accounts.is_some();
     if change.browser == Some(false) {
         app.browsers.close(&bot).await;
     }

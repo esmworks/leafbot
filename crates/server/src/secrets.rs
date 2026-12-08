@@ -77,6 +77,11 @@ pub fn provider_bound(owner: &str, provider: &str) -> Vec<u8> {
     format!("openrustbot provider key\0{owner}\0{provider}").into_bytes()
 }
 
+/// What an AI account's sealed token or key is bound to: its id, so one moved to another row does not open.
+pub fn ai_account_bound(id: &str) -> Vec<u8> {
+    format!("openrustbot ai account\0{id}").into_bytes()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

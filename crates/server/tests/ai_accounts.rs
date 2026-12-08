@@ -1,0 +1,262 @@
+//! More AI accounts for a Claude bot: kept sealed and never sent back, managed by the owner and the admins, and used
+//! when a turn hits a limit: the turn that did nothing yet runs again on the next account, the account rests, and a
+//! turn that did something is never run again. The script engine stands in for Claude and says which account it ran on.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+mod common;
+
+use common::*;
+use protocol::{AiAccount, MessageStatus};
+use serde_json::json;
+use sqlx::Row;
+
+async fn add(s: &Server, label: &str, credential: &str, secret: &str) -> AiAccount {
+    let body = json!({ "label": label, "credential": credential, "secret": secret }).to_string();
+    let (status, body) = s.http("POST", "/api/accounts", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+/// A bot on the claude engine (the server runs the script in its place) and its chat.
+async fn claude_bot(s: &Server) -> (String, String) {
+    let owner = s.app.hub.chat(&s.chat().await).await.unwrap().unwrap().owner;
+    let made = s.app.hub.create_bot(&owner, &protocol::CreateBot { name: "Ada".into(), ..Default::default() }, "claude").await.unwrap();
+    (made.chat.id, made.bot.id)
+}
+
+async fn set_bot(s: &Server, bot: &str, change: serde_json::Value) -> (u16, String) {
+    s.http("PATCH", &format!("/api/bots/{bot}"), Some(&change.to_string()), &[]).await
+}
+
+/// The next saved bot message of `chat`.
+async fn answer(feed: &mut Feed, chat: &str) -> protocol::ChatMessage {
+    loop {
+        let (_, m) = feed.until_bot_message().await;
+        if m.chat == chat && m.turn.is_some() {
+            return m;
+        }
+    }
+}
+
+async fn notes(s: &Server, chat: &str) -> Vec<String> {
+    sqlx::query("SELECT text FROM messages WHERE chat = ? AND author_kind = 'system' ORDER BY created_at")
+        .bind(chat)
+        .fetch_all(&s.app.hub.read)
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.get(0))
+        .collect()
+}
+
+#[tokio::test]
+async fn accounts_are_sealed_never_sent_back_and_only_for_the_owner_and_admins() {
+    use sha2::Digest;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let secret = "sk-ant-oat01-very-secret";
+    let made = add(&s, "Work", "token", secret).await;
+    assert_eq!((made.kind.as_str(), made.credential.as_str()), ("claude", "token"));
+
+    let (status, listed) = s.http("GET", "/api/accounts", None, &[]).await;
+    assert_eq!(status, 200, "{listed}");
+    assert!(!listed.contains(secret) && !listed.contains("secret"), "{listed}");
+    let list: Vec<AiAccount> = serde_json::from_str(&listed).unwrap();
+    assert_eq!(list.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["default", made.id.as_str()], "the default sign-in comes first");
+    let sealed: Vec<u8> = sqlx::query("SELECT sealed FROM ai_accounts").fetch_one(&s.app.hub.read).await.unwrap().get(0);
+    assert!(!sealed.windows(secret.len()).any(|w| w == secret.as_bytes()), "sealed in the database");
+
+    for (body, want) in [
+        (json!({ "label": "", "credential": "token", "secret": "x" }), 400),
+        (json!({ "label": "A", "credential": "password", "secret": "x" }), 400),
+        (json!({ "label": "A", "credential": "token", "secret": "two words" }), 400),
+        (json!({ "label": "A", "credential": "token", "secret": "" }), 400),
+        (json!({ "label": "A", "kind": "codex", "credential": "token", "secret": "x" }), 400),
+    ] {
+        assert_eq!(s.http("POST", "/api/accounts", Some(&body.to_string()), &[]).await.0, want, "{body}");
+    }
+    let (status, body) = s.http("PATCH", &format!("/api/accounts/{}", made.id), Some(r#"{"label":"Office"}"#), &[]).await;
+    assert!(status == 200 && body.contains("Office") && !body.contains(secret), "{body}");
+    assert_eq!(s.http("PATCH", "/api/accounts/nope", Some(r#"{"label":"x"}"#), &[]).await.0, 404);
+
+    // Someone who is neither the owner nor an admin reaches none of it.
+    s.app.hub.add_imported_person("p-ada", "Ada", 0, None).await.unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(data.join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    let hash: String = sha2::Sha256::digest(b"ada-secret").iter().map(|b| format!("{b:02x}")).collect();
+    sqlx::query("INSERT INTO device_sessions (id, person, secret_hash, device, created_at, last_seen_at) VALUES ('d-ada', 'p-ada', ?, 'Mac', 0, 0)")
+        .bind(hash)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let ada = [("Authorization", "Bearer d-ada.ada-secret")];
+    let new = json!({ "label": "Mine", "credential": "token", "secret": "x" }).to_string();
+    let path = format!("/api/accounts/{}", made.id);
+    // Listing is open, for the picker on a bot's page; it carries no secret.
+    let (status, listed) = s.http("GET", "/api/accounts", None, &ada).await;
+    assert!(status == 200 && !listed.contains("sealed"), "{listed}");
+    assert_eq!(s.http("POST", "/api/accounts", Some(&new), &ada).await.0, 403);
+    assert_eq!(s.http("PATCH", &path, Some(r#"{"label":"x"}"#), &ada).await.0, 403);
+    assert_eq!(s.http("DELETE", &path, None, &ada).await.0, 403);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_bots_accounts_are_checked_and_leave_it_when_the_account_is_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, bot) = claude_bot(&s).await;
+    let (a, b) = (add(&s, "A", "token", "ta").await, add(&s, "B", "api_key", "kb").await);
+
+    let (status, body) = set_bot(&s, &bot, json!({ "account": a.id, "backupAccounts": [b.id, "default"] })).await;
+    assert_eq!(status, 200, "{body}");
+    let now: protocol::Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!((now.account.as_deref(), now.backup_accounts.clone()), (Some(a.id.as_str()), vec![b.id.clone(), "default".to_owned()]));
+
+    for (change, why) in [
+        (json!({ "backupAccounts": ["nope"] }), "an account that is not there"),
+        (json!({ "backupAccounts": [a.id] }), "the bot's own account as a backup"),
+        (json!({ "backupAccounts": [b.id, b.id] }), "an account twice"),
+        (json!({ "backupAccounts": ["default", "default"] }), "the default twice"),
+        (json!({ "account": "nope" }), "an account that is not there"),
+        (json!({ "backupAccounts": ["1", "2", "3", "4", "5", "6"] }), "six backups"),
+    ] {
+        let (status, body) = set_bot(&s, &bot, change).await;
+        assert_eq!(status, 400, "{why}: {body}");
+    }
+    // Moving to an account that was a backup takes it out of the backups.
+    let (status, body) = set_bot(&s, &bot, json!({ "account": b.id })).await;
+    assert_eq!(status, 200, "{body}");
+    let now: protocol::Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!((now.account.as_deref(), now.backup_accounts), (Some(b.id.as_str()), vec!["default".to_owned()]));
+    // Back to the default sign-in.
+    let (_, body) = set_bot(&s, &bot, json!({ "account": "default", "backupAccounts": [a.id, b.id] })).await;
+    let now: protocol::Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!((now.account, now.backup_accounts.len()), (None, 2));
+
+    // Only a Claude bot has accounts.
+    let (status, body) = set_bot(&s, &bot, json!({ "engine": "codex", "model": "gpt-5" })).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(set_bot(&s, &bot, json!({ "backupAccounts": [a.id] })).await.0, 400);
+
+    // Deleting an account takes it from every bot that named it.
+    assert_eq!(s.http("DELETE", &format!("/api/accounts/{}", a.id), None, &[]).await.0, 204);
+    assert_eq!(s.http("DELETE", &format!("/api/accounts/{}", a.id), None, &[]).await.0, 404);
+    let kept = s.app.hub.bot(&bot).await.unwrap().unwrap().1;
+    assert_eq!(kept.backup_accounts, vec![b.id.clone()]);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_limited_turn_that_did_nothing_runs_again_on_the_backup_and_the_resting_account_is_skipped_next() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = claude_bot(&s).await;
+    let backup = add(&s, "Backup A", "token", "tok-a").await;
+    assert_eq!(set_bot(&s, &bot, json!({ "backupAccounts": [backup.id] })).await.0, 200);
+    let mut feed = s.connect(None).await;
+
+    // On the server's own sign-in the first turn is limited; the same prompt runs on the backup, and the chat holds the
+    // one answer, not the beginning of the limited one as well.
+    s.send(&chat, "n1", "which account limit-on:default").await;
+    let first = answer(&mut feed, &chat).await;
+    assert_eq!(first.status, MessageStatus::Done, "{first:?}");
+    assert_eq!(text_of(&first), format!("account: {}, credential: token", backup.id));
+    let said = notes(&s, &chat).await;
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("\"Backup A\"") && said[0].contains("limit"), "{said:?}");
+
+    // The default account rests, so the next turn starts on the backup without meeting the limit again.
+    assert!(s.app.runners.resting.is_resting("default", server::now_ms()));
+    s.send(&chat, "n2", "which account").await;
+    let second = answer(&mut feed, &chat).await;
+    assert_eq!(text_of(&second), format!("account: {}, credential: token", backup.id));
+    assert_eq!(notes(&s, &chat).await.len(), 1, "nothing to tell: the turn started where it could");
+
+    // A backup of the api-key kind is told apart from a token by the script too.
+    let key = add(&s, "Keyed", "api_key", "key-b").await;
+    assert_eq!(set_bot(&s, &bot, json!({ "account": key.id, "backupAccounts": [] })).await.0, 200);
+    s.send(&chat, "n3", "which account").await;
+    let third = answer(&mut feed, &chat).await;
+    assert_eq!(text_of(&third), format!("account: {}, credential: api_key", key.id));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_limited_turn_that_acted_is_never_run_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = claude_bot(&s).await;
+    let backup = add(&s, "Backup A", "token", "tok-a").await;
+    assert_eq!(set_bot(&s, &bot, json!({ "backupAccounts": [backup.id] })).await.0, 200);
+    let mut feed = s.connect(None).await;
+
+    // The turn called a tool before the limit: running it again could do that twice.
+    s.send(&chat, "n1", "which account tool limit-on:default").await;
+    let failed = answer(&mut feed, &chat).await;
+    assert_eq!(failed.status, MessageStatus::Failed, "{failed:?}");
+    assert!(failed.error.as_deref().unwrap().contains("hit your limit"), "{failed:?}");
+    assert!(notes(&s, &chat).await.is_empty());
+    // The limit still counts against the account.
+    assert!(s.app.runners.resting.is_resting("default", server::now_ms()));
+    // Nothing else was said: no second answer follows.
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(600), feed.until_bot_message()).await.is_err());
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn without_accounts_or_a_fallback_a_failure_is_shown_once_and_as_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, _) = claude_bot(&s).await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "which account limit-on:default").await;
+    let failed = answer(&mut feed, &chat).await;
+    assert_eq!(failed.status, MessageStatus::Failed);
+    assert_eq!(failed.error.as_deref(), Some("You've hit your limit · resets 3pm"));
+    assert!(text_of(&failed).contains("account: default, credential: sign-in"), "what it wrote stays, as before");
+    assert!(notes(&s, &chat).await.is_empty());
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(600), feed.until_bot_message()).await.is_err());
+    // The one account there is is tried again at once; nothing was given to the CLI beyond the sign-in.
+    s.send(&chat, "n2", "which account").await;
+    assert_eq!(text_of(&answer(&mut feed, &chat).await), "account: default, credential: sign-in");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_fallback_model_runs_once_beside_the_chat_and_leaves_its_engine_and_session_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, _) = claude_bot(&s).await;
+    let mut feed = s.connect(None).await;
+    let before = s.app.hub.chat(&chat).await.unwrap().unwrap();
+
+    let (status, body) = s.http("PATCH", "/api/settings", Some(r#"{"fallbackModel":"gpt-5"}"#), &[]).await;
+    assert_eq!(status, 400, "a fallback names its provider: {body}");
+    let (status, body) = s.http("PATCH", "/api/settings", Some(r#"{"fallbackModel":"openai/gpt-5"}"#), &[]).await;
+    assert!(status == 200 && body.contains(r#""fallbackModel":"openai/gpt-5""#), "{body}");
+
+    // The bot's owner has no key for the provider: no fallback, and the failure says why.
+    s.send(&chat, "n1", "limit-on:default").await;
+    let failed = answer(&mut feed, &chat).await;
+    let error = failed.error.unwrap();
+    assert!(error.contains("hit your limit") && error.contains("The fallback model openai/gpt-5 could not be used") && error.contains("OpenAI"), "{error}");
+
+    // With a key the fallback is tried once; codezal is not installed here, so it fails too, and both reasons show.
+    let (status, body) = s.http("PUT", "/api/providers/openai", Some(r#"{"key":"sk-test"}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    s.send(&chat, "n2", "limit-on:default").await;
+    let failed = answer(&mut feed, &chat).await;
+    let error = failed.error.unwrap();
+    assert!(error.contains("hit your limit") && error.contains("openai/gpt-5 was tried and failed too"), "{error}");
+    assert_eq!(error.matches("openai/gpt-5").count(), 1, "tried once, not again: {error}");
+
+    // The chat is as it was, and the next turn goes back to the bot's own engine.
+    let after = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    assert_eq!((after.engine.as_str(), after.session_id.as_str()), (before.engine.as_str(), before.session_id.as_str()));
+    s.send(&chat, "n3", "which account").await;
+    assert_eq!(text_of(&answer(&mut feed, &chat).await), "account: default, credential: sign-in");
+    s.shutdown().await;
+}

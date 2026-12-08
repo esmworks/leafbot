@@ -65,6 +65,7 @@ pub async fn settings(app: &App) -> anyhow::Result<ServerSettings> {
         timezone: setting(app, "timezone").await?.unwrap_or_else(system_zone),
         daily_limit_usd: limit_of(setting(app, "daily_limit_usd").await?),
         monthly_limit_usd: limit_of(setting(app, "monthly_limit_usd").await?),
+        fallback_model: setting(app, "fallback_model").await?.unwrap_or_default(),
     })
 }
 
@@ -92,6 +93,17 @@ pub async fn edit_settings(app: &App, e: EditServerSettings) -> Result<ServerSet
     };
     if let Some(zone) = zone {
         set_setting(app, "timezone", zone).await?;
+    }
+    let fallback = match e.fallback_model.as_deref().map(str::trim) {
+        None => None,
+        Some("") => Some(None),
+        Some(model) => {
+            crate::fallback::check_setting(model).map_err(|why| crate::api::bad(Text::Raw(why)))?;
+            Some(Some(model.to_owned()))
+        }
+    };
+    if let Some(fallback) = fallback {
+        set_setting(app, "fallback_model", fallback).await?;
     }
     if e.daily_limit_usd.is_some() {
         set_setting(app, "daily_limit_usd", daily.map(|v| v.to_string())).await?;

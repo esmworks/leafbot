@@ -132,6 +132,7 @@ pub const DEFAULT_OWNER_NAME: &str = "Owner";
 
 mod import;
 mod marks;
+mod rerun;
 mod spaces;
 pub use import::{ImportBot, ImportChat, ImportNote, ImportRoom, ImportRoutine, Imported, Written};
 
@@ -141,9 +142,10 @@ const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'allow' ORDER BY position)),
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'ask' ORDER BY position)),
     b.project_dir, b.voice,
-    b.instructions_url, b.instructions_checked_at, b.instructions_error, b.instructions_pending, b.reports_to, b.reviewer";
+    b.instructions_url, b.instructions_checked_at, b.instructions_error, b.instructions_pending, b.reports_to, b.reviewer,
+    b.account, b.backup_accounts";
 
-/// A bot from the twenty-nine columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the thirty-one columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -178,6 +180,8 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         }),
         reports_to: r.get::<Option<String>, _>(at + 27).filter(|m| !m.is_empty()),
         reviewer: r.get::<Option<String>, _>(at + 28).filter(|m| !m.is_empty()),
+        account: r.get::<Option<String>, _>(at + 29).filter(|a| !a.is_empty()),
+        backup_accounts: serde_json::from_str(r.get::<&str, _>(at + 30)).unwrap_or_default(),
     }
 }
 
@@ -707,6 +711,12 @@ impl Hub {
         }
         if let Some(reviewer) = &change.reviewer {
             sqlx::query("UPDATE bots SET reviewer = ? WHERE id = ?").bind(Some(reviewer.as_str()).filter(|r| !r.is_empty())).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(account) = &change.account {
+            sqlx::query("UPDATE bots SET account = ? WHERE id = ?").bind(Some(account.as_str()).filter(|a| !a.is_empty())).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(backups) = &change.backup_accounts {
+            sqlx::query("UPDATE bots SET backup_accounts = ? WHERE id = ?").bind(serde_json::to_string(backups)?).bind(id).execute(&mut *tx).await?;
         }
         if let Some(browser) = change.browser {
             sqlx::query("UPDATE bots SET browser = ? WHERE id = ?").bind(browser).bind(id).execute(&mut *tx).await?;

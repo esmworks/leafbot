@@ -1,6 +1,7 @@
 //! The Leaf Bot server: HTTP API, live events over WebSocket, SQLite storage and one turn runner per chat.
 
 pub mod access;
+pub mod ai_accounts;
 pub mod api;
 pub mod approvals;
 pub mod background_work;
@@ -28,6 +29,7 @@ pub mod connections;
 pub mod apps;
 pub mod db;
 pub mod files;
+pub mod fallback;
 pub mod fetch;
 pub mod followups;
 pub mod gmail;
@@ -97,6 +99,7 @@ pub mod team;
 pub mod tools;
 pub mod totp;
 pub mod turn_limit;
+pub mod turn_trouble;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;

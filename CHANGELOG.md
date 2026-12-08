@@ -37,6 +37,12 @@ start.
   the server. A step's condition can be a yes-or-no question the bot's model answers about what the step before
   gave. An agent step can run on a model of its own, and the step after it goes back to the routine's. A backup of
   the earlier Leaf Bot app now brings in command steps, steps' own models, and table, Slack and calendar triggers.
+- A server can hold more Claude accounts beside its own sign-in, each a token or an API key added by its managers,
+  and a Claude bot can be given an account of its own and up to five backups. When an account hits its limit before
+  the bot has done anything in that turn, the turn runs again on the next account in the same conversation, the chat
+  says so, and the spent account rests until its limit resets. A fallback model (`provider/model`) in the server's
+  settings answers such a turn when no account is left or the bot is not on Claude, in a session of its own, so the
+  bot's own conversation is untouched. A turn that already did something is never run again.
 
 ### Changed
 

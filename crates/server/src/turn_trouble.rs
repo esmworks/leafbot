@@ -1,0 +1,340 @@
+//! What the runner does when a turn fails because its AI account or model cannot answer (a limit, a refused sign-in,
+//! no credit, an overloaded provider, a model that is gone). A turn that has not done anything yet runs again on the
+//! next of the bot's accounts, or once on the server's fallback model; a turn that did something is never run again,
+//! as its steps would happen twice. Nothing here changes how any other failure ends.
+
+use crate::App;
+use crate::hub::ChatRow;
+use engine::trouble::{Kind, Trouble, classify};
+use engine::Event;
+use i18n::{Key, Text};
+use protocol::DEFAULT_ACCOUNT;
+use std::collections::HashMap;
+
+/// How long an account rests when its provider did not say when its limit lifts.
+const REST_UNKNOWN_MS: i64 = 60 * 60 * 1000;
+/// Added to a reset time the provider gave, so the first turn after it does not meet the limit again.
+const REST_GRACE_MS: i64 = 30 * 1000;
+
+/// The accounts that hit a limit lately, by id, and until when each rests. Kept in memory: after a restart an
+/// account is tried again and rests again when it still cannot answer.
+#[derive(Default)]
+pub struct Resting(std::sync::Mutex<HashMap<String, i64>>);
+
+impl Resting {
+    pub fn rest(&self, account: &str, until_ms: i64) {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(account.to_owned(), until_ms);
+    }
+
+    pub fn is_resting(&self, account: &str, now_ms: i64) -> bool {
+        let mut map = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match map.get(account) {
+            Some(until) if *until > now_ms => true,
+            Some(_) => {
+                map.remove(account);
+                false
+            }
+            None => false,
+        }
+    }
+}
+
+/// When an account that failed at `now_ms` may be tried again: its reset time (Unix seconds) and a little more, or an
+/// hour when the provider gave none or one already past.
+pub fn rest_until(now_ms: i64, resets_at: Option<i64>) -> i64 {
+    match resets_at.map(|t| t.saturating_mul(1000)) {
+        Some(at) if at > now_ms => at + REST_GRACE_MS,
+        _ => now_ms + REST_UNKNOWN_MS,
+    }
+}
+
+/// The accounts a bot runs on, in the order it tries them: its own (the server's sign-in when it names none), then
+/// its backups.
+pub fn chain(bot: &protocol::Bot) -> Vec<String> {
+    let mut out = vec![bot.account.clone().filter(|a| !a.is_empty()).unwrap_or_else(|| DEFAULT_ACCOUNT.to_owned())];
+    for b in &bot.backup_accounts {
+        if !out.contains(b) {
+            out.push(b.clone());
+        }
+    }
+    out
+}
+
+/// The account a turn of `bot` starts on: the first of its chain that does not rest; its own when all of them do, as
+/// one of them may have recovered early.
+pub fn start_account(resting: &Resting, bot: &protocol::Bot, now_ms: i64) -> String {
+    let chain = chain(bot);
+    let free = chain.iter().find(|a| !resting.is_resting(a, now_ms));
+    free.or(chain.first()).cloned().unwrap_or_else(|| DEFAULT_ACCOUNT.to_owned())
+}
+
+/// What is known of one turn's attempts, for the runner to decide whether it may run again.
+#[derive(Debug, Default)]
+pub struct Attempt {
+    /// What the person (or routine, or bot) asked, before any note about the chat was put in front of it.
+    pub plain: String,
+    /// What the first run was sent: sent again, as it was, when another account runs the turn.
+    pub sent: String,
+    /// The newest saved message is the one being sent, so a recap of the chat leaves it out.
+    pub person: bool,
+    /// The turn called a tool or wrote one of the steps it takes: running it again could do it twice.
+    pub acted: bool,
+    /// A person asked the turn to stop.
+    pub stopped: bool,
+    trouble: Option<Trouble>,
+    /// The accounts the turn ran on, so none runs it twice.
+    pub tried: Vec<String>,
+    /// The account it runs on now; none for an engine without accounts.
+    pub current: Option<String>,
+    /// The turn runs on the fallback model; its failure is the last.
+    pub fell_back: bool,
+    first_failure: Option<String>,
+}
+
+impl Attempt {
+    pub fn new(plain: &str, sent: &str, person: bool, account: Option<String>) -> Self {
+        Attempt { plain: plain.to_owned(), sent: sent.to_owned(), person, tried: account.iter().cloned().collect(), current: account, ..Default::default() }
+    }
+
+    /// Notes what an event of the turn tells: a step taken, or why the turn is about to fail.
+    pub fn see(&mut self, event: &Event) {
+        match event {
+            Event::ToolStarted { .. } | Event::ToolTitled { .. } | Event::ToolEnded { .. } => self.acted = true,
+            Event::Trouble(t) => self.trouble = Some(*t),
+            _ => {}
+        }
+    }
+}
+
+/// What to do with a turn that failed.
+#[derive(Debug, PartialEq)]
+pub enum Step {
+    Fail,
+    /// Run the same prompt again on this account, in the same session.
+    Account(String),
+    /// Run it once on the fallback model.
+    Fallback,
+}
+
+/// What the decision besides the turn's own record depends on.
+pub struct Options<'a> {
+    /// The bot's accounts; only for a Claude bot.
+    pub chain: Option<&'a [String]>,
+    pub resting: &'a Resting,
+    pub now_ms: i64,
+    /// The server's fallback model.
+    pub fallback: Option<&'a str>,
+    /// The model that just failed.
+    pub failed_model: &'a str,
+    /// The bot's spending limit stopped the turn, which no other account or model would change.
+    pub cut: bool,
+}
+
+/// Decides from what is known.
+pub fn decide(a: &Attempt, kind: Kind, o: &Options) -> Step {
+    if a.acted || a.stopped || o.cut {
+        return Step::Fail;
+    }
+    if kind.is_about_account()
+        && let Some(next) = o.chain.and_then(|c| c.iter().find(|k| !a.tried.contains(k) && !o.resting.is_resting(k, o.now_ms)))
+    {
+        return Step::Account(next.clone());
+    }
+    if !a.fell_back && kind.allows_fallback() && o.fallback.is_some_and(|f| !f.is_empty() && f != o.failed_model) {
+        return Step::Fallback;
+    }
+    Step::Fail
+}
+
+/// What the runner does next with a turn that failed with `why`.
+pub enum Recovery {
+    /// The failure stands; it is saved as it is.
+    Pass,
+    /// The turn failed on the fallback model too, or the fallback could not start: this text is the failure.
+    Failed(String),
+    /// Run the prompt again on this account.
+    Account(String),
+    /// Run it on the fallback model: the chat as that run sees it (another engine and session), and its prompt.
+    Fallback { row: Box<ChatRow>, text: String, line: String },
+}
+
+fn reason(kind: Kind, locale: i18n::Locale) -> String {
+    let key = match kind {
+        Kind::Limit | Kind::Other => Key::TroubleLimit,
+        Kind::Auth => Key::TroubleAuth,
+        Kind::Billing => Key::TroubleBilling,
+        Kind::Overloaded => Key::TroubleOverloaded,
+        Kind::ModelGone => Key::TroubleModelGone,
+    };
+    Text::from(key).render(locale)
+}
+
+/// Decides what follows a failed turn of `chat`, makes what has to be settled before another run (the failing account
+/// rests, what the turn wrote so far is dropped, a line in the chat tells of the move) and says what to run. `model`
+/// is the model the failed run used; `cut` says the bot's spending limit stopped the turn.
+pub async fn recover(app: &App, chat: &ChatRow, a: &mut Attempt, why: &str, cut: bool, model: &str) -> Recovery {
+    if a.fell_back {
+        let fallback = crate::usage::setting(app, "fallback_model").await.ok().flatten().unwrap_or_default();
+        let first = a.first_failure.take().unwrap_or_default();
+        return Recovery::Failed(Text::with(Key::FallbackAlsoFailed, [("why", first), ("model", fallback), ("fallback", why.to_owned())]).render(i18n::Locale::En));
+    }
+    let seen = a.trouble.take().unwrap_or_else(|| classify(why));
+    if cut || seen.kind == Kind::Other {
+        return Recovery::Pass;
+    }
+    let now = crate::now_ms();
+    let claude = chat.engine == "claude";
+    if claude && seen.kind.is_about_account() && let Some(current) = &a.current {
+        app.runners.resting.rest(current, rest_until(now, seen.resets_at));
+        tracing::info!(chat = chat.id, account = current, kind = ?seen.kind, "an AI account rests");
+    }
+    let accounts = claude.then(|| chain(&chat.bot));
+    let fallback = crate::usage::setting(app, "fallback_model").await.ok().flatten().map(|f| f.trim().to_owned());
+    let step = decide(a, seen.kind, &Options { chain: accounts.as_deref(), resting: &app.runners.resting, now_ms: now, fallback: fallback.as_deref(), failed_model: model, cut });
+    let locale = app.locale_of(&chat.owner);
+    match step {
+        Step::Fail => Recovery::Pass,
+        Step::Account(next) => {
+            let label = crate::ai_accounts::label_of(app, &next, locale).await;
+            let bot = chat.bot.name.trim().to_owned();
+            let line = Text::with(Key::AccountMoved, [("bot", bot), ("label", label), ("reason", reason(seen.kind, locale))]).render(locale);
+            a.tried.push(next.clone());
+            a.current = Some(next.clone());
+            drop_partial_and_say(app, chat, &line).await;
+            Recovery::Account(next)
+        }
+        Step::Fallback => {
+            let Some(fallback) = fallback else { return Recovery::Pass };
+            match crate::fallback::prepare(app, chat, &fallback, &a.plain, a.person).await {
+                Ok((row, text)) => {
+                    a.fell_back = true;
+                    a.first_failure = Some(why.to_owned());
+                    // The chat is told once the fallback has started, so a line never says an answer came from a model
+                    // that did not run.
+                    let line = Text::with(Key::FallbackUsed, [("model", fallback), ("reason", reason(seen.kind, locale))]).render(locale);
+                    drop_partial(app, chat).await;
+                    Recovery::Fallback { row: Box::new(row), text, line }
+                }
+                Err(unavailable) => {
+                    let text = Text::with(Key::FallbackUnavailable, [("model", fallback), ("why", unavailable)]).render(i18n::Locale::En);
+                    Recovery::Failed(format!("{why}\n\n{text}"))
+                }
+            }
+        }
+    }
+}
+
+/// Drops the words the failed run wrote and says in the chat what happens next.
+async fn drop_partial_and_say(app: &App, chat: &ChatRow, line: &str) {
+    drop_partial(app, chat).await;
+    say(app, chat, line).await;
+}
+
+async fn drop_partial(app: &App, chat: &ChatRow) {
+    if let Err(e) = app.hub.reset_turn(&chat.id).await {
+        tracing::error!(chat = chat.id, "cannot drop what a failed run wrote: {e:#}");
+    }
+}
+
+pub async fn say(app: &App, chat: &ChatRow, line: &str) {
+    if let Err(e) = app.hub.add_system_message(&chat.id, line).await {
+        tracing::error!(chat = chat.id, "cannot tell the chat that the turn runs again: {e:#}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn accounts(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn opts<'a>(chain: Option<&'a [String]>, resting: &'a Resting, now_ms: i64, fallback: Option<&'a str>, cut: bool) -> Options<'a> {
+        Options { chain, resting, now_ms, fallback, failed_model: "m", cut }
+    }
+
+    fn attempt(on: &str) -> Attempt {
+        Attempt::new("hi", "hi", true, Some(on.into()))
+    }
+
+    #[test]
+    fn a_limited_turn_moves_to_the_next_account_that_rests_not() {
+        let resting = Resting::default();
+        let chain = accounts(&["default", "a", "b"]);
+        resting.rest("a", 2000);
+        let step = decide(&attempt("default"), Kind::Limit, &opts(Some(&chain), &resting, 1000, None, false));
+        assert_eq!(step, Step::Account("b".into()));
+        // Once a's rest is over it is tried again.
+        let step = decide(&attempt("default"), Kind::Limit, &opts(Some(&chain), &resting, 3000, None, false));
+        assert_eq!(step, Step::Account("a".into()));
+    }
+
+    #[test]
+    fn a_turn_that_acted_or_was_stopped_never_runs_again() {
+        let resting = Resting::default();
+        let chain = accounts(&["default", "a"]);
+        let mut acted = attempt("default");
+        acted.see(&Event::ToolStarted { id: "1".into(), name: "Bash".into() });
+        assert_eq!(decide(&acted, Kind::Limit, &opts(Some(&chain), &resting, 0, Some("openai/gpt"), false)), Step::Fail);
+        let mut stopped = attempt("default");
+        stopped.stopped = true;
+        assert_eq!(decide(&stopped, Kind::Limit, &opts(Some(&chain), &resting, 0, Some("openai/gpt"), false)), Step::Fail);
+        assert_eq!(decide(&attempt("default"), Kind::Limit, &opts(Some(&chain), &resting, 0, Some("openai/gpt"), true)), Step::Fail, "a spending limit is not a provider's");
+    }
+
+    #[test]
+    fn an_account_is_tried_once_and_the_fallback_follows_when_none_is_left() {
+        let resting = Resting::default();
+        let chain = accounts(&["default", "a"]);
+        let mut a = attempt("default");
+        a.tried.push("a".into());
+        assert_eq!(decide(&a, Kind::Limit, &opts(Some(&chain), &resting, 0, Some("openai/gpt-5"), false)), Step::Fallback);
+        assert_eq!(decide(&a, Kind::Limit, &opts(Some(&chain), &resting, 0, Some("m"), false)), Step::Fail, "the model that failed is no fallback");
+        assert_eq!(decide(&a, Kind::Limit, &opts(Some(&chain), &resting, 0, None, false)), Step::Fail);
+        a.fell_back = true;
+        assert_eq!(decide(&a, Kind::Limit, &opts(Some(&chain), &resting, 0, Some("openai/gpt-5"), false)), Step::Fail, "the fallback runs once");
+    }
+
+    #[test]
+    fn an_overloaded_provider_goes_to_the_fallback_not_to_another_account() {
+        let resting = Resting::default();
+        let chain = accounts(&["default", "a"]);
+        assert_eq!(decide(&attempt("default"), Kind::Overloaded, &opts(Some(&chain), &resting, 0, Some("openai/gpt-5"), false)), Step::Fallback);
+        assert_eq!(decide(&attempt("default"), Kind::Other, &opts(Some(&chain), &resting, 0, Some("openai/gpt-5"), false)), Step::Fail);
+        // A bot not on Claude has no accounts to move to.
+        assert_eq!(decide(&attempt("x"), Kind::Limit, &opts(None, &resting, 0, Some("openai/gpt-5"), false)), Step::Fallback);
+    }
+
+    #[test]
+    fn a_resting_account_is_skipped_at_the_start_of_a_turn() {
+        let resting = Resting::default();
+        let bot = protocol::Bot { account: Some("own".into()), backup_accounts: accounts(&["default", "b"]), ..Default::default() };
+        assert_eq!(start_account(&resting, &bot, 0), "own");
+        resting.rest("own", 10_000);
+        assert_eq!(start_account(&resting, &bot, 0), "default");
+        resting.rest("default", 10_000);
+        resting.rest("b", 10_000);
+        assert_eq!(start_account(&resting, &bot, 0), "own", "when all rest, the bot's own is tried again");
+        assert_eq!(start_account(&resting, &bot, 10_001), "own");
+        assert_eq!(start_account(&resting, &protocol::Bot::default(), 0), "default");
+    }
+
+    #[test]
+    fn a_reset_time_sets_the_rest_and_an_unknown_one_is_an_hour() {
+        assert_eq!(rest_until(1_000_000, Some(2_000)), 2_000_000 + REST_GRACE_MS);
+        assert_eq!(rest_until(5_000_000, Some(2_000)), 5_000_000 + REST_UNKNOWN_MS, "a reset time already past says nothing");
+        assert_eq!(rest_until(5_000_000, None), 5_000_000 + REST_UNKNOWN_MS);
+    }
+
+    #[test]
+    fn events_tell_whether_the_turn_acted() {
+        let mut a = attempt("default");
+        for event in [Event::Text("hello".into()), Event::Thought("hm".into())] {
+            a.see(&event);
+        }
+        assert!(!a.acted, "words are no steps");
+        a.see(&Event::ToolStarted { id: "1".into(), name: "Bash".into() });
+        assert!(a.acted);
+    }
+}

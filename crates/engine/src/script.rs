@@ -11,7 +11,9 @@
 //! token per character and costs a cent, or what follows `spend ` (`spend 2.5`). `permit Bash "git status"` (or `permit Edit
 //! "src/a.rs"`) asks the chat's permission gate for that step mid-turn and writes back what it decided; without a gate
 //! the step is allowed, as an agent with full access would have it. `spending 0.5` tells halfway that the turn has spent
-//! that much so far.
+//! that much so far. `which account` answers `account: <key>, credential: <kind>` of the account the chat's agent was
+//! started on (`default`, `sign-in` for the server's own sign-in). `limit-on:<key>` ends the turn failed with a usage
+//! limit when it runs on that account, after whatever else it did, so a turn that acted can be told from one that did not.
 
 use crate::{Decision, End, Event, Gate, ModelUsage, PermissionRequest, Usage};
 use std::collections::VecDeque;
@@ -27,6 +29,8 @@ pub struct Script {
     held: Option<Held>,
     /// The model the turns run on, for `which model` to answer.
     model: Option<String>,
+    /// The account the turns run on, as its key and the kind of credential (`sign-in` for the default).
+    account: Option<(String, String)>,
 }
 
 struct Held {
@@ -62,6 +66,12 @@ impl Script {
         self
     }
 
+    /// A script that says it ran on the account `key` with a credential of `kind` when asked `which account`.
+    pub fn with_account(mut self, account: Option<(String, String)>) -> Self {
+        self.account = account;
+        self
+    }
+
     pub async fn start_turn(&mut self, text: &str) -> anyhow::Result<()> {
         anyhow::ensure!(!self.running, "a turn is already running");
         self.running = true;
@@ -80,6 +90,11 @@ impl Script {
         } else if asked.contains("recall") {
             // Everything the session was told, with the @ of a mention made harmless so it does not reach another bot.
             text.replace('@', "(at)")
+        } else if text.contains("which account") {
+            match &self.account {
+                Some((key, kind)) => format!("account: {key}, credential: {kind}"),
+                None => "account: none".to_owned(),
+            }
         } else if text.contains("which model") {
             format!("model: {}", self.model.as_deref().unwrap_or("none"))
         } else if text.contains("hush") {
@@ -133,7 +148,14 @@ impl Script {
                 ..Default::default()
             }],
         }));
-        let end = if text.contains("fail") { End::Failed("The script was asked to fail.".into()) } else { End::Done };
+        let limited = self.account.as_ref().is_some_and(|(key, _)| text.contains(&format!("limit-on:{key}")));
+        let end = if limited {
+            End::Failed("You've hit your limit · resets 3pm".into())
+        } else if text.contains("fail") {
+            End::Failed("The script was asked to fail.".into())
+        } else {
+            End::Done
+        };
         self.queue.push_back(Event::Ended(end));
         if let (Some(mark), Some(request)) = (mark, step) {
             let tail = self.queue.split_off(mark);
@@ -217,7 +239,7 @@ mod tests {
             match s.next_event().await.unwrap() {
                 Event::Text(t) => text.push_str(&t),
                 Event::ToolStarted { .. } => tools += 1,
-                Event::ToolEnded { .. } | Event::ToolTitled { .. } | Event::Thought(_) | Event::Spent(_) => {}
+                Event::ToolEnded { .. } | Event::ToolTitled { .. } | Event::Thought(_) | Event::Spent(_) | Event::Trouble(_) => {}
                 Event::Usage(u) => assert_eq!(u.models[0].cost_usd, Some(0.01)),
                 Event::Ended(end) => {
                     assert_eq!(end, End::Done);

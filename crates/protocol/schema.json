@@ -1190,6 +1190,20 @@
           },
           "description": "What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins."
         },
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The server-wide AI account a Claude bot runs on (an id from `GET /api/accounts`); none for the server's own\nsign-in."
+        },
+        "backupAccounts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Accounts it moves to, in this order, when its own hits a limit; at most five. `default` names the server's\nown sign-in."
+        },
         "owner": {
           "type": [
             "string",
@@ -3850,6 +3864,25 @@
           },
           "description": "Replaces the bot's always-ask rules. The owner's alone.",
           "default": null
+        },
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The account a Claude bot runs on; empty for the server's own sign-in. The owner's alone.",
+          "default": null
+        },
+        "backupAccounts": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Replaces the accounts the bot moves to when its own hits a limit (five at most). The owner's alone.",
+          "default": null
         }
       },
       "description": "`PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`, `color`,\n`description`, `instructions` and `model`."
@@ -5926,6 +5959,11 @@
           ],
           "format": "double",
           "default": null
+        },
+        "fallbackModel": {
+          "type": "string",
+          "description": "`provider/model` (as a codezal bot's model is written) that answers a turn when a bot's own account or model\ncannot, on the bot owner's key for that provider; empty for none.",
+          "default": ""
         }
       },
       "required": [
@@ -5957,6 +5995,14 @@
             "null"
           ],
           "format": "double",
+          "default": null
+        },
+        "fallbackModel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Empty removes the fallback model.",
           "default": null
         }
       },

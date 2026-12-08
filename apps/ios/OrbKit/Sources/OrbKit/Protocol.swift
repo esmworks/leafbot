@@ -799,12 +799,18 @@ public struct Bot: Codable, Sendable, Equatable {
     public var allowRules: [String]?
     /// What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins.
     public var askRules: [String]?
+    /// The server-wide AI account a Claude bot runs on (an id from `GET /api/accounts`); none for the server's own
+    /// sign-in.
+    public var account: String?
+    /// Accounts it moves to, in this order, when its own hits a limit; at most five. `default` names the server's
+    /// own sign-in.
+    public var backupAccounts: [String]?
     /// The person whose bot it is; someone else's for a bot shared with the person.
     public var owner: String?
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -829,6 +835,8 @@ public struct Bot: Codable, Sendable, Equatable {
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
+        self.account = account
+        self.backupAccounts = backupAccounts
         self.owner = owner
         self.shares = shares
     }
@@ -2665,8 +2673,12 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var allowRules: [String]?
     /// Replaces the bot's always-ask rules. The owner's alone.
     public var askRules: [String]?
+    /// The account a Claude bot runs on; empty for the server's own sign-in. The owner's alone.
+    public var account: String?
+    /// Replaces the accounts the bot moves to when its own hits a limit (five at most). The owner's alone.
+    public var backupAccounts: [String]?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2690,6 +2702,8 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
+        self.account = account
+        self.backupAccounts = backupAccounts
     }
 }
 
@@ -3917,11 +3931,15 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     public var timezone: String
     public var dailyLimitUsd: Double?
     public var monthlyLimitUsd: Double?
+    /// `provider/model` (as a codezal bot's model is written) that answers a turn when a bot's own account or model
+    /// cannot, on the bot owner's key for that provider; empty for none.
+    public var fallbackModel: String?
 
-    public init(timezone: String, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil) {
+    public init(timezone: String, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil) {
         self.timezone = timezone
         self.dailyLimitUsd = dailyLimitUsd
         self.monthlyLimitUsd = monthlyLimitUsd
+        self.fallbackModel = fallbackModel
     }
 }
 
@@ -3931,11 +3949,14 @@ public struct EditServerSettings: Codable, Sendable, Equatable {
     public var timezone: String?
     public var dailyLimitUsd: Double?
     public var monthlyLimitUsd: Double?
+    /// Empty removes the fallback model.
+    public var fallbackModel: String?
 
-    public init(timezone: String? = nil, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil) {
+    public init(timezone: String? = nil, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil) {
         self.timezone = timezone
         self.dailyLimitUsd = dailyLimitUsd
         self.monthlyLimitUsd = monthlyLimitUsd
+        self.fallbackModel = fallbackModel
     }
 }
 

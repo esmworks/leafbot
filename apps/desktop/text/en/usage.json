@@ -44,5 +44,7 @@
   "usage_unpriced.other": "{{count}} without cost",
   "usage_unpriced_of.one": "{{count}} of them has an unknown cost",
   "usage_unpriced_of.other": "{{count}} of them have an unknown cost",
-  "usage_zone": "Time zone (e.g. Europe/Istanbul)"
+  "usage_zone": "Time zone (e.g. Europe/Istanbul)",
+  "usage_fallback_model": "Fallback model",
+  "usage_fallback_hint": "provider/model, for example openai/gpt-5. When a bot's account or model cannot answer, that one turn runs on this model with the bot owner's key for the provider. Empty for none."
 }

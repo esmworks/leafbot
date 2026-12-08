@@ -214,7 +214,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::Profile => profile(s, p),
         Tab::General => general(s, p),
         Tab::Providers => providers(s, p),
-        Tab::Subscriptions => crate::subscriptions::section(s, p),
+        Tab::Subscriptions => crate::subscriptions::section(s, p).into_iter().chain(crate::accounts::section(s, p)).collect(),
         Tab::Memory => memory(s, p),
         Tab::Connections => crate::connect::connections(s, p),
         Tab::Vault => crate::vault_logins::view(s, p).into_iter().chain(crate::connect::vault(s, p)).collect(),
@@ -1212,7 +1212,10 @@ impl Host {
         self.said = None;
         match tab {
             Tab::Usage => self.load_usage(),
-            Tab::Subscriptions => self.load_subscriptions(),
+            Tab::Subscriptions => {
+                self.load_subscriptions();
+                self.load_accounts();
+            }
             Tab::Connections => self.load_connections(),
             Tab::Vault => self.load_vault(),
             Tab::Notices => self.load_push(),

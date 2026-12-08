@@ -20,6 +20,8 @@ pub const MIN_APP: &str = "0.1.0";
 pub const WS_PATH: &str = "/api/ws";
 
 /// From the server to a client, over the WebSocket.
+// A bot is the largest of the messages and most are bots or chats; boxing it would change every place that reads one.
+#[allow(clippy::large_enum_variant)]
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(tag = "type", rename_all_fields = "camelCase")]
 pub enum ServerMsg {
@@ -492,6 +494,14 @@ pub struct Bot {
     /// What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ask_rules: Vec<String>,
+    /// The server-wide AI account a Claude bot runs on (an id from `GET /api/accounts`); none for the server's own
+    /// sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Accounts it moves to, in this order, when its own hits a limit; at most five. `default` names the server's
+    /// own sign-in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub backup_accounts: Vec<String>,
     /// The person whose bot it is; someone else's for a bot shared with the person.
     #[serde(default)]
     pub owner: Option<String>,
@@ -720,6 +730,12 @@ pub struct UpdateBot {
     /// Replaces the bot's always-ask rules. The owner's alone.
     #[serde(default)]
     pub ask_rules: Option<Vec<String>>,
+    /// The account a Claude bot runs on; empty for the server's own sign-in. The owner's alone.
+    #[serde(default)]
+    pub account: Option<String>,
+    /// Replaces the accounts the bot moves to when its own hits a limit (five at most). The owner's alone.
+    #[serde(default)]
+    pub backup_accounts: Option<Vec<String>>,
 }
 
 /// `GET /api/browser`: whether this server can run the browsers bots are given, and which program it would use.
@@ -1699,12 +1715,14 @@ pub fn schema() -> serde_json::Value {
 }
 
 pub mod account;
+pub mod ai_account;
 pub mod computer;
 pub mod library;
 pub mod spaces;
 pub mod subscription;
 pub mod swift;
 
+pub use ai_account::{AiAccount, DEFAULT_ACCOUNT, EditAiAccount, NewAiAccount};
 pub use computer::{ComputerControl, ComputerPhase, ComputerState};
 pub use library::{Library, LibraryItem, LibraryKind};
 pub use spaces::{AnswerSpaceRequest, JoinState, Joined, SetSpaceMembers, SpaceKind};
@@ -3149,6 +3167,10 @@ pub struct ServerSettings {
     pub daily_limit_usd: Option<f64>,
     #[serde(default)]
     pub monthly_limit_usd: Option<f64>,
+    /// `provider/model` (as a codezal bot's model is written) that answers a turn when a bot's own account or model
+    /// cannot, on the bot owner's key for that provider; empty for none.
+    #[serde(default)]
+    pub fallback_model: String,
 }
 
 /// `PATCH /api/settings`: only what is given changes. A limit of 0 removes it; an empty time zone goes back to the
@@ -3162,6 +3184,9 @@ pub struct EditServerSettings {
     pub daily_limit_usd: Option<f64>,
     #[serde(default)]
     pub monthly_limit_usd: Option<f64>,
+    /// Empty removes the fallback model.
+    #[serde(default)]
+    pub fallback_model: Option<String>,
 }
 
 /// `GET /api/bots/{bot}/limits` and `GET /api/people/{person}/limits`: the limits and what was spent against

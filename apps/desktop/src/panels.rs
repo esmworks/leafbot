@@ -83,6 +83,8 @@ pub struct BotPanel {
     pub advanced: bool,
     /// How hard its model thinks, one of [`protocol::EFFORTS`]; none leaves it to the model.
     pub effort: Option<String>,
+    /// The Claude account it runs on and its backups.
+    pub accounts: crate::accounts::BotAccounts,
     /// A bot being made asks before a step; one that exists sends its mode as it is picked.
     pub ask_first: bool,
     /// Which of the page's lists is open.
@@ -193,6 +195,8 @@ pub struct Settings {
     pub connect: crate::connect::Connect,
     /// The server's sign-ins to the subscriptions.
     pub subs: crate::subscriptions::Subs,
+    /// The Claude accounts besides the server's own sign-in.
+    pub accounts: crate::accounts::Accounts,
 }
 
 /// What a panel's request brought back.
@@ -316,6 +320,8 @@ pub enum Loaded {
     MeetingsPoll,
     Subscriptions(Vec<protocol::subscription::Subscription>),
     SubscriptionsPoll,
+    Accounts(Vec<protocol::AiAccount>),
+    AccountFailed(String),
     /// A subscription's request failed: why.
     SubscriptionFailed(String),
     /// A bot's open follow-ups.
@@ -515,6 +521,8 @@ impl Host {
             Loaded::MeetingsPoll => self.meetings_poll(),
             Loaded::Subscriptions(list) => self.subscriptions_loaded(list),
             Loaded::SubscriptionsPoll => self.subscriptions_poll(),
+            Loaded::Accounts(list) => self.accounts_loaded(list),
+            Loaded::AccountFailed(why) => self.account_failed(why),
             Loaded::SubscriptionFailed(why) => self.subscription_failed(why),
             Loaded::FollowUps(bot, list) => {
                 if self.bot_panel.bot == bot {
@@ -576,6 +584,7 @@ impl Host {
             instructions_url: edit(bot.instructions_doc.as_ref().map_or("", |d| d.url.as_str())),
             model: edit(bot.model.as_deref().unwrap_or("")),
             effort: bot.effort.clone(),
+            accounts: crate::accounts::BotAccounts::of(bot),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
             shares: bot.shares.clone(),
             avatar_tab,
@@ -587,6 +596,7 @@ impl Host {
         self.model_menu = None;
         self.said = None;
         self.load_notes(Some(id.to_owned()));
+        self.load_accounts();
         self.load_bot_limits(id.to_owned());
         self.load_telegram(id.to_owned());
         self.load_computer_status(id.to_owned());

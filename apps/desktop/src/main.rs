@@ -43,6 +43,7 @@ mod leafbot_import;
 mod links;
 mod updates;
 mod notices;
+mod accounts;
 mod actions;
 mod arriving;
 mod apps;

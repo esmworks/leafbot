@@ -513,6 +513,8 @@ mod tests {
             approval: None,
             allow_rules: vec![],
             ask_rules: vec![],
+            account: None,
+            backup_accounts: vec![],
         }
     }
 
