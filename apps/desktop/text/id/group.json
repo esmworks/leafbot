@@ -22,7 +22,6 @@
   "group_new": "Obrolan grup baru",
   "group_no_people": "Tidak ada orang lain di server; orang dapat ditambahkan di Pengaturan > Orang. Anda juga dapat membuat grup berisi bot saja.",
   "group_owner": "pemilik",
-  "group_panel_hint": "Tulis @Nama dalam pesan untuk memilih bot yang menjawab. Pesan yang tidak menyebut siapa pun tidak dijawab siapa pun, kecuali obrolan hanya punya satu bot.",
   "group_people": "Orang",
   "group_people_hint": "Mereka melihat obrolan dan menulis di dalamnya; mereka tidak dapat menambah atau menghapus bot.",
   "group_readonly": "Hanya orang yang memulai obrolan yang mengubah anggotanya.",

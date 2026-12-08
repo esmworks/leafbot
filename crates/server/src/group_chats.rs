@@ -1,6 +1,9 @@
-//! Group chats: one chat with several bots and several people. Writing `@Name` picks the bot that answers; a message
-//! naming no bot is answered by nobody, unless the chat has exactly one bot. A bot's answer may `@` another bot of the
-//! chat, which then answers, up to [`MAX_HOPS`] bots in a row without a person's message in between.
+//! Group chats: one chat with several bots and several people. Writing `@Name` picks the bot that answers, and
+//! `@everyone` (or `@herkes`) asks every bot. A message naming no bot is offered to every bot of the chat, one after
+//! another in their order, each reading what those before it said: a bot answers it only when it concerns it or it has
+//! something to add, and otherwise answers [`QUIET`], which nobody sees. When every bot before it stayed quiet the
+//! last one answers, so a person is not left unanswered. A bot's answer may `@` another bot of the chat, which then
+//! answers, up to [`MAX_HOPS`] bots in a row without a person's message in between.
 //!
 //! One runner serves the whole chat and runs one turn at a time, so the chat has one running turn like any chat (live
 //! text, stop, and the change log all keep working), while each bot has an agent session of its own in it. A session
@@ -41,18 +44,42 @@ const TOLD_MAX: usize = 4_000;
 pub const BOTS_MAX: usize = 8;
 pub const PEOPLE_MAX: usize = 50;
 
+/// What a bot answers to stay quiet: the answer is taken out of the chat, so nobody sees it.
+pub const QUIET: &str = crate::routines::QUIET;
+/// The words after `@` that ask every bot of the chat.
+const EVERYONE: [&str; 6] = ["everyone", "all", "herkes", "herkese", "hepiniz", "hepinize"];
+
 /// What every bot of a group chat is told about it, after its own instructions.
 pub const RULES: &str = "You are in a group chat with several people and other bots; each message is labelled with who wrote it. \
-Answer when a message is written to you (it says so), and answer the person or bot who wrote it. To hand a question to \
-another bot of the chat, write its name with an @ in your answer, as @Name; that bot answers next. Hand over only when \
-it helps, since hand-overs stop after a few in a row. In this chat you have no memory or notes, no accounts and none of \
-the chat app's own tools; what you know of the people is only what is said here. Say so if someone asks for more.";
+Answer the person or bot who wrote to you. When a message names no one and is offered to every bot, answer only when it \
+concerns you or you have something useful to add that the others have not said; otherwise answer with only NO_REPLY, \
+which nobody sees. Do not repeat what another bot already said. To hand a question to another bot of the chat, write its \
+name with an @ in your answer, as @Name; that bot answers next. Hand over only when it helps, since hand-overs stop \
+after a few in a row. In this chat you have no memory or notes, no accounts and none of the chat app's own tools; what \
+you know of the people is only what is said here. Say so if someone asks for more.";
+
+/// How a bot was asked to answer, which decides whether it may stay quiet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// The message names it: it answers.
+    Named,
+    /// The message asks every bot (`@everyone`): it answers.
+    Everyone,
+    /// The message names no bot: it answers when it has something to say, else [`QUIET`].
+    Open,
+}
 
 /// The bots of `bots` (id and name) that `text` names with `@Name`, in the order named. A name matches without regard
 /// to case, also for Turkish letters (`@ışık` and `@Işık`), must be followed by something that cannot continue a name,
 /// and must not sit inside a word (an address is not a mention); of several bots whose names begin the same, the
 /// longest wins.
 pub fn mentioned(text: &str, bots: &[(String, String)]) -> Vec<String> {
+    scan(text, bots).0
+}
+
+/// [`mentioned`], and whether `text` also asks every bot with `@everyone` or one of its other words. A bot's name wins
+/// over those words, so a bot called "Herkes" is still named.
+fn scan(text: &str, bots: &[(String, String)]) -> (Vec<String>, bool) {
     fn fold(c: char) -> char {
         match c {
             'ı' | 'İ' | 'I' => 'i',
@@ -65,7 +92,9 @@ pub fn mentioned(text: &str, bots: &[(String, String)]) -> Vec<String> {
     let chars: Vec<char> = text.chars().map(fold).collect();
     let mut names: Vec<(Vec<char>, &str)> = bots.iter().map(|(id, name)| (name.trim().chars().map(fold).collect::<Vec<_>>(), id.as_str())).filter(|(n, _)| !n.is_empty()).collect();
     names.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
+    let everyone: Vec<Vec<char>> = EVERYONE.iter().map(|w| w.chars().collect()).collect();
     let mut found: Vec<String> = vec![];
+    let mut all = false;
     let mut i = 0;
     while let Some(&c) = chars.get(i) {
         if c == '@' && i.checked_sub(1).and_then(|j| chars.get(j)).is_none_or(|p| !word(*p)) {
@@ -78,19 +107,41 @@ pub fn mentioned(text: &str, bots: &[(String, String)]) -> Vec<String> {
                 i += 1 + name.len();
                 continue;
             }
+            if let Some(w) = everyone.iter().find(|w| rest.starts_with(w) && rest.get(w.len()).is_none_or(|c| !word(*c))) {
+                all = true;
+                i += 1 + w.len();
+                continue;
+            }
         }
         i += 1;
     }
-    found
+    (found, all)
 }
 
-/// Who answers a message of a person: the bots it names, or the one bot of a chat with only one.
-pub fn addressed(text: &str, bots: &[(String, String)]) -> Vec<String> {
-    let named = mentioned(text, bots);
-    match bots {
-        [only] if named.is_empty() => vec![only.0.clone()],
-        _ => named,
+/// Who answers a message of a person, and how: every bot of the chat in its order when it asks everyone, the bots it
+/// names, or, naming none, every bot in its order, each free to stay quiet. A chat of one bot has it answer.
+pub fn addressed(text: &str, bots: &[(String, String)]) -> Vec<(String, Ask)> {
+    let (named, everyone) = scan(text, bots);
+    let all = |ask| bots.iter().map(|(id, _)| (id.clone(), ask)).collect();
+    if everyone {
+        all(Ask::Everyone)
+    } else if !named.is_empty() {
+        named.into_iter().map(|id| (id, Ask::Named)).collect()
+    } else if bots.len() == 1 {
+        all(Ask::Named)
+    } else {
+        all(Ask::Open)
     }
+}
+
+/// True for an answer that is only [`QUIET`], give or take spaces and a full stop.
+pub fn is_quiet(text: &str) -> bool {
+    text.trim().trim_end_matches('.') == QUIET
+}
+
+/// True while text streaming in may still turn out to be [`QUIET`], so it is held back.
+fn may_be_quiet(text: &str) -> bool {
+    QUIET.starts_with(text.trim())
 }
 
 fn failure(status: axum::http::StatusCode, code: protocol::ErrorCode, why: impl Into<i18n::Text>) -> Failure {
@@ -201,6 +252,8 @@ struct Turn {
     chain: String,
     /// Who wrote that message: every bot of the run must be one they may use.
     author: String,
+    /// How it was asked: an open turn may stay quiet.
+    ask: Ask,
 }
 
 /// A bot's agent in the chat, kept between its turns.
@@ -216,6 +269,16 @@ struct Running {
     depth: u32,
     chain: String,
     author: String,
+    /// Text held back while it may still be [`QUIET`].
+    held: String,
+    /// Whether the turn's text is going out to the chat, so nothing more is held.
+    shown: bool,
+}
+
+impl Running {
+    fn of(turn: Turn) -> Self {
+        Running { bot: turn.bot, depth: turn.depth, chain: turn.chain, author: turn.author, held: String::new(), shown: false }
+    }
 }
 
 pub fn boxed_run(app: Arc<App>, chat: ChatRow, rx: mpsc::UnboundedReceiver<Command>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
@@ -227,15 +290,24 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
     let mut queue: VecDeque<Turn> = VecDeque::new();
     let mut running: Option<Running> = None;
     let mut said_limit: Option<String> = None;
+    // The person's messages some bot has answered, so the last bot offered one of them knows whether it is left to it.
+    let mut spoke: std::collections::HashSet<String> = std::collections::HashSet::new();
     // Keeps the running turn to its bot's limit on one turn.
     let mut watch = crate::turn_limit::Watch::default();
     let idle = app.config.idle_close;
     loop {
+        if running.is_none() && queue.is_empty() {
+            spoke.clear();
+        }
         if running.is_none()
-            && let Some(turn) = queue.pop_front()
+            && let Some(mut turn) = queue.pop_front()
         {
+            // The last bot offered a message every bot before it let pass answers it: a person is not left unanswered.
+            if turn.ask == Ask::Open && !spoke.contains(&turn.chain) && !queue.iter().any(|t| t.chain == turn.chain && t.ask == Ask::Open) {
+                turn.ask = Ask::Named;
+            }
             match begin(&app, &room, &mut open, &turn).await {
-                Ok(()) => running = Some(Running { bot: turn.bot, depth: turn.depth, chain: turn.chain, author: turn.author }),
+                Ok(()) => running = Some(Running::of(turn)),
                 Err(why) => tracing::info!(chat = room.id, bot = turn.bot, "a bot does not answer in the group chat: {why}"),
             }
         }
@@ -245,12 +317,12 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
                     let Author::Person { id: author, .. } = &message.author else { continue };
                     let bots = bots_of(&app, &room.id).await;
                     let text = text_of(&message);
-                    for bot in addressed(&text, &bots) {
+                    for (bot, ask) in addressed(&text, &bots) {
                         // A share taken back since the person joined: that bot no longer answers them.
                         if app.hub.use_of(author, &bot).is_none() {
                             continue;
                         }
-                        if !enqueue(&app, &room, &mut queue, Turn { bot, chain: message.id.clone(), message: (*message).clone(), depth: 0, author: author.clone() }).await {
+                        if !enqueue(&app, &room, &mut queue, Turn { bot, chain: message.id.clone(), message: (*message).clone(), depth: 0, author: author.clone(), ask }).await {
                             break;
                         }
                     }
@@ -273,10 +345,14 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
                 Some(_) => {}
             },
             event = next_event(&mut open, running.as_ref()), if running.is_some() => {
-                let Some(r) = running.as_ref() else { continue };
+                let Some(r) = running.as_mut() else { continue };
                 let Some(o) = open.get_mut(&r.bot) else { running = None; continue };
                 let event = match event {
                     Some(event) => watch.pass(&app, &o.row, &mut o.driver, event).await,
+                    None => None,
+                };
+                let event = match event {
+                    Some(event) => hold(&app, &o.row, r, event).await,
                     None => None,
                 };
                 if let Some(event) = event
@@ -286,7 +362,15 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
                     if let Some(message) = message
                         && message.status == MessageStatus::Done
                     {
-                        hand_over(&app, &room, &done, &message, &mut queue, &mut said_limit).await;
+                        if !done.shown && is_quiet(&done.held) {
+                            // The bot let the message pass: its answer leaves the chat.
+                            if let Err(e) = app.hub.delete_messages(&room.id, std::slice::from_ref(&message.id)).await {
+                                tracing::error!(chat = room.id, "cannot take a quiet answer out of the chat: {e:#}");
+                            }
+                        } else {
+                            spoke.insert(done.chain.clone());
+                            hand_over(&app, &room, &done, &message, &mut queue, &mut said_limit).await;
+                        }
                     }
                 }
                 if !o.session_saved && o.driver.session_started() {
@@ -302,6 +386,39 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
                 }
             }
         }
+    }
+}
+
+/// Holds back the text of a turn while it may still be [`QUIET`], and lets it out, all held text at once, as
+/// soon as it cannot be or something else of the turn shows. The end of the turn passes as it is: what is held then is
+/// only the quiet answer, or text the turn's end must still carry, which goes out first.
+async fn hold(app: &App, row: &ChatRow, r: &mut Running, event: engine::Event) -> Option<engine::Event> {
+    use engine::Event;
+    if r.shown {
+        return Some(event);
+    }
+    match event {
+        Event::Text(t) => {
+            r.held.push_str(&t);
+            if may_be_quiet(&r.held) {
+                return None;
+            }
+            r.shown = true;
+            Some(Event::Text(std::mem::take(&mut r.held)))
+        }
+        Event::Ended(end) => {
+            if !r.held.is_empty() && !(is_quiet(&r.held) && matches!(end, engine::End::Done)) {
+                r.shown = true;
+                let _ = crate::runner::apply(app, row, Event::Text(std::mem::take(&mut r.held))).await;
+            }
+            Some(Event::Ended(end))
+        }
+        Event::Thought(_) | Event::ToolStarted { .. } if !r.held.is_empty() => {
+            r.shown = true;
+            let _ = crate::runner::apply(app, row, Event::Text(std::mem::take(&mut r.held))).await;
+            Some(event)
+        }
+        other => Some(other),
     }
 }
 
@@ -337,7 +454,12 @@ fn text_of(m: &ChatMessage) -> String {
 /// After a bot's answer: the bots it names answer next, unless that is too many bots answering bots in a row.
 async fn hand_over(app: &App, room: &ChatRow, done: &Running, answer: &ChatMessage, queue: &mut VecDeque<Turn>, said_limit: &mut Option<String>) {
     let bots = bots_of(app, &room.id).await;
-    let named: Vec<String> = mentioned(&text_of(answer), &bots).into_iter().filter(|b| *b != done.bot).take(HANDOVERS_PER_ANSWER).collect();
+    let (named, everyone) = scan(&text_of(answer), &bots);
+    let named: Vec<String> = if everyone {
+        bots.into_iter().map(|(id, _)| id).filter(|b| *b != done.bot).collect()
+    } else {
+        named.into_iter().filter(|b| *b != done.bot).take(HANDOVERS_PER_ANSWER).collect()
+    };
     if named.is_empty() {
         return;
     }
@@ -355,7 +477,13 @@ async fn hand_over(app: &App, room: &ChatRow, done: &Running, answer: &ChatMessa
         if app.hub.use_of(&done.author, &bot).is_none() {
             continue;
         }
-        if !enqueue(app, room, queue, Turn { bot, message: answer.clone(), depth: done.depth + 1, chain: done.chain.clone(), author: done.author.clone() }).await {
+        // A bot already waiting to answer reads this answer then, and now has to answer.
+        if let Some(waiting) = queue.iter_mut().find(|t| t.bot == bot) {
+            waiting.ask = Ask::Named;
+            continue;
+        }
+        let ask = if everyone { Ask::Everyone } else { Ask::Named };
+        if !enqueue(app, room, queue, Turn { bot, message: answer.clone(), depth: done.depth + 1, chain: done.chain.clone(), author: done.author.clone(), ask }).await {
             return;
         }
     }
@@ -475,7 +603,15 @@ async fn prompt(app: &App, room: &ChatRow, seat: &Seat, seats: &[Seat], turn: &T
         out.push('\n');
     }
     let from = label(&turn.message.author).unwrap_or_else(|| "Someone".into());
-    out.push_str(&format!("{from} writes to you: {}", told(&text_of(&turn.message))));
+    let said = told(&text_of(&turn.message));
+    out.push_str(&match turn.ask {
+        Ask::Named => format!("{from} writes to you: {said}"),
+        Ask::Everyone => format!("{from} writes to every bot of the chat, you too: {said}"),
+        // One paragraph with the message: an agent reads the last paragraph as what it is asked.
+        Ask::Open => format!(
+            "{from} writes to the chat, naming no one (answer only if it concerns you or you have something to add that was not said yet; otherwise answer with only {QUIET}): {said}"
+        ),
+    });
     Ok((out, upto))
 }
 
@@ -530,9 +666,23 @@ mod tests {
     }
 
     #[test]
-    fn a_message_naming_no_bot_goes_to_a_chat_with_only_one() {
-        assert_eq!(addressed("selam", &bots(&["Ada"])), ["b0"]);
-        assert!(addressed("selam", &bots(&["Ada", "Kodcu"])).is_empty());
-        assert_eq!(addressed("@Kodcu selam", &bots(&["Ada", "Kodcu"])), ["b1"]);
+    fn a_message_naming_no_bot_is_offered_to_every_bot_and_everyone_asks_them_all() {
+        let two = bots(&["Ada", "Kodcu"]);
+        assert_eq!(addressed("selam", &bots(&["Ada"])), [("b0".to_owned(), Ask::Named)]);
+        assert_eq!(addressed("selam", &two), [("b0".to_owned(), Ask::Open), ("b1".to_owned(), Ask::Open)]);
+        assert_eq!(addressed("@Kodcu selam", &two), [("b1".to_owned(), Ask::Named)]);
+        for text in ["@herkes selam", "@Everyone hi", "selam @hepiniz.", "@ALL"] {
+            assert_eq!(addressed(text, &two), [("b0".to_owned(), Ask::Everyone), ("b1".to_owned(), Ask::Everyone)], "{text}");
+        }
+        assert_eq!(addressed("@herkesin işi", &two)[0].1, Ask::Open);
+        // A bot's name wins over the word for everyone.
+        assert_eq!(addressed("@herkes bak", &bots(&["Ada", "Herkes"])), [("b1".to_owned(), Ask::Named)]);
+    }
+
+    #[test]
+    fn only_the_quiet_word_is_a_quiet_answer() {
+        assert!(is_quiet("NO_REPLY") && is_quiet(" NO_REPLY.\n"));
+        assert!(!is_quiet("NO_REPLY ama") && !is_quiet("") && !is_quiet("no_reply"));
+        assert!(may_be_quiet("") && may_be_quiet(" NO_") && !may_be_quiet("No,"));
     }
 }

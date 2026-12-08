@@ -92,7 +92,7 @@ async fn answer(feed: &mut Feed, chat: &str) -> protocol::ChatMessage {
 }
 
 #[tokio::test]
-async fn the_bot_a_message_names_answers_and_a_message_naming_none_goes_unanswered() {
+async fn named_bots_answer_and_a_message_naming_none_is_offered_to_every_bot() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let owner = owner_id(&s).await;
@@ -101,8 +101,24 @@ async fn the_bot_a_message_names_answers_and_a_message_naming_none_goes_unanswer
     assert_eq!(chat.group.as_ref().unwrap().bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Ada", "Kodcu"]);
     let mut feed = s.connect(None).await;
 
-    // Nobody is named: nobody answers. The next message names Kodcu, and it is the first answer.
-    assert_eq!(say(&s, None, &chat.id, "n1", "merhaba herkese").await.0, 200);
+    // Nobody is named: it is offered to every bot, one after another in the chat's order; both have something to say.
+    assert_eq!(say(&s, None, &chat.id, "n1", "say \"merhaba\"").await.0, 200);
+    let a = answer(&mut feed, &chat.id).await;
+    let b = answer(&mut feed, &chat.id).await;
+    assert_eq!((bot_name(&a).as_str(), bot_name(&b).as_str()), ("Ada", "Kodcu"));
+    assert_eq!(text_of(&a), "merhaba");
+    // A bot with nothing to say answers only NO_REPLY, and its answer leaves the chat; here every bot lets it pass.
+    assert_eq!(say(&s, None, &chat.id, "n0", "say \"NO_REPLY\"").await.0, 200);
+    let _ = quiet(&mut feed, &chat.id).await;
+    let kept = s.app.hub.group_messages_after(&chat.id, 0, 100).await.unwrap();
+    let bots: Vec<String> = kept.iter().filter(|(_, m)| matches!(m.author, Author::Bot { .. })).map(|(_, m)| text_of(m)).collect();
+    assert_eq!(bots, ["merhaba", "merhaba"], "no quiet answer is kept");
+    // @herkes asks every bot.
+    say(&s, None, &chat.id, "n9", "@herkes say \"evet\"").await;
+    let a = answer(&mut feed, &chat.id).await;
+    let b = answer(&mut feed, &chat.id).await;
+    assert_eq!((bot_name(&a).as_str(), bot_name(&b).as_str()), ("Ada", "Kodcu"));
+    // A message naming Kodcu is answered by Kodcu alone.
     assert_eq!(say(&s, None, &chat.id, "n2", "@kodcu say \"tamam\"").await.0, 200);
     let first = answer(&mut feed, &chat.id).await;
     assert_eq!((bot_name(&first).as_str(), text_of(&first).as_str()), ("Kodcu", "tamam"));

@@ -263,7 +263,13 @@ impl Host {
             && !bots.is_empty()
         {
             let q = lower(q.trim_start());
-            return bots.into_iter().filter(|b| lower(&b.name).starts_with(&q)).take(8).map(|b| Choice::Mention { at, name: b.name }).collect();
+            // With more than one bot, the word that asks them all comes first.
+            let all = t!("group_everyone_word");
+            let everyone = (bots.len() > 1 && lower(all).starts_with(&q)).then(|| Choice::Mention { at, name: all.to_owned() });
+            return everyone
+                .into_iter()
+                .chain(bots.into_iter().filter(|b| lower(&b.name).starts_with(&q)).take(8).map(|b| Choice::Mention { at, name: b.name }))
+                .collect();
         }
         if let Some((at, q)) = skill_query(text, caret) {
             let q = lower(&q);

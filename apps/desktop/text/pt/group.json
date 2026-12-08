@@ -24,7 +24,6 @@
   "group_new": "Nova conversa em grupo",
   "group_no_people": "Não há mais ninguém no servidor; pessoas podem ser adicionadas em Configurações > Pessoas. Você também pode criar um grupo só com bots.",
   "group_owner": "dono",
-  "group_panel_hint": "Escreva @Nome em uma mensagem para escolher qual bot responde. Uma mensagem que não cita ninguém não é respondida, a menos que a conversa tenha um só bot.",
   "group_people": "Pessoas",
   "group_people_hint": "Elas veem a conversa e escrevem nela; não podem adicionar nem remover bots.",
   "group_readonly": "Só quem iniciou a conversa altera os membros.",

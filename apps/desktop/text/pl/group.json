@@ -28,7 +28,6 @@
   "group_new": "Nowa rozmowa grupowa",
   "group_no_people": "Na serwerze nie ma nikogo innego; osoby dodasz w Ustawienia > Osoby. Możesz też założyć grupę tylko z botami.",
   "group_owner": "właściciel",
-  "group_panel_hint": "Wpisz @Nazwa w wiadomości, aby wybrać, który bot odpowie. Na wiadomość, która nikogo nie wymienia, nikt nie odpowie, chyba że w rozmowie jest tylko jeden bot.",
   "group_people": "Osoby",
   "group_people_hint": "Widzą rozmowę i piszą w niej; nie mogą dodawać ani usuwać botów.",
   "group_readonly": "Członków zmienia tylko osoba, która rozpoczęła rozmowę.",

@@ -24,7 +24,6 @@
   "group_new": "Nuova conversazione di gruppo",
   "group_no_people": "Sul server non c’è nessun altro; le persone si aggiungono in Impostazioni > Persone. Puoi anche creare un gruppo con soli bot.",
   "group_owner": "proprietario",
-  "group_panel_hint": "Scrivi @Nome in un messaggio per scegliere quale bot risponde. Un messaggio che non nomina nessuno non riceve risposta, a meno che la conversazione non abbia un solo bot.",
   "group_people": "Persone",
   "group_people_hint": "Vedono la conversazione e vi scrivono; non possono aggiungere né rimuovere bot.",
   "group_readonly": "Solo chi ha avviato la conversazione ne modifica i membri.",

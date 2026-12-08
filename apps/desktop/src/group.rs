@@ -311,13 +311,17 @@ pub(crate) fn panel(s: &Host, p: &Pal) -> Option<El> {
     }
     list = list.child(title("t-bots", t!("group_bots_title")));
     for bot in &info.bots {
-        list = list.child(line(format!("bot-{}", bot.id), face(bot, 28.0), &bot.name, None));
+        // The bot's own avatar when the person knows the bot, as everywhere else; its colour and letter otherwise.
+        let lead = s.store.bots().iter().find(|b| b.id == bot.id).map(|b| shell::avatar(b, 28.0)).unwrap_or_else(|| face(bot, 28.0));
+        list = list.child(line(format!("bot-{}", bot.id), lead, &bot.name, None));
     }
     list = list.child(
-        el().key("group-hint").w_full().pt(12.0).child(
+        col().key("group-hint").w_full().min_w(0.0).pt(12.0).child(
             text(t!("group_panel_hint"))
                 .font(type_::LABEL)
                 .color(p.muted)
+                .w_full()
+                .min_w(0.0)
                 .wrap(),
         ),
     );

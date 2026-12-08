@@ -24,7 +24,6 @@
   "group_new": "Nuevo chat de grupo",
   "group_no_people": "No hay nadie más en el servidor; puedes añadir personas en Ajustes > Personas. También puedes crear un grupo solo con bots.",
   "group_owner": "propietario",
-  "group_panel_hint": "Escribe @Nombre en un mensaje para elegir qué bot responde. Un mensaje que no nombra a nadie no lo responde nadie, salvo que el chat tenga un solo bot.",
   "group_people": "Personas",
   "group_people_hint": "Ven el chat y escriben en él; no pueden añadir ni quitar bots.",
   "group_readonly": "Solo quien inició el chat cambia sus miembros.",

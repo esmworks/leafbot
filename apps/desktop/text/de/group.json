@@ -24,7 +24,6 @@
   "group_new": "Neuer Gruppenchat",
   "group_no_people": "Auf dem Server ist niemand sonst; Personen kannst du unter Einstellungen > Personen hinzufügen. Du kannst auch allein eine Gruppe mit Bots erstellen.",
   "group_owner": "Besitzer",
-  "group_panel_hint": "Schreibe @Name in eine Nachricht, um zu wählen, welcher Bot antwortet. Eine Nachricht ohne Namen wird von niemandem beantwortet, außer der Chat hat nur einen Bot.",
   "group_people": "Personen",
   "group_people_hint": "Sie sehen den Chat und schreiben darin; Bots hinzufügen oder entfernen können sie nicht.",
   "group_readonly": "Nur die Person, die den Chat gestartet hat, ändert seine Mitglieder.",
