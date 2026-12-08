@@ -25,16 +25,16 @@ final class Notices {
         if granted { UIApplication.shared.registerForRemoteNotifications() }
     }
 
-    /// Gives the server the token and this phone's seal key. Done on every start: the token can change, and the
-    /// server keeps the level the person chose.
-    func register(with api: Api) async {
-        guard let token else { return }
+    /// Gives the server the token and this phone's seal key, and answers the entry the server made for the phone.
+    /// Done on every start: the token can change, and the server keeps the level the person chose.
+    func register(with api: Api) async -> String? {
+        guard let token else { return nil }
         let phone = PushRegister(token: NoticeSeal.hex(token), sealKey: NoticeSeal.base64url(SealKeyStore.make()),
                                  name: UIDevice.current.name, lang: Api.language)
-        _ = try? await api.registerPush(phone)
+        return try? await api.registerPush(phone).id
     }
 
-    /// A phone that leaves its server forgets the key, so a server it pairs with next gets a new one.
+    /// A phone that leaves its last server forgets the key, so a server it pairs with next gets a new one.
     func forget() {
         SealKeyStore.delete()
     }

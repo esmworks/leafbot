@@ -13,6 +13,8 @@ struct MessageRow: View {
     let api: Api
     @Binding var opened: Set<String>
     let showAll: Bool
+    /// A bot's message names its bot where that is not plain from the chat (`Marks.namesBot`).
+    var namesBot = false
 
     var body: some View {
         switch message.author {
@@ -43,12 +45,10 @@ struct MessageRow: View {
                 .frame(maxWidth: .infinity)
         default:
             VStack(alignment: .leading, spacing: 8) {
-                if let group, case .bot(let who) = message.author {
-                    let bot = group.bots.first { $0.id == who.id }
-                    HStack(spacing: 8) {
-                        BotAvatar(id: who.id, name: who.name, avatar: bot?.avatar, color: bot?.color, size: 22)
-                        Text(who.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.foreground)
-                    }
+                if namesBot, case .bot(let who) = message.author {
+                    let bot = store.bots.first { $0.id == who.id }
+                    let member = group?.bots.first { $0.id == who.id }
+                    WhoLine(id: who.id, name: bot?.name ?? who.name, avatar: bot?.avatar ?? member?.avatar, color: bot?.color ?? member?.color)
                 }
                 PartsView(turn: message.turn ?? message.id, parts: message.parts, writing: false, store: store, api: api, opened: $opened, showAll: showAll)
                 switch message.status {

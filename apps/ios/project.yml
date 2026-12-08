@@ -32,6 +32,12 @@ targets:
       - package: OrbKit
       - target: NoticeService
       - target: TurnWidget
+      # The relay tunnel to a server of the leafbot.app account, built from crates/phone-tunnel by `./tunnel.sh`.
+      - framework: Tunnel.xcframework
+        embed: false
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: libresolv.tbd
     # Notices, and the app group whose Keychain the notification extension reads the seal key from.
     entitlements:
       path: App/OrbPhone.entitlements

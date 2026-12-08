@@ -1,16 +1,20 @@
 import OrbKit
 import SwiftUI
+import UIKit
 
-/// The bots, their chats and a chat, over one connection to the server.
+/// One server's bots, chats and pages, over one connection to it. What the phone kept of the server shows at once, and
+/// can be read while the server cannot be reached; the feed then brings what changed since.
 struct MainView: View {
-    let credentials: Credentials
-    let signOut: () -> Void
-    let forget: (Credentials) -> Void
-    @State private var store = ChatStore()
+    let server: SavedServer
+    @Environment(Phone.self) private var phone
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var store: ChatStore
     @State private var connection: Feed?
-    @State private var api: Api?
+    @State private var api: Api
     @State private var me: Person?
-    @State private var people: [PersonInfo] = []
+    @State private var people: [PersonInfo]
+    /// The server answered once since this view began, so what is on screen is its own and not only what was kept.
+    @State private var reached = false
     @State private var path: [Route] = []
     @State private var showSkills = false
     @State private var suggestions: [SkillSuggestion] = []
@@ -21,102 +25,179 @@ struct MainView: View {
         /// What a bot is, who it is shared with and what it remembers.
         case panel(String)
         case settings
+        case today
+        case tasks
+        /// A search of the messages, starting from what was typed.
+        case search(String)
+        case vault
+        case serverSettings
+        case account
+        /// A bot's editor; none makes a new bot.
+        case editBot(String?)
+        /// A routine's editor; with no routine, a new one of the bot.
+        case routine(bot: String, id: String?)
     }
+
+    init(server: SavedServer) {
+        self.server = server
+        let store = ChatStore()
+        let kept = StoreCache.load(server: server.id)
+        if let kept { store.restore(kept) }
+        _store = State(initialValue: store)
+        _me = State(initialValue: kept?.me)
+        _people = State(initialValue: kept?.people ?? [])
+        _api = State(initialValue: Api(route: Self.route(for: server)))
+    }
+
+    /// Where the server is: its address, or the relay tunnel, asked again before each request.
+    @MainActor static func route(for server: SavedServer) -> ServerRoute {
+        if let endpoint = server.credentials?.endpoint { return ServerRoute(endpoint) }
+        let id = server.relayed ?? ""
+        let device = UIDevice.current.name
+        // Nothing listens there; it stands in until the tunnel names the port.
+        let first = Endpoint(base: URL(string: "http://127.0.0.1:9")!, key: "")
+        return ServerRoute(first: first) { try await Tunnels.shared.endpoint(server: id, device: device) }
+    }
+
+    /// The list can be shown: the server answered, or the phone kept what it showed before.
+    var ready: Bool { reached || (store.caughtUp && me != nil) }
 
     var body: some View {
         NavigationStack(path: $path) {
             BotList(
                 store: store,
                 me: me,
-                server: credentials.endpoint?.base.host() ?? credentials.url,
-                ready: api != nil,
+                server: server.name,
+                ready: ready,
                 suggestions: suggestions.count,
                 problem: problem,
                 openBot: open(bot:),
                 openChat: { path.append(.chat($0)) },
                 showSkills: { showSkills = true },
-                showSettings: { path.append(.settings) }
+                showSettings: { path.append(.settings) },
+                show: { path.append($0) }
             )
             .toolbar(.hidden, for: .navigationBar)
             // The chats' destination exists from here on, so a chat tapped before it can open now.
             .onAppear { openTapped() }
             .navigationDestination(for: Route.self) { route in
-                switch route {
-                case .chat(let id):
-                    if let api, let me {
-                        ChatView(
-                            store: store, api: api, me: me,
-                            openChat: { path.append(.chat($0)) },
-                            switchChat: { put(chat: $0) },
-                            newChat: newChat(bot:),
-                            openPanel: { path.append(.panel($0)) }
-                        )
-                        // A chat put in this one's place keeps this view, so it takes the chat the path now ends with.
-                        .id(store.chat ?? id)
-                        .onAppear {
-                            let shown = shownChat ?? id
-                            open(chat: shown)
-                            Notices.shared.visibleChat = shown
-                        }
-                        .onDisappear {
-                            // A chat opened over this one, or back to one under it, keeps the chat shown;
-                            // its own appearing has opened it, whichever of the two the stack runs first.
-                            guard shownChat == nil else { return }
-                            if let chat = store.chat { store.hide(chat: chat) }
-                            Notices.shared.visibleChat = nil
-                        }
-                    }
-                case .panel(let id):
-                    if let api, let me, let bot = store.bots.first(where: { $0.id == id }) {
-                        BotPanel(bot: bot, api: api, me: me, people: people, routines: store.routines.filter { $0.bot == id })
-                    }
-                case .settings:
-                    SettingsView(credentials: credentials, me: me) {
-                        connection?.stop()
-                        signOut()
-                    }
-                }
+                destination(route)
             }
             .sheet(isPresented: $showSkills) {
-                if let api, let me {
+                if let me {
                     SkillsView(store: store, api: api, me: me, suggestions: suggestions) { await refreshSuggestions() }
                 }
             }
         }
         .tint(Palette.foreground)
         .task { await connect() }
-        .onChange(of: Notices.shared.token) {
-            if let api { Task { await Notices.shared.register(with: api) } }
-        }
+        .onChange(of: Notices.shared.token) { Task { await register() } }
         .onChange(of: Notices.shared.opened) { openTapped() }
         .onChange(of: store.skillSuggestionsChanges) { Task { await refreshSuggestions() } }
-        // The socket's task outlives the view; a phone paired again must not keep the old key's connection.
-        .onDisappear { connection?.stop() }
+        // What the phone keeps of the server is written when the app leaves the screen, the moment it may be ended.
+        .onChange(of: scenePhase) { if scenePhase != .active { keep() } }
+        // The socket's task outlives the view; a phone that opened another server must not keep this one's connection.
+        .onDisappear {
+            keep()
+            connection?.stop()
+        }
+    }
+
+    @ViewBuilder func destination(_ route: Route) -> some View {
+        switch route {
+        case .chat(let id):
+            if let me {
+                ChatView(
+                    store: store, api: api, me: me,
+                    openChat: { path.append(.chat($0)) },
+                    switchChat: { put(chat: $0) },
+                    newChat: newChat(bot:),
+                    openPanel: { path.append(.panel($0)) },
+                    openRoutine: openRoutine
+                )
+                // A chat put in this one's place keeps this view, so it takes the chat the path now ends with.
+                .id(store.chat ?? id)
+                .onAppear {
+                    let shown = shownChat ?? id
+                    open(chat: shown)
+                    Notices.shared.visibleChat = shown
+                }
+                .onDisappear {
+                    // A chat opened over this one, or back to one under it, keeps the chat shown;
+                    // its own appearing has opened it, whichever of the two the stack runs first.
+                    guard shownChat == nil else { return }
+                    if let chat = store.chat { store.hide(chat: chat) }
+                    Notices.shared.visibleChat = nil
+                }
+            }
+        case .panel(let id):
+            if let me, let bot = store.bots.first(where: { $0.id == id }) {
+                BotPanel(bot: bot, api: api, me: me, people: people, routines: store.routines.filter { $0.bot == id },
+                         edit: { path.append(.editBot(id)) },
+                         openRoutine: { path.append(.routine(bot: id, id: $0)) })
+            }
+        case .settings:
+            SettingsView(server: server, me: me, open: { path.append($0) }) {
+                connection?.stop()
+                phone.signOut(server, from: api)
+            }
+        case .today:
+            TodayView(store: store, api: api, openChat: { path.append(.chat($0)) }, openRoutine: openRoutine)
+        case .tasks:
+            TasksView(store: store, api: api, openChat: { path.append(.chat($0)) })
+        case .search(let typed):
+            SearchView(store: store, api: api, open: { hit in
+                path.append(.chat(hit.chat))
+                store.jumpTo = hit.message
+            }, initial: typed)
+        case .vault:
+            VaultView(api: api)
+        case .serverSettings:
+            ServerSettingsView(api: api)
+        case .account:
+            LeafbotAccountView()
+        case .editBot(let id):
+            BotEditor(store: store, api: api, bot: id.flatMap { b in store.bots.first { $0.id == b } }, me: me) { _ in }
+        case .routine(let bot, let id):
+            RoutineEditor(store: store, api: api, bot: bot, routine: id.flatMap { r in store.routines.first { $0.id == r } },
+                          openChat: { path.append(.chat($0)) })
+        }
+    }
+
+    func openRoutine(_ id: String) {
+        guard let routine = store.routines.first(where: { $0.id == id }) else { return }
+        path.append(.routine(bot: routine.bot, id: id))
     }
 
     func connect() async {
-        guard let endpoint = credentials.endpoint else {
+        if server.credentials != nil, server.credentials?.endpoint == nil {
             store.problem = String(localized: "The address could not be read.")
             return
         }
-        let api = Api(endpoint: endpoint)
         while !Task.isCancelled {
             do {
                 let state = try await api.state()
                 store.setCatalog(bots: state.bots, groups: state.groups ?? [], chats: state.chats, routines: state.routines ?? [], places: state.places ?? [])
                 me = state.me
                 people = state.people ?? []
-                self.api = api
+                reached = true
+                store.problem = nil
                 restart()
                 Task { await refreshSuggestions() }
                 Task {
                     await Notices.shared.ask()
-                    await Notices.shared.register(with: api)
+                    await register()
                 }
+                if let tasks = try? await api.tasks() { store.setTasks(tasks) }
                 return
             } catch {
                 if (error as? ServerError)?.unauthorized == true {
-                    forget(credentials)
+                    // A server through leafbot.app is the account's; signing in again reaches it, so it stays listed.
+                    if server.relayed != nil {
+                        store.problem = error.localizedDescription
+                        return
+                    }
+                    phone.refused(server)
                     return
                 }
                 store.problem = error.localizedDescription
@@ -125,15 +206,36 @@ struct MainView: View {
         }
     }
 
+    /// Gives the server this phone's notices token, and keeps the entry it made, to take back when the phone leaves.
+    func register() async {
+        guard reached, let device = await Notices.shared.register(with: api) else { return }
+        phone.remember(pushDevice: device, for: server.id)
+        // A server the phone left keeps no entry: only the open one's notices are shown, opened with the phone's key.
+        for other in phone.list.servers where other.id != server.id {
+            guard let id = other.pushDevice, let endpoint = other.credentials?.endpoint else { continue }
+            Task {
+                try? await Api(endpoint: endpoint).forgetPushDevice(id)
+            }
+        }
+    }
+
+    /// Writes what the phone keeps of this server.
+    func keep() {
+        if let snapshot = store.snapshot(me: me, people: people) {
+            StoreCache.save(snapshot, server: server.id)
+        }
+    }
+
     /// The skills bots proposed, read again; a server that does not know them has nothing to show.
     func refreshSuggestions() async {
-        guard let api else { return }
         if let list = try? await api.skillSuggestions() { suggestions = list }
     }
 
     /// A tapped notice's chat, once the bot list is up; until then it waits.
     func openTapped() {
-        guard api != nil, let chat = Notices.shared.opened else { return }
+        guard me != nil, let chat = Notices.shared.opened else { return }
+        // A chat of another server is not this one's to open.
+        guard store.chats.contains(where: { $0.id == chat }) || !reached else { return }
         Notices.shared.opened = nil
         // The chat at the bottom of the stack stays the same view, so the tapped chat is opened here.
         path = [.chat(chat)]
@@ -156,7 +258,6 @@ struct MainView: View {
     }
 
     func newChat(bot: String) {
-        guard let api else { return }
         Task {
             do {
                 let chat = try await api.newChat(bot: bot)
@@ -182,17 +283,16 @@ struct MainView: View {
         Notices.shared.visibleChat = chat
     }
 
-    /// A chat's history comes from the feed, from the start; so opening another chat connects again.
     /// The store keeps every chat's messages from the one feed, so opening a chat shows them at once.
     func open(chat: String) {
         store.select(chat: chat)
     }
 
     func restart() {
-        guard let endpoint = credentials.endpoint else { return }
         connection?.stop()
-        let refused = credentials
-        let c = Feed(endpoint: endpoint, store: store) { forget(refused) }
+        let c = Feed(route: api.route, store: store) { [phone, server] in
+            if server.relayed == nil { phone.refused(server) }
+        }
         connection = c
         c.start()
     }

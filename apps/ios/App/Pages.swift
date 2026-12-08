@@ -19,19 +19,43 @@ struct Page<Content: View>: View {
 }
 
 struct SettingsView: View {
-    let credentials: Credentials
+    let server: SavedServer
     let me: Person?
+    /// Opens a page of the settings: the vault, the server's own settings, the leafbot.app account.
+    let open: (MainView.Route) -> Void
     let signOut: () -> Void
+    @Environment(Phone.self) private var phone
     @State private var asking = false
+    @State private var adding = false
 
     var body: some View {
         Page(title: String(localized: "Settings")) {
             PageSection(title: String(localized: "Server")) {
-                PageRow(label: String(localized: "Address"), value: credentials.endpoint?.base.host() ?? credentials.url)
+                PageRow(label: String(localized: "Address"), value: server.place)
                 if let me {
                     RowDivider()
                     PageRow(label: String(localized: "Person"), value: me.name)
                 }
+                RowDivider()
+                PageRow(label: String(localized: "Server settings"), symbol: "slider.horizontal.3") { open(.serverSettings) }
+            }
+            PageSection(title: String(localized: "Yours")) {
+                PageRow(label: String(localized: "Vault"), symbol: "key") { open(.vault) }
+            }
+            PageSection(
+                title: String(localized: "Servers"),
+                footer: String(localized: "Each server keeps its own bots and chats; this phone shows one at a time.")
+            ) {
+                ForEach(phone.list.servers) { s in
+                    PageRow(label: s.name, value: s.id == server.id ? String(localized: "Open") : nil, detail: s.place,
+                            symbol: s.relayed == nil ? "server.rack" : "cloud") {
+                        phone.open(s.id)
+                    }
+                    RowDivider()
+                }
+                PageRow(label: String(localized: "Add a server"), symbol: "plus") { adding = true }
+                RowDivider()
+                PageRow(label: "leafbot.app", symbol: "person.crop.circle") { open(.account) }
             }
             if Notices.shared.refused {
                 PageSection(
@@ -43,17 +67,28 @@ struct SettingsView: View {
                     }
                 }
             }
-            PageSection(footer: String(localized: "To connect again, show a new QR code on the desktop.")) {
-                PageRow(label: String(localized: "Sign out this device"), symbol: "rectangle.portrait.and.arrow.right", destructive: true) {
+            PageSection(footer: server.relayed == nil
+                ? String(localized: "To connect again, show a new QR code on the desktop.")
+                : String(localized: "The server stays on your leafbot.app account; you can open it here again.")) {
+                PageRow(label: String(localized: "Remove this server from the phone"), symbol: "rectangle.portrait.and.arrow.right", destructive: true) {
                     asking = true
                 }
             }
         }
-        .confirmationDialog(String(localized: "Sign out this device"), isPresented: $asking, titleVisibility: .visible) {
-            Button("Sign out this device", role: .destructive) { signOut() }
+        .confirmationDialog(String(localized: "Remove this server from the phone"), isPresented: $asking, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { signOut() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("To connect again, show a new QR code on the desktop.")
+            Text("This device's session on the server ends, and what the phone kept of its chats is deleted.")
+        }
+        .sheet(isPresented: $adding) {
+            PairView(problem: phone.problem, account: { adding = false; open(.account) }) { code in
+                await phone.pair(code)
+                if phone.problem == nil { adding = false }
+            } manual: {
+                phone.add(.direct($0))
+                adding = false
+            }
         }
     }
 }
@@ -65,8 +100,23 @@ struct BotPanel: View {
     let me: Person
     let people: [PersonInfo]
     let routines: [Routine]
+    /// Opens the bot's editor; none hides the action.
+    var edit: (() -> Void)?
+    /// Opens a routine's editor, or with none a new routine's; none keeps the rows as they were, to read.
+    var openRoutine: ((String?) -> Void)?
     @State private var notes: [Note] = []
     @State private var problem: String?
+    @State private var forgetProblem: String?
+
+    /// Whoever may chat and edit: the owner, or a person the bot is shared with at the edit level (the server has the
+    /// last word, and a team space's editors are told so when it refuses).
+    var mayEdit: Bool {
+        guard let owner = bot.owner, owner != me.id else { return true }
+        return bot.shares?.contains { ($0.person == nil || $0.person == me.id) && $0.level == .edit } ?? false
+    }
+
+    /// Routines are the owner's alone.
+    var ownsBot: Bool { bot.owner == nil || bot.owner == me.id }
 
     var body: some View {
         Page(title: bot.name) {
@@ -110,11 +160,16 @@ struct BotPanel: View {
                     }
                 }
             }
-            if !routines.isEmpty {
+            if !routines.isEmpty || (ownsBot && openRoutine != nil) {
                 PageSection(title: String(localized: "Routines")) {
                     ForEach(Array(routines.enumerated()), id: \.element.id) { i, r in
                         if i > 0 { RowDivider() }
-                        PageRow(label: r.name, value: r.enabled ? String(localized: "On") : String(localized: "Off"))
+                        PageRow(label: r.name, value: r.enabled ? String(localized: "On") : String(localized: "Off"),
+                                action: routineAction(r.id))
+                    }
+                    if ownsBot, let openRoutine {
+                        if !routines.isEmpty { RowDivider() }
+                        PageRow(label: String(localized: "New routine"), symbol: "plus") { openRoutine(nil) }
                     }
                 }
             }
@@ -128,7 +183,17 @@ struct BotPanel: View {
                 ForEach(Array(notes.enumerated()), id: \.element.id) { i, note in
                     if i > 0 { RowDivider() }
                     PageRow(label: note.text, symbol: note.essential ? "pin" : "note.text")
+                        .swipeToDelete(String(localized: "Forget")) { forget(note) }
                 }
+                if let forgetProblem {
+                    RowDivider()
+                    ProblemLine(text: forgetProblem).padding(.vertical, 10)
+                }
+            }
+        }
+        .toolbar {
+            if mayEdit, let edit {
+                ToolbarItem(placement: .primaryAction) { Button("Edit") { edit() } }
             }
         }
         .task {
@@ -136,6 +201,25 @@ struct BotPanel: View {
                 notes = try await api.notes(bot: bot.id).notes
             } catch {
                 problem = error.localizedDescription
+            }
+        }
+    }
+
+    /// What a routine's row does when pressed: open its editor, for the bot's owner.
+    func routineAction(_ id: String) -> (() -> Void)? {
+        guard ownsBot, let openRoutine else { return nil }
+        return { openRoutine(id) }
+    }
+
+    /// Drops a note the person no longer wants the bot to hold.
+    func forget(_ note: Note) {
+        Task {
+            do {
+                try await api.forgetNote(note.id)
+                notes.removeAll { $0.id == note.id }
+                forgetProblem = nil
+            } catch {
+                forgetProblem = error.localizedDescription
             }
         }
     }

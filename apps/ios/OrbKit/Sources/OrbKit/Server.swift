@@ -17,16 +17,59 @@ public struct ServerError: Error, LocalizedError, Sendable {
     public var status: Int = 0
     public var errorDescription: String? { message }
 
+    public init(message: String, status: Int = 0) {
+        self.message = message
+        self.status = status
+    }
+
     /// The server no longer knows this device's key: its session was ended or the person removed.
     public var unauthorized: Bool { status == 401 }
 }
 
+/// Where a server is now. A server with an address keeps the same one; a server reached through the leafbot.app relay
+/// is at a port of this phone's loopback that changes, with its session, each time the tunnel is made again, so every
+/// request asks first.
+public final class ServerRoute: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: Endpoint
+    private let refresh: (@Sendable () async throws -> Endpoint)?
+
+    public init(_ endpoint: Endpoint) {
+        last = endpoint
+        refresh = nil
+    }
+
+    /// `refresh` answers where the server is now, making the way to it again when it is gone.
+    public init(first: Endpoint, refresh: @escaping @Sendable () async throws -> Endpoint) {
+        last = first
+        self.refresh = refresh
+    }
+
+    /// The endpoint last known, for what cannot wait, such as a link drawn in a message.
+    public var current: Endpoint {
+        lock.withLock { last }
+    }
+
+    public func resolve() async throws -> Endpoint {
+        guard let refresh else { return current }
+        let now = try await refresh()
+        lock.withLock { last = now }
+        return now
+    }
+}
+
 /// HTTP commands.
 public struct Api: Sendable {
-    public let endpoint: Endpoint
+    public let route: ServerRoute
+    /// Where the server was last reached.
+    public var endpoint: Endpoint { route.current }
 
     public init(endpoint: Endpoint) {
-        self.endpoint = endpoint
+        route = ServerRoute(endpoint)
+    }
+
+    public init(route: ServerRoute) {
+        self.route = route
     }
 
     public func state() async throws -> ServerState {
@@ -184,6 +227,7 @@ public struct Api: Sendable {
     }
 
     func raw(_ method: String, _ path: String, body: Data?, contentType: String = "application/json", query: [URLQueryItem] = []) async throws -> Data {
+        let endpoint = try await route.resolve()
         var url = endpoint.base.appending(path: path)
         if !query.isEmpty, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             // Everything but the unreserved characters is escaped, so `+`, `&` and `=` in a file name stay its own.
@@ -216,14 +260,18 @@ public struct Api: Sendable {
 /// Keeps one WebSocket open, subscribing with `since` = the store's last rev, and reconnects when it drops.
 @MainActor
 public final class Feed {
-    let endpoint: Endpoint
+    let route: ServerRoute
     let store: ChatStore
     let unauthorized: @MainActor () -> Void
     var task: Task<Void, Never>?
 
     /// `unauthorized` runs once, and the connection stops, when the server no longer takes the key.
-    public init(endpoint: Endpoint, store: ChatStore, unauthorized: @escaping @MainActor () -> Void = {}) {
-        self.endpoint = endpoint
+    public convenience init(endpoint: Endpoint, store: ChatStore, unauthorized: @escaping @MainActor () -> Void = {}) {
+        self.init(route: ServerRoute(endpoint), store: store, unauthorized: unauthorized)
+    }
+
+    public init(route: ServerRoute, store: ChatStore, unauthorized: @escaping @MainActor () -> Void = {}) {
+        self.route = route
         self.store = store
         self.unauthorized = unauthorized
     }
@@ -241,6 +289,13 @@ public final class Feed {
     func run() async {
         var wait = 0.5
         while !Task.isCancelled {
+            // A relayed server may be at another port, with another session, after the drop.
+            guard let endpoint = try? await route.resolve() else {
+                store.connected = false
+                try? await Task.sleep(for: .seconds(wait))
+                wait = min(wait * 2, 10)
+                continue
+            }
             var components = URLComponents(url: endpoint.base.appending(path: "/api/ws"), resolvingAgainstBaseURL: false)!
             components.scheme = endpoint.base.scheme == "https" ? "wss" : "ws"
             var req = URLRequest(url: components.url!)
@@ -266,7 +321,7 @@ public final class Feed {
                 store.problem = error.localizedDescription
                 ws.cancel(with: .goingAway, reason: nil)
                 // A refused upgrade looks like any dropped socket; ask over HTTP whether the key still works.
-                if await keyRefused(ws) {
+                if await keyRefused(ws, endpoint) {
                     task = nil
                     unauthorized()
                     return
@@ -277,7 +332,7 @@ public final class Feed {
         }
     }
 
-    func keyRefused(_ ws: URLSessionWebSocketTask) async -> Bool {
+    func keyRefused(_ ws: URLSessionWebSocketTask, _ endpoint: Endpoint) async -> Bool {
         if (ws.response as? HTTPURLResponse)?.statusCode == 401 { return true }
         do {
             _ = try await Api(endpoint: endpoint).raw("GET", "/api/sessions", body: nil)

@@ -74,10 +74,13 @@ struct SignInField: ViewModifier {
 
 struct PairView: View {
     let problem: String?
+    /// Opens the leafbot.app account's page in the caller's own place; none shows it here, over the pairing screen.
+    var account: (() -> Void)?
     let pair: (PairCode) async -> Void
     let manual: (Credentials) -> Void
     @State private var scanning = false
     @State private var showManual = false
+    @State private var showAccount = false
     @State private var busy = false
     @State private var note: String?
 
@@ -98,6 +101,10 @@ struct PairView: View {
                     .disabled(busy)
                 }
                 Button("Paste the link") { pasteLink() }.buttonStyle(GhostButton())
+                Button("Use a leafbot.app account") {
+                    if let account { account() } else { showAccount = true }
+                }
+                .buttonStyle(GhostButton())
                 Button("Enter the address by hand") { showManual = true }.buttonStyle(GhostButton())
             }
             .padding(.top, 12)
@@ -111,6 +118,9 @@ struct PairView: View {
         }
         .sheet(isPresented: $showManual) {
             ManualView { manual($0) }
+        }
+        .sheet(isPresented: $showAccount) {
+            NavigationStack { LeafbotAccountView() }
         }
     }
 

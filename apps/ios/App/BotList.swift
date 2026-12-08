@@ -15,6 +15,8 @@ struct BotList: View {
     let openChat: (String) -> Void
     let showSkills: () -> Void
     let showSettings: () -> Void
+    /// Opens one of the pages beyond the chats: the day, the board, a search of the messages, a new bot.
+    let show: (MainView.Route) -> Void
     @State private var searching = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
@@ -44,6 +46,10 @@ struct BotList: View {
                 searching.toggle()
                 if searching { searchFocused = true } else { query = "" }
             }
+            IconButton(symbol: "sun.max", label: "Today", filled: true) { show(.today) }
+                .disabled(!ready)
+            IconButton(symbol: "checklist", label: "Tasks", filled: true) { show(.tasks) }
+                .disabled(!ready)
             let skills: LocalizedStringKey = suggestions == 0 ? "Skills" : "Skills, \(suggestions) suggestions waiting"
             IconButton(symbol: "sparkles", label: skills, filled: true, action: showSkills)
                 .overlay(alignment: .topTrailing) {
@@ -106,6 +112,27 @@ struct BotList: View {
                 if let problem {
                     Text(problem).font(.system(size: 15)).foregroundStyle(Palette.destructive).padding(12)
                 }
+                if !store.connected, let trouble = store.problem {
+                    // The list kept on the phone shows while the server cannot be reached.
+                    Label(String(localized: "Offline: \(trouble)"), systemImage: "wifi.slash")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.mutedText)
+                        .lineLimit(2)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                }
+                let typed = query.trimmingCharacters(in: .whitespaces)
+                if !typed.isEmpty {
+                    Button { show(.search(typed)) } label: {
+                        Label(String(localized: "Search the messages for “\(typed)”"), systemImage: "text.magnifyingglass")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Palette.foreground)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(Pressed(shape: RoundedRectangle(cornerRadius: 12)))
+                }
                 if !pinned.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 4)], spacing: 4) {
                         ForEach(pinned, id: \.id) { bot in
@@ -145,8 +172,19 @@ struct BotList: View {
                     ListHeading(text: String(localized: "Shared with you"))
                     rows(shared)
                 }
+                if query.isEmpty {
+                    Button { show(.editBot(nil)) } label: {
+                        Label(String(localized: "New bot"), systemImage: "plus")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Palette.mutedText)
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(Pressed(shape: RoundedRectangle(cornerRadius: 16)))
+                }
                 if store.bots.isEmpty && store.groupChats.isEmpty {
-                    empty(String(localized: "No bots yet. Create bots on the desktop."))
+                    empty(String(localized: "No bots yet."))
                 } else if !query.isEmpty && pinned.isEmpty && mine.isEmpty && shared.isEmpty && groupChats.isEmpty {
                     empty(String(localized: "No bot matches the search."))
                 }

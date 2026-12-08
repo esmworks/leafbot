@@ -4,61 +4,66 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The device's key to its server lives in the Keychain. It comes from pairing: the QR code the desktop shows, or
-/// the same link opened or pasted (`leafbot://pair?...`, or `openrustbot://pair?...` from before). Typing the address
-/// and the owner's access key is the fallback. Launch arguments `-serverURL` and `-accessKey` set them too, for the
-/// simulator.
+/// The servers the phone keeps live in the Keychain (`Phone`). One comes from pairing: the QR code the desktop shows,
+/// or the same link opened or pasted (`leafbot://pair?...`, or `openrustbot://pair?...` from before); from signing in
+/// to leafbot.app and opening a server of the account; or from typing the address and the owner's access key. Launch
+/// arguments `-serverURL` and `-accessKey` open one in the simulator.
 @main
 struct OrbApp: App {
     @UIApplicationDelegateAdaptor(PushDelegate.self) private var delegate
-    @State private var credentials: Credentials? = CredentialStore.load() ?? OrbApp.fromLaunchArguments()
-    @State private var pairing: String?
-    /// A pair link opened while already paired waits here until the person agrees to switch.
-    @State private var switching: PairCode?
+    @State private var phone = Phone()
+    /// A pair link opened while a server is open waits here until the person agrees to add it.
+    @State private var adding: PairCode?
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if let credentials, !Self.showsPairing {
-                    MainView(credentials: credentials, signOut: signOut, forget: forget)
-                        .id(credentials)
+            SwiftUI.Group {
+                if let server = phone.current, !Self.showsPairing {
+                    MainView(server: server)
+                        .id(server.id)
                 } else {
-                    PairView(problem: pairing) { await pair($0) } manual: { keep($0) }
+                    PairView(problem: phone.problem) { await phone.pair($0) } manual: { phone.add(.direct($0)) }
                 }
             }
+            .environment(phone)
             .onOpenURL { url in
                 // A notice's or a Live Activity's chat.
                 if let chat = OrbKit.chat(fromLink: url) {
                     Notices.shared.opened = chat
                     return
                 }
+                // A connect code of the leafbot.app account, from a QR code on the website.
+                if let code = connectCode(url.absoluteString) {
+                    Task { await LeafbotAccount.redeem(code, verifier: nil, phone: phone) }
+                    return
+                }
                 guard let code = PairCode(link: url.absoluteString) else { return }
-                // A link can come from anywhere; it must not move a paired phone to another server unasked.
-                if credentials == nil {
-                    Task { await pair(code) }
+                // A link can come from anywhere; it must not add a server unasked.
+                if phone.current == nil {
+                    Task { await phone.pair(code) }
                 } else {
-                    switching = code
+                    adding = code
                 }
             }
             .confirmationDialog(
-                "Pair this phone with \(switchingHost)?",
-                isPresented: Binding(get: { switching != nil }, set: { if !$0 { switching = nil } }),
+                "Add the server \(addingHost)?",
+                isPresented: Binding(get: { adding != nil }, set: { if !$0 { adding = nil } }),
                 titleVisibility: .visible
             ) {
-                Button("Pair") {
-                    if let code = switching { Task { await pair(code) } }
-                    switching = nil
+                Button("Add") {
+                    if let code = adding { Task { await phone.pair(code) } }
+                    adding = nil
                 }
-                Button("Cancel", role: .cancel) { switching = nil }
+                Button("Cancel", role: .cancel) { adding = nil }
             } message: {
-                Text("The session on the current server is forgotten on this phone.")
+                Text("The servers already on this phone stay; you can switch between them in Settings.")
             }
-            // A link opened while this phone is already paired fails out of sight of the pairing screen.
+            // A link opened while a server is open fails out of sight of the pairing screen.
             .alert(
-                pairing ?? "",
+                phone.problem ?? "",
                 isPresented: Binding(
-                    get: { credentials != nil && pairing != nil },
-                    set: { if !$0 { pairing = nil } }
+                    get: { phone.current != nil && phone.problem != nil },
+                    set: { if !$0 { phone.problem = nil } }
                 )
             ) {
                 Button("OK", role: .cancel) {}
@@ -66,9 +71,9 @@ struct OrbApp: App {
         }
     }
 
-    /// The server a waiting pair link points to, for the question asking whether to switch.
-    var switchingHost: String {
-        switching.flatMap { URL(string: $0.url)?.host() } ?? String(localized: "another server")
+    /// The server a waiting pair link points to, for the question asking whether to add it.
+    var addingHost: String {
+        adding.flatMap { URL(string: $0.url)?.host() } ?? String(localized: "another server")
     }
 
     /// `-pairingScreen YES` shows the pairing screen over a paired phone without forgetting its key, to look at it
@@ -79,51 +84,5 @@ struct OrbApp: App {
         #else
         false
         #endif
-    }
-
-    static func fromLaunchArguments() -> Credentials? {
-        let d = UserDefaults.standard
-        guard let url = d.string(forKey: "serverURL"), let key = d.string(forKey: "accessKey"), !key.isEmpty else { return nil }
-        return Credentials(url: url, token: key)
-    }
-
-    func pair(_ code: PairCode) async {
-        do {
-            let c = try await Api.pair(code, device: UIDevice.current.name)
-            keep(c)
-        } catch {
-            pairing = String(localized: "Could not pair: \(error.localizedDescription)")
-        }
-    }
-
-    func keep(_ c: Credentials) {
-        do {
-            try CredentialStore.save(c)
-            // Another server, or a new session on the same one: the notices' key starts anew with it.
-            Notices.shared.forget()
-            pairing = nil
-            credentials = c
-        } catch {
-            pairing = error.localizedDescription
-        }
-    }
-
-    func signOut() {
-        if let c = credentials, let session = c.session, let endpoint = c.endpoint {
-            Task { try? await Api(endpoint: endpoint).signOut(session: session) }
-        }
-        CredentialStore.delete()
-        Notices.shared.forget()
-        credentials = nil
-    }
-
-    /// The server ended this device's session, or removed its person: the key is worthless now. Only the key that
-    /// was refused is forgotten; a phone paired again since keeps its new one.
-    func forget(_ refused: Credentials) {
-        guard credentials == refused else { return }
-        CredentialStore.delete()
-        Notices.shared.forget()
-        credentials = nil
-        pairing = String(localized: "This device's session on the server was closed. Scan a new QR code to connect again.")
     }
 }

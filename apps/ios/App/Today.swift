@@ -1,0 +1,252 @@
+import OrbKit
+import SwiftUI
+
+/// The day on one page: what waits for the person, what their bots did, how their routines ran, and the week.
+struct TodayView: View {
+    let store: ChatStore
+    let api: Api
+    let openChat: (String) -> Void
+    let openRoutine: (String) -> Void
+    @State private var today: Today?
+    @State private var problem: String?
+    @State private var loadedOnce = false
+
+    var body: some View {
+        Page(title: String(localized: "Today")) {
+            if let today {
+                summary(today)
+                waitingSection(today)
+                botsSection(today)
+                runsSection(today)
+                weekSection(today)
+            } else if let problem {
+                Text(problem).font(.system(size: 15)).foregroundStyle(Palette.destructive)
+            } else {
+                Text("Loading…").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+            }
+        }
+        .refreshable { await load() }
+        // Each move of the feed's revision reads the day again, a moment later so a burst of events costs one read.
+        .task(id: store.lastRev) {
+            if loadedOnce {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+            await load()
+            loadedOnce = true
+        }
+    }
+
+    func load() async {
+        // The day starts at the phone's own midnight, whatever clock the server keeps.
+        let since = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
+        do {
+            today = try await api.today(since: since)
+            problem = nil
+        } catch {
+            if !Task.isCancelled { problem = error.localizedDescription }
+        }
+    }
+
+    // MARK: Summary
+
+    func summary(_ d: Today) -> some View {
+        let waiting = waitingCards(d).count
+        let turns = (d.bots ?? []).reduce(0) { $0 + Int($1.turns) }
+        let runs = (d.runs ?? []).count
+        var parts: [String] = []
+        if waiting > 0 { parts.append(String(localized: "\(waiting) questions are waiting for you")) }
+        if turns > 0 { parts.append(String(localized: "your bots ran \(turns) times")) }
+        if runs > 0 { parts.append(String(localized: "\(runs) routines ran")) }
+        if let cost = d.costUsd, cost > 0 { parts.append(String(localized: "\(dollars(cost)) spent")) }
+        let words = parts.isEmpty ? String(localized: "Nothing has happened today yet.") : String(localized: "Today: \(parts.joined(separator: ", ")).")
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(Date().formatted(.dateTime.month(.wide).day()))
+                .font(.system(size: 13)).foregroundStyle(Palette.mutedText)
+            Text(words).font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.foreground)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+    }
+
+    // MARK: Waiting
+
+    /// The cards still waiting; the store's copy wins, since an answer given here or elsewhere closes it before the
+    /// day is read again.
+    func waitingCards(_ d: Today) -> [Card] {
+        (d.waiting ?? []).map { store.cards[$0.id] ?? $0 }.filter { $0.state == .pending }
+    }
+
+    func waitingSection(_ d: Today) -> some View {
+        let cards = waitingCards(d)
+        let failing = (d.failing ?? []).compactMap { id in store.routines.first { $0.id == id } }
+        return PageSection(title: String(localized: "Waiting for you")) {
+            if cards.isEmpty && failing.isEmpty {
+                PageRow(label: String(localized: "Nothing is waiting for you."))
+            }
+            ForEach(Array(cards.enumerated()), id: \.element.id) { i, card in
+                if i > 0 { RowDivider() }
+                VStack(alignment: .leading, spacing: 10) {
+                    Button { openChat(card.chat) } label: {
+                        HStack(spacing: 12) {
+                            face(card.bot, size: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(botName(card.bot)) is asking").font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.foreground)
+                                if let asked = asks(card.spec) {
+                                    Text(asked).font(.system(size: 15)).foregroundStyle(Palette.mutedText).lineLimit(2)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Text("Open in chat"))
+                    CardView(card: card, api: api)
+                }
+                .padding(16)
+            }
+            ForEach(Array(failing.enumerated()), id: \.element.id) { i, routine in
+                if i > 0 || !cards.isEmpty { RowDivider() }
+                PageRow(label: String(localized: "\(routine.name) failed on its last run"), detail: botName(routine.bot), symbol: "exclamationmark.triangle", destructive: true) {
+                    openRoutine(routine.id)
+                }
+            }
+        }
+    }
+
+    /// What a card asks, in one line; nil for a card that asks nothing.
+    func asks(_ spec: CardSpec) -> String? {
+        switch spec {
+        case .question(let q): q.questions.first?.question
+        case .form(let f): f.title
+        default: nil
+        }
+    }
+
+    // MARK: Bots
+
+    func botsSection(_ d: Today) -> some View {
+        let days = d.bots ?? []
+        return PageSection(title: String(localized: "What your bots did")) {
+            if days.isEmpty {
+                PageRow(label: String(localized: "No bot has run today yet."))
+            }
+            ForEach(Array(days.enumerated()), id: \.element.bot) { i, day in
+                if i > 0 { RowDivider() }
+                botRow(day)
+            }
+        }
+    }
+
+    @ViewBuilder
+    func botRow(_ day: BotDay) -> some View {
+        let chat = store.chats(of: day.bot).first?.id
+        let count = Int(day.turns)
+        let failed = Int(day.failed)
+        let jobs = if let cost = day.costUsd, cost > 0 { String(localized: "\(count) jobs · \(dollars(cost))") } else { String(localized: "\(count) jobs") }
+        let row = HStack(spacing: 12) {
+            face(day.bot, size: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(botName(day.bot)).font(.system(size: 17)).foregroundStyle(Palette.foreground).lineLimit(1)
+                if failed > 0 {
+                    Text("\(failed) ended with an error").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(jobs).font(.system(size: 15)).foregroundStyle(Palette.mutedText).lineLimit(1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+        if let chat {
+            Button { openChat(chat) } label: { row }
+                .buttonStyle(Pressed(shape: Rectangle()))
+                .accessibilityHint(Text("Open the bot's chat"))
+        } else {
+            row
+        }
+    }
+
+    // MARK: Routines
+
+    func runsSection(_ d: Today) -> some View {
+        let runs = (d.runs ?? []).compactMap { run in store.routines.first { $0.id == run.routine }.map { (run, $0) } }
+        return PageSection(title: String(localized: "Routines")) {
+            if runs.isEmpty {
+                PageRow(label: String(localized: "No routine has run today."))
+            }
+            ForEach(Array(runs.enumerated()), id: \.element.0.id) { i, pair in
+                if i > 0 { RowDivider() }
+                let (run, routine) = pair
+                let detail = "\(shortTime(run.startedAt)) · \(botName(routine.bot)) · \(statusWords(run.status))"
+                PageRow(label: routine.name, detail: detail, symbol: run.status == .failed ? "exclamationmark.triangle" : nil, destructive: run.status == .failed) {
+                    // The run's own chat when it has one, else the chat the routine writes to.
+                    openChat(run.chat ?? routine.chat)
+                }
+                .contextMenu {
+                    Button("Open routine") { openRoutine(routine.id) }
+                    Button("Open in chat") { openChat(run.chat ?? routine.chat) }
+                }
+            }
+        }
+    }
+
+    func statusWords(_ status: RunStatus) -> String {
+        switch status {
+        case .running: String(localized: "running")
+        case .waiting: String(localized: "waiting")
+        case .done: String(localized: "done")
+        case .failed: String(localized: "failed")
+        case .stopped: String(localized: "stopped")
+        case .skipped: String(localized: "skipped")
+        case .unknown: String(localized: "unknown")
+        }
+    }
+
+    // MARK: Week
+
+    /// The last seven days, only what was not none; no section at all when everything was.
+    @ViewBuilder
+    func weekSection(_ d: Today) -> some View {
+        let lines = weekLines(d)
+        if !lines.isEmpty {
+            PageSection(title: String(localized: "Last 7 days")) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                    if i > 0 { RowDivider() }
+                    PageRow(label: line)
+                }
+            }
+        }
+    }
+
+    func weekLines(_ d: Today) -> [String] {
+        guard let w = d.week else { return [] }
+        let turns = Int(w.turns), done = Int(w.runsDone), failed = Int(w.runsFailed)
+        var lines: [String] = []
+        if turns > 0 { lines.append(String(localized: "Your bots ran \(turns) times")) }
+        if done > 0 { lines.append(String(localized: "\(done) routine runs completed")) }
+        if failed > 0 { lines.append(String(localized: "\(failed) routine runs failed")) }
+        if w.costUsd > 0 { lines.append(String(localized: "\(dollars(w.costUsd)) spent")) }
+        return lines
+    }
+
+    // MARK: Helpers
+
+    func botName(_ id: String) -> String {
+        store.bots.first { $0.id == id }?.name ?? String(localized: "Deleted bot")
+    }
+
+    @ViewBuilder
+    func face(_ id: String, size: CGFloat) -> some View {
+        if let bot = store.bots.first(where: { $0.id == id }) {
+            BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: size)
+        }
+    }
+
+    func dollars(_ amount: Double) -> String {
+        amount.formatted(.currency(code: "USD"))
+    }
+}

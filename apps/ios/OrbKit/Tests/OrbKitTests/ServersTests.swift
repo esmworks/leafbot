@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+@testable import OrbKit
+
+struct ServersTests {
+    @Test func theSameServerAddedAgainKeepsItsPlaceAndCache() {
+        var list = ServerList()
+        let first = list.add(.direct(Credentials(url: "https://home.example/", token: "a")))
+        list.update(first.id) { $0.pushDevice = "p1" }
+        let other = list.add(SavedServer(name: "Office", relayed: "srv-1"))
+        #expect(list.open == other.id)
+        let again = list.add(.direct(Credentials(url: "HTTPS://home.example", token: "b")))
+        #expect(again.id == first.id, "the same address, a new key")
+        #expect(list.servers.count == 2)
+        #expect(list.current?.credentials?.token == "b")
+        #expect(list.current?.pushDevice == "p1", "its notices entry stays its own")
+        #expect(list.add(SavedServer(name: "Office again", relayed: "srv-1")).id == other.id)
+    }
+
+    @Test func removingTheOpenServerOpensAnother() {
+        var list = ServerList()
+        let a = list.add(.direct(Credentials(url: "https://a.example", token: "a")))
+        let b = list.add(.direct(Credentials(url: "https://b.example", token: "b")))
+        list.remove(b.id)
+        #expect(list.current?.id == a.id)
+        list.remove(a.id)
+        #expect(list.current == nil)
+    }
+
+    @Test func connectCodesAreReadAsTheAccountShowsThem() {
+        #expect(connectCode("abcde fghjk") == "ABCDE-FGHJK")
+        #expect(connectCode("leafbot://connect?code=abcde-fghjk") == "ABCDE-FGHJK")
+        #expect(connectCode("ABCDE-FGHJ0") == nil, "0 looks like O and is not used")
+        #expect(connectCode("leafbot://pair?url=https://a&code=x") == nil)
+        #expect(connectCode("ABCD") == nil)
+    }
+
+    @Test func theWebsiteIsGivenTheChallengeOfTheVerifier() {
+        let pkce = Pkce()
+        #expect(pkce.verifier.count == 43)
+        let page = URLComponents(url: pkce.page(language: "tr"), resolvingAgainstBaseURL: false)
+        #expect(page?.path == "/tr/connect")
+        #expect(page?.queryItems?.first { $0.name == "challenge" }?.value == pkce.challenge)
+    }
+}
+
+@MainActor
+struct CacheTests {
+    func message(_ id: String, chat: String, at: Int64) -> ChatMessage {
+        ChatMessage(id: id, chat: chat, author: .bot(AuthorBot(id: "b", name: "Bot")), parts: [.text(PartText(text: "hi \(id)"))],
+                    createdAt: at, turn: nil, clientNonce: nil, status: .done)
+    }
+
+    @Test func aSnapshotBringsBackTheChatsAndGoesOnFromItsRev() throws {
+        let store = ChatStore()
+        store.apply(.hello(ServerMsgHello(rev: 2, minApp: "0", serverVersion: "1")))
+        #expect(store.snapshot(me: nil, people: []) == nil, "nothing to keep before the feed caught up")
+        store.apply(.message(ServerMsgMessage(rev: 1, message: message("m1", chat: "c1", at: 10))))
+        store.apply(.message(ServerMsgMessage(rev: 2, message: message("m2", chat: "c1", at: 20))))
+        let snapshot = try #require(store.snapshot(me: Person(id: "p", name: "Ada"), people: []))
+        let data = try JSONEncoder().encode(snapshot)
+        let kept = try JSONDecoder().decode(StoreSnapshot.self, from: data)
+
+        let again = ChatStore()
+        again.restore(kept)
+        again.select(chat: "c1")
+        #expect(again.caughtUp)
+        #expect(again.lastRev == 2)
+        #expect(again.messages.map(\.id) == ["m1", "m2"])
+        #expect(again.latest["c1"]?.id == "m2")
+        // What changed while the phone was away comes as events after the kept rev, deletions too.
+        again.apply(.messagesDeleted(ServerMsgMessagesDeleted(rev: 3, chat: "c1", ids: ["m1"])))
+        #expect(again.messages.map(\.id) == ["m2"])
+    }
+
+    @Test func aChatBetweenTwoBotsIsNotTheBotsOwn() {
+        let store = ChatStore()
+        store.setCatalog(bots: [], groups: [], chats: [
+            Chat(id: "own", title: "Own", bot: "b"),
+            Chat(id: "between", title: "Between", bot: "b", fromBot: "a"),
+        ])
+        #expect(store.chats(of: "b").map(\.id) == ["own"])
+    }
+}

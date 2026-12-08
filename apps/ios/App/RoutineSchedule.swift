@@ -1,0 +1,176 @@
+import OrbKit
+import SwiftUI
+
+/// A routine's schedule as it is being written: every kind keeps its own fields, so switching kinds and back loses
+/// nothing, and what is sent is made from the kind showing.
+struct ScheduleDraft: Equatable {
+    enum Kind: String, CaseIterable {
+        case hourly, daily, weekdays, weekly, monthly, interval, cron
+    }
+
+    /// None for a schedule this app cannot write; saving then leaves the routine's schedule as it is.
+    var kind: Kind?
+    var minute = 0
+    var time = "09:00"
+    var days: Set<Int64> = [1]
+    var day = 1
+    var minutes = "60"
+    var expr = "0 9 * * 1-5"
+
+    init(_ schedule: Schedule = .daily(ScheduleDaily(time: "09:00"))) {
+        switch schedule {
+        case .hourly(let s): kind = .hourly; minute = Int(s.minute)
+        case .daily(let s): kind = .daily; time = s.time
+        case .weekdays(let s): kind = .weekdays; time = s.time
+        case .weekly(let s): kind = .weekly; days = Set(s.days); time = s.time
+        case .monthly(let s): kind = .monthly; day = Int(s.day); time = s.time
+        case .interval(let s): kind = .interval; minutes = String(s.minutes)
+        case .cron(let s): kind = .cron; expr = s.expr
+        case .unknown: kind = nil
+        }
+    }
+
+    /// What is wrong with the schedule, or none when it can be sent.
+    var problem: String? {
+        switch kind {
+        case nil, .hourly, .daily, .weekdays, .monthly:
+            return nil
+        case .weekly:
+            return days.isEmpty ? String(localized: "Pick at least one day.") : nil
+        case .interval:
+            if let n = UInt32(minutes.trimmingCharacters(in: .whitespaces)), (5...10080).contains(n) { return nil }
+            return String(localized: "The interval must be between 5 minutes and 7 days.")
+        case .cron:
+            if expr.split(whereSeparator: \.isWhitespace).count == 5 { return nil }
+            return String(localized: "A cron expression has five fields: minute hour day month weekday.")
+        }
+    }
+
+    /// The schedule to send; none for one this app cannot write or one with a problem.
+    var schedule: Schedule? {
+        guard problem == nil, let kind else { return nil }
+        switch kind {
+        case .hourly: return .hourly(ScheduleHourly(minute: Int64(minute)))
+        case .daily: return .daily(ScheduleDaily(time: time))
+        case .weekdays: return .weekdays(ScheduleWeekdays(time: time))
+        case .weekly: return .weekly(ScheduleWeekly(days: days.sorted(), time: time))
+        case .monthly: return .monthly(ScheduleMonthly(day: Int64(day), time: time))
+        case .interval: return .interval(ScheduleInterval(minutes: UInt32(minutes.trimmingCharacters(in: .whitespaces)) ?? 60))
+        case .cron: return .cron(ScheduleCron(expr: expr.split(whereSeparator: \.isWhitespace).joined(separator: " ")))
+        }
+    }
+
+    var usesTime: Bool {
+        switch kind {
+        case .daily, .weekdays, .weekly, .monthly: true
+        default: false
+        }
+    }
+}
+
+/// The rows that write a schedule; put them in a `PageSection`.
+struct RoutineSchedule: View {
+    @Binding var draft: ScheduleDraft
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if draft.kind == nil {
+                PageRow(label: String(localized: "A schedule this app cannot write"),
+                        detail: String(localized: "This routine runs on a schedule this app cannot write; saving does not change it."))
+            } else {
+                MenuRow(label: String(localized: "When"), value: name(draft.kind)) {
+                    ForEach(ScheduleDraft.Kind.allCases, id: \.self) { kind in
+                        MenuChoice(title: name(kind), picked: draft.kind == kind) { draft.kind = kind }
+                    }
+                }
+                switch draft.kind {
+                case .hourly:
+                    RowDivider()
+                    Stepper(value: $draft.minute, in: 0...59) {
+                        Text("Minute: \(draft.minute)").font(.system(size: 17)).foregroundStyle(Palette.foreground)
+                    }
+                    .padding(.horizontal, 16).frame(minHeight: 52)
+                case .weekly:
+                    RowDivider()
+                    days
+                case .monthly:
+                    RowDivider()
+                    Stepper(value: $draft.day, in: 1...31) {
+                        Text("Day of the month: \(draft.day)").font(.system(size: 17)).foregroundStyle(Palette.foreground)
+                    }
+                    .padding(.horizontal, 16).frame(minHeight: 52)
+                case .interval:
+                    RowDivider()
+                    HStack {
+                        Text("Every how many minutes").font(.system(size: 17)).foregroundStyle(Palette.foreground)
+                        Spacer(minLength: 8)
+                        TextField("60", text: $draft.minutes)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .font(.system(size: 17))
+                            .frame(width: 90)
+                    }
+                    .padding(.horizontal, 16).frame(minHeight: 52)
+                case .cron:
+                    RowDivider()
+                    TextRow(title: String(localized: "Expression"), text: $draft.expr, capitalization: .never)
+                default:
+                    EmptyView()
+                }
+                if draft.usesTime {
+                    RowDivider()
+                    DatePicker(selection: clock, displayedComponents: .hourAndMinute) {
+                        Text("Time").font(.system(size: 17)).foregroundStyle(Palette.foreground)
+                    }
+                    .padding(.horizontal, 16).frame(minHeight: 52)
+                }
+            }
+        }
+    }
+
+    /// The seven days as buttons, Sunday first as the server counts them, named in the phone's language.
+    var days: some View {
+        let names = Calendar.current.shortWeekdaySymbols
+        return HStack(spacing: 6) {
+            ForEach(0..<7, id: \.self) { i in
+                let on = draft.days.contains(Int64(i))
+                Button {
+                    if on { draft.days.remove(Int64(i)) } else { draft.days.insert(Int64(i)) }
+                } label: {
+                    Text(names[i]).font(.system(size: 14, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(on ? Palette.onPrimary : Palette.foreground)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(on ? Palette.primary : Palette.muted, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+    }
+
+    /// The time of day as the picker's date, read and written as `HH:MM`.
+    var clock: Binding<Date> {
+        Binding {
+            let parts = draft.time.split(separator: ":").compactMap { Int($0) }
+            let (h, m) = parts.count == 2 ? (parts[0], parts[1]) : (9, 0)
+            return Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: Date()) ?? Date()
+        } set: { date in
+            let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+            draft.time = String(format: "%02d:%02d", c.hour ?? 9, c.minute ?? 0)
+        }
+    }
+
+    func name(_ kind: ScheduleDraft.Kind?) -> String {
+        switch kind {
+        case .hourly: String(localized: "Every hour")
+        case .daily: String(localized: "Every day")
+        case .weekdays: String(localized: "Weekdays")
+        case .weekly: String(localized: "Days of the week")
+        case .monthly: String(localized: "Every month")
+        case .interval: String(localized: "At an interval")
+        case .cron: String(localized: "Cron expression")
+        case nil: String(localized: "A schedule this app cannot write")
+        }
+    }
+}

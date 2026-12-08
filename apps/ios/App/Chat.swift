@@ -22,6 +22,10 @@ struct ChatView: View {
     let switchChat: (String) -> Void
     let newChat: (String) -> Void
     let openPanel: (String) -> Void
+    /// Opens a routine by its id, from the line a routine's run draws.
+    let openRoutine: (String) -> Void
+    /// A chat between two bots was pushed on top of the one it was opened from; "Close chat" goes back.
+    @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var error: String?
     @State private var files: [Picked] = []
@@ -37,6 +41,8 @@ struct ChatView: View {
     static let page = 40
     @State private var shown = Self.page
     @State private var waitedEnough = false
+    /// The message a search result opened, lit for a moment after the chat scrolls to it.
+    @State private var lit: String?
     /// The message field has the keyboard; the last message is brought up above it.
     @FocusState private var writing: Bool
 
@@ -46,6 +52,11 @@ struct ChatView: View {
     var chat: Chat? { store.chats.first { $0.id == store.chat } }
     var bot: Bot? { chat.flatMap { c in store.bots.first { $0.id == c.bot } } }
     /// The colour the person's own messages and the send button take: the bot's, as its other apps show it.
+    /// The two bots of a chat in which one writes to the other, when this chat is one.
+    var pair: (from: Bot, to: Bot)? {
+        guard let from = chat?.fromBot.flatMap({ id in store.bots.first { $0.id == id } }), let bot else { return nil }
+        return (from, bot)
+    }
     var tintHex: String? { chat?.group == nil ? bot.map { botHex(id: $0.id, color: $0.color) } : nil }
 
     var body: some View {
@@ -63,13 +74,15 @@ struct ChatView: View {
                 messageList
             }
             threadLines
-            composer
+            if pair != nil { closeBar } else { composer }
         }
         .background(Palette.background)
         .pageBar("")
         .toolbar {
-            ToolbarItem(placement: .principal) { pill }
-            if let bot {
+            ToolbarItem(placement: .principal) {
+                if let pair { PairPill(from: pair.from, to: pair.to) } else { pill }
+            }
+            if let bot, pair == nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("About the bot", systemImage: "sidebar.right") { openPanel(bot.id) }
                 }
@@ -97,8 +110,24 @@ struct ChatView: View {
                             .buttonStyle(SoftButton())
                             .frame(maxWidth: .infinity)
                     }
-                    ForEach(all.suffix(shown), id: \.id) { m in
-                        MessageRow(message: m, me: me.id, group: store.openGroup, tint: tintHex, store: store, api: api, opened: $opened, showAll: showAll)
+                    // A message that tells of what happened draws a line instead of a bubble, and some draw nothing.
+                    let lines = Marks.lines(store.messages)
+                    let speakers = Set(all.compactMap { m -> String? in if case .bot(let b) = m.author { b.id } else { nil } }).count
+                    ForEach(all.suffix(shown).filter { $0.event == nil || lines.contains($0.id) }, id: \.id) { m in
+                        if m.event != nil {
+                            let at = store.messages.firstIndex { $0.id == m.id } ?? 0
+                            if let words = Marks.words(store.messages, at: at, live: store.live != nil) {
+                                ChatMarkLine(message: m, words: words, store: store, openRoutine: openRoutine, openChat: openChat)
+                                    .id(m.id)
+                            }
+                        } else {
+                            let by: String? = if case .bot(let b) = m.author { b.id } else { nil }
+                            MessageRow(message: m, me: me.id, group: store.openGroup, tint: tintHex, store: store, api: api, opened: $opened, showAll: showAll,
+                                       namesBot: by.map { Marks.namesBot(chat: chat, bot: $0, speakers: speakers) } ?? false)
+                                .id(m.id)
+                                .background(lit == m.id ? Palette.brand.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 16))
+                                .animation(.easeInOut(duration: 0.3), value: lit)
+                        }
                         if store.resumableTurn != nil, m.id == store.messages.last?.id {
                             Button("Continue") { run { try await api.continueTurn(chat: m.chat) } }
                                 .buttonStyle(SoftButton())
@@ -124,13 +153,50 @@ struct ChatView: View {
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             // The chat always shows its last message when it opens and when the person starts to write.
-            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+            .onAppear {
+                if store.jumpTo == nil { proxy.scrollTo("end", anchor: .bottom) } else { jump(proxy) }
+            }
             .onChange(of: writing) {
                 if writing { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
             }
-            .onChange(of: store.messages.count + store.pending.count) { proxy.scrollTo("end", anchor: .bottom) }
-            .onChange(of: store.live) { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: store.messages.count + store.pending.count) {
+                if store.jumpTo != nil { jump(proxy) } else if lit == nil { proxy.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: store.live) { if lit == nil { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: store.jumpTo) { jump(proxy) }
+            // A message that never shows up, such as one of a chat that did not open, does not wait for ever.
+            .task(id: store.jumpTo) {
+                guard let target = store.jumpTo else { return }
+                try? await Task.sleep(for: .seconds(5))
+                if store.jumpTo == target { store.jumpTo = nil }
+            }
         }
+    }
+
+    /// Brings the message a search result named into view: enough earlier messages are drawn to include it, the list
+    /// scrolls to it and it is lit for a moment. It waits until the chat has the message.
+    func jump(_ proxy: ScrollViewProxy) {
+        guard let target = store.jumpTo else { return }
+        let all = store.messages + store.pending
+        guard let at = all.firstIndex(where: { $0.id == target }) else { return }
+        store.jumpTo = nil
+        shown = max(shown, all.count - at)
+        lit = target
+        Task {
+            // The rows just added to the list need a moment to be measured before it can scroll to one.
+            try? await Task.sleep(for: .milliseconds(100))
+            withAnimation { proxy.scrollTo(target, anchor: .center) }
+            try? await Task.sleep(for: .seconds(2))
+            if lit == target { lit = nil }
+        }
+    }
+
+    /// The way back from a chat between two bots, where the person reads but does not write.
+    var closeBar: some View {
+        Button("Close chat") { dismiss() }
+            .buttonStyle(SoftButton())
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
     }
 
     /// Who the chat is with, opening its chats and what can be done with it.

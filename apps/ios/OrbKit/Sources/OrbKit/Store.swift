@@ -36,6 +36,10 @@ public final class ChatStore {
     public private(set) var groups: [Group] = []
     public private(set) var chats: [Chat] = []
     public private(set) var routines: [Routine] = []
+    /// The person's tasks on the board; `GET /api/tasks` fills them, events keep them current.
+    public private(set) var tasks: [BoardTask] = []
+    /// A message a search found, for the chat to bring into view once it opens; the chat clears it.
+    public var jumpTo: String?
     /// Where the person keeps each bot, by bot id: pinned among the large faces at the top or not, and its order.
     /// A bot not named here is unpinned and comes after the placed ones.
     public private(set) var places: [String: BotPlace] = [:]
@@ -89,8 +93,31 @@ public final class ChatStore {
 
     /// A bot's chats, newest first as the server keeps them in order of making.
     /// A meeting's chat lives on the meetings page and a thread's as a line in the chat it came from, so neither is listed.
+    /// A chat in which another bot writes to this one opens from the line that names it, not as the bot's own.
     public func chats(of bot: String) -> [Chat] {
-        chats.filter { $0.bot == bot && $0.meeting == nil && $0.threadOf == nil && $0.group == nil }.reversed()
+        chats.filter { $0.bot == bot && $0.meeting == nil && $0.threadOf == nil && $0.group == nil && $0.fromBot == nil }.reversed()
+    }
+
+    /// Every chat's saved messages, to keep on this phone.
+    var savedMessages: [String: [ChatMessage]] { saved }
+
+    /// What was kept on this phone, shown until the feed brings what changed since. The feed then goes on from its
+    /// rev; `latest` is read again from the messages, and the chats count as caught up so they show at once.
+    public func restore(_ s: StoreSnapshot) {
+        setCatalog(bots: s.bots, groups: s.groups, chats: s.chats, routines: s.routines, places: s.places)
+        tasks = s.tasks
+        cards = Dictionary(s.cards.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        saved = s.messages
+        latest = [:]
+        for (chat, list) in s.messages {
+            if let last = list.last(where: \.listable) { latest[chat] = last }
+        }
+        lastRev = s.lastRev
+        caughtUp = true
+    }
+
+    public func setTasks(_ list: [BoardTask]) {
+        tasks = list
     }
 
     /// The group chats the person is in, newest first. A group chat belongs to no single bot, so it is listed on its own.
@@ -242,10 +269,11 @@ public final class ChatStore {
             advance(p.rev)
             for place in p.places { places[place.bot] = place }
         case .task(let t):
-            // The phone has no board yet; it only keeps up with the `rev`.
             advance(t.rev)
+            upsert(&tasks, t.task) { $0.id }
         case .taskDeleted(let t):
             advance(t.rev)
+            tasks.removeAll { $0.id == t.id }
         case .chatsDeleted(let d):
             advance(d.rev)
             chats.removeAll { d.chats.contains($0.id) }
