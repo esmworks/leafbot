@@ -442,11 +442,22 @@ async fn update_bot(
     Path(bot): Path<String>,
     b: Body<UpdateBot>,
 ) -> Result<Json<protocol::Bot>, Failure> {
-    let mut change = body(b)?;
+    let updated = change_bot(&app, &me, &caller, &bot, body(b)?).await?;
+    // Where the bot works on its owner's computer is the owner's, as in `/api/state`.
+    if updated.owner.as_deref() != Some(me.id.as_str()) {
+        return Ok(Json(protocol::Bot { group: None, project_dir: None, ..updated }));
+    }
+    Ok(Json(updated))
+}
+
+/// Checks a change to a bot and makes it, with what follows from it: chats started again, a computer stopped,
+/// held words handed over. The app's page and a manager bot's tools change bots through this.
+pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &str, mut change: UpdateBot) -> Result<protocol::Bot, Failure> {
+    let bot = bot.to_owned();
     // Every bot has a computer. Apps from before still send their switch; taking a computer away removed it with
     // its files, so what they say is let go.
     change.computer = None;
-    let current = usable_bot(&app, &me, &bot, Use::Edit).await?;
+    let current = usable_bot(app, me, &bot, Use::Edit).await?;
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
     let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
@@ -456,7 +467,7 @@ async fn update_bot(
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
     }
     if let Some(to) = &change.group {
-        crate::spaces::check_place(&app, &caller, &current, to)?;
+        crate::spaces::check_place(app, caller, &current, to)?;
     }
     // A bot moves to the other engine with a model that engine runs; `pi` is what the engine was called before.
     change.engine = match change.engine.as_deref() {
@@ -491,7 +502,7 @@ async fn update_bot(
     if let Some(written) = change.project_dir.as_deref().filter(|d| !d.trim().is_empty()) {
         // A place on the server's computer: given by the one who runs the server or administers it.
         if current.project_dir.as_deref() != Some(written) {
-            if !is_manager(&caller) {
+            if !is_manager(caller) {
                 return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::ProjectDirAdminOnly.into()));
             }
             let home = engine::platform::home().unwrap_or_default();
@@ -551,11 +562,11 @@ async fn update_bot(
     }
     // A bot made a manager goes up among its owner's pinned faces, where the shield shows whose chats it may read.
     if change.manager == Some(true) && current.manager != Some(true) {
-        pin_last(&app, &me.id, &bot).await?;
+        pin_last(app, &me.id, &bot).await?;
     }
     // A document given is read at once, so the person sees what it says.
     if new_doc.is_some() {
-        match crate::instructions_doc::check(&app, &bot).await {
+        match crate::instructions_doc::check(app, &bot).await {
             Ok(Some(read)) => updated = read,
             Ok(None) => {}
             Err(e) => tracing::warn!(bot, "cannot read an instructions document: {e:#}"),
@@ -570,7 +581,11 @@ async fn update_bot(
     }
     // Archiving stops the computer; its files stay.
     if change.archived == Some(true) {
-        app.computers.stop(&app, &bot).await;
+        app.computers.stop(app, &bot).await;
+        // What it was doing stops too, as an archived bot takes no work.
+        for chat in app.hub.bot_chats(&bot).await? {
+            app.runners.stop(&chat).await;
+        }
     }
     if restarts || change.name.is_some() || paused.is_some() {
         for chat in app.hub.bot_chats(&bot).await? {
@@ -582,16 +597,12 @@ async fn update_bot(
                 if paused == Some(false)
                     && let Some(since) = paused_at
                 {
-                    hand_held_words(&app, &row, since).await?;
+                    hand_held_words(app, &row, since).await?;
                 }
             }
         }
     }
-    // Where the bot works on its owner's computer is the owner's, as in `/api/state`.
-    if updated.owner.as_deref() != Some(me.id.as_str()) {
-        return Ok(Json(protocol::Bot { group: None, project_dir: None, ..updated }));
-    }
-    Ok(Json(updated))
+    Ok(updated)
 }
 
 /// Pins `bot` last among `person`'s pinned bots, unless it is pinned already.

@@ -401,6 +401,7 @@ const READING_OWN: &[&str] = &[
     "memory_search",
     "bots_list",
     "bot_chats_read",
+    "models_list",
     "routines_list",
     "meetings_search",
     "thread_list",

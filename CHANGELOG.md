@@ -16,6 +16,11 @@ start.
   made before this need the new events and scopes listed on the pairing page, and a reinstall.
 - Files, photos and voice notes sent in Telegram, Slack and Discord reach the bot as files, and the files the bot
   makes go back as files. Teams gets a note pointing to the app instead.
+- A manager bot looks after the person's bots once they are made: it changes a bot's name, description,
+  instructions, engine, model or manager, archives a bot, gives a bot one of its own or a catalog skill or takes one
+  away, and lists the models a bot can be given. A change to what a bot does or runs on, and every skill given or
+  taken, waits for the person's yes on a card, for the manager itself too; another manager is left to the person.
+  Archiving a bot also stops what it was doing.
 
 ### Changed
 

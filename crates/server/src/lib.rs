@@ -6,6 +6,7 @@ pub mod approvals;
 pub mod background_work;
 pub mod backup;
 pub mod bot_making;
+mod bot_managing;
 pub mod browser;
 pub mod browser_check;
 pub mod browser_requests;

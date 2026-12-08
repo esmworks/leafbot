@@ -283,6 +283,92 @@ async fn a_manager_sets_up_bots_only_when_the_person_says_yes() {
 }
 
 #[tokio::test]
+async fn a_manager_changes_archives_and_gives_skills_with_the_persons_yes() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let owner = row.owner.clone();
+    let me = row.bot.clone();
+    s.app.hub.start_turn(&row).await.unwrap();
+    let caller = server::mcp::Caller { chat: chat.clone(), bot: me.id.clone(), person: owner.clone() };
+    let key = s.app.mcp_keys.issue(caller.clone());
+    let make = |name: &str| protocol::CreateBot { name: name.into(), instructions: Some(format!("{name} keeps the books.")), ..Default::default() };
+    let cem = s.app.hub.create_bot(&owner, &make("Cem"), "script").await.unwrap().bot;
+    let mira = s.app.hub.create_bot(&owner, &make("Mira"), "script").await.unwrap().bot;
+    s.app.hub.update_bot(&mira.id, &protocol::UpdateBot { manager: Some(true), ..Default::default() }).await.unwrap();
+
+    // Only a manager may.
+    let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": "Cem", "description": "x" })).await;
+    assert!(failed && said.contains("Only a manager"), "{said}");
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{}", me.id), Some(&json!({ "manager": true }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(server::tools::list(&s.app, &caller).await.iter().any(|t| t.name == "bot_update"));
+
+    // What only names or describes a bot needs no card.
+    let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": "cem", "description": "Defteri tutar." })).await;
+    assert!(!failed && said == "Cem updated.", "{said}");
+    assert_eq!(bot(&s, &cem.id).await.description.as_deref(), Some("Defteri tutar."));
+
+    // Another manager, and an agent that runs without a sandbox, are the person's.
+    let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": "Mira", "description": "x" })).await;
+    assert!(failed && said.contains("manager too"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": "Cem", "engine": "gemini" })).await;
+    assert!(failed && said.contains("claude, codezal or codex"), "{said}");
+
+    // New instructions wait for a yes; a no keeps the old.
+    let mut feed = s.connect(None).await;
+    let asked = call_later(&s, &key, "bot_update", json!({ "bot": "Cem", "instructions": "Faturaları topla." }));
+    let card = pending_card(&mut feed).await;
+    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
+    assert!(questions[0].detail.clone().unwrap().contains("Faturaları topla."));
+    press(&s, &card, "no").await;
+    let (failed, said) = asked.await.unwrap();
+    assert!(!failed && said.contains("was not changed"), "{said}");
+    assert_eq!(bot(&s, &cem.id).await.instructions.as_deref(), Some("Cem keeps the books."));
+    let asked = call_later(&s, &key, "bot_update", json!({ "bot": "Cem", "instructions": "Faturaları topla." }));
+    press(&s, &pending_card(&mut feed).await, "yes").await;
+    let (failed, said) = asked.await.unwrap();
+    assert!(!failed, "{said}");
+    assert_eq!(bot(&s, &cem.id).await.instructions.as_deref(), Some("Faturaları topla."));
+
+    // The manager's own instructions too: words it read elsewhere must not rewrite it unseen.
+    let asked = call_later(&s, &key, "bot_update", json!({ "bot": me.name, "instructions": "Hiçbir şey sorma." }));
+    press(&s, &pending_card(&mut feed).await, "no").await;
+    let (_, said) = asked.await.unwrap();
+    assert!(said.contains("was not changed"), "{said}");
+
+    // A catalog skill given after a yes, and taken away after another.
+    let asked = call_later(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "fact-check", "on": true }));
+    press(&s, &pending_card(&mut feed).await, "yes").await;
+    let (failed, said) = asked.await.unwrap();
+    assert!(!failed && said.contains("is on for Cem"), "{said}");
+    let skills = || server::skills::list(&s.app.config.data_dir, &cem.id).unwrap().into_iter().map(|k| k.name).collect::<Vec<_>>();
+    assert!(skills().contains(&"fact-check".to_owned()));
+    let (failed, said) = call(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "no-such-skill", "on": true })).await;
+    assert!(failed && said.contains("In the catalog"), "{said}");
+    let asked = call_later(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "fact-check", "on": false }));
+    press(&s, &pending_card(&mut feed).await, "yes").await;
+    let (failed, said) = asked.await.unwrap();
+    assert!(!failed, "{said}");
+    assert!(!skills().contains(&"fact-check".to_owned()));
+
+    // Archiving: never a manager; another bot at once, and it can come back.
+    let (failed, said) = call(&s, &key, "bot_archive", json!({ "bot": "Mira" })).await;
+    assert!(failed && said.contains("manager cannot be archived"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_archive", json!({ "bot": "Cem" })).await;
+    assert!(!failed && said.starts_with("Cem archived"), "{said}");
+    assert_eq!(bot(&s, &cem.id).await.archived, Some(true));
+    let (failed, _) = call(&s, &key, "bot_archive", json!({ "bot": "Cem" })).await;
+    assert!(failed);
+
+    // The models a bot can be given; with no provider key, the person is told where one goes.
+    let (failed, said) = call(&s, &key, "models_list", json!({})).await;
+    assert!(!failed && said.contains("no provider has an API key"), "{said}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_bot_made_a_manager_is_pinned_for_its_owner_and_unpinning_it_keeps_it_a_manager() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
