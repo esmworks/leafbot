@@ -28,8 +28,9 @@ start.
   Settings → Memory (off until chosen, as the notes' text goes to that provider with the person's own key), a search
   also finds notes that say the same thing in other words. A note can be given an end date; after it, the bot is no
   longer given it and search leaves it out, but the person still sees it, marked as ended. Every 20 turns of the
-  person's (10, 40 or never, in the same settings) the bot goes over the chat with a small model and writes,
-  corrects or forgets its own notes; it never changes what the person wrote or pinned.
+  person's (10, 40 or never, in the same settings) the bot goes over the chat and writes, corrects or forgets its
+  own notes, with Haiku on Claude and with its own model on codezal (bots on other agents are not reviewed); it never
+  changes what the person wrote or pinned.
 - A routine can be started by a new email in the person's Gmail, by a row the person adds or changes in one of
   their tables, by a message in a Slack channel, or some minutes before or after an event in their Google Calendar,
   each with a filter of simple conditions (`from~=invoice`, `status=open`). Each email, row, message or event starts

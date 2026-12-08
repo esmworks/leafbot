@@ -49,6 +49,10 @@ pub async fn find(app: &App, id: &str) -> anyhow::Result<Option<Stored>> {
 /// What the CLI is started with to run as account `id`, and the account's label; none when the account is gone or its
 /// secret cannot be read with this server's key (the turn then runs on the default sign-in, and the log says why).
 pub async fn credential(app: &App, id: &str) -> Option<(String, engine::Credential)> {
+    if !secrets_hidden(app) {
+        tracing::warn!(account = id, "added accounts are not used here: the commands a bot runs could read their secret");
+        return None;
+    }
     let row = sqlx::query("SELECT label, sealed, credential FROM ai_accounts WHERE id = ?").bind(id).fetch_optional(&app.hub.read).await.ok()??;
     let (label, sealed, kind): (String, Vec<u8>, String) = (row.get(0), row.get(1), row.get(2));
     let Some(secret) = app.secrets.open(&sealed, &crate::secrets::ai_account_bound(id)) else {
@@ -109,9 +113,22 @@ pub async fn list_route(State(app): State<Arc<App>>) -> Result<Json<Vec<AiAccoun
     Ok(Json(out))
 }
 
+/// Whether the commands a Claude bot runs are kept from the CLI's login secrets. An added account's secret is given to
+/// the CLI in its environment; where the CLI cannot strip it from the commands it starts (no bubblewrap in a
+/// container), anyone chatting with the bot could have it printed, so added accounts are neither made nor used there.
+fn secrets_hidden(app: &App) -> bool {
+    match &app.config.engine {
+        crate::EngineChoice::Claude(config) => config.scrub_env,
+        crate::EngineChoice::Script => true,
+    }
+}
+
 /// `POST /api/accounts`
 pub async fn create_route(State(app): State<Arc<App>>, axum::Extension(caller): axum::Extension<Caller>, b: Body<NewAiAccount>) -> Result<Json<AiAccount>, Failure> {
     managers_only(&caller)?;
+    if !secrets_hidden(&app) {
+        return Err(bad(Key::AiAccountSecretsExposed));
+    }
     let new = body(b)?;
     if new.kind.as_deref().is_some_and(|k| k != KIND_CLAUDE) {
         return Err(bad(Key::AiAccountKind));

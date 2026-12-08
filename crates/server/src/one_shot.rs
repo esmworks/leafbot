@@ -1,7 +1,8 @@
 //! One question to a model and its one answer, outside a turn: for the small jobs beside a chat that need a model's
 //! judgement (going over what a bot noted, deciding a routine's condition, a bot's advisor). A bot on Claude asks
 //! through the Claude CLI; a bot on codezal asks its provider directly with its owner's key, so the text goes where
-//! the bot's own turns already go. A bot over its spending limit gets no answer, and what an answer costs is
+//! the bot's own turns already go. Bots on other agents get no answer here, rather than their chats going to a
+//! provider they never use. A bot over its spending limit gets no answer, and what an answer costs is
 //! written to the bot's usage.
 
 use crate::App;
@@ -16,7 +17,8 @@ const MAX_TOKENS: u32 = 4000;
 /// Which model answers.
 #[derive(Clone, Copy, Debug)]
 pub enum Model<'a> {
-    /// A small, quick model of the bot's engine: Haiku for Claude, the bot's own model on codezal.
+    /// A small, quick model of the bot's engine: Haiku for Claude; on codezal the bot's own model, as no smaller one
+    /// of its provider is known.
     Small,
     /// The bot's own model.
     Own,
@@ -54,7 +56,7 @@ pub async fn ask(
             };
             provider(app, chat, &named, system, user, wait).await?
         }
-        (crate::EngineChoice::Claude(config), _) => {
+        (crate::EngineChoice::Claude(config), "claude") => {
             let named = match model {
                 Model::Named(m) => m.to_owned(),
                 Model::Own => chat.bot.model.clone().filter(|m| !m.is_empty() && !m.contains('/')).unwrap_or_else(|| "sonnet".into()),
@@ -63,6 +65,8 @@ pub async fn ask(
             let scratch = Scratch(app.config.data_dir.join("private").join(format!("ask-{}", uuid::Uuid::new_v4())));
             engine::complete::claude(config, &scratch.0, &named, system, user, wait).await?
         }
+        // Other agents' chats are not sent to a provider their bot never uses; these jobs are left undone for them.
+        (_, other) => anyhow::bail!("a {other} bot has no model this server asks on the side"),
     };
     match usage_id {
         Some(id) => crate::usage::record_in(app, chat, id, &answer.usage).await?,
