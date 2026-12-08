@@ -264,18 +264,13 @@ fn browse(s: &Host, p: &Pal, list: &Connections) -> Vec<El> {
 
     let find = a.find.text.trim();
     if !find.is_empty() {
-        let hits: Vec<El> = list
-            .catalog
-            .iter()
-            .filter(|e| found(find, &[&e.name, category_name(&e.category), &e.description]))
-            .map(|e| entry_tile(p, e))
-            .collect();
-        let mine: Vec<El> = services.iter().filter(|sv| sv.entry.is_none() && found(find, &[&sv.name])).map(|sv| service_tile(p, sv)).collect();
+        let (mine, hits) = searched(list, &services, a.filter, find);
         if hits.is_empty() && mine.is_empty() {
             out.push(panels::faint(p, t!("discover_apps_no_match")));
         } else {
             let n = hits.len() + mine.len();
-            out.push(section(p, "apps-results", t!("discover_apps_results"), Some(n), grid("apps-results-grid", COLUMNS, 16.0, mine.into_iter().chain(hits).collect())));
+            let cells = mine.into_iter().map(|sv| service_tile(p, sv)).chain(hits.into_iter().map(|e| entry_tile(p, e))).collect();
+            out.push(section(p, "apps-results", t!("discover_apps_results"), Some(n), grid("apps-results-grid", COLUMNS, 16.0, cells)));
         }
         return out;
     }
@@ -311,6 +306,40 @@ fn browse(s: &Host, p: &Pal, list: &Connections) -> Vec<El> {
         }
     }
     out
+}
+
+/// Whether a service of this kind of work belongs under the chosen tab; one with no kind (an MCP server added by its
+/// address) belongs to no group.
+fn in_filter(filter: Filter, category: Option<&str>) -> bool {
+    match filter {
+        Filter::All | Filter::Connected => true,
+        Filter::Group(g) => category.is_some_and(|c| GROUPS.iter().any(|(k, cats)| *k == g && cats.contains(&c))),
+    }
+}
+
+/// What a search finds under the chosen tab: the person's services first, each once with its accounts, so a
+/// service already connected is managed rather than offered again; then the catalog's services not yet connected,
+/// unless the tab is the connected one.
+fn searched<'a, 's>(list: &'a Connections, services: &'s [Service<'a>], filter: Filter, find: &str) -> (Vec<&'s Service<'a>>, Vec<&'a CatalogConnection>) {
+    let mine: Vec<&Service<'a>> = services
+        .iter()
+        .filter(|sv| in_filter(filter, sv.entry.map(|e| e.category.as_str())))
+        .filter(|sv| match sv.entry {
+            Some(e) => found(find, &[&sv.name, category_name(&e.category), &e.description]),
+            None => found(find, &[&sv.name]),
+        })
+        .collect();
+    let connected = |e: &CatalogConnection| list.connections.iter().any(|c| c.catalog.as_deref() == Some(e.id.as_str()));
+    let hits = if filter == Filter::Connected {
+        Vec::new()
+    } else {
+        list.catalog
+            .iter()
+            .filter(|e| !connected(e) && in_filter(filter, Some(&e.category)))
+            .filter(|e| found(find, &[&e.name, category_name(&e.category), &e.description]))
+            .collect()
+    };
+    (mine, hits)
 }
 
 fn category(p: &Pal, list: &Connections, cat: &str) -> Option<El> {
@@ -809,5 +838,46 @@ impl Host {
             api.edit_connection(&id, &change).await?;
             Ok(Loaded::Connections(api.connections().await?))
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(id: &str, name: &str, category: &str) -> CatalogConnection {
+        CatalogConnection { id: id.into(), name: name.into(), category: category.into(), ..Default::default() }
+    }
+
+    fn account(id: &str, catalog: Option<&str>, name: &str) -> Connection {
+        Connection { id: id.into(), name: name.into(), catalog: catalog.map(Into::into), status: ConnectionStatus::Connected, ..Default::default() }
+    }
+
+    fn names(list: &Connections, filter: Filter, find: &str) -> (Vec<String>, Vec<String>) {
+        let services = services_of(list);
+        let (mine, hits) = searched(list, &services, filter, find);
+        (mine.iter().map(|sv| sv.name.clone()).collect(), hits.iter().map(|e| e.name.clone()).collect())
+    }
+
+    #[test]
+    fn a_search_manages_what_is_connected_and_keeps_to_the_chosen_tab() {
+        let list = Connections {
+            catalog: vec![entry("gdrive", "Google Drive", "docs"), entry("gdocs", "Google Docs", "docs"), entry("gmail", "Gmail", "messaging")],
+            connections: vec![account("c1", Some("gdrive"), "Google Drive"), account("c2", None, "Google Proxy")],
+            ..Default::default()
+        };
+        let (mine, hits) = names(&list, Filter::All, "goog");
+        assert_eq!(mine, ["Google Drive", "Google Proxy"]);
+        assert_eq!(hits, ["Google Docs"], "a connected service is not offered again");
+
+        let (mine, hits) = names(&list, Filter::Connected, "goog");
+        assert_eq!(mine, ["Google Drive", "Google Proxy"]);
+        assert!(hits.is_empty(), "the connected tab offers nothing new");
+
+        let (mine, hits) = names(&list, Filter::Group("work"), "goog");
+        assert_eq!(mine, ["Google Drive"], "a server added by its address belongs to no group");
+        assert_eq!(hits, ["Google Docs"]);
+        let (mine, hits) = names(&list, Filter::Group("customers"), "goog");
+        assert!(mine.is_empty() && hits.is_empty());
     }
 }
