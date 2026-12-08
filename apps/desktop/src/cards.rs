@@ -6,7 +6,7 @@ use crate::Host;
 use crate::text::t;
 use crate::shell::{CHECK, DOWNLOAD, FILE, KEY_ROUND, PEN_LINE, TRIANGLE_ALERT, bot_color, hex};
 use protocol::{Card, CardQuestion, CardSpec, CardState, CardValue, FieldKind, FormField, StatusProgress};
-use rune::{Color, El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
+use rune::{Color, El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
 use rune_kit::{Select, SelectAppearance};
 use session_view::HOST_PART;
 use session_view::dock::{Variant, button};
@@ -258,8 +258,12 @@ fn question(s: &Host, p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: C
             }
             rows = rows.child(line);
         }
-        // Any other answer is written in the message field, which the server gives the card.
-        rows = rows.child(
+        // Any other answer is written in the card itself, in a box that opens in this row's place.
+        let open = s.card_writing.as_ref().is_some_and(|(c, at)| *c == card.id && *at == q.id);
+        rows = rows.child(if open {
+            other_input(s, p, card)
+        } else {
+            let (card_id, q_id) = (card.id.clone(), q.id.clone());
             row()
                 .key("other")
                 .role("button")
@@ -273,10 +277,109 @@ fn question(s: &Host, p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: C
                 .hover(p.hover)
                 .child(badge_pen(p))
                 .child(text(t!("cards_other")).font(style(15.0, 400.0)).color(p.muted))
-                .on_press_tx(|_: &mut Host, tx: &mut Tx| tx.focus("prompt", false)),
-        );
+                .on_press(move |s: &mut Host| {
+                    s.card_draft = TextEdit::new("");
+                    s.focus_soon = Some(other_key(&card_id));
+                    s.card_writing = Some((card_id.clone(), q_id.clone()));
+                    // The card's row is drawn again only when the version moves.
+                    s.version += 1;
+                })
+        });
     }
     out.child(rows)
+}
+
+fn other_key(card: &str) -> String {
+    format!("card-other-{card}")
+}
+
+/// The box an answer of the person's own is written in, with OK beside it. Enter sends it too; Escape closes it.
+fn other_input(s: &Host, p: &Pal, card: &Card) -> El {
+    let ready = !s.card_draft.text.trim().is_empty();
+    let input = text_input(&s.card_draft, rune::tok::type_::BODY)
+        .key(other_key(&card.id))
+        .label(t!("cards_other"))
+        .single_line()
+        .color(p.text)
+        .placeholder(t!("cards_other_placeholder"), p.faint)
+        // The card's row is drawn again only when the version moves, so the words and OK follow each key.
+        .on_edit(|s: &mut Host| {
+            s.version += 1;
+            &mut s.card_draft
+        })
+        .on_input_key(|s: &mut Host, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.key != Key::Escape {
+                return false;
+            }
+            s.card_writing = None;
+            s.version += 1;
+            tx.instant();
+            true
+        })
+        .on_submit(|s: &mut Host, tx: &mut Tx| {
+            write_other(s);
+            tx.instant();
+        });
+    let field = el().grow(1.0).min_w(0.0).px(12.0).py(9.0).radius(12.0).fill(p.layer1).border(1.0, p.border).child(input.grow(1.0));
+    let ok = button(p, &format!("card-other-ok-{}", card.id), t!("cards_ok"), Variant::Submit, None, ready);
+    row()
+        .key("other")
+        .w_full()
+        .pt(4.0)
+        .gap(8.0)
+        .center_y()
+        .child(field)
+        .child(if ready { ok.on_press(|s: &mut Host| write_other(s)) } else { ok })
+}
+
+/// Sends what was written in a card's own box. The server takes written words as the whole answer of the card, so
+/// the options already picked on it go along in the same words.
+fn write_other(s: &mut Host) {
+    let Some((card_id, question)) = s.card_writing.clone() else { return };
+    let words = s.card_draft.text.trim().to_owned();
+    if words.is_empty() {
+        return;
+    }
+    let Some(card) = s.store.card(&card_id) else { return };
+    let CardSpec::Question { questions } = &card.spec else { return };
+    let picks = s.card_picks.get(&card_id).cloned().unwrap_or_default();
+    let typed = written_answer(questions, &picks, &question, &words);
+    let chat = card.chat.clone();
+    s.card_writing = None;
+    s.card_draft = TextEdit::new("");
+    s.card_picks.remove(&card_id);
+    s.version += 1;
+    // The way the message field goes: an option's letter or label answers with that option, other words answer
+    // the card as they are.
+    s.send_in(chat, typed);
+}
+
+/// The words a card is answered with when the person writes their own answer to `question`: on a question of
+/// several picks the words join what was ticked, on one of a single pick they take its place. With more than one
+/// question, each answer goes after its question, so the bot knows which is which.
+fn written_answer(questions: &[CardQuestion], picks: &[CardValue], question: &str, words: &str) -> String {
+    let answers: Vec<(&str, String)> = questions
+        .iter()
+        .filter_map(|q| {
+            let picked = picks.iter().find(|v| v.id == q.id).map(|v| v.values.as_slice()).unwrap_or_default();
+            let mut labels: Vec<String> = picked
+                .iter()
+                .map(|id| q.options.iter().find(|o| &o.id == id).map_or_else(|| id.clone(), |o| o.label.clone()))
+                .collect();
+            if q.id == question {
+                if q.multiple {
+                    labels.push(words.to_owned());
+                } else {
+                    labels = vec![words.to_owned()];
+                }
+            }
+            (!labels.is_empty()).then(|| (q.question.as_str(), labels.join(", ")))
+        })
+        .collect();
+    match answers.as_slice() {
+        [(_, only)] if questions.len() == 1 => only.clone(),
+        _ => answers.iter().map(|(q, a)| format!("{q} — {a}")).collect::<Vec<_>>().join("\n"),
+    }
 }
 
 /// The options picked so far on a question of a waiting card.
@@ -657,6 +760,29 @@ mod tests {
         toggle(&mut values, "b", "2", false);
         assert_eq!(values[0].values, vec!["2".to_owned()]);
         assert_eq!(values[1].values, vec!["2".to_owned()]);
+    }
+
+    #[test]
+    fn written_words_join_ticked_options_or_take_the_place_of_a_single_pick() {
+        let option = |id: &str, label: &str| protocol::CardOption { id: id.into(), label: label.into(), ..Default::default() };
+        let ask = |id: &str, words: &str, multiple: bool| CardQuestion {
+            id: id.into(),
+            question: words.into(),
+            options: vec![option("a", "Mail"), option("b", "Takvim")],
+            multiple,
+            ..Default::default()
+        };
+        let picked = |id: &str, values: &[&str]| CardValue { id: id.into(), values: values.iter().map(|v| (*v).to_owned()).collect() };
+        let many = [ask("q", "Ne için?", true)];
+        assert_eq!(written_answer(&many, &[picked("q", &["b", "a"])], "q", "Fatura"), "Takvim, Mail, Fatura");
+        assert_eq!(written_answer(&many, &[], "q", "Fatura"), "Fatura");
+        let one = [ask("q", "Ne için?", false)];
+        assert_eq!(written_answer(&one, &[picked("q", &["a"])], "q", "Fatura"), "Fatura");
+        let two = [ask("q1", "Ne için?", false), ask("q2", "Ne zaman?", false)];
+        assert_eq!(
+            written_answer(&two, &[picked("q1", &["a"])], "q2", "Akşam"),
+            "Ne için? — Mail\nNe zaman? — Akşam"
+        );
     }
 
     #[test]

@@ -228,6 +228,10 @@ struct Host {
     drop_over: bool,
     /// Options picked on a waiting card that takes more than one press, by card, until it is sent.
     card_picks: std::collections::HashMap<String, Vec<protocol::CardValue>>,
+    /// The question of a waiting card whose own answer is being written in the card, as `(card, question)`, and
+    /// the words so far.
+    card_writing: Option<(String, String)>,
+    card_draft: TextEdit,
     /// What is written in a waiting form's fields, by `card/field`, until it is sent.
     form_edits: std::collections::HashMap<String, TextEdit>,
     /// The form list open, by `card/field`.
@@ -441,6 +445,8 @@ impl Host {
             },
             drop_over: false,
             card_picks: Default::default(),
+            card_writing: None,
+            card_draft: TextEdit::new(""),
             form_edits: Default::default(),
             form_open: None,
             follow_system: arg("--theme").is_none() && settings::saved_theme().as_deref() == Some("system"),
