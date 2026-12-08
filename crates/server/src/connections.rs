@@ -695,6 +695,13 @@ pub async fn finish_sign_in(app: &Arc<App>, query: &HashMap<String, String>) -> 
     if let Err(e) = read {
         return Err(format!("Signed in, but the tools cannot be read: {e:#}"));
     }
+    // A server that refuses the new token is kept in the row, not returned: the page says what the app will show.
+    match load(app, &row.id).await {
+        Ok(Some(now)) if now.status == ConnectionStatus::Connected => {}
+        Ok(Some(now)) => return Err(format!("Signed in, but the tools cannot be read: {}", now.error.as_deref().unwrap_or("the service refused."))),
+        Ok(None) => return Err("The connection is gone.".into()),
+        Err(e) => return Err(format!("{e:#}")),
+    }
     restart(app, &row.owner).await;
     Ok(row.name)
 }
