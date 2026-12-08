@@ -386,3 +386,35 @@ async fn a_search_finds_words_in_the_chats_a_person_can_see_and_no_others() {
     // A query with no word finds nothing rather than failing.
     assert!(search_as(&s, None, "\" *").await.hits.is_empty());
 }
+
+#[tokio::test]
+async fn hello_names_the_last_change_the_person_is_sent_not_someone_elses() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    people(&s, &data).await;
+    let owner = owner_id(&s).await;
+    let shared = bot(&s, &owner, "Ada").await;
+    let share = [("p-ada".to_owned(), protocol::ShareLevel::Talk)];
+    // Sharing writes the bot for those who use it, then `bot.unshared` for those who do not: the last change is not Ada's.
+    s.app.hub.set_shares(&shared, &share).await.unwrap();
+    let (first, _) = s.app.hub.subscribe(None).await.unwrap();
+    let ServerMsg::Hello { rev: server_rev, .. } = first[0] else { panic!("hello first") };
+
+    let mut feed = s.connect_as(ADA.trim_start_matches("Bearer "), None).await;
+    let ServerMsg::Hello { rev: hello, .. } = feed.next().await else { panic!("hello first") };
+    // A change after the catch-up ends what was sent with it.
+    s.app.hub.set_shares(&shared, &share).await.unwrap();
+    let mut caught_up = 0;
+    loop {
+        match feed.next().await.rev() {
+            Some(rev) if rev > server_rev => break,
+            Some(rev) => caught_up = caught_up.max(rev),
+            None => {}
+        }
+    }
+    assert!(caught_up > 0, "Ada is sent the bot shared with her");
+    assert_eq!(hello, caught_up, "a client waiting for hello's rev gets there");
+    assert!(hello < server_rev);
+    s.shutdown().await;
+}

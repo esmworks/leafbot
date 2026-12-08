@@ -1,8 +1,9 @@
 //! The window while it opens: the name, with the app's own round green bot for its "o", and a row of the figures
 //! a bot can be given running in from the left to stand side by side in the middle. It covers the window until the
-//! server it opens on has said who the person is and what their bots are, so the window never shows one server's
-//! bots and then another's: a server through leafbot.app is opened only once its tunnel is up, and the window waits
-//! on this computer's server meanwhile.
+//! server it opens on has said who the person is and what their bots are, and has sent all it has saved (the
+//! chats' messages and cards come over the live feed, a little at a time), so the window shows everything at once
+//! rather than fill in piece by piece, and never shows one server's bots and then another's: a server through
+//! leafbot.app is opened only once its tunnel is up, and the window waits on this computer's server meanwhile.
 //!
 //! The figures are any, picked at random, so nothing has to be read before they set off. The one going furthest
 //! sets off first so none runs through another; once there they breathe. A server that does not answer is not
@@ -38,10 +39,11 @@ const GIVE_UP_MS: i64 = 15_000;
 const MASCOT_COLOR: &str = "#56b47f";
 
 impl Host {
-    /// The window has what it opened for: the server it stays on has answered. A server still to be moved to, or
-    /// being moved to, keeps the window waiting.
+    /// The window may have what it opened for: the server it stays on has said who the person is and its first
+    /// catch-up has landed; both are asked for, whichever comes last lifts the screen. A server still to be moved to,
+    /// or being moved to, keeps the window waiting.
     pub(crate) fn arrived(&mut self) {
-        if !self.switching && self.then_open.is_none() {
+        if !self.switching && self.then_open.is_none() && self.me.is_some() && self.caught_up {
             self.arriving = false;
         }
     }

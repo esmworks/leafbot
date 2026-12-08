@@ -265,8 +265,9 @@ public struct ServerMsgComputer: Codable, Sendable, Equatable {
 
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
-    /// The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,
-    /// then the live stream. A client drops its live turn when it gets `hello`, since a snapshot follows.
+    /// The first message after `subscribe`: the `rev` of the last change it sends this client now (or `since`, when
+    /// none), so a client knows when it has caught up. The changes after `since` follow, then the live stream. A
+    /// client drops its live turn when it gets `hello`, since a snapshot follows.
     case hello(ServerMsgHello)
     /// A saved message, new or changed.
     case message(ServerMsgMessage)
