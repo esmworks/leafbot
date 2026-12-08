@@ -5,8 +5,8 @@
 //! The page is served at `/p/<token>`, outside `/api`: the token stands for the person for this one page and its
 //! data, and for nothing else. The API takes only a bearer key, never a cookie, so the page cannot reach the person's
 //! account; the page also runs sandboxed in an origin of its own, so it cannot read another page's data or this
-//! server's. What it keeps with `localStorage` (or `window.openrustbot.storage`) is sent back here and handed to the
-//! page again the next time it opens.
+//! server's. What it keeps with `localStorage` (or `window.openrustbot.storage`, or `window.leafbot.state` for a page
+//! written for the earlier Leaf Bot) is sent back here and handed to the page again the next time it opens.
 
 mod icon;
 pub mod tiles;
@@ -498,10 +498,23 @@ const s={{}};const session={{getItem:(k)=>Object.prototype.hasOwnProperty.call(s
 try{{Object.defineProperty(window,'localStorage',{{value:store,configurable:true}})}}catch(e){{}}
 try{{Object.defineProperty(window,'sessionStorage',{{value:session,configurable:true}})}}catch(e){{}}
 {tables}
-window.openrustbot={{storage:store,saved:()=>q,...T}};}})()</script>"#,
-        tables = crate::page_tables::HELPER
+window.openrustbot={{storage:store,saved:()=>q,...T}};
+{leafbot}}})()</script>"#,
+        tables = crate::page_tables::HELPER,
+        leafbot = LEAFBOT_HELPER
     )
 }
+
+/// Script put in the helper after `store`, `q` and `T`: `window.leafbot`, the calls a page written for the earlier Leaf
+/// Bot makes, answered from what this page keeps and its bot's tables. Without it such a page waits for the object to
+/// appear before it starts, and gives up only seconds later. A kept value is text, as the import writes it: a text
+/// value as it is, anything else as JSON, read back as JSON when it is.
+const LEAFBOT_HELPER: &str = r#"const lbNo=(w)=>()=>Promise.reject(new Error(w+' is not available on this server.'));const lbList=(v)=>Array.isArray(v)?v:[v];
+const lbParse=(t)=>{try{return JSON.parse(t)}catch(e){return t}};
+window.leafbot={theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light',
+state:{get:async(k)=>{const v=store.getItem(k);return v===null?null:lbParse(v)},set:(k,v)=>{if(v===undefined||v===null)store.removeItem(k);else store.setItem(k,typeof v==='string'?v:JSON.stringify(v));return q.then(()=>null)},remove:(k)=>{store.removeItem(k);return q.then(()=>null)},keys:async()=>Object.keys(d).sort()},
+data:{tables:()=>T.tables(),rows:(t)=>T.rows(t),row:(t,id)=>T.rows(t).then((r)=>r.find((x)=>x.id===String(id))||null),add:(t,rows)=>Promise.all(lbList(rows).map((v)=>T.addRow(t,v).then((id)=>({id,values:v})))),update:(t,id,v)=>T.updateRow(t,id,v).then(()=>({id:String(id),values:v})),remove:(t,ids)=>Promise.all(lbList(ids).map((id)=>T.deleteRow(t,id))).then((r)=>({removed:r.length})),define:lbNo('Making a table'),query:lbNo('data.query')},
+connectors:{list:async()=>[],call:lbNo('Calling a connected app')},bot:{tell:lbNo('Writing to the bot')}};"#;
 
 /// The page with the helper first: right after `<head>`, else after `<html>`, else at the very start.
 fn with_helper(page: &str, helper: &str) -> String {
@@ -715,6 +728,18 @@ mod tests {
         let h = helper(&kept);
         assert_eq!(h.matches("</script>").count(), 1, "{h}");
         assert!(h.contains("\\u003c/script>"));
+    }
+
+    #[test]
+    fn a_page_for_the_earlier_leaf_bot_finds_its_calls_at_once() {
+        // Such a page waits for `window.leafbot.state` before it starts: the helper sets it, with the rest.
+        let h = helper(&Map::new());
+        let at = |what: &str| h.find(what).unwrap_or_else(|| panic!("no {what} in {h}"));
+        assert!(at("window.leafbot={") > at("window.openrustbot={"));
+        for call in ["state:{get:", "set:(k,v)", "data:{tables:", "bot:{tell:"] {
+            at(call);
+        }
+        assert!(h.ends_with("})()</script>"), "{h}");
     }
 
     #[test]
