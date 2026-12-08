@@ -900,9 +900,6 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     let groups = s.store.groups();
     let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
     let sections = sections(s);
-    if wanted.is_none() && !s.only_unread && !group::chats(s).is_empty() {
-        list = list.child(group::section(s, p));
-    }
     let dragging = s.dragging.is_some();
     let narrowed = !s.drag_on();
     for (key, name, bots) in sections {
@@ -968,6 +965,8 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             list = list.child(pinned_area(s, p));
         }
     }
+    // The group chats come under the bots.
+    list = list.children(group::section(s, p));
     let any = s.store.bots().iter().any(|b| b.archived != Some(true));
     if !any {
         list = list.child(

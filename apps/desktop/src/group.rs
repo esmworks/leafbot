@@ -85,8 +85,44 @@ fn count_line(chat: &Chat) -> String {
     plural!("group_count", g.people.len() + 1, bots = plural!("group_bots", g.bots.len()))
 }
 
-/// The list's section of group chats, over the bots: a row for each, and a line to make a new one.
-pub(crate) fn section(s: &Host, p: &Pal) -> El {
+/// Where up to three bots' faces sit in a square, as fractions of its side, and how large each is: stacked corner
+/// to corner they fill the square a bot's face fills, so a group chat's row lines up with the bots' rows.
+fn cluster_layout(n: usize) -> Option<(f32, &'static [(f32, f32)])> {
+    match n {
+        1 => Some((0.8, &[(0.1, 0.1)])),
+        2 => Some((0.68, &[(0.0, 0.0), (0.32, 0.32)])),
+        3 => Some((0.58, &[(0.0, 0.0), (0.42, 0.0), (0.21, 0.42)])),
+        _ => None,
+    }
+}
+
+/// A group chat's picture: the faces of its first three bots in a `side` square, the first on top; a mark of
+/// people when it has none.
+fn cluster(s: &Host, p: &Pal, chat: &Chat, side: f32) -> El {
+    let bots: Vec<&GroupBot> = chat.group.as_ref().map(|g| g.bots.iter().take(3).collect()).unwrap_or_default();
+    let mut square = el().key("group-mark").w(side).h(side);
+    let Some((size, at)) = cluster_layout(bots.len()) else {
+        let round = side * 0.7;
+        return square.center().child(
+            el().key("group-none").w(round).h(round).radius(round / 2.0).fill(p.layer3).center().child(icon(&shell::USERS, 14.0).color(p.muted)),
+        );
+    };
+    let each = (side * size).round();
+    // Drawn last to first, so the first lies on top.
+    for (i, bot) in bots.iter().enumerate().rev() {
+        let (x, y) = at.get(i).copied().unwrap_or_default();
+        let known = s.store.bots().iter().find(|b| b.id == bot.id);
+        let picture = match known {
+            Some(b) => shell::avatar(b, each),
+            None => face(bot, each),
+        };
+        square = square.child(el().key(format!("member-{i}")).pin(Some(side * x), Some(side * y), None, None).child(picture));
+    }
+    square
+}
+
+/// The list's section of group chats, under the bots: a row for each, or a line to make the first.
+pub(crate) fn section(s: &Host, p: &Pal) -> Option<El> {
     let mut list = col().key("group-section").w_full().gap(0.0);
     list = list.child(
         row()
@@ -114,7 +150,41 @@ pub(crate) fn section(s: &Host, p: &Pal) -> El {
                     }),
             ),
     );
-    for chat in chats(s) {
+    let wanted = s.bot_search.as_ref().map(|e| e.text.trim().to_lowercase()).filter(|q| !q.is_empty());
+    let all = chats(s);
+    let shown: Vec<&Chat> = all
+        .iter()
+        .copied()
+        .filter(|c| wanted.as_ref().is_none_or(|q| c.title.to_lowercase().contains(q.as_str())))
+        .filter(|c| !s.only_unread || s.unread(&c.id))
+        .collect();
+    // With no bot there is no one to talk with; a search or the unread switch that leaves none hides the section.
+    let narrowed = wanted.is_some() || s.only_unread;
+    if !s.store.bots().iter().any(|b| b.archived != Some(true)) || (narrowed && shown.is_empty()) {
+        return None;
+    }
+    if all.is_empty() {
+        list = list.child(
+            row()
+                .key("group-first")
+                .role("button")
+                .label(t!("group_new"))
+                .w_full()
+                .px(12.0)
+                .py(8.0)
+                .gap(12.0)
+                .radius(16.0)
+                .center_y()
+                .hover(p.layer2)
+                .child(icon(&shell::USERS, 16.0).color(p.muted))
+                .child(text(t!("group_section_hint")).font(style(14.0, 400.0)).color(p.muted).wrap().grow(1.0).min_w(0.0))
+                .on_press_tx(|s: &mut Host, tx: &mut Tx| {
+                    s.open_group_form(None);
+                    tx.focus("group-title-input", false);
+                }),
+        );
+    }
+    for chat in shown {
         let selected = s.screen == Screen::Chat && s.chat.as_deref() == Some(chat.id.as_str());
         let unread = s.unread(&chat.id);
         let working = chat.running_turn.is_some() || s.store.live(&chat.id).is_some();
@@ -130,14 +200,7 @@ pub(crate) fn section(s: &Host, p: &Pal) -> El {
             })
             .filter(|w| !w.trim().is_empty())
             .unwrap_or_else(|| count_line(chat));
-        let mut mark = el()
-            .key("group-mark")
-            .w(38.0)
-            .h(38.0)
-            .radius(19.0)
-            .fill(p.layer3)
-            .center()
-            .child(icon(&shell::USERS, 20.0).color(p.text));
+        let mut mark = cluster(s, p, chat, 38.0);
         if working {
             mark = mark.child(el().key("working").pin(None, None, Some(-2.0), Some(-2.0)).w(12.0).h(12.0).radius(6.0).fill(hex("#10b981")).border(2.0, p.bg_deep));
         }
@@ -197,7 +260,7 @@ pub(crate) fn section(s: &Host, p: &Pal) -> El {
                 .on_press(move |s: &mut Host| s.select(&id)),
         );
     }
-    list
+    Some(list)
 }
 
 /// The middle of the chat's header: the group's name and who is in it; pressed, it shows or hides the members.

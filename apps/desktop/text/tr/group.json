@@ -29,5 +29,6 @@
   "group_people_hint": "Sohbeti görür ve içine yazarlar; bot ekleyip çıkaramazlar.",
   "group_readonly": "Üyeleri yalnızca sohbeti kuran kişi değiştirir.",
   "group_save": "Kaydet",
-  "group_section_title": "Grup sohbetleri"
+  "group_section_title": "Grup sohbetleri",
+  "group_section_hint": "Seçtiğin botlarla aynı sohbette konuş; botlar birbirlerini de duyar."
 }
