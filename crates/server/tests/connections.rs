@@ -359,6 +359,28 @@ async fn an_oauth_connection_signs_in_with_pkce_and_refreshes() {
 }
 
 #[tokio::test]
+async fn a_server_added_without_sign_in_that_asks_for_oauth_can_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_f, base) = fake().await;
+
+    // The person chose "no sign-in", but the server answers with its OAuth metadata.
+    let body = json!({ "url": format!("{base}/mcp"), "auth": "none" }).to_string();
+    let (status, text) = s.http("POST", "/api/connections", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let c: protocol::Connection = serde_json::from_str(&text).unwrap();
+    assert_eq!(c.auth, protocol::ConnectionAuth::Oauth, "{text}");
+    assert_eq!(c.status, protocol::ConnectionStatus::SignedOut, "{text}");
+
+    let page = sign_in(&s, &c.id).await;
+    assert!(page.contains("is connected"), "{page}");
+    let (_, text) = s.http("GET", "/api/connections", None, &[]).await;
+    let all: protocol::Connections = serde_json::from_str(&text).unwrap();
+    assert_eq!(all.connections[0].status, protocol::ConnectionStatus::Connected, "{text}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
 async fn mail_goes_only_when_the_person_presses_send() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;

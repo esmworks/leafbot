@@ -329,7 +329,17 @@ pub(crate) fn panel(s: &Host, p: &Pal) -> Option<El> {
     let mut actions = col().key("group-actions").w_full().px(16.0).pb(16.0).gap(8.0);
     if mine {
         let edit = id.clone();
+        let fresh = id.clone();
         actions = actions
+            // A new meeting with the same bots: they no longer read what was said before; the messages stay.
+            .child(button(p, "group-fresh", t!("chat_menu_start_over"), Variant::Neutral, None, true).on_press(move |s: &mut Host| {
+                s.asking = Some(crate::ui::Ask::Yes {
+                    title: t!("chat_menu_start_over_title").to_owned(),
+                    words: t!("group_start_over_words").to_owned(),
+                    yes: t!("chat_menu_start_over"),
+                    then: crate::ui::YesFor::StartChatOver(fresh.clone()),
+                });
+            }))
             .child(button(p, "group-edit", t!("group_edit_members"), Variant::Neutral, None, true).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
                 s.open_group_form(Some(edit.clone()));
                 tx.focus("group-title-input", false);

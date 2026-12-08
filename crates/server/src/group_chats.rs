@@ -228,6 +228,38 @@ pub async fn set_members(app: &App, me: &protocol::Person, chat: &ChatRow, set: 
     Ok(app.hub.set_group_members(&chat.id, &bots, &people).await?)
 }
 
+/// `POST /api/chats/{chat}/fresh` on a group chat, by its owner only: every bot's session begins again, and is told
+/// only what is said after the note left in the chat, so the bots meet anew. The messages stay to read. Refused while
+/// a bot answers, so no turn under way carries the earlier talk past the note.
+pub async fn start_over(app: &App, me: &protocol::Person, chat: &ChatRow) -> Result<(), Failure> {
+    if chat.owner != me.id {
+        return Err(failure(axum::http::StatusCode::FORBIDDEN, protocol::ErrorCode::Forbidden, i18n::Key::GroupChatOwnerOnly));
+    }
+    if app.hub.running(&chat.id).await {
+        return Err(crate::api::busy(i18n::Key::ChatBusy));
+    }
+    let words = i18n::Text::from(i18n::Key::ContextReset).render(app.locale_of(&me.id));
+    let note = app.hub.add_system_message(&chat.id, &words).await?;
+    // Read before the writer is held: reading the bots takes the hub too.
+    let seats = app.hub.group_seats(&chat.id).await?;
+    let mut conn = app.hub.writer().await;
+    sqlx::query("UPDATE chats SET fresh_from = ? WHERE id = ?").bind(&note.id).bind(&chat.id).execute(&mut *conn).await.map_err(anyhow::Error::from)?;
+    for seat in seats {
+        sqlx::query(
+            "UPDATE group_chat_bots SET session_id = ?, session_started = 0, read_upto = COALESCE((SELECT rev FROM messages WHERE id = ?), read_upto)
+             WHERE chat = ? AND bot = ?",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&note.id)
+        .bind(&chat.id)
+        .bind(&seat.bot.id)
+        .execute(&mut *conn)
+        .await
+        .map_err(anyhow::Error::from)?;
+    }
+    Ok(())
+}
+
 /// A person's message in a group chat, from the owner or a member: saved, and handed to the bots it names.
 pub async fn deliver(app: &App, me: &protocol::Person, chat: &ChatRow, nonce: &str, text: &str, files: bool) -> Result<protocol::Sent, Failure> {
     if files {

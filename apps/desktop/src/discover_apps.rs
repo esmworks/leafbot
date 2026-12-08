@@ -4,7 +4,7 @@
 
 use protocol::{CatalogConnection, Connection, ConnectionAuth, ConnectionStatus, Connections};
 use rune::tok::type_;
-use rune::{Color, El, TextEdit, TextStyle, col, el, row, spacer, text};
+use rune::{Color, El, TextEdit, TextStyle, col, el, icon, row, spacer, text};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -60,6 +60,8 @@ pub struct Apps {
     pub token: TextEdit,
     pub client_id: TextEdit,
     pub client_secret: TextEdit,
+    /// Whether the fields for the person's own OAuth app are open; few servers need them, so they start folded.
+    pub own_app: bool,
     pub header_name: TextEdit,
     pub header_value: TextEdit,
     /// The request headers written so far for a server added by its address.
@@ -483,6 +485,30 @@ fn service(s: &Host, p: &Pal, list: &Connections, e: &CatalogConnection) -> Vec<
     out
 }
 
+/// The row that opens the fields for the person's own OAuth app: most servers let the app register itself, so the
+/// fields stay folded until asked for.
+fn own_app_toggle(p: &Pal, open: bool) -> El {
+    row()
+        .key("custom-own-app")
+        .role("button")
+        .label(t!("discover_own_app"))
+        .w_full()
+        .py(4.0)
+        .gap(12.0)
+        .center_y()
+        .child(
+            col()
+                .key("custom-own-app-words")
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(t!("discover_own_app")).font(TextStyle::new(14.0, 500.0)).color(p.text))
+                .child(text(t!("discover_own_app_hint")).font(type_::LABEL).color(p.muted).wrap()),
+        )
+        .child(icon(&shell::CHEVRON_DOWN, 16.0).color(p.muted).rotate(if open { std::f32::consts::PI } else { 0.0 }))
+        .on_press(|s: &mut Host| s.discover.apps.own_app = !s.discover.apps.own_app)
+}
+
 fn custom(s: &Host, p: &Pal) -> Vec<El> {
     let a = &s.discover.apps;
     let choice = |key: &str, label: &str, auth: ConnectionAuth| {
@@ -507,9 +533,11 @@ fn custom(s: &Host, p: &Pal) -> Vec<El> {
             form.push(text(t!("discover_token_hint")).font(type_::LABEL).color(p.muted).wrap());
         }
         ConnectionAuth::Oauth => {
-            form.push(text(t!("discover_own_app_hint")).font(type_::LABEL).color(p.muted).wrap());
-            form.push(panels::field(p, "custom-client-id", t!("discover_client_id_optional"), &a.client_id, false, |s| &mut s.discover.apps.client_id));
-            form.push(panels::field(p, "custom-client-secret", t!("discover_client_secret_optional"), &a.client_secret, false, |s| &mut s.discover.apps.client_secret));
+            form.push(own_app_toggle(p, a.own_app));
+            if a.own_app {
+                form.push(panels::field(p, "custom-client-id", t!("discover_client_id_optional"), &a.client_id, false, |s| &mut s.discover.apps.client_id));
+                form.push(panels::field(p, "custom-client-secret", t!("discover_client_secret_optional"), &a.client_secret, false, |s| &mut s.discover.apps.client_secret));
+            }
         }
         _ => {}
     }
@@ -717,6 +745,7 @@ impl Host {
         a.client_secret = TextEdit::new("").secure();
         a.header_value = TextEdit::new("").secure();
         a.headers.clear();
+        a.own_app = false;
     }
 
     /// Opens a catalog service's page, from the list or from a ready-made bot that works best with it.
@@ -780,8 +809,8 @@ impl Host {
             auth: a.auth,
             token: opt(&a.token).filter(|_| a.auth == ConnectionAuth::Token),
             headers: a.headers.iter().map(|(name, value)| protocol::RequestHeader { name: name.clone(), value: value.clone() }).collect(),
-            client_id: opt(&a.client_id).filter(|_| a.auth == ConnectionAuth::Oauth),
-            client_secret: opt(&a.client_secret).filter(|_| a.auth == ConnectionAuth::Oauth),
+            client_id: opt(&a.client_id).filter(|_| a.auth == ConnectionAuth::Oauth && a.own_app),
+            client_secret: opt(&a.client_secret).filter(|_| a.auth == ConnectionAuth::Oauth && a.own_app),
             ..Default::default()
         };
         if new.url.is_none() {

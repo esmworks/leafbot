@@ -109,6 +109,7 @@
   "discover_no_tools": "This server offers no tools.",
   "discover_off": "Off",
   "discover_on": "On",
+  "discover_own_app": "Use your own OAuth app",
   "discover_own_app_hint": "Give your own OAuth app only if the server does not let apps register themselves.",
   "discover_part_bots": "Ready-made bots",
   "discover_part_connections": "Connections",

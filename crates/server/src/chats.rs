@@ -4,6 +4,7 @@
 //! A group chat is shared by its members, so it takes only a new title from its owner; its own route deletes it.
 //! Starting over begins the bot's session again and leaves a note in the chat: the messages stay to read, and a later
 //! recap of the chat (after a lost session, a rewind or a move to another engine) reads only what came after the note.
+//! A group chat starts over the same way for every bot in it, by its owner.
 
 use crate::App;
 use crate::api::{Failure, bad, busy, name, visible_chat};
@@ -111,7 +112,7 @@ pub async fn delete(app: &App, me: &Person, id: &str) -> Result<(), Failure> {
 pub async fn start_over(app: &App, me: &Person, id: &str) -> Result<(), Failure> {
     let chat = visible_chat(app, me, id).await?;
     if chat.group {
-        return Err(bad(Key::ChatNotForGroup));
+        return crate::group_chats::start_over(app, me, &chat).await;
     }
     if app.hub.running(&chat.id).await {
         return Err(busy(Key::ChatBusy));

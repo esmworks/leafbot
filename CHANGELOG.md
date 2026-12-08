@@ -34,6 +34,9 @@ start.
 
 ### Fixed
 
+- A remote MCP server added with "no sign-in" that answers with its OAuth metadata becomes an OAuth connection and
+  opens its sign-in, instead of saying "Sign in to use it." with no way to. One added earlier switches the next time
+  it is refreshed.
 - A Leaf Bot backup's rooms come over as group chats with their bots, in their order, instead of as a chat with its
   first bot; a person who was in a room comes too when they may use each of its bots. The people of a team space get
   its bots shared with them (to edit, where the space let its people edit), as they saw them in Leaf Bot. Importing

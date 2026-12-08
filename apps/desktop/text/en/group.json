@@ -12,6 +12,7 @@
   "group_delete_words": "Delete the chat and all its messages for everyone? This cannot be undone.",
   "group_delete_yes": "Delete",
   "group_edit_members": "Edit members",
+  "group_everyone_word": "everyone",
   "group_heading_edit": "Group chat members",
   "group_leave": "Leave the chat",
   "group_leave_words": "If you leave this group chat you can no longer see it. The owner can add you again.",
@@ -25,11 +26,11 @@
   "group_no_people": "There is no one else on the server; people can be added under Settings > People. You can also make a group with bots on your own.",
   "group_owner": "owner",
   "group_panel_hint": "Write @Name and that bot answers, @everyone and every bot does. Name no one and only the bots with something to say answer; bots can ask each other with @Name too.",
-  "group_everyone_word": "everyone",
   "group_people": "People",
   "group_people_hint": "They see the chat and write in it; they cannot add or remove bots.",
   "group_readonly": "Only the person who started the chat changes its members.",
   "group_save": "Save",
+  "group_section_hint": "Talk with the bots you pick in one conversation; they hear each other too.",
   "group_section_title": "Group chats",
-  "group_section_hint": "Talk with the bots you pick in one conversation; they hear each other too."
+  "group_start_over_words": "The bots no longer read what was said before this point and begin like a new meeting. The messages stay here."
 }
