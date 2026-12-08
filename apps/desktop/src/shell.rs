@@ -729,12 +729,19 @@ impl Host {
 
     /// The bot's latest message in any of its chats.
     fn bot_last(&self, bot: &str) -> Option<&ChatMessage> {
+        // What other bots write to it, and its answers to them, are theirs to read: lines in the chats say they came.
         self.store
             .chats()
             .iter()
-            .filter(|c| c.bot == bot && c.meeting.is_none() && c.thread_of.is_none() && c.group.is_none())
+            .filter(|c| c.bot == bot && c.meeting.is_none() && c.thread_of.is_none() && c.group.is_none() && c.from_bot.is_none())
             .filter_map(|c| self.store.messages(&c.id).last())
             .max_by_key(|m| m.created_at)
+    }
+
+    /// Whether the bot has words the person has not read. An exchange with another bot leaves no dot: the person
+    /// reads it from the line in the chat that sent it.
+    pub(crate) fn bot_unread(&self, bot: &str) -> bool {
+        self.chats_of(bot).iter().any(|c| c.from_bot.is_none() && self.unread(&c.id))
     }
 
     /// Whether a bot wrote in `chat` after it was last looked at (or after the app started).
@@ -809,7 +816,7 @@ fn chat_to_open(chats: &[&Chat], unread: impl Fn(&str) -> bool, now: i64) -> Opt
     let own = |c: &&&Chat| own_chat(c);
     chats
         .iter()
-        .find(|c| unread(&c.id))
+        .find(|c| c.from_bot.is_none() && unread(&c.id))
         .or_else(|| chats.iter().filter(own).find(|c| !crate::chat_menu::away(c, now)))
         .or_else(|| chats.iter().find(own))
         .map(|c| c.id.clone())
@@ -827,7 +834,7 @@ pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
     let live = |b: &&Bot| {
         b.archived != Some(true)
             && wanted.as_ref().is_none_or(|q| b.name.to_lowercase().contains(q.as_str()))
-            && (!s.only_unread || s.chats_of(&b.id).iter().any(|c| s.unread(&c.id)))
+            && (!s.only_unread || s.bot_unread(&b.id))
     };
     let groups = s.store.groups();
     let grouped = |b: &Bot| b.group.clone().filter(|g| groups.iter().any(|x| x.id == *g));
@@ -869,7 +876,7 @@ pub(crate) fn pinned_bots(s: &Host) -> Vec<&Bot> {
             && s.is_pinned(&b.id)
             && s.waiting(&b.id).is_none()
             && wanted.as_ref().is_none_or(|q| b.name.to_lowercase().contains(q.as_str()))
-            && (!s.only_unread || s.chats_of(&b.id).iter().any(|c| s.unread(&c.id)))
+            && (!s.only_unread || s.bot_unread(&b.id))
     });
     s.in_order(shown.collect())
 }
@@ -888,7 +895,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     let live = |b: &&Bot| {
         b.archived != Some(true)
             && wanted.as_ref().is_none_or(|q| b.name.to_lowercase().contains(q.as_str()))
-            && (!s.only_unread || s.chats_of(&b.id).iter().any(|c| s.unread(&c.id)))
+            && (!s.only_unread || s.bot_unread(&b.id))
     };
     let groups = s.store.groups();
     let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
@@ -1148,7 +1155,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
         panels::Screen::Settings | panels::Screen::NewBot | panels::Screen::Group(_) | panels::Screen::Routine | panels::Screen::Tool(_) => false,
     };
     let chats = s.chats_of(&bot.id);
-    let unread = chats.iter().any(|c| s.unread(&c.id));
+    let unread = s.bot_unread(&bot.id);
     let working = chats.iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
     let waiting = s.waiting(&bot.id);
     let last = s.bot_last(&bot.id);
@@ -1208,7 +1215,7 @@ fn bot_row(s: &Host, p: &Pal, bot: &Bot, spot: Option<Spot>, next: Option<String
                 .child(text(card_line(card)).font(style(14.0, 400.0)).color(p.muted).truncate().shrink().min_w(0.0)),
         ),
         None => {
-            let words = preview(chats.iter().flat_map(|c| s.store.messages(&c.id)))
+            let words = preview(chats.iter().filter(|c| c.from_bot.is_none()).flat_map(|c| s.store.messages(&c.id)))
                 .or_else(|| {
                     let about = bot.description.clone().filter(|d| !d.trim().is_empty()).or(bot.instructions.clone());
                     about.map(|i| i.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -1544,7 +1551,7 @@ fn pinned_tile(s: &Host, p: &Pal, bot: &Bot, next: Option<String>) -> El {
         _ => false,
     };
     let chats = s.chats_of(&bot.id);
-    let unread = chats.iter().any(|c| s.unread(&c.id));
+    let unread = s.bot_unread(&bot.id);
     let working = chats.iter().any(|c| s.store.live(&c.id).is_some() || c.running_turn.is_some());
     let mut face = el().key("face").w(68.0).h(68.0).child(moving_face(s, bot, 68.0, doing(s, &bot.id, working), "tile"));
     if unread {
@@ -2034,7 +2041,7 @@ mod tests {
         // With no chat of the person's own, a new one is made rather than a routine's or another bot's opened.
         assert_eq!(chat_to_open(&[&routine], |_| false, 0), None);
         let between = Chat { id: "between".into(), from_bot: Some("b2".into()), ..Default::default() };
-        assert_eq!(chat_to_open(&[&between], |_| false, 0), None);
+        assert_eq!(chat_to_open(&[&between], |_| true, 0), None, "another bot's unread words do not open its chat");
         assert_eq!(chat_to_open(&[], |_| true, 0), None);
     }
 
