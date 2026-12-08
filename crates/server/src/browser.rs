@@ -194,6 +194,9 @@ pub(crate) struct Session {
     /// The tab driven, by its DevTools id, and the tabs in the order the bot was shown them (`browser_tabs`).
     pub(crate) target: String,
     pub(crate) tabs: Vec<String>,
+    /// What every tab of the browser the server started is told to say of itself (`browser_identity`); none for the
+    /// Chrome on the bot's computer, which already is Chrome with a window.
+    identity: Option<Value>,
 }
 
 impl Session {
@@ -215,6 +218,7 @@ impl Session {
             port,
             tabs: vec![target.clone()],
             target,
+            identity: None,
         }
     }
 
@@ -229,6 +233,9 @@ impl Session {
         } else {
             self.call("Emulation.setDeviceMetricsOverride", json!({ "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false })).await?;
             let _ = self.call("Page.setDownloadBehavior", json!({ "behavior": "deny" })).await;
+            if let Some(identity) = self.identity.clone() {
+                self.call("Emulation.setUserAgentOverride", identity).await?;
+            }
         }
         Ok(())
     }
@@ -490,11 +497,30 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     let profile = profile_dir(app, bot)?;
     tokio::fs::create_dir_all(&profile).await?;
     let shell = binary.file_stem().is_some_and(|n| n == "chrome-headless-shell");
+    let locale = app.hub.bot_owner(bot).map(|owner| app.locale_of(&owner)).unwrap_or_default();
+    let version = crate::browser_identity::version_of(&binary).await;
     let mut command = Command::new(&binary);
     if !shell {
         command.arg("--headless");
     }
-    command.args(["--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-gpu", "--mute-audio", "--hide-scrollbars", "--remote-debugging-port=0"]);
+    command.args(["--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--mute-audio", "--hide-scrollbars", "--remote-debugging-port=0"]);
+    command.args([
+        // Without it a driven browser reports navigator.webdriver = true, which bot guards (Akamai, Cloudflare and the
+        // like) read as a program and answer by refusing the page.
+        "--disable-blink-features=AutomationControlled",
+        // Chromium builds send the experimental TLS Trust Anchor IDs extension, which Google Chrome does not; the
+        // handshake is then unlike any Chrome a site knows, and the same guards refuse it.
+        "--disable-features=TLSTrustAnchorIDs",
+        // There is no GPU here, and Chromium no longer draws WebGL in software on its own: pages would get no WebGL,
+        // which the guards read as a program too, and maps would not draw.
+        "--enable-unsafe-swiftshader",
+    ]);
+    command.arg(format!("--lang={}", locale.tag()));
+    command.arg(format!("--accept-lang={}", crate::browser_identity::accept_language(locale)));
+    // Given here as well as to each tab, so a window a site opens and its workers say the same from their first request.
+    if let Some(version) = &version {
+        command.arg(format!("--user-agent={}", crate::browser_identity::user_agent(version)));
+    }
     command.arg(format!("--user-data-dir={}", profile.display()));
     if !sandboxed(running_as_root(), std::env::var(SANDBOX_ENV).ok().as_deref()) {
         command.args(["--no-sandbox", "--disable-dev-shm-usage"]);
@@ -513,6 +539,11 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     };
     let strays = app.config.local.then(|| crate::browser_upkeep::Strays::new(port, &page));
     let mut session = Session::new(Some((child, pid)), ws, strays, Some(port), &page);
+    let version = match version {
+        Some(v) => Some(v),
+        None => session.call("Browser.getVersion", json!({})).await.ok().and_then(|v| v.get("product").and_then(Value::as_str).and_then(crate::browser_identity::version_of_product)),
+    };
+    session.identity = version.map(|v| crate::browser_identity::override_params(&v, locale));
     match session.prepare().await {
         Ok(()) => Ok(session),
         Err(e) => {
