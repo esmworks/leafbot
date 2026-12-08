@@ -13,6 +13,8 @@ start.
   time the server starts, among the person's apps: it reads the bot's tables whenever it opens, so its numbers stay
   current, and it draws without the network. A backup of the earlier Leaf Bot app brings its dashboards in as apps
   too. Asked for a dashboard, a bot makes a page.
+- The ready-made bots come with one of the app's figures for a face, each in its figure's colour, instead of a drawn
+  shape: the figures are the faces a bot can be given, so a ready-made bot looks like one made by hand.
 
 ### Fixed
 

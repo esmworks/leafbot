@@ -127,8 +127,8 @@
     }
    ],
    "apps": [],
-   "avatar": "object:diamond",
-   "color": "#4338ca"
+   "avatar": "object:mascot-bolt-tie",
+   "color": "#447eb5"
   },
   {
    "id": "designer",
@@ -151,8 +151,8 @@
    ],
    "routines": [],
    "apps": [],
-   "avatar": "object:hexagon",
-   "color": "#c026d3"
+   "avatar": "object:mascot-green-gear",
+   "color": "#9cc63e"
   },
   {
    "id": "general",
@@ -200,8 +200,8 @@
     "google-calendar",
     "gmail"
    ],
-   "avatar": "object:circle",
-   "color": "#2b8152"
+   "avatar": "object:mascot-forest",
+   "color": "#419663"
   },
   {
    "id": "planning",
@@ -236,8 +236,8 @@
     "notion",
     "cal-com"
    ],
-   "avatar": "object:pill",
-   "color": "#f97316"
+   "avatar": "object:mascot-clipboard",
+   "color": "#d08858"
   },
   {
    "id": "money",
@@ -268,8 +268,8 @@
     }
    ],
    "apps": [],
-   "avatar": "object:sprout",
-   "color": "#16a34a"
+   "avatar": "object:mascot-ball",
+   "color": "#e7b82a"
   },
   {
    "id": "travel",
@@ -294,8 +294,8 @@
     "kiwi-com",
     "mapbox"
    ],
-   "avatar": "object:mug",
-   "color": "#ea580c"
+   "avatar": "object:mascot-plane",
+   "color": "#e19047"
   },
   {
    "id": "home",
@@ -328,8 +328,8 @@
     }
    ],
    "apps": [],
-   "avatar": "object:watering-can",
-   "color": "#15803d"
+   "avatar": "object:mascot-daisy",
+   "color": "#d07a92"
   },
   {
    "id": "research",
@@ -354,8 +354,8 @@
     "notion",
     "readwise"
    ],
-   "avatar": "object:diamond",
-   "color": "#0891b2"
+   "avatar": "object:mascot-planet",
+   "color": "#2971c8"
   },
   {
    "id": "writing",
@@ -381,8 +381,8 @@
     "notion",
     "google-docs"
    ],
-   "avatar": "object:leaf",
-   "color": "#4f6bed"
+   "avatar": "object:mascot-note",
+   "color": "#764691"
   },
   {
    "id": "documents",
@@ -409,8 +409,8 @@
     "dropbox",
     "box"
    ],
-   "avatar": "object:square",
-   "color": "#0d9488"
+   "avatar": "object:mascot-jacket",
+   "color": "#a88f68"
   },
   {
    "id": "meetings",
@@ -438,8 +438,8 @@
     "granola",
     "otter-ai"
    ],
-   "avatar": "object:chat",
-   "color": "#db2777"
+   "avatar": "object:mascot-headphones",
+   "color": "#e64a42"
   },
   {
    "id": "checker",
@@ -461,8 +461,8 @@
    ],
    "routines": [],
    "apps": [],
-   "avatar": "object:drop",
-   "color": "#059669"
+   "avatar": "object:mascot-red-glasses",
+   "color": "#d72523"
   },
   {
    "id": "assistant",
@@ -500,8 +500,8 @@
     "gmail",
     "calendly"
    ],
-   "avatar": "object:pill",
-   "color": "#0f766e"
+   "avatar": "object:mascot-peach",
+   "color": "#da954e"
   },
   {
    "id": "digest",
@@ -539,8 +539,8 @@
     "linear",
     "clickup"
    ],
-   "avatar": "object:square",
-   "color": "#65a30d"
+   "avatar": "object:mascot-moon",
+   "color": "#6eb9a9"
   },
   {
    "id": "requests",
@@ -562,8 +562,8 @@
    ],
    "routines": [],
    "apps": [],
-   "avatar": "object:drop",
-   "color": "#9333ea"
+   "avatar": "object:mascot-mint",
+   "color": "#6eb993"
   },
   {
    "id": "analyst",
@@ -601,8 +601,8 @@
     "posthog",
     "mixpanel"
    ],
-   "avatar": "object:triangle",
-   "color": "#2563eb"
+   "avatar": "object:mascot-monocle",
+   "color": "#cb6a3c"
   },
   {
    "id": "support",
@@ -628,8 +628,8 @@
     "intercom",
     "help-scout"
    ],
-   "avatar": "object:heart",
-   "color": "#e11d48"
+   "avatar": "object:mascot-pink",
+   "color": "#cf7a8c"
   },
   {
    "id": "marketing",
@@ -667,8 +667,8 @@
     "canva",
     "semrush"
    ],
-   "avatar": "object:lightbulb",
-   "color": "#ca8a04"
+   "avatar": "object:mascot-camera",
+   "color": "#da2798"
   },
   {
    "id": "social",
@@ -695,8 +695,8 @@
     "canva",
     "x"
    ],
-   "avatar": "object:chat",
-   "color": "#f43f5e"
+   "avatar": "object:mascot-sunglasses",
+   "color": "#6db9b7"
   },
   {
    "id": "seo",
@@ -723,8 +723,8 @@
     "webflow",
     "wordpress-com"
    ],
-   "avatar": "object:controller",
-   "color": "#0891b2"
+   "avatar": "object:mascot-compass",
+   "color": "#e25646"
   },
   {
    "id": "sales",
@@ -751,8 +751,8 @@
     "apollo-io",
     "hunter"
    ],
-   "avatar": "object:controller",
-   "color": "#9333ea"
+   "avatar": "object:mascot-bowtie",
+   "color": "#ea832d"
   },
   {
    "id": "callcoach",
@@ -778,8 +778,8 @@
     "fathom",
     "fireflies"
    ],
-   "avatar": "object:barbell",
-   "color": "#be123c"
+   "avatar": "object:mascot-ring",
+   "color": "#d92423"
   },
   {
    "id": "watch",
@@ -816,8 +816,8 @@
     "semrush",
     "similarweb"
    ],
-   "avatar": "object:lightbulb",
-   "color": "#0e7490"
+   "avatar": "object:mascot-bell",
+   "color": "#d5b752"
   },
   {
    "id": "bookkeeper",
@@ -852,8 +852,8 @@
     "stripe",
     "paypal"
    ],
-   "avatar": "object:leaf",
-   "color": "#047857"
+   "avatar": "object:mascot-ball",
+   "color": "#e7b82a"
   },
   {
    "id": "hiring",
@@ -880,8 +880,8 @@
     "workable",
     "google-calendar"
    ],
-   "avatar": "object:heart",
-   "color": "#ea580c"
+   "avatar": "object:mascot-lilac",
+   "color": "#9a6eb9"
   },
   {
    "id": "spend",
@@ -915,8 +915,8 @@
     "ramp",
     "mercury"
    ],
-   "avatar": "object:sprout",
-   "color": "#4d7c0f"
+   "avatar": "object:mascot-yellow-tie",
+   "color": "#e3b72e"
   },
   {
    "id": "code",
@@ -943,8 +943,8 @@
     "sentry",
     "gitlab"
    ],
-   "avatar": "object:hexagon",
-   "color": "#64748b"
+   "avatar": "object:mascot-wrench",
+   "color": "#9b623b"
   },
   {
    "id": "security",
@@ -970,8 +970,8 @@
     "gitlab",
     "semgrep"
    ],
-   "avatar": "object:triangle",
-   "color": "#b91c1c"
+   "avatar": "object:mascot-snow",
+   "color": "#6e9cb9"
   },
   {
    "id": "prs",
@@ -1006,8 +1006,8 @@
     "gitlab",
     "circleci"
    ],
-   "avatar": "object:cloud",
-   "color": "#0369a1"
+   "avatar": "object:mascot-wrench",
+   "color": "#9b623b"
   },
   {
    "id": "learning",
@@ -1041,8 +1041,8 @@
     }
    ],
    "apps": [],
-   "avatar": "object:star",
-   "color": "#d4a017"
+   "avatar": "object:mascot-yellow-tie",
+   "color": "#e3b72e"
   },
   {
    "id": "web",
@@ -1064,8 +1064,8 @@
    ],
    "routines": [],
    "apps": [],
-   "avatar": "object:cloud",
-   "color": "#7c5cff",
+   "avatar": "object:mascot-drop",
+   "color": "#28bce3",
    "browser": true
   },
   {
@@ -1099,8 +1099,8 @@
    "apps": [
     "gmail"
    ],
-   "avatar": "object:chat",
-   "color": "#0284c7"
+   "avatar": "object:mascot-drop",
+   "color": "#28bce3"
   },
   {
    "id": "qa",
@@ -1125,8 +1125,8 @@
     "sentry",
     "jam"
    ],
-   "avatar": "object:star",
-   "color": "#16a34a",
+   "avatar": "object:mascot-red-glasses",
+   "color": "#d72523",
    "browser": true
   },
   {
@@ -1150,8 +1150,8 @@
    ],
    "routines": [],
    "apps": [],
-   "avatar": "object:square",
-   "color": "#7c3aed"
+   "avatar": "object:mascot-green-gear",
+   "color": "#9cc63e"
   }
  ],
  "routines": [
