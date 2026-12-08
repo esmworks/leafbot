@@ -1,0 +1,11 @@
+{
+  "plan_meter_five_hour": "Finestra di 5 ore",
+  "plan_meter_label": "Piano Claude: {{percent}}% usato ({{window}})",
+  "plan_meter_none": "Limite raggiunto",
+  "plan_meter_resets": "Si azzera {{time}}",
+  "plan_meter_seven_day": "Settimanale",
+  "plan_meter_seven_day_opus": "Settimanale, Opus",
+  "plan_meter_seven_day_sonnet": "Settimanale, Sonnet",
+  "plan_meter_title": "Piano Claude",
+  "plan_meter_used": "{{percent}}% usato"
+}

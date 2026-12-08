@@ -735,6 +735,10 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
         Event::Usage(usage) => crate::usage::record(app, row, usage).await,
         // Checked against the turn's limit before it gets here.
         Event::Spent(_) => Ok(()),
+        Event::Plan(windows) => {
+            app.plan.take(app, windows.clone());
+            Ok(())
+        }
         Event::Text(t) => app.hub.text(chat, t).await,
         Event::Thought(t) => app.hub.thought(chat, t).await,
         Event::ToolStarted { id, name } => app.hub.tool(chat, id, Some(name), ToolStatus::Running).await,
@@ -744,6 +748,8 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             app.hub.tool(chat, id, None, status).await
         }
         Event::Ended(end) => {
+            // A turn on another engine, or a quiet login, tells nothing of the plan; it is asked when it is stale.
+            app.plan.refresh(app);
             return Some(app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
                 tracing::error!(chat, "cannot save the end of a turn: {e:#}");
                 None

@@ -593,6 +593,23 @@
             "state"
           ],
           "description": "A bot's computer changed: it woke, slept, a person took or gave back its mouse and keyboard, or the bot began\nor ended a step on it; carries no `rev`. Only the bot's owner is sent it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "plan": {
+              "$ref": "#/$defs/PlanUsage"
+            },
+            "type": {
+              "type": "string",
+              "const": "plan"
+            }
+          },
+          "required": [
+            "type",
+            "plan"
+          ],
+          "description": "How much of the Claude subscription's usage limits is used, newly heard; carries no `rev`. Sent to everyone,\nas every bot on the server's Claude login runs against it; a client that connects is sent the last one."
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -3029,6 +3046,64 @@
         }
       ],
       "description": "Whether the computer runs."
+    },
+    "PlanUsage": {
+      "type": "object",
+      "properties": {
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanWindow"
+          }
+        },
+        "at": {
+          "type": "integer",
+          "format": "int64",
+          "description": "When the server last heard any of them, in milliseconds since the epoch."
+        }
+      },
+      "required": [
+        "windows",
+        "at"
+      ],
+      "description": "The plan's windows and when they were last heard."
+    },
+    "PlanWindow": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The account's own name for the window, when it gives one."
+        },
+        "used": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "description": "The share used, from 0 to 1; missing when the window's use is not told.",
+          "default": null
+        },
+        "resetsAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "When the window starts over, in milliseconds since the epoch.",
+          "default": null
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "description": "One window of the plan's limit: `five_hour`, `seven_day`, a model's own weekly window (`seven_day_opus`), or one\nthe account names (`model:Fable`, with `label`)."
     },
     "ClientMsg": {
       "oneOf": [

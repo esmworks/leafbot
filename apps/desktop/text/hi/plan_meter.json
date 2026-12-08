@@ -1,0 +1,11 @@
+{
+  "plan_meter_five_hour": "5 घंटे की विंडो",
+  "plan_meter_label": "Claude प्लान: {{percent}}% इस्तेमाल ({{window}})",
+  "plan_meter_none": "सीमा पूरी",
+  "plan_meter_resets": "{{time}} को रीसेट होगा",
+  "plan_meter_seven_day": "साप्ताहिक",
+  "plan_meter_seven_day_opus": "साप्ताहिक, Opus",
+  "plan_meter_seven_day_sonnet": "साप्ताहिक, Sonnet",
+  "plan_meter_title": "Claude प्लान",
+  "plan_meter_used": "{{percent}}% इस्तेमाल"
+}

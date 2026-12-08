@@ -273,6 +273,9 @@ public final class ChatStore {
         case .computer:
             // The phone does not show a bot's computer yet; the desktop app does.
             break
+        case .plan:
+            // The phone does not show the plan's usage yet; the desktop app does.
+            break
         case .unknown:
             break
         }

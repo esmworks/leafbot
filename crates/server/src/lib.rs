@@ -40,6 +40,7 @@ pub mod models;
 pub mod notes;
 pub mod oauth;
 pub mod outbound;
+pub mod plan;
 pub mod project_dir;
 pub mod push;
 pub mod relay_host;
@@ -176,6 +177,8 @@ pub struct App {
     pub browsers: browser::Browsers,
     /// The computers bots have been given, as far as this server knows them.
     pub computers: computer::Computers,
+    /// How much of the Claude subscription's usage limits is used, as last heard.
+    pub plan: plan::Plan,
     /// The sign-ins of the agent CLIs to the people's subscriptions under way.
     pub sign_ins: subscriptions::SignIns,
     /// The Leaf Bot backup an app sent and the last import of one.
@@ -257,6 +260,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         push: Default::default(),
         browsers: Default::default(),
         computers: Default::default(),
+        plan: Default::default(),
         sign_ins: Default::default(),
         leafbot_imports: Default::default(),
     });

@@ -1,0 +1,11 @@
+{
+  "plan_meter_five_hour": "Окно на 5 часов",
+  "plan_meter_label": "План Claude: использовано {{percent}}% ({{window}})",
+  "plan_meter_none": "Лимит достигнут",
+  "plan_meter_resets": "Сброс {{time}}",
+  "plan_meter_seven_day": "Недельный",
+  "plan_meter_seven_day_opus": "Недельный, Opus",
+  "plan_meter_seven_day_sonnet": "Недельный, Sonnet",
+  "plan_meter_title": "План Claude",
+  "plan_meter_used": "Использовано {{percent}}%"
+}

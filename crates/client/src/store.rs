@@ -41,6 +41,8 @@ pub struct ChatStore {
     connections_seen: u64,
     /// The bots' computers, as the server last said; a whole state each time.
     computers: HashMap<String, ComputerState>,
+    /// How much of the Claude subscription's usage limits is used, as the server last said.
+    plan: Option<protocol::plan::PlanUsage>,
 }
 
 impl ChatStore {
@@ -79,6 +81,10 @@ impl ChatStore {
 
     /// Where the person keeps `bot`; none for a bot never placed, which is unpinned and listed after the placed ones.
     /// The bot's computer, once the server said anything about it.
+    pub fn plan(&self) -> Option<&protocol::plan::PlanUsage> {
+        self.plan.as_ref()
+    }
+
     pub fn computer(&self, bot: &str) -> Option<&ComputerState> {
         self.computers.get(bot)
     }
@@ -258,6 +264,7 @@ impl ChatStore {
             ServerMsg::SkillSuggestionsChanged { .. } => self.suggestions_seen += 1,
             ServerMsg::ConnectionsChanged { .. } => self.connections_seen += 1,
             ServerMsg::Computer { state } => self.set_computer(state),
+            ServerMsg::Plan { plan } => self.plan = Some(plan),
             ServerMsg::Unknown => {}
         }
     }

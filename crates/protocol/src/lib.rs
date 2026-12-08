@@ -106,6 +106,10 @@ pub enum ServerMsg {
     /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
     #[serde(rename = "computer")]
     Computer { state: ComputerState },
+    /// How much of the Claude subscription's usage limits is used, newly heard; carries no `rev`. Sent to everyone,
+    /// as every bot on the server's Claude login runs against it; a client that connects is sent the last one.
+    #[serde(rename = "plan")]
+    Plan { plan: plan::PlanUsage },
     /// A type this version does not know.
     #[serde(other)]
     #[schemars(skip)]
@@ -139,6 +143,7 @@ impl ServerMsg {
             | ServerMsg::Tool { .. }
             | ServerMsg::TurnSnapshot { .. }
             | ServerMsg::Computer { .. }
+            | ServerMsg::Plan { .. }
             | ServerMsg::Unknown => None,
         }
     }
@@ -1674,6 +1679,7 @@ pub fn schema() -> serde_json::Value {
 pub mod account;
 pub mod computer;
 pub mod library;
+pub mod plan;
 pub mod spaces;
 pub mod subscription;
 pub mod swift;

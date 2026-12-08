@@ -1,0 +1,148 @@
+//! How much of the Claude subscription's usage limits is used. The server has one Claude login for every bot on it,
+//! so there is one plan; the server sends it as `plan` whenever it learns more (a turn tells it, or the CLI is asked).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// One window of the plan's limit: `five_hour`, `seven_day`, a model's own weekly window (`seven_day_opus`), or one
+/// the account names (`model:Fable`, with `label`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanWindow {
+    pub kind: String,
+    /// The account's own name for the window, when it gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// The share used, from 0 to 1; missing when the window's use is not told.
+    #[serde(default)]
+    pub used: Option<f64>,
+    /// When the window starts over, in milliseconds since the epoch.
+    #[serde(default)]
+    pub resets_at: Option<i64>,
+}
+
+/// The plan's windows and when they were last heard.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanUsage {
+    pub windows: Vec<PlanWindow>,
+    /// When the server last heard any of them, in milliseconds since the epoch.
+    pub at: i64,
+}
+
+/// How a window's use reads: nearly used up, used faster than its time passes, or fine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanTone {
+    Fine,
+    Ahead,
+    Near,
+}
+
+const HOUR_MS: i64 = 3_600_000;
+
+impl PlanWindow {
+    /// How long the window lasts: five hours, else a week.
+    pub fn length_ms(&self) -> i64 {
+        if self.kind == "five_hour" { 5 * HOUR_MS } else { 7 * 24 * HOUR_MS }
+    }
+
+    /// The whole percent used, 0–100.
+    pub fn percent(&self) -> u8 {
+        (self.used.unwrap_or(0.0).clamp(0.0, 1.0) * 100.0).round() as u8
+    }
+
+    /// Whether the window has started over by `now`: what it said is no longer true.
+    pub fn over(&self, now: i64) -> bool {
+        self.resets_at.is_some_and(|at| at <= now)
+    }
+
+    /// How much of the window has passed at `now`, 0–1; `None` when its reset is not known.
+    fn passed(&self, now: i64) -> Option<f64> {
+        let left = self.resets_at? - now;
+        Some((1.0 - left as f64 / self.length_ms() as f64).clamp(0.0, 1.0))
+    }
+
+    /// `Near` at 90% used and over; `Ahead` when at least half is used and faster than the window's time passes (it
+    /// would run out before it starts over); else `Fine`. Early in a window any use is ahead of its time, which says
+    /// nothing yet, so half is the threshold.
+    pub fn tone(&self, now: i64) -> PlanTone {
+        let used = self.used.unwrap_or(0.0);
+        if used >= 0.9 {
+            return PlanTone::Near;
+        }
+        match self.passed(now) {
+            Some(passed) if used >= 0.5 && used > passed => PlanTone::Ahead,
+            _ => PlanTone::Fine,
+        }
+    }
+}
+
+impl PlanUsage {
+    /// The windows still running at `now` whose use is known, in the order they were heard.
+    pub fn current(&self, now: i64) -> impl Iterator<Item = &PlanWindow> {
+        self.windows.iter().filter(move |w| !w.over(now) && w.used.is_some())
+    }
+
+    /// The window that says how much is left: the fuller of the five-hour and weekly windows. A model's own weekly
+    /// window is left out, as it holds back only the bots on that model.
+    pub fn headline(&self, now: i64) -> Option<&PlanWindow> {
+        self.current(now)
+            .filter(|w| w.kind == "five_hour" || w.kind == "seven_day")
+            .fold(None, |best: Option<&PlanWindow>, w| match best {
+                Some(b) if b.used >= w.used => Some(b),
+                _ => Some(w),
+            })
+    }
+
+    /// Takes the windows a newer report tells, keeping the others; `at` is when it was heard.
+    pub fn take(&mut self, windows: Vec<PlanWindow>, at: i64) {
+        for w in windows {
+            match self.windows.iter_mut().find(|x| x.kind == w.kind) {
+                Some(x) => *x = w,
+                None => self.windows.push(w),
+            }
+        }
+        self.at = at;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(kind: &str, used: f64, resets_in_h: i64) -> PlanWindow {
+        PlanWindow { kind: kind.into(), label: None, used: Some(used), resets_at: Some(resets_in_h * HOUR_MS) }
+    }
+
+    #[test]
+    fn the_headline_is_the_fuller_of_the_five_hour_and_weekly_windows() {
+        let plan = PlanUsage { windows: vec![w("five_hour", 0.12, 2), w("seven_day", 0.64, 40), w("model:Fable", 0.99, 40)], at: 0 };
+        assert_eq!(plan.headline(0).map(|w| w.kind.as_str()), Some("seven_day"));
+        assert_eq!(plan.headline(0).map(PlanWindow::percent), Some(64));
+    }
+
+    #[test]
+    fn a_window_past_its_reset_says_nothing() {
+        let plan = PlanUsage { windows: vec![w("five_hour", 0.8, 1), w("seven_day", 0.3, 40)], at: 0 };
+        assert_eq!(plan.headline(2 * HOUR_MS).map(|w| w.kind.as_str()), Some("seven_day"));
+        assert_eq!(plan.current(50 * HOUR_MS).count(), 0);
+    }
+
+    #[test]
+    fn the_tone_warns_near_the_limit_and_when_used_faster_than_time_passes() {
+        assert_eq!(w("five_hour", 0.95, 4).tone(0), PlanTone::Near);
+        // Two thirds used with only an hour of five gone: it would run out first.
+        assert_eq!(w("five_hour", 0.66, 4).tone(0), PlanTone::Ahead);
+        // As much used, but most of the window has gone.
+        assert_eq!(w("five_hour", 0.66, 1).tone(0), PlanTone::Fine);
+        assert_eq!(w("five_hour", 0.3, 4).tone(0), PlanTone::Fine, "early use under half says nothing yet");
+    }
+
+    #[test]
+    fn a_newer_report_replaces_its_windows_and_keeps_the_rest() {
+        let mut plan = PlanUsage { windows: vec![w("five_hour", 0.1, 2), w("model:Fable", 0.2, 40)], at: 1 };
+        plan.take(vec![w("five_hour", 0.2, 2), w("seven_day", 0.5, 40)], 5);
+        assert_eq!(plan.windows.iter().map(|w| (w.kind.as_str(), w.percent())).collect::<Vec<_>>(), [("five_hour", 20), ("model:Fable", 20), ("seven_day", 50)]);
+        assert_eq!(plan.at, 5);
+    }
+}

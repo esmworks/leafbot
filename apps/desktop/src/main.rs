@@ -19,7 +19,7 @@
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
 //! presses ⌘K (`--finder-text <words>` writes them in it and waits for the messages found), `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
-//! the menu of the open bot's chats (`chats:icon` and `chats:snooze` with that part open), `--open log` the open chat's action log, `--open side:<title>` that chat beside the one on screen, `--open models` (or `models:<provider>`) the model menu, `models:effort` with
+//! the menu of the open bot's chats (`chats:icon` and `chats:snooze` with that part open), `--open log` the open chat's action log, `--open side:<title>` that chat beside the one on screen, `--open models` (or `models:<provider>`) the model menu, `--open plan` the plan's usage under its button, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
 //! who is in the open one, and its members beside it; `--open computer` the open bot's computer filling the window;
@@ -35,6 +35,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod computer;
+mod plan_meter;
 mod key_ceremony;
 mod keys;
 mod connect;
@@ -286,6 +287,8 @@ struct Host {
     /// The model menu under the header's model button, what is searched in it, and the lists it read (`None`
     /// while one is read), by `claude` or provider.
     model_menu: Option<models::ModelMenu>,
+    /// The plan's windows under the header's plan button, while it is pressed.
+    plan_menu: bool,
     model_query: TextEdit,
     model_lists: std::collections::HashMap<String, Option<protocol::ModelList>>,
     /// The menu over the person at the foot of the list: profile and settings.
@@ -478,6 +481,7 @@ impl Host {
             focus_soon: None,
             preview: None,
             model_menu: None,
+            plan_menu: false,
             model_query: TextEdit::new(""),
             model_lists: Default::default(),
             account_menu: false,
@@ -787,6 +791,7 @@ impl Host {
                             self.chat_menu_sub = Some(chat_menu::Sub::Snooze);
                         }
                         Some("log") => self.action_log = self.chat.clone(),
+                        Some("plan") => self.plan_menu = true,
                         Some(m) if m.starts_with("side:") => {
                             let title = &m["side:".len()..];
                             if let Some(c) = self.store.chats().iter().find(|c| c.title == title) {
@@ -2289,6 +2294,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .children(slash::menu(s, p))
         .children(chat_menu::chats_menu(s, p))
         .children(models::menu(s, p))
+        .children(plan_meter::menu(s, p))
         .children(shell::account_menu(s, p))
         .children(palette::view(s, p, cx.window_size().1))
         .children(session_view::overlays(s, p, cx))

@@ -8,6 +8,7 @@ pub mod claude;
 pub mod codex;
 pub mod codezal;
 pub mod complete;
+pub mod plan;
 pub mod platform;
 pub mod script;
 pub mod sign_in;
@@ -31,6 +32,9 @@ pub enum Event {
     /// What the turn has used so far, all of it each time, from an engine that reports it as the turn goes (Claude);
     /// what keeps a turn to a spending limit. Not recorded: the turn's `Usage` holds it all.
     Spent(Usage),
+    /// How much of the subscription's usage limits is used, as the turn's engine last heard it (Claude). Not part of
+    /// the turn: what every bot on the same login runs against.
+    Plan(Vec<plan::PlanWindow>),
     /// The turn is over; no more events follow for it.
     Ended(End),
 }

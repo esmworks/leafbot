@@ -1,0 +1,11 @@
+{
+  "plan_meter_five_hour": "Ventana de 5 horas",
+  "plan_meter_label": "Plan de Claude: {{percent}}% usado ({{window}})",
+  "plan_meter_none": "Límite alcanzado",
+  "plan_meter_resets": "Se reinicia {{time}}",
+  "plan_meter_seven_day": "Semanal",
+  "plan_meter_seven_day_opus": "Semanal, Opus",
+  "plan_meter_seven_day_sonnet": "Semanal, Sonnet",
+  "plan_meter_title": "Plan de Claude",
+  "plan_meter_used": "{{percent}}% usado"
+}

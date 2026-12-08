@@ -1366,6 +1366,11 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
             socket.send(WsMessage::Text(text(&msg)?.into())).await?;
         }
     }
+    // Nor does the plan's usage: the last one heard, and asked for anew when it is stale.
+    if let Some(plan) = app.plan.usage() {
+        socket.send(WsMessage::Text(text(&ServerMsg::Plan { plan })?.into())).await?;
+    }
+    app.plan.refresh(&app);
     // A session made from a ticket ends with its lease; the socket goes with it.
     let lease = caller.expires_at.map(|at| Duration::from_millis((at - crate::now_ms()).max(0) as u64));
     let lease_end = tokio::time::sleep(lease.unwrap_or(Duration::from_secs(86_400 * 365)));

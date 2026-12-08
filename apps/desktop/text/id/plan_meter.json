@@ -1,0 +1,11 @@
+{
+  "plan_meter_five_hour": "Jendela 5 jam",
+  "plan_meter_label": "Paket Claude: {{percent}}% terpakai ({{window}})",
+  "plan_meter_none": "Batas tercapai",
+  "plan_meter_resets": "Direset {{time}}",
+  "plan_meter_seven_day": "Mingguan",
+  "plan_meter_seven_day_opus": "Mingguan, Opus",
+  "plan_meter_seven_day_sonnet": "Mingguan, Sonnet",
+  "plan_meter_title": "Paket Claude",
+  "plan_meter_used": "{{percent}}% terpakai"
+}

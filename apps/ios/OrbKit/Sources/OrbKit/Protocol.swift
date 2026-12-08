@@ -263,6 +263,14 @@ public struct ServerMsgComputer: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgPlan: Codable, Sendable, Equatable {
+    public var plan: PlanUsage
+
+    public init(plan: PlanUsage) {
+        self.plan = plan
+    }
+}
+
 /// From the server to a client, over the WebSocket.
 public enum ServerMsg: Codable, Sendable, Equatable {
     /// The first message after `subscribe`: the `rev` of the last change it sends this client now (or `since`, when
@@ -316,6 +324,9 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     /// A bot's computer changed: it woke, slept, a person took or gave back its mouse and keyboard, or the bot began
     /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
     case computer(ServerMsgComputer)
+    /// How much of the Claude subscription's usage limits is used, newly heard; carries no `rev`. Sent to everyone,
+    /// as every bot on the server's Claude login runs against it; a client that connects is sent the last one.
+    case plan(ServerMsgPlan)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -347,6 +358,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "skill_suggestions.changed": self = .skillSuggestionsChanged(try ServerMsgSkillSuggestionsChanged(from: decoder))
         case "connections.changed": self = .connectionsChanged(try ServerMsgConnectionsChanged(from: decoder))
         case "computer": self = .computer(try ServerMsgComputer(from: decoder))
+        case "plan": self = .plan(try ServerMsgPlan(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -377,6 +389,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .skillSuggestionsChanged(let v): try c.encode("skill_suggestions.changed", forKey: .tag); try v.encode(to: encoder)
         case .connectionsChanged(let v): try c.encode("connections.changed", forKey: .tag); try v.encode(to: encoder)
         case .computer(let v): try c.encode("computer", forKey: .tag); try v.encode(to: encoder)
+        case .plan(let v): try c.encode("plan", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
@@ -2184,6 +2197,37 @@ public enum ComputerPhase: Codable, Sendable, Equatable {
         case .starting: try c.encode("starting")
         case .unknown(let s): try c.encode(s)
         }
+    }
+}
+
+/// The plan's windows and when they were last heard.
+public struct PlanUsage: Codable, Sendable, Equatable {
+    public var windows: [PlanWindow]
+    /// When the server last heard any of them, in milliseconds since the epoch.
+    public var at: Int64
+
+    public init(windows: [PlanWindow], at: Int64) {
+        self.windows = windows
+        self.at = at
+    }
+}
+
+/// One window of the plan's limit: `five_hour`, `seven_day`, a model's own weekly window (`seven_day_opus`), or one
+/// the account names (`model:Fable`, with `label`).
+public struct PlanWindow: Codable, Sendable, Equatable {
+    public var kind: String
+    /// The account's own name for the window, when it gives one.
+    public var label: String?
+    /// The share used, from 0 to 1; missing when the window's use is not told.
+    public var used: Double?
+    /// When the window starts over, in milliseconds since the epoch.
+    public var resetsAt: Int64?
+
+    public init(kind: String, label: String? = nil, used: Double? = nil, resetsAt: Int64? = nil) {
+        self.kind = kind
+        self.label = label
+        self.used = used
+        self.resetsAt = resetsAt
     }
 }
 

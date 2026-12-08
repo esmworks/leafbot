@@ -199,17 +199,8 @@ impl Claude {
             ..Default::default()
         };
         let mut claude = Claude::new(ClaudeConfig { model: None, transcript: None, ..config }, setup);
-        claude.process = Some(claude.spawn()?);
-        let read = async {
-            let process = claude.process.as_mut()?;
-            while let Some(line) = process.lines.recv().await {
-                let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
-                if v.get("type").and_then(Value::as_str) == Some("control_response") && v.pointer("/response/request_id").and_then(Value::as_str) == Some("init-1") {
-                    return Some(v.pointer("/response/response/models").cloned().unwrap_or_default());
-                }
-            }
-            None
-        };
+        claude.open_alone()?;
+        let read = async { claude.control_answer("init-1").await.map(|r| r.pointer("/response/models").cloned().unwrap_or_default()) };
         let answer = tokio::time::timeout(Duration::from_secs(30), read).await;
         let tail: Vec<String> = claude.process.as_ref().map(|p| p.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect()).unwrap_or_default();
         claude.close().await;
@@ -250,6 +241,29 @@ impl Claude {
             self.running = false;
             self.queue.clear();
         }
+    }
+
+    /// Starts the process without a turn, for a question asked of the CLI alone (its models, the plan's usage).
+    pub(crate) fn open_alone(&mut self) -> anyhow::Result<()> {
+        self.process = Some(self.spawn()?);
+        Ok(())
+    }
+
+    pub(crate) fn send_alone(&mut self, value: Value) {
+        self.send(value);
+    }
+
+    /// The `response` of the CLI's answer to the control request `id`, skipping every other line; `None` when the
+    /// process ends first.
+    pub(crate) async fn control_answer(&mut self, id: &str) -> Option<Value> {
+        let process = self.process.as_mut()?;
+        while let Some(line) = process.lines.recv().await {
+            let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+            if v.get("type").and_then(Value::as_str) == Some("control_response") && v.pointer("/response/request_id").and_then(Value::as_str) == Some(id) {
+                return v.get("response").cloned();
+            }
+        }
+        None
     }
 
     fn send(&mut self, value: Value) {
@@ -482,6 +496,10 @@ impl Parser {
             "system" if v.get("subtype").and_then(Value::as_str) == Some("init") => {
                 self.session_reported = true;
                 vec![]
+            }
+            "rate_limit_event" => {
+                let windows = crate::plan::from_event(v.get("rate_limit_info").unwrap_or(&Value::Null));
+                if windows.is_empty() { vec![] } else { vec![Output::Event(Event::Plan(windows))] }
             }
             "result" => {
                 let mut out = vec![];
@@ -932,5 +950,16 @@ mod tests {
         assert_eq!(spent(p.feed(&line("m3", "claude-b", 1, "null"))).len(), 2);
         p.begin_turn();
         assert_eq!(spent(p.feed(&line("m4", "claude-a", 1, "null"))), [("claude-a".into(), 10, 1, 100)], "each turn its own");
+    }
+
+    #[test]
+    fn a_rate_limit_line_tells_the_plans_windows() {
+        let mut p = Parser::default();
+        let line = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.12,"resetsAt":1796747400},"seven_day":{"utilization":0.63,"resetsAt":1796810400}}}}"#;
+        let windows = p.feed(line).into_iter().find_map(|o| match o {
+            Output::Event(Event::Plan(w)) => Some(w),
+            _ => None,
+        });
+        assert_eq!(windows.map(|w| w.len()), Some(2));
     }
 }

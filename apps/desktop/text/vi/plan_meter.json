@@ -1,0 +1,11 @@
+{
+  "plan_meter_five_hour": "Khung 5 giờ",
+  "plan_meter_label": "Gói Claude: đã dùng {{percent}}% ({{window}})",
+  "plan_meter_none": "Đã đạt giới hạn",
+  "plan_meter_resets": "Đặt lại {{time}}",
+  "plan_meter_seven_day": "Hàng tuần",
+  "plan_meter_seven_day_opus": "Hàng tuần, Opus",
+  "plan_meter_seven_day_sonnet": "Hàng tuần, Sonnet",
+  "plan_meter_title": "Gói Claude",
+  "plan_meter_used": "Đã dùng {{percent}}%"
+}
