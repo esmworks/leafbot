@@ -40,7 +40,8 @@ const SEEN_EVERY_MS: i64 = 5 * 60_000;
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 pub fn system_clock() -> Clock {
-    // A clock set before 1970 reads as the epoch; there is no earlier time a session could have been made at.
+    // The service refuses to start on a clock before 1970; should one be set back that far while it runs, it reads as the
+    // epoch, the earliest time a session could have been made at.
     Arc::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64)
 }
 

@@ -84,11 +84,15 @@ pub(crate) fn saved() -> Saved {
 /// Changes what is kept and writes it.
 pub(crate) fn update(change: impl FnOnce(&mut Saved)) -> std::io::Result<Saved> {
     let mut saved = SAVED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    change(&mut saved);
+    // The change is made on a copy and kept only once it is written, so a change that panics or a write that fails leaves
+    // the account as it was, in memory and on disk alike.
+    let mut next = saved.clone();
+    change(&mut next);
     if let Some(file) = file() {
-        crate::servers::write_private(&file, &saved.render())?;
+        crate::servers::write_private(&file, &next.render())?;
     }
-    Ok(saved.clone())
+    *saved = next.clone();
+    Ok(next)
 }
 
 /// `desktop-leafbot` in the app's own data folder; none for a headless check.

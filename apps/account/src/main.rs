@@ -43,6 +43,9 @@ struct Args {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
     let args = Args::parse();
+    // Sessions, codes and tickets are stamped and expired by this clock, so a host whose clock reads before 1970 is refused
+    // here rather than running with every timestamp at zero.
+    anyhow::ensure!(std::time::SystemTime::now() >= std::time::UNIX_EPOCH, "the system clock reads before 1970; set it and start again");
     let mailer: Arc<dyn openrustbot_account::mail::Mailer> = match (&args.smtp_url, args.mail_to_log) {
         (Some(url), _) => Arc::new(openrustbot_account::mail::Smtp::new(url, &args.mail_from)?),
         (None, true) => Arc::new(openrustbot_account::mail::Log),

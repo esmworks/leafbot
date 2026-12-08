@@ -119,7 +119,7 @@ fn format_and_rest(args: &[String]) -> Result<(String, &[String]), String> {
             _ => break,
         }
     }
-    Ok((format.ok_or("--format is missing")?, args.get(i..).unwrap_or_default()))
+    Ok((format.ok_or("--format is missing")?, args.get(i..).ok_or("--type needs a value")?))
 }
 
 fn parse_run(args: &[String]) -> Result<RunArgs, String> {
@@ -224,6 +224,11 @@ mod tests {
         assert_eq!(p(&["rm", "-f", "openrustbot-b1"]), Ok(Command::Remove { name: "openrustbot-b1".into() }));
         assert_eq!(p(&["volume", "rm", "--force", "openrustbot-b1-home"]), Ok(Command::VolumeRemove { volume: "openrustbot-b1-home".into() }));
         assert_eq!(p(&["start", "openrustbot-b1"]), Ok(Command::Start { name: "openrustbot-b1".into() }));
+    }
+
+    #[test]
+    fn a_type_with_nothing_after_it_is_refused() {
+        assert_eq!(p(&["inspect", "--format", "{{.Id}}", "--type"]), Err("--type needs a value".into()));
     }
 
     #[test]
