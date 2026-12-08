@@ -24,18 +24,19 @@ pub(crate) struct Pick {
 }
 
 impl Host {
-    /// The bots the person may put in the space, their own first. Someone else's bot that was only shared with them is
-    /// not theirs to open to a team, even for one who manages the server.
+    /// The person's own bots that may go in the space: those on their side of the list. Someone else's bot that was
+    /// only shared with them is not theirs to open to a team; one already in another space moves from its page, where
+    /// leaving that space is asked about.
     pub(crate) fn space_candidates(&self, space: &str) -> Vec<&Bot> {
         let mut out: Vec<&Bot> = self
             .store
             .bots()
             .iter()
             .filter(|b| b.archived != Some(true) && b.group.as_deref() != Some(space))
-            .filter(|b| self.is_mine(b) || self.space_of(b).is_some())
+            .filter(|b| self.is_mine(b) && self.space_of(b).is_none())
             .filter(|b| self.may_move_to(b, space))
             .collect();
-        out.sort_by_key(|b| (!self.is_mine(b), b.name.to_lowercase()));
+        out.sort_by_key(|b| b.name.to_lowercase());
         out
     }
 
@@ -63,22 +64,27 @@ impl Host {
     /// Asks before a folder becomes a team space.
     pub(crate) fn ask_folder_to_space(&mut self, folder: String) {
         let Some(g) = self.store.groups().iter().find(|g| g.id == folder) else { return };
-        let bots = self.store.bots().iter().filter(|b| b.archived != Some(true) && b.group.as_deref() == Some(folder.as_str())).count();
+        // Archived bots go too, so they are counted.
+        let bots = self.store.bots().iter().filter(|b| b.group.as_deref() == Some(folder.as_str())).count();
         let words = format!("{} {}", plural!("spaces_convert_words", bots, name = g.name), t!("spaces_convert_hint"));
         self.menu = None;
         self.asking = Some(Ask::Yes { title: t!("spaces_convert").into(), words, yes: t!("spaces_convert_yes"), then: YesFor::FolderToSpace(folder) });
     }
 
-    /// Makes the folder a secret space with the person in it, so nobody new sees its bots until people are added; the
-    /// list turns to the team's side, where the space now is.
+    /// Makes the folder a secret space with the person in it, so only they and the server's other managers see its
+    /// bots until people are added.
     pub(crate) fn folder_to_space(&mut self, folder: String) {
         let api = self.api.clone();
         let change = protocol::EditGroup { kind: Some(SpaceKind::Secret), ..Default::default() };
-        self.act(async move {
-            api.edit_group(&folder, &change).await?;
-            Ok(crate::panels::Loaded::Said(t!("spaces_converted").into()))
-        });
+        self.act(async move { Ok(crate::panels::Loaded::SpaceFromFolder(api.edit_group(&folder, &change).await?)) });
+    }
+
+    /// The server made the folder a space: the list turns to the team's side, where it now is. Only once it answered,
+    /// so a refusal leaves the list as it was.
+    pub(crate) fn space_from_folder(&mut self, group: protocol::Group) {
+        self.store.apply(protocol::ServerMsg::Group { rev: 0, group });
         self.show_side(Side::Team);
+        self.say(t!("spaces_converted"), None);
     }
 
     /// Where a bot is now, as the box names it.
