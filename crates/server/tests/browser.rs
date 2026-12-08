@@ -132,6 +132,56 @@ async fn site() -> String {
                 ))
             }),
         )
+        // Bot checks drawn as their vendors draw them: a box in a closed shadow root whose frame passes when clicked, a
+        // control that passes when held for a moment, and a picture puzzle that must not be touched.
+        .route(
+            "/tickbox",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>One more step</title></head><body><div class="cf-turnstile" id="host"></div>
+                       <input type="hidden" name="cf-turnstile-response" value="">
+                       <script>const root = document.getElementById('host').attachShadow({ mode: 'closed' });
+                         root.innerHTML = '<iframe src="/frame/challenges.cloudflare.com/box" style="width:300px;height:65px;border:0"></iframe>';</script></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/frame/challenges.cloudflare.com/box",
+            get(|| async {
+                Html(
+                    r#"<html><body style="margin:0"><input type="checkbox" style="margin:20px 14px">
+                       <script>document.addEventListener('mousedown', () => {
+                         parent.document.querySelector('[name="cf-turnstile-response"]').value = 'token';
+                         parent.document.title = 'Shop';
+                         parent.document.body.insertAdjacentHTML('beforeend', '<p>Box passed</p>'); });</script></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/hold",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Access to this page has been denied</title></head><body>
+                       <div id="px-captcha" style="width:300px;height:60px;background:#eee">Press and hold</div>
+                       <script>let timer; const c = document.getElementById('px-captcha');
+                         c.addEventListener('mousedown', () => { timer = setTimeout(() => { document.title = 'Shop'; document.body.innerHTML = '<p>Held long enough</p>'; }, 1500); });
+                         c.addEventListener('mouseup', () => clearTimeout(timer));</script></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/puzzle",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Sign in</title></head><body><p>Pick every bus</p>
+                       <iframe src="/frame/recaptcha/api2/bframe" style="width:400px;height:500px"></iframe></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/frame/recaptcha/api2/bframe",
+            get(|| async { Html(r#"<html><body><script>document.addEventListener('mousedown', () => { parent.document.title = 'Clicked'; });</script>Buses</body></html>"#) }),
+        )
         .route("/shop", get(|| async { Html(r#"<html><head><title>Shop</title></head><body><a href="/kettle">Blue kettle</a></body></html>"#) }))
         // A page that keeps a request open for as long as it is shown and asks again every moment, as live feeds do.
         .route(
@@ -291,6 +341,37 @@ async fn the_headless_browser_tells_sites_it_is_chrome_with_a_window_and_not_dri
     assert!(page.contains("Header brands: 'Chromium'") || page.contains("'Chromium';v="), "{page}");
     assert!(page.contains("Page brands: ") && page.contains("Chromium"), "{page}");
     assert!(page.contains("Header languages: en-US"), "{page}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_box_is_ticked_once_and_a_control_held_where_a_hand_would_but_a_puzzle_goes_to_the_person() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+
+    // The box is given its seconds to pass by itself first, so it is clicked no sooner than that.
+    let started = std::time::Instant::now();
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/tickbox") })).await;
+    assert!(!failed, "{page}");
+    assert!(page.starts_with("[bot-check] status=cleared mark=tick-box") && page.contains("Box passed") && page.contains("Title: Shop"), "{page}");
+    assert!(started.elapsed() >= std::time::Duration::from_secs(3), "{:?}", started.elapsed());
+
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/hold") })).await;
+    assert!(!failed, "{page}");
+    assert!(page.starts_with("[bot-check] status=cleared mark=hold") && page.contains("Held long enough"), "{page}");
+
+    // A picture is neither clicked nor answered: it is the person's.
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/puzzle") })).await;
+    assert!(!failed, "{page}");
+    assert!(page.starts_with("[bot-check] status=check mark=puzzle") && page.contains("Tell the person"), "{page}");
+    assert!(!page.contains("Title: Clicked"), "{page}");
     s.shutdown().await;
 }
 
