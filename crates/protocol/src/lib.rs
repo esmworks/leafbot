@@ -97,6 +97,10 @@ pub enum ServerMsg {
     /// client reads `GET /api/skill-suggestions` again.
     #[serde(rename = "skill_suggestions.changed")]
     SkillSuggestionsChanged { rev: u64, person: String },
+    /// A connection of `person` changed where no request of theirs could hear it, as when a sign-in finishes in the
+    /// browser; only that person is sent it. A client that shows the connections reads `GET /api/connections` again.
+    #[serde(rename = "connections.changed")]
+    ConnectionsChanged { rev: u64, person: String },
     /// A bot's computer changed: it woke, slept, a person took or gave back its mouse and keyboard, or the bot began
     /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
     #[serde(rename = "computer")]
@@ -126,6 +130,7 @@ impl ServerMsg {
             | ServerMsg::TaskDeleted { rev, .. }
             | ServerMsg::MessagesDeleted { rev, .. }
             | ServerMsg::SkillSuggestionsChanged { rev, .. }
+            | ServerMsg::ConnectionsChanged { rev, .. }
             | ServerMsg::Chat { rev, .. } => Some(*rev),
             ServerMsg::TurnStarted { .. }
             | ServerMsg::Delta { .. }

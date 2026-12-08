@@ -557,6 +557,29 @@
         {
           "type": "object",
           "properties": {
+            "rev": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "person": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "connections.changed"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "person"
+          ],
+          "description": "A connection of `person` changed where no request of theirs could hear it, as when a sign-in finishes in the\nbrowser; only that person is sent it. A client that shows the connections reads `GET /api/connections` again."
+        },
+        {
+          "type": "object",
+          "properties": {
             "state": {
               "$ref": "#/$defs/ComputerState"
             },

@@ -264,6 +264,9 @@ public final class ChatStore {
         case .skillSuggestionsChanged(let s):
             advance(s.rev)
             skillSuggestionsChanges += 1
+        case .connectionsChanged(let c):
+            // The phone does not show the connections; the rev still moves so a reconnect does not ask for it again.
+            advance(c.rev)
         case .thought:
             // The phone does not show what a bot thinks yet; its answer follows as text.
             break
