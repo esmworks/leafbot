@@ -110,6 +110,8 @@ async fn named_bots_answer_and_a_message_naming_none_is_offered_to_every_bot() {
     // A bot with nothing to say answers only NO_REPLY, and its answer leaves the chat; here every bot lets it pass.
     assert_eq!(say(&s, None, &chat.id, "n0", "say \"NO_REPLY\"").await.0, 200);
     let _ = quiet(&mut feed, &chat.id).await;
+    assert_eq!(say(&s, None, &chat.id, "n00", "say \"NO_REPLY.\"").await.0, 200);
+    let _ = quiet(&mut feed, &chat.id).await;
     let kept = s.app.hub.group_messages_after(&chat.id, 0, 100).await.unwrap();
     let bots: Vec<String> = kept.iter().filter(|(_, m)| matches!(m.author, Author::Bot { .. })).map(|(_, m)| text_of(m)).collect();
     assert_eq!(bots, ["merhaba", "merhaba"], "no quiet answer is kept");

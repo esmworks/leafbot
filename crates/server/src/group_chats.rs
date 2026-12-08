@@ -141,7 +141,7 @@ pub fn is_quiet(text: &str) -> bool {
 
 /// True while text streaming in may still turn out to be [`QUIET`], so it is held back.
 fn may_be_quiet(text: &str) -> bool {
-    QUIET.starts_with(text.trim())
+    QUIET.starts_with(text.trim()) || is_quiet(text)
 }
 
 fn failure(status: axum::http::StatusCode, code: protocol::ErrorCode, why: impl Into<i18n::Text>) -> Failure {
@@ -315,6 +315,9 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
             cmd = rx.recv() => match cmd {
                 Some(Command::GroupSaid(message)) => {
                     let Author::Person { id: author, .. } = &message.author else { continue };
+                    // The person speaking takes the floor: a bot still waiting only to see whether it has something
+                    // to say about an earlier message reads it with this one instead.
+                    queue.retain(|t| t.ask != Ask::Open);
                     let bots = bots_of(&app, &room.id).await;
                     let text = text_of(&message);
                     for (bot, ask) in addressed(&text, &bots) {
@@ -683,6 +686,6 @@ mod tests {
     fn only_the_quiet_word_is_a_quiet_answer() {
         assert!(is_quiet("NO_REPLY") && is_quiet(" NO_REPLY.\n"));
         assert!(!is_quiet("NO_REPLY ama") && !is_quiet("") && !is_quiet("no_reply"));
-        assert!(may_be_quiet("") && may_be_quiet(" NO_") && !may_be_quiet("No,"));
+        assert!(may_be_quiet("") && may_be_quiet(" NO_") && may_be_quiet("NO_REPLY.") && !may_be_quiet("No,"));
     }
 }
