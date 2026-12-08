@@ -72,6 +72,8 @@ async fn bots_ask_each_other_and_answers_come_back() {
     let (failed, answer) = call(&s, &key, "bot_ask", json!({ "bot": "bora", "message": "Kaç fatura var?" })).await;
     assert!(!failed, "{answer}");
     assert!(answer.starts_with("You wrote: A message from the bot") && answer.contains("Kaç fatura var?"), "{answer}");
+    // No app has told the server this person's language, so the bot is told to keep to the message's.
+    assert!(answer.contains("Write in the language of the message below"), "{answer}");
     // The exchange is a chat of the person's with Bora, written by this bot.
     let exchange = s.app.hub.exchange_chat(&owner, &bora, &bot(&s, &me.id).await).await.unwrap();
     let title: String = sqlx::query_scalar("SELECT title FROM chats WHERE id = ?").bind(&exchange.id).fetch_one(&s.app.hub.read).await.unwrap();
@@ -85,7 +87,10 @@ async fn bots_ask_each_other_and_answers_come_back() {
     assert_eq!(events(&s, &chat).await, vec![line(&bora.id, true), line(&bora.id, false)]);
     assert_eq!(events(&s, &bora_main).await, vec![line(&me.id, false)]);
 
-    // Sending goes on at once; the answer comes to this chat and this bot reads it in a turn of its own.
+    // Sending goes on at once; the answer comes to this chat and this bot reads it in a turn of its own. The person's
+    // app has said Turkish by now, so both bots are told to write Turkish however the notes around the message read.
+    s.app.locales.lock().unwrap().insert(owner.clone(), i18n::Locale::Tr);
+    let turkish = "Write in Turkish, the language of the person you work for.";
     let (failed, said) = call(&s, &key, "bot_send", json!({ "bot": cem.id, "message": "Raporu hazırla." })).await;
     assert!(!failed, "{said}");
     assert!(said.contains("will come to this chat"), "{said}");
@@ -93,9 +98,10 @@ async fn bots_ask_each_other_and_answers_come_back() {
     let answered = protocol::ChatEvent::BotMessage { bot: cem.id.clone(), chat: cem_exchange.clone(), sent: false };
     until("the line of Cem's answer in the asking chat", async || events(&s, &chat).await.contains(&answered)).await;
     assert!(texts_by(&s, &chat, &cem.id).await.is_empty());
-    assert!(texts_by(&s, &cem_exchange, &cem.id).await[0].contains("Raporu hazırla."));
+    let cem_said = &texts_by(&s, &cem_exchange, &cem.id).await[0];
+    assert!(cem_said.contains("Raporu hazırla.") && cem_said.contains(turkish), "{cem_said}");
     until("this bot's turn on the answer", async || {
-        texts_by(&s, &chat, &me.id).await.iter().any(|t| t.contains("The answer of the bot Cem"))
+        texts_by(&s, &chat, &me.id).await.iter().any(|t| t.contains("The answer of the bot Cem") && t.contains(turkish))
     })
     .await;
 

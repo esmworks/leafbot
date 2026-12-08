@@ -183,7 +183,13 @@ pub struct App {
 impl App {
     /// The language a person's app last asked for.
     pub fn locale_of(&self, person: &str) -> i18n::Locale {
-        self.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(person).copied().unwrap_or_default()
+        self.known_locale_of(person).unwrap_or_default()
+    }
+
+    /// The language a person's app last asked for, or nothing when no app of theirs has asked since the server
+    /// started: a bot told English then would answer a Turkish person in English.
+    pub fn known_locale_of(&self, person: &str) -> Option<i18n::Locale> {
+        self.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(person).copied()
     }
 }
 

@@ -90,6 +90,27 @@ impl Locale {
         }
     }
 
+    /// The language's name in English, for telling a model which language to write in.
+    pub fn english_name(self) -> &'static str {
+        match self {
+            Locale::En => "English",
+            Locale::Tr => "Turkish",
+            Locale::Ar => "Arabic",
+            Locale::De => "German",
+            Locale::Es => "Spanish",
+            Locale::Fr => "French",
+            Locale::Hi => "Hindi",
+            Locale::Id => "Indonesian",
+            Locale::It => "Italian",
+            Locale::Pl => "Polish",
+            Locale::Pt => "Portuguese",
+            Locale::Ru => "Russian",
+            Locale::Uk => "Ukrainian",
+            Locale::Vi => "Vietnamese",
+            Locale::Zh => "Chinese",
+        }
+    }
+
     /// Whether the language is written right to left.
     pub fn right_to_left(self) -> bool {
         self == Locale::Ar

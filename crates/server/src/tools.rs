@@ -623,9 +623,10 @@ pub(crate) async fn post_to_bot(
     app.hub.add_bot_message(&chat.id, &me, message).await?;
     let expects = !matches!(from.reply, crate::runner::Reply::None);
     let prompt = format!(
-        "A message from the bot {}. It does not see your other chats{}\n\n{message}",
+        "A message from the bot {}. It does not see your other chats{} {}\n\n{message}",
         me.name,
-        if expects { "; your answer goes back to it." } else { ", and it expects no answer." }
+        if expects { "; your answer goes back to it." } else { ", and it expects no answer." },
+        crate::runner::write_in(app, &chat.owner)
     );
     from.bot = me;
     app.runners.send(chat, crate::runner::Command::FromBot { prompt, from: Box::new(from) }).await;

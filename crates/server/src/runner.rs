@@ -541,7 +541,7 @@ async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
     let own = chat.bot.instructions.clone().filter(|t| !t.trim().is_empty());
     if chat.group {
         // The owner's notes are theirs alone; the other people in the chat would read them through the bot.
-        let parts: Vec<String> = [Some(preamble(&chat.bot)), own, Some(crate::group_chats::RULES.to_owned())].into_iter().flatten().collect();
+        let parts: Vec<String> = [Some(preamble(&chat.bot, None)), own, Some(crate::group_chats::RULES.to_owned())].into_iter().flatten().collect();
         return Some(parts.join("\n\n"));
     }
     let notes = match crate::notes::context(&app.hub.read, &chat.owner, &chat.bot.id).await {
@@ -551,25 +551,46 @@ async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
             None
         }
     };
-    let parts: Vec<String> = [Some(preamble(&chat.bot)), own, notes].into_iter().flatten().collect();
+    let language = app.known_locale_of(&chat.owner);
+    let parts: Vec<String> = [Some(preamble(&chat.bot, language)), own, notes].into_iter().flatten().collect();
     Some(parts.join("\n\n"))
 }
 
 /// The agents are made for coding: without this, a greeting starts a look around the working folder, and a bot
-/// asked who it is names the agent program instead of itself and the model it runs on.
-fn preamble(bot: &protocol::Bot) -> String {
+/// asked who it is names the agent program instead of itself and the model it runs on. A group chat passes no
+/// language, as its people may each write in their own.
+fn preamble(bot: &protocol::Bot, language: Option<i18n::Locale>) -> String {
     let model = match bot.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
         Some(m) => format!(" You run on the model {m}."),
         None => String::new(),
     };
+    // Messages from routines and other bots come wrapped in English notes; without this the bot answers in English
+    // where the person, who reads those exchanges too, speaks another language.
+    let language = match language {
+        Some(l) => format!(
+            " Write in {}, the language of the person you work for, unless they write to you in another; this holds \
+             for what you write to other bots and in routine runs too.",
+            l.english_name()
+        ),
+        None => " Reply in the language the person writes in.".to_owned(),
+    };
     format!(
-        "You are {name}, a bot that people talk to in a chat app.{model} Reply in the language the person writes in. \
+        "You are {name}, a bot that people talk to in a chat app.{model}{language} \
          Answer greetings, small talk and questions you can answer from what you know directly, without tools. Use \
          tools only when the request needs them: files, commands, the web, or the chat app's own tools. Your working \
          folder is where your files are kept; look in it only when the person refers to files or asks you to work \
          with them.",
         name = bot.name.trim(),
     )
+}
+
+/// Which language a bot writes in when another bot or a routine, not the person, writes to it: the notes around such
+/// a message are in English, and the person reads the exchange.
+pub(crate) fn write_in(app: &App, person: &str) -> String {
+    match app.known_locale_of(person) {
+        Some(l) => format!("Write in {}, the language of the person you work for.", l.english_name()),
+        None => "Write in the language of the message below, which is the language of the person you work for.".to_owned(),
+    }
 }
 
 /// Why a bot on an engine this server does not run cannot answer.
@@ -674,7 +695,11 @@ async fn deliver(app: &App, chat: &ChatRow, from: Box<FromBot>, answer: protocol
                 tracing::error!(chat = back.id, "cannot show a bot's answer: {e:#}");
                 return;
             }
-            let prompt = format!("The answer of the bot {} to your message:\n\n{text}", chat.bot.name);
+            let prompt = format!(
+                "The answer of the bot {} to your message. {}\n\n{text}",
+                chat.bot.name,
+                write_in(app, &back.owner)
+            );
             // The answer's turn stays at the answering turn's depth, so bots writing back and forth still stop.
             let from = FromBot { bot: chat.bot.clone(), chat: chat.id.clone(), depth: from.depth, budget: from.budget, reply: Reply::None };
             app.runners.send(&back, Command::FromBot { prompt, from: Box::new(from) }).await;
@@ -739,11 +764,22 @@ mod tests {
     #[test]
     fn the_preamble_names_the_bot_and_its_model_when_it_has_one() {
         let bot = |model: Option<&str>| protocol::Bot { name: "Ada ".into(), model: model.map(Into::into), ..Default::default() };
-        let with = preamble(&bot(Some("opencode-go/deepseek-v4.1-flash")));
+        let with = preamble(&bot(Some("opencode-go/deepseek-v4.1-flash")), None);
         assert!(with.starts_with("You are Ada, a bot"), "{with}");
         assert!(with.contains("You run on the model opencode-go/deepseek-v4.1-flash."), "{with}");
-        assert!(!preamble(&bot(Some(" "))).contains("model"));
-        assert!(!preamble(&bot(None)).contains("  "));
+        assert!(!preamble(&bot(Some(" ")), None).contains("model"));
+        assert!(!preamble(&bot(None), None).contains("  "));
+    }
+
+    #[test]
+    fn the_preamble_names_the_persons_language_when_their_app_has_told_it() {
+        let bot = protocol::Bot { name: "Ada".into(), ..Default::default() };
+        let known = preamble(&bot, Some(i18n::Locale::Tr));
+        assert!(known.contains("Write in Turkish, the language of the person you work for"), "{known}");
+        assert!(known.contains("to other bots and in routine runs too"), "{known}");
+        assert!(!known.contains("  "), "{known}");
+        let unknown = preamble(&bot, None);
+        assert!(unknown.contains("Reply in the language the person writes in.") && !unknown.contains("Turkish"), "{unknown}");
     }
 
     #[test]
