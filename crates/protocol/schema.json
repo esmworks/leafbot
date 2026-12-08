@@ -28,7 +28,7 @@
             "minApp",
             "serverVersion"
           ],
-          "description": "The first message after `subscribe`: the server's current `rev`. The changes after `since` follow,\nthen the live stream. A client drops its live turn when it gets `hello`, since a snapshot follows."
+          "description": "The first message after `subscribe`: the `rev` of the last change it sends this client now (or `since`, when\nnone), so a client knows when it has caught up. The changes after `since` follow, then the live stream. A\nclient drops its live turn when it gets `hello`, since a snapshot follows."
         },
         {
           "type": "object",

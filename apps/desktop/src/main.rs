@@ -156,8 +156,13 @@ struct Host {
     then_open: Option<servers::Open>,
     /// Another server is being checked or started; the lists wait for it.
     switching: bool,
-    /// The window is opening: its opening screen covers it until the server it stays on has answered.
+    /// The window is opening: its opening screen covers it until the server it stays on has answered and sent all
+    /// it has saved.
     arriving: bool,
+    /// While the window opens, the `rev` its first catch-up reaches: what the server had saved when it said hello.
+    catch_up_to: Option<u64>,
+    /// The first catch-up has landed, so the chats show all their messages and cards, not some of them.
+    caught_up: bool,
     /// The open server the person removed: the window first moves to this computer's server, then it is forgotten.
     forget_on_leave: Option<String>,
     knobs: Knobs,
@@ -384,6 +389,8 @@ impl Host {
             then_open: None,
             switching: false,
             arriving: false,
+            catch_up_to: None,
+            caught_up: false,
             forget_on_leave: None,
             knobs: Knobs::default(),
             clock: 0.0,
@@ -897,6 +904,12 @@ impl Host {
                     {
                         self.first_catch_up = Some(*rev);
                     }
+                    if let ServerMsg::Hello { rev, .. } = &event
+                        && self.arriving
+                        && !self.caught_up
+                    {
+                        self.catch_up_to = Some(*rev);
+                    }
                     // The chat open here deleted elsewhere: the bot's chat that stays opens instead.
                     let gone = match &event {
                         ServerMsg::ChatsDeleted { chats, .. } => self.chat.as_ref().filter(|c| chats.contains(c)).and_then(|c| {
@@ -952,6 +965,12 @@ impl Host {
                     }
                     if let Some(bot) = gone {
                         self.open_bot_chat(&bot);
+                    }
+                    // Everything saved came in, a little at a time: the opening screen lifts on all of it at once.
+                    if self.catch_up_to.is_some_and(|rev| self.store.last_rev.unwrap_or(0) >= rev) {
+                        self.catch_up_to = None;
+                        self.caught_up = true;
+                        self.arrived();
                     }
                     if self.first_catch_up.is_some_and(|rev| self.store.last_rev.unwrap_or(0) >= rev) {
                         self.first_catch_up = None;

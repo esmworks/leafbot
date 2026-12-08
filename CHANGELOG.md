@@ -18,6 +18,9 @@ start.
 
 - A connection signed in to in the browser shows as connected in the Mac app at once; before, its page kept saying
   it was not signed in until Yenile was pressed.
+- The Mac app's opening screen stays until the chats' messages and cards have all come, so the window shows
+  everything at once instead of filling in piece by piece. On a server with more than one person, an app no longer
+  waits for a change that was someone else's before it counts itself caught up (the iPhone app too).
 
 ## 0.18.0 — 2026-12-08
 

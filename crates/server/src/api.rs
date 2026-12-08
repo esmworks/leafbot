@@ -1306,7 +1306,17 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
         })
     };
     let (first, mut feed) = app.hub.subscribe(since).await?;
-    for msg in first.iter().filter(|m| shows(m)) {
+    let first: Vec<&ServerMsg> = first.iter().filter(|m| shows(m)).collect();
+    // `hello` names the last change this person is sent now, not the server's last: a client waits until it has
+    // reached that rev, and one of someone else's changes would never come.
+    let caught_up = first.iter().filter_map(|m| m.rev()).max().unwrap_or(since.unwrap_or(0));
+    for msg in first {
+        let msg = match msg {
+            ServerMsg::Hello { min_app, server_version, .. } => {
+                &ServerMsg::Hello { rev: caught_up, min_app: min_app.clone(), server_version: server_version.clone() }
+            }
+            other => other,
+        };
         socket.send(WsMessage::Text(text(msg)?.into())).await?;
     }
     // The computers' states keep no place in the feed's order; an app that just connected is given them whole.
