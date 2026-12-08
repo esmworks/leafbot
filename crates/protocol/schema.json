@@ -4182,7 +4182,7 @@
           "default": null
         }
       },
-      "description": "`POST /api/groups` and `PATCH /api/groups/{group}`. A `kind` on a new group makes a team space, which only the\nowner and the admins make and change; `kind` and `membersEdit` mean nothing to a folder."
+      "description": "`POST /api/groups` and `PATCH /api/groups/{group}`. A `kind` on a new group makes a team space, which only the\nowner and the admins make and change; a `kind` on one's own folder turns it into a space, its bots with it."
     },
     "SetSpaceMembers": {
       "type": "object",
