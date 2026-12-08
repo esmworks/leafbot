@@ -37,6 +37,12 @@ struct Owners {
     members: HashMap<String, Vec<String>>,
     /// Who else may use a bot, by bot: a person's id or `*` for everyone, and how.
     shares: HashMap<String, Vec<(String, ShareLevel)>>,
+    /// The team spaces, by group.
+    spaces: HashMap<String, spaces::Space>,
+    /// The space each bot in one is in.
+    space_bots: HashMap<String, String>,
+    /// Those who manage the server: the owner and the admins.
+    managers: std::collections::HashSet<String>,
 }
 
 /// What a person may do with a bot.
@@ -53,20 +59,25 @@ impl Owners {
         self.chats.get(chat).is_some_and(|o| o == person) || self.members.get(chat).is_some_and(|m| m.iter().any(|p| p == person))
     }
 
+    /// What `person` may do with `bot`: the most of owning it, its shares and the space it is in. The one rule for
+    /// who uses a bot.
     fn use_of(&self, person: &str, bot: &str) -> Option<Use> {
         if self.bots.get(bot).is_some_and(|o| o == person) {
             return Some(Use::Own);
         }
-        self.shares
-            .get(bot)?
-            .iter()
+        let shared = self
+            .shares
+            .get(bot)
+            .into_iter()
+            .flatten()
             .filter(|(p, _)| p == person || p == "*")
             .filter_map(|(_, level)| match level {
                 ShareLevel::Talk => Some(Use::Talk),
                 ShareLevel::Edit => Some(Use::Edit),
                 ShareLevel::Unknown => None,
             })
-            .max()
+            .max();
+        shared.max(self.space_use(person, bot))
     }
 }
 
@@ -121,6 +132,7 @@ pub const DEFAULT_OWNER_NAME: &str = "Owner";
 
 mod import;
 mod marks;
+mod spaces;
 pub use import::{ImportBot, ImportChat, ImportNote, ImportRoom, ImportRoutine, Imported, Written};
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
@@ -197,6 +209,7 @@ impl Hub {
         for r in sqlx::query("SELECT bot, person, level FROM bot_shares").fetch_all(&self.read).await? {
             owners.shares.entry(r.get(0)).or_default().push((r.get(1), ShareLevel::parse(r.get(2))));
         }
+        spaces::load(&self.read, &mut owners).await?;
         *self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner) = owners;
         Ok(())
     }
@@ -230,13 +243,15 @@ impl Hub {
             ServerMsg::Bot { bot, .. } => owners.use_of(person, &bot.id).is_some(),
             // Only an id, and only for those who may no longer use the bot.
             ServerMsg::BotUnshared { id, .. } => owners.use_of(person, id).is_none(),
-            ServerMsg::Group { group, .. } => is(&owners.groups, &group.id),
+            ServerMsg::Group { group, .. } => owners.sees_group(person, &group.id),
+            // Sent when a group is deleted and when a person stops seeing a space: to those who do not see it now.
+            ServerMsg::GroupDeleted { id, .. } => !owners.sees_group(person, id),
             // A routine is its bot's owner's.
             ServerMsg::Routine { routine, .. } => is(&owners.bots, &routine.bot),
             // A bot's computer shows the sites its owner is signed in to: only the owner sees it.
             ServerMsg::Computer { state } => is(&owners.bots, &state.bot),
             // The group is gone from the map by now; only its owner had it, and an unknown id harms nobody.
-            ServerMsg::GroupDeleted { .. } | ServerMsg::RoutineDeleted { .. } | ServerMsg::Hello { .. } => true,
+            ServerMsg::RoutineDeleted { .. } | ServerMsg::Hello { .. } => true,
             ServerMsg::Unknown => false,
         }
     }
@@ -306,24 +321,6 @@ impl Hub {
         Ok(out)
     }
 
-    /// The bots a person owns, archived ones included (clients hide them).
-    /// The person's own bots and those shared with them. Someone else's bot is in none of the person's groups.
-    pub async fn bots(&self, person: &str) -> anyhow::Result<Vec<protocol::Bot>> {
-        let rows = sqlx::query(&format!(
-            "SELECT {BOT_COLUMNS} FROM bots b
-             WHERE b.owner = ? OR b.id IN (SELECT bot FROM bot_shares WHERE person = ? OR person = '*') ORDER BY b.created_at"
-        ))
-        .bind(person)
-        .bind(person)
-        .fetch_all(&self.read)
-        .await?;
-        Ok(rows
-            .iter()
-            .map(|r| bot_from(r, 0))
-            .map(|b| if b.owner.as_deref() == Some(person) { b } else { protocol::Bot { group: None, project_dir: None, ..b } })
-            .collect())
-    }
-
     /// What `person` may do with `bot`; none when it is neither theirs nor shared with them.
     pub fn use_of(&self, person: &str, bot: &str) -> Option<Use> {
         self.owners.read().unwrap_or_else(std::sync::PoisonError::into_inner).use_of(person, bot)
@@ -354,14 +351,6 @@ impl Hub {
         let _ = self.tx.send(Arc::new(shown));
         let _ = self.tx.send(Arc::new(gone));
         Ok(updated)
-    }
-
-    pub async fn groups(&self, person: &str) -> anyhow::Result<Vec<protocol::Group>> {
-        let rows = sqlx::query("SELECT id, name, position FROM groups WHERE owner = ? ORDER BY position, created_at")
-            .bind(person)
-            .fetch_all(&self.read)
-            .await?;
-        Ok(rows.iter().map(|r| protocol::Group { id: r.get(0), name: r.get(1), position: r.get(2) }).collect())
     }
 
     /// A bot with its owner.
@@ -801,9 +790,18 @@ impl Hub {
         let row = sqlx::query(&format!("SELECT b.owner, {BOT_COLUMNS} FROM bots b WHERE b.id = ?")).bind(id).fetch_one(&mut *tx).await?;
         let owner: String = row.get(0);
         let bot = bot_from(&row, 1);
-        let event = write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Bot { rev, bot: bot.clone() }).await?;
+        let mut events = vec![write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Bot { rev, bot: bot.clone() }).await?];
+        // Into a space or out of one, the bot opens to people or closes to them: those who may no longer use it hear so.
+        if change.group.is_some() {
+            events.push(write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::BotUnshared { rev, id: id.to_owned() }).await?);
+        }
         tx.commit().await?;
-        let _ = self.tx.send(Arc::new(event));
+        if change.group.is_some() {
+            self.placed(id, bot.group.as_deref());
+        }
+        for e in events {
+            let _ = self.tx.send(Arc::new(e));
+        }
         Ok(bot)
     }
 
@@ -817,7 +815,7 @@ impl Hub {
                 .fetch_one(&mut *tx)
                 .await?,
         };
-        let group = protocol::Group { id: new_id(), name: name.into(), position };
+        let group = protocol::Group { id: new_id(), name: name.into(), position, ..Default::default() };
         sqlx::query("INSERT INTO groups (id, owner, name, position, created_at) VALUES (?, ?, ?, ?, ?)")
             .bind(&group.id)
             .bind(owner)
@@ -842,9 +840,8 @@ impl Hub {
         if let Some(position) = change.position {
             sqlx::query("UPDATE groups SET position = ? WHERE id = ?").bind(position).bind(id).execute(&mut *tx).await?;
         }
-        let r = sqlx::query("SELECT id, name, position, owner FROM groups WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
-        let group = protocol::Group { id: r.get(0), name: r.get(1), position: r.get(2) };
-        let owner: String = r.get(3);
+        let owner: String = sqlx::query_scalar("SELECT owner FROM groups WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
+        let group = spaces::group_row(&mut tx, id).await?;
         let event = write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Group { rev, group: group.clone() }).await?;
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
@@ -894,11 +891,15 @@ impl Hub {
         let mut events = Vec::new();
         for r in &rows {
             let bot = protocol::Bot { group: None, ..bot_from(r, 0) };
+            let owner = bot.owner.clone().unwrap_or_else(|| owner.clone());
             events.push(write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Bot { rev, bot: bot.clone() }).await?);
+            // A space's bots go back to their owners' own lists, closed to the space's members.
+            events.push(write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::BotUnshared { rev, id: bot.id.clone() }).await?);
         }
         events.push(write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::GroupDeleted { rev, id: id.into() }).await?);
         tx.commit().await?;
         self.owners.write().unwrap_or_else(std::sync::PoisonError::into_inner).groups.remove(id);
+        self.space_gone(id);
         for e in events {
             let _ = self.tx.send(Arc::new(e));
         }

@@ -427,8 +427,8 @@ mod tests {
     fn catalog_follows_bot_group_and_chat_events() {
         let mut s = ChatStore::default();
         let bot = Bot { id: "b".into(), name: "Ada".into(), group: Some("g".into()), ..Default::default() };
-        s.apply(ServerMsg::Group { rev: 1, group: Group { id: "g".into(), name: "İş".into(), position: 1 } });
-        s.apply(ServerMsg::Group { rev: 2, group: Group { id: "h".into(), name: "Ev".into(), position: 0 } });
+        s.apply(ServerMsg::Group { rev: 1, group: Group { id: "g".into(), name: "İş".into(), position: 1, ..Default::default() } });
+        s.apply(ServerMsg::Group { rev: 2, group: Group { id: "h".into(), name: "Ev".into(), position: 0, ..Default::default() } });
         s.apply(ServerMsg::Bot { rev: 3, bot: bot.clone() });
         s.apply(ServerMsg::Chat { rev: 4, chat: Chat { id: "c".into(), title: "Ada".into(), bot: "b".into(), ..Default::default() } });
         assert_eq!(s.groups().iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["h", "g"]);

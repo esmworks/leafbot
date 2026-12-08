@@ -1022,7 +1022,7 @@
             "string",
             "null"
           ],
-          "description": "The sidebar group; none for an ungrouped bot.",
+          "description": "The sidebar group; none for an ungrouped bot. Its owner's folder is told to the owner only; a team space, to\neveryone who sees the bot.",
           "default": null
         },
         "avatar": {
@@ -1297,6 +1297,38 @@
           "type": "integer",
           "format": "int64",
           "description": "Groups are listed by this, smallest first."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpaceKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set on a team space: who sees it and how one gets in. None on a folder."
+        },
+        "membersEdit": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "A space whose members may also change its bots, not only talk with them."
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "A space's members, in the order they came in."
+        },
+        "requests": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Those who asked to join a closed space. The owner and the admins see them all, anyone else only themselves."
         }
       },
       "required": [
@@ -1304,7 +1336,31 @@
         "name",
         "position"
       ],
-      "description": "A group of bots in the sidebar."
+      "description": "A group of bots in the sidebar: one person's folder, or with `kind` a team space (see [`spaces`])."
+    },
+    "SpaceKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": []
+        },
+        {
+          "type": "string",
+          "const": "open",
+          "description": "Everyone sees it and may join."
+        },
+        {
+          "type": "string",
+          "const": "closed",
+          "description": "Everyone sees it; joining is asked for, and the owner or an admin answers."
+        },
+        {
+          "type": "string",
+          "const": "secret",
+          "description": "Only its members and those who manage the server see it."
+        }
+      ],
+      "description": "Who sees a space and how one gets in."
     },
     "Chat": {
       "type": "object",
@@ -3838,9 +3894,85 @@
           ],
           "format": "int64",
           "default": null
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpaceKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "membersEdit": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
         }
       },
-      "description": "`POST /api/groups` and `PATCH /api/groups/{group}`."
+      "description": "`POST /api/groups` and `PATCH /api/groups/{group}`. A `kind` on a new group makes a team space, which only the\nowner and the admins make and change; `kind` and `membersEdit` mean nothing to a folder."
+    },
+    "SetSpaceMembers": {
+      "type": "object",
+      "properties": {
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "people"
+      ],
+      "description": "`PUT /api/groups/{group}/members` (the owner or an admin): who is in the space from now on. A person left out\nis out, and so loses the space's bots; their chats with them stay theirs to read."
+    },
+    "Joined": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/JoinState"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "description": "The answer of `POST /api/groups/{group}/join`."
+    },
+    "JoinState": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": []
+        },
+        {
+          "type": "string",
+          "const": "joined",
+          "description": "The person is in the space."
+        },
+        {
+          "type": "string",
+          "const": "requested",
+          "description": "The space is closed: the person's request waits for the owner or an admin."
+        }
+      ],
+      "description": "What `POST /api/groups/{group}/join` did."
+    },
+    "AnswerSpaceRequest": {
+      "type": "object",
+      "properties": {
+        "allow": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allow"
+      ],
+      "description": "`POST /api/groups/{group}/requests/{person}` (the owner or an admin): let the person in, or turn the request\ndown. Either way the request is gone."
     },
     "SetPlaces": {
       "type": "object",

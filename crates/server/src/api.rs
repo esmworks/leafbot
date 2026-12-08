@@ -45,6 +45,10 @@ pub fn router(app: AppState) -> Router {
         .route("/api/groups", post(create_group))
         .route("/api/places", axum::routing::put(set_places))
         .route("/api/groups/{group}", axum::routing::patch(update_group).delete(delete_group))
+        .route("/api/groups/{group}/members", axum::routing::put(crate::spaces::set_members))
+        .route("/api/groups/{group}/join", post(crate::spaces::join))
+        .route("/api/groups/{group}/leave", post(crate::spaces::leave))
+        .route("/api/groups/{group}/requests/{person}", post(crate::spaces::answer))
         .route("/api/notes", get(person_notes).post(new_person_note))
         .route("/api/bots/{bot}/notes", get(bot_notes).post(new_bot_note))
         .route("/api/notes/{note}", axum::routing::patch(edit_note).delete(forget_note))
@@ -325,10 +329,11 @@ pub(crate) async fn own_bot(app: &App, me: &Person, bot: &str) -> Result<protoco
     }
 }
 
-/// A group given by id must be the person's own; an empty id means none.
+/// A group given by id must be the person's own folder; an empty id means none. A new bot starts outside the spaces.
 fn own_group(app: &App, me: &Person, group: &Option<String>) -> Result<(), Failure> {
     match group.as_deref() {
         None | Some("") => Ok(()),
+        Some(id) if app.hub.is_space(id) => Err(bad(Key::NewBotPrivate)),
         Some(id) if app.hub.group_owner(id).as_deref() == Some(me.id.as_str()) => Ok(()),
         Some(_) => Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchGroup.into())),
     }
@@ -447,8 +452,11 @@ async fn update_bot(
     let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
         || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.reports_to.is_some()
         || change.reviewer.is_some();
-    if current.owner.as_deref() != Some(me.id.as_str()) && (change.group.is_some() || for_everyone) {
+    if current.owner.as_deref() != Some(me.id.as_str()) && for_everyone {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
+    }
+    if let Some(to) = &change.group {
+        crate::spaces::check_place(&app, &caller, &current, to)?;
     }
     // A bot moves to the other engine with a model that engine runs; `pi` is what the engine was called before.
     change.engine = match change.engine.as_deref() {
@@ -516,7 +524,6 @@ async fn update_bot(
         }
     }
     let new_doc = change.instructions_url.clone().filter(|u| !u.is_empty() && current.instructions_doc.as_ref().is_none_or(|d| d.url != *u));
-    own_group(&app, &me, &change.group)?;
     if let Some(mode) = change.approval.as_deref() && !matches!(mode, "full" | "ask") {
         return Err(bad(Key::ApprovalBadMode));
     }
@@ -722,8 +729,19 @@ async fn set_places(
     Ok(Json(app.hub.set_places(&me.id, &set.places).await?))
 }
 
-async fn create_group(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<EditGroup>) -> Result<Json<protocol::Group>, Failure> {
+async fn create_group(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    b: Body<EditGroup>,
+) -> Result<Json<protocol::Group>, Failure> {
     let edit = body(b)?;
+    if edit.kind.is_some() {
+        return Ok(Json(crate::spaces::create(&app, &caller, edit).await?));
+    }
+    if edit.members_edit.is_some() {
+        return Err(bad(Key::NotASpace));
+    }
     let n = name(edit.name.as_deref().unwrap_or(""), Key::GroupNameLength, 60)?;
     Ok(Json(app.hub.create_group(&me.id, &n, edit.position).await?))
 }
@@ -731,18 +749,34 @@ async fn create_group(State(app): State<AppState>, axum::Extension(me): axum::Ex
 async fn update_group(
     State(app): State<AppState>,
     axum::Extension(me): axum::Extension<Person>,
+    axum::Extension(caller): axum::Extension<Caller>,
     Path(group): Path<String>,
     b: Body<EditGroup>,
 ) -> Result<Json<protocol::Group>, Failure> {
     let mut edit = body(b)?;
+    if app.hub.is_space(&group) {
+        return Ok(Json(crate::spaces::update(&app, &caller, &group, edit).await?));
+    }
     own_group(&app, &me, &Some(group.clone()))?;
+    if edit.kind.is_some() || edit.members_edit.is_some() {
+        return Err(bad(Key::NotASpace));
+    }
     if let Some(n) = &edit.name {
         edit.name = Some(name(n, Key::GroupNameLength, 60)?);
     }
     Ok(Json(app.hub.update_group(&group, &edit).await?))
 }
 
-async fn delete_group(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(group): Path<String>) -> Result<StatusCode, Failure> {
+async fn delete_group(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(group): Path<String>,
+) -> Result<StatusCode, Failure> {
+    if app.hub.is_space(&group) {
+        crate::spaces::delete(&app, &caller, &group).await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
     own_group(&app, &me, &Some(group.clone()))?;
     app.hub.delete_group(&group).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -1303,14 +1337,12 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
         }
     };
     let shows = |msg: &ServerMsg| app.hub.shows(&me.id, msg);
+    // A bot or a group as this person is told it, as in `/api/state`: someone else's folder and computer left out,
+    // and the requests to join a space only for those who answer them.
     let text = |msg: &ServerMsg| -> anyhow::Result<String> {
-        Ok(match msg {
-            // Someone else's bot is in none of the person's groups, and where it works on its owner's computer is the
-            // owner's, as in `/api/state`.
-            ServerMsg::Bot { rev, bot } if bot.owner.as_deref().is_some_and(|o| o != me.id) && (bot.group.is_some() || bot.project_dir.is_some()) => {
-                serde_json::to_string(&ServerMsg::Bot { rev: *rev, bot: protocol::Bot { group: None, project_dir: None, ..bot.clone() } })?
-            }
-            _ => serde_json::to_string(msg)?,
+        Ok(match app.hub.seen_by(&me.id, msg) {
+            Some(seen) => serde_json::to_string(&seen)?,
+            None => serde_json::to_string(msg)?,
         })
     };
     let (first, mut feed) = app.hub.subscribe(since).await?;

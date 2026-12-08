@@ -188,7 +188,7 @@ async fn the_panels_change_a_bot_its_notes_routines_and_providers() {
     assert!(api.providers().await.unwrap().iter().all(|p| !p.set));
 
     let group = api.new_group("İş").await.unwrap();
-    let renamed = api.edit_group(&group.id, &protocol::EditGroup { name: Some("Muhasebe".into()), position: None }).await.unwrap();
+    let renamed = api.edit_group(&group.id, &protocol::EditGroup { name: Some("Muhasebe".into()), ..Default::default() }).await.unwrap();
     assert_eq!(renamed.name, "Muhasebe");
     let moved = api.update_bot(&bot, &protocol::UpdateBot { group: Some(group.id.clone()), ..Default::default() }).await.unwrap();
     assert_eq!(moved.group.as_deref(), Some(group.id.as_str()));

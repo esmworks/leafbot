@@ -149,7 +149,7 @@ impl Hub {
                 .await?;
             if done.rows_affected() == 1 {
                 written.groups += 1;
-                let group = protocol::Group { id: id.clone(), name: name.clone(), position: *position };
+                let group = protocol::Group { id: id.clone(), name: name.clone(), position: *position, ..Default::default() };
                 events.push(write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Group { rev, group }).await?);
             }
         }

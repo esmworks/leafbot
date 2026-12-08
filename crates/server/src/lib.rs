@@ -60,6 +60,7 @@ pub mod show_cards;
 pub mod skill_suggestions;
 mod sign_in_page;
 pub mod skills;
+pub mod spaces;
 pub mod subscriptions;
 pub mod tasks;
 pub mod today;

@@ -98,6 +98,7 @@ fn role_of(text: &str) -> Role {
 /// The owner, for the access key. Read each time, so a changed name shows at once.
 pub async fn owner(app: &App) -> anyhow::Result<Caller> {
     let person = app.hub.person(&app.owner.id).await?.unwrap_or_else(|| app.owner.clone());
+    app.hub.note_role(&person.id, Role::Owner);
     Ok(Caller { person, role: Role::Owner, session: None, expires_at: None })
 }
 
@@ -122,9 +123,11 @@ pub async fn by_token(app: &App, token: &str) -> anyhow::Result<Option<Caller>> 
         let mut w = app.hub.writer().await;
         sqlx::query("UPDATE device_sessions SET last_seen_at = ? WHERE id = ?").bind(now).bind(id).execute(&mut *w).await?;
     }
+    let role = role_of(row.get(4));
+    app.hub.note_role(row.get(2), role);
     Ok(Some(Caller {
         person: Person { id: row.get(2), name: row.get(3) },
-        role: role_of(row.get(4)),
+        role,
         session: Some(id.to_owned()),
         expires_at: row.get(5),
     }))

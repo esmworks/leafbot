@@ -7,6 +7,7 @@
 mod library;
 pub mod local;
 mod process;
+mod spaces;
 pub mod rfb;
 pub mod store;
 
@@ -178,7 +179,7 @@ impl Api {
 
     /// A new group of the person's bots, placed last unless a position is given.
     pub async fn new_group(&self, name: &str) -> anyhow::Result<protocol::Group> {
-        let edit = protocol::EditGroup { name: Some(name.to_owned()), position: None };
+        let edit = protocol::EditGroup { name: Some(name.to_owned()), ..Default::default() };
         self.call(self.http.post(self.url("/api/groups")).json(&edit)).await
     }
 

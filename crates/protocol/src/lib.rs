@@ -423,7 +423,8 @@ pub struct LinkStatus {
 pub struct Bot {
     pub id: String,
     pub name: String,
-    /// The sidebar group; none for an ungrouped bot.
+    /// The sidebar group; none for an ungrouped bot. Its owner's folder is told to the owner only; a team space, to
+    /// everyone who sees the bot.
     #[serde(default)]
     pub group: Option<String>,
     /// An emoji or short text drawn as the bot's avatar.
@@ -596,13 +597,26 @@ pub struct SetPlaces {
     pub places: Vec<BotPlace>,
 }
 
-/// A group of bots in the sidebar.
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+/// A group of bots in the sidebar: one person's folder, or with `kind` a team space (see [`spaces`]).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct Group {
     pub id: String,
     pub name: String,
     /// Groups are listed by this, smallest first.
     pub position: i64,
+    /// Set on a team space: who sees it and how one gets in. None on a folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<SpaceKind>,
+    /// A space whose members may also change its bots, not only talk with them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members_edit: Option<bool>,
+    /// A space's members, in the order they came in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
+    /// Those who asked to join a closed space. The owner and the admins see them all, anyone else only themselves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<String>,
 }
 
 /// `POST /api/bots`. The server makes the bot's first chat with it.
@@ -752,13 +766,19 @@ pub struct EditComputerSettings {
     pub sleep_minutes: u32,
 }
 
-/// `POST /api/groups` and `PATCH /api/groups/{group}`.
+/// `POST /api/groups` and `PATCH /api/groups/{group}`. A `kind` on a new group makes a team space, which only the
+/// owner and the admins make and change; `kind` and `membersEdit` mean nothing to a folder.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct EditGroup {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
     pub position: Option<i64>,
+    #[serde(default)]
+    pub kind: Option<SpaceKind>,
+    #[serde(default)]
+    pub members_edit: Option<bool>,
 }
 
 /// `POST /api/bots/{bot}/chats` and `PATCH /api/chats/{chat}`. A new chat takes only `title`; a change sets what it
@@ -1555,6 +1575,9 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Library>();
     generator.subschema_for::<ComputerControl>();
     generator.subschema_for::<EditGroup>();
+    generator.subschema_for::<SetSpaceMembers>();
+    generator.subschema_for::<Joined>();
+    generator.subschema_for::<AnswerSpaceRequest>();
     generator.subschema_for::<SetPlaces>();
     generator.subschema_for::<EditChat>();
     generator.subschema_for::<Provider>();
@@ -1651,11 +1674,13 @@ pub fn schema() -> serde_json::Value {
 pub mod account;
 pub mod computer;
 pub mod library;
+pub mod spaces;
 pub mod subscription;
 pub mod swift;
 
 pub use computer::{ComputerControl, ComputerPhase, ComputerState};
 pub use library::{Library, LibraryItem, LibraryKind};
+pub use spaces::{AnswerSpaceRequest, JoinState, Joined, SetSpaceMembers, SpaceKind};
 
 #[cfg(test)]
 mod tests {
@@ -1687,6 +1712,7 @@ mod tests {
                 error: None,
                 reaction: None,
                 reply_to: None,
+                event: None,
             },
         };
         let json = serde_json::to_string(&msg).unwrap();

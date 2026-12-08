@@ -388,5 +388,14 @@
   "import_no_upload": "Bu içe aktarma için gönderilen yedek artık burada değil; yeniden gönder.",
   "import_too_large": "Yedek, bu sunucunun aldığı {gb} GB'tan büyük.",
   "import_not_a_backup": "Bu dosya eski Leaf Bot uygulamasının bir yedeği değil.",
-  "import_routines_kept": "{count} rutin zaten buradaydı; olduğu gibi bırakıldı."
+  "import_routines_kept": "{count} rutin zaten buradaydı; olduğu gibi bırakıldı.",
+  "spaces_managers_only": "Ekip alanlarını yalnızca sahip ve yöneticiler açar ve içindekileri değiştirir.",
+  "space_kind": "Bir ekip alanı açık, kapalı ya da gizli olur.",
+  "space_members_max": "Bir ekip alanında en çok {max} kişi olur.",
+  "no_such_space_request": "Böyle bir katılma isteği yok.",
+  "not_a_space": "Bu bir ekip alanı değil, kişisel bir klasör.",
+  "folder_not_yours": "Bir klasöre yalnızca sahibi, kendi botlarını koyabilir.",
+  "new_bot_private": "Yeni bot önce sahibinin Özel bölümüne düşer; sonra bir ekip alanına taşınabilir.",
+  "space_not_yours": "Bir ekip alanına yalnızca kendi botunu, üyesi olduğun alana koyabilirsin.",
+  "private_not_yours": "Bir botu alandan yalnızca sahibi ya da sunucuyu yönetenler çıkarabilir."
 }

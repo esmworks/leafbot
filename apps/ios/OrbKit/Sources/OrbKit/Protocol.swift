@@ -752,7 +752,8 @@ public enum RoutineChange: Codable, Sendable, Equatable {
 public struct Bot: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
-    /// The sidebar group; none for an ungrouped bot.
+    /// The sidebar group; none for an ungrouped bot. Its owner's folder is told to the owner only; a team space, to
+    /// everyone who sees the bot.
     public var group: String?
     /// An emoji or short text drawn as the bot's avatar.
     public var avatar: String?
@@ -890,17 +891,58 @@ public enum ShareLevel: Codable, Sendable, Equatable {
     }
 }
 
-/// A group of bots in the sidebar.
+/// A group of bots in the sidebar: one person's folder, or with `kind` a team space (see [`spaces`]).
 public struct Group: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
     /// Groups are listed by this, smallest first.
     public var position: Int64
+    /// Set on a team space: who sees it and how one gets in. None on a folder.
+    public var kind: SpaceKind?
+    /// A space whose members may also change its bots, not only talk with them.
+    public var membersEdit: Bool?
+    /// A space's members, in the order they came in.
+    public var members: [String]?
+    /// Those who asked to join a closed space. The owner and the admins see them all, anyone else only themselves.
+    public var requests: [String]?
 
-    public init(id: String, name: String, position: Int64) {
+    public init(id: String, name: String, position: Int64, kind: SpaceKind? = nil, membersEdit: Bool? = nil, members: [String]? = nil, requests: [String]? = nil) {
         self.id = id
         self.name = name
         self.position = position
+        self.kind = kind
+        self.membersEdit = membersEdit
+        self.members = members
+        self.requests = requests
+    }
+}
+
+/// Who sees a space and how one gets in.
+public enum SpaceKind: Codable, Sendable, Equatable {
+    case open
+    case closed
+    case secret
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "open": self = .open
+        case "closed": self = .closed
+        case "secret": self = .secret
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .open: try c.encode("open")
+        case .closed: try c.encode("closed")
+        case .secret: try c.encode("secret")
+        case .unknown(let s): try c.encode(s)
+        }
     }
 }
 
@@ -2660,14 +2702,74 @@ public struct ComputerControl: Codable, Sendable, Equatable {
     }
 }
 
-/// `POST /api/groups` and `PATCH /api/groups/{group}`.
+/// `POST /api/groups` and `PATCH /api/groups/{group}`. A `kind` on a new group makes a team space, which only the
+/// owner and the admins make and change; `kind` and `membersEdit` mean nothing to a folder.
 public struct EditGroup: Codable, Sendable, Equatable {
     public var name: String?
     public var position: Int64?
+    public var kind: SpaceKind?
+    public var membersEdit: Bool?
 
-    public init(name: String? = nil, position: Int64? = nil) {
+    public init(name: String? = nil, position: Int64? = nil, kind: SpaceKind? = nil, membersEdit: Bool? = nil) {
         self.name = name
         self.position = position
+        self.kind = kind
+        self.membersEdit = membersEdit
+    }
+}
+
+/// `PUT /api/groups/{group}/members` (the owner or an admin): who is in the space from now on. A person left out
+/// is out, and so loses the space's bots; their chats with them stay theirs to read.
+public struct SetSpaceMembers: Codable, Sendable, Equatable {
+    public var people: [String]
+
+    public init(people: [String]) {
+        self.people = people
+    }
+}
+
+/// The answer of `POST /api/groups/{group}/join`.
+public struct Joined: Codable, Sendable, Equatable {
+    public var state: JoinState
+
+    public init(state: JoinState) {
+        self.state = state
+    }
+}
+
+/// What `POST /api/groups/{group}/join` did.
+public enum JoinState: Codable, Sendable, Equatable {
+    case joined
+    case requested
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "joined": self = .joined
+        case "requested": self = .requested
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .joined: try c.encode("joined")
+        case .requested: try c.encode("requested")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `POST /api/groups/{group}/requests/{person}` (the owner or an admin): let the person in, or turn the request
+/// down. Either way the request is gone.
+public struct AnswerSpaceRequest: Codable, Sendable, Equatable {
+    public var allow: Bool
+
+    public init(allow: Bool) {
+        self.allow = allow
     }
 }
 

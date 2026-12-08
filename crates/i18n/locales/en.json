@@ -388,5 +388,14 @@
   "import_no_upload": "The backup sent for this import is no longer here; send it again.",
   "import_too_large": "The backup is larger than {gb} GB, which this server takes.",
   "import_not_a_backup": "This file is not a backup of the earlier Leaf Bot app.",
-  "import_routines_kept": "{count} routines were here already and are left as they are."
+  "import_routines_kept": "{count} routines were here already and are left as they are.",
+  "spaces_managers_only": "Only the owner and the admins make team spaces and change who is in them.",
+  "space_kind": "A team space is open, closed or secret.",
+  "space_members_max": "A team space holds at most {max} people.",
+  "no_such_space_request": "There is no such request to join.",
+  "not_a_space": "This is a person's folder, not a team space.",
+  "folder_not_yours": "Only its owner puts bots in a folder, and only their own.",
+  "new_bot_private": "A new bot starts in its owner's own list; it can be moved to a team space afterwards.",
+  "space_not_yours": "You can put only your own bot in a team space, and only in one you are in.",
+  "private_not_yours": "Only its owner, the server's owner or an admin takes a bot out of a team space."
 }
