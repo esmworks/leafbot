@@ -9,6 +9,12 @@ start.
 
 ### Added
 
+- Voice: with a transcription model chosen under Settings → Voice (`openai/gpt-4o-mini-transcribe`, or any
+  OpenAI-compatible endpoint through the person's own key; off until chosen, as the recording goes to that provider),
+  the Mac app gets a dictation button that writes what is said into the message box, and a voice-note button that
+  records and attaches the note. A voice note, from the app, Telegram, Slack or Discord, is written out under the
+  message with a 🎤, so both the person and the bot read it, and the recording stays attached. When transcription is
+  off or fails, the message goes as it was.
 - A server can name an advisor model, a stronger one that bots consult while they work: Claude bots on another model
   family are given it as the Claude CLI's advisor, and codezal bots get an `advisor` tool that asks it (at most three
   times a turn, on the owner's provider key). Its use is billed at its own rates.

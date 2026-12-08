@@ -1,0 +1,12 @@
+{
+  "voice_dictate": "Dictate",
+  "voice_note": "Voice note",
+  "voice_mic_denied": "Leaf Bot cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone, then try again.",
+  "voice_failed": "The recording failed: {{why}}",
+  "voice_nothing_heard": "No words were heard in the recording.",
+  "voice_too_big": "The recording is larger than {{mb}} MB.",
+  "settings_voice_title": "Voice",
+  "settings_voice_model": "Speech-to-text model",
+  "settings_voice_model_hint": "Turns what you dictate into text, and reads voice notes for the bot. Write a provider and a model, like openai/gpt-4o-mini-transcribe, openai/whisper-1, or custom/<model> for any OpenAI-compatible service. The recording is sent to that provider with your key. Empty is off.",
+  "settings_voice_model_placeholder": "provider/model, empty is off"
+}

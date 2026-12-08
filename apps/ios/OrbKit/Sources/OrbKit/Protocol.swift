@@ -3130,6 +3130,44 @@ public struct EditMemorySettings: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/voice` and `PATCH /api/voice`: how the person's voice is turned into words, for the person alone.
+public struct VoiceSettings: Codable, Sendable, Equatable {
+    /// `provider/model` of the speech-to-text model; empty is off. The recording is sent to that provider, with the
+    /// person's key for it.
+    public var transcription: String
+
+    public init(transcription: String) {
+        self.transcription = transcription
+    }
+}
+
+/// `PATCH /api/voice`: only what is given changes.
+public struct EditVoiceSettings: Codable, Sendable, Equatable {
+    public var transcription: String?
+
+    public init(transcription: String? = nil) {
+        self.transcription = transcription
+    }
+}
+
+/// `GET /api/transcribe`: whether the person has chosen a speech-to-text model, so an app can show dictation.
+public struct TranscribeAvailable: Codable, Sendable, Equatable {
+    public var available: Bool
+
+    public init(available: Bool) {
+        self.available = available
+    }
+}
+
+/// `POST /api/transcribe`: what was said in the recording.
+public struct Transcript: Codable, Sendable, Equatable {
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+}
+
 /// `POST /api/bots/{bot}/routines`.
 public struct NewRoutine: Codable, Sendable, Equatable {
     public var name: String

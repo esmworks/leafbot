@@ -4573,6 +4573,56 @@
       },
       "description": "`PATCH /api/memory`: only what is given changes."
     },
+    "VoiceSettings": {
+      "type": "object",
+      "properties": {
+        "transcription": {
+          "type": "string",
+          "description": "`provider/model` of the speech-to-text model; empty is off. The recording is sent to that provider, with the\nperson's key for it."
+        }
+      },
+      "required": [
+        "transcription"
+      ],
+      "description": "`GET /api/voice` and `PATCH /api/voice`: how the person's voice is turned into words, for the person alone."
+    },
+    "EditVoiceSettings": {
+      "type": "object",
+      "properties": {
+        "transcription": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "`PATCH /api/voice`: only what is given changes."
+    },
+    "TranscribeAvailable": {
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "available"
+      ],
+      "description": "`GET /api/transcribe`: whether the person has chosen a speech-to-text model, so an app can show dictation."
+    },
+    "Transcript": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "description": "`POST /api/transcribe`: what was said in the recording."
+    },
     "NewRoutine": {
       "type": "object",
       "properties": {

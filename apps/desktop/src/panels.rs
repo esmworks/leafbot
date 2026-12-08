@@ -208,6 +208,9 @@ pub enum Loaded {
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
     Memory(protocol::MemorySettings),
+    Voice(protocol::VoiceSettings),
+    /// The words of a dictation, or why there are none.
+    Dictated(Result<String, String>),
     Agents(Vec<protocol::AgentInfo>),
     Connections(protocol::Connections),
     /// The list after a connection was added: the form closes.
@@ -394,6 +397,8 @@ impl Host {
                 self.settings.embeddings = TextEdit::new(&m.embeddings);
                 self.settings.memory = Some(m);
             }
+            Loaded::Voice(v) => self.voice_loaded(v),
+            Loaded::Dictated(heard) => self.voice_heard(heard),
             Loaded::Agents(list) => self.settings.agents = Some(list),
             Loaded::Connections(list) => self.settings.connect.list = Some(list),
             Loaded::ConnectionAdded(list) => {
@@ -654,6 +659,7 @@ impl Host {
         self.settings.provider = None;
         self.load_notes(None);
         self.load_memory_settings();
+        self.load_voice_settings();
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         self.load_sessions();

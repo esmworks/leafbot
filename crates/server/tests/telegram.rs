@@ -332,3 +332,29 @@ async fn photos_and_voice_notes_reach_the_bot_and_its_files_come_back() {
     assert!(uploads[1].1.contains("report.pdf"));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_telegram_voice_note_reaches_the_bot_as_the_words_said() {
+    use axum::routing::post as post_route;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    // The person's speech-to-text provider, which only answers.
+    let router = Router::new().route("/v1/audio/transcriptions", post_route(|| async { Json(json!({ "text": "meet at noon" })) }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let (status, body) = s.http("PUT", "/api/providers/custom", Some(&json!({ "key": "own-key", "baseUrl": base }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = s.http("PATCH", "/api/voice", Some(&json!({ "transcription": "custom/whisper-1" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+
+    let (_, fake) = paired(&s).await;
+    let mut voice = message(3, 12, ME, MY_CHAT, "");
+    voice["message"].as_object_mut().unwrap().remove("text");
+    voice["message"]["voice"] = json!({ "file_id": "v1", "mime_type": "audio/ogg", "file_size": 30 });
+    fake.lock().unwrap().updates.push(voice);
+    until_said(&fake, MY_CHAT, "meet at noon").await;
+    let answer = said(&fake, MY_CHAT).into_iter().find(|w| w.contains("meet at noon")).unwrap();
+    assert!(answer.contains("🎤 meet at noon") && answer.contains("voice-12.ogg"), "{answer}");
+    s.shutdown().await;
+}

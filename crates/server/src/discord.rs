@@ -324,8 +324,15 @@ fn heard(d: &Value, bot: &str) -> Option<Heard> {
 }
 
 fn attachment(a: &Value) -> Option<Attachment> {
+    // Discord's voice messages are Ogg Opus; they are named as voice notes so that their words reach the bot.
+    const IS_VOICE_MESSAGE: u64 = 1 << 13;
+    let voice = a.get("flags").and_then(Value::as_u64).is_some_and(|f| f & IS_VOICE_MESSAGE != 0);
+    let name = match (voice, a.get("id").and_then(Value::as_str)) {
+        (true, Some(id)) => format!("voice-{}.ogg", id.chars().filter(char::is_ascii_alphanumeric).collect::<String>()),
+        _ => a.get("filename").and_then(Value::as_str).unwrap_or("file").to_owned(),
+    };
     Some(Attachment {
-        name: a.get("filename").and_then(Value::as_str).unwrap_or("file").to_owned(),
+        name,
         mime: a.get("content_type").and_then(Value::as_str).map(str::to_owned),
         size: a.get("size").and_then(Value::as_u64),
         url: a.get("url").and_then(Value::as_str)?.to_owned(),
@@ -346,6 +353,14 @@ fn plain_text(raw: &str, bot: &str, mentions: &[Value]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_voice_message_is_named_as_a_voice_note() {
+        let voice = json!({ "id": "123", "filename": "voice-message.ogg", "content_type": "audio/ogg", "size": 4, "flags": 8192, "url": "https://cdn.discordapp.com/v.ogg" });
+        assert_eq!(attachment(&voice).unwrap().name, "voice-123.ogg");
+        let plain = json!({ "id": "124", "filename": "song.ogg", "content_type": "audio/ogg", "size": 4, "flags": 0, "url": "https://cdn.discordapp.com/s.ogg" });
+        assert_eq!(attachment(&plain).unwrap().name, "song.ogg");
+    }
 
     #[test]
     fn only_peoples_words_are_read() {
