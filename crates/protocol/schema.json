@@ -1190,6 +1190,20 @@
           },
           "description": "What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins."
         },
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The server-wide AI account a Claude bot runs on (an id from `GET /api/accounts`); none for the server's own\nsign-in."
+        },
+        "backupAccounts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Accounts it moves to, in this order, when its own hits a limit; at most five. `default` names the server's\nown sign-in."
+        },
         "owner": {
           "type": [
             "string",
@@ -1629,7 +1643,11 @@
             "model": null,
             "watchUrl": null,
             "reportOnly": false,
-            "runIn": "chat"
+            "runIn": "chat",
+            "email": null,
+            "table": null,
+            "slack": null,
+            "calendar": null
           }
         },
         "webhook": {
@@ -1914,6 +1932,29 @@
           ],
           "description": "Where the run goes when an approval is turned down; none stops the run.",
           "default": null
+        },
+        "command": {
+          "type": "string",
+          "description": "A command step's shell command, up to 4000 characters. `{{name}}` stands for the run's input of that name\nand is handed over as an environment variable, never pasted into the command.",
+          "default": ""
+        },
+        "timeoutSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many seconds a command step may run before it is killed, 1 to 600; none is 60.",
+          "default": null
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The model an agent step on the routine's own bot runs on; none is the routine's, else the bot's.",
+          "default": null
         }
       },
       "required": [
@@ -1953,6 +1994,11 @@
           "type": "string",
           "const": "approval",
           "description": "The run waits until the person approves or turns it down."
+        },
+        {
+          "type": "string",
+          "const": "command",
+          "description": "Runs a shell command in the routine's bot's own computer, with what the step before gave on its input."
         }
       ],
       "description": "What a step of a routine is."
@@ -1961,7 +2007,13 @@
       "type": "object",
       "properties": {
         "contains": {
-          "type": "string"
+          "type": "string",
+          "default": ""
+        },
+        "ask": {
+          "type": "string",
+          "description": "A yes/no question a model judges on what reached the step (and on the words the run was given), up to 500\ncharacters. No means the step does not run.",
+          "default": ""
         },
         "absent": {
           "type": "boolean",
@@ -1972,10 +2024,7 @@
           "default": "skip"
         }
       },
-      "required": [
-        "contains"
-      ],
-      "description": "A step runs only when what reached it has (or, with `absent`, lacks) these words; read without a bot."
+      "description": "A step runs only when what reached it has (or, with `absent`, lacks) these words, and when the bot's model\nanswers `ask` with yes. The words are looked for without a bot; either part may be left empty."
     },
     "Otherwise": {
       "oneOf": [
@@ -2053,6 +2102,54 @@
           "$ref": "#/$defs/RunPlace",
           "description": "Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever\nthis says, as both hold for its chat.",
           "default": "chat"
+        },
+        "email": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmailTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It also runs for each new mail in its owner's connected Gmail inbox that passes the filter.",
+          "default": null
+        },
+        "table": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It also runs for each row the person adds or changes in one of their tables (a bot's own writes do not).",
+          "default": null
+        },
+        "slack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlackTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It also runs for each new top-level message in a channel of the person's paired Slack workspace.",
+          "default": null
+        },
+        "calendar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CalendarTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It also runs shortly before or after an event of the person's primary Google Calendar.",
+          "default": null
         }
       },
       "description": "How a routine runs, besides what and when."
@@ -2099,6 +2196,79 @@
         "own"
       ],
       "description": "Where a routine's runs write: the bot's main chat with the person, where they read it with the rest, or the\nroutine's own chat, which keeps its runs apart."
+    },
+    "EmailTrigger": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "description": "A filter is one condition a line, all of which must hold: `field=value` (the same, without regard to case),\n`field!=value`, `field~=text` (holds the text) or `field` alone (is not empty). Empty means always.\nMail's fields are `from`, `to`, `subject` and `text`."
+    },
+    "TableTrigger": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string",
+          "description": "The table's id."
+        },
+        "filter": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "table"
+      ],
+      "description": "A table row as the trigger: the filter's fields are the table's column names."
+    },
+    "SlackTrigger": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "description": "The channel's id: `C…` for a channel, `G…` for a private one."
+        },
+        "filter": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "channel"
+      ],
+      "description": "A Slack message as the trigger. The filter's fields are `from` and `text`."
+    },
+    "CalendarTrigger": {
+      "type": "object",
+      "properties": {
+        "when": {
+          "$ref": "#/$defs/CalendarWhen",
+          "default": "before"
+        },
+        "minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many minutes before the start or after the end, 0 to 1440.",
+          "default": 15
+        },
+        "filter": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "description": "A calendar event as the trigger. The filter's fields are `title`, `guest`, `organizer` and `description`."
+    },
+    "CalendarWhen": {
+      "type": "string",
+      "enum": [
+        "before",
+        "after"
+      ],
+      "description": "Whether a calendar trigger runs before an event starts or after it ends."
     },
     "FlowPoint": {
       "type": "object",
@@ -3694,6 +3864,25 @@
           },
           "description": "Replaces the bot's always-ask rules. The owner's alone.",
           "default": null
+        },
+        "account": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The account a Claude bot runs on; empty for the server's own sign-in. The owner's alone.",
+          "default": null
+        },
+        "backupAccounts": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Replaces the accounts the bot moves to when its own hits a limit (five at most). The owner's alone.",
+          "default": null
         }
       },
       "description": "`PATCH /api/bots/{bot}`: only the fields given change. An empty string clears `group`, `avatar`, `color`,\n`description`, `instructions` and `model`."
@@ -4180,6 +4369,14 @@
           "type": "integer",
           "format": "int64",
           "description": "Unix milliseconds."
+        },
+        "expiresAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "From this time (Unix milliseconds) the note is no longer given to the agent or found by search, but it stays\nhere until the person forgets it."
         }
       },
       "required": [
@@ -4254,6 +4451,48 @@
         }
       },
       "description": "`PATCH /api/notes/{note}`."
+    },
+    "MemorySettings": {
+      "type": "object",
+      "properties": {
+        "embeddings": {
+          "type": "string",
+          "description": "`provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the\nnotes is sent to that provider, with the person's key for it."
+        },
+        "reviewEvery": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "A bot goes over a chat and updates its notes after this many of the person's turns: 0 (never), 10, 20 or 40."
+        }
+      },
+      "required": [
+        "embeddings",
+        "reviewEvery"
+      ],
+      "description": "`GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone."
+    },
+    "EditMemorySettings": {
+      "type": "object",
+      "properties": {
+        "embeddings": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "reviewEvery": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "default": null
+        }
+      },
+      "description": "`PATCH /api/memory`: only what is given changes."
     },
     "NewRoutine": {
       "type": "object",
@@ -5720,6 +5959,21 @@
           ],
           "format": "double",
           "default": null
+        },
+        "fallbackModel": {
+          "type": "string",
+          "description": "`provider/model` (as a codezal bot's model is written) that answers a turn when a bot's own account or model\ncannot, on the bot owner's key for that provider; empty for none.",
+          "default": ""
+        },
+        "claudeAdvisorModel": {
+          "type": "string",
+          "description": "The Claude model (`fable`, `opus` or `sonnet`) Claude bots may consult mid-turn when their own model is of\nanother family; empty for none. Its use is billed at its own rates.",
+          "default": ""
+        },
+        "codezalAdvisorModel": {
+          "type": "string",
+          "description": "`provider/model` that codezal bots may ask through the `advisor` tool, on the bot owner's key for that\nprovider; empty for none. Its use is billed at its own rates.",
+          "default": ""
         }
       },
       "required": [
@@ -5751,6 +6005,30 @@
             "null"
           ],
           "format": "double",
+          "default": null
+        },
+        "fallbackModel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Empty removes the fallback model.",
+          "default": null
+        },
+        "claudeAdvisorModel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Empty removes the Claude advisor.",
+          "default": null
+        },
+        "codezalAdvisorModel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Empty removes the codezal advisor.",
           "default": null
         }
       },

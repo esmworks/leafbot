@@ -289,6 +289,7 @@ pub fn mark(p: &Pal, kind: Option<StepKind>, start: bool) -> (&'static Icon, Col
         Some(StepKind::Extract) => (&shell::BRACES, shell::hex("#f59e0b").alpha(0.15), shell::hex(if p.dark { "#fbbf24" } else { "#d97706" })),
         Some(StepKind::Wait) => (&shell::CLOCK, shell::hex("#64748b").alpha(0.15), shell::hex(if p.dark { "#94a3b8" } else { "#475569" })),
         Some(StepKind::Approval) => (&shell::SHIELD_CHECK, shell::hex("#f97316").alpha(0.15), shell::hex(if p.dark { "#fb923c" } else { "#ea580c" })),
+        Some(StepKind::Command) => (&shell::TERMINAL, shell::hex("#ec4899").alpha(0.15), shell::hex(if p.dark { "#f472b6" } else { "#db2777" })),
         Some(_) => (&shell::BOT, shell::hex("#8b5cf6").alpha(0.15), shell::hex(if p.dark { "#a78bfa" } else { "#7c3aed" })),
     }
 }
@@ -308,6 +309,7 @@ pub fn step_title(s: &Host, step: &RoutineStep) -> String {
         StepKind::Extract => t!("routine_steps_extract").into(),
         StepKind::Wait => t!("routine_steps_wait").into(),
         StepKind::Approval => t!("routine_steps_approval").into(),
+        StepKind::Command => t!("routine_steps_command").into(),
         StepKind::Unknown => t!("routine_flow_unknown_step").into(),
     }
 }
@@ -320,6 +322,7 @@ pub fn step_summary(step: &RoutineStep) -> String {
         StepKind::Extract => step.fields.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect::<Vec<_>>().join(", "),
         StepKind::Wait => plural!("routine_steps_wait_for", step.minutes.unwrap_or(60)),
         StepKind::Approval => step.question.clone(),
+        StepKind::Command => step.command.clone(),
         StepKind::Notify | StepKind::Unknown => step.text.clone(),
     }
 }
@@ -536,7 +539,8 @@ fn add_button(s: &Host, p: &Pal, at: usize, spot: Pt) -> El {
         .item(MenuItem::new(t!("routine_steps_fetch")).icon(&shell::LINK).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Fetch)))
         .item(MenuItem::new(t!("routine_steps_extract")).icon(&shell::BRACES).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Extract)))
         .item(MenuItem::new(t!("routine_steps_wait")).icon(&shell::CLOCK).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Wait)))
-        .item(MenuItem::new(t!("routine_steps_approval")).icon(&shell::SHIELD_CHECK).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Approval)));
+        .item(MenuItem::new(t!("routine_steps_approval")).icon(&shell::SHIELD_CHECK).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Approval)))
+        .item(MenuItem::new(t!("routine_steps_command")).icon(&shell::TERMINAL).disabled(full).on_select(move |s: &mut Host| s.add_step(at, StepKind::Command)));
     let mut built = None;
     ui::mount(p, |k, layer| built = Some(m.build(k, layer)));
     el().key(format!("add-at-{at}")).absolute(spot[0] - 12.0, spot[1] - 12.0).child(built.unwrap_or_else(el))

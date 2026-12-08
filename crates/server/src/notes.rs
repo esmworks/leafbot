@@ -4,7 +4,11 @@
 //! A note is either always given to the agent (in its instructions, within a byte budget per scope) or found with
 //! `memory_search`. Search is SQLite FTS5 over the folded text (see `search.rs`), ranked by bm25; any word may match,
 //! and words of six letters or more also match by their stem (all but the last three letters, at least four), so
-//! Turkish suffixes (`kestaneler`, `kestaneyi`) find each other. There are no embeddings.
+//! Turkish suffixes (`kestaneler`, `kestaneyi`) find each other. Finding by meaning is `memory_meaning.rs`, which
+//! builds on the keyword search here.
+//!
+//! A note may carry an end time. Once it has passed, the note is left out of what the agent is given and of search,
+//! and stays in the list for the person.
 
 use crate::hub::Hub;
 use crate::search::fold;
@@ -79,9 +83,9 @@ impl From<anyhow::Error> for Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
-const COLUMNS: &str = "id, bot, text, essential, origin, updated_at";
+pub(crate) const COLUMNS: &str = "id, bot, text, essential, origin, updated_at, expires_at";
 
-fn note_from(r: &SqliteRow) -> Note {
+pub(crate) fn note_from(r: &SqliteRow) -> Note {
     Note {
         id: r.get("id"),
         bot: r.get("bot"),
@@ -89,6 +93,7 @@ fn note_from(r: &SqliteRow) -> Note {
         essential: r.get::<i64, _>("essential") != 0,
         origin: r.get("origin"),
         updated_at: r.get("updated_at"),
+        expires_at: r.get("expires_at"),
     }
 }
 
@@ -118,7 +123,8 @@ pub async fn list(read: &SqlitePool, owner: &str, scope: Scope<'_>) -> anyhow::R
     .fetch_all(read)
     .await?;
     let notes: Vec<Note> = rows.iter().map(note_from).collect();
-    let essential_bytes = notes.iter().filter(|n| n.essential).map(|n| n.text.len() as u64).sum();
+    let now = crate::now_ms();
+    let essential_bytes = notes.iter().filter(|n| n.essential && n.expires_at.is_none_or(|t| t > now)).map(|n| n.text.len() as u64).sum();
     Ok(protocol::Notes { notes, essential_bytes, essential_budget: scope.budget() })
 }
 
@@ -131,18 +137,20 @@ pub async fn get(read: &SqlitePool, id: &str) -> anyhow::Result<Option<(String, 
 async fn essential_bytes(conn: &mut sqlx::SqliteConnection, owner: &str, scope: Scope<'_>, except: Option<&str>) -> Result<u64> {
     let used: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM notes
-         WHERE owner = ? AND bot IS ? AND essential = 1 AND id IS NOT ?",
+         WHERE owner = ? AND bot IS ? AND essential = 1 AND id IS NOT ? AND (expires_at IS NULL OR expires_at > ?)",
     )
     .bind(owner)
     .bind(scope.bot())
     .bind(except)
+    .bind(crate::now_ms())
     .fetch_one(conn)
     .await?;
     Ok(used as u64)
 }
 
-/// Writes a note; the same text in the same scope is kept once. Returns the note and whether it is new.
-pub async fn create(hub: &Hub, owner: &str, scope: Scope<'_>, text: &str, essential: bool, origin: &str) -> Result<(Note, bool)> {
+/// Writes a note; the same text in the same scope is kept once. Returns the note and whether it is new. `expires_at`
+/// ends the note (Unix milliseconds). Writing the text of a note that has run out brings it back with the new end.
+pub async fn create(hub: &Hub, owner: &str, scope: Scope<'_>, text: &str, essential: bool, origin: &str, expires_at: Option<i64>) -> Result<(Note, bool)> {
     let text = clean(text)?;
     let mut conn = hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
@@ -153,7 +161,15 @@ pub async fn create(hub: &Hub, owner: &str, scope: Scope<'_>, text: &str, essent
         .fetch_optional(&mut *tx)
         .await?;
     if let Some(r) = same {
-        return Ok((note_from(&r), false));
+        let mut note = note_from(&r);
+        let now = crate::now_ms();
+        if note.expires_at.is_some_and(|t| t <= now) {
+            sqlx::query("UPDATE notes SET expires_at = ?, updated_at = ? WHERE id = ?").bind(expires_at).bind(now).bind(&note.id).execute(&mut *tx).await?;
+            tx.commit().await?;
+            note.expires_at = expires_at;
+            note.updated_at = now;
+        }
+        return Ok((note, false));
     }
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notes WHERE owner = ? AND bot IS ?")
         .bind(owner)
@@ -167,8 +183,8 @@ pub async fn create(hub: &Hub, owner: &str, scope: Scope<'_>, text: &str, essent
         return Err(over_budget(scope));
     }
     let now = crate::now_ms();
-    let note = Note { id: crate::new_id(), bot: scope.bot().map(Into::into), text, essential, origin: origin.into(), updated_at: now };
-    sqlx::query("INSERT INTO notes (id, owner, bot, text, essential, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    let note = Note { id: crate::new_id(), bot: scope.bot().map(Into::into), text, essential, origin: origin.into(), updated_at: now, expires_at };
+    sqlx::query("INSERT INTO notes (id, owner, bot, text, essential, origin, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(&note.id)
         .bind(owner)
         .bind(&note.bot)
@@ -177,6 +193,7 @@ pub async fn create(hub: &Hub, owner: &str, scope: Scope<'_>, text: &str, essent
         .bind(origin)
         .bind(now)
         .bind(now)
+        .bind(expires_at)
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(fold(&note.text)).bind(&note.id).execute(&mut *tx).await?;
@@ -184,8 +201,32 @@ pub async fn create(hub: &Hub, owner: &str, scope: Scope<'_>, text: &str, essent
     Ok((note, true))
 }
 
-/// Changes a note's text or whether it is always given.
-pub async fn update(hub: &Hub, id: &str, text: Option<&str>, essential: Option<bool>, origin: &str) -> Result<Note> {
+/// Changes a note's text, whether it is always given, or when it ends (`Some(None)` removes the end).
+pub async fn update(hub: &Hub, id: &str, text: Option<&str>, essential: Option<bool>, origin: &str, expires: Option<Option<i64>>) -> Result<Note> {
+    change(hub, id, text, essential, origin, expires, None).await
+}
+
+/// Who a review writes for. It may change only what an agent wrote, never what the person wrote or pinned, and only
+/// in the notes the bot sees for that person.
+#[derive(Clone, Copy)]
+pub struct Reviewer<'a> {
+    pub owner: &'a str,
+    pub bot: &'a str,
+}
+
+impl Reviewer<'_> {
+    /// Whether a review may change or forget this note, read at the moment of the change.
+    fn may(&self, owner: &str, note: &Note) -> bool {
+        owner == self.owner && note.bot.as_deref().is_none_or(|b| b == self.bot) && note.origin == "bot" && !note.essential
+    }
+}
+
+/// Changes the text of a note a review may change; the person's own and pinned notes are refused.
+pub async fn update_for_review(hub: &Hub, who: Reviewer<'_>, id: &str, text: &str) -> Result<Note> {
+    change(hub, id, Some(text), None, "bot", None, Some(who)).await
+}
+
+async fn change(hub: &Hub, id: &str, text: Option<&str>, essential: Option<bool>, origin: &str, expires: Option<Option<i64>>, guard: Option<Reviewer<'_>>) -> Result<Note> {
     let text = text.map(clean).transpose()?;
     let mut conn = hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
@@ -194,6 +235,9 @@ pub async fn update(hub: &Hub, id: &str, text: Option<&str>, essential: Option<b
     };
     let owner: String = row.get("owner");
     let mut note = note_from(&row);
+    if guard.is_some_and(|g| !g.may(&owner, &note)) {
+        return Err(Error::Refused(Key::NoSuchNote.into()));
+    }
     let scope = match note.bot.as_deref() {
         Some(b) => Scope::Bot(b),
         None => Scope::Person,
@@ -204,16 +248,20 @@ pub async fn update(hub: &Hub, id: &str, text: Option<&str>, essential: Option<b
     if let Some(e) = essential {
         note.essential = e;
     }
+    if let Some(e) = expires {
+        note.expires_at = e;
+    }
     if note.essential && essential_bytes(&mut tx, &owner, scope, Some(id)).await? + note.text.len() as u64 > scope.budget() {
         return Err(over_budget(scope));
     }
     note.origin = origin.into();
     note.updated_at = crate::now_ms();
-    sqlx::query("UPDATE notes SET text = ?, essential = ?, origin = ?, updated_at = ? WHERE id = ?")
+    sqlx::query("UPDATE notes SET text = ?, essential = ?, origin = ?, updated_at = ?, expires_at = ? WHERE id = ?")
         .bind(&note.text)
         .bind(note.essential)
         .bind(&note.origin)
         .bind(note.updated_at)
+        .bind(note.expires_at)
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -225,11 +273,23 @@ pub async fn update(hub: &Hub, id: &str, text: Option<&str>, essential: Option<b
 
 /// Forgets a note; returns it, or `None` when there was none.
 pub async fn delete(hub: &Hub, id: &str) -> anyhow::Result<Option<Note>> {
+    remove(hub, id, None).await
+}
+
+/// Forgets a note a review may forget; `None` when there is none, or it is the person's own or pinned.
+pub async fn delete_for_review(hub: &Hub, who: Reviewer<'_>, id: &str) -> anyhow::Result<Option<Note>> {
+    remove(hub, id, Some(who)).await
+}
+
+async fn remove(hub: &Hub, id: &str, guard: Option<Reviewer<'_>>) -> anyhow::Result<Option<Note>> {
     let mut conn = hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
-    let Some(row) = sqlx::query(&format!("SELECT {COLUMNS} FROM notes WHERE id = ?")).bind(id).fetch_optional(&mut *tx).await? else {
+    let Some(row) = sqlx::query(&format!("SELECT owner, {COLUMNS} FROM notes WHERE id = ?")).bind(id).fetch_optional(&mut *tx).await? else {
         return Ok(None);
     };
+    if guard.is_some_and(|g| !g.may(&row.get::<String, _>("owner"), &note_from(&row))) {
+        return Ok(None);
+    }
     sqlx::query("DELETE FROM notes WHERE id = ?").bind(id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM notes_fts WHERE note = ?").bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -256,17 +316,52 @@ pub async fn search(read: &SqlitePool, person: &str, bot: &str, query: &str, lim
     let Some(expr) = match_any(query) else { return Ok(vec![]) };
     let rows = sqlx::query(&format!(
         "SELECT {} FROM notes_fts f JOIN notes n ON n.id = f.note
-         WHERE notes_fts MATCH ? AND (n.bot = ? OR n.bot IS NULL) AND n.owner = ?
+         WHERE notes_fts MATCH ? AND (n.bot = ? OR n.bot IS NULL) AND n.owner = ? AND (n.expires_at IS NULL OR n.expires_at > ?)
          ORDER BY f.rank, n.updated_at DESC LIMIT ?",
         COLUMNS.split(", ").map(|c| format!("n.{c}")).collect::<Vec<_>>().join(", ")
     ))
     .bind(expr)
     .bind(bot)
     .bind(person)
+    .bind(crate::now_ms())
     .bind(limit)
     .fetch_all(read)
     .await?;
     Ok(rows.iter().map(note_from).collect())
+}
+
+/// Records that a search returned these notes.
+pub async fn mark_used(hub: &Hub, ids: &[&str]) -> anyhow::Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let now = crate::now_ms();
+    let mut conn = hub.writer().await;
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    for id in ids {
+        sqlx::query("UPDATE notes SET used_at = ? WHERE id = ?").bind(now).bind(id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// When a note ends, from what an agent gave as `until`: a date `YYYY-MM-DD` (the end of that day in the server's time
+/// zone) or a full RFC 3339 time. Empty is no end. A time that has passed is refused: the note would be gone at once.
+pub async fn parse_until(app: &crate::App, until: &str) -> anyhow::Result<Option<i64>> {
+    let until = until.trim();
+    if until.is_empty() {
+        return Ok(None);
+    }
+    let ms = if let Ok(date) = until.parse::<jiff::civil::Date>() {
+        let (_, zone) = crate::usage::zone(app).await?;
+        zone.to_timestamp(date.at(23, 59, 59, 0))?.as_millisecond()
+    } else if let Ok(at) = until.parse::<jiff::Timestamp>() {
+        at.as_millisecond()
+    } else {
+        anyhow::bail!("until is a date like 2026-03-31 or a full time like 2026-03-31T18:00:00+03:00, not {until}");
+    };
+    anyhow::ensure!(ms > crate::now_ms(), "until is in the past; give a later time, or leave it out for a note that does not end");
+    Ok(Some(ms))
 }
 
 /// Whether `person`, talking with `bot`, may see and change `note`. Notes are the person's own, also those about
@@ -279,10 +374,11 @@ pub fn visible(note: &Note, owner: &str, person: &str, bot: &str) -> bool {
 pub async fn context(read: &SqlitePool, person: &str, bot: &str) -> anyhow::Result<Option<String>> {
     let rows = sqlx::query(&format!(
         "SELECT {COLUMNS} FROM notes WHERE essential = 1 AND (bot = ? OR bot IS NULL) AND owner = ?
-         ORDER BY bot IS NULL, updated_at, id"
+           AND (expires_at IS NULL OR expires_at > ?) ORDER BY bot IS NULL, updated_at, id"
     ))
     .bind(bot)
     .bind(person)
+    .bind(crate::now_ms())
     .fetch_all(read)
     .await?;
     let notes: Vec<Note> = rows.iter().map(note_from).collect();
@@ -350,6 +446,7 @@ mod tests {
             essential: true,
             origin: "person".into(),
             updated_at: 0,
+            expires_at: None,
         };
         assert_eq!(render(&[]), None);
         let text = render(&[note("a", Some("b"), "Reports go out on Fridays."), note("p", None, "Ada\nprefers Turkish.")]).unwrap();

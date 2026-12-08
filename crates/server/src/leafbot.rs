@@ -696,7 +696,11 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
             d.bots.iter().map(move |b| (b.id.clone(), routines::BotFact { whose: whose.clone(), engine: b.engine.clone(), archived: b.archived_at.is_some() }))
         })
         .collect();
-    for (whose, routine) in routines::read_routines(unpacked, &bot_facts, &mut report)? {
+    // Before the routines, whose table starts name a table only when it came over.
+    let panels = panels::read(unpacked, &open, &bot_owner)?;
+    let table_columns: routines::TableColumns =
+        panels.tables.iter().map(|(whose, t)| ((whose.clone(), t.id.clone()), t.columns.iter().map(|c| c.name.to_lowercase()).collect())).collect();
+    for (whose, routine) in routines::read_routines(unpacked, &bot_facts, &table_columns, &mut report)? {
         data.get_mut(&whose).context("a person of the backup is missing")?.routines.push(routine);
     }
     let skills = read_skills(unpacked, &bot_owner)?;
@@ -704,7 +708,6 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
     let board = board::read(unpacked, &open, &leaf_owner, &everyone, &bot_owner)?;
     report.task_files = board.task_files;
     report.apps_to_remake = board.apps_to_remake.clone();
-    let panels = panels::read(unpacked, &open, &bot_owner)?;
     report.table_rows_left_out = panels.rows_left_out;
     report.table_cells_left_out = panels.cells_left_out;
     report.tiles_left_out = panels.tiles_left_out.clone();

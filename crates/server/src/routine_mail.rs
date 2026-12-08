@@ -1,0 +1,195 @@
+//! The email trigger: new mail in the routine owner's Gmail inbox, found by asking Gmail every [`EVERY`].
+//!
+//! Mail counts from when the trigger was turned on (`since:email` in `routine_events`), so what is in the inbox
+//! already never starts a run. Each poll asks for the inbox's mail since then, reads each message it has not read
+//! yet and offers it to the routine's filter; the message's key keeps one mail from starting two runs, which lets the
+//! point mail counts from move on only a little behind the poll (Gmail may show a mail a while after its date).
+
+use crate::App;
+use crate::gmail::gmail;
+use crate::routine_filter;
+use crate::routine_triggers::{self as triggers, Fired};
+use base64::Engine;
+use protocol::Routine;
+use serde_json::Value;
+use std::time::Duration;
+
+/// How often the inbox is looked at.
+pub const EVERY: i64 = 2 * 60_000;
+/// How far behind a poll the point mail counts from is kept.
+const OVERLAP: i64 = 5 * 60_000;
+/// The most mail one poll of one routine reads.
+const BATCH: usize = 30;
+const ONE_POLL: Duration = Duration::from_secs(60);
+
+/// A message as the filter and the run read it.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Mail {
+    pub id: String,
+    pub at: i64,
+    pub from: String,
+    pub to: String,
+    pub subject: String,
+    pub text: String,
+}
+
+/// The addresses of a header, each as written (`Ada <ada@example.com>`) and as the bare address.
+pub(crate) fn addresses(header: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut quoted = false;
+    let mut piece = String::new();
+    let mut pieces = Vec::new();
+    for c in header.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                piece.push(c);
+            }
+            ',' if !quoted => pieces.push(std::mem::take(&mut piece)),
+            _ => piece.push(c),
+        }
+    }
+    pieces.push(piece);
+    for p in pieces.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        out.push(p.to_owned());
+        if let (Some(open), Some(close)) = (p.rfind('<'), p.rfind('>'))
+            && open < close
+        {
+            out.push(p[open + 1..close].trim().to_owned());
+        }
+    }
+    out
+}
+
+fn header(message: &Value, name: &str) -> String {
+    message
+        .pointer("/payload/headers")
+        .and_then(Value::as_array)
+        .and_then(|h| h.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name))))
+        .and_then(|x| x["value"].as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The first `text/plain` part's words, whole message or nested parts.
+fn plain_part(part: &Value) -> Option<String> {
+    if part["mimeType"].as_str() == Some("text/plain")
+        && let Some(data) = part.pointer("/body/data").and_then(Value::as_str)
+    {
+        let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(data.trim_end_matches('=')).ok()?;
+        return Some(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    part["parts"].as_array()?.iter().find_map(plain_part)
+}
+
+pub(crate) fn read(message: &Value) -> Mail {
+    let text = message
+        .get("payload")
+        .and_then(plain_part)
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| message["snippet"].as_str().map(str::to_owned))
+        .unwrap_or_default();
+    Mail {
+        id: message["id"].as_str().unwrap_or_default().to_owned(),
+        at: message["internalDate"].as_str().and_then(|d| d.parse().ok()).unwrap_or_default(),
+        from: header(message, "From"),
+        to: header(message, "To"),
+        subject: header(message, "Subject"),
+        text,
+    }
+}
+
+fn passes(filter: &str, mail: &Mail) -> bool {
+    routine_filter::passes(filter, |field| match field {
+        "from" => addresses(&mail.from),
+        "to" => addresses(&mail.to),
+        "subject" => vec![mail.subject.clone()],
+        "text" => vec![mail.text.clone()],
+        _ => vec![],
+    })
+}
+
+/// Looks in each owner's inbox for the routines that watch mail.
+pub async fn poll(app: &App, now: i64) {
+    for (owner, routine) in triggers::with(app, "email", None).await {
+        match tokio::time::timeout(ONE_POLL, poll_one(app, &owner, &routine, now)).await {
+            Ok(Ok(())) => triggers::forget(app, &routine.id, "problem:email").await,
+            Ok(Err(why)) => {
+                tracing::debug!(routine = routine.id, "cannot look for new mail: {why:#}");
+                triggers::note(app, &routine.id, "problem:email", now).await;
+            }
+            Err(_) => tracing::debug!(routine = routine.id, "Gmail did not answer in time"),
+        }
+    }
+}
+
+async fn poll_one(app: &App, owner: &str, routine: &Routine, now: i64) -> anyhow::Result<()> {
+    let Some(token) = crate::connections::token_of(app, owner, crate::connections::GMAIL).await? else { anyhow::bail!("the person has no Gmail connection signed in") };
+    let Some(since) = triggers::noted(app, &routine.id, "since:email").await else {
+        // A routine that got here without being saved after the trigger came (a restored one): count from now.
+        triggers::note(app, &routine.id, "since:email", now).await;
+        return Ok(());
+    };
+    let api = app.connections.gmail().api;
+    let client = app.connections.outbound.client(crate::connections::private_allowed(app, owner));
+    let list_url = format!("{api}/messages?labelIds=INBOX&maxResults={BATCH}&q=after:{}", since / 1000);
+    let listed = gmail(client, &token, reqwest::Method::GET, &list_url, None).await?;
+    let ids: Vec<&str> = listed.get("messages").and_then(Value::as_array).map(|m| m.iter().filter_map(|x| x["id"].as_str()).collect()).unwrap_or_default();
+    let filter = routine.settings.email.as_ref().map(|t| t.filter.as_str()).unwrap_or_default();
+    let mut later = false;
+    // Gmail lists the newest first; the oldest is read first.
+    for id in ids.into_iter().rev() {
+        if !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let key = format!("mail:{id}");
+        if triggers::seen(app, &routine.id, &key).await {
+            continue;
+        }
+        let message = gmail(client, &token, reqwest::Method::GET, &format!("{api}/messages/{id}?format=full"), None).await?;
+        let mail = read(&message);
+        // Older than the trigger: what was in the inbox before it was turned on stays unread by it.
+        if mail.at < since {
+            continue;
+        }
+        if !passes(filter, &mail) {
+            // Seen and left: a later change of the filter does not bring old mail back.
+            let _ = triggers::claim(app, &routine.id, &key).await;
+            continue;
+        }
+        let given = triggers::cut(&format!("New email\nFrom: {}\nTo: {}\nSubject: {}\n\n{}", mail.from, mail.to, mail.subject, mail.text));
+        if triggers::fire(app, owner, routine, &key, given).await == Fired::Later {
+            later = true;
+            break;
+        }
+    }
+    if !later {
+        triggers::note(app, &routine.id, "since:email", since.max(now - OVERLAP)).await;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_header_gives_each_address_as_written_and_bare() {
+        assert_eq!(addresses("Ada <ada@x.io>, bob@y.io"), ["Ada <ada@x.io>", "ada@x.io", "bob@y.io"]);
+        assert_eq!(addresses("\"Lovelace, Ada\" <ada@x.io>"), ["\"Lovelace, Ada\" <ada@x.io>", "ada@x.io"], "a comma in a quoted name is not a separator");
+        assert!(addresses("").is_empty());
+    }
+
+    #[test]
+    fn the_plain_part_is_read_wherever_it_nests_and_the_snippet_stands_in() {
+        let enc = |t: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(t);
+        let nested = json!({ "id": "m1", "internalDate": "1700000000000", "snippet": "snip", "payload": {
+            "headers": [{ "name": "subject", "value": "Hi" }], "mimeType": "multipart/alternative",
+            "parts": [{ "mimeType": "text/html", "body": { "data": enc("<b>x</b>") } }, { "mimeType": "text/plain", "body": { "data": enc("Merhaba dünya") } }] } });
+        let m = read(&nested);
+        assert_eq!((m.text.as_str(), m.subject.as_str(), m.at), ("Merhaba dünya", "Hi", 1_700_000_000_000));
+        let html_only = json!({ "id": "m2", "snippet": "snip", "payload": { "mimeType": "text/html", "body": { "data": enc("<b>x</b>") } } });
+        assert_eq!(read(&html_only).text, "snip");
+    }
+}

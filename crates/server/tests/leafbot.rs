@@ -122,6 +122,16 @@ fn tables() -> Vec<(&'static str, Value)> {
               "watchUrl": "https://example.com/fiyat", "inMain": false, "reportOnly": true, "condition": null,
               "flowLayout": { "s1": { "x": 10, "y": 20 } },
               "flowNotes": [{ "id": "n1", "x": 0, "y": 0, "w": 200, "h": 120, "text": "Sabah bakılır", "color": "blue" }] },
+            { "id": "r-new", "botId": "b-claude", "name": "Yeni adımlar", "prompt": "Başla", "schedule": { "type": "daily", "time": "07:30" },
+              "timezone": "UTC", "createdByUserId": OWNER, "createdAt": t("2"),
+              "steps": [
+                { "id": "a", "kind": "agent", "prompt": "Yaz", "model": "claude-opus-4-1" },
+                { "id": "b", "kind": "agent", "prompt": "Özetle", "model": "two words" },
+                { "id": "c", "kind": "command", "command": "wc -c", "timeoutSeconds": 30 }
+              ],
+              "tableTrigger": "tb-pay", "tableFilter": "Durum=todo", "slackTrigger": "C0123456789", "slackFilter": "text~=down",
+              "calendarTrigger": { "when": "before", "minutes": 10, "filter": "title~=müşteri" },
+              "emailTrigger": "bot@example.com", "webhookToken": "abc", "condition": { "checks": [{ "ask": "Is it?" }] } },
             { "id": "r-ada", "botId": "b-claude", "name": "Ada'nın rutini", "prompt": "x", "schedule": { "type": "daily", "time": "08:00" },
               "timezone": "UTC", "createdByUserId": MEMBER, "createdAt": t("2") },
             { "id": "r-ada-bot", "botId": "b-ada", "name": "Ada'nın botunda", "prompt": "x", "schedule": { "type": "daily", "time": "08:00" },
@@ -375,7 +385,7 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     let owner = s.app.owner.id.clone();
 
     let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((report.notes, report.notes_unpinned, report.skills, report.routines), (10, 1, 2, 4), "{report:?}");
+    assert_eq!((report.notes, report.notes_unpinned, report.skills, report.routines), (10, 1, 2, 5), "{report:?}");
     let skipped: Vec<(&str, usize)> = report.skipped_notes.iter().map(|(w, n)| (w.as_str(), *n)).collect();
     assert_eq!(skipped, [("expired", 1), ("room", 1), ("too long", 1), ("unverified", 1)]);
 
@@ -405,7 +415,7 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     let routines = state.routines;
     let mut names: Vec<&str> = routines.iter().map(|r| r.name.as_str()).collect();
     names.sort();
-    assert_eq!(names, ["Fiyat takibi", "Sabah özeti", "İki haftada bir"]);
+    assert_eq!(names, ["Fiyat takibi", "Sabah özeti", "Yeni adımlar", "İki haftada bir"]);
     let daily = routines.iter().find(|r| r.id == "r-daily").unwrap();
     // Its inputs come with it, so a run started by hand may give another value.
     assert_eq!(daily.prompt, "{{konu}} için özet");
@@ -421,6 +431,21 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     let lost = &report.routines_changed.iter().find(|(n, _)| n == "İki haftada bir").unwrap().1;
     assert_eq!(lost, &[i18n::Key::ImportLostSchedule, i18n::Key::ImportLostTimeZone, i18n::Key::ImportLostStepsOther]);
     assert!(fortnight.steps.is_empty());
+
+    // A command step, a step's model, and the table, Slack and calendar starts come over; mail, and a check before running, do not.
+    let new = routines.iter().find(|r| r.id == "r-new").unwrap();
+    assert_eq!(new.steps.iter().map(|s| (s.kind, s.model.as_deref())).collect::<Vec<_>>(), [
+        (protocol::StepKind::Agent, Some("claude-opus-4-1")),
+        (protocol::StepKind::Agent, None),
+        (protocol::StepKind::Command, None)
+    ]);
+    assert_eq!((new.steps[2].command.as_str(), new.steps[2].timeout_seconds), ("wc -c", Some(30)));
+    assert_eq!(new.settings.table, Some(protocol::TableTrigger { table: "tb-pay".into(), filter: "Durum=todo".into() }));
+    assert_eq!(new.settings.slack, Some(protocol::SlackTrigger { channel: "C0123456789".into(), filter: "text~=down".into() }));
+    assert_eq!(new.settings.calendar, Some(protocol::CalendarTrigger { when: protocol::CalendarWhen::Before, minutes: 10, filter: "title~=müşteri".into() }));
+    assert_eq!(new.settings.email, None);
+    let lost = &report.routines_changed.iter().find(|(n, _)| n == "Yeni adımlar").unwrap().1;
+    assert_eq!(lost, &[i18n::Key::ImportLostStepModel, i18n::Key::ImportLostCheck, i18n::Key::ImportLostEmailTrigger, i18n::Key::ImportLostTriggers]);
 
     // Steps, how it ran and its flow view come over as they were.
     let flow = routines.iter().find(|r| r.id == "r-flow").unwrap();
@@ -442,6 +467,7 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
         watch_url: Some("https://example.com/fiyat".into()),
         report_only: true,
         run_in: protocol::RunPlace::Own,
+        ..Default::default()
     });
     assert_eq!(flow.layout.get("s1").map(|p| (p.x, p.y)), Some((10, 20)));
     assert_eq!(flow.notes.iter().map(|n| (n.text.as_str(), n.color)).collect::<Vec<_>>(), [("Sabah bakılır", protocol::NoteColor::Blue)]);
@@ -457,7 +483,7 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     assert!(on.enabled && on.next_run_at.is_some());
 
     let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((again.notes, again.skills, again.routines, again.routines_filled, again.routines_kept), (0, 0, 0, 0, 4), "a second import adds nothing");
+    assert_eq!((again.notes, again.skills, again.routines, again.routines_filled, again.routines_kept), (0, 0, 0, 0, 5), "a second import adds nothing");
 
     // A routine an import before steps came over brought bare gets them, unless the person changed it since.
     {
@@ -468,7 +494,7 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
         sqlx::query(bare).bind("Kendi talimatım").bind("r-daily").execute(&mut conn).await.unwrap();
     }
     let filled = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
-    assert_eq!((filled.routines, filled.routines_filled, filled.routines_kept), (0, 1, 3), "the daily one was turned on, so it is the person's now");
+    assert_eq!((filled.routines, filled.routines_filled, filled.routines_kept), (0, 1, 4), "the daily one was turned on, so it is the person's now");
     let (_, flow) = server::routines::get(&s.app, "r-flow").await.unwrap().unwrap();
     assert_eq!((flow.prompt.as_str(), flow.steps.len(), flow.settings.inputs.len(), flow.notes.len()), ("{{urun}} fiyatına bak", 3, 1, 1));
     assert!(!flow.enabled);

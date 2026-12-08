@@ -43,6 +43,7 @@ mod leafbot_import;
 mod links;
 mod updates;
 mod notices;
+mod accounts;
 mod actions;
 mod arriving;
 mod apps;
@@ -72,6 +73,7 @@ mod models;
 mod panels;
 mod places;
 mod settings;
+mod memory_settings;
 mod tables;
 mod palette;
 mod focus;
@@ -81,7 +83,9 @@ mod routine;
 mod routine_flow;
 mod routine_canvas;
 mod routine_settings;
+mod routine_steps;
 mod routine_trial;
+mod routine_triggers;
 mod servers;
 mod leafbot;
 mod tunnel;
@@ -1157,6 +1161,7 @@ impl Host {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
+                    panels::Tab::Memory => f.memory.is_some(),
                     panels::Tab::Subscriptions => f.subs.list.is_some(),
                     panels::Tab::Connection => f.here_running.is_some(),
                     _ => true,
@@ -1962,6 +1967,7 @@ impl Host {
             || self.routine_page.menu.is_some()
             || self.routine_page.editing.is_some()
             || self.routine_page.set.missed_open
+            || self.routine_page.set.triggers.any_open()
             || self.routine_page.sheet.is_some()
             || self.routine_page.full
             || self.model_menu.is_some();
@@ -1979,7 +1985,7 @@ impl Host {
         self.form_open = None;
         self.routine_page.menu = None;
         // A menu open over a window closes alone; Escape again closes the window.
-        let menu_was_open = std::mem::take(&mut self.routine_page.kind_open) | std::mem::take(&mut self.routine_page.set.missed_open);
+        let menu_was_open = std::mem::take(&mut self.routine_page.kind_open) | std::mem::take(&mut self.routine_page.set.missed_open) | self.routine_page.set.triggers.close_menus();
         // A menu open inside a box's window closes first; then the window.
         if let Some(e) = &mut self.routine_page.editing
             && e.open.is_some()

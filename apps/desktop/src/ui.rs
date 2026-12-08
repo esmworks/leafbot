@@ -109,6 +109,8 @@ pub(crate) enum YesFor {
     /// Leave the bot page without saving.
     LeaveBot,
     DeleteProvider(String),
+    /// A Claude account of the server's, by id.
+    DeleteAiAccount(String),
     DeleteConnection(String),
     DeleteVaultKey(String),
     DeleteVaultLogin(String),
@@ -380,6 +382,7 @@ impl Host {
             YesFor::LeaveRoutine => self.left_routine(),
             YesFor::LeaveBot => self.left_page(),
             YesFor::DeleteProvider(id) => self.delete_provider(id),
+            YesFor::DeleteAiAccount(id) => self.delete_ai_account(id),
             YesFor::DeleteConnection(id) => self.delete_connection(id),
             YesFor::DeleteVaultKey(id) => self.delete_vault_key(id),
             YesFor::DeleteVaultLogin(id) => self.delete_vault_login(id),

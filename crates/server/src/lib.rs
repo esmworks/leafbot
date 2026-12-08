@@ -1,11 +1,19 @@
 //! The Leaf Bot server: HTTP API, live events over WebSocket, SQLite storage and one turn runner per chat.
 
 pub mod access;
+mod advisor;
+pub mod ai_accounts;
 pub mod api;
 pub mod approvals;
 pub mod background_work;
 pub mod backup;
 pub mod bot_making;
+mod bot_managing;
+mod memory_meaning;
+mod memory_review;
+pub mod memory_settings;
+mod memory_work;
+mod one_shot;
 pub mod browser;
 pub mod browser_check;
 pub mod browser_requests;
@@ -22,6 +30,7 @@ pub mod connections;
 pub mod apps;
 pub mod db;
 pub mod files;
+pub mod fallback;
 pub mod fetch;
 pub mod followups;
 pub mod gmail;
@@ -46,6 +55,13 @@ pub mod relay_host;
 pub mod routine_trials;
 pub mod reviewer;
 pub mod routine_tools;
+pub mod routine_ask;
+pub mod routine_calendar;
+pub mod routine_command;
+pub mod routine_filter;
+pub mod routine_mail;
+pub mod routine_model;
+pub mod routine_triggers;
 pub mod routines;
 pub mod run_place;
 pub mod runner;
@@ -72,6 +88,8 @@ pub mod web_fetch;
 pub mod prices;
 pub mod telegram;
 pub mod chatapp;
+mod chatapp_in;
+mod chatapp_out;
 pub mod chats;
 mod discord;
 mod slack;
@@ -82,6 +100,7 @@ pub mod team;
 pub mod tools;
 pub mod totp;
 pub mod turn_limit;
+pub mod turn_trouble;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -148,6 +167,8 @@ pub struct App {
     pub secrets: secrets::Sealer,
     /// Wakes the routine scheduler when a routine changes.
     pub routines_changed: tokio::sync::Notify,
+    /// What the memory worker has to do (`memory_work`): wakes it when a note was written or a chat is due for review.
+    pub memory_work: memory_work::Queue,
     /// The link to the account service.
     pub link: tokio::sync::Mutex<access::LinkState>,
     /// Goes up when a session ends or a person is removed; open WebSockets then check they may stay.
@@ -243,6 +264,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         mcp_url: Default::default(),
         secrets,
         routines_changed: Default::default(),
+        memory_work: Default::default(),
         link: Default::default(),
         access_changed: tokio::sync::watch::Sender::new(0),
         access_wake: Default::default(),
@@ -297,6 +319,7 @@ pub async fn serve_on(
     let computer_reaper = computer::spawn_reaper(app.clone());
     let instruction_docs = instructions_doc::spawn(app.clone());
     let upkeep = workspace_upkeep::spawn(app.clone());
+    let memory = memory_work::spawn(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
@@ -319,6 +342,7 @@ pub async fn serve_on(
     let _ = computer_reaper.await;
     let _ = instruction_docs.await;
     let _ = upkeep.await;
+    let _ = memory.await;
     app.runners.close_all().await;
     app.browsers.close_all().await;
     app.computers.stop_all(&app).await;

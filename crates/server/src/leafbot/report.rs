@@ -110,7 +110,7 @@ mod tests {
         };
         let en = report.lines(Locale::En);
         assert!(en[0].contains("162"), "{en:?}");
-        assert!(en.contains(&"Routine “Sabah” comes without: its schedule, its steps (one runs a command).".to_owned()), "{en:?}");
+        assert!(en.contains(&"Routine “Sabah” comes without: its schedule, its steps (a command step this server does not take).".to_owned()), "{en:?}");
         assert!(en.contains(&"Notes left out (strange): 1".to_owned()), "a reason the catalog lacks is shown as it is");
         let tr = report.lines(Locale::Tr);
         assert!(tr.contains(&"Dışarıda kalan notlar (süresi dolmuş): 3".to_owned()), "{tr:?}");

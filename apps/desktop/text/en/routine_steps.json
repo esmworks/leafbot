@@ -35,5 +35,20 @@
   "routine_steps_answered_no": "The run was turned down.",
   "routine_steps_watch": "Only when this page changes (optional)",
   "routine_steps_watch_hint": "At its time the page is read: unchanged, the time is skipped; changed, the bot is given what it reads now.",
-  "routine_steps_watch_format": "The watched page must be an http or https address."
+  "routine_steps_watch_format": "The watched page must be an http or https address.",
+  "routine_steps_command": "Command",
+  "routine_steps_command_label": "Command to run",
+  "routine_steps_command_hint": "Runs in the bot's own computer, never on the server. What the step before gave is its input, and what it prints reaches the next step. Write {{example}} for a value of the run: it is handed over as a variable, so it is never part of the command itself.",
+  "routine_steps_command_example": "grep -c ERROR",
+  "routine_steps_command_needs": "Write the command to run, at most {{max}} characters.",
+  "routine_steps_timeout": "Seconds it may take",
+  "routine_steps_timeout_range": "1 to {{max}} seconds; a command that takes longer is stopped.",
+  "routine_steps_model": "Model for this step",
+  "routine_steps_model_hint": "Empty runs this step on the routine's model, else the bot's. The steps after it go back to that one.",
+  "routine_steps_model_example": "claude-sonnet-4-5",
+  "routine_steps_model_bad": "A model has no spaces and is at most {{max}} characters.",
+  "routine_steps_ask": "Or a question for a model",
+  "routine_steps_ask_hint": "A yes or no question about what reached the step. The step runs only if the answer is yes; with a word too, both must hold.",
+  "routine_steps_ask_example": "Does it say the price went down?",
+  "routine_steps_ask_long": "The question is at most {{max}} characters."
 }

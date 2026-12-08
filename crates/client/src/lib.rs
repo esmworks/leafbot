@@ -207,6 +207,15 @@ impl Api {
         self.call(self.http.get(self.url(&path))).await
     }
 
+    /// How the person's bots keep notes: search by meaning and the review of chats.
+    pub async fn memory_settings(&self) -> anyhow::Result<protocol::MemorySettings> {
+        self.call(self.http.get(self.url("/api/memory"))).await
+    }
+
+    pub async fn edit_memory_settings(&self, change: &protocol::EditMemorySettings) -> anyhow::Result<protocol::MemorySettings> {
+        self.call(self.http.patch(self.url("/api/memory")).json(change)).await
+    }
+
     pub async fn new_note(&self, bot: Option<&str>, note: &protocol::NewNote) -> anyhow::Result<protocol::Note> {
         let path = bot.map_or_else(|| "/api/notes".to_owned(), |b| format!("/api/bots/{b}/notes"));
         self.call(self.http.post(self.url(&path)).json(note)).await
@@ -678,6 +687,26 @@ impl Api {
     /// Ends the sign-in under way, or forgets one that has ended.
     pub async fn cancel_sign_in(&self, id: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.delete(self.url(&format!("/api/subscriptions/{id}/sign-in")))).await
+    }
+
+    /// The AI accounts bots on Claude can run on, the server's own sign-in first; for the owner and the admins. The
+    /// secret of an account is never sent back.
+    pub async fn ai_accounts(&self) -> anyhow::Result<Vec<protocol::AiAccount>> {
+        self.call(self.http.get(self.url("/api/accounts"))).await
+    }
+
+    pub async fn add_ai_account(&self, new: &protocol::NewAiAccount) -> anyhow::Result<protocol::AiAccount> {
+        self.call(self.http.post(self.url("/api/accounts")).json(new)).await
+    }
+
+    /// Renames an account, or gives it a new secret.
+    pub async fn edit_ai_account(&self, id: &str, edit: &protocol::EditAiAccount) -> anyhow::Result<protocol::AiAccount> {
+        self.call(self.http.patch(self.url(&format!("/api/accounts/{id}"))).json(edit)).await
+    }
+
+    /// Deletes an account; it leaves the bots that used it.
+    pub async fn delete_ai_account(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/accounts/{id}")))).await
     }
 
     /// The models one of those agents lists for a bot.

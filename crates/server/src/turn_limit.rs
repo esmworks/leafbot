@@ -26,9 +26,16 @@ pub fn cost(app: &App, engine: &str, usage: &Usage) -> f64 {
 pub struct Watch {
     /// Why the turn was stopped, once it was stopped at its limit.
     cut: Option<String>,
+    /// The last turn that ended did so at its limit.
+    last_cut: bool,
 }
 
 impl Watch {
+    /// Whether the turn that ended last was stopped at its limit, which is no failure of an account or a model.
+    pub fn was_cut(&self) -> bool {
+        self.last_cut
+    }
+
     /// `event` as the turn goes on with it: what the turn has spent is checked (and not passed on), stopping the
     /// turn past its limit, and the end of a turn stopped so says why.
     pub async fn pass(&mut self, app: &App, row: &ChatRow, driver: &mut Driver, event: Event) -> Option<Event> {
@@ -50,7 +57,9 @@ impl Watch {
                 if let Some(turn) = app.hub.running_turn(&row.id).await {
                     crate::reviewer::forget(&turn);
                 }
-                Some(Event::Ended(match self.cut.take() {
+                let cut = self.cut.take();
+                self.last_cut = cut.is_some();
+                Some(Event::Ended(match cut {
                     Some(why) => End::Failed(why),
                     None => end,
                 }))

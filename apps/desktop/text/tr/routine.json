@@ -126,7 +126,7 @@
   "routine_when": "Ne zaman",
   "routine_when_has": "İçinde varsa",
   "routine_when_lacks": "İçinde yoksa",
-  "routine_when_needs_word": "Koşulda aranacak kelimeyi yazın.",
+  "routine_when_needs_word": "Koşula aranacak bir kelime ya da modele bir soru yazın.",
   "routine_when_on": "Bu adım yalnız şu durumda çalışsın…",
   "routine_when_word": "Aranacak kelime",
   "routine_when_word_example": "ör. acil",

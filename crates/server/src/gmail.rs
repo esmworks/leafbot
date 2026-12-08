@@ -222,7 +222,7 @@ async fn compose(client: &reqwest::Client, api: &str, token: &str, m: &Mail) -> 
     Ok((base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(message.formatted()), thread))
 }
 
-async fn gmail(client: &reqwest::Client, token: &str, method: reqwest::Method, url: &str, body: Option<Value>) -> anyhow::Result<Value> {
+pub(crate) async fn gmail(client: &reqwest::Client, token: &str, method: reqwest::Method, url: &str, body: Option<Value>) -> anyhow::Result<Value> {
     let mut req = client.request(method, url).bearer_auth(token);
     if let Some(b) = body {
         req = req.json(&b);

@@ -68,7 +68,7 @@ fn efforts_for(s: &Host, f: &BotPanel) -> Vec<String> {
 }
 
 /// A list built on the page's layer, as its trigger.
-fn mounted(p: &Pal, select: Select) -> El {
+pub(crate) fn mounted(p: &Pal, select: Select) -> El {
     let mut trigger = el();
     ui::mount(p, |k, layer| trigger = select.build(k, layer));
     trigger

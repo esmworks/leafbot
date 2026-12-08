@@ -65,6 +65,9 @@ pub async fn settings(app: &App) -> anyhow::Result<ServerSettings> {
         timezone: setting(app, "timezone").await?.unwrap_or_else(system_zone),
         daily_limit_usd: limit_of(setting(app, "daily_limit_usd").await?),
         monthly_limit_usd: limit_of(setting(app, "monthly_limit_usd").await?),
+        fallback_model: setting(app, "fallback_model").await?.unwrap_or_default(),
+        claude_advisor_model: setting(app, "claude_advisor_model").await?.unwrap_or_default(),
+        codezal_advisor_model: setting(app, "codezal_advisor_model").await?.unwrap_or_default(),
     })
 }
 
@@ -79,9 +82,23 @@ pub fn check_limit(usd: Option<f64>) -> Result<Option<f64>, Text> {
     }
 }
 
+/// An advisor given in an edit: untouched, removed (`Some(None)`) or set to a model that `check` accepts.
+fn advisor_edit(given: Option<&str>, check: fn(&str) -> Result<(), String>) -> Result<Option<Option<String>>, crate::api::Failure> {
+    match given.map(str::trim) {
+        None => Ok(None),
+        Some("") => Ok(Some(None)),
+        Some(model) => {
+            check(model).map_err(|why| crate::api::bad(Text::Raw(why)))?;
+            Ok(Some(Some(model.to_owned())))
+        }
+    }
+}
+
 pub async fn edit_settings(app: &App, e: EditServerSettings) -> Result<ServerSettings, crate::api::Failure> {
     let daily = check_limit(e.daily_limit_usd).map_err(crate::api::bad)?;
     let monthly = check_limit(e.monthly_limit_usd).map_err(crate::api::bad)?;
+    let claude_advisor = advisor_edit(e.claude_advisor_model.as_deref(), crate::advisor::check_claude)?;
+    let codezal_advisor = advisor_edit(e.codezal_advisor_model.as_deref(), crate::advisor::check_codezal)?;
     let zone = match e.timezone.as_deref().map(str::trim) {
         None => None,
         Some("") => Some(None),
@@ -93,6 +110,26 @@ pub async fn edit_settings(app: &App, e: EditServerSettings) -> Result<ServerSet
     if let Some(zone) = zone {
         set_setting(app, "timezone", zone).await?;
     }
+    let fallback = match e.fallback_model.as_deref().map(str::trim) {
+        None => None,
+        Some("") => Some(None),
+        Some(model) => {
+            crate::fallback::check_setting(model).map_err(|why| crate::api::bad(Text::Raw(why)))?;
+            Some(Some(model.to_owned()))
+        }
+    };
+    if let Some(fallback) = fallback {
+        set_setting(app, "fallback_model", fallback).await?;
+    }
+    for (key, engine, edit) in [("claude_advisor_model", "claude", claude_advisor), ("codezal_advisor_model", "codezal", codezal_advisor)] {
+        if let Some(value) = edit
+            && setting(app, key).await? != value
+        {
+            set_setting(app, key, value).await?;
+            // Running agents read it when they start; they start again at their next idle point.
+            crate::advisor::reload_chats(app, engine).await?;
+        }
+    }
     if e.daily_limit_usd.is_some() {
         set_setting(app, "daily_limit_usd", daily.map(|v| v.to_string())).await?;
     }
@@ -103,7 +140,7 @@ pub async fn edit_settings(app: &App, e: EditServerSettings) -> Result<ServerSet
 }
 
 /// The server's time zone, by name and as a zone. A name that no longer reads falls back to UTC.
-async fn zone(app: &App) -> anyhow::Result<(String, TimeZone)> {
+pub(crate) async fn zone(app: &App) -> anyhow::Result<(String, TimeZone)> {
     let name = setting(app, "timezone").await?.unwrap_or_else(system_zone);
     let tz = TimeZone::get(&name).unwrap_or(TimeZone::UTC);
     Ok((name, tz))
