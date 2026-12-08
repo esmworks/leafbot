@@ -545,15 +545,6 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/tables/{id}")))).await
     }
 
-    /// The person's dashboards with their tiles worked out.
-    pub async fn dashboards(&self) -> anyhow::Result<protocol::Dashboards> {
-        self.call(self.http.get(self.url("/api/dashboards"))).await
-    }
-
-    pub async fn delete_dashboard(&self, id: &str) -> anyhow::Result<()> {
-        self.call_empty(self.http.delete(self.url(&format!("/api/dashboards/{id}")))).await
-    }
-
     /// The pages the person keeps among their apps.
     pub async fn apps(&self) -> anyhow::Result<protocol::PageApps> {
         self.call(self.http.get(self.url("/api/apps"))).await

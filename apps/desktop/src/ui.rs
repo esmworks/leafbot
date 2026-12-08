@@ -108,7 +108,6 @@ pub(crate) enum YesFor {
     DeleteTask(String),
     DeleteMeeting(String),
     DeleteTable(String),
-    DeleteDashboard(String),
     DeleteApp(String),
     /// A bot's computer and the files in it, by the bot's id.
     ResetComputer(String),
@@ -377,7 +376,6 @@ impl Host {
             YesFor::DeleteChat(bot, chat) => self.delete_chat(bot, chat),
             YesFor::DeleteMeeting(id) => self.meeting_deleted(id),
             YesFor::DeleteTable(id) => self.table_deleted(id),
-            YesFor::DeleteDashboard(id) => self.dashboard_deleted(id),
             YesFor::DeleteApp(id) => self.app_deleted(id),
             YesFor::ResetComputer(bot) => {
                 self.act(async move {

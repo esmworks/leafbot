@@ -243,7 +243,6 @@
   "meeting_no_minutes": "Il verbale non è ancora stato scritto.",
   "no_such_table": "Tabella inesistente.",
   "no_such_row": "Riga inesistente; forse è stata eliminata.",
-  "no_such_dashboard": "Dashboard inesistente.",
   "approval_ask": "{bot} vuole: {what}",
   "approval_allow": "Consenti",
   "approval_deny": "Nega",

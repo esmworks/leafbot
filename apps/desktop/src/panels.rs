@@ -333,7 +333,6 @@ pub enum Loaded {
     TableFailed(protocol::TableRows, String, String),
     /// A row added, with the rows read again and its id.
     RowAdded(protocol::TableRows, String),
-    Dashboards(Vec<protocol::Dashboard>),
     Apps(Vec<protocol::PageApp>),
     /// The apps after one was saved: the list, and a word that it was.
     AppSaved(Vec<protocol::PageApp>),
@@ -532,7 +531,6 @@ impl Host {
                 self.say(t!("ui_failed", error = why), None);
             }
             Loaded::RowAdded(rows, id) => self.row_added(rows, id),
-            Loaded::Dashboards(list) => self.dashboards_loaded(list),
             Loaded::Apps(list) => self.apps_loaded(list),
             Loaded::FilePreview(preview) => self.file_fetched(preview),
             Loaded::AppSaved(list) => {

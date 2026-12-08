@@ -243,7 +243,6 @@
   "meeting_no_minutes": "A ata ainda não foi escrita.",
   "no_such_table": "Essa tabela não existe.",
   "no_such_row": "Essa linha não existe; pode ter sido apagada.",
-  "no_such_dashboard": "Esse painel não existe.",
   "approval_ask": "{bot} quer: {what}",
   "approval_allow": "Permitir",
   "approval_deny": "Negar",

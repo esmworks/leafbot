@@ -1,6 +1,6 @@
 //! Import from a Leaf Bot backup (`.ybk`): the owner's bots, groups, conversations, messages, notes, skills and
-//! routines, the bots' folders, the task board and saved apps (`board`), and the bots' tables and dashboards
-//! (`panels`). Routines come in off; skills become `SKILL.md` folders in the bot's folder.
+//! routines, the bots' folders, the task board and saved apps (`board`), and the bots' tables, and their dashboards
+//! as apps (`panels`). Routines come in off; skills become `SKILL.md` folders in the bot's folder.
 //!
 //! The file: `LEAFBK2`, scrypt's cost (log2 N, r, p), a 16-byte salt, a 12-byte IV, then gzip of a run of records
 //! sealed whole with AES-256-GCM (the head bound as associated data, the 16-byte tag last). `LEAFBK1` files have

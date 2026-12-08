@@ -243,7 +243,6 @@
   "meeting_no_minutes": "Biên bản chưa được viết.",
   "no_such_table": "Không có bảng này.",
   "no_such_row": "Không có hàng này; có thể nó đã bị xóa.",
-  "no_such_dashboard": "Không có bảng điều khiển này.",
   "approval_ask": "{bot} muốn: {what}",
   "approval_allow": "Cho phép",
   "approval_deny": "Từ chối",

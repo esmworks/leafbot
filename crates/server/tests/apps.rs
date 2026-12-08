@@ -230,3 +230,44 @@ async fn a_bot_sees_the_apps_other_bots_made_and_gives_them_icons_but_not_their_
     assert!(why.contains("You have no app"), "{why}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_dashboard_kept_before_becomes_an_app_once_that_reads_its_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let owner = s.app.owner.id.clone();
+    let bot: String = sqlx::query_scalar("SELECT id FROM bots WHERE owner = ?").bind(&owner).fetch_one(&s.app.hub.read).await.unwrap();
+    // Written as an earlier version kept it, beside the server's own connection.
+    let db = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("openrustbot.sqlite")))
+        .await
+        .unwrap();
+    let tiles = json!([{ "title": "Toplam", "table": "Orders", "show": "number", "aggregate": "sum", "column": "Total",
+                         "period": { "column": "Day", "span": "last7_days" } }]);
+    for (id, name, tiles) in [("d-1", "Satış", tiles.to_string()), ("d-2", "Boş", "[]".to_owned()), ("d-3", "Bozuk", "{".to_owned())] {
+        sqlx::query("INSERT INTO dashboards (id, owner, bot, name, tiles, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 2)")
+            .bind(id)
+            .bind(&owner)
+            .bind(&bot)
+            .bind(name)
+            .bind(tiles)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(server::apps::tiles::convert_kept(&s.app).await.unwrap(), 1, "a dashboard without tiles just goes");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dashboards").fetch_one(&db).await.unwrap();
+    assert_eq!(left, 1, "one whose tiles do not read stays, with nothing lost");
+    let list = saved(&s).await;
+    let app = list.apps.iter().find(|a| a.name == "Satış").expect("among the person's apps");
+
+    let (status, _, page) = browser(&s, "GET", &app.link, "", &[]).await;
+    assert_eq!(status, 200);
+    assert!(page.contains("openrustbot.rows(") && page.contains(r#""span":"last7_days""#), "the page reads the tables itself");
+    assert!(!page.contains("cdn.jsdelivr.net") && !page.contains("unpkg.com"), "nothing from the network");
+
+    assert_eq!(s.http("DELETE", &format!("/api/apps/{}", app.id), None, &[]).await.0, 204);
+    assert_eq!(server::apps::tiles::convert_kept(&s.app).await.unwrap(), 0, "an app deleted since does not come back");
+    s.shutdown().await;
+}

@@ -5,7 +5,7 @@
   "tables_delete": "删除",
   "tables_delete_row": "删除行",
   "tables_delete_title": "删除表格",
-  "tables_delete_words.other": "删除表格“{{name}}”及其 {{count}} 行？显示此表格的仪表板磁贴会变为空。此操作无法撤销。",
+  "tables_delete_words.other": "删除表格“{{name}}”及其 {{count}} 行？显示此表格的应用将再也找不到它。此操作无法撤销。",
   "tables_download": "下载 CSV",
   "tables_found.one": "找到 {{count}} 行",
   "tables_found.other": "找到 {{count}} 行",

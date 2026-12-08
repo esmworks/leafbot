@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<style>
+:root { color-scheme: light dark; --bg: #ffffff; --fg: #1c2320; --soft: #66716c; --line: #e2e7e4; --tile: #f5f7f6; --bar: #2f9e5b; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #151917; --fg: #e7ece9; --soft: #97a39d; --line: #2a312e; --tile: #1d2220; --bar: #4bc27c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 24px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 18px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.tile { background: var(--tile); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; min-width: 0; }
+.tile.wide { grid-column: 1 / -1; }
+.title { font-weight: 600; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.what { font-size: 12px; color: var(--soft); margin-bottom: 8px; min-height: 1em; }
+.value { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.goal { display: flex; justify-content: space-between; font-size: 12px; color: var(--soft); margin-top: 8px; }
+.track { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.fill { height: 100%; background: var(--bar); }
+.goal + .track { margin-top: 4px; }
+.bar { display: grid; grid-template-columns: minmax(0, 38%) 1fr auto; gap: 8px; align-items: center; margin: 5px 0; font-size: 12px; }
+.bar .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .n { font-variant-numeric: tabular-nums; color: var(--soft); }
+.list { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+th { color: var(--soft); font-weight: 500; }
+.none { color: var(--soft); font-size: 22px; }
+.gone .title { color: var(--soft); }
+</style>
+</head>
+<body>
+<main><h1 id="name"></h1><div class="grid" id="grid"></div></main>
+<script type="application/json" id="tiles">/*TILES*/</script>
+<script>
+(() => {
+  const data = JSON.parse(document.getElementById('tiles').textContent);
+  const grid = document.getElementById('grid');
+  document.title = data.name;
+  document.getElementById('name').textContent = data.name;
+
+  const fmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+  const pct = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 });
+  const BARS_MAX = 12, DATE_BARS_MAX = 24, ROWS_DEFAULT = 5, ROWS_MAX = 20;
+
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const low = (s) => String(s).trim().toLowerCase();
+  // A column of the table by its name, as written in any case; none when the table has no such column.
+  const column = (table, name) => {
+    const c = table.columns.find((c) => c.name.toLowerCase() === low(name));
+    if (!c) throw new Error('gone');
+    return c;
+  };
+  const present = (v) => v !== undefined && v !== null;
+
+  // A value as a filter compares it: a number column's as a number, a checkbox's as true or false.
+  const coerce = (col, v) => {
+    if (!present(v) || (typeof v === 'string' && !v.trim())) return null;
+    if (col.kind === 'number') { const n = typeof v === 'number' ? v : Number(String(v).trim()); return Number.isFinite(n) ? n : null; }
+    if (col.kind === 'checkbox') return v === true || low(v) === 'true';
+    return typeof v === 'string' ? v.trim() : String(v);
+  };
+  const compare = (a, b) => {
+    if (typeof a === 'number' && typeof b === 'number') return a < b ? -1 : a > b ? 1 : 0;
+    if (typeof a === 'string' && typeof b === 'string') { a = a.toLowerCase(); b = b.toLowerCase(); return a < b ? -1 : a > b ? 1 : 0; }
+    if (typeof a === 'boolean' && typeof b === 'boolean') return a === b ? 0 : a ? 1 : -1;
+    return null;
+  };
+  const filters = (table, specs) => (specs || []).map((f) => {
+    const c = column(table, f.column);
+    let want = null;
+    if (f.op === 'contains') want = String(f.value ?? '').toLowerCase();
+    else if (f.op !== 'empty' && f.op !== 'filled') want = coerce(c, f.value);
+    return { column: c.name, op: f.op, want };
+  });
+  const matches = (row, fs) => fs.every((f) => {
+    const v = row.values[f.column];
+    const has = present(v);
+    if (f.op === 'empty') return !has;
+    if (f.op === 'filled') return has;
+    if (!has) return f.op === 'ne';
+    if (f.op === 'contains') return typeof v === 'string' && v.toLowerCase().includes(f.want);
+    const o = compare(v, f.want);
+    switch (f.op) {
+      case 'eq': return o === 0;
+      case 'ne': return o !== 0;
+      case 'gt': return o === 1;
+      case 'gte': return o === 1 || o === 0;
+      case 'lt': return o === -1;
+      case 'lte': return o === -1 || o === 0;
+      default: return false;
+    }
+  });
+
+  // Days in UTC, written YYYY-MM-DD.
+  const DAY = 864e5;
+  const iso = (t) => new Date(t).toISOString().slice(0, 10);
+  const parse = (s) => {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+    const [y, m, d] = s.split('-').map(Number);
+    const t = Date.UTC(y, m - 1, d);
+    return iso(t) === s ? t : null;
+  };
+  const monday = (t) => t - ((new Date(t).getUTCDay() + 6) % 7) * DAY;
+  const span = (name) => {
+    const now = new Date();
+    const y = now.getUTCFullYear(), m = now.getUTCMonth();
+    const today = Date.UTC(y, m, now.getUTCDate());
+    switch (name) {
+      case 'today': return [today, today];
+      case 'week': return [monday(today), monday(today) + 6 * DAY];
+      case 'month': return [Date.UTC(y, m, 1), Date.UTC(y, m + 1, 0)];
+      case 'year': return [Date.UTC(y, 0, 1), Date.UTC(y, 11, 31)];
+      case 'last7_days': return [today - 6 * DAY, today];
+      case 'last30_days': return [today - 29 * DAY, today];
+      default: throw new Error('gone');
+    }
+  };
+  const bucket = (s, b) => {
+    const t = parse(s);
+    if (t === null) return '';
+    if (b === 'week') return iso(monday(t));
+    if (b === 'month') return s.slice(0, 7);
+    return s;
+  };
+  const cell = (v) => (present(v) ? String(v) : '');
+  const shown = (v) => (typeof v === 'number' ? fmt.format(v) : cell(v));
+
+  // Each table read once a drawing, with its columns.
+  const read = (want, tables, cache) => {
+    const key = low(want);
+    if (!cache.has(key)) {
+      const t = tables.find((t) => t.name.toLowerCase() === key);
+      cache.set(key, t ? openrustbot.rows(t.name).then((rows) => ({ name: t.name, columns: t.columns, rows })) : Promise.reject(new Error('gone')));
+    }
+    return cache.get(key);
+  };
+
+  const work = (spec, table) => {
+    const fs = filters(table, spec.filter);
+    let range = null;
+    if (spec.period) {
+      const c = column(table, spec.period.column);
+      const [from, to] = span(spec.period.span);
+      range = [c.name, iso(from), iso(to)];
+    }
+    let hits = table.rows.filter((r) => matches(r, fs)).filter((r) => {
+      if (!range) return true;
+      const d = r.values[range[0]];
+      return typeof d === 'string' && d >= range[1] && d <= range[2];
+    });
+    const agg = spec.aggregate || 'count';
+    const valueCol = agg !== 'count' && spec.column ? column(table, spec.column).name : null;
+    const numberOf = (r) => (valueCol && typeof r.values[valueCol] === 'number' ? r.values[valueCol] : null);
+    const figure = (sum, numbers, n) => (agg === 'count' ? n : agg === 'sum' ? sum : numbers > 0 ? sum / numbers : null);
+    if (spec.show === 'number') {
+      const nums = hits.map(numberOf).filter((x) => x !== null);
+      return { table: table.name, valueCol, value: figure(nums.reduce((a, b) => a + b, 0), nums.length, hits.length) };
+    }
+    if (spec.show === 'bar') {
+      const group = column(table, spec.group_by || '');
+      const b = group.kind === 'date' ? spec.bucket || 'day' : null;
+      const groups = new Map();
+      for (const r of hits) {
+        const v = r.values[group.name];
+        const label = b && typeof v === 'string' ? bucket(v, b) : cell(v);
+        const g = groups.get(label) || [0, 0, 0];
+        g[2] += 1;
+        const x = numberOf(r);
+        if (x !== null) { g[0] += x; g[1] += 1; }
+        groups.set(label, g);
+      }
+      let bars = [...groups.entries()].map(([label, g]) => ({ label, value: figure(...g) })).filter((x) => x.value !== null);
+      if (b) {
+        bars.sort((x, y) => (x.label < y.label ? -1 : x.label > y.label ? 1 : 0));
+        bars = bars.slice(Math.max(0, bars.length - DATE_BARS_MAX));
+      } else {
+        bars.sort((x, y) => y.value - x.value || (x.label < y.label ? -1 : x.label > y.label ? 1 : 0));
+        bars = bars.slice(0, BARS_MAX);
+      }
+      return { table: table.name, valueCol, bars };
+    }
+    if (spec.show === 'rows') {
+      const names = spec.columns && spec.columns.length ? spec.columns.map((c) => column(table, c).name) : table.columns.slice(0, 4).map((c) => c.name);
+      if (spec.order_by) {
+        const by = column(table, spec.order_by).name;
+        hits = hits.slice().sort((a, b) => {
+          const x = a.values[by], y = b.values[by];
+          if (!present(x) && !present(y)) return 0;
+          if (!present(x)) return 1;
+          if (!present(y)) return -1;
+          const o = compare(x, y) ?? 0;
+          return spec.descending ? -o : o;
+        });
+      }
+      const limit = Math.min(Math.max(spec.limit || ROWS_DEFAULT, 1), ROWS_MAX);
+      return { table: table.name, names, rows: hits.slice(0, limit).map((r) => names.map((n) => r.values[n])) };
+    }
+    throw new Error('gone');
+  };
+
+  const what = (spec, out) => {
+    const agg = spec.aggregate || 'count';
+    if (agg === 'sum' && out.valueCol) return 'Σ ' + out.valueCol;
+    if (agg === 'avg' && out.valueCol) return 'x̄ ' + out.valueCol;
+    return out.table;
+  };
+
+  const draw = (box, spec, out) => {
+    box.append(el('div', 'what', what(spec, out)));
+    if (spec.show === 'number') {
+      box.append(el('div', out.value === null ? 'value none' : 'value', out.value === null ? '—' : fmt.format(out.value)));
+      if (typeof spec.goal === 'number' && spec.goal > 0 && out.value !== null) {
+        const share = out.value / spec.goal;
+        const line = el('div', 'goal');
+        line.append(el('span', '', '/ ' + fmt.format(spec.goal)), el('span', '', pct.format(share)));
+        const track = el('div', 'track');
+        const fill = el('div', 'fill');
+        fill.style.width = Math.min(Math.max(share, 0), 1) * 100 + '%';
+        track.append(fill);
+        box.append(line, track);
+      }
+    } else if (spec.show === 'bar') {
+      if (!out.bars.length) { box.append(el('div', 'none', '—')); return; }
+      const top = Math.max(...out.bars.map((b) => Math.abs(b.value)), 0) || 1;
+      for (const b of out.bars) {
+        const row = el('div', 'bar');
+        const track = el('div', 'track');
+        const fill = el('div', 'fill');
+        fill.style.width = (Math.abs(b.value) / top) * 100 + '%';
+        track.append(fill);
+        row.append(el('span', 'label', b.label || '—'), track, el('span', 'n', fmt.format(b.value)));
+        box.append(row);
+      }
+    } else {
+      if (!out.rows.length) { box.append(el('div', 'none', '—')); return; }
+      const wrap = el('div', 'list');
+      const t = el('table');
+      const head = el('tr');
+      for (const n of out.names) head.append(el('th', '', n));
+      t.append(head);
+      for (const r of out.rows) {
+        const tr = el('tr');
+        for (const v of r) tr.append(el('td', '', shown(v)));
+        t.append(tr);
+      }
+      wrap.append(t);
+      box.append(wrap);
+    }
+  };
+
+  let drawing = 0;
+  const all = async () => {
+    const mine = ++drawing;
+    let tables = [];
+    try { tables = await openrustbot.tables(); } catch (e) { tables = []; }
+    const cache = new Map();
+    const boxes = await Promise.all(data.tiles.map(async (spec) => {
+      const box = el('section', spec.show === 'rows' ? 'tile wide' : 'tile');
+      box.append(el('div', 'title', spec.title));
+      try {
+        draw(box, spec, work(spec, await read(spec.table, tables, cache)));
+      } catch (e) {
+        // Its table or a column of it is gone: the tile keeps its place with nothing to show.
+        box.classList.add('gone');
+        box.append(el('div', 'what', spec.table), el('div', 'none', '—'));
+      }
+      return box;
+    }));
+    if (mine === drawing) grid.replaceChildren(...boxes);
+  };
+  all();
+  // Worked out again whenever the page is looked at again, so the numbers stay the tables' of the moment.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) all(); });
+})();
+</script>
+</body>
+</html>

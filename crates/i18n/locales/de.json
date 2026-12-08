@@ -243,7 +243,6 @@
   "meeting_no_minutes": "Das Protokoll ist noch nicht geschrieben.",
   "no_such_table": "Diese Tabelle gibt es nicht.",
   "no_such_row": "Diese Zeile gibt es nicht; vielleicht wurde sie gelöscht.",
-  "no_such_dashboard": "Dieses Dashboard gibt es nicht.",
   "approval_ask": "{bot} möchte: {what}",
   "approval_allow": "Erlauben",
   "approval_deny": "Ablehnen",

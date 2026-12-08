@@ -9,6 +9,7 @@
 //! page again the next time it opens.
 
 mod icon;
+pub mod tiles;
 
 use crate::mcp::{Caller, Tool};
 use crate::api::Failure;
@@ -241,7 +242,8 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "show_page",
             description: "Show a page you made in this chat: one HTML file in your folder (a small app, a form, a tracker, a \
-                          calculator, a chart). Make it when the person asks for an app or a tool: do not ask them what \
+                          calculator, a chart, or numbers and charts of your tables, which the person may call a \
+                          dashboard). Make it when the person asks for an app or a tool: do not ask them what \
                           platform it should run on, it is this page. The person opens it in their browser and can keep it \
                           among their apps (Uygulamalar). Put the CSS and JavaScript inside the file; libraries may load \
                           only from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com, and nothing else is reachable \

@@ -262,11 +262,6 @@ lucide!(
     r#"<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><rect x="3" y="4" width="6" height="6" rx="1"/>"#
 );
 lucide!(
-    CHART_COLUMN_BIG,
-    "lb-chart-column-big",
-    r#"<path d="M3 3v16a2 2 0 0 0 2 2h16"/><rect x="15" y="5" width="4" height="12" rx="1"/><rect x="7" y="8" width="4" height="9" rx="1"/>"#
-);
-lucide!(
     LAYOUT_GRID,
     "lb-layout-grid",
     r#"<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>"#
@@ -1000,7 +995,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         .child(sidebar_edge())
 }
 
-/// The bar under the list: the day, tasks, boards, apps and discovery, each a page of the main area. A tile shows
+/// The bar under the list: the day, tasks, meetings, apps and discovery, each a page of the main area. A tile shows
 /// only its icon; its name is in the tooltip and read out.
 fn toolbar(s: &Host, p: &Pal) -> El {
     use crate::today::Tool;
@@ -1010,7 +1005,6 @@ fn toolbar(s: &Host, p: &Pal) -> El {
             Tool::Today => &SUN,
             Tool::Tasks => &LIST_TODO,
             Tool::Meetings => &USERS,
-            Tool::Boards => &CHART_COLUMN_BIG,
             Tool::Apps => &LAYOUT_GRID,
             Tool::Discover => &COMPASS,
         };

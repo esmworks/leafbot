@@ -267,13 +267,21 @@ pub(crate) fn day(iso: &str) -> String {
     }
 }
 
+/// A number the way the language shown writes it (1.234,5 in Turkish, 1,234.5 in English), at most two decimals.
+pub(crate) fn number(v: f64) -> String {
+    // Rounded here, half away from zero: a person reads a half as rounding up, and a rounding to even would not.
+    let rounded = (v * 100.0).round() / 100.0;
+    // A value that rounds to nothing is 0, never "-0".
+    crate::text::I18N.decimal(if rounded == 0.0 { 0.0 } else { rounded }, 2)
+}
+
 /// A cell as it is shown: a checkbox as a tick or a dash, a date the way the app writes dates.
 fn shown(kind: ColumnKind, cell: &str) -> String {
     match (kind, cell) {
         (ColumnKind::Checkbox, "true") => t!("tables_yes").into(),
         (ColumnKind::Checkbox, "false") => t!("tables_no").into(),
         (ColumnKind::Date, c) => day(c),
-        (ColumnKind::Number, c) => c.parse::<f64>().map_or_else(|_| c.to_owned(), crate::dashboards::number),
+        (ColumnKind::Number, c) => c.parse::<f64>().map_or_else(|_| c.to_owned(), number),
         (_, c) => c.to_owned(),
     }
 }
@@ -501,5 +509,19 @@ mod tests {
         assert_eq!(written(ColumnKind::Date, "5/1/2027"), "2027-01-05");
         assert_eq!(written(ColumnKind::Date, "2026-12-10"), "2026-12-10");
         assert_eq!(written(ColumnKind::Number, " 12.5 "), "12.5");
+    }
+
+    #[test]
+    fn numbers_are_written_the_way_the_language_shown_writes_them() {
+        crate::text::for_tests();
+        assert_eq!(number(0.0), "0");
+        assert_eq!(number(1234.5), "1.234,5");
+        assert_eq!(number(1_234_567.0), "1.234.567");
+        assert_eq!(number(-42.125), "-42,13");
+        assert_eq!(number(3.0), "3");
+        assert_eq!(number(0.004), "0");
+        assert_eq!(number(-0.004), "0");
+        // The same way of writing, read by an English reader.
+        assert_eq!(rune_i18n::LocaleFormats::new("en").decimal(1234.5, 2), "1,234.5");
     }
 }

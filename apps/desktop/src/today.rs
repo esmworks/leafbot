@@ -17,20 +17,18 @@ pub enum Tool {
     Today,
     Tasks,
     Meetings,
-    Boards,
     Apps,
     Discover,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 6] = [Tool::Today, Tool::Tasks, Tool::Meetings, Tool::Boards, Tool::Apps, Tool::Discover];
+    pub const ALL: [Tool; 5] = [Tool::Today, Tool::Tasks, Tool::Meetings, Tool::Apps, Tool::Discover];
 
     pub fn name(self) -> &'static str {
         match self {
             Tool::Today => t!("today_tool_today"),
             Tool::Tasks => t!("today_tool_tasks"),
             Tool::Meetings => t!("today_tool_meetings"),
-            Tool::Boards => t!("today_tool_boards"),
             Tool::Apps => t!("today_tool_apps"),
             Tool::Discover => t!("today_tool_discover"),
         }
@@ -41,7 +39,6 @@ impl Tool {
             Tool::Today => "today",
             Tool::Tasks => "tasks",
             Tool::Meetings => "meetings",
-            Tool::Boards => "boards",
             Tool::Apps => "apps",
             Tool::Discover => "discover",
         }
@@ -75,10 +72,6 @@ impl Host {
                 self.meetings.read = false;
                 self.ask_meetings();
             }
-            Tool::Boards => {
-                self.dashboards.read = false;
-                self.ask_dashboards();
-            }
             Tool::Apps => {
                 self.apps.read = false;
                 self.ask_apps();
@@ -107,7 +100,6 @@ pub(crate) fn read(s: &Host) -> bool {
         Screen::Tool(Tool::Discover) => s.discover.catalog.is_some() && s.settings.connect.list.is_some(),
         Screen::Tool(Tool::Tasks) => s.board.read,
         Screen::Tool(Tool::Meetings) => crate::meetings::read(s),
-        Screen::Tool(Tool::Boards) => s.dashboards.read,
         Screen::Tool(Tool::Apps) => s.apps.read,
         _ => true,
     }
@@ -131,15 +123,12 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
     if tool == Tool::Meetings {
         return crate::meetings::view(s, p, header);
     }
-    if tool == Tool::Boards {
-        return crate::dashboards::view(s, p, header);
-    }
     if tool == Tool::Apps {
         return crate::apps::view(s, p, header);
     }
     let sections = match tool {
         Tool::Today => day(s, p),
-        Tool::Tasks | Tool::Meetings | Tool::Boards | Tool::Apps => vec![],
+        Tool::Tasks | Tool::Meetings | Tool::Apps => vec![],
         // Keşfet is drawn over the whole window (`discover::window`).
         Tool::Discover => vec![],
     };

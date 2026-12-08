@@ -243,7 +243,6 @@
   "meeting_no_minutes": "Протокол ещё не написан.",
   "no_such_table": "Такой таблицы нет.",
   "no_such_row": "Такой строки нет; возможно, её удалили.",
-  "no_such_dashboard": "Такой панели нет.",
   "approval_ask": "{bot} хочет: {what}",
   "approval_allow": "Разрешить",
   "approval_deny": "Запретить",

@@ -2,17 +2,18 @@
 //!
 //! A table comes over to its bot's person with its rows, each value checked as a bot's write is checked here, so every
 //! tile that reads the table can work it out. A dashboard there was one page by name for the whole server, with tiles
-//! from any bot; here a dashboard is one bot's, so each bot with tiles on it gets a dashboard of that name. A tile
-//! comes over only when it can be drawn the same here: a card a bot wrote, a smallest or largest value, and a period
-//! of 90 days or a quarter have nothing to stand for them, so those tiles are named in the report instead of being
-//! shown differently. A tile that only changes how it is drawn (a line as bars, a chart's split by a second column
-//! dropped) comes over and is named too.
+//! from any bot; here it becomes an app of tiles (see `apps::tiles`), and since a page reads the tables of the bot
+//! that made it, each bot with tiles on a dashboard gets an app of that name. A tile comes over only when it can be
+//! drawn the same here: a card a bot wrote, a smallest or largest value, and a period of 90 days or a quarter have
+//! nothing to stand for them, so those tiles are named in the report instead of being shown differently. A tile that
+//! only changes how it is drawn (a line as bars, a chart's split by a second column dropped) comes over and is named
+//! too.
 
 use super::{Opener, Unpacked, millis, str_of};
-use crate::dashboards::{self, Bucket, Period, Span_, Spec};
+use crate::apps::tiles::{self, Aggregate, Bucket, Period, Show, Span, Spec};
 use crate::tables::{self, FilterSpec, Op, Table};
 use i18n::Key;
-use protocol::{Aggregate, ColumnKind, TableColumn, TileShow};
+use protocol::{ColumnKind, TableColumn};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 
@@ -40,15 +41,8 @@ pub struct ImportRow {
     pub updated_at: i64,
 }
 
-#[derive(Debug)]
-pub struct ImportDashboard {
-    pub id: String,
-    pub bot: String,
-    pub name: String,
-    pub tiles: Vec<Spec>,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
+/// A bot's part of a dashboard, which comes over as an app of that bot's.
+pub use crate::apps::tiles::Board as ImportDashboard;
 
 /// A tile by its dashboard and title, with what happened to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,11 +205,11 @@ fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<Key
     let date_column = s("dateColumn").map(str::to_owned);
     let span = match s("period").unwrap_or("all") {
         "all" => None,
-        "today" => Some(Span_::Today),
-        "7d" => Some(Span_::Last7Days),
-        "30d" => Some(Span_::Last30Days),
-        "month" => Some(Span_::Month),
-        "year" => Some(Span_::Year),
+        "today" => Some(Span::Today),
+        "7d" => Some(Span::Last7Days),
+        "30d" => Some(Span::Last30Days),
+        "month" => Some(Span::Month),
+        "year" => Some(Span::Year),
         _ => return Err(Key::ImportTilePeriod),
     };
     let period = match (span, &date_column) {
@@ -231,7 +225,7 @@ fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<Key
     let mut spec = Spec {
         title,
         table: table.name.clone(),
-        show: TileShow::Number,
+        show: Show::Number,
         aggregate,
         column: s("column").map(str::to_owned),
         filter,
@@ -258,7 +252,7 @@ fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<Key
             }
         }
         "bar" | "line" | "area" => {
-            spec.show = TileShow::Bar;
+            spec.show = Show::Bar;
             let over_time = bucket.is_some() || show != "bar";
             if over_time {
                 spec.group_by = Some(date_column.clone().ok_or(Key::ImportTileTimeNoDate)?);
@@ -273,7 +267,7 @@ fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<Key
             }
         }
         "rows" => {
-            spec.show = TileShow::Rows;
+            spec.show = Show::Rows;
             spec.columns = raw.get("columns").and_then(Value::as_array).map(|c| c.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
             spec.limit = raw.get("limit").and_then(Value::as_u64).map(|l| l as usize);
             if let Some(d) = &date_column {
@@ -283,7 +277,7 @@ fn tile(raw: &Value, tables_of_bot: &[&ImportTable]) -> Result<(Spec, Option<Key
         }
         _ => return Err(Key::ImportTileDrawn),
     }
-    dashboards::check(&spec, &table).map_err(|_| Key::ImportTileColumn)?;
+    tiles::check(&spec, &table).map_err(|_| Key::ImportTileColumn)?;
     Ok((spec, note))
 }
 
@@ -347,10 +341,6 @@ pub(super) fn read(unpacked: &Unpacked, open: &Opener, bot_owner: &HashMap<Strin
                     created_at: *created_at,
                     updated_at: *updated_at,
                 });
-                if d.tiles.len() == dashboards::TILES_MAX {
-                    panels.tiles_left_out.push(note(Key::ImportTileFull));
-                    continue;
-                }
                 if let Some(why) = changed {
                     panels.tiles_changed.push(note(why));
                 }
@@ -367,7 +357,8 @@ pub(super) fn read(unpacked: &Unpacked, open: &Opener, bot_owner: &HashMap<Strin
     Ok(panels)
 }
 
-/// Writes one person's tables and dashboards; one whose id or name is here already is left as it is, rows and all.
+/// Writes one person's tables, and their dashboards as apps; one whose id or name is here already is left as it is,
+/// rows and all.
 pub(super) async fn write(app: &crate::App, owner: &str, tables: &[&ImportTable], dashboards: &[&ImportDashboard]) -> anyhow::Result<Written> {
     let mut written = Written::default();
     let mut w = app.hub.writer().await;
@@ -399,21 +390,7 @@ pub(super) async fn write(app: &crate::App, owner: &str, tables: &[&ImportTable]
         }
     }
     for d in dashboards {
-        let have: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dashboards WHERE owner = ? AND bot = ?").bind(owner).bind(&d.bot).fetch_one(&mut *w).await?;
-        if have >= dashboards::DASHBOARDS_MAX {
-            continue;
-        }
-        let done = sqlx::query("INSERT OR IGNORE INTO dashboards (id, owner, bot, name, tiles, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-            .bind(&d.id)
-            .bind(owner)
-            .bind(&d.bot)
-            .bind(&d.name)
-            .bind(serde_json::to_string(&d.tiles)?)
-            .bind(d.created_at)
-            .bind(d.updated_at)
-            .execute(&mut *w)
-            .await?;
-        if done.rows_affected() > 0 {
+        if tiles::keep(&mut w, owner, d).await? {
             written.dashboards += 1;
             written.tiles += d.tiles.len();
         }

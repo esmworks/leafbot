@@ -243,7 +243,6 @@
   "meeting_no_minutes": "Le compte rendu n’est pas encore rédigé.",
   "no_such_table": "Ce tableau n’existe pas.",
   "no_such_row": "Cette ligne n’existe pas ; elle a peut-être été supprimée.",
-  "no_such_dashboard": "Ce tableau de bord n’existe pas.",
   "approval_ask": "{bot} veut : {what}",
   "approval_allow": "Autoriser",
   "approval_deny": "Refuser",

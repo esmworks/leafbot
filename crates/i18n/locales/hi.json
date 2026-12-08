@@ -243,7 +243,6 @@
   "meeting_no_minutes": "कार्यवृत्त अभी लिखा नहीं गया है।",
   "no_such_table": "ऐसी कोई तालिका नहीं है।",
   "no_such_row": "ऐसी कोई पंक्ति नहीं है; शायद वह हटा दी गई है।",
-  "no_such_dashboard": "ऐसा कोई डैशबोर्ड नहीं है।",
   "approval_ask": "{bot} यह करना चाहता है: {what}",
   "approval_allow": "अनुमति दें",
   "approval_deny": "मना करें",
