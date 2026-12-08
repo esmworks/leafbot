@@ -968,6 +968,22 @@ pub(crate) async fn deliver(
     files: Vec<(protocol::FileInfo, std::path::PathBuf)>,
     reply_to: Option<&str>,
 ) -> Result<protocol::Sent, Failure> {
+    deliver_with(app, me, chat, nonce, text, files, reply_to, None).await
+}
+
+/// [`deliver`], with `aside` put before the words the bot reads (not before those saved in the chat): where the
+/// message was written, when that changes how the bot should answer.
+#[expect(clippy::too_many_arguments, reason = "the message's parts, each needed where it is written")]
+pub(crate) async fn deliver_with(
+    app: &App,
+    me: &Person,
+    chat: &crate::hub::ChatRow,
+    nonce: &str,
+    text: &str,
+    files: Vec<(protocol::FileInfo, std::path::PathBuf)>,
+    reply_to: Option<&str>,
+    aside: Option<&str>,
+) -> Result<protocol::Sent, Failure> {
     if chat.archived {
         return Err(bad(Key::BotArchived));
     }
@@ -1017,6 +1033,7 @@ pub(crate) async fn deliver(
                 Some((_, words)) => replying(words, &said),
                 None => said,
             };
+            let said = format!("{}{said}", aside.unwrap_or_default());
             app.runners.send(chat, Command::Message(said)).await;
         }
     }

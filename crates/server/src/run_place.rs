@@ -28,7 +28,7 @@ pub async fn chat_for_run(app: &App, owner: &str, routine: &Routine) -> anyhow::
         return Ok(routine.chat.clone());
     }
     let Some(main) = app.hub.main_chat(owner, &routine.bot).await? else { return Ok(routine.chat.clone()) };
-    if crate::telegram::linked(app, &main).await || crate::chatapp::linked(app, &main).await.is_some() {
+    if crate::telegram::linked(app, &main).await || crate::chatapp_out::linked(app, &main).await.is_some() {
         return Ok(routine.chat.clone());
     }
     Ok(main)

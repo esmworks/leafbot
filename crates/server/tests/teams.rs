@@ -410,3 +410,41 @@ async fn without_a_public_address_the_endpoint_is_a_path() {
     assert_eq!(l.endpoint.as_deref(), Some(format!("/api/teams/{bot}/messages").as_str()));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_mention_in_a_channel_is_answered_in_its_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake, service) = paired(&s).await;
+    let token = good(&service);
+    let thread = "19:abc@thread.tacv2;messageid=1700";
+    let in_channel = |id: &str, from: &str, text: &str, mentioned: bool| {
+        let mut m = message(&service, id, from, thread, text);
+        m["conversation"]["conversationType"] = json!("channel");
+        m["channelData"] = json!({ "channel": { "name": "General" }, "team": { "id": "t1" } });
+        if mentioned {
+            m["entities"] = json!([{ "type": "mention", "text": "<at>leafbot</at>", "mentioned": { "id": format!("28:{APP_ID}"), "name": "leafbot" } }]);
+        }
+        m
+    };
+
+    // The paired account's mention is answered in the thread, the bot told where it speaks; a stranger's mention and
+    // a line without one are not read.
+    assert_eq!(call(&s, &bot, Some(&token), &in_channel("c1", "aad-x", "<at>leafbot</at> me first", true)).await, 200);
+    assert_eq!(call(&s, &bot, Some(&token), &in_channel("c2", ME, "no mention here", false)).await, 200);
+    assert_eq!(call(&s, &bot, Some(&token), &in_channel("c3", ME, "<at>leafbot</at> sum up the week", true)).await, 200);
+    until_said(&fake, thread, "sum up the week").await;
+    let answer = said(&fake, thread).into_iter().find(|w| w.starts_with("You wrote")).unwrap();
+    assert!(answer.contains("General on Teams") && !answer.contains("<at>"), "{answer}");
+    assert_eq!(messages_with(&s, "me first").await + messages_with(&s, "no mention here").await, 0);
+    let title: String = sqlx::query_scalar("SELECT c.title FROM chat_app_channels p JOIN chats c ON c.id = p.chat WHERE p.channel = ?").bind(thread).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(title, "Teams · General");
+
+    // A file the bot shows there is named, since Teams takes none from it.
+    let chat: String = sqlx::query_scalar("SELECT chat FROM chat_app_channels WHERE channel = ?").bind(thread).fetch_one(&s.app.hub.read).await.unwrap();
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let saved = server::files::save(&s.app, &row.owner, "chart.png", Some("image/png"), axum::body::Body::from(vec![1u8; 8])).await.ok().unwrap();
+    s.app.hub.add_bot_file(&chat, &row.bot, &saved).await.unwrap();
+    until_said(&fake, thread, "chart.png is in the app").await;
+    s.shutdown().await;
+}

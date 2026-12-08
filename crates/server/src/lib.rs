@@ -72,6 +72,8 @@ pub mod web_fetch;
 pub mod prices;
 pub mod telegram;
 pub mod chatapp;
+mod chatapp_in;
+mod chatapp_out;
 pub mod chats;
 mod discord;
 mod slack;

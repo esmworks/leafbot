@@ -3,7 +3,7 @@
 //! messages. Slack closes the socket now and then (`disconnect`); the listener opens a new one.
 
 use crate::App;
-use crate::chatapp::{Account, CallError, Dm, Kind, Link, handle, load, nap, plain, set_error};
+use crate::chatapp::{Account, Attachment, CallError, Heard, Kind, Link, Place, handle, load, nap, plain, set_error};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::sync::Arc;
@@ -66,8 +66,55 @@ fn unescaped(text: &str) -> String {
     text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
-pub(crate) async fn say(app: &App, token: &str, channel: &str, text: &str) -> Result<(), CallError> {
-    call(app, "chat.postMessage", token, &[("channel", channel), ("text", &escaped(text)), ("unfurl_links", "false"), ("unfurl_media", "false")]).await.map(|_| ())
+/// Words to a channel; in a thread when `thread` names one.
+pub(crate) async fn say(app: &App, token: &str, channel: &str, thread: Option<&str>, text: &str) -> Result<(), CallError> {
+    let text = escaped(text);
+    let mut form = vec![("channel", channel), ("text", text.as_str()), ("unfurl_links", "false"), ("unfurl_media", "false")];
+    if let Some(ts) = thread {
+        form.push(("thread_ts", ts));
+    }
+    call(app, "chat.postMessage", token, &form).await.map(|_| ())
+}
+
+/// A file to a channel (in a thread when `thread` names one): Slack gives an address to put its bytes at, then
+/// shares what was put there.
+pub(crate) async fn upload(app: &App, token: &str, channel: &str, thread: Option<&str>, name: &str, bytes: &[u8]) -> Result<(), CallError> {
+    let length = bytes.len().to_string();
+    let slot = call(app, "files.getUploadURLExternal", token, &[("filename", name), ("length", &length)]).await?;
+    let (Some(url), Some(id)) = (slot.get("upload_url").and_then(Value::as_str), slot.get("file_id").and_then(Value::as_str)) else {
+        return Err(CallError::Other("Slack gave no upload address".into()));
+    };
+    if !upload_host_ok(app, url) {
+        return Err(CallError::Other("Slack's upload address is not on Slack".into()));
+    }
+    let put = app.http.post(url).timeout(Duration::from_secs(120)).body(bytes.to_vec()).send().await.map_err(plain)?;
+    if !put.status().is_success() {
+        return Err(CallError::Other(format!("Slack's upload answered {}", put.status())));
+    }
+    let files = serde_json::json!([{ "id": id, "title": name }]).to_string();
+    let mut form = vec![("files", files.as_str()), ("channel_id", channel)];
+    if let Some(ts) = thread {
+        form.push(("thread_ts", ts));
+    }
+    call(app, "files.completeUploadExternal", token, &form).await.map(|_| ())
+}
+
+/// Whether Slack's upload address is Slack's own (or the one tests point Slack at).
+fn upload_host_ok(app: &App, url: &str) -> bool {
+    let Ok(u) = url::Url::parse(url) else { return false };
+    let Some(host) = u.host_str() else { return false };
+    let test = url::Url::parse(&app.chatapps.base(Kind::Slack)).ok().and_then(|b| b.host_str().map(str::to_owned));
+    test.as_deref() == Some(host) || (u.scheme() == "https" && (host == "slack.com" || host.ends_with(".slack.com")))
+}
+
+/// A channel's name as Slack shows it (`#general`), when the app may read it (`channels:read`, `groups:read`).
+pub(crate) async fn channel_name(app: &App, token: &str, channel: &str) -> Option<String> {
+    let v = call(app, "conversations.info", token, &[("channel", channel)]).await.ok()?;
+    let c = v.get("channel")?;
+    if c.get("is_mpim").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    c.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(|n| format!("#{n}"))
 }
 
 /// A person's name, when the app may read it (`users:read`); their id otherwise.
@@ -139,6 +186,9 @@ async fn session(app: &Arc<App>, link: &Link, stopping: &mut tokio::sync::watch:
     let url = opened.get("url").and_then(Value::as_str).ok_or_else(|| CallError::Other("Slack gave no socket address".into()))?;
     let (mut ws, _) = tokio_tungstenite::connect_async(url).await.map_err(|e| CallError::Other(e.to_string()))?;
     let mut had_error = link.error.is_some();
+    // Slack sends a mention in a channel twice, as `app_mention` and as the channel's line: the second is left, so
+    // its files are not downloaded again (its nonce would start no second turn anyway).
+    let mut seen: std::collections::VecDeque<(String, String)> = std::collections::VecDeque::new();
     loop {
         let frame = tokio::select! {
             frame = tokio::time::timeout(IDLE, ws.next()) => frame,
@@ -161,8 +211,9 @@ async fn session(app: &Arc<App>, link: &Link, stopping: &mut tokio::sync::watch:
             Some("disconnect") => return Ok(()),
             kind => {
                 if kind == Some("events_api")
-                    && let Some(dm) = direct_message(v.pointer("/payload/event").unwrap_or(&Value::Null))
-                    && let Err(e) = handle(app, &link.bot, Kind::Slack, &dm).await
+                    && let Some(heard) = heard(v.pointer("/payload/event").unwrap_or(&Value::Null), bot_user(link))
+                    && first_time(&mut seen, &heard)
+                    && let Err(e) = handle(app, &link.bot, Kind::Slack, &heard).await
                 {
                     tracing::warn!(bot = link.bot, "cannot take a Slack message: {e:#}");
                 }
@@ -179,25 +230,125 @@ async fn session(app: &Arc<App>, link: &Link, stopping: &mut tokio::sync::watch:
     }
 }
 
-/// A person's direct message to the app; nothing for the app's own messages, edits and everything else.
-fn direct_message(event: &Value) -> Option<Dm> {
-    if event["type"].as_str()? != "message" || event["channel_type"].as_str()? != "im" || !event["bot_id"].is_null() {
+/// Whether this message was not taken yet in this socket's life; the last hundred are remembered.
+fn first_time(seen: &mut std::collections::VecDeque<(String, String)>, heard: &Heard) -> bool {
+    let key = (heard.channel.clone(), heard.id.clone());
+    if seen.contains(&key) {
+        return false;
+    }
+    if seen.len() >= 100 {
+        seen.pop_front();
+    }
+    seen.push_back(key);
+    true
+}
+
+/// The bot user's id, from the link's `team/user`.
+fn bot_user(link: &Link) -> &str {
+    link.account_id.rsplit('/').next().unwrap_or_default()
+}
+
+/// A person's message to the app: a direct message, or a line of a channel, private channel or group DM the app is
+/// in (`app_mention` or `message`). Nothing for bots' messages (the app's own too), edits and everything else.
+fn heard(event: &Value, bot: &str) -> Option<Heard> {
+    let kind = event["type"].as_str()?;
+    if !matches!(kind, "message" | "app_mention") || !event["bot_id"].is_null() {
         return None;
     }
-    let shared = match event["subtype"].as_str() {
-        None => false,
-        Some("file_share") => true,
-        Some(_) => return None,
-    };
-    Some(Dm {
-        user: event["user"].as_str()?.to_owned(),
+    if !matches!(event["subtype"].as_str(), None | Some("file_share" | "thread_broadcast")) {
+        return None;
+    }
+    let user = event["user"].as_str()?;
+    if user == bot {
+        return None;
+    }
+    let raw = event["text"].as_str().unwrap_or_default();
+    let direct = kind == "message" && event["channel_type"].as_str() == Some("im");
+    // An `app_mention` has no `channel_type`; a direct message is never one.
+    if kind == "message" && !direct && !matches!(event["channel_type"].as_str(), Some("channel" | "group" | "mpim")) {
+        return None;
+    }
+    let ts = event["ts"].as_str()?;
+    let place = (!direct).then(|| {
+        let mention = format!("<@{bot}");
+        Place {
+            root: event["thread_ts"].as_str().unwrap_or(ts).to_owned(),
+            called: kind == "app_mention" || raw.contains(&mention),
+            to_someone_else: raw.trim_start().starts_with("<@") && !raw.trim_start().starts_with(&mention),
+            name: None,
+        }
+    });
+    let files = event["files"].as_array().map(|list| list.iter().filter_map(attachment).collect()).unwrap_or_default();
+    Some(Heard {
+        user: user.to_owned(),
         user_name: None,
         channel: event["channel"].as_str()?.to_owned(),
-        id: event["ts"].as_str()?.to_owned(),
-        text: unescaped(event["text"].as_str().unwrap_or_default()),
-        has_media: shared || event["files"].as_array().is_some_and(|f| !f.is_empty()),
+        id: ts.to_owned(),
+        text: plain_text(raw, bot),
+        has_media: false,
+        files,
         service_url: None,
+        place,
     })
+}
+
+/// A file shared in a message, unless it is one Slack does not hold (an external or deleted file).
+fn attachment(f: &Value) -> Option<Attachment> {
+    if matches!(f["mode"].as_str(), Some("external" | "tombstone" | "hidden_by_limit")) {
+        return None;
+    }
+    Some(Attachment {
+        name: f["name"].as_str().or(f["title"].as_str()).unwrap_or("file").to_owned(),
+        mime: f["mimetype"].as_str().map(str::to_owned),
+        size: f["size"].as_u64(),
+        url: f["url_private_download"].as_str().or(f["url_private"].as_str())?.to_owned(),
+    })
+}
+
+/// Slack's markup as plain words: the bot's own mention goes, other people and channels keep their names or ids,
+/// links their address, and Slack's escapes are undone.
+fn plain_text(raw: &str, bot: &str) -> String {
+    let mut out = String::new();
+    let mut rest = raw;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('>') else {
+            out.push_str(&rest[open..]);
+            rest = "";
+            break;
+        };
+        let inner = &after[..close];
+        let (target, label) = match inner.split_once('|') {
+            Some((t, l)) => (t, Some(l)),
+            None => (inner, None),
+        };
+        if let Some(id) = target.strip_prefix('@') {
+            if id != bot {
+                out.push('@');
+                out.push_str(label.unwrap_or(id));
+            }
+        } else if let Some(id) = target.strip_prefix('#') {
+            out.push('#');
+            out.push_str(label.unwrap_or(id));
+        } else if let Some(special) = target.strip_prefix('!') {
+            out.push('@');
+            out.push_str(label.unwrap_or(special.split('^').next().unwrap_or(special)));
+        } else {
+            match label {
+                Some(l) if l != target => {
+                    out.push_str(l);
+                    out.push_str(" (");
+                    out.push_str(target);
+                    out.push(')');
+                }
+                _ => out.push_str(target),
+            }
+        }
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    unescaped(out.trim())
 }
 
 #[cfg(test)]
@@ -206,13 +357,44 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_a_persons_direct_words_are_read() {
+    fn only_peoples_words_are_read() {
         let e = json!({ "type": "message", "channel_type": "im", "user": "U1", "channel": "D1", "ts": "1.2", "text": "a &lt; b" });
-        let dm = direct_message(&e).unwrap();
-        assert_eq!((dm.text.as_str(), dm.channel.as_str(), dm.has_media), ("a < b", "D1", false));
-        assert!(direct_message(&json!({ "type": "message", "channel_type": "channel", "user": "U1", "channel": "C1", "ts": "1", "text": "x" })).is_none());
-        assert!(direct_message(&json!({ "type": "message", "channel_type": "im", "bot_id": "B1", "user": "U1", "channel": "D1", "ts": "1", "text": "x" })).is_none());
-        assert!(direct_message(&json!({ "type": "message", "subtype": "message_changed", "channel_type": "im", "channel": "D1", "ts": "1" })).is_none());
+        let dm = heard(&e, "UB").unwrap();
+        assert_eq!((dm.text.as_str(), dm.channel.as_str(), dm.place.is_none()), ("a < b", "D1", true));
+        assert!(heard(&json!({ "type": "message", "channel_type": "im", "bot_id": "B1", "user": "U1", "channel": "D1", "ts": "1", "text": "x" }), "UB").is_none());
+        assert!(heard(&json!({ "type": "message", "subtype": "message_changed", "channel_type": "im", "channel": "D1", "ts": "1" }), "UB").is_none());
+        assert!(heard(&json!({ "type": "message", "channel_type": "im", "user": "UB", "channel": "D1", "ts": "1", "text": "x" }), "UB").is_none(), "the app's own");
+        assert!(heard(&json!({ "type": "reaction_added", "user": "U1" }), "UB").is_none());
         assert_eq!(escaped("<!channel> & co"), "&lt;!channel&gt; &amp; co");
+    }
+
+    #[test]
+    fn a_channel_line_knows_its_thread_and_whether_it_calls_the_bot() {
+        let mention = json!({ "type": "app_mention", "user": "U1", "channel": "C1", "ts": "5.1", "text": "<@UB> sum up <#C2|ops>" });
+        let h = heard(&mention, "UB").unwrap();
+        let p = h.place.unwrap();
+        assert_eq!((p.root.as_str(), p.called, p.to_someone_else), ("5.1", true, false));
+        assert_eq!(h.text, "sum up #ops");
+        let reply = json!({ "type": "message", "channel_type": "channel", "user": "U1", "channel": "C1", "ts": "5.3", "thread_ts": "5.1", "text": "and the rest?" });
+        let p = heard(&reply, "UB").unwrap().place.unwrap();
+        assert_eq!((p.root.as_str(), p.called, p.to_someone_else), ("5.1", false, false));
+        let other = json!({ "type": "message", "channel_type": "group", "user": "U1", "channel": "G1", "ts": "6", "thread_ts": "5.1", "text": "<@U2> you?" });
+        assert!(heard(&other, "UB").unwrap().place.unwrap().to_someone_else);
+        assert!(heard(&json!({ "type": "message", "channel_type": "app_home", "user": "U1", "channel": "D1", "ts": "1", "text": "x" }), "UB").is_none());
+    }
+
+    #[test]
+    fn markup_becomes_plain_words() {
+        assert_eq!(plain_text("<@UB>  hi <@U2|ada>, see <https://x.io|docs> and <https://y.io> <!here>", "UB"), "hi @ada, see docs (https://x.io) and https://y.io @here");
+        assert_eq!(plain_text("a &lt;b&gt; &amp; <@UB>", "UB"), "a <b> &");
+        assert_eq!(plain_text("open < only", "UB"), "open < only");
+    }
+
+    #[test]
+    fn files_slack_does_not_hold_are_left() {
+        let f = json!({ "name": "a.pdf", "mimetype": "application/pdf", "size": 3, "url_private_download": "https://files.slack.com/a" });
+        assert_eq!(attachment(&f).unwrap().url, "https://files.slack.com/a");
+        assert!(attachment(&json!({ "name": "x", "mode": "external", "url_private": "https://x" })).is_none());
+        assert!(attachment(&json!({ "name": "x" })).is_none());
     }
 }

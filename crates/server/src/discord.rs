@@ -3,15 +3,16 @@
 //! (the privileged MESSAGE CONTENT intent gives their words) and go out through the REST API.
 
 use crate::App;
-use crate::chatapp::{Account, CallError, Dm, Kind, Link, handle, load, nap, plain, set_error};
+use crate::chatapp::{Account, Attachment, CallError, Heard, Kind, Link, Place, handle, load, nap, plain, set_error};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
 
-/// DIRECT_MESSAGES (1 << 12) and MESSAGE_CONTENT (1 << 15).
-const INTENTS: u64 = (1 << 12) | (1 << 15);
+/// GUILD_MESSAGES (1 << 9), DIRECT_MESSAGES (1 << 12) and MESSAGE_CONTENT (1 << 15). A server's message that
+/// mentions the bot or replies to it carries its words even without MESSAGE CONTENT.
+const INTENTS: u64 = (1 << 9) | (1 << 12) | (1 << 15);
 /// Discord closes a session whose heartbeats stop; this long without any frame at all is a dead socket.
 const IDLE: Duration = Duration::from_secs(120);
 
@@ -26,7 +27,11 @@ async fn rest(http: &reqwest::Client, base: &str, token: &str, method: reqwest::
         Some(b) => request.json(&b),
         None => request.header("Content-Length", "0"),
     };
-    let response = request.send().await.map_err(plain)?;
+    answer(request.send().await.map_err(plain)?).await
+}
+
+/// What Discord answered: its JSON, or why not.
+async fn answer(response: reqwest::Response) -> Result<Value, CallError> {
     let status = response.status().as_u16();
     let text = response.text().await.map_err(plain)?;
     let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -48,10 +53,47 @@ pub(crate) async fn probe(app: &App, token: &str) -> Result<Account, CallError> 
     Ok(Account { id: id.to_owned(), name: me.get("username").and_then(Value::as_str).unwrap_or(id).to_owned() })
 }
 
-pub(crate) async fn say(app: &App, token: &str, channel: &str, text: &str) -> Result<(), CallError> {
-    // No mention in the bot's words calls anyone.
-    let body = json!({ "content": text, "allowed_mentions": { "parse": [] } });
+/// What a post of the bot says besides its words: no mention in them calls anyone, and in a server's channel each
+/// post replies to the first message of its chain, which is how a reply to the post finds the chain again.
+fn post_body(reply_to: Option<&str>, more: Value) -> Value {
+    let mut body = serde_json::Map::new();
+    body.insert("allowed_mentions".into(), json!({ "parse": [], "replied_user": false }));
+    if let Some(id) = reply_to {
+        body.insert("message_reference".into(), json!({ "message_id": id, "fail_if_not_exists": false }));
+    }
+    if let Value::Object(more) = more {
+        body.extend(more);
+    }
+    Value::Object(body)
+}
+
+pub(crate) async fn say(app: &App, token: &str, channel: &str, reply_to: Option<&str>, text: &str) -> Result<(), CallError> {
+    let body = post_body(reply_to, json!({ "content": text }));
     rest(&app.http, &app.chatapps.base(Kind::Discord), token, reqwest::Method::POST, &format!("/channels/{channel}/messages"), Some(body)).await.map(|_| ())
+}
+
+/// A file to a channel, as a post of its own.
+pub(crate) async fn upload(app: &App, token: &str, channel: &str, reply_to: Option<&str>, name: &str, mime: &str, bytes: &[u8]) -> Result<(), CallError> {
+    let body = post_body(reply_to, json!({ "attachments": [{ "id": 0, "filename": name }] }));
+    let part = reqwest::multipart::Part::bytes(bytes.to_vec()).file_name(name.to_owned()).mime_str(mime).map_err(plain)?;
+    let form = reqwest::multipart::Form::new().text("payload_json", body.to_string()).part("files[0]", part);
+    let response = app
+        .http
+        .post(format!("{}/channels/{channel}/messages", app.chatapps.base(Kind::Discord)))
+        .header("Authorization", format!("Bot {token}"))
+        .header("User-Agent", "DiscordBot (https://openrustbot.app, 0.1)")
+        .timeout(Duration::from_secs(120))
+        .multipart(form)
+        .send()
+        .await
+        .map_err(plain)?;
+    answer(response).await.map(|_| ())
+}
+
+/// A server channel's name (`#general`).
+pub(crate) async fn channel_name(app: &App, token: &str, channel: &str) -> Option<String> {
+    let c = rest(&app.http, &app.chatapps.base(Kind::Discord), token, reqwest::Method::GET, &format!("/channels/{channel}"), None).await.ok()?;
+    c.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(|n| format!("#{n}"))
 }
 
 /// The "typing" sign, which lasts ten seconds.
@@ -204,8 +246,8 @@ async fn session(app: &Arc<App>, link: &Link, resume: &mut Resume, stopping: &mu
                     }
                 }
                 Some("MESSAGE_CREATE") => {
-                    if let Some(dm) = direct_message(v.get("d").unwrap_or(&Value::Null))
-                        && let Err(e) = handle(app, &link.bot, Kind::Discord, &dm).await
+                    if let Some(heard) = heard(v.get("d").unwrap_or(&Value::Null), &link.account_id)
+                        && let Err(e) = handle(app, &link.bot, Kind::Discord, &heard).await
                     {
                         tracing::warn!(bot = link.bot, "cannot take a Discord message: {e:#}");
                     }
@@ -246,21 +288,59 @@ fn closed(resume: &mut Resume, code: Option<u64>) -> Result<(), CallError> {
     }
 }
 
-/// A person's direct message to the bot; nothing for a bot's messages, those of a server, and system messages.
-fn direct_message(d: &Value) -> Option<Dm> {
-    if !d.get("guild_id").is_none_or(Value::is_null) || d.pointer("/author/bot").and_then(Value::as_bool) == Some(true) || !matches!(d.get("type").and_then(Value::as_i64).unwrap_or(0), 0 | 19) {
+/// A person's message the bot can read: a direct message, or a server's message (Discord sends the bot those that
+/// mention it or reply to it, and any other when MESSAGE CONTENT is on). Nothing for bots' messages (its own too),
+/// webhooks and system messages.
+fn heard(d: &Value, bot: &str) -> Option<Heard> {
+    let author = d.get("author").unwrap_or(&Value::Null);
+    let author_id = author.get("id").and_then(Value::as_str)?;
+    if author.get("bot").and_then(Value::as_bool) == Some(true) || !d.get("webhook_id").is_none_or(Value::is_null) || author_id == bot || !matches!(d.get("type").and_then(Value::as_i64).unwrap_or(0), 0 | 19) {
         return None;
     }
-    let author = d.get("author").unwrap_or(&Value::Null);
-    Some(Dm {
-        user: author.get("id").and_then(Value::as_str)?.to_owned(),
+    let raw = d.get("content").and_then(Value::as_str).unwrap_or_default();
+    let mentions = d.get("mentions").and_then(Value::as_array).cloned().unwrap_or_default();
+    let place = d.get("guild_id").and_then(Value::as_str).map(|_| {
+        let called = mentions.iter().any(|m| m.get("id").and_then(Value::as_str) == Some(bot)) || raw.contains(&format!("<@{bot}>")) || raw.contains(&format!("<@!{bot}>"));
+        // A reply to a post of the bot goes on with the post's chain: each post replies to the chain's first message.
+        let replied = d.get("referenced_message").filter(|r| r.pointer("/author/id").and_then(Value::as_str) == Some(bot));
+        let root = match replied {
+            Some(r) => r.pointer("/message_reference/message_id").or_else(|| r.get("id")).and_then(Value::as_str),
+            None => d.get("id").and_then(Value::as_str),
+        };
+        Place { root: root.unwrap_or_default().to_owned(), called, to_someone_else: false, name: None }
+    });
+    let files = d.get("attachments").and_then(Value::as_array).map(|list| list.iter().filter_map(attachment).collect()).unwrap_or_default();
+    Some(Heard {
+        user: author_id.to_owned(),
         user_name: author.get("global_name").and_then(Value::as_str).or_else(|| author.get("username").and_then(Value::as_str)).map(str::to_owned),
         channel: d.get("channel_id").and_then(Value::as_str)?.to_owned(),
         id: d.get("id").and_then(Value::as_str)?.to_owned(),
-        text: d.get("content").and_then(Value::as_str).unwrap_or_default().to_owned(),
-        has_media: d.get("attachments").and_then(Value::as_array).is_some_and(|a| !a.is_empty()),
+        text: plain_text(raw, bot, &mentions),
+        has_media: false,
+        files,
         service_url: None,
+        place,
     })
+}
+
+fn attachment(a: &Value) -> Option<Attachment> {
+    Some(Attachment {
+        name: a.get("filename").and_then(Value::as_str).unwrap_or("file").to_owned(),
+        mime: a.get("content_type").and_then(Value::as_str).map(str::to_owned),
+        size: a.get("size").and_then(Value::as_u64),
+        url: a.get("url").and_then(Value::as_str)?.to_owned(),
+    })
+}
+
+/// A message's words without the bot's own mention, other people's mentions as their names.
+fn plain_text(raw: &str, bot: &str, mentions: &[Value]) -> String {
+    let mut text = raw.replace(&format!("<@{bot}>"), "").replace(&format!("<@!{bot}>"), "");
+    for m in mentions {
+        let Some(id) = m.get("id").and_then(Value::as_str) else { continue };
+        let Some(name) = m.get("global_name").and_then(Value::as_str).or_else(|| m.get("username").and_then(Value::as_str)) else { continue };
+        text = text.replace(&format!("<@{id}>"), &format!("@{name}")).replace(&format!("<@!{id}>"), &format!("@{name}"));
+    }
+    text.trim().to_owned()
 }
 
 #[cfg(test)]
@@ -268,12 +348,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_persons_direct_words_are_read() {
+    fn only_peoples_words_are_read() {
         let dm = json!({ "id": "9", "channel_id": "5", "content": "hi", "author": { "id": "7", "username": "ada" }, "attachments": [] });
-        assert_eq!(direct_message(&dm).unwrap().user_name.as_deref(), Some("ada"));
-        assert!(direct_message(&json!({ "id": "9", "channel_id": "5", "guild_id": "1", "content": "hi", "author": { "id": "7" } })).is_none());
-        assert!(direct_message(&json!({ "id": "9", "channel_id": "5", "content": "hi", "author": { "id": "7", "bot": true } })).is_none());
-        assert!(direct_message(&json!({ "id": "9", "channel_id": "5", "type": 7, "content": "", "author": { "id": "7" } })).is_none());
+        let h = heard(&dm, "1").unwrap();
+        assert_eq!((h.user_name.as_deref(), h.place.is_none()), (Some("ada"), true));
+        assert!(heard(&json!({ "id": "9", "channel_id": "5", "content": "hi", "author": { "id": "7", "bot": true } }), "1").is_none());
+        assert!(heard(&json!({ "id": "9", "channel_id": "5", "type": 7, "content": "", "author": { "id": "7" } }), "1").is_none());
+        assert!(heard(&json!({ "id": "9", "channel_id": "5", "content": "x", "webhook_id": "3", "author": { "id": "7" } }), "1").is_none());
+        assert!(heard(&json!({ "id": "9", "channel_id": "5", "content": "x", "author": { "id": "1" } }), "1").is_none(), "its own");
+    }
+
+    #[test]
+    fn a_server_message_knows_its_chain_and_whether_it_calls_the_bot() {
+        let m = json!({ "id": "20", "channel_id": "5", "guild_id": "G", "content": "<@1> hello <@8>", "author": { "id": "7" },
+            "mentions": [{ "id": "1", "username": "bot" }, { "id": "8", "username": "bo", "global_name": "Bo" }],
+            "attachments": [{ "filename": "a.png", "content_type": "image/png", "size": 4, "url": "https://cdn.discordapp.com/a.png" }] });
+        let h = heard(&m, "1").unwrap();
+        let p = h.place.as_ref().unwrap();
+        assert_eq!((p.root.as_str(), p.called, h.text.as_str()), ("20", true, "hello @Bo"));
+        assert_eq!(h.files.len(), 1);
+        let reply = json!({ "id": "22", "channel_id": "5", "guild_id": "G", "content": "more", "author": { "id": "7" },
+            "referenced_message": { "id": "21", "author": { "id": "1" }, "message_reference": { "message_id": "20" } } });
+        let p = heard(&reply, "1").unwrap().place.unwrap();
+        assert_eq!((p.root.as_str(), p.called), ("20", false));
+        let elsewhere = json!({ "id": "23", "channel_id": "5", "guild_id": "G", "content": "hm", "author": { "id": "7" },
+            "referenced_message": { "id": "19", "author": { "id": "8" } } });
+        assert_eq!(heard(&elsewhere, "1").unwrap().place.unwrap().root, "23");
     }
 
     #[test]

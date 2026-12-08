@@ -342,7 +342,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             let kept = keep(app, caller, &rel, &page, title.clone(), icon, false).await?;
             app.hub.add_card(&caller.chat, CardSpec::Page { title: title.unwrap_or_else(|| kept.name.clone()), app: kept.id.clone(), link: kept.link.clone() }).await?;
             let saved = if kept.saved_at.is_some() { " It is among the person's apps, which now show this version." } else { "" };
-            let elsewhere = match (crate::telegram::linked(app, &caller.chat).await, crate::chatapp::linked(app, &caller.chat).await) {
+            let elsewhere = match (crate::telegram::linked(app, &caller.chat).await, crate::chatapp_out::linked(app, &caller.chat).await) {
                 (true, _) => Some("Telegram"),
                 (false, other) => other,
             };

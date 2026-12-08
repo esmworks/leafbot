@@ -1,11 +1,14 @@
 //! Slack, Discord and Microsoft Teams: like Telegram, a bot's owner gives it an app's tokens and pairs their own
 //! account; what that account writes to the app in a direct message becomes the owner's message in one chat of the
-//! bot, and the bot's finished answers go back to that direct message.
+//! bot, and the bot's finished answers go back to that direct message. In a channel or group, a message of that
+//! account that mentions the bot starts a conversation of its own there (`chatapp_in.rs`); files sent with a message
+//! reach the bot as files, and the bot's files go back as files where the platform takes them (`chatapp_out.rs`).
 //!
 //! Slack and Discord need no public address: Socket Mode and the Gateway are WebSockets the server opens. One task
 //! listens per connected app (`slack.rs`, `discord.rs`). Teams only calls a public HTTPS address (`teams.rs`), so it
 //! has no listener: its messages arrive at `POST /api/teams/{bot}/messages`. One more task follows the hub's events
-//! and sends the answers, a note when the bot waits on a card and, where the platform has one, the "typing" sign.
+//! and sends the answers, a note when the bot waits on a card and, where the platform has one, the "typing" sign
+//! (`chatapp_out.rs`).
 //!
 //! A pairing is a single-use code the owner sends the app as `pair <code>`; it is shown on the bot's page. A message
 //! takes the same path as one from the app (`api::deliver`), with the platform's own message id as the nonce, so a
@@ -18,7 +21,7 @@ use crate::App;
 use crate::api::{Failure, bad};
 use anyhow::Context;
 use i18n::{Key, Text};
-use protocol::{Author, CardSpec, CardState, ChatAppLink, ChatMessage, ConnectChatApp, MessageStatus, Part, Person, ServerMsg};
+use protocol::{ChatAppLink, ConnectChatApp, Person};
 use sqlx::Row;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -29,9 +32,6 @@ use tokio::task::AbortHandle;
 const PAIR_FOR_MS: i64 = 15 * 60 * 1000;
 /// How often answers the platform did not take are tried again.
 const RETRY_EVERY: Duration = Duration::from_secs(60);
-/// The "typing" sign fades in ten seconds; it is sent again before, for as long as a turn could run.
-const TYPING_EVERY: Duration = Duration::from_secs(8);
-const TYPING_FOR: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
@@ -68,19 +68,11 @@ impl Kind {
 
     /// Characters in one message: Slack takes about 4000 in a text, Discord 2000, Teams about 28 KB of which this
     /// keeps to a readable 4000; this leaves room.
-    fn chunk(self) -> usize {
+    pub(crate) fn chunk(self) -> usize {
         match self {
             Kind::Slack => 3500,
             Kind::Discord => 1900,
             Kind::Teams => 3800,
-        }
-    }
-
-    /// How often the "typing" sign is sent again: Discord's lasts ten seconds, Teams' a few.
-    fn typing_every(self) -> Duration {
-        match self {
-            Kind::Teams => Duration::from_secs(3),
-            _ => TYPING_EVERY,
         }
     }
 }
@@ -115,9 +107,16 @@ impl ChatApps {
         std::env::var(var).map(|b| b.trim_end_matches('/').to_owned()).unwrap_or_else(|_| default.to_owned())
     }
 
-    fn stop_typing(&self, chat: &str) {
+    pub(crate) fn stop_typing(&self, chat: &str) {
         if let Some(task) = self.typing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(chat) {
             task.abort();
+        }
+    }
+
+    /// Keeps the "typing" task of `chat`, in place of one it had.
+    pub(crate) fn keep_typing(&self, chat: &str, task: AbortHandle) {
+        if let Some(old) = self.typing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.to_owned(), task) {
+            old.abort();
         }
     }
 }
@@ -328,6 +327,16 @@ pub async fn connect(app: &Arc<App>, me: &Person, bot: &str, kind: Kind, given: 
     let now = crate::now_ms();
     {
         let mut w = app.hub.writer().await;
+        // Another app's channel conversations are not this one's: their answers would go to channels it is not in.
+        sqlx::query("DELETE FROM chat_app_channels WHERE bot = ? AND kind = ? AND NOT EXISTS (SELECT 1 FROM chat_app_links WHERE bot = ? AND kind = ? AND account_id = ?)")
+            .bind(bot)
+            .bind(kind.as_str())
+            .bind(bot)
+            .bind(kind.as_str())
+            .bind(&account.id)
+            .execute(&mut *w)
+            .await
+            .map_err(anyhow::Error::from)?;
         sqlx::query(
             "INSERT INTO chat_app_links (bot, kind, token, app_token, account_id, name, person, pair_code, pair_until,
                                          delivered_at, created_at, tenant)
@@ -388,12 +397,14 @@ pub async fn disconnect(app: &App, bot: &str, kind: Kind) -> anyhow::Result<()> 
         task.abort();
     }
     app.chatapps.teams.forget_token(bot);
-    let chat: Option<Option<String>> = sqlx::query_scalar("SELECT chat FROM chat_app_links WHERE bot = ? AND kind = ?")
-        .bind(bot)
-        .bind(kind.as_str())
-        .fetch_optional(&app.hub.read)
-        .await?;
-    if let Some(Some(chat)) = chat {
+    let chats: Vec<String> = sqlx::query_scalar(
+        "SELECT chat FROM chat_app_links WHERE bot = ?1 AND kind = ?2 AND chat IS NOT NULL UNION SELECT chat FROM chat_app_channels WHERE bot = ?1 AND kind = ?2",
+    )
+    .bind(bot)
+    .bind(kind.as_str())
+    .fetch_all(&app.hub.read)
+    .await?;
+    for chat in chats {
         app.chatapps.stop_typing(&chat);
     }
     let mut w = app.hub.writer().await;
@@ -448,20 +459,8 @@ where
     }
 }
 
-/// Words to a direct-message channel, in pieces the platform takes.
-async fn say_to(app: &App, link: &Link, channel: &str, text: &str) -> Result<(), CallError> {
-    for piece in crate::telegram::pieces(text, link.kind.chunk()) {
-        match link.kind {
-            Kind::Slack => patient(|| crate::slack::say(app, &link.token, channel, &piece)).await?,
-            Kind::Discord => patient(|| crate::discord::say(app, &link.token, channel, &piece)).await?,
-            Kind::Teams => patient(|| crate::teams::say(app, link, channel, &piece)).await?,
-        }
-    }
-    Ok(())
-}
-
-/// A direct message to the app, as the listeners read it.
-pub(crate) struct Dm {
+/// A message to the app, as the listeners read it: a direct message, or one in a channel or group (`place`).
+pub(crate) struct Heard {
     pub user: String,
     /// The sender's name when the platform sent it along.
     pub user_name: Option<String>,
@@ -469,26 +468,64 @@ pub(crate) struct Dm {
     /// The platform's id of the message.
     pub id: String,
     pub text: String,
+    /// Files came that are not taken here (Teams'): the person is told to send them in the app.
     pub has_media: bool,
+    /// The files to take, where the platform keeps them.
+    pub files: Vec<Attachment>,
     /// Teams: the connector address the message came from, validated with it.
     pub service_url: Option<String>,
+    /// Where in a channel or group it was written; none in a direct message.
+    pub place: Option<Place>,
 }
 
-/// One direct message: a pairing, a command, or words for the bot. After pairing only the paired account's are read;
-/// a stranger is told only that a code is wrong, and only when one was sent.
-pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, dm: &Dm) -> anyhow::Result<()> {
+/// A file sent with a message, as the platform names it.
+pub(crate) struct Attachment {
+    pub name: String,
+    pub mime: Option<String>,
+    /// The size the platform gave, when it gave one.
+    pub size: Option<u64>,
+    /// Where it is downloaded from.
+    pub url: String,
+}
+
+/// Where in a channel or group a message was written.
+pub(crate) struct Place {
+    /// What ties its conversation together: Slack's thread (`thread_ts`, or the message's own `ts`), the first message
+    /// of a Discord reply chain; empty for Teams, whose conversation id names the place.
+    pub root: String,
+    /// Whether it calls the bot: mentions it.
+    pub called: bool,
+    /// Whether it opens by addressing someone else; in a conversation the bot is in, such a line is for them.
+    pub to_someone_else: bool,
+    /// The place's name as it may be shown (`#general`), when known.
+    pub name: Option<String>,
+}
+
+/// One message: a pairing, a command, or words for the bot. After pairing only the paired account's are read; a
+/// stranger is told only that a code is wrong, and only when one was sent in a direct message.
+pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, heard: &Heard) -> anyhow::Result<()> {
     let Some(mut link) = load(app, bot, kind).await? else { return Ok(()) };
     let stored_url = link.service_url.clone();
     // Answers to this message go where it came from.
-    if let Some(url) = &dm.service_url {
+    if let Some(url) = &heard.service_url {
         link.service_url = Some(url.clone());
     }
-    let text = dm.text.trim();
-    let paired = link.paired_user.as_deref() == Some(dm.user.as_str());
+    let text = heard.text.trim();
+    let paired = link.paired_user.as_deref() == Some(heard.user.as_str());
+    if let Some(place) = &heard.place {
+        if !paired {
+            return Ok(());
+        }
+        if heard.service_url.is_some() && heard.service_url != stored_url {
+            let mut w = app.hub.writer().await;
+            sqlx::query("UPDATE chat_app_links SET service_url = ? WHERE bot = ? AND kind = ?").bind(&heard.service_url).bind(bot).bind(kind.as_str()).execute(&mut *w).await?;
+        }
+        return crate::chatapp_in::in_channel(app, &link, heard, place).await;
+    }
     let locale = app.locale_of(&link.person);
     let l = &link;
     let say = |key: Text, channel: String| async move {
-        if let Err(e) = say_to(app, l, &channel, &key.render(locale)).await {
+        if let Err(e) = crate::chatapp_out::say_in(app, l, &channel, None, &key.render(locale)).await {
             tracing::warn!(bot, "cannot write to {}: {e}", kind.label());
         }
     };
@@ -499,41 +536,41 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, dm: &Dm) -> an
             && link.pair_code.as_deref().is_some_and(|c| crate::telegram::same(c, &code))
             && link.pair_until.is_some_and(|until| until > crate::now_ms());
         if !valid {
-            say(Key::ChatAppPairInvalid.into(), dm.channel.clone()).await;
+            say(Key::ChatAppPairInvalid.into(), heard.channel.clone()).await;
             return Ok(());
         }
-        let name = match &dm.user_name {
+        let name = match &heard.user_name {
             Some(n) => n.clone(),
             None => match kind {
-                Kind::Slack => crate::slack::user_name(app, &link.token, &dm.user).await,
-                Kind::Discord | Kind::Teams => dm.user.clone(),
+                Kind::Slack => crate::slack::user_name(app, &link.token, &heard.user).await,
+                Kind::Discord | Kind::Teams => heard.user.clone(),
             },
         };
         {
             let mut w = app.hub.writer().await;
             sqlx::query("UPDATE chat_app_links SET paired_user = ?, paired_name = ?, dm = ?, service_url = COALESCE(?, service_url), pair_code = NULL, pair_until = NULL WHERE bot = ? AND kind = ?")
-                .bind(&dm.user)
+                .bind(&heard.user)
                 .bind(&name)
-                .bind(&dm.channel)
-                .bind(&dm.service_url)
+                .bind(&heard.channel)
+                .bind(&heard.service_url)
                 .bind(bot)
                 .bind(kind.as_str())
                 .execute(&mut *w)
                 .await?;
         }
         let bot_name = app.hub.bot(bot).await?.map(|(_, b)| b.name).unwrap_or_default();
-        say(Text::with(Key::ChatAppPaired, [("bot", bot_name)]), dm.channel.clone()).await;
+        say(Text::with(Key::ChatAppPaired, [("bot", bot_name)]), heard.channel.clone()).await;
         return Ok(());
     }
     if !paired {
         return Ok(());
     }
     // The conversation and connector can move; the newest validated message of the paired account says where.
-    if (dm.service_url.is_some() && dm.service_url != stored_url) || link.dm.as_deref() != Some(dm.channel.as_str()) {
+    if (heard.service_url.is_some() && heard.service_url != stored_url) || link.dm.as_deref() != Some(heard.channel.as_str()) {
         let mut w = app.hub.writer().await;
         sqlx::query("UPDATE chat_app_links SET dm = ?, service_url = COALESCE(?, service_url) WHERE bot = ? AND kind = ?")
-            .bind(&dm.channel)
-            .bind(&dm.service_url)
+            .bind(&heard.channel)
+            .bind(&heard.service_url)
             .bind(bot)
             .bind(kind.as_str())
             .execute(&mut *w)
@@ -543,16 +580,18 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, dm: &Dm) -> an
         if let Some(chat) = &link.chat {
             app.runners.stop(chat).await;
         }
-        say(Key::ChatAppStopped.into(), dm.channel.clone()).await;
+        say(Key::ChatAppStopped.into(), heard.channel.clone()).await;
         return Ok(());
     }
     if text.eq_ignore_ascii_case("!new") {
         new_chat(app, &link).await?;
-        say(Key::ChatAppNewChat.into(), dm.channel.clone()).await;
+        say(Key::ChatAppNewChat.into(), heard.channel.clone()).await;
         return Ok(());
     }
-    if text.is_empty() {
-        say(Key::ChatAppTextOnly.into(), dm.channel.clone()).await;
+    if heard.has_media {
+        say(Key::ChatAppTextOnly.into(), heard.channel.clone()).await;
+    }
+    if text.is_empty() && heard.files.is_empty() {
         return Ok(());
     }
     let person = app.hub.person(&link.person).await?.context("the link's person is gone")?;
@@ -564,15 +603,16 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, dm: &Dm) -> an
         None => new_chat(app, &link).await?,
     };
     if app.hub.use_of(&person.id, &chat.bot.id).is_none() {
-        say(Key::NoLongerShared.into(), dm.channel.clone()).await;
+        say(Key::NoLongerShared.into(), heard.channel.clone()).await;
         return Ok(());
     }
-    let nonce = format!("{}:{}:{}", kind.as_str(), dm.channel, dm.id);
-    if let Err(Failure(_, _, why)) = crate::api::deliver(app, &person, &chat, &nonce, text, vec![], None).await {
-        say(why, dm.channel.clone()).await;
+    let files = crate::chatapp_in::take_files(app, &link, &heard.channel, None, &heard.files).await;
+    if text.is_empty() && files.is_empty() {
+        return Ok(());
     }
-    if dm.has_media {
-        say(Key::ChatAppTextOnly.into(), dm.channel.clone()).await;
+    let nonce = format!("{}:{}:{}", kind.as_str(), heard.channel, heard.id);
+    if let Err(Failure(_, _, why)) = crate::api::deliver(app, &person, &chat, &nonce, text, files, None).await {
+        say(why, heard.channel.clone()).await;
     }
     Ok(())
 }
@@ -616,15 +656,15 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
             }
         };
         let mut stopping = app.stopping.subscribe();
-        catch_up(&app).await;
+        crate::chatapp_out::catch_up(&app).await;
         let mut retry = tokio::time::interval(RETRY_EVERY);
         retry.tick().await;
         loop {
             tokio::select! {
-                _ = retry.tick() => catch_up(&app).await,
+                _ = retry.tick() => crate::chatapp_out::catch_up(&app).await,
                 got = feed.recv() => match got {
-                    Ok(msg) => on_event(&app, &msg).await,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => catch_up(&app).await,
+                    Ok(msg) => crate::chatapp_out::on_event(&app, &msg).await,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => crate::chatapp_out::catch_up(&app).await,
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
                 },
                 _ = crate::stopped(&mut stopping) => break,
@@ -636,165 +676,6 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
         listeners.iter().for_each(AbortHandle::abort);
     })
 }
-
-/// The chat app a paired link writes into `chat` from, if one does: cards other than questions and forms do not show
-/// there.
-pub(crate) async fn linked(app: &App, chat: &str) -> Option<&'static str> {
-    link_of(app, chat).await.map(|l| l.kind.label())
-}
-
-/// The paired link writing into `chat`, if one does.
-async fn link_of(app: &App, chat: &str) -> Option<Link> {
-    let (bot, kind): (String, String) = sqlx::query_as("SELECT bot, kind FROM chat_app_links WHERE chat = ? AND paired_user IS NOT NULL AND dm IS NOT NULL")
-        .bind(chat)
-        .fetch_optional(&app.hub.read)
-        .await
-        .ok()
-        .flatten()?;
-    load(app, &bot, Kind::parse(&kind)?).await.ok().flatten()
-}
-
-async fn on_event(app: &Arc<App>, msg: &ServerMsg) {
-    match msg {
-        ServerMsg::Message { message, .. } if matches!(message.author, Author::Bot { .. }) => {
-            // Also for a chat the link has left (`!new` during a turn).
-            app.chatapps.stop_typing(&message.chat);
-            if let Some(link) = link_of(app, &message.chat).await {
-                flush(app, &link.bot, link.kind).await;
-            }
-        }
-        ServerMsg::TurnStarted { chat, .. } => {
-            if let Some(link) = link_of(app, chat).await {
-                typing(app, &link, chat);
-            }
-        }
-        // Numbers, a chart or a day's events have no picture there: they go as their words.
-        ServerMsg::Card { card, .. } if card.state == CardState::Shown => {
-            let Some(words) = card.spec.summary() else { return };
-            if let Some(link) = link_of(app, &card.chat).await
-                && let Err(e) = say_to(app, &link, link.dm.as_deref().unwrap_or_default(), &words).await
-            {
-                tracing::warn!(bot = link.bot, "cannot show {} a card: {e}", link.kind.label());
-            }
-        }
-        ServerMsg::Card { card, .. } if card.state == CardState::Pending => {
-            let question = match &card.spec {
-                CardSpec::Question { questions } => questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join(" "),
-                CardSpec::Form { title, .. } => title.clone(),
-                _ => return,
-            };
-            if let Some(link) = link_of(app, &card.chat).await {
-                let bot = app.hub.bot(&card.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default();
-                let words = Text::with(Key::ChatAppCardWaiting, [("bot", bot), ("question", question)]).render(app.locale_of(&link.person));
-                if let Err(e) = say_to(app, &link, link.dm.as_deref().unwrap_or_default(), &words).await {
-                    tracing::warn!(bot = link.bot, "cannot tell {} of a card: {e}", link.kind.label());
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Sends the "typing" sign to the link's channel until the turn's answer comes (or a while passes), where the
-/// platform has one: Discord and Teams do, Slack has none for a bot.
-fn typing(app: &Arc<App>, link: &Link, chat: &str) {
-    if link.kind == Kind::Slack {
-        return;
-    }
-    let (shared, kind) = (app.clone(), link.kind);
-    let (http, base, token) = (app.http.clone(), app.chatapps.base(kind), link.token.clone());
-    let (link, channel) = (crate::teams::Sender::of(link), link.dm.clone().unwrap_or_default());
-    let task = tokio::spawn(async move {
-        let until = tokio::time::Instant::now() + TYPING_FOR;
-        while tokio::time::Instant::now() < until {
-            let sent = match kind {
-                Kind::Teams => crate::teams::typing(&shared, &link, &channel).await,
-                _ => crate::discord::typing(&http, &base, &token, &channel).await,
-            };
-            if sent.is_err() {
-                return;
-            }
-            tokio::time::sleep(kind.typing_every()).await;
-        }
-    });
-    if let Some(old) = app.chatapps.typing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.to_owned(), task.abort_handle()) {
-        old.abort();
-    }
-}
-
-/// A finished bot message of the link's chat, unless it went already; false when the platform did not take it.
-async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
-    if m.created_at <= link.delivered_at {
-        return true;
-    }
-    let words: Vec<&str> = m
-        .parts
-        .iter()
-        .filter_map(|p| match p {
-            Part::Text { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    let mut text = words.join("\n\n").trim().to_owned();
-    if m.status == MessageStatus::Failed {
-        let why = Text::with(Key::ChatAppFailed, [("why", m.error.clone().unwrap_or_default())]).render(app.locale_of(&link.person));
-        text = if text.is_empty() { why } else { format!("{text}\n\n{why}") };
-    }
-    if !text.is_empty() && let Err(e) = say_to(app, link, link.dm.as_deref().unwrap_or_default(), &text).await {
-        // Not marked sent: the next answer, or the next round of retries, sends it first.
-        tracing::warn!(bot = link.bot, "cannot send an answer to {}: {e}", link.kind.label());
-        if let CallError::Gone(why) = e {
-            set_error(app, &link.bot, link.kind, Some(&format!("{} refused the token: {why}", link.kind.label()))).await;
-        }
-        return false;
-    }
-    if link.error.is_some() && !text.is_empty() {
-        set_error(app, &link.bot, link.kind, None).await;
-    }
-    let mut w = app.hub.writer().await;
-    let _ = sqlx::query("UPDATE chat_app_links SET delivered_at = MAX(delivered_at, ?) WHERE bot = ? AND kind = ?")
-        .bind(m.created_at)
-        .bind(&link.bot)
-        .bind(link.kind.as_str())
-        .execute(&mut *w)
-        .await;
-    true
-}
-
-/// The link's answers not sent yet, oldest first, read from the database; it stops at the first the platform does not
-/// take, so a later answer never passes an earlier one and the mark stays before what is missing.
-async fn flush(app: &App, bot: &str, kind: Kind) {
-    let Ok(Some(link)) = load(app, bot, kind).await else { return };
-    let (Some(chat), Some(_), Some(_)) = (&link.chat, &link.paired_user, &link.dm) else { return };
-    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND author_kind = 'bot' AND created_at > ? ORDER BY created_at")
-        .bind(chat)
-        .bind(link.delivered_at)
-        .fetch_all(&app.hub.read)
-        .await
-        .unwrap_or_default();
-    for id in ids {
-        let Ok(Some(m)) = app.hub.message(&id).await else { continue };
-        let Ok(Some(link)) = load(app, bot, kind).await else { return };
-        if !deliver_answer(app, &link, &m).await {
-            return;
-        }
-    }
-}
-
-/// Every link's answers not sent yet: after a restart, when the event stream ran ahead, and now and then for those the
-/// platform did not take.
-async fn catch_up(app: &App) {
-    let links: Vec<(String, String)> = sqlx::query_as("SELECT bot, kind FROM chat_app_links WHERE chat IS NOT NULL AND paired_user IS NOT NULL")
-        .fetch_all(&app.hub.read)
-        .await
-        .unwrap_or_default();
-    for (bot, kind) in links {
-        if let Some(kind) = Kind::parse(&kind) {
-            flush(app, &bot, kind).await;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
