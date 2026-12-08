@@ -115,13 +115,17 @@ impl Host {
         fresh.dark = self.dark;
         fresh.follow_system = self.follow_system;
         fresh.clock = self.clock;
+        // Moving on at start, the window goes on opening; the opening screen says where it is going.
+        fresh.arriving = self.arriving;
+        let opening = self.arriving;
         *self = fresh;
         crate::setup(self, waker);
         let name = self.server_name(&open);
         match (saved, forgotten) {
             (Ok(()), Some(gone)) => self.say(t!("servers_forgotten", name = gone), None),
             (Err(e), Some(gone)) => self.say(t!("servers_forgotten_unsaved", name = gone, error = e), None),
-            (Ok(()), None) => self.say(t!("servers_opened", name = name), None),
+            (Ok(()), None) if !opening => self.say(t!("servers_opened", name = name), None),
+            (Ok(()), None) => {}
             (Err(e), None) => self.say(t!("servers_opened_unsaved", name = name, error = e), None),
         }
     }
@@ -183,6 +187,8 @@ impl Host {
         }
         self.settings.server_busy = false;
         self.switching = false;
+        // A window still opening shows what it has, with this note.
+        self.arriving = false;
         self.forget_on_leave = None;
         // The settings page says it at its top; from the person's menu it comes as a note at the bottom.
         if self.screen == Screen::Settings {

@@ -44,6 +44,7 @@ mod links;
 mod updates;
 mod notices;
 mod actions;
+mod arriving;
 mod apps;
 mod board;
 mod botpage;
@@ -155,6 +156,8 @@ struct Host {
     then_open: Option<servers::Open>,
     /// Another server is being checked or started; the lists wait for it.
     switching: bool,
+    /// The window is opening: its opening screen covers it until the server it stays on has answered.
+    arriving: bool,
     /// The open server the person removed: the window first moves to this computer's server, then it is forgotten.
     forget_on_leave: Option<String>,
     knobs: Knobs,
@@ -360,6 +363,7 @@ impl Host {
         };
         let mut host = Self::with(endpoint, local_data, notes, servers, open);
         host.then_open = then_open;
+        host.arriving = true;
         host.press_finder = std::env::args().any(|a| a == "--finder");
         host.finder_text_once = arg("--finder-text");
         host.send_once = arg("--send");
@@ -378,6 +382,7 @@ impl Host {
             open,
             then_open: None,
             switching: false,
+            arriving: false,
             forget_on_leave: None,
             knobs: Knobs::default(),
             clock: 0.0,
@@ -753,6 +758,7 @@ impl Host {
                         self.chat_chosen = true;
                     }
                     self.me = Some(state.me);
+                    self.arrived();
                     self.load_push();
                     match arg("--open").as_deref() {
                         Some("settings") => self.open_settings(),
@@ -2084,6 +2090,11 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     shell::register_theme();
     session_view::themes::set_active("openrustbot");
     let p: &Pal = pal(if s.follow_system { cx.system_dark() } else { s.dark });
+    if arriving::shown(s) {
+        // Nothing of a server is shown until the one the window stays on has answered.
+        let width = cx.window_size().0 / s.prefs.zoom.max(0.5);
+        return el().key("root").w_full().h_full().child(arriving::view(p, width)).children(ui::top(s, p));
+    }
     let leading = cx.chrome_insets().leading;
     // The panel needs room beside the list and a readable chat, and beside a chat open next to it; a narrower window
     // shows it again once widened.
