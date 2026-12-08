@@ -571,7 +571,6 @@ fn manage(s: &Host, p: &Pal, list: &Connections, c: &Connection) -> Vec<El> {
     if let Some(e) = c.error.as_deref().filter(|_| !ok) {
         out.push(text(e.to_owned()).color(p.warning).wrap());
     }
-    out.push(text(t!("discover_slug", slug = c.slug)).font(type_::LABEL).color(p.muted).wrap());
     out.push(bots_block(s, p, c));
     out.push(tools_block(p, c));
     out
