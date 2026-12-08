@@ -105,7 +105,8 @@ async fn a_chat_is_deleted_alone_but_a_routines_chat_stays() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let chat = s.chat().await;
-    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let (bot, me) = (row.bot.id, row.owner);
     let other = new_chat(&s, &bot).await;
 
     let (status, body) = s.http("DELETE", &format!("/api/chats/{chat}"), None, &[]).await;
@@ -120,4 +121,12 @@ async fn a_chat_is_deleted_alone_but_a_routines_chat_stays() {
     assert_eq!(status, 400, "a routine writes in its chat");
     let (status, _) = s.http("DELETE", "/api/chats/nope", None, &[]).await;
     assert_eq!(status, 404);
+
+    // The last chat of the person's own with the bot gives way to a fresh one, so the bot can still be written to.
+    let (status, body) = s.http("DELETE", &format!("/api/chats/{other}"), None, &[]).await;
+    assert_eq!(status, 204, "{body}");
+    let fresh = s.app.hub.main_chat(&me, &bot).await.unwrap().expect("a new chat with the bot");
+    assert_ne!(fresh, other);
+    let row = s.app.hub.chat(&fresh).await.unwrap().unwrap();
+    assert!(!row.archived && !row.group);
 }

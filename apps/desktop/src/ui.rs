@@ -190,7 +190,7 @@ impl Host {
         let count = chats.len();
         self.store.apply(protocol::ServerMsg::ChatsDeleted { rev: 0, person: String::new(), chats });
         if open {
-            self.open_bot_chat(&bot);
+            self.open_after_delete(&bot);
         }
         self.say(if count == 0 { t!("ui_no_other_chats").to_owned() } else { plural!("ui_chats_deleted", count) }, None);
     }

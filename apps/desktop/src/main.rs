@@ -261,6 +261,9 @@ struct Host {
     chat_menu_sub: Option<chat_menu::Sub>,
     /// The chat a chat between two bots was opened from, to go back to.
     between_back: Option<String>,
+    /// The bot whose open chat was its last of the person's own and was deleted: the server makes it a fresh one,
+    /// which opens when it comes.
+    main_coming: Option<String>,
     /// The chat whose action log is shown.
     action_log: Option<String>,
     /// A second chat open beside the one on screen, and how wide the window was last drawn, in points.
@@ -454,6 +457,7 @@ impl Host {
             chats_menu: false,
             chat_menu_sub: None,
             between_back: None,
+            main_coming: None,
             action_log: None,
             side: None,
             window_w: std::cell::Cell::new(0.0),
@@ -600,8 +604,10 @@ impl Host {
     pub(crate) fn select(&mut self, chat: &str) {
         self.chat_chosen = true;
         self.mark_seen();
-        // Opening any chat leaves the one between two bots; `open_between` sets it again after this.
+        // Opening any chat leaves the one between two bots; `open_between` sets it again after this. Nor does a
+        // fresh chat on its way take the screen from one the person chose.
         self.between_back = None;
+        self.main_coming = None;
         self.screen = panels::Screen::Chat;
         self.close_chats_menu();
         self.model_menu = None;
@@ -927,6 +933,11 @@ impl Host {
                         ServerMsg::MessagesDeleted { chat, .. } => Some(chat.clone()),
                         _ => None,
                     };
+                    // The fresh chat a bot gets for the deleted one the person had open.
+                    let fresh = match &event {
+                        ServerMsg::Chat { chat, .. } if self.main_coming.as_deref() == Some(chat.bot.as_str()) && shell::own_chat(chat) => Some(chat.id.clone()),
+                        _ => None,
+                    };
                     let notice = self.notice_for(&event);
                     self.store.apply(event);
                     if let Some(notice) = notice {
@@ -945,7 +956,11 @@ impl Host {
                         self.ask_apps_quietly();
                     }
                     if let Some(bot) = gone {
-                        self.open_bot_chat(&bot);
+                        self.open_after_delete(&bot);
+                    }
+                    if let Some(chat) = fresh {
+                        self.main_coming = None;
+                        self.select(&chat);
                     }
                     // Everything saved came in, a little at a time: the opening screen lifts on all of it at once.
                     if self.catch_up_to.is_some_and(|rev| self.store.last_rev.unwrap_or(0) >= rev) {

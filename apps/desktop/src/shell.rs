@@ -768,6 +768,16 @@ impl Host {
 
     /// Opens the bot's chat with words the person has not read, else its latest chat that is not a routine's (its main
     /// one), or any it has, or a new one.
+    /// Opens a bot's chat after the one open was deleted. With none of the person's own left, the server is making a
+    /// fresh one: it opens when it comes, rather than a chat of a routine or of another bot in the meantime.
+    pub(crate) fn open_after_delete(&mut self, bot: &str) {
+        if self.chats_of(bot).iter().any(|c| own_chat(c)) {
+            self.open_bot_chat(bot);
+        } else {
+            self.main_coming = Some(bot.to_owned());
+        }
+    }
+
     pub(crate) fn open_bot_chat(&mut self, bot: &str) {
         let pick = chat_to_open(&self.chats_of(bot), |c| self.unread(c), self.now_ms);
         self.chats_menu = false;
@@ -786,17 +796,22 @@ impl Host {
     }
 }
 
+/// A chat the person writes in with the bot: not a routine's, a task's or one another bot writes in.
+pub(crate) fn own_chat(c: &Chat) -> bool {
+    c.routine.is_none() && c.task.is_none() && c.from_bot.is_none() && c.meeting.is_none() && c.thread_of.is_none() && c.group.is_none()
+}
+
 /// Which of a bot's chats (latest first) opening the bot shows. A chat with unread words comes first: the bot's dot
 /// says it has some, and a routine's run writes only in its own chat, so opening the main one would leave the dot on
-/// with no way to its words. Then the person's own latest chat that is not put away.
+/// with no way to its words. Then the person's own latest chat that is not put away; with none of their own, none,
+/// and a new one is made.
 fn chat_to_open(chats: &[&Chat], unread: impl Fn(&str) -> bool, now: i64) -> Option<String> {
-    let own = |c: &&&Chat| c.routine.is_none() && c.task.is_none() && c.from_bot.is_none();
+    let own = |c: &&&Chat| own_chat(c);
     chats
         .iter()
         .find(|c| unread(&c.id))
         .or_else(|| chats.iter().filter(own).find(|c| !crate::chat_menu::away(c, now)))
         .or_else(|| chats.iter().find(own))
-        .or(chats.first())
         .map(|c| c.id.clone())
 }
 
@@ -2016,7 +2031,10 @@ mod tests {
         let chats = [&routine, &main];
         assert_eq!(chat_to_open(&chats, |c| c == "routine", 0).as_deref(), Some("routine"));
         assert_eq!(chat_to_open(&chats, |_| false, 0).as_deref(), Some("main"));
-        assert_eq!(chat_to_open(&[&routine], |_| false, 0).as_deref(), Some("routine"));
+        // With no chat of the person's own, a new one is made rather than a routine's or another bot's opened.
+        assert_eq!(chat_to_open(&[&routine], |_| false, 0), None);
+        let between = Chat { id: "between".into(), from_bot: Some("b2".into()), ..Default::default() };
+        assert_eq!(chat_to_open(&[&between], |_| false, 0), None);
         assert_eq!(chat_to_open(&[], |_| true, 0), None);
     }
 

@@ -96,6 +96,12 @@ pub async fn delete(app: &App, me: &Person, id: &str) -> Result<(), Failure> {
     }
     app.runners.close(&chat.id).await;
     crate::api::remove_chats(app, &me.id, &[chat.id]).await?;
+    // A bot is always reachable from its row: with the person's last chat of their own with it gone, a fresh one
+    // takes its place, as a bot is made with one. The chats bots write to it in do not count, as the person does not
+    // write there.
+    if !chat.bot.archived.unwrap_or(false) && app.hub.main_chat(&me.id, &chat.bot.id).await?.is_none() {
+        app.hub.create_chat(&me.id, &chat.bot.id, &chat.bot.name).await?;
+    }
     Ok(())
 }
 
