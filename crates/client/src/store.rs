@@ -36,6 +36,9 @@ pub struct ChatStore {
     /// How many times the skills bots proposed changed since this copy began; a screen that shows them reads
     /// `GET /api/skill-suggestions` again when it moves.
     suggestions_seen: u64,
+    /// How many times the server said the person's connections changed; a screen that shows them reads
+    /// `GET /api/connections` again when it moves.
+    connections_seen: u64,
     /// The bots' computers, as the server last said; a whole state each time.
     computers: HashMap<String, ComputerState>,
 }
@@ -107,6 +110,10 @@ impl ChatStore {
 
     pub fn skill_suggestions_changes(&self) -> u64 {
         self.suggestions_seen
+    }
+
+    pub fn connections_changes(&self) -> u64 {
+        self.connections_seen
     }
 
     pub fn messages(&self, chat: &str) -> &[ChatMessage] {
@@ -249,6 +256,7 @@ impl ChatStore {
                 }
             }
             ServerMsg::SkillSuggestionsChanged { .. } => self.suggestions_seen += 1,
+            ServerMsg::ConnectionsChanged { .. } => self.connections_seen += 1,
             ServerMsg::Computer { state } => self.set_computer(state),
             ServerMsg::Unknown => {}
         }

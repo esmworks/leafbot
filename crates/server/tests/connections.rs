@@ -320,8 +320,14 @@ async fn an_oauth_connection_signs_in_with_pkce_and_refreshes() {
     let c: protocol::Connection = serde_json::from_str(&text).unwrap();
     assert_eq!(c.status, protocol::ConnectionStatus::SignedOut);
 
+    let mut feed = s.connect(None).await;
     let page = sign_in(&s, &c.id).await;
     assert!(page.contains("is connected"), "{page}");
+    // The sign-in finished in the browser, so the person's app is told to read the connections again.
+    let told = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !matches!(feed.next().await, ServerMsg::ConnectionsChanged { .. }) {}
+    });
+    assert!(told.await.is_ok(), "the app was not told the connection signed in");
     {
         let fake = f.lock().unwrap();
         assert_eq!(fake.registered, 1, "the app registered itself");

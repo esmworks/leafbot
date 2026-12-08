@@ -226,7 +226,8 @@ impl Hub {
             | ServerMsg::ChatsDeleted { person: whose, .. }
             | ServerMsg::Task { person: whose, .. }
             | ServerMsg::TaskDeleted { person: whose, .. }
-            | ServerMsg::SkillSuggestionsChanged { person: whose, .. } => whose == person,
+            | ServerMsg::SkillSuggestionsChanged { person: whose, .. }
+            | ServerMsg::ConnectionsChanged { person: whose, .. } => whose == person,
             ServerMsg::Bot { bot, .. } => owners.use_of(person, &bot.id).is_some(),
             // Only an id, and only for those who may no longer use the bot.
             ServerMsg::BotUnshared { id, .. } => owners.use_of(person, id).is_none(),

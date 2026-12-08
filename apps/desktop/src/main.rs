@@ -322,6 +322,8 @@ struct Host {
     suggestion_form: Option<skills::SuggestionForm>,
     /// Which count of "proposals changed" events the list above was read at; none before the first read.
     suggestions_version: Option<u64>,
+    /// Which count of "connections changed" events the connection list was last brought up to.
+    connections_version: u64,
     /// The panel's "Yer" list, while open.
     place_open: bool,
     /// What the buttons under messages show between presses.
@@ -486,6 +488,7 @@ impl Host {
             suggestions: Vec::new(),
             suggestion_form: None,
             suggestions_version: None,
+            connections_version: 0,
             place_open: false,
             actions: actions::Actions::default(),
         }
@@ -983,6 +986,15 @@ impl Host {
         if self.suggestions_version != Some(version) {
             self.suggestions_version = Some(version);
             self.load_suggestions();
+        }
+        // A sign-in finishes in the browser, where the app does not hear it: the server says so, and a list that is
+        // shown is read again. One never read is read when its page opens.
+        let version = self.store.connections_changes();
+        if self.connections_version != version {
+            self.connections_version = version;
+            if self.settings.connect.list.is_some() {
+                self.load_connections();
+            }
         }
         let open = self.open_bot_id().map(str::to_owned);
         if open != self.panel_asked {

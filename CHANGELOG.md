@@ -7,6 +7,11 @@ start.
 
 ## Unreleased
 
+### Fixed
+
+- A connection signed in to in the browser shows as connected in the Mac app at once; before, its page kept saying
+  it was not signed in until Yenile was pressed.
+
 ## 0.18.0 — 2026-12-08
 
 The first release of the Rust Leaf Bot: a server, a Mac app and an iPhone app in place of the earlier Leaf Bot's

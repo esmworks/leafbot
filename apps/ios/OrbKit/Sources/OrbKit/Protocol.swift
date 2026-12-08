@@ -245,6 +245,16 @@ public struct ServerMsgSkillSuggestionsChanged: Codable, Sendable, Equatable {
     }
 }
 
+public struct ServerMsgConnectionsChanged: Codable, Sendable, Equatable {
+    public var rev: UInt64
+    public var person: String
+
+    public init(rev: UInt64, person: String) {
+        self.rev = rev
+        self.person = person
+    }
+}
+
 public struct ServerMsgComputer: Codable, Sendable, Equatable {
     public var state: ComputerState
 
@@ -299,6 +309,9 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     /// The skills bots proposed to `person` changed (one came, or one was answered); only that person is sent it. A
     /// client reads `GET /api/skill-suggestions` again.
     case skillSuggestionsChanged(ServerMsgSkillSuggestionsChanged)
+    /// A connection of `person` changed where no request of theirs could hear it, as when a sign-in finishes in the
+    /// browser; only that person is sent it. A client that shows the connections reads `GET /api/connections` again.
+    case connectionsChanged(ServerMsgConnectionsChanged)
     /// A bot's computer changed: it woke, slept, a person took or gave back its mouse and keyboard, or the bot began
     /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
     case computer(ServerMsgComputer)
@@ -331,6 +344,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case "task.deleted": self = .taskDeleted(try ServerMsgTaskDeleted(from: decoder))
         case "messages.deleted": self = .messagesDeleted(try ServerMsgMessagesDeleted(from: decoder))
         case "skill_suggestions.changed": self = .skillSuggestionsChanged(try ServerMsgSkillSuggestionsChanged(from: decoder))
+        case "connections.changed": self = .connectionsChanged(try ServerMsgConnectionsChanged(from: decoder))
         case "computer": self = .computer(try ServerMsgComputer(from: decoder))
         default: self = .unknown(tag)
         }
@@ -360,6 +374,7 @@ public enum ServerMsg: Codable, Sendable, Equatable {
         case .taskDeleted(let v): try c.encode("task.deleted", forKey: .tag); try v.encode(to: encoder)
         case .messagesDeleted(let v): try c.encode("messages.deleted", forKey: .tag); try v.encode(to: encoder)
         case .skillSuggestionsChanged(let v): try c.encode("skill_suggestions.changed", forKey: .tag); try v.encode(to: encoder)
+        case .connectionsChanged(let v): try c.encode("connections.changed", forKey: .tag); try v.encode(to: encoder)
         case .computer(let v): try c.encode("computer", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }

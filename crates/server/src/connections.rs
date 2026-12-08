@@ -17,6 +17,7 @@ use axum::http::StatusCode;
 use i18n::{Key, Text};
 use protocol::{
     Connection, ConnectionAuth, ConnectionStatus, ConnectionTool, EditConnection, ErrorCode, NewConnection, Person,
+    ServerMsg,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -688,11 +689,34 @@ pub async fn finish_sign_in(app: &Arc<App>, query: &HashMap<String, String>) -> 
     }
     save_secrets(app, &row, &secrets).await.map_err(|e| format!("{e:#}"))?;
     app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&row.id);
-    if let Err(e) = read_tools(app, &row.id).await {
+    let read = read_tools(app, &row.id).await;
+    // The status changed either way: connected, or the reason the tools could not be read.
+    announce(app, &row.owner).await;
+    if let Err(e) = read {
         return Err(format!("Signed in, but the tools cannot be read: {e:#}"));
+    }
+    // A server that refuses the new token is kept in the row, not returned: the page says what the app will show.
+    match load(app, &row.id).await {
+        Ok(Some(now)) if now.status == ConnectionStatus::Connected => {}
+        Ok(Some(now)) => return Err(format!("Signed in, but the tools cannot be read: {}", now.error.as_deref().unwrap_or("the service refused."))),
+        Ok(None) => return Err("The connection is gone.".into()),
+        Err(e) => return Err(format!("{e:#}")),
     }
     restart(app, &row.owner).await;
     Ok(row.name)
+}
+
+/// Tells the person's clients to read their connections again: a sign-in that finishes in the browser reaches no
+/// request of theirs, so without this the app keeps showing the connection as not signed in.
+async fn announce(app: &App, person: &str) {
+    let mut conn = app.hub.writer().await;
+    match crate::hub::write_event(&mut conn, None, Some(person), |rev| ServerMsg::ConnectionsChanged { rev, person: person.into() }).await {
+        Ok(event) => {
+            drop(conn);
+            app.hub.publish(event);
+        }
+        Err(e) => tracing::warn!("cannot tell clients about a connection: {e:#}"),
+    }
 }
 
 /// Starts the person's agents again, so they see the connections as they are now.
