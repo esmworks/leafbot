@@ -13,12 +13,9 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         return Some(members);
     }
     let bot = s.store.bots().iter().find(|b| Some(b.id.as_str()) == s.panel_bot_id())?;
-    // What the bot says it does, if it says.
-    let about = bot.description.clone().filter(|d| !d.trim().is_empty()).map(|i| {
-        let words: Vec<&str> = i.split_whitespace().collect();
-        let short = words.iter().take(40).copied().collect::<Vec<_>>().join(" ");
-        if words.len() > 40 { format!("{short}…") } else { short }
-    });
+    // What the bot says it does, if it says: one line under its name, cut where the panel ends, so the routines and
+    // the computer stay in sight; the bot's settings hold the whole of it.
+    let about = bot.description.as_deref().map(|d| d.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|d| !d.is_empty());
     let edit_id = bot.id.clone();
     // The face itself opens the bot's settings; a pencil on it says so while the pointer is over it.
     let face = el()
@@ -52,7 +49,7 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
         .child(face)
         .child(el().key("name-gap").h(2.0))
         .child(text(bot.name.clone()).font(style(20.0, 600.0)).color(p.text))
-        .children(about.map(|a| text(a).font(style(14.0, 400.0)).color(p.muted).wrap().align(rune::Align::Center)));
+        .children(about.map(|a| text(a).font(style(14.0, 400.0)).color(p.muted).truncate().w_full().align(rune::Align::Center)));
     let library = s.prefs.library;
     let tabs = SegmentedControl::new(&[t!("shell_tab_activity"), t!("shell_tab_library")], Some(usize::from(library)))
         .label(t!("shell_tab_activity"))
@@ -84,12 +81,17 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     )
 }
 
-/// The activity tab: its routines in one card, the bot's computer, its skills and place, and who else uses it.
+/// The activity tab: the bot's computer, its routines in one card, its skills and place, and who else uses it.
 fn activity(s: &Host, p: &Pal, bot: &Bot) -> El {
     let mut sections = col().key("panel-sections").w_full().px(16.0).pt(16.0).pb(24.0).gap(10.0);
     // The routines in one card, the soonest first.
     let mut routines: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| r.bot == bot.id).collect();
     routines.sort_by_key(|r| (!r.enabled, r.next_run_at.unwrap_or(i64::MAX)));
+    // The bot's computer first, when it has one: one row with a small live picture of its screen that opens it full,
+    // seen at a glance before the list of routines, which can run long.
+    if let Some(computer) = crate::computer::card(s, p, bot) {
+        sections = sections.child(computer).child(el().key("computer-gap").h(8.0));
+    }
     let add_id = bot.id.clone();
     sections = sections.child(
         row()
@@ -162,10 +164,6 @@ fn activity(s: &Host, p: &Pal, bot: &Bot) -> El {
         );
     }
     sections = sections.child(card);
-    // The bot's computer, when it has one: one row with a small live picture of its screen that opens it full.
-    if let Some(computer) = crate::computer::card(s, p, bot) {
-        sections = sections.child(el().key("computer-gap").h(8.0)).child(computer);
-    }
     sections = sections.children(crate::skills::section(s, p, bot)).children(crate::skills::facts(s, p, bot));
     // Who else may talk to it.
     if !bot.shares.is_empty() {
