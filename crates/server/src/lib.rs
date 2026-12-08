@@ -62,6 +62,7 @@ pub mod skills;
 pub mod subscriptions;
 pub mod tasks;
 pub mod today;
+pub mod workspace_upkeep;
 pub mod usage;
 pub mod vault;
 pub mod vault_logins;
@@ -280,6 +281,7 @@ pub async fn serve_on(
     let reaper = browser::spawn_reaper(app.clone());
     let computer_reaper = computer::spawn_reaper(app.clone());
     let instruction_docs = instructions_doc::spawn(app.clone());
+    let upkeep = workspace_upkeep::spawn(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
@@ -301,6 +303,7 @@ pub async fn serve_on(
     let _ = reaper.await;
     let _ = computer_reaper.await;
     let _ = instruction_docs.await;
+    let _ = upkeep.await;
     app.runners.close_all().await;
     app.browsers.close_all().await;
     app.computers.stop_all(&app).await;
