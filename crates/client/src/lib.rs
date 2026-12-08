@@ -24,6 +24,8 @@ pub enum Screen<'a> {
     Live,
     /// The whole screen after an update.
     Frame(&'a rfb::Frame),
+    /// The pointer's picture, while [`rfb::encodings`] sent on `input` asked for it apart from the screen.
+    Pointer(rfb::PointerShape),
 }
 
 /// A computer's live screen, as [`Api::open_screen`] opens it.
@@ -348,6 +350,7 @@ impl Api {
                             match event {
                                 rfb::Event::Ready { .. } => on(Screen::Live),
                                 rfb::Event::Drawn => on(Screen::Frame(&screen.frame)),
+                                rfb::Event::Pointer(shape) => on(Screen::Pointer(shape)),
                                 _ => {}
                             }
                         }

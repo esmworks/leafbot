@@ -2,10 +2,13 @@
 //! when the card is pressed. There the person wakes the computer, watches the bot at work, and takes its mouse and
 //! keyboard (to sign in, or to pass a check that asks whether a person is there); the bot's steps on the computer wait
 //! meanwhile and go on once control is given back. The screen is the computer's RFB stream, drawn by `client::rfb`;
-//! the server drops this window's mouse and keys unless it has control.
+//! the server drops this window's mouse and keys unless it has control. While this window has control the computer
+//! sends its pointer's picture apart and leaves it out of the screen, and the picture becomes this Mac's own pointer
+//! over the screen, so the pointer moves with the person's mouse instead of a trip to the computer behind it.
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use client::{Screen, rfb};
 use protocol::{Bot, ComputerPhase, ComputerState};
@@ -58,6 +61,10 @@ struct Link {
     pixels: rune::Pixels,
     input: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
     task: Option<tokio::task::JoinHandle<()>>,
+    /// Whether the computer was asked to send its pointer apart ([`rfb::encodings`]).
+    local_pointer: Cell<bool>,
+    /// The pointer's picture as this Mac's pointer, once the computer sent one.
+    pointer: Arc<Mutex<Option<rune::Cursor>>>,
 }
 
 impl Drop for Link {
@@ -180,7 +187,8 @@ impl Host {
             return;
         }
         let mut slot = self.desk.link.borrow_mut();
-        if slot.as_ref().is_some_and(|l| l.bot == bot) {
+        if let Some(link) = slot.as_ref().filter(|l| l.bot == bot) {
+            self.ask_pointer(link);
             return;
         }
         let (Some(rt), Some(waker)) = (&self.runtime, self.waker.clone()) else { return };
@@ -189,6 +197,8 @@ impl Host {
         let pixels = rune::Pixels::new();
         let (input, rx) = tokio::sync::mpsc::unbounded_channel();
         let (api, inbox, bot_id, viewer, drawn) = (self.api.clone(), self.inbox.clone(), bot.to_owned(), self.desk.viewer.clone(), pixels.clone());
+        let pointer = Arc::new(Mutex::new(None));
+        let (shown, redraw) = (pointer.clone(), waker.clone());
         let tell = move |state: LinkState| {
             inbox.lock().unwrap().push_back(Incoming::Panel(Loaded::ScreenLink(id, state)));
             waker();
@@ -199,6 +209,10 @@ impl Host {
                 .watch_screen(&bot_id, &viewer, rx, move |screen| match screen {
                     Screen::Live => live(LinkState::Live),
                     Screen::Frame(frame) => drawn.set(frame.width, frame.height, frame.rgba.clone()),
+                    Screen::Pointer(shape) => {
+                        *shown.lock().unwrap() = Some(pointer_cursor(&shape));
+                        redraw();
+                    }
                 })
                 .await;
             if let Err(e) = done {
@@ -206,7 +220,32 @@ impl Host {
             }
             tell(LinkState::Lost);
         });
-        *slot = Some(Link { bot: bot.to_owned(), id, state: LinkState::Connecting, pixels, input, task: Some(task) });
+        *slot = Some(Link {
+            bot: bot.to_owned(),
+            id,
+            state: LinkState::Connecting,
+            pixels,
+            input,
+            task: Some(task),
+            local_pointer: Cell::new(false),
+            pointer,
+        });
+    }
+
+    /// Asks the computer for its pointer apart while this window has control of it and shows it full, and back in
+    /// the screen otherwise: a window that only watches sees the bot's pointer move in the screen.
+    fn ask_pointer(&self, link: &Link) {
+        let want = link.state == LinkState::Live
+            && self.desk.full.as_deref() == Some(link.bot.as_str())
+            && state_of(self, &link.bot).controller.as_deref() == Some(self.desk.viewer.as_str());
+        if link.local_pointer.get() == want {
+            return;
+        }
+        let _ = link.input.send(rfb::encodings(want));
+        link.local_pointer.set(want);
+        if !want {
+            *link.pointer.lock().unwrap() = None;
+        }
     }
 
     /// Closes a screen no longer shown, or one whose computer went to sleep, so waking it opens a new one.
@@ -490,9 +529,12 @@ fn screen_stage(s: &Host, p: &Pal, bot: &str, c: &ComputerState, mine: bool, win
     let mut screen = el().key("screen").w(w).h(h).radius(8.0).clip_rounded(8.0).border(if mine { 2.0 } else { 1.0 }, ring).fill(rune::Color::BLACK);
     match link.map(|l| l.state) {
         Some(LinkState::Live) => {
-            screen = screen.child(el().key("pixels").w_full().h_full().pixels(&link.unwrap().pixels));
+            let link = link.unwrap();
+            screen = screen.child(el().key("pixels").w_full().h_full().pixels(&link.pixels));
             if mine {
-                screen = with_input(screen);
+                // The arrow until the computer's picture comes; the computer leaves the pointer out of the screen.
+                let pointer = link.pointer.lock().unwrap().unwrap_or_default();
+                screen = with_input(screen).cursor(pointer);
             }
         }
         Some(LinkState::Lost) => {
@@ -531,6 +573,47 @@ fn screen_stage(s: &Host, p: &Pal, bot: &str, c: &ComputerState, mine: bool, win
 }
 
 // ---- Mouse and keyboard -----------------------------------------------------------------------------------------------
+
+/// The most pointer pictures made into this Mac's pointers: each is kept for the app's life, as rune's pointer
+/// pictures are, and a computer has a handful (arrow, text, hand, resizes, wait). Past this the arrow stands in.
+const MOST_POINTERS: usize = 32;
+
+/// The computer's pointer picture as this Mac's pointer, one computer pixel to one point, as the browser's VNC
+/// viewer shows it. Each picture is made once and kept.
+fn pointer_cursor(shape: &rfb::PointerShape) -> rune::Cursor {
+    static MADE: Mutex<Vec<(rfb::PointerShape, rune::CursorImage)>> = Mutex::new(Vec::new());
+    if shape.width == 0 || shape.height == 0 || shape.rgba.chunks_exact(4).all(|px| px[3] == 0) {
+        return rune::Cursor::Hidden;
+    }
+    let mut made = MADE.lock().unwrap();
+    if let Some((_, image)) = made.iter().find(|(s, _)| s == shape) {
+        return rune::Cursor::Image(*image);
+    }
+    if made.len() >= MOST_POINTERS {
+        return rune::Cursor::Default;
+    }
+    let Some(png) = doubled_png(shape) else { return rune::Cursor::Default };
+    let image = rune::CursorImage::png(Box::leak(png.into_boxed_slice()), [shape.hot.0 as f32, shape.hot.1 as f32]);
+    made.push((shape.clone(), image));
+    rune::Cursor::Image(image)
+}
+
+/// The picture with each pixel doubled, as a PNG: rune draws a pointer's PNG at 2x.
+fn doubled_png(shape: &rfb::PointerShape) -> Option<Vec<u8>> {
+    let (w, h) = (shape.width as usize, shape.height as usize);
+    let mut rgba = Vec::with_capacity(w * h * 16);
+    for row in shape.rgba.chunks_exact(w * 4) {
+        let wide: Vec<u8> = row.chunks_exact(4).flat_map(|px| [px, px]).flatten().copied().collect();
+        rgba.extend_from_slice(&wide);
+        rgba.extend_from_slice(&wide);
+    }
+    let mut out = vec![];
+    let mut encoder = png::Encoder::new(&mut out, shape.width * 2, shape.height * 2);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().ok()?.write_image_data(&rgba).ok()?;
+    Some(out)
+}
 
 /// Where a point of the drawn screen is on the computer's.
 fn to_screen(x: f32, y: f32, w: f32, h: f32) -> (u16, u16) {
@@ -696,6 +779,24 @@ mod tests {
         assert_eq!(keys(&keystrokes(&ev)), [(true, 'A' as u32), (false, 'A' as u32), (true, 0x0100_011f), (false, 0x0100_011f)]);
         let ev = KeyEvent { key: Key::Enter, mods: Default::default() };
         assert_eq!(keys(&keystrokes(&ev)), [(true, 0xff0d), (false, 0xff0d)]);
+    }
+
+    #[test]
+    fn the_computers_pointer_becomes_this_macs_and_is_made_once() {
+        let shape = rfb::PointerShape { width: 2, height: 1, hot: (1, 0), rgba: vec![255, 0, 0, 255, 0, 0, 0, 0] };
+        let rune::Cursor::Image(first) = pointer_cursor(&shape) else { panic!("a picture") };
+        let rune::Cursor::Image(again) = pointer_cursor(&shape.clone()) else { panic!("a picture") };
+        assert!(first == again);
+        let png = doubled_png(&shape).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&png[..])).read_info().unwrap();
+        let mut buf = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut buf).unwrap();
+        assert_eq!((info.width, info.height), (4, 2), "each pixel doubled");
+        assert_eq!(&buf[4..8], &[255, 0, 0, 255]);
+        assert_eq!(buf[8 + 3], 0);
+        assert_eq!(pointer_cursor(&rfb::PointerShape::default()), rune::Cursor::Hidden);
+        let clear = rfb::PointerShape { width: 1, height: 1, hot: (0, 0), rgba: vec![9, 9, 9, 0] };
+        assert_eq!(pointer_cursor(&clear), rune::Cursor::Hidden, "a pointer with nothing shown is hidden");
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The viewer's side of RFB, the VNC protocol, as a bot's computer speaks it through the server: the handshake with no
 //! password (the server lets only the bot's owner reach the screen), one 32-bit pixel format, and the Raw, CopyRect
-//! and ZRLE encodings with desktop resizes. It takes bytes and gives bytes to send back, so it is the same whatever
-//! carries it and is tested without a server.
+//! and ZRLE encodings with desktop resizes, and the mouse pointer's picture for a viewer that draws the pointer itself.
+//! It takes bytes and gives bytes to send back, so it is the same whatever carries it and is tested without a server.
 
 use anyhow::{Context, bail};
 
@@ -9,6 +9,11 @@ const ZRLE: i32 = 16;
 const COPY_RECT: i32 = 1;
 const RAW: i32 = 0;
 const DESKTOP_SIZE: i32 = -223;
+/// The pointer's picture, sent apart from the screen: the computer then leaves the pointer out of the screen, and the
+/// viewer shows it where the person's own mouse is, with no trip to the computer and back between them.
+const CURSOR: i32 = -239;
+/// The largest pointer side taken; X pointers are 64 pixels at most in practice.
+const MAX_POINTER_SIDE: u32 = 256;
 /// The largest screen side taken. The bytes come from a computer the bot runs, so a size is checked before the frame
 /// is made: 65535 by 65535 would ask for 17 GB.
 const MAX_SIDE: u32 = 8192;
@@ -71,6 +76,16 @@ impl Frame {
     }
 }
 
+/// The computer's mouse pointer as a picture, in RGBA bytes, with the point that clicks (the hot spot) from its
+/// top-left. An empty one means the computer hides the pointer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct PointerShape {
+    pub width: u32,
+    pub height: u32,
+    pub hot: (u32, u32),
+    pub rgba: Vec<u8>,
+}
+
 /// What the viewer learned from the bytes it was given.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -83,6 +98,8 @@ pub enum Event {
     Bell,
     /// The computer's clipboard changed.
     Clipboard(String),
+    /// The pointer's picture changed; it comes only while [`encodings`] asked for it.
+    Pointer(PointerShape),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -207,7 +224,7 @@ impl Viewer {
         let name = String::from_utf8_lossy(&self.buf[24..24 + name_len]).into_owned();
         self.frame.resize(width, height);
         out.extend_from_slice(&set_pixel_format());
-        out.extend_from_slice(&set_encodings(&[ZRLE, COPY_RECT, RAW, DESKTOP_SIZE]));
+        out.extend_from_slice(&encodings(false));
         out.extend_from_slice(&update_request(false, 0, 0, width as u16, height as u16));
         events.push(Event::Ready { width, height, name });
         self.stage = Stage::Normal;
@@ -262,11 +279,14 @@ impl Viewer {
         let rects = u16_at(&self.buf, 2);
         let mut at = 4;
         let data = std::mem::take(&mut self.buf);
+        // An update with only the pointer's picture leaves the screen as it was, so the screen is not told again.
+        let mut drew = false;
         let result = (|| {
             for _ in 0..rects {
                 let (x, y, w, h) = (u16_at(&data, at) as u32, u16_at(&data, at + 2) as u32, u16_at(&data, at + 4) as u32, u16_at(&data, at + 6) as u32);
                 let encoding = i32_at(&data, at + 8);
                 at += 12;
+                drew |= encoding != CURSOR;
                 match encoding {
                     RAW => {
                         let n = w as usize * h as usize * 4;
@@ -290,6 +310,11 @@ impl Viewer {
                         self.frame.resize(w, h);
                         events.push(Event::Resized { width: w, height: h });
                     }
+                    CURSOR => {
+                        let (pixels, mask) = pointer_lengths(w as usize, h as usize);
+                        events.push(Event::Pointer(pointer_shape(&data[at..at + pixels + mask], (x, y), w, h)));
+                        at += pixels + mask;
+                    }
                     other => bail!("the screen used encoding {other}, which was not asked for"),
                 }
             }
@@ -297,7 +322,9 @@ impl Viewer {
         })();
         self.buf = data;
         result?;
-        events.push(Event::Drawn);
+        if drew {
+            events.push(Event::Drawn);
+        }
         out.extend_from_slice(&update_request(true, 0, 0, self.frame.width as u16, self.frame.height as u16));
         Ok(Some(total))
     }
@@ -321,6 +348,13 @@ impl Viewer {
                 RAW => w * h * 4,
                 COPY_RECT => 4,
                 DESKTOP_SIZE => 0,
+                CURSOR => {
+                    if w as u32 > MAX_POINTER_SIDE || h as u32 > MAX_POINTER_SIDE {
+                        bail!("the pointer is said to be {w}x{h}, larger than a pointer can be");
+                    }
+                    let (pixels, mask) = pointer_lengths(w, h);
+                    pixels + mask
+                }
                 ZRLE => {
                     if b.len() < at + 4 {
                         return Ok(None);
@@ -463,6 +497,25 @@ impl Reader<'_> {
     }
 }
 
+/// The bytes of a pointer's picture: its pixels, four bytes each, then a mask of one bit a pixel, each row whole bytes.
+fn pointer_lengths(w: usize, h: usize) -> (usize, usize) {
+    (w * h * 4, w.div_ceil(8) * h)
+}
+
+/// A pointer's picture from its pixels (blue, green, red, pad in this pixel format) and mask (set where it is drawn).
+fn pointer_shape(data: &[u8], hot: (u32, u32), w: u32, h: u32) -> PointerShape {
+    let (pixels, _) = pointer_lengths(w as usize, h as usize);
+    let (colours, mask) = data.split_at(pixels);
+    let row_bytes = (w as usize).div_ceil(8);
+    let mut rgba = Vec::with_capacity(pixels);
+    for (i, px) in colours.chunks_exact(4).enumerate() {
+        let (col, row) = (i % w as usize, i / w as usize);
+        let shown = mask[row * row_bytes + col / 8] & (0x80 >> (col % 8)) != 0;
+        rgba.extend_from_slice(&[px[2], px[1], px[0], if shown { 255 } else { 0 }]);
+    }
+    PointerShape { width: w, height: h, hot, rgba }
+}
+
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_be_bytes([b[at], b[at + 1]])
 }
@@ -478,6 +531,14 @@ fn i32_at(b: &[u8], at: usize) -> i32 {
 /// 32 bits a pixel, 24 of colour, little-endian, red at bit 16, green at 8, blue at 0.
 fn set_pixel_format() -> [u8; 20] {
     [0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]
+}
+
+/// The encodings asked of the computer: with `local_pointer`, the pointer's picture comes apart ([`Event::Pointer`])
+/// and is left out of the screen, for a viewer whose own mouse drives the computer's; without it the pointer is drawn
+/// into the screen, where a viewer that only watches sees it move. Sent again at any time, it changes which.
+pub fn encodings(local_pointer: bool) -> Vec<u8> {
+    let list: &[i32] = if local_pointer { &[ZRLE, COPY_RECT, RAW, DESKTOP_SIZE, CURSOR] } else { &[ZRLE, COPY_RECT, RAW, DESKTOP_SIZE] };
+    set_encodings(list)
 }
 
 fn set_encodings(list: &[i32]) -> Vec<u8> {
@@ -641,6 +702,34 @@ mod tests {
         assert_eq!(v.frame.rgba.len(), 8 * 6 * 4);
         assert_eq!(out, update_request(true, 0, 0, 8, 6));
         assert!(v.push(&[99]).is_err());
+    }
+
+    #[test]
+    fn the_pointers_picture_comes_apart_and_does_not_redraw_the_screen() {
+        let mut v = ready(4, 2);
+        assert_eq!(&encodings(true)[..4], &[2, 0, 0, 5]);
+        assert_eq!(&encodings(true)[20..], &CURSOR.to_be_bytes());
+        // A 9x2 pointer, hot spot at (1, 0): every pixel red, the mask showing the first and the ninth of the top row
+        // and none of the bottom one, each mask row two bytes.
+        let mut msg = vec![0, 0, 0, 1];
+        msg.extend(rect(1, 0, 9, 2, CURSOR));
+        for _ in 0..18 {
+            msg.extend_from_slice(&[0, 0, 255, 0]);
+        }
+        msg.extend_from_slice(&[0b1000_0000, 0b1000_0000, 0, 0]);
+        let (events, out) = v.push(&msg[..20]).unwrap();
+        assert!(events.is_empty() && out.is_empty(), "the viewer waits for the whole picture");
+        let (events, out) = v.push(&msg[20..]).unwrap();
+        let [Event::Pointer(shape)] = &events[..] else { panic!("{events:?}") };
+        assert_eq!((shape.width, shape.height, shape.hot), (9, 2, (1, 0)));
+        assert_eq!(&shape.rgba[..4], &[255, 0, 0, 255]);
+        assert_eq!(shape.rgba[4 + 3], 0, "the second pixel is masked out");
+        assert_eq!(&shape.rgba[8 * 4..9 * 4], &[255, 0, 0, 255]);
+        assert!(shape.rgba[9 * 4..].chunks_exact(4).all(|px| px[3] == 0));
+        assert_eq!(out, update_request(true, 0, 0, 4, 2), "the next update is still asked for");
+        let mut msg = vec![0, 0, 0, 1];
+        msg.extend(rect(0, 0, 300, 300, CURSOR));
+        assert!(v.push(&msg).is_err(), "a pointer no screen shows is refused before it is waited for");
     }
 
     #[test]
