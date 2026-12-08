@@ -206,6 +206,15 @@ async fn each_bots_session_is_told_what_it_missed_labelled_and_not_its_own_words
     say(&s, None, &chat.id, "n5", "@Geç recall").await;
     let told = text_of(&answer(&mut feed, &chat.id).await);
     assert!(told.contains("Owner: (at)Kodcu say \"kodcu-dedi\"\nKodcu: kodcu-dedi"), "{told}");
+
+    // Started over, every bot meets anew: it is told nothing said before the note, which stays in the chat.
+    assert_eq!(s.http("POST", &format!("/api/chats/{}/fresh", chat.id), None, &[]).await.0, 204);
+    say(&s, None, &chat.id, "n6", "@Ada recall").await;
+    let told = text_of(&answer(&mut feed, &chat.id).await);
+    assert!(!told.contains("Since you last spoke") && !told.contains("dedi"), "{told}");
+    assert!(told.ends_with("Owner writes to you: (at)Ada recall"), "{told}");
+    let kept = s.app.hub.group_messages_after(&chat.id, 0, 100).await.unwrap();
+    assert!(kept.iter().any(|(_, m)| text_of(m) == "kodcu-dedi"), "the messages stay");
     s.shutdown().await;
 }
 

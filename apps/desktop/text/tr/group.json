@@ -12,6 +12,7 @@
   "group_delete_words": "Sohbet ve bütün mesajları herkes için silinsin mi? Bu geri alınamaz.",
   "group_delete_yes": "Sil",
   "group_edit_members": "Üyeleri düzenle",
+  "group_everyone_word": "herkes",
   "group_heading_edit": "Grup sohbeti üyeleri",
   "group_leave": "Sohbetten ayrıl",
   "group_leave_words": "Bu grup sohbetinden ayrılırsanız onu artık göremezsiniz. Sahibi sizi yeniden ekleyebilir.",
@@ -25,11 +26,11 @@
   "group_no_people": "Sunucuda başka kişi yok; Ayarlar > Kişiler bölümünden kişi eklenebilir. Tek başınıza da botlarla grup kurabilirsiniz.",
   "group_owner": "sahibi",
   "group_panel_hint": "@Ad yazarsan o bot, @herkes yazarsan bütün botlar cevaplar. Kimseyi anmazsan yalnızca söyleyecek bir şeyi olan botlar cevaplar; botlar birbirine de @Ad ile sorabilir.",
-  "group_everyone_word": "herkes",
   "group_people": "Kişiler",
   "group_people_hint": "Sohbeti görür ve içine yazarlar; bot ekleyip çıkaramazlar.",
   "group_readonly": "Üyeleri yalnızca sohbeti kuran kişi değiştirir.",
   "group_save": "Kaydet",
+  "group_section_hint": "Seçtiğin botlarla aynı sohbette konuş; botlar birbirlerini de duyar.",
   "group_section_title": "Grup sohbetleri",
-  "group_section_hint": "Seçtiğin botlarla aynı sohbette konuş; botlar birbirlerini de duyar."
+  "group_start_over_words": "Botlar bu noktadan önce konuşulanları artık okumaz; yeni bir toplantı gibi baştan başlarlar. Mesajlar burada kalır."
 }

@@ -1546,7 +1546,7 @@ impl TimelineHost for Host {
         self.doings.words(session)
     }
     /// The bot at work leads the line under its turn, working; as the line fades out once the turn has ended, the bot
-    /// that ran it stays on it, glad when it answered.
+    /// that ran it stays on it, glad when it answered. Not where its name is over the turn already.
     fn working_lead(&self, _p: &Pal, session: &str) -> Option<El> {
         let live = self.store.live(session);
         let id = match live {
@@ -1556,6 +1556,11 @@ impl TimelineHost for Host {
                 _ => None,
             })?,
         };
+        // Where the turn already has its bot's face and name over it (a group, two bots, another bot's words), a
+        // second face on the line under it reads as another bot.
+        if self.store.chats().iter().find(|c| c.id == session).is_some_and(|c| c.group.is_some() || c.from_bot.is_some() || c.bot != id) {
+            return None;
+        }
         let bot = self.store.bots().iter().find(|b| b.id == id)?;
         Some(shell::working_face(self, bot, live.is_some()))
     }
