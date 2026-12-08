@@ -40,6 +40,7 @@ pub(crate) fn top(s: &Host, p: &Pal) -> Vec<El> {
     crate::skills::dialog(s, p);
     crate::chat_menu::log_dialog(s, p);
     crate::keys::dialog(s, p);
+    crate::new_bot::dialog(s, p);
     // Last, so a box that asks over another box is the one in front.
     asking(s, p);
     let mut out = LAYER.with(|l| std::mem::take(&mut *l.borrow_mut()));
@@ -578,9 +579,7 @@ fn group_menu(s: &Host, m: Menu, at: usize) -> Menu {
 /// A bot, a group chat with several bots, or a folder to keep bots in.
 fn new_items(m: Menu) -> Menu {
     m.item(item(t!("ui_new_bot"), &shell::PLUS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
-        s.menu = None;
-        s.open_new_bot();
-        tx.focus("bot-name-input", false);
+        s.open_new_bot_box(tx);
     }))
     .item(item(t!("ui_new_group_chat"), &shell::USERS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
         s.menu = None;

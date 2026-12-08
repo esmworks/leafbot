@@ -981,10 +981,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
                 .center()
                 .child(text(t!("shell_no_bots")).color(p.muted))
                 .child(button(p, "first-bot", t!("shell_first_bot"), Variant::Neutral, None, true).on_press_tx(
-                    |s: &mut Host, tx: &mut Tx| {
-                        s.open_new_bot();
-                        tx.focus("bot-name-input", false);
-                    },
+                    |s: &mut Host, tx: &mut Tx| s.open_new_bot_box(tx),
                 )),
         );
     } else if s.only_unread && !s.store.bots().iter().filter(live).any(|_| true) {

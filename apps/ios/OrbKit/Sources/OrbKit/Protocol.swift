@@ -2436,8 +2436,11 @@ public struct CreateBot: Codable, Sendable, Equatable {
     public var instructions: String?
     public var model: String?
     public var engine: String?
+    /// The bot sets itself up: its first turn starts at once, greets the person and asks what it is for, and it
+    /// writes its own description and instructions from the answers. Only for a bot made without instructions.
+    public var setUp: Bool?
 
-    public init(name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil) {
+    public init(name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, setUp: Bool? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2446,6 +2449,7 @@ public struct CreateBot: Codable, Sendable, Equatable {
         self.instructions = instructions
         self.model = model
         self.engine = engine
+        self.setUp = setUp
     }
 }
 

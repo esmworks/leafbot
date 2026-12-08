@@ -9,6 +9,10 @@ start.
 
 ### Changed
 
+- A new bot is made from a name and a face in a small box, and then sets itself up: its chat opens, it greets the
+  person, asks what it is for with choices drawn from what it knows of them, and writes its own description and
+  instructions from the answers. It may write them only while it has none, in its owner's chat. The page with every
+  field is still one press away in the box.
 - The plus at the top of the bot list opens a menu: a new bot, a new group chat or a new folder. A group chat could
   be started only from the group chats section, which shows once there is one, so nobody could start the first.
 - Panolar (dashboards) is gone, as apps do what it did and more. Each dashboard becomes an app of its bot's the next

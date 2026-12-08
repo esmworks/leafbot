@@ -3413,6 +3413,10 @@
             "null"
           ],
           "default": null
+        },
+        "setUp": {
+          "type": "boolean",
+          "description": "The bot sets itself up: its first turn starts at once, greets the person and asks what it is for, and it\nwrites its own description and instructions from the answers. Only for a bot made without instructions."
         }
       },
       "required": [

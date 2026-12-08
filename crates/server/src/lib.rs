@@ -51,6 +51,7 @@ pub mod run_place;
 pub mod runner;
 pub mod schedule;
 pub mod search;
+pub mod self_setup;
 pub mod tables;
 pub mod page_tables;
 pub mod table_routes;

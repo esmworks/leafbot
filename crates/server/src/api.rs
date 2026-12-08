@@ -334,8 +334,20 @@ fn own_group(app: &App, me: &Person, group: &Option<String>) -> Result<(), Failu
     }
 }
 
-async fn create_bot(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<CreateBot>) -> Result<Json<protocol::Created>, Failure> {
-    Ok(Json(make_bot(&app, &me, body(b)?).await?))
+async fn create_bot(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    headers: HeaderMap,
+    b: Body<CreateBot>,
+) -> Result<Json<protocol::Created>, Failure> {
+    let new = body(b)?;
+    let set_up = new.set_up && new.instructions.as_deref().is_none_or(|i| i.trim().is_empty());
+    let made = make_bot(&app, &me, new).await?;
+    if set_up {
+        let language = locale_of(&headers).english_name();
+        crate::self_setup::start(&app, &made.chat.id, &made.bot.name, &me.id, language).await?;
+    }
+    Ok(Json(made))
 }
 
 /// Checks a new bot's fields and makes it, with its first chat.

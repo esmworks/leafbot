@@ -624,6 +624,10 @@ pub struct CreateBot {
     pub model: Option<String>,
     #[serde(default)]
     pub engine: Option<String>,
+    /// The bot sets itself up: its first turn starts at once, greets the person and asks what it is for, and it
+    /// writes its own description and instructions from the answers. Only for a bot made without instructions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub set_up: bool,
 }
 
 /// Answer to `CreateBot`.

@@ -22,7 +22,7 @@ const GROUP_MAX: usize = 60;
 const DESCRIPTION_MAX: usize = 500;
 
 /// What the avatar becomes: the emoji written, else the face picked, else nothing.
-fn avatar_value(f: &BotPanel) -> String {
+pub(crate) fn avatar_value(f: &BotPanel) -> String {
     let emoji = f.emoji.text.trim();
     if !emoji.is_empty() {
         return emoji.to_owned();
@@ -30,12 +30,12 @@ fn avatar_value(f: &BotPanel) -> String {
     f.face.as_ref().map(|id| format!("object:{id}")).unwrap_or_default()
 }
 
-fn filled(text: &str) -> Option<String> {
+pub(crate) fn filled(text: &str) -> Option<String> {
     Some(text.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
 /// Why the page cannot be sent as it is, in the words shown to the person.
-fn check(f: &BotPanel) -> Result<(), String> {
+pub(crate) fn check(f: &BotPanel) -> Result<(), String> {
     if filled(&f.name.text).is_none() {
         return Err(t!("botpage_name_required").into());
     }
@@ -54,7 +54,7 @@ fn check(f: &BotPanel) -> Result<(), String> {
 }
 
 /// A new bot as the page has it; a folder still to be made is put in once it is.
-fn create_for(f: &BotPanel) -> protocol::CreateBot {
+pub(crate) fn create_for(f: &BotPanel) -> protocol::CreateBot {
     protocol::CreateBot {
         name: f.name.text.trim().to_owned(),
         group: f.group.clone(),
@@ -64,6 +64,7 @@ fn create_for(f: &BotPanel) -> protocol::CreateBot {
         instructions: filled(&f.instructions.text),
         model: filled(&f.model.text),
         engine: f.engine.clone(),
+        set_up: false,
     }
 }
 
@@ -244,6 +245,9 @@ impl Host {
     /// picked, so trying again does not make a second.
     pub(crate) fn refused(&mut self, why: String, folder: Option<String>) {
         self.bot_panel.busy = false;
+        if let Some(f) = &mut self.new_bot_box {
+            f.busy = false;
+        }
         if let Some(id) = folder {
             self.bot_panel.group = Some(id);
             self.bot_panel.new_group = TextEdit::new("");
@@ -607,8 +611,8 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
     .on_pick(|s: &mut Host, i, _: &mut Tx| s.bot_panel.avatar_tab = i)
     .build(ui::kit(p));
     let body = match f.avatar_tab {
-        0 => faces(p, f, color),
-        1 => shapes(p, f, color),
+        0 => faces(p, f, color, page_fields),
+        1 => shapes(p, f, color, page_fields),
         // Pictures and drawn-from-words faces need the server to keep an image, which it does not yet.
         2 => col()
             .key("upload")
@@ -639,15 +643,36 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
         .child(col().key("face-pick").grow(1.0).min_w(0.0).gap(12.0).child(tabs).child(body))
 }
 
+/// The page's own fields, for the pickers it shares with the new bot box.
+fn page_fields(s: &mut Host) -> &mut BotPanel {
+    &mut s.bot_panel
+}
+
+/// A figure or a drawn shape and its colour, for a box that makes a bot from a name and a face: the page's first two
+/// ways to give a face, picked as they are there. `get` names the fields they write to.
+pub(crate) fn face_picker(p: &Pal, f: &BotPanel, get: fn(&mut Host) -> &mut BotPanel) -> El {
+    let preview =
+        Bot { id: f.bot.clone(), avatar: filled(&avatar_value(f)), color: f.color.clone(), ..Default::default() };
+    let color = shell::bot_color(&preview);
+    let tabs = SegmentedControl::new(&[t!("botpage_tab_avatar"), t!("botpage_tab_shape")], Some(f.avatar_tab.min(1)))
+        .label(t!("botpage_tab_avatar"))
+        .as_tabs()
+        .fit()
+        .on_pick(move |s: &mut Host, i, _: &mut Tx| get(s).avatar_tab = i)
+        .build(ui::kit(p));
+    let body = if f.avatar_tab == 0 { faces(p, f, color, get) } else { shapes(p, f, color, get) };
+    col().key("face-pick").w_full().gap(12.0).items_center().child(tabs).child(body)
+}
+
 /// The figures a bot can be, seven to a row. Picking one gives the bot that figure's colour.
-fn faces(p: &Pal, f: &BotPanel, color: Color) -> El {
+fn faces(p: &Pal, f: &BotPanel, color: Color, get: fn(&mut Host) -> &mut BotPanel) -> El {
     let ids: Vec<&'static str> = crate::mascots::ids().collect();
-    col().key("faces-tab").w_full().gap(12.0).child(face_grid(p, f, color, "faces", &ids))
+    col().key("faces-tab").w_full().gap(12.0).child(face_grid(p, f, color, "faces", &ids, get))
 }
 
 /// The drawn shapes, whose eyes move wherever the bot is shown, then the colours they take; a figure keeps its own
 /// colour, so these are offered only here.
-fn shapes(p: &Pal, f: &BotPanel, color: Color) -> El {
+fn shapes(p: &Pal, f: &BotPanel, color: Color, get: fn(&mut Host) -> &mut BotPanel) -> El {
     let ids: Vec<&'static str> = shell::face_ids().collect();
     let mut colors = row().key("colors").w_full().flex_wrap().gaps(8.0, 8.0);
     for c in shell::COLORS {
@@ -662,14 +687,14 @@ fn shapes(p: &Pal, f: &BotPanel, color: Color) -> El {
                 .center()
                 .border(2.0, if on { p.text } else { Color::TRANSPARENT })
                 .child(el().key("dot").w(28.0).h(28.0).radius(14.0).fill(rune::color::hex(c).unwrap_or(Color::WHITE)))
-                .on_press(move |s: &mut Host| s.bot_panel.color = Some(c.to_owned())),
+                .on_press(move |s: &mut Host| get(s).color = Some(c.to_owned())),
         );
     }
-    col().key("shapes-tab").w_full().gap(12.0).child(face_grid(p, f, color, "shapes", &ids)).child(colors)
+    col().key("shapes-tab").w_full().gap(12.0).child(face_grid(p, f, color, "shapes", &ids, get)).child(colors)
 }
 
 /// Faces to pick from, seven to a row: a figure shows its picture, a drawn shape its outline in `color`.
-fn face_grid(p: &Pal, f: &BotPanel, color: Color, key: &str, ids: &[&'static str]) -> El {
+fn face_grid(p: &Pal, f: &BotPanel, color: Color, key: &str, ids: &[&'static str], get: fn(&mut Host) -> &mut BotPanel) -> El {
     const PER_ROW: usize = 7;
     const TILE: f32 = 54.0;
     let rows = ids.chunks(PER_ROW);
@@ -694,13 +719,14 @@ fn face_grid(p: &Pal, f: &BotPanel, color: Color, key: &str, ids: &[&'static str
                         None => icon(shell::face_icon(id), TILE - 12.0).color(color),
                     })
                     .on_press(move |s: &mut Host| {
-                        s.bot_panel.face = Some(id.to_owned());
+                        let f = get(s);
+                        f.face = Some(id.to_owned());
                         // Saved with the bot, for an app that draws its colour without knowing the figure. A drawn
                         // shape keeps the colour the bot has, which the row under the shapes changes.
                         if let Some(own) = crate::mascots::color(id) {
-                            s.bot_panel.color = Some(own.to_owned());
+                            f.color = Some(own.to_owned());
                         }
-                        s.bot_panel.emoji = TextEdit::new("");
+                        f.emoji = TextEdit::new("");
                     }),
             );
         }

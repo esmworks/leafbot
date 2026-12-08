@@ -163,10 +163,7 @@ impl Host {
     fn pick(&mut self, hit: Hit, tx: &mut Tx) {
         self.finder_open = false;
         match hit {
-            Hit::Command(Command::NewBot) => {
-                self.open_new_bot();
-                tx.focus("bot-name-input", false);
-            }
+            Hit::Command(Command::NewBot) => self.open_new_bot_box(tx),
             Hit::Command(Command::Shortcuts) => self.shortcuts_open = true,
             Hit::Command(Command::Light) => self.set_theme(false),
             Hit::Command(Command::Dark) => self.set_theme(true),

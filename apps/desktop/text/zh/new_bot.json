@@ -1,0 +1,6 @@
+{
+  "new_bot_all_settings": "全部设置",
+  "new_bot_hint": "创建后，机器人会先自我介绍，问你想用它做什么，再根据你的回答自行设置。",
+  "new_bot_name_placeholder": "名称",
+  "new_bot_title": "新建机器人"
+}

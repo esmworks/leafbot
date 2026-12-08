@@ -63,6 +63,7 @@ mod discover_skills;
 mod logos;
 mod library;
 mod mascots;
+mod new_bot;
 mod doing;
 mod find;
 mod group;
@@ -242,6 +243,8 @@ struct Host {
     finder_text_once: Option<String>,
     screen: panels::Screen,
     bot_panel: panels::BotPanel,
+    /// The box making a bot from a name and a face, while it is open.
+    new_bot_box: Option<panels::BotPanel>,
     settings: panels::Settings,
     /// The line a panel shows at its top: what was done, or why not.
     said: Option<String>,
@@ -446,6 +449,7 @@ impl Host {
             finder_text_once: None,
             screen: panels::Screen::Chat,
             bot_panel: Default::default(),
+            new_bot_box: None,
             settings: Default::default(),
             said: None,
             desk: computer::Desk::default(),
@@ -798,7 +802,7 @@ impl Host {
                             self.account_menu = true;
                             self.check_here();
                         }
-                        Some("new-bot") => self.open_new_bot(),
+                        Some("new-bot") => self.open_new_bot_box_unfocused(),
                         Some("group-new") => self.open_group_form(None),
                         Some("group-edit") => {
                             let chat = group::open(self).map(|c| c.id.clone());
@@ -859,8 +863,10 @@ impl Host {
                     let chat = made.chat.id.clone();
                     self.store.apply(ServerMsg::Bot { rev: 0, bot: made.bot });
                     self.store.apply(ServerMsg::Chat { rev: 0, chat: made.chat });
-                    // The new bot is met in its chat; its page is a press on its face away.
-                    if self.screen == panels::Screen::NewBot {
+                    // The new bot is met in its chat; its page is a press on its face away. One made from the box
+                    // is setting itself up there.
+                    let from_box = self.new_bot_box.take().is_some();
+                    if self.screen == panels::Screen::NewBot || from_box {
                         self.select(&chat);
                     }
                 }
