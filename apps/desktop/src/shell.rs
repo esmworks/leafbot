@@ -848,6 +848,12 @@ pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
         t!("shell_section_waiting").into(),
         s.store.bots().iter().filter(live).filter(|b| waits(b)).collect(),
     ));
+    // The person's own bots in no folder head their folders, under "Özel"; the folders follow it, then the bots
+    // shared with them. "Özel" needs no name when it is all there is.
+    let loose = s.in_order(s.store.bots().iter().filter(placed).filter(mine).filter(|b| grouped(b).is_none()).collect());
+    let shared = s.in_order(s.store.bots().iter().filter(placed).filter(|b| !mine(b)).collect());
+    let alone = groups.is_empty() && shared.is_empty();
+    sections.push((PRIVATE.into(), if alone { String::new() } else { t!("shell_section_private").into() }, loose));
     for g in groups {
         let bots: Vec<&Bot> = s
             .store
@@ -859,10 +865,6 @@ pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
             .collect();
         sections.push((g.id.clone(), g.name.clone(), s.in_order(bots)));
     }
-    let loose = s.in_order(s.store.bots().iter().filter(placed).filter(mine).filter(|b| grouped(b).is_none()).collect());
-    let shared = s.in_order(s.store.bots().iter().filter(placed).filter(|b| !mine(b)).collect());
-    let alone = sections.iter().all(|(_, _, b)| b.is_empty()) && shared.is_empty();
-    sections.push((PRIVATE.into(), if alone { String::new() } else { t!("shell_section_private").into() }, loose));
     sections.push(("shared".into(), t!("shell_section_shared").into(), shared));
     sections
 }
@@ -918,13 +920,16 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             continue;
         }
         if !name.is_empty() {
+            // A folder sits inside "Özel": its name stands in from the others, after a folder's mark.
             let mut heading = row()
                 .key(format!("section-{key}"))
-                .px(16.0)
+                .pl(if folder { 24.0 } else { 16.0 })
+                .pr(16.0)
                 .pt(12.0)
                 .pb(4.0)
                 .gap(6.0)
                 .center_y()
+                .children(folder.then(|| icon(&FOLDER, 14.0).color(p.muted)))
                 .child(text(name).font(style(13.0, 600.0)).color(p.muted).truncate())
                 .children((key == "waiting").then(|| {
                     el().key("waiting-count")
@@ -949,7 +954,8 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             rows = rows.child(bot_row(s, p, bot, spot.clone(), ids.get(i + 1).cloned()));
         }
         if let Some(spot) = &spot {
-            if ids.is_empty() {
+            // An empty "Özel" heads its folders with no box of its own unless a bot is on its way.
+            if ids.is_empty() && (folder || dragging) {
                 let words = if dragging { t!("shell_drop_here") } else { t!("shell_drag_here") };
                 rows = rows.child(drop_hint(p, &key, words));
             }
