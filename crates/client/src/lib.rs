@@ -216,6 +216,31 @@ impl Api {
         self.call(self.http.patch(self.url("/api/memory")).json(change)).await
     }
 
+    /// How the person's voice is turned into words.
+    pub async fn voice_settings(&self) -> anyhow::Result<protocol::VoiceSettings> {
+        self.call(self.http.get(self.url("/api/voice"))).await
+    }
+
+    pub async fn edit_voice_settings(&self, change: &protocol::EditVoiceSettings) -> anyhow::Result<protocol::VoiceSettings> {
+        self.call(self.http.patch(self.url("/api/voice")).json(change)).await
+    }
+
+    /// Whether the person chose a speech-to-text model.
+    pub async fn transcribe_available(&self) -> anyhow::Result<bool> {
+        Ok(self.call::<protocol::TranscribeAvailable>(self.http.get(self.url("/api/transcribe"))).await?.available)
+    }
+
+    /// The words of a recording (`mime` is its `audio/*` type), in `lang` (two letters) when the person's app knows it.
+    pub async fn transcribe(&self, audio: Vec<u8>, mime: &str, lang: Option<&str>) -> anyhow::Result<String> {
+        // Two letters only, so nothing needs escaping.
+        let path = match lang.filter(|l| l.len() == 2 && l.bytes().all(|b| b.is_ascii_alphabetic())) {
+            Some(lang) => format!("/api/transcribe?lang={lang}"),
+            None => "/api/transcribe".to_owned(),
+        };
+        let request = self.http.post(self.url(&path)).header("Content-Type", mime).body(audio);
+        Ok(self.call::<protocol::Transcript>(request).await?.text)
+    }
+
     pub async fn new_note(&self, bot: Option<&str>, note: &protocol::NewNote) -> anyhow::Result<protocol::Note> {
         let path = bot.map_or_else(|| "/api/notes".to_owned(), |b| format!("/api/bots/{b}/notes"));
         self.call(self.http.post(self.url(&path)).json(note)).await

@@ -53,6 +53,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/notes", get(bot_notes).post(new_bot_note))
         .route("/api/notes/{note}", axum::routing::patch(edit_note).delete(forget_note))
         .route("/api/memory", get(crate::memory_settings::get).patch(crate::memory_settings::edit))
+        .route("/api/voice", get(crate::voice_settings::get).patch(crate::voice_settings::edit))
+        .route("/api/transcribe", get(crate::transcribe::available).post(crate::transcribe::post))
         .route("/api/routines", get(list_routines))
         .route("/api/bots/{bot}/routines", post(new_routine))
         .route("/api/routines/{routine}", axum::routing::patch(edit_routine).delete(delete_routine))
@@ -1004,6 +1006,15 @@ pub(crate) async fn deliver_with(
         return Err(bad(Key::BotArchived));
     }
     let infos: Vec<protocol::FileInfo> = files.iter().map(|f| f.0.clone()).collect();
+    // A voice note is also given as the words said, saved with the message so the person sees them too. A message
+    // seen before (a retry) is not transcribed again, and a note that cannot be transcribed changes nothing.
+    let words;
+    let text = if files.iter().any(|f| crate::transcribe::is_voice_note(&f.0.name)) && !crate::chatapp_in::seen(app, &chat.id, nonce).await? {
+        words = crate::transcribe::with_lines(text, &crate::transcribe::voice_note_lines(app, &me.id, &files).await);
+        words.as_str()
+    } else {
+        text
+    };
     // The copies are made before the message is saved: once it is, a retry with the same nonce starts no turn.
     let handed = crate::files::hand_to_agent(app, &chat.bot.id, &me.id, &files).await?;
     // While a card waits, the turn waits on it: words written without files answer the card, not a new turn.

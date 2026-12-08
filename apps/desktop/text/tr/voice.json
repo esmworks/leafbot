@@ -1,0 +1,12 @@
+{
+  "voice_dictate": "Dikte et",
+  "voice_note": "Sesli not",
+  "voice_mic_denied": "Leaf Bot mikrofonu kullanamıyor. Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon bölümünden izin verip tekrar deneyin.",
+  "voice_failed": "Kayıt başarısız oldu: {{why}}",
+  "voice_nothing_heard": "Kayıtta söz duyulmadı.",
+  "voice_too_big": "Kayıt {{mb}} MB'tan büyük.",
+  "settings_voice_title": "Ses",
+  "settings_voice_model": "Konuşmayı yazıya çeviren model",
+  "settings_voice_model_hint": "Dikte ettiğinizi yazıya çevirir ve sesli notları bot için okur. Bir sağlayıcı ve model yazın: openai/gpt-4o-mini-transcribe, openai/whisper-1 ya da OpenAI uyumlu herhangi bir servis için custom/<model>. Kayıt, anahtarınızla o sağlayıcıya gönderilir. Boş olması kapalı demektir.",
+  "settings_voice_model_placeholder": "sağlayıcı/model, boşsa kapalı"
+}

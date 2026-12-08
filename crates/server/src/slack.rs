@@ -348,9 +348,14 @@ fn attachment(f: &Value) -> Option<Attachment> {
     if matches!(f["mode"].as_str(), Some("external" | "tombstone" | "hidden_by_limit")) {
         return None;
     }
+    let given = f["name"].as_str().or(f["title"].as_str()).unwrap_or("file");
+    let mime = f["mimetype"].as_str();
+    // A voice clip is named so that the message carries its words, which the person's speech-to-text model reads.
+    let clip = f["subtype"].as_str() == Some("slack_audio") || (given.starts_with("audio_message") && mime.is_some_and(|m| m.starts_with("audio/")));
+    let name = if clip { crate::transcribe::voice_name(f["id"].as_str().unwrap_or("clip"), mime, given) } else { given.to_owned() };
     Some(Attachment {
-        name: f["name"].as_str().or(f["title"].as_str()).unwrap_or("file").to_owned(),
-        mime: f["mimetype"].as_str().map(str::to_owned),
+        name,
+        mime: mime.map(str::to_owned),
         size: f["size"].as_u64(),
         url: f["url_private_download"].as_str().or(f["url_private"].as_str())?.to_owned(),
     })
@@ -447,5 +452,18 @@ mod tests {
         assert_eq!(attachment(&f).unwrap().url, "https://files.slack.com/a");
         assert!(attachment(&json!({ "name": "x", "mode": "external", "url_private": "https://x" })).is_none());
         assert!(attachment(&json!({ "name": "x" })).is_none());
+    }
+
+    #[test]
+    fn a_voice_clip_is_named_as_a_voice_note() {
+        let clip = json!({ "id": "F9", "name": "audio_message.m4a", "subtype": "slack_audio", "mimetype": "audio/mp4", "url_private": "https://files.slack.com/c" });
+        assert_eq!(attachment(&clip).unwrap().name, "voice-F9.m4a");
+        let by_name = json!({ "id": "F8", "name": "audio_message.webm", "mimetype": "audio/webm", "url_private": "https://files.slack.com/c" });
+        assert_eq!(attachment(&by_name).unwrap().name, "voice-F8.webm");
+        // An audio file someone shared on purpose, or a file that only has the clip's name, stays as it is.
+        let song = json!({ "id": "F7", "name": "song.mp3", "mimetype": "audio/mpeg", "url_private": "https://files.slack.com/c" });
+        assert_eq!(attachment(&song).unwrap().name, "song.mp3");
+        let odd = json!({ "id": "F6", "name": "audio_message.pdf", "mimetype": "application/pdf", "url_private": "https://files.slack.com/c" });
+        assert_eq!(attachment(&odd).unwrap().name, "audio_message.pdf");
     }
 }

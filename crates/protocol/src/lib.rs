@@ -884,6 +884,37 @@ pub struct EditMemorySettings {
     pub review_every: Option<u32>,
 }
 
+/// `GET /api/voice` and `PATCH /api/voice`: how the person's voice is turned into words, for the person alone.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceSettings {
+    /// `provider/model` of the speech-to-text model; empty is off. The recording is sent to that provider, with the
+    /// person's key for it.
+    pub transcription: String,
+}
+
+/// `PATCH /api/voice`: only what is given changes.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditVoiceSettings {
+    #[serde(default)]
+    pub transcription: Option<String>,
+}
+
+/// `GET /api/transcribe`: whether the person has chosen a speech-to-text model, so an app can show dictation.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscribeAvailable {
+    pub available: bool,
+}
+
+/// `POST /api/transcribe`: what was said in the recording.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Transcript {
+    pub text: String,
+}
+
 /// A model provider the person can give a key for, in `GET /api/providers`. The key itself is never sent back.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -1631,6 +1662,10 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditNote>();
     generator.subschema_for::<MemorySettings>();
     generator.subschema_for::<EditMemorySettings>();
+    generator.subschema_for::<VoiceSettings>();
+    generator.subschema_for::<EditVoiceSettings>();
+    generator.subschema_for::<TranscribeAvailable>();
+    generator.subschema_for::<Transcript>();
     generator.subschema_for::<NewRoutine>();
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();

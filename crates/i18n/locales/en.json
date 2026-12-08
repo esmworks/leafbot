@@ -440,5 +440,10 @@
   "trouble_overloaded": "the model is overloaded",
   "trouble_model_gone": "the model is not available",
   "fallback_unavailable": "The fallback model {model} could not be used: {why}",
-  "fallback_also_failed": "{why}\n\nThe fallback model {model} was tried and failed too: {fallback}"
+  "fallback_also_failed": "{why}\n\nThe fallback model {model} was tried and failed too: {fallback}",
+  "voice_transcription_model": "The speech-to-text model must be a provider and a model, like openai/gpt-4o-mini-transcribe, from a provider that serves audio transcription.",
+  "transcribe_off": "Choose a speech-to-text model in the voice settings first.",
+  "transcribe_audio_only": "The recording must be audio.",
+  "transcribe_too_large": "A recording is at most {mb} MB.",
+  "transcribe_failed": "The recording could not be turned into text: {why}"
 }

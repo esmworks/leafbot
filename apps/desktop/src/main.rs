@@ -74,6 +74,7 @@ mod panels;
 mod places;
 mod settings;
 mod memory_settings;
+mod voice;
 mod tables;
 mod palette;
 mod focus;
@@ -257,6 +258,8 @@ struct Host {
     /// The box making a bot from a name and a face, while it is open.
     new_bot_box: Option<panels::BotPanel>,
     settings: panels::Settings,
+    /// Recording in the composer, and the speech-to-text model.
+    voice: voice::Voice,
     /// The line a panel shows at its top: what was done, or why not.
     said: Option<String>,
     /// The bots' computers: the screen this window shows, and whether it fills the window.
@@ -465,6 +468,7 @@ impl Host {
             bot_panel: Default::default(),
             new_bot_box: None,
             settings: Default::default(),
+            voice: Default::default(),
             said: None,
             desk: computer::Desk::default(),
             keys: keys::Keys::default(),
@@ -1161,7 +1165,7 @@ impl Host {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
-                    panels::Tab::Memory => f.memory.is_some(),
+                    panels::Tab::Memory => f.memory.is_some() && self.voice.settings.is_some(),
                     panels::Tab::Subscriptions => f.subs.list.is_some(),
                     panels::Tab::Connection => f.here_running.is_some(),
                     _ => true,
@@ -1642,6 +1646,12 @@ impl ComposerHost for Host {
         &mut self.edit
     }
     fn composer_send(&mut self, tx: &mut Tx) {
+        // Send while dictating ends the dictation; its words land in the draft, and Send sends them next.
+        if self.voice.dictating() {
+            self.voice_finish();
+            tx.instant();
+            return;
+        }
         let typed = self.edit.text.trim().to_owned();
         if typed.is_empty() && self.files.is_empty() {
             return;
@@ -1680,6 +1690,15 @@ impl ComposerHost for Host {
     }
     fn composer_has_extra_payload(&self) -> bool {
         !self.files.is_empty()
+    }
+    fn composer_dictating(&self) -> bool {
+        self.voice.dictating()
+    }
+    fn composer_toolbar_items(&self, p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
+        let mut items = vec![session_view::composer::attach_button::<Self>(p)];
+        items.extend(voice::buttons(self, p));
+        items.push(rune::spacer().key("room").h(28.0).min_w(0.0));
+        items
     }
     fn composer_placeholder(&self) -> String {
         if self.edit.is_secure() {
@@ -1751,6 +1770,7 @@ fn setup(s: &mut Host, waker: Waker) {
     s.waker = Some(waker.clone());
     opencode_feature_find::setup(s, waker.clone());
     s.start_updates();
+    s.load_voice_settings();
     let api = s.api.clone();
     s.spawn(async move {
         loop {
@@ -2130,6 +2150,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= doing::poll(s, now, tx);
+    changed |= s.voice_poll(now, tx);
     let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
     // `session_view::poll` step by step, to ask for motion right after the timeline paces the text in by a
     // step, which would jump otherwise, and before the steps that may snap their own change (a diagram
