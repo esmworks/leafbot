@@ -87,6 +87,7 @@ mod leafbot;
 mod tunnel;
 mod shell;
 mod skills;
+mod spaces;
 mod subscriptions;
 mod slash;
 mod system_open;
@@ -218,6 +219,8 @@ struct Host {
     view: ViewState,
     /// Choices kept on this computer: chat width, send key, sidebar density, zoom.
     prefs: prefs::Prefs,
+    /// The people on this computer whose list shows the team's side, by their id on the server.
+    team_side: Vec<String>,
     dark: bool,
     /// The look follows the computer's light or dark setting, over `dark`.
     follow_system: bool,
@@ -431,6 +434,7 @@ impl Host {
             dock: Dock::default(),
             view: ViewState::default(),
             prefs,
+            team_side: spaces::load_team_side(),
             dark: match arg("--theme") {
                 Some(theme) => theme != "light",
                 None => settings::saved_theme() != Some("light".into()),
@@ -606,6 +610,7 @@ impl Host {
 
     /// Shows `chat`; a draft and its files belong to the chat they were written in, so they go.
     pub(crate) fn select(&mut self, chat: &str) {
+        self.follow_chat_side(chat);
         self.chat_chosen = true;
         self.mark_seen();
         // Opening any chat leaves the one between two bots; `open_between` sets it again after this. Nor does a

@@ -218,6 +218,10 @@ impl Host {
         let me = self.me.as_ref().map(|m| m.id.as_str());
         let mine = bot.owner.as_deref().is_none_or(|o| Some(o) == me);
         let mut change = update_for(f, bot, mine);
+        // Into or out of a team space goes only through its question, asked when the place was chosen.
+        if change.group.as_deref().is_some_and(|to| self.crosses_space(bot, to)) {
+            change.group = None;
+        }
         let new_group = new_group.filter(|_| mine);
         if change == protocol::UpdateBot::default() && new_group.is_none() {
             self.said = Some(t!("botpage_nothing_changed").into());
@@ -738,7 +742,10 @@ fn face_grid(p: &Pal, f: &BotPanel, color: Color, key: &str, ids: &[&'static str
 /// Where the bot sits in the list: a group or none, or a new one named in a box from the menu's last entry and made
 /// when the page is saved.
 fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
-    let groups = s.store.groups();
+    // The folders, and the team spaces the person may put this bot in; a bot still to be made starts outside them.
+    let bot = s.store.bots().iter().find(|b| b.id == f.bot);
+    let groups: Vec<&protocol::Group> =
+        s.store.groups().iter().filter(|g| bot.map_or(g.kind.is_none(), |b| s.may_move_to(b, &g.id))).collect();
     let waiting = filled(&f.new_group.text);
     let mut options = vec![t!("botpage_place_private").to_owned()];
     options.extend(groups.iter().map(|g| g.name.clone()));
@@ -768,7 +775,22 @@ fn place(s: &Host, p: &Pal, f: &BotPanel) -> El {
                 return;
             }
             s.bot_panel.new_group = TextEdit::new("");
-            s.bot_panel.group = s.store.groups().iter().find(|g| g.name == chosen).map(|g| g.id.clone());
+            let bot = s.store.bots().iter().find(|b| b.id == s.bot_panel.bot);
+            s.bot_panel.group = s
+                .store
+                .groups()
+                .iter()
+                .filter(|g| bot.map_or(g.kind.is_none(), |b| s.may_move_to(b, &g.id)))
+                .find(|g| g.name == chosen)
+                .map(|g| g.id.clone());
+            // Into or out of a team space opens the bot to people or closes it to them: asked now, and done at once.
+            let to = s.bot_panel.group.clone();
+            if let Some(b) = s.store.bots().iter().find(|b| b.id == s.bot_panel.bot)
+                && s.crosses_space(b, to.as_deref().unwrap_or(""))
+            {
+                let id = b.id.clone();
+                s.ask_move(id, to);
+            }
         });
     let mut trigger = el();
     ui::mount(p, |k, layer| trigger = select.build(k, layer));

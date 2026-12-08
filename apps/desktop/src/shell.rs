@@ -8,6 +8,7 @@
 //! `THIRD_PARTY_NOTICES.md`. Faces are drawn flat: an outline in a 100 by 100 box with two pill eyes.
 
 use crate::places::{DropAt, Dragged, PRIVATE, Spot};
+use crate::spaces::Side;
 use crate::text::t;
 use crate::{Host, group, panels, ui};
 use protocol::{Author, Bot, Chat, ChatMessage};
@@ -825,44 +826,42 @@ fn chat_to_open(chats: &[&Chat], unread: impl Fn(&str) -> bool, now: i64) -> Opt
 // ---------------------------------------------------------------------------------------------------------------
 // The left column
 
-/// The list's sections as shown, in order: waiting bots first, then the folders, the person's own and those shared
-/// with them, each narrowed by the search and the unread switch.
+/// The list's sections as shown, in order: waiting bots first, then the team spaces, the folders, the person's own and
+/// those shared with them, each narrowed by the search and the unread switch. With the list on one side ("Ben" or
+/// "Takım"), the other side's sections and bots are left out.
 pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
-    let me = s.me.as_ref().map(|m| m.id.as_str());
-    let mine = |b: &&Bot| b.owner.as_deref().is_none_or(|o| Some(o) == me);
     let wanted = s.bot_search.as_ref().map(|e| e.text.trim().to_lowercase()).filter(|q| !q.is_empty());
+    let side = s.shown_side();
     let live = |b: &&Bot| {
         b.archived != Some(true)
             && wanted.as_ref().is_none_or(|q| b.name.to_lowercase().contains(q.as_str()))
             && (!s.only_unread || s.bot_unread(&b.id))
+            && side.is_none_or(|x| s.side_of(b) == x)
     };
+    let on = |x: Side| side.is_none_or(|y| y == x);
     let groups = s.store.groups();
-    let grouped = |b: &Bot| b.group.clone().filter(|g| groups.iter().any(|x| x.id == *g));
     let mut sections: Vec<(String, String, Vec<&Bot>)> = Vec::new();
     // A bot that waits for an answer leaves its place for the top of the list.
     let waits = |b: &Bot| s.waiting(&b.id).is_some();
     // So does a pinned bot, for the faces above the sections.
     let placed = |b: &&Bot| live(b) && !waits(b) && !s.is_pinned(&b.id);
+    let in_section = |key: &str| s.in_order(s.store.bots().iter().filter(placed).filter(|b| s.section_of(b) == key).collect());
     sections.push((
         "waiting".into(),
         t!("shell_section_waiting").into(),
         s.store.bots().iter().filter(live).filter(|b| waits(b)).collect(),
     ));
-    for g in groups {
-        let bots: Vec<&Bot> = s
-            .store
-            .bots()
-            .iter()
-            .filter(placed)
-            .filter(mine)
-            .filter(|b| grouped(b).as_deref() == Some(g.id.as_str()))
-            .collect();
-        sections.push((g.id.clone(), g.name.clone(), s.in_order(bots)));
+    let spaces = groups.iter().filter(|g| g.kind.is_some() && on(Side::Team) && s.lists_space(g));
+    let folders = groups.iter().filter(|g| g.kind.is_none() && on(Side::Me));
+    for g in spaces.chain(folders) {
+        sections.push((g.id.clone(), g.name.clone(), in_section(&g.id)));
     }
-    let loose = s.in_order(s.store.bots().iter().filter(placed).filter(mine).filter(|b| grouped(b).is_none()).collect());
-    let shared = s.in_order(s.store.bots().iter().filter(placed).filter(|b| !mine(b)).collect());
+    let loose = if on(Side::Me) { in_section(PRIVATE) } else { Vec::new() };
+    let shared = if on(Side::Team) { in_section("shared") } else { Vec::new() };
     let alone = sections.iter().all(|(_, _, b)| b.is_empty()) && shared.is_empty();
-    sections.push((PRIVATE.into(), if alone { String::new() } else { t!("shell_section_private").into() }, loose));
+    if on(Side::Me) {
+        sections.push((PRIVATE.into(), if alone { String::new() } else { t!("shell_section_private").into() }, loose));
+    }
     sections.push(("shared".into(), t!("shell_section_shared").into(), shared));
     sections
 }
@@ -870,6 +869,7 @@ pub(crate) fn sections(s: &Host) -> Vec<(String, String, Vec<&Bot>)> {
 /// The pinned bots as the faces at the top show them: those the list's search and unread switch leave, in the
 /// person's order, without those waiting for an answer, which head the list instead.
 pub(crate) fn pinned_bots(s: &Host) -> Vec<&Bot> {
+    let side = s.shown_side();
     let wanted = s.bot_search.as_ref().map(|e| e.text.trim().to_lowercase()).filter(|q| !q.is_empty());
     let shown = s.store.bots().iter().filter(|b| {
         b.archived != Some(true)
@@ -877,6 +877,7 @@ pub(crate) fn pinned_bots(s: &Host) -> Vec<&Bot> {
             && s.waiting(&b.id).is_none()
             && wanted.as_ref().is_none_or(|q| b.name.to_lowercase().contains(q.as_str()))
             && (!s.only_unread || s.bot_unread(&b.id))
+            && side.is_none_or(|x| s.side_of(b) == x)
     });
     s.in_order(shown.collect())
 }
@@ -898,7 +899,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             && (!s.only_unread || s.bot_unread(&b.id))
     };
     let groups = s.store.groups();
-    let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0);
+    let mut list = col().key("sidebar-list").w_full().px(8.0).pb(12.0).children(crate::spaces::switch(s, p));
     let sections = sections(s);
     let dragging = s.dragging.is_some();
     let narrowed = !s.drag_on();
@@ -907,7 +908,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         // A section a bot can be dropped in; the waiting and shared ones are not the person's to arrange.
         let spot = (folder || key == PRIVATE).then(|| Spot::Section(key.clone()));
         // An empty folder stays, to drop bots in; "Özel" shows empty only while a bot is dragged or beside folders.
-        let keep = !narrowed && (folder || (key == PRIVATE && (dragging || !groups.is_empty())));
+        let keep = !narrowed && (folder || (key == PRIVATE && (dragging || groups.iter().any(|g| g.kind.is_none()))));
         if bots.is_empty() && !keep {
             if key == "waiting" {
                 list = list.child(pinned_area(s, p));
@@ -966,7 +967,9 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
         }
     }
     // The group chats come under the bots.
-    list = list.children(group::section(s, p));
+    if s.shown_side() != Some(Side::Me) {
+        list = list.children(group::section(s, p));
+    }
     let any = s.store.bots().iter().any(|b| b.archived != Some(true));
     if !any {
         list = list.child(

@@ -157,7 +157,7 @@ impl Prefs {
 
 /// Next to the saved theme in the app's own data folder. `--prefs <file>` reads and writes another,
 /// so a scripted run does not change the choices of the person using the app.
-fn file() -> PathBuf {
+pub(crate) fn file() -> PathBuf {
     let args: Vec<String> = std::env::args().collect();
     match args.windows(2).find_map(|w| match w {
         [flag, path] if flag == "--prefs" => Some(path),

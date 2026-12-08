@@ -818,7 +818,8 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
                     .on_press(|s: &mut Host| s.add_group()),
             ),
     ];
-    for g in s.store.groups() {
+    let folders: Vec<&protocol::Group> = s.store.groups().iter().filter(|g| g.kind.is_none()).collect();
+    for g in folders.iter().copied() {
         let n = s
             .store
             .bots()
@@ -844,7 +845,7 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
             )],
         ));
     }
-    if s.store.groups().is_empty() {
+    if folders.is_empty() {
         rows.push(empty(p, "groups-none", t!("settings_groups_none")));
     }
     // An archived bot is out of the list but keeps everything; here it comes back.
@@ -869,6 +870,7 @@ fn groups(s: &Host, p: &Pal) -> Vec<El> {
         gone.push(empty(p, "archived-none", t!("settings_archived_none")));
     }
     vec![
+        crate::spaces::settings_card(s, p),
         card(
             p,
             "groups",

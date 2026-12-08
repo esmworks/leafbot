@@ -1,5 +1,5 @@
-//! Where bots sit in the person's sidebar: pinned among the large faces at the top, or in a section (a folder or
-//! "Özel"), in the person's own order. "Sabitle" and a dropped drag move a bot: on screen at once, then on the
+//! Where bots sit in the person's sidebar: pinned among the large faces at the top, or in a section (a team space, a
+//! folder or "Özel"), in the person's own order. "Sabitle" and a dropped drag move a bot: on screen at once, then on the
 //! server, which keeps the order per person so the phone and another computer show the same.
 
 use crate::Host;
@@ -41,29 +41,23 @@ impl Host {
         bots
     }
 
-    /// The folder `bot` is in, if it still exists.
-    fn folder_of(&self, bot: &Bot) -> Option<String> {
-        bot.group.clone().filter(|g| self.store.groups().iter().any(|x| &x.id == g))
-    }
-
     /// The bots in `spot`, in order, `except` left out: what a drop there renumbers.
     fn members(&self, spot: &Spot, except: &str) -> Vec<String> {
         let bots = self.store.bots().iter().filter(|b| b.archived != Some(true) && b.id != except).filter(|b| match spot {
             Spot::Pinned => self.is_pinned(&b.id),
-            Spot::Section(key) => {
-                !self.is_pinned(&b.id)
-                    && self.can_change(b)
-                    && self.folder_of(b).as_deref().unwrap_or(PRIVATE) == key.as_str()
-            }
+            Spot::Section(key) => !self.is_pinned(&b.id) && self.section_of(b) == *key,
         });
         self.in_order(bots.collect()).into_iter().map(|b| b.id.clone()).collect()
     }
 
-    /// Whether `bot` may go to `spot`. Anyone pins a bot they see; only its owner moves it between sections, and a
-    /// bot shared with the person has no section of theirs to go to.
+    /// Whether `bot` may go to `spot`. Anyone pins a bot they see and orders the bots of a section they see; moving
+    /// one to another section follows who may place it there.
     pub(crate) fn may_put(&self, bot: &str, spot: &Spot) -> bool {
         let Some(b) = self.store.bots().iter().find(|b| b.id == bot) else { return false };
-        *spot == Spot::Pinned || self.can_change(b)
+        match spot {
+            Spot::Pinned => true,
+            Spot::Section(key) => self.may_move_to(b, key),
+        }
     }
 
     /// Whether the list may be dragged now: not while it is narrowed, where an order could not be shown whole.
@@ -71,7 +65,8 @@ impl Host {
         !self.only_unread && self.bot_search.as_ref().is_none_or(|e| e.text.trim().is_empty())
     }
 
-    /// Puts `bot` in `spot`, before `before` or last. A section that is not its own moves it into that folder.
+    /// Puts `bot` in `spot`, before `before` or last. A section that is not its own moves it into that folder; into or
+    /// out of a team space it is asked about first, since that opens the bot to people or closes it to them.
     pub(crate) fn put_bot(&mut self, bot: String, spot: Spot, before: Option<String>) {
         self.menu = None;
         self.drop_at = None;
@@ -85,7 +80,10 @@ impl Host {
         }
         if let Spot::Section(key) = &spot {
             let to = (key != PRIVATE).then(|| key.clone());
-            if to != self.folder_of(&b) {
+            if *key != self.section_of(&b) {
+                if self.space_of(&b).is_some() || to.as_deref().is_some_and(|t| self.store.groups().iter().any(|g| g.id == t && g.kind.is_some())) {
+                    return self.ask_move(bot, to);
+                }
                 self.store.apply(ServerMsg::Bot { rev: 0, bot: Bot { group: to.clone(), ..b.clone() } });
                 let api = self.api.clone();
                 let (id, change) = (bot.clone(), UpdateBot { group: Some(to.unwrap_or_default()), ..Default::default() });
@@ -115,8 +113,8 @@ impl Host {
     pub(crate) fn toggle_pin(&mut self, bot: String) {
         if self.is_pinned(&bot) {
             let Some(b) = self.store.bots().iter().find(|b| b.id == bot).cloned() else { return };
-            if self.can_change(&b) {
-                let key = self.folder_of(&b).unwrap_or_else(|| PRIVATE.into());
+            let key = self.section_of(&b);
+            if key != "shared" {
                 self.put_bot(bot, Spot::Section(key), None);
             } else {
                 self.menu = None;

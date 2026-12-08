@@ -86,6 +86,8 @@ pub(crate) enum NameFor {
     NewFolder(Option<String>),
     /// A new folder for the bot page's place, made when the page is saved.
     PageFolder,
+    /// A new team space.
+    NewSpace,
 }
 
 /// What a yes in the box does.
@@ -94,6 +96,10 @@ pub(crate) enum YesFor {
     /// Delete a group chat for everyone (its owner), or leave it (a member).
     LeaveGroupChat(String),
     DeleteGroup(String),
+    /// Move a bot into a space or out of one, which opens it to people or closes it to them.
+    MoveBot(String, Option<String>),
+    /// Leave a team space.
+    LeaveSpace(String),
     DeleteRoutine(String),
     /// A routine's outside address, made anew so the old one stops working.
     RenewWebhook(String),
@@ -266,7 +272,7 @@ impl Host {
         self.chats_of(bot).into_iter().filter(|c| self.unread(&c.id)).map(|c| c.id.clone()).collect()
     }
 
-    fn mark_read(&mut self, bots: &[String]) {
+    pub(crate) fn mark_read(&mut self, bots: &[String]) {
         self.menu = None;
         for bot in bots {
             for chat in self.chats_of(bot).into_iter().map(|c| c.id.clone()).collect::<Vec<_>>() {
@@ -310,8 +316,8 @@ impl Host {
         let (pa, pb) =
             if a.position == b.position { (b.position + by as i64, a.position) } else { (b.position, a.position) };
         self.act(async move {
-            let one = protocol::EditGroup { name: None, position: Some(pa) };
-            let two = protocol::EditGroup { name: None, position: Some(pb) };
+            let one = protocol::EditGroup { position: Some(pa), ..Default::default() };
+            let two = protocol::EditGroup { position: Some(pb), ..Default::default() };
             Ok(Loaded::Groups(vec![api.edit_group(&a.id, &one).await?, api.edit_group(&b.id, &two).await?]))
         });
     }
@@ -329,9 +335,10 @@ impl Host {
                 self.change_bot(id, protocol::UpdateBot { name: Some(name), ..Default::default() });
             }
             NameFor::RenameGroup(id) => self.act(async move {
-                let group = api.edit_group(&id, &protocol::EditGroup { name: Some(name), position: None }).await?;
+                let group = api.edit_group(&id, &protocol::EditGroup { name: Some(name), ..Default::default() }).await?;
                 Ok(Loaded::Groups(vec![group]))
             }),
+            NameFor::NewSpace => self.new_space(name),
             NameFor::PageFolder => {
                 self.bot_panel.new_group = TextEdit::new(&name);
                 self.bot_panel.group = None;
@@ -354,6 +361,8 @@ impl Host {
         let Some(Ask::Yes { then, .. }) = self.asking.take() else { return };
         let api = self.api.clone();
         match then {
+            YesFor::MoveBot(bot, to) => self.move_to(bot, to),
+            YesFor::LeaveSpace(id) => self.leave_space(id),
             YesFor::DeleteGroup(id) => self.act(async move {
                 api.delete_group(&id).await?;
                 Ok(Loaded::GroupGone(id))
@@ -410,7 +419,7 @@ impl Host {
 // ---------------------------------------------------------------------------------------------------------------
 // Menus
 
-fn item(label: &str, what: &'static rune::Icon) -> MenuItem {
+pub(crate) fn item(label: &str, what: &'static rune::Icon) -> MenuItem {
     MenuItem::new(label.to_owned()).icon(what)
 }
 
@@ -422,7 +431,7 @@ fn menu(s: &Host, p: &Pal) {
         MenuFor::Bot(id) => s.store.bots().iter().find(|b| &b.id == id).map(|b| bot_menu(s, base, b, open.sub)),
         MenuFor::Group(id) => s.store.groups().iter().position(|g| &g.id == id).map(|at| group_menu(s, base, at)),
         MenuFor::List => Some(list_menu(s, base)),
-        MenuFor::New => Some(new_items(base)),
+        MenuFor::New => Some(new_items(s, base)),
     };
     if let Some(m) = built {
         mount(p, |k, layer| {
@@ -441,40 +450,35 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
     } else {
         m.item(item(t!("ui_pin"), &shell::PIN).on_select(move |s: &mut Host| s.toggle_pin(i.clone())))
     };
+    // Where the bot may go: the person's own list and folders for their own bot, and the spaces they may put it in.
+    let here = s.section_of(bot);
+    let mut places = Vec::new();
     if mine {
-        let here = bot.group.clone().filter(|g| s.store.groups().iter().any(|x| &x.id == g));
-        let mut places = Vec::new();
         let i = id.clone();
+        let on = here == crate::places::PRIVATE;
+        places.push(MenuEntry::item(MenuItem::new(t!("ui_private")).checked(on).disabled(on).on_select(move |s: &mut Host| s.ask_move(i.clone(), None))));
+    }
+    for g in s.store.groups().iter().filter(|g| s.may_move_to(bot, &g.id)) {
+        let (i, to) = (id.clone(), g.id.clone());
+        let on = here == g.id;
+        let mark = if g.kind.is_some() { &shell::USERS } else { &shell::FOLDER };
         places.push(MenuEntry::item(
-            MenuItem::new(t!("ui_private"))
-                .checked(here.is_none())
-                .disabled(here.is_none())
-                .on_select(move |s: &mut Host| s.move_to(i.clone(), None)),
+            MenuItem::new(g.name.clone()).icon(mark).checked(on).disabled(on).on_select(move |s: &mut Host| s.ask_move(i.clone(), Some(to.clone()))),
         ));
-        for g in s.store.groups() {
-            let (i, to) = (id.clone(), g.id.clone());
-            let on = here.as_deref() == Some(g.id.as_str());
-            places.push(MenuEntry::item(
-                MenuItem::new(g.name.clone())
-                    .icon(&shell::FOLDER)
-                    .checked(on)
-                    .disabled(on)
-                    .on_select(move |s: &mut Host| s.move_to(i.clone(), Some(to.clone()))),
-            ));
-        }
+    }
+    if mine {
         places.push(MenuEntry::Separator);
         let i = id.clone();
         places.push(MenuEntry::item(item(t!("ui_new_folder_ellipsis"), &shell::FOLDER_PLUS).on_select_tx(
             move |s: &mut Host, tx: &mut Tx| s.ask_name(t!("ui_new_folder"), "", NameFor::NewFolder(Some(i.clone())), tx),
         )));
-        m = m
-            .item(item(t!("ui_move_to"), &shell::FOLDER_INPUT).submenu(places, sub).on_submenu(
-                |s: &mut Host, open: bool| {
-                    if let Some(m) = &mut s.menu {
-                        m.sub = open;
-                    }
-                },
-            ));
+    }
+    if places.len() > 1 || (places.len() == 1 && !mine) {
+        m = m.item(item(t!("ui_move_to"), &shell::FOLDER_INPUT).submenu(places, sub).on_submenu(|s: &mut Host, open: bool| {
+            if let Some(m) = &mut s.menu {
+                m.sub = open;
+            }
+        }));
     }
     m = m.separator();
     let i = id.clone();
@@ -541,6 +545,9 @@ fn bot_menu(s: &Host, m: Menu, bot: &Bot, sub: bool) -> Menu {
 fn group_menu(s: &Host, m: Menu, at: usize) -> Menu {
     let groups = s.store.groups();
     let Some(g) = groups.get(at) else { return m };
+    if g.kind.is_some() {
+        return crate::spaces::space_menu(s, m, g);
+    }
     let (id, name) = (g.id.clone(), g.name.clone());
     let bots = s.bots_in(Some(&id));
     let unread = bots.iter().any(|b| !s.unread_chats(b).is_empty());
@@ -576,9 +583,9 @@ fn group_menu(s: &Host, m: Menu, at: usize) -> Menu {
     }))
 }
 
-/// A bot, a group chat with several bots, or a folder to keep bots in.
-fn new_items(m: Menu) -> Menu {
-    m.item(item(t!("ui_new_bot"), &shell::PLUS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
+/// A bot, a group chat with several bots, a folder to keep bots in, or for the owner and the admins a team space.
+fn new_items(s: &Host, m: Menu) -> Menu {
+    let m = m.item(item(t!("ui_new_bot"), &shell::PLUS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
         s.open_new_bot_box(tx);
     }))
     .item(item(t!("ui_new_group_chat"), &shell::USERS).on_select_tx(|s: &mut Host, tx: &mut Tx| {
@@ -589,13 +596,20 @@ fn new_items(m: Menu) -> Menu {
     .item(
         item(t!("ui_new_folder"), &shell::FOLDER_PLUS)
             .on_select_tx(|s: &mut Host, tx: &mut Tx| s.ask_name(t!("ui_new_folder"), "", NameFor::NewFolder(None), tx)),
+    );
+    if !s.manages() {
+        return m;
+    }
+    m.item(
+        item(t!("spaces_new"), &shell::USERS)
+            .on_select_tx(|s: &mut Host, tx: &mut Tx| s.ask_name(t!("spaces_new"), "", NameFor::NewSpace, tx)),
     )
 }
 
 fn list_menu(s: &Host, m: Menu) -> Menu {
     let bots: Vec<String> = s.store.bots().iter().filter(|b| b.archived != Some(true)).map(|b| b.id.clone()).collect();
     let unread = bots.iter().any(|b| !s.unread_chats(b).is_empty());
-    new_items(m)
+    new_items(s, m)
     .separator()
     .item(
         item(t!("ui_mark_all_read"), &shell::MAIL_OPEN)

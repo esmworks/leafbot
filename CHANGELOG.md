@@ -52,6 +52,13 @@ come over is listed when the import ends.
 
 ### Added
 
+- Team spaces: the owner and the admins make spaces whose bots their members use, and say who sees each one (open:
+  anyone joins; closed: anyone asks to join; secret: only its members know of it) and whether members may change its
+  bots or only talk with them. A bot's owner puts it in a space they are in, asked first, since that opens it to the
+  space's people. Spaces are made, joined, left and looked after in Settings, under Alanlar ve klasörler.
+- A Ben / Takım switch over the bot list: Ben shows the person's own folders and bots, Takım the spaces, the bots
+  shared with them and the group chats, so a bot others use is never mistaken for one only the person sees. The
+  choice is kept on the computer for each person, and a dot marks the other side when something waits there.
 - Settings › İçe aktar brings a backup of the earlier Leaf Bot app (a `.ybk` file and its password) to the server:
   bots, chats, notes, skills, routines with their steps and inputs, tasks, apps, tables and dashboards. Routines
   arrive switched off, and the report lists what could not come over and why.
