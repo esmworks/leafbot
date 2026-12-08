@@ -402,8 +402,11 @@ public struct ChatMessage: Codable, Sendable, Equatable {
     public var reaction: String?
     /// The bot's message a person's message answers, as it read when they answered.
     public var replyTo: Quoted?
+    /// What happened in the chat, for a message that tells of it rather than says something: a client draws it as a
+    /// line between the messages. Its text parts say the same in words, for a client that does not know the event.
+    public var event: ChatEvent?
 
-    public init(id: String, chat: String, author: Author, parts: [Part], createdAt: Int64, turn: String? = nil, clientNonce: String? = nil, status: MessageStatus, error: String? = nil, reaction: String? = nil, replyTo: Quoted? = nil) {
+    public init(id: String, chat: String, author: Author, parts: [Part], createdAt: Int64, turn: String? = nil, clientNonce: String? = nil, status: MessageStatus, error: String? = nil, reaction: String? = nil, replyTo: Quoted? = nil, event: ChatEvent? = nil) {
         self.id = id
         self.chat = chat
         self.author = author
@@ -415,6 +418,7 @@ public struct ChatMessage: Codable, Sendable, Equatable {
         self.error = error
         self.reaction = reaction
         self.replyTo = replyTo
+        self.event = event
     }
 }
 
@@ -642,6 +646,106 @@ public struct Quoted: Codable, Sendable, Equatable {
     public init(id: String, text: String) {
         self.id = id
         self.text = text
+    }
+}
+
+public struct ChatEventRoutineRun: Codable, Sendable, Equatable {
+    public var routine: String
+    public var run: String
+    public var name: String
+
+    public init(routine: String, run: String, name: String) {
+        self.routine = routine
+        self.run = run
+        self.name = name
+    }
+}
+
+public struct ChatEventRoutine: Codable, Sendable, Equatable {
+    public var routine: String
+    public var name: String
+    public var change: RoutineChange
+
+    public init(routine: String, name: String, change: RoutineChange) {
+        self.routine = routine
+        self.name = name
+        self.change = change
+    }
+}
+
+public struct ChatEventBotMessage: Codable, Sendable, Equatable {
+    public var bot: String
+    public var chat: String
+    public var sent: Bool
+
+    public init(bot: String, chat: String, sent: Bool) {
+        self.bot = bot
+        self.chat = chat
+        self.sent = sent
+    }
+}
+
+/// Something that happened in a chat, which a client shows as a line between the messages.
+public enum ChatEvent: Codable, Sendable, Equatable {
+    /// A run of a routine started here; the message holds the run's instructions and is the person's, since the
+    /// person set the routine up. The run's answer is the bot message after it.
+    case routineRun(ChatEventRoutineRun)
+    /// The chat's bot made, changed or deleted one of its routines.
+    case routine(ChatEventRoutine)
+    /// The chat's bot wrote to another bot (`sent`), or another bot wrote to it or answered it. `chat` is where the two
+    /// bots talk, which the person may read.
+    case botMessage(ChatEventBotMessage)
+    /// A `kind` this app does not know yet.
+    case unknown(String)
+
+    private enum TagKey: String, CodingKey { case tag = "kind" }
+
+    public init(from decoder: any Decoder) throws {
+        let tag = try decoder.container(keyedBy: TagKey.self).decode(String.self, forKey: .tag)
+        switch tag {
+        case "routineRun": self = .routineRun(try ChatEventRoutineRun(from: decoder))
+        case "routine": self = .routine(try ChatEventRoutine(from: decoder))
+        case "botMessage": self = .botMessage(try ChatEventBotMessage(from: decoder))
+        default: self = .unknown(tag)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: TagKey.self)
+        switch self {
+        case .routineRun(let v): try c.encode("routineRun", forKey: .tag); try v.encode(to: encoder)
+        case .routine(let v): try c.encode("routine", forKey: .tag); try v.encode(to: encoder)
+        case .botMessage(let v): try c.encode("botMessage", forKey: .tag); try v.encode(to: encoder)
+        case .unknown(let t): try c.encode(t, forKey: .tag)
+        }
+    }
+}
+
+public enum RoutineChange: Codable, Sendable, Equatable {
+    case created
+    case updated
+    case deleted
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "created": self = .created
+        case "updated": self = .updated
+        case "deleted": self = .deleted
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .created: try c.encode("created")
+        case .updated: try c.encode("updated")
+        case .deleted: try c.encode("deleted")
+        case .unknown(let s): try c.encode(s)
+        }
     }
 }
 

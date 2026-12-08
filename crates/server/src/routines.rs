@@ -974,8 +974,9 @@ async fn hand_over(
     with: &Start,
 ) -> anyhow::Result<()> {
     let filled = fill(&routine.prompt, &with.inputs);
-    // The prompt shows in the chat as the person's, as if they had sent it then.
-    app.hub.add_person_message(&chat.id, person, &nonce(&run.id, 0), &filled).await?;
+    // The prompt is the person's, who set the routine up; clients show it as the run starting.
+    let event = protocol::ChatEvent::RoutineRun { routine: routine.id.clone(), run: run.id.clone(), name: routine.name.clone() };
+    app.hub.add_run_prompt(&chat.id, person, &nonce(&run.id, 0), &filled, event).await?;
     let prompt = run_words(app, routine, &filled, &run.id, with.given.as_deref(), chat.id != routine.chat).await?;
     app.runners.send(chat, crate::runner::Command::Routine { prompt, run: run.id.clone() }).await;
     Ok(())
@@ -1230,7 +1231,8 @@ async fn go_on(app: &App, w: &Walk, mut from: u32, mut target: Option<String>, m
                         None => {
                             let Some(chat) = app.hub.chat(&w.chat).await? else { anyhow::bail!("the routine's chat is gone") };
                             let person = app.hub.person(&w.owner).await?.ok_or_else(|| anyhow::anyhow!("the routine's owner is gone"))?;
-                            app.hub.add_person_message(&w.chat, &person, &nonce(&w.run, at), &step_prompt).await?;
+                            let event = protocol::ChatEvent::RoutineRun { routine: w.routine.clone(), run: w.run.clone(), name: w.name.clone() };
+                            app.hub.add_run_prompt(&w.chat, &person, &nonce(&w.run, at), &step_prompt, event).await?;
                             let prompt = format!("This is step {at} of {total} of your routine \"{}\". {QUIET_NOTE}\n\n{words}", w.name);
                             app.runners.send(&chat, crate::runner::Command::Routine { prompt, run: w.run.clone() }).await;
                         }

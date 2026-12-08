@@ -45,6 +45,7 @@ pub mod push;
 pub mod relay_host;
 pub mod routine_trials;
 pub mod reviewer;
+pub mod routine_tools;
 pub mod routines;
 pub mod run_place;
 pub mod runner;

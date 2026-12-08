@@ -1,0 +1,12 @@
+{
+  "chat_marks_run_going": "Running routine",
+  "chat_marks_run_done": "Routine ran",
+  "chat_marks_routine_created": "Routine created",
+  "chat_marks_routine_updated": "Routine updated",
+  "chat_marks_routine_deleted": "Routine deleted",
+  "chat_marks_sent_to": "Message sent to",
+  "chat_marks_came_from": "Message from",
+  "chat_marks_a_bot": "a bot",
+  "chat_marks_between": "{{from}} and {{to}}",
+  "chat_marks_close": "Close chat"
+}

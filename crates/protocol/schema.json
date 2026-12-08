@@ -664,6 +664,17 @@
             }
           ],
           "description": "The bot's message a person's message answers, as it read when they answered."
+        },
+        "event": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatEvent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What happened in the chat, for a message that tells of it rather than says something: a client draws it as a\nline between the messages. Its text parts say the same in words, for a client that does not know the event."
         }
       },
       "required": [
@@ -908,6 +919,94 @@
         "text"
       ],
       "description": "Another message named by this one: its id and the start of its words."
+    },
+    "ChatEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "routine": {
+              "type": "string"
+            },
+            "run": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "routineRun"
+            }
+          },
+          "required": [
+            "kind",
+            "routine",
+            "run",
+            "name"
+          ],
+          "description": "A run of a routine started here; the message holds the run's instructions and is the person's, since the\nperson set the routine up. The run's answer is the bot message after it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "routine": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "change": {
+              "$ref": "#/$defs/RoutineChange"
+            },
+            "kind": {
+              "type": "string",
+              "const": "routine"
+            }
+          },
+          "required": [
+            "kind",
+            "routine",
+            "name",
+            "change"
+          ],
+          "description": "The chat's bot made, changed or deleted one of its routines."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "bot": {
+              "type": "string"
+            },
+            "chat": {
+              "type": "string"
+            },
+            "sent": {
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "botMessage"
+            }
+          },
+          "required": [
+            "kind",
+            "bot",
+            "chat",
+            "sent"
+          ],
+          "description": "The chat's bot wrote to another bot (`sent`), or another bot wrote to it or answered it. `chat` is where the two\nbots talk, which the person may read."
+        }
+      ],
+      "description": "Something that happened in a chat, which a client shows as a line between the messages."
+    },
+    "RoutineChange": {
+      "type": "string",
+      "enum": [
+        "created",
+        "updated",
+        "deleted"
+      ]
     },
     "Bot": {
       "type": "object",

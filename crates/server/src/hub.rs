@@ -120,6 +120,7 @@ fn inner_live_turn(live: &HashMap<String, Live>, chat: &str) -> Option<String> {
 pub const DEFAULT_OWNER_NAME: &str = "Owner";
 
 mod import;
+mod marks;
 pub use import::{ImportBot, ImportChat, ImportNote, ImportRoutine, Imported, Written};
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
@@ -1084,6 +1085,7 @@ impl Hub {
             error: None,
             reaction: None,
             reply_to: None,
+            event: None,
         };
         self.commit_message(&mut inner, &message).await?;
         Ok(message)
@@ -1394,6 +1396,7 @@ impl Hub {
             error: None,
             reaction: None,
             reply_to,
+            event: None,
         };
         let rev = self.commit_message(&mut inner, &message).await?;
         // Writing in a chat put away or out of the list brings it back to the list.
@@ -1427,6 +1430,7 @@ impl Hub {
             error: None,
             reaction: None,
             reply_to: None,
+            event: None,
         };
         self.commit_message(&mut inner, &message).await?;
         Ok(message)
@@ -1447,6 +1451,7 @@ impl Hub {
             error: None,
             reaction: None,
             reply_to: None,
+            event: None,
         };
         self.commit_message(&mut inner, &message).await?;
         Ok(message)
@@ -2174,6 +2179,7 @@ fn bot_message(chat: &str, turn: &str, bot: &protocol::Bot, mut parts: Vec<Part>
         error,
         reaction: None,
         reply_to: None,
+        event: None,
     }
 }
 

@@ -668,8 +668,10 @@ async fn deliver(app: &App, chat: &ChatRow, from: Box<FromBot>, answer: protocol
                 _ => return,
             };
             let text = answer_text(&answer);
-            if let Err(e) = app.hub.add_bot_message(&back.id, &chat.bot, &text).await {
-                tracing::error!(chat = back.id, "cannot save a bot's answer: {e:#}");
+            // The chat asking shows that the answer came; the answer is read where the two bots talk, and the turn
+            // below passes it on.
+            if let Err(e) = app.hub.mark_bot_answer(&back.id, &chat.bot, &chat.id).await {
+                tracing::error!(chat = back.id, "cannot show a bot's answer: {e:#}");
                 return;
             }
             let prompt = format!("The answer of the bot {} to your message:\n\n{text}", chat.bot.name);

@@ -1,0 +1,12 @@
+{
+  "chat_marks_run_going": "Rutini çalıştırıyor",
+  "chat_marks_run_done": "Rutin çalıştı",
+  "chat_marks_routine_created": "Rutin oluşturuldu",
+  "chat_marks_routine_updated": "Rutin güncellendi",
+  "chat_marks_routine_deleted": "Rutin silindi",
+  "chat_marks_sent_to": "Mesaj gönderilen",
+  "chat_marks_came_from": "Mesajı gönderen",
+  "chat_marks_a_bot": "bir bot",
+  "chat_marks_between": "{{from}} ile {{to}}",
+  "chat_marks_close": "Sohbeti kapat"
+}

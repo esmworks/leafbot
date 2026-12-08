@@ -351,6 +351,7 @@ mod tests {
             error: None,
             reaction: None,
             reply_to: None,
+            event: None,
         };
         let earlier = [reply("t1", MessageStatus::Done)];
         // The turn running now has not answered, whatever the one before it did.

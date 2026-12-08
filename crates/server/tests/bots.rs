@@ -29,6 +29,11 @@ async fn texts_by(s: &Server, chat: &str, author: &str) -> Vec<String> {
         .unwrap()
 }
 
+/// What the lines of a chat tell, oldest first.
+async fn events(s: &Server, chat: &str) -> Vec<protocol::ChatEvent> {
+    s.app.hub.group_messages_after(chat, 0, 200).await.unwrap().into_iter().filter_map(|(_, m)| m.event).collect()
+}
+
 async fn bot(s: &Server, id: &str) -> protocol::Bot {
     s.app.hub.bot(id).await.unwrap().unwrap().1
 }
@@ -53,6 +58,8 @@ async fn bots_ask_each_other_and_answers_come_back() {
     let make = |name: &str| protocol::CreateBot { name: name.into(), instructions: Some(format!("{name} keeps the books.\nMore.")), ..Default::default() };
     let bora = s.app.hub.create_bot(&owner, &make("Bora"), "script").await.unwrap().bot;
     let cem = s.app.hub.create_bot(&owner, &make("Cem"), "script").await.unwrap().bot;
+    // A bot is made with its main chat.
+    let bora_main = s.app.hub.main_chat(&owner, &bora.id).await.unwrap().unwrap();
     let me = row.bot.clone();
     let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: me.id.clone(), person: owner.clone() });
 
@@ -71,15 +78,22 @@ async fn bots_ask_each_other_and_answers_come_back() {
     assert_eq!(title, format!("From {}", me.name));
     assert_eq!(texts_by(&s, &exchange.id, &me.id).await, vec!["Kaç fatura var?".to_owned()]);
     assert_eq!(texts_by(&s, &exchange.id, &bora.id).await.len(), 1);
-    // The asking chat shows the answer as Bora's message.
-    assert_eq!(texts_by(&s, &chat, &bora.id).await, vec![answer.clone()]);
+    // The asking chat shows a line that the message went and one that the answer came, both opening the exchange; the
+    // answer is read there. Bora's own chat with the person shows the message came.
+    assert!(texts_by(&s, &chat, &bora.id).await.is_empty());
+    let line = |bot: &str, sent: bool| protocol::ChatEvent::BotMessage { bot: bot.into(), chat: exchange.id.clone(), sent };
+    assert_eq!(events(&s, &chat).await, vec![line(&bora.id, true), line(&bora.id, false)]);
+    assert_eq!(events(&s, &bora_main).await, vec![line(&me.id, false)]);
 
     // Sending goes on at once; the answer comes to this chat and this bot reads it in a turn of its own.
     let (failed, said) = call(&s, &key, "bot_send", json!({ "bot": cem.id, "message": "Raporu hazırla." })).await;
     assert!(!failed, "{said}");
     assert!(said.contains("will come to this chat"), "{said}");
-    until("Cem's answer in the asking chat", async || !texts_by(&s, &chat, &cem.id).await.is_empty()).await;
-    assert!(texts_by(&s, &chat, &cem.id).await[0].contains("Raporu hazırla."));
+    let cem_exchange = s.app.hub.exchange_chat(&owner, &cem, &bot(&s, &me.id).await).await.unwrap().id;
+    let answered = protocol::ChatEvent::BotMessage { bot: cem.id.clone(), chat: cem_exchange.clone(), sent: false };
+    until("the line of Cem's answer in the asking chat", async || events(&s, &chat).await.contains(&answered)).await;
+    assert!(texts_by(&s, &chat, &cem.id).await.is_empty());
+    assert!(texts_by(&s, &cem_exchange, &cem.id).await[0].contains("Raporu hazırla."));
     until("this bot's turn on the answer", async || {
         texts_by(&s, &chat, &me.id).await.iter().any(|t| t.contains("The answer of the bot Cem"))
     })

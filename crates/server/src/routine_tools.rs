@@ -1,0 +1,272 @@
+//! The tools a bot keeps its own routines with: list, make, change, run now and delete them. A change leaves a line in
+//! the chat it was asked in, so the person sees it happen where they asked for it; a run asked for in the chat its
+//! result goes to starts once the bot has answered, so the run's line comes after the bot's word that it starts it.
+
+use crate::App;
+use crate::mcp::{Caller, Tool};
+use crate::tools::iso;
+use anyhow::{Context, bail};
+use protocol::{ChatEvent, EditRoutine, Routine, RoutineChange};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+/// How long a run asked for in a chat waits for the answer that asked for it to end before it gives up.
+const WAIT_FOR_ANSWER: Duration = Duration::from_secs(3 * 3600);
+/// How often that wait looks.
+const LOOK_EVERY: Duration = Duration::from_millis(250);
+
+fn schedule_schema() -> Value {
+    json!({
+        "type": "object",
+        "description": "One of: {\"type\":\"daily\",\"time\":\"09:00\"}, {\"type\":\"weekdays\",\"time\":\"09:00\"}, \
+                        {\"type\":\"weekly\",\"days\":[1,4],\"time\":\"18:30\"} (0 is Sunday), \
+                        {\"type\":\"monthly\",\"day\":1,\"time\":\"08:00\"}, {\"type\":\"hourly\",\"minute\":15}, \
+                        {\"type\":\"interval\",\"minutes\":30} (5 at least), {\"type\":\"cron\",\"expr\":\"0 9 * * 1-5\"}."
+    })
+}
+
+pub fn tools() -> Vec<Tool> {
+    vec![
+        Tool {
+            name: "routines_list",
+            description: "List your routines: prompts you run on a schedule.",
+            input_schema: json!({ "type": "object", "properties": {} }),
+        },
+        Tool {
+            name: "routine_create",
+            description: "Set up a routine: a prompt you will run on a schedule (a morning summary, a weekly report). \
+                          Each run is a turn of its own, in the person's main chat with you (or the routine's own chat \
+                          when it keeps its runs apart); you get the prompt, not this conversation. Write the prompt so it \
+                          stands on its own.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "prompt": { "type": "string", "description": "What to do on each run." },
+                    "schedule": schedule_schema(),
+                    "timezone": { "type": "string", "description": "The person's IANA time zone, like Europe/Istanbul. When left out: the zone of your other routines, else UTC." }
+                },
+                "required": ["name", "prompt", "schedule"]
+            }),
+        },
+        Tool {
+            name: "routine_update",
+            description: "Change one of your routines: its name, prompt, schedule, time zone, or whether it is on. \
+                          Give only what changes.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "The routine's id, from routines_list." },
+                    "name": { "type": "string" },
+                    "prompt": { "type": "string", "description": "What to do on each run." },
+                    "schedule": schedule_schema(),
+                    "timezone": { "type": "string" },
+                    "enabled": { "type": "boolean", "description": "false pauses it; true turns it back on." }
+                },
+                "required": ["id"]
+            }),
+        },
+        Tool {
+            name: "routine_run",
+            description: "Run one of your routines now, outside its schedule, when the person asks for it. Do not do \
+                          its work yourself: the run is a turn of its own with the routine's prompt. When it runs in \
+                          this chat it starts once you have answered, so say that it starts and end your answer; its \
+                          result comes here after it.",
+            input_schema: json!({
+                "type": "object",
+                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." } },
+                "required": ["id"]
+            }),
+        },
+        Tool {
+            name: "routine_delete",
+            description: "Delete one of your routines. Its chat stays.",
+            input_schema: json!({
+                "type": "object",
+                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." } },
+                "required": ["id"]
+            }),
+        },
+    ]
+}
+
+/// The caller's bot's routines.
+pub(crate) async fn own_routines(app: &App, caller: &Caller) -> anyhow::Result<Vec<Routine>> {
+    Ok(crate::routines::list(app, &caller.person).await?.into_iter().filter(|r| r.bot == caller.bot).collect())
+}
+
+async fn own_routine(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Routine> {
+    let id = args["id"].as_str().context("id is needed")?;
+    match own_routines(app, caller).await?.into_iter().find(|r| r.id == id) {
+        Some(r) => Ok(r),
+        None => bail!("You have no routine {id}; routines_list shows them."),
+    }
+}
+
+/// Leaves the line that the routine was made, changed or deleted in the chat the bot was asked in. The change is made
+/// whether or not the line can be written.
+async fn mark(app: &App, caller: &Caller, routine: &Routine, change: RoutineChange) {
+    let done = match change {
+        RoutineChange::Created => "made",
+        RoutineChange::Updated => "changed",
+        _ => "deleted",
+    };
+    let text = format!("Routine {done}: {}", routine.name);
+    let event = ChatEvent::Routine { routine: routine.id.clone(), name: routine.name.clone(), change };
+    if let Err(e) = app.hub.add_mark(&caller.chat, &text, event).await {
+        tracing::warn!(chat = caller.chat, "cannot show a routine's change in the chat: {e:#}");
+    }
+}
+
+pub async fn list(app: &App, caller: &Caller) -> anyhow::Result<String> {
+    let lines: Vec<String> = own_routines(app, caller)
+        .await?
+        .into_iter()
+        .map(|r| {
+            let next = match (r.enabled, r.next_run_at) {
+                (false, _) => "off".to_owned(),
+                (true, Some(at)) => format!("next {}", iso(at)),
+                (true, None) => "nothing due".to_owned(),
+            };
+            format!("- {} (id {}): {} in {}; {next}\n  {}", r.name, r.id, crate::schedule::describe(&r.schedule), r.timezone, r.prompt.lines().next().unwrap_or(""))
+        })
+        .collect();
+    Ok(if lines.is_empty() { "You have no routines.".into() } else { lines.join("\n") })
+}
+
+fn schedule_of(args: &Value) -> anyhow::Result<Option<protocol::Schedule>> {
+    match args.get("schedule").filter(|v| !v.is_null()) {
+        Some(v) => serde_json::from_value(v.clone()).map(Some).map_err(|e| anyhow::anyhow!("The schedule is not one of the kinds listed: {e}")),
+        None => Ok(None),
+    }
+}
+
+fn text_of(args: &Value, key: &str) -> Option<String> {
+    args[key].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned)
+}
+
+pub async fn create(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let schedule = schedule_of(args)?.context("schedule is needed")?;
+    let timezone = match text_of(args, "timezone") {
+        Some(tz) => tz,
+        None => own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
+    };
+    let new = protocol::NewRoutine {
+        name: args["name"].as_str().unwrap_or_default().into(),
+        prompt: args["prompt"].as_str().unwrap_or_default().into(),
+        schedule,
+        timezone,
+        enabled: Some(true),
+        steps: None,
+        settings: None,
+        layout: None,
+        notes: None,
+    };
+    let (_, bot) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
+    let routine = crate::routines::create(app, &caller.person, &bot, &new).await?;
+    mark(app, caller, &routine, RoutineChange::Created).await;
+    let next = routine.next_run_at.map_or_else(|| "nothing is due".to_owned(), |at| format!("the first run is at {}", iso(at)));
+    Ok(format!(
+        "Made the routine {} (id {}): {} in {}; {next}.",
+        routine.name,
+        routine.id,
+        crate::schedule::describe(&routine.schedule),
+        routine.timezone
+    ))
+}
+
+pub async fn update(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let routine = own_routine(app, caller, args).await?;
+    let change = EditRoutine {
+        name: text_of(args, "name"),
+        prompt: text_of(args, "prompt"),
+        schedule: schedule_of(args)?,
+        timezone: text_of(args, "timezone"),
+        enabled: args["enabled"].as_bool(),
+        ..Default::default()
+    };
+    if change.name.is_none() && change.prompt.is_none() && change.schedule.is_none() && change.timezone.is_none() && change.enabled.is_none() {
+        bail!("Nothing to change: give a name, prompt, schedule, timezone or enabled.");
+    }
+    let routine = crate::routines::edit(app, &caller.person, routine, &change).await?;
+    mark(app, caller, &routine, RoutineChange::Updated).await;
+    let state = match (routine.enabled, routine.next_run_at) {
+        (false, _) => "it is off".to_owned(),
+        (true, Some(at)) => format!("the next run is at {}", iso(at)),
+        (true, None) => "nothing is due".to_owned(),
+    };
+    Ok(format!("Changed the routine {}: {} in {}; {state}.", routine.name, crate::schedule::describe(&routine.schedule), routine.timezone))
+}
+
+pub async fn delete(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let routine = own_routine(app, caller, args).await?;
+    crate::routines::delete(app, &caller.person, &routine.id).await?;
+    mark(app, caller, &routine, RoutineChange::Deleted).await;
+    Ok(format!("Deleted the routine {}.", routine.name))
+}
+
+/// Whether a run of the routine still goes.
+async fn run_going(app: &App, routine: &str) -> anyhow::Result<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM routine_runs WHERE routine = ? AND status IN ('running', 'waiting'))")
+        .bind(routine)
+        .fetch_one(&app.hub.read)
+        .await?)
+}
+
+/// Whether `turn` is a routine run's turn.
+async fn turn_of_run(app: &App, turn: &str) -> anyhow::Result<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM routine_run_turns WHERE turn = ?)").bind(turn).fetch_one(&app.hub.read).await?)
+}
+
+pub async fn run(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let routine = own_routine(app, caller, args).await?;
+    let answering = app.hub.running_turn(&caller.chat).await;
+    // A run that starts runs could keep two routines starting each other for ever.
+    if let Some(turn) = &answering
+        && turn_of_run(app, turn).await?
+    {
+        bail!("This is a routine's run, and a run does not start another routine. Say so in your answer instead.");
+    }
+    if run_going(app, &routine.id).await? {
+        bail!("{} is running already; its result comes when it ends.", routine.name);
+    }
+    if app.hub.bot(&routine.bot).await?.is_some_and(|(_, b)| b.paused == Some(true)) {
+        bail!("You are paused, so the routine does not run; the person can resume you.");
+    }
+    let place = crate::run_place::chat_for_run(app, &caller.person, &routine).await?;
+    if place == caller.chat
+        && let Some(turn) = answering
+    {
+        let Some(app) = app.runners.app() else { bail!("The server is stopping.") };
+        let (chat, owner, name) = (caller.chat.clone(), caller.person.clone(), routine.name.clone());
+        tokio::spawn(async move {
+            let waited = tokio::time::timeout(WAIT_FOR_ANSWER, async {
+                while app.hub.running_turn(&chat).await.as_deref() == Some(turn.as_str()) {
+                    tokio::time::sleep(LOOK_EVERY).await;
+                }
+            })
+            .await;
+            if waited.is_err() {
+                return tracing::warn!(chat, routine = routine.id, "a routine asked to run waited too long for the answer that asked for it");
+            }
+            if let Err(e) = crate::routines::run_now(&app, &owner, &routine, &[]).await {
+                // The bot has said it starts, so the chat says it did not.
+                tracing::warn!(chat, routine = routine.id, "a routine asked to run in its chat did not start: {e}");
+                let _ = app.hub.add_system_message(&chat, &format!("The routine {} did not start: {e}", routine.name)).await;
+            }
+        });
+        return Ok(format!(
+            "{} starts in this chat as soon as your answer ends, and its result comes here. Say that it starts and end \
+             your answer; do not do its work yourself.",
+            name
+        ));
+    }
+    crate::routines::run_now(app, &caller.person, &routine, &[]).await?;
+    Ok(if place == caller.chat {
+        format!("{} started in this chat; its result comes here.", routine.name)
+    } else if place == routine.chat {
+        format!("{} started in its own chat; its result is written there.", routine.name)
+    } else {
+        format!("{} started in your main chat with the person; its result is written there.", routine.name)
+    })
+}

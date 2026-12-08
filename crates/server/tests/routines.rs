@@ -208,6 +208,90 @@ async fn an_agent_sets_up_lists_and_deletes_its_routines() {
     s.shutdown().await;
 }
 
+#[tokio::test]
+async fn a_bot_changes_and_runs_its_routine_from_the_chat_and_the_run_comes_after_its_answer() {
+    use protocol::{ChatEvent, RoutineChange};
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let call = async |tool: &str, args: Value| {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+        let auth = format!("Bearer {key}");
+        let (_, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+        let r: Value = serde_json::from_str(&text).unwrap();
+        (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+    };
+    let messages = async || -> Vec<protocol::ChatMessage> {
+        s.app.hub.group_messages_after(&chat, 0, 200).await.unwrap().into_iter().map(|(_, m)| m).collect()
+    };
+
+    let (failed, said) = call("routine_create", json!({ "name": "Kontrol", "prompt": "Kontrol et.", "schedule": { "type": "daily", "time": "09:00" } })).await;
+    assert!(!failed, "{said}");
+    let id = said.split("(id ").nth(1).unwrap().split(')').next().unwrap().to_owned();
+    let (failed, said) = call("routine_update", json!({ "id": id, "name": "Bot kontrolü", "prompt": "say \"rapor hazır\"" })).await;
+    assert!(!failed, "{said}");
+    let (failed, said) = call("routine_update", json!({ "id": id })).await;
+    assert!(failed && said.contains("Nothing to change"), "{said}");
+    let changes: Vec<(String, RoutineChange)> = messages()
+        .await
+        .into_iter()
+        .filter_map(|m| match m.event {
+            Some(ChatEvent::Routine { name, change, .. }) => Some((name, change)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changes, [("Kontrol".to_owned(), RoutineChange::Created), ("Bot kontrolü".to_owned(), RoutineChange::Updated)]);
+
+    // Asked while the bot answers in the chat its runs write in, the run waits for that answer to end.
+    s.send(&chat, "ask", "slow say \"şimdi çalıştırıyorum\"").await;
+    for _ in 0..500 {
+        if s.app.hub.running_turn(&chat).await.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let (failed, said) = call("routine_run", json!({ "id": id })).await;
+    assert!(!failed && said.contains("starts in this chat"), "{said}");
+    let mut started = None;
+    for _ in 0..1000 {
+        started = runs(&s, &id).await.into_iter().next();
+        if started.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let started = started.expect("the run started");
+    let ended = until_ended(&s, &id, &started.id).await;
+    assert_eq!(ended.status, RunStatus::Done, "{ended:?}");
+    let all = messages().await;
+    let said: Vec<String> = all.iter().filter(|m| m.event.is_none()).map(server::runner::answer_text).collect();
+    let at = |words: &str| said.iter().position(|t| t == words).unwrap_or_else(|| panic!("{words} is not in {said:?}"));
+    assert!(at("şimdi çalıştırıyorum") < at("rapor hazır"), "{said:?}");
+    let runs_marked: Vec<&protocol::ChatMessage> = all.iter().filter(|m| matches!(m.event, Some(ChatEvent::RoutineRun { .. }))).collect();
+    assert_eq!(runs_marked.len(), 1);
+    let answer_at = all.iter().position(|m| m.event.is_none() && server::runner::answer_text(m) == "şimdi çalıştırıyorum").unwrap();
+    let run_at = all.iter().position(|m| matches!(m.event, Some(ChatEvent::RoutineRun { .. }))).unwrap();
+    assert!(answer_at < run_at, "the run's line is under the answer that started it");
+
+    // A run's own turn cannot start a run, so two routines cannot keep starting each other.
+    let (_, body) = s.http("POST", &format!("/api/routines/{id}/run"), None, &[]).await;
+    let going: RoutineRun = serde_json::from_str(&body).unwrap();
+    for _ in 0..500 {
+        let turn = s.app.hub.running_turn(&chat).await;
+        let taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM routine_run_turns WHERE turn = ?)").bind(&turn).fetch_one(&s.app.hub.read).await.unwrap();
+        if taken {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let (failed, said) = call("routine_run", json!({ "id": id })).await;
+    assert!(failed && said.contains("a run does not start another routine"), "{said}");
+    until_ended(&s, &id, &going.id).await;
+    s.shutdown().await;
+}
+
 /// A new bot of the person's, by name.
 async fn new_bot(s: &Server, name: &str) -> protocol::Bot {
     let (status, body) = s.http("POST", "/api/bots", Some(&json!({ "name": name }).to_string()), &[]).await;

@@ -53,6 +53,7 @@ mod instructions_doc;
 mod cards;
 mod show_cards;
 mod file_preview;
+mod chat_marks;
 mod chat_menu;
 mod side_chat;
 mod discover;
@@ -258,6 +259,8 @@ struct Host {
     /// The menu of the open bot's chats under the header, and the part of it opened in place.
     chats_menu: bool,
     chat_menu_sub: Option<chat_menu::Sub>,
+    /// The chat a chat between two bots was opened from, to go back to.
+    between_back: Option<String>,
     /// The chat whose action log is shown.
     action_log: Option<String>,
     /// A second chat open beside the one on screen, and how wide the window was last drawn, in points.
@@ -452,6 +455,7 @@ impl Host {
             panel_open: true,
             chats_menu: false,
             chat_menu_sub: None,
+            between_back: None,
             action_log: None,
             side: None,
             window_w: std::cell::Cell::new(0.0),
@@ -564,6 +568,7 @@ impl Host {
             error: None,
             reaction: None,
             reply_to: reply.as_ref().map(|r| protocol::Quoted { id: r.message.clone(), text: r.text.clone() }),
+            event: None,
         });
         let reply_to = reply.map(|r| r.message);
         self.sent_nonce = Some(nonce.clone());
@@ -1217,6 +1222,8 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
     // The status of the bot message just before, when the last message was a bot's.
     let mut after = None;
     let mut before = None;
+    // The routine runs whose line is drawn, so a run's later steps draw no line of their own.
+    let mut runs_shown = Vec::new();
     for m in &saved {
         if let Some(marks) = marks {
             if needs_day(before, m.created_at) {
@@ -1229,6 +1236,14 @@ fn transcript(store: &ChatStore, chat: &str, notes: &[String], me: Option<&str>,
             }
         }
         before = Some(m.created_at);
+        // What happened rather than what was said: a line between the messages, the run's instructions included.
+        if m.event.is_some() {
+            if let Some(words) = chat_marks::line(chat, m, &mut runs_shown) {
+                messages.push(Message::Notice(Notice { id: format!("mark-{}", m.id), kind: NoticeKind::Text(words) }));
+            }
+            after = None;
+            continue;
+        }
         match &m.author {
             Author::Bot { name, .. } => {
                 let (error, completed) = match m.status {
@@ -1568,7 +1583,7 @@ impl TimelineHost for Host {
         (n > 0).then(|| plural!("main_new_messages", n))
     }
     fn host_part(&self, p: &Pal, body: &str) -> Option<El> {
-        shell::divider(p, body).or_else(|| cards::part(self, p, body))
+        shell::divider(p, body).or_else(|| chat_marks::part(self, p, body)).or_else(|| cards::part(self, p, body))
     }
     /// A card's state, the bot's colour and the store move with the version.
     fn host_part_version(&self) -> u64 {
@@ -2203,7 +2218,8 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .children(shell::paused_bar(s, p))
                 .children(shell::threads_bar(s, p))
                 .children(actions::reply_bar(s, p))
-                .child(composer_dock(s, p));
+                // A chat between two bots is read, not written in.
+                .child(chat_marks::pair_bar(s, p).unwrap_or_else(|| composer_dock(s, p)));
             let stage = col()
                 .key("stage")
                 .grow(1.0)
@@ -2476,6 +2492,7 @@ mod tests {
             error: None,
             reaction: None,
             reply_to: None,
+            event: None,
         }
     }
 

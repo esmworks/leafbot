@@ -183,6 +183,38 @@ pub struct ChatMessage {
     /// The bot's message a person's message answers, as it read when they answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<Quoted>,
+    /// What happened in the chat, for a message that tells of it rather than says something: a client draws it as a
+    /// line between the messages. Its text parts say the same in words, for a client that does not know the event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<ChatEvent>,
+}
+
+/// Something that happened in a chat, which a client shows as a line between the messages.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ChatEvent {
+    /// A run of a routine started here; the message holds the run's instructions and is the person's, since the
+    /// person set the routine up. The run's answer is the bot message after it.
+    RoutineRun { routine: String, run: String, name: String },
+    /// The chat's bot made, changed or deleted one of its routines.
+    Routine { routine: String, name: String, change: RoutineChange },
+    /// The chat's bot wrote to another bot (`sent`), or another bot wrote to it or answered it. `chat` is where the two
+    /// bots talk, which the person may read.
+    BotMessage { bot: String, chat: String, sent: bool },
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RoutineChange {
+    Created,
+    Updated,
+    Deleted,
+    #[serde(other)]
+    #[schemars(skip)]
+    Unknown,
 }
 
 /// Another message named by this one: its id and the start of its words.

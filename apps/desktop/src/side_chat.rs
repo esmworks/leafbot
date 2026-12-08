@@ -269,6 +269,7 @@ mod tests {
             error: None,
             reaction: None,
             reply_to: None,
+            event: None,
         });
         assert!(!unused(&store, "side"), "a message on its way counts");
         assert!(unused(&store, "other"));

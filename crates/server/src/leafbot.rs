@@ -650,6 +650,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
             error,
             reaction: None,
             reply_to: None,
+            event: None,
         });
     }
     for d in data.values_mut() {

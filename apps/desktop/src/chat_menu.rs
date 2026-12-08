@@ -740,6 +740,7 @@ mod tests {
             error: None,
             reaction: None,
             reply_to: None,
+            event: None,
         }
     }
 

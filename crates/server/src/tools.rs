@@ -126,43 +126,6 @@ fn always() -> Vec<Tool> {
         }),
     },
     Tool {
-        name: "routines_list",
-        description: "List your routines: prompts you run on a schedule.",
-        input_schema: json!({ "type": "object", "properties": {} }),
-    },
-    Tool {
-        name: "routine_create",
-        description: "Set up a routine: a prompt you will run on a schedule (a morning summary, a weekly report). \
-                      Each run is a turn of its own, in the person's main chat with you (or the routine's own chat \
-                      when it keeps its runs apart); you get the prompt, not this conversation. Write the prompt so it \
-                      stands on its own.",
-        input_schema: json!({
-            "type": "object",
-            "properties": {
-                "name": { "type": "string" },
-                "prompt": { "type": "string", "description": "What to do on each run." },
-                "schedule": {
-                    "type": "object",
-                    "description": "One of: {\"type\":\"daily\",\"time\":\"09:00\"}, {\"type\":\"weekdays\",\"time\":\"09:00\"}, \
-                                    {\"type\":\"weekly\",\"days\":[1,4],\"time\":\"18:30\"} (0 is Sunday), \
-                                    {\"type\":\"monthly\",\"day\":1,\"time\":\"08:00\"}, {\"type\":\"hourly\",\"minute\":15}, \
-                                    {\"type\":\"interval\",\"minutes\":30} (5 at least), {\"type\":\"cron\",\"expr\":\"0 9 * * 1-5\"}."
-                },
-                "timezone": { "type": "string", "description": "The person's IANA time zone, like Europe/Istanbul. When left out: the zone of your other routines, else UTC." }
-            },
-            "required": ["name", "prompt", "schedule"]
-        }),
-    },
-    Tool {
-        name: "routine_delete",
-        description: "Delete one of your routines. Its chat stays.",
-        input_schema: json!({
-            "type": "object",
-            "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." } },
-            "required": ["id"]
-        }),
-    },
-    Tool {
         name: "meetings_search",
         description: "Search the meetings the person gave you the transcripts of: their titles, minutes and what was \
                       said. Every word must appear; Turkish letters match their plain forms. Returns the best \
@@ -398,6 +361,7 @@ fn always() -> Vec<Tool> {
     },
     crate::show_cards::tool()]
     .into_iter()
+    .chain(crate::routine_tools::tools())
     .chain(crate::vault::tools())
     .collect()
 }
@@ -444,9 +408,11 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "bot_ask" => bot_ask(app, caller, &args).await,
         "bot_send" => bot_send(app, caller, &args).await,
         "bot_chats_read" => bot_chats_read(app, caller, &args).await,
-        "routines_list" => routines_list(app, caller).await,
-        "routine_create" => routine_create(app, caller, &args).await,
-        "routine_delete" => routine_delete(app, caller, &args).await,
+        "routines_list" => crate::routine_tools::list(app, caller).await,
+        "routine_create" => crate::routine_tools::create(app, caller, &args).await,
+        "routine_update" => crate::routine_tools::update(app, caller, &args).await,
+        "routine_run" => crate::routine_tools::run(app, caller, &args).await,
+        "routine_delete" => crate::routine_tools::delete(app, caller, &args).await,
         "meetings_search" => meetings_search(app, caller, &args).await,
         "followup_add" => followup_add(app, caller, &args).await,
         "thread_start" => thread_start(app, caller, &args).await,
@@ -640,7 +606,8 @@ async fn hand_over<'a>(
         })?),
         _ => None,
     };
-    post_to_bot(app, &chat, me, message, crate::runner::FromBot { bot: protocol::Bot::default(), chat: caller.chat.clone(), depth, budget, reply }).await?;
+    post_to_bot(app, &chat, me.clone(), message, crate::runner::FromBot { bot: protocol::Bot::default(), chat: caller.chat.clone(), depth, budget, reply }).await?;
+    app.hub.mark_bot_message(&caller.person, &caller.chat, &me, &to, &chat.id).await;
     Ok((to, waiting))
 }
 
@@ -671,8 +638,9 @@ async fn bot_ask(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Str
     match tokio::time::timeout(ASK_WAIT, rx).await {
         Ok(Ok(answer)) => {
             let text = crate::runner::answer_text(&answer);
-            // The person sees the answer in this chat too, as the other bot's message; no turn follows it.
-            if let Err(e) = app.hub.add_bot_message(&caller.chat, &to, &text).await {
+            // This chat shows that the answer came, which the person reads where the two bots talk; the bot asking
+            // passes on what matters in its own answer.
+            if let Err(e) = app.hub.mark_bot_answer(&caller.chat, &to, &answer.chat).await {
                 tracing::warn!(chat = caller.chat, "cannot show a bot's answer: {e:#}");
             }
             Ok(text)
@@ -709,66 +677,6 @@ async fn bot_chats_read(app: &App, caller: &Caller, args: &Value) -> anyhow::Res
         .map(|(title, who, text, at)| format!("[{title} · {who} · {}]\n{}", iso(at), text.chars().take(500).collect::<String>()))
         .collect();
     Ok(lines.join("\n\n"))
-}
-
-/// The caller's bot's routines.
-async fn own_routines(app: &App, caller: &Caller) -> anyhow::Result<Vec<protocol::Routine>> {
-    Ok(crate::routines::list(app, &caller.person).await?.into_iter().filter(|r| r.bot == caller.bot).collect())
-}
-
-async fn routines_list(app: &App, caller: &Caller) -> anyhow::Result<String> {
-    let lines: Vec<String> = own_routines(app, caller)
-        .await?
-        .into_iter()
-        .map(|r| {
-            let next = match (r.enabled, r.next_run_at) {
-                (false, _) => "off".to_owned(),
-                (true, Some(at)) => format!("next {}", iso(at)),
-                (true, None) => "nothing due".to_owned(),
-            };
-            format!("- {} (id {}): {} in {}; {next}\n  {}", r.name, r.id, crate::schedule::describe(&r.schedule), r.timezone, r.prompt.lines().next().unwrap_or(""))
-        })
-        .collect();
-    Ok(if lines.is_empty() { "You have no routines.".into() } else { lines.join("\n") })
-}
-
-async fn routine_create(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
-    let schedule: protocol::Schedule =
-        serde_json::from_value(args["schedule"].clone()).map_err(|e| anyhow::anyhow!("The schedule is not one of the kinds listed: {e}"))?;
-    let timezone = match args["timezone"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
-        Some(tz) => tz.to_owned(),
-        None => own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
-    };
-    let new = protocol::NewRoutine {
-        name: args["name"].as_str().unwrap_or_default().into(),
-        prompt: args["prompt"].as_str().unwrap_or_default().into(),
-        schedule,
-        timezone,
-        enabled: Some(true),
-        steps: None,
-        settings: None,
-        layout: None,
-        notes: None,
-    };
-    let (_, bot) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
-    let routine = crate::routines::create(app, &caller.person, &bot, &new).await?;
-    let next = routine.next_run_at.map_or_else(|| "nothing is due".to_owned(), |at| format!("the first run is at {}", iso(at)));
-    Ok(format!(
-        "Made the routine {} (id {}): {} in {}; {next}.",
-        routine.name,
-        routine.id,
-        crate::schedule::describe(&routine.schedule),
-        routine.timezone
-    ))
-}
-
-async fn routine_delete(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
-    let id = args["id"].as_str().context("id is needed")?;
-    let Some(routine) = own_routines(app, caller).await?.into_iter().find(|r| r.id == id) else {
-        bail!("You have no routine {id}; routines_list shows them.");
-    };
-    crate::routines::delete(app, &caller.person, &routine.id).await?;
-    Ok(format!("Deleted the routine {}.", routine.name))
 }
 
 async fn meetings_search(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
@@ -812,7 +720,7 @@ async fn followup_add(app: &App, caller: &Caller, args: &Value) -> anyhow::Resul
     let note = args["note"].as_str().context("note is needed")?;
     let zone = match args["timezone"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
         Some(tz) => tz.to_owned(),
-        None => own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
+        None => crate::routine_tools::own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
     };
     let tz = crate::schedule::time_zone(&zone).map_err(|e| anyhow::anyhow!("{}", e.render(i18n::Locale::En)))?;
     let due = crate::followups::parse_when(when, crate::now_ms(), &tz).map_err(|e| anyhow::anyhow!("{e}"))?;

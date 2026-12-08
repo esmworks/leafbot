@@ -712,7 +712,8 @@ fn one_line(m: &ChatMessage) -> String {
 fn preview<'a>(messages: impl IntoIterator<Item = &'a ChatMessage>) -> Option<String> {
     let mut messages: Vec<&ChatMessage> = messages.into_iter().collect();
     messages.sort_by_key(|m| std::cmp::Reverse(m.created_at));
-    messages.into_iter().map(one_line).find(|w| !w.is_empty())
+    // A line of what happened (a run starting, a message between bots) is not what was last said.
+    messages.into_iter().filter(|m| m.event.is_none()).map(one_line).find(|w| !w.is_empty())
 }
 
 impl Host {
@@ -746,7 +747,8 @@ impl Host {
             return true;
         }
         let since = self.seen.get(chat).copied().unwrap_or(self.started_ms).max(self.started_ms);
-        self.store.messages(chat).last().is_some_and(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > since)
+        // A line of what happened after a bot's reply (a message between bots) leaves the reply unread.
+        self.store.messages(chat).iter().rev().find(|m| m.event.is_none()).is_some_and(|m| matches!(m.author, Author::Bot { .. }) && m.created_at > since)
     }
 
     /// A question or form one of the bot's chats waits on.
@@ -1803,7 +1805,10 @@ pub fn header(s: &Host, p: &Pal) -> El {
     if let Some(chat) = group {
         middle = middle.child(group::chip(s, p, chat));
     }
-    if let Some(bot) = bot {
+    let pair = crate::chat_marks::pair_chip(s, p);
+    let between = pair.is_some();
+    middle = middle.children(pair);
+    if let Some(bot) = bot.filter(|_| !between) {
         // Only the bot's name: the chat's title is in the menu the chip opens, and beside the name it crowded the
         // centre and read as part of it.
         let mark = chat.and_then(|c| c.icon.clone());
@@ -2040,6 +2045,7 @@ mod tests {
             error: error.map(Into::into),
             reaction: None,
             reply_to: None,
+            event: None,
         }
     }
 
@@ -2052,6 +2058,11 @@ mod tests {
         let stopped = message(3, "", MessageStatus::Stopped, None);
         assert_eq!(preview([&stopped, &asked]).as_deref(), Some("Merhaba"));
         assert_eq!(preview([&stopped]), None);
+        // A line of what happened is passed over for the words before it.
+        let mut line = message(4, "Message sent to Deneme", MessageStatus::Done, None);
+        line.author = Author::System;
+        line.event = Some(protocol::ChatEvent::BotMessage { bot: "d".into(), chat: "x".into(), sent: true });
+        assert_eq!(preview([&asked, &line]).as_deref(), Some("Merhaba"));
     }
 
     #[test]
