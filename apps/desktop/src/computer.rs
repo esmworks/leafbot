@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use client::{Screen, rfb};
 use protocol::{Bot, ComputerPhase, ComputerState};
 use rune::tok::type_;
-use rune::{Drag, El, Icon, Key, KeyEvent, PointerButton, Tx, WheelEvent, col, el, icon, row, spacer, text};
+use rune::{Drag, El, Icon, Key, KeyEvent, PointerButton, Tx, WheelEvent, col, el, icon, row, text};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -400,7 +400,11 @@ impl Host {
 /// How long the server's answer on whether it can run computers is kept before it is asked again.
 const ASK_AGAIN_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// The bot's computer in its panel, for a bot that has one.
+/// The width of the small screen at the end of the card; its height keeps the computer's shape.
+const THUMB_W: f32 = 84.0;
+
+/// The bot's computer in its panel, for a bot that has one: a row with what the computer is doing and a small picture
+/// of its screen, kept to one line so the panel's other sections stay in sight. A press opens the screen full.
 pub fn card(s: &Host, p: &Pal, bot: &Bot) -> Option<El> {
     if bot.computer != Some(true) {
         return None;
@@ -416,58 +420,83 @@ pub fn card(s: &Host, p: &Pal, bot: &Bot) -> Option<El> {
     s.watch_screen(&bot.id);
     let c = state_of(s, &bot.id);
     let ph = phase(&c, &s.desk.viewer);
-    let width = shell::PANEL_W - 32.0;
-    let height = width * SCREEN_H / SCREEN_W;
+    let thumb_h = THUMB_W * SCREEN_H / SCREEN_W;
     let link = s.desk.link.borrow();
     let shown = link.as_ref().filter(|l| l.bot == bot.id && screen_on(&c));
-    let inside: El = match shown {
+    let lost = shown.is_some_and(|l| l.state == LinkState::Lost);
+    let words = match c.status {
+        ComputerPhase::Running if lost => t!("computer_lost"),
+        ComputerPhase::Running if !c.desktop => t!("computer_no_screen"),
+        _ => phase_words(&c, ph),
+    };
+    let thumb = el()
+        .key("computer-thumb")
+        .w(THUMB_W)
+        .h(thumb_h)
+        .radius(8.0)
+        .clip_rounded(8.0)
+        .border(1.0, p.border_muted)
+        .fill(rune::Color::BLACK.alpha(0.08))
+        .center();
+    let thumb = match shown {
         Some(l) if l.state == LinkState::Live && s.desk.full.as_deref() != Some(bot.id.as_str()) => {
-            el().key("screen").w(width).h(height).pixels(&l.pixels)
+            thumb.child(el().key("screen").w(THUMB_W).h(thumb_h).pixels(&l.pixels))
         }
-        _ => {
-            let (glyph, words) = match (c.status, shown.map(|l| l.state)) {
-                (ComputerPhase::Off, _) => (&MOON, Some(t!("computer_asleep"))),
-                (ComputerPhase::Starting, _) => (&LOADER, Some(phase_words(&c, ph))),
-                (_, Some(LinkState::Lost)) => (&MONITOR, Some(t!("computer_lost"))),
-                _ if !c.desktop => (&MONITOR, Some(t!("computer_no_screen"))),
-                _ => (&MONITOR, None),
-            };
-            col()
-                .key("screen-off")
-                .w(width)
-                .h(height)
-                .center()
-                .gap(8.0)
-                .px(16.0)
-                .child(icon(glyph, 24.0).color(p.muted))
-                .children(words.map(|w| text(w).font(type_::LABEL).color(p.muted).wrap().align(rune::Align::Center)))
-        }
+        // Asleep, the bot's own face dozes on the dark screen.
+        _ if c.status == ComputerPhase::Off => thumb
+            .child(el().key("asleep-face").opacity(0.55).child(shell::avatar(bot, 30.0)))
+            .child(
+                text("z")
+                    .font(rune::TextStyle::new(11.0, 700.0))
+                    .color(p.muted)
+                    .pin(None, Some(5.0), Some(9.0), None),
+            ),
+        _ if c.status == ComputerPhase::Starting => thumb.child(icon(&LOADER, 18.0).color(p.muted)),
+        _ => thumb.child(icon(&MONITOR, 18.0).color(p.muted)),
     };
     let open = bot.id.clone();
     Some(
         col()
             .key("computer")
             .w_full()
-            .gap(8.0)
+            .gap(10.0)
             .child(
                 row()
                     .key("computer-head")
                     .w_full()
+                    .h(32.0)
                     .center_y()
-                    .child(text(t!("computer_title")).font(rune::TextStyle::new(14.0, 600.0)).color(p.text))
-                    .child(spacer())
-                    .child(row().key("computer-phase").gap(6.0).center_y().child(dot(p, ph)).child(text(phase_words(&c, ph)).font(type_::LABEL).color(p.muted))),
+                    .child(text(t!("botpage_computer")).font(rune::TextStyle::new(14.0, 600.0)).color(p.text)),
             )
             .child(
-                el().key("computer-card")
+                row()
+                    .key("computer-card")
                     .role("button")
                     .label(t!("computer_open"))
+                    .w_full()
+                    .px(16.0)
+                    .py(12.0)
+                    .gap(12.0)
+                    .center_y()
                     .radius(16.0)
-                    .clip_rounded(16.0)
-                    .border(1.0, p.border)
                     .fill(shell::soft(p))
                     .hover(p.layer2)
-                    .child(inside)
+                    .child(
+                        col()
+                            .key("computer-words")
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .child(text(t!("computer_title")).font(rune::TextStyle::new(14.0, 500.0)).color(p.text).truncate())
+                            .child(
+                                row()
+                                    .key("computer-phase")
+                                    .gap(6.0)
+                                    .center_y()
+                                    .child(dot(p, ph))
+                                    .child(text(words).font(rune::TextStyle::new(13.0, 400.0)).color(p.muted).truncate()),
+                            ),
+                    )
+                    .child(thumb)
                     .on_press(move |s: &mut Host| s.open_computer(&open)),
             ),
     )

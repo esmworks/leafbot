@@ -1,5 +1,5 @@
 //! The bot's panel on the right of its chat: its face, name and what it is for over two tabs. Activity holds its
-//! computer, its routines in one card, its skills and place, and who else uses it; the library holds the files and
+//! routines in one card, its computer, its skills and place, and who else uses it; the library holds the files and
 //! pages of this person's chats with it (`crate::library`). The tab last chosen is kept on this computer.
 
 use super::*;
@@ -84,13 +84,9 @@ pub fn right_panel(s: &Host, p: &Pal) -> Option<El> {
     )
 }
 
-/// The activity tab: the bot's computer, its routines in one card, its skills and place, and who else uses it.
+/// The activity tab: its routines in one card, the bot's computer, its skills and place, and who else uses it.
 fn activity(s: &Host, p: &Pal, bot: &Bot) -> El {
     let mut sections = col().key("panel-sections").w_full().px(16.0).pt(16.0).pb(24.0).gap(10.0);
-    // The bot's computer, when it has one: its screen live in a card that opens it full.
-    if let Some(card) = crate::computer::card(s, p, bot) {
-        sections = sections.child(card).child(el().key("computer-gap").h(10.0));
-    }
     // The routines in one card, the soonest first.
     let mut routines: Vec<&protocol::Routine> = s.store.routines().iter().filter(|r| r.bot == bot.id).collect();
     routines.sort_by_key(|r| (!r.enabled, r.next_run_at.unwrap_or(i64::MAX)));
@@ -166,6 +162,10 @@ fn activity(s: &Host, p: &Pal, bot: &Bot) -> El {
         );
     }
     sections = sections.child(card);
+    // The bot's computer, when it has one: one row with a small live picture of its screen that opens it full.
+    if let Some(computer) = crate::computer::card(s, p, bot) {
+        sections = sections.child(el().key("computer-gap").h(8.0)).child(computer);
+    }
     sections = sections.children(crate::skills::section(s, p, bot)).children(crate::skills::facts(s, p, bot));
     // Who else may talk to it.
     if !bot.shares.is_empty() {
