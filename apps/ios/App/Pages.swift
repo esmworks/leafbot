@@ -47,7 +47,7 @@ struct SettingsView: View {
                 footer: String(localized: "Each server keeps its own bots and chats; this phone shows one at a time.")
             ) {
                 ForEach(phone.list.servers) { s in
-                    PageRow(label: s.name, value: s.id == server.id ? String(localized: "Open") : nil, detail: s.place,
+                    PageRow(label: s.name, value: s.id == server.id ? String(localized: "Current") : nil, detail: s.place,
                             symbol: s.relayed == nil ? "server.rack" : "cloud") {
                         phone.open(s.id)
                     }

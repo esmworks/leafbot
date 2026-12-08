@@ -108,7 +108,7 @@ struct LeafbotAccountView: View {
                     let kept = phone.list.servers.first { $0.relayed == server.id }
                     PageRow(
                         label: server.name,
-                        value: kept != nil && kept?.id == phone.current?.id ? String(localized: "Open") : nil,
+                        value: kept != nil && kept?.id == phone.current?.id ? String(localized: "Current") : nil,
                         detail: server.desktop == true ? String(localized: "A computer's desktop app") : nil,
                         symbol: "server.rack"
                     ) {

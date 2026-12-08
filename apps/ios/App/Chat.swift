@@ -51,12 +51,12 @@ struct ChatView: View {
 
     var chat: Chat? { store.chats.first { $0.id == store.chat } }
     var bot: Bot? { chat.flatMap { c in store.bots.first { $0.id == c.bot } } }
-    /// The colour the person's own messages and the send button take: the bot's, as its other apps show it.
     /// The two bots of a chat in which one writes to the other, when this chat is one.
     var pair: (from: Bot, to: Bot)? {
         guard let from = chat?.fromBot.flatMap({ id in store.bots.first { $0.id == id } }), let bot else { return nil }
         return (from, bot)
     }
+    /// The colour the person's own messages and the send button take: the bot's, as its other apps show it.
     var tintHex: String? { chat?.group == nil ? bot.map { botHex(id: $0.id, color: $0.color) } : nil }
 
     var body: some View {

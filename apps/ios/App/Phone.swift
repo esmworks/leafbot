@@ -11,16 +11,28 @@ final class Phone {
     /// Why the last pairing or connection failed, for the pairing screen or an alert over the open server.
     var problem: String?
 
+    /// The servers came from launch arguments: nothing is written over the ones the phone keeps.
+    private let launched: Bool
+
     init() {
-        list = ServerStore.load()
-        if list.servers.isEmpty, let launched = Self.fromLaunchArguments() {
-            list.add(.direct(launched))
+        if let launched = Self.fromLaunchArguments() {
+            var list = ServerList()
+            // One id for every launch, so its kept chats are one file.
+            var server = SavedServer.direct(launched)
+            server.id = "launched"
+            list.add(server)
+            self.list = list
+            self.launched = true
+        } else {
+            list = ServerStore.load()
+            launched = false
         }
     }
 
     var current: SavedServer? { list.current }
 
-    /// `-serverURL` and `-accessKey` open a server in the simulator without pairing; it is not kept.
+    /// `-serverURL` and `-accessKey` open a server in the simulator without pairing, in place of the ones kept,
+    /// which stay as they were.
     static func fromLaunchArguments() -> Credentials? {
         let d = UserDefaults.standard
         guard let url = d.string(forKey: "serverURL"), let key = d.string(forKey: "accessKey"), !key.isEmpty else { return nil }
@@ -87,7 +99,7 @@ final class Phone {
 
     private func keep(_ next: ServerList) {
         do {
-            try ServerStore.save(next)
+            if !launched { try ServerStore.save(next) }
             list = next
             problem = nil
         } catch {
