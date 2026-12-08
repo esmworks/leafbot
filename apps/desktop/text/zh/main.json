@@ -9,7 +9,6 @@
   "main_card_type": "输入你的回答；也可以输入选项的编号。",
   "main_card_unknown": "（此应用无法显示的卡片。）",
   "main_chat_open_failed": "无法打开会话：{{why}}",
-  "main_chat_rename_failed": "会话未能重命名：{{why}}",
   "main_continue": "继续",
   "main_copy_error": "复制详情",
   "main_disconnected": "连接已断开，正在重试（{{why}}）。",

@@ -9,7 +9,6 @@
   "main_card_type": "Gõ câu trả lời; số của một lựa chọn cũng được.",
   "main_card_unknown": "(Một thẻ mà ứng dụng này không thể hiển thị.)",
   "main_chat_open_failed": "Không thể mở cuộc trò chuyện: {{why}}",
-  "main_chat_rename_failed": "Chưa đổi được tên cuộc trò chuyện: {{why}}",
   "main_continue": "Tiếp tục",
   "main_copy_error": "Sao chép chi tiết",
   "main_disconnected": "Mất kết nối, đang thử lại ({{why}}).",

@@ -277,8 +277,6 @@ struct Host {
     model_lists: std::collections::HashMap<String, Option<protocol::ModelList>>,
     /// The menu over the person at the foot of the list: profile and settings.
     account_menu: bool,
-    /// The new title of the chat on screen, while the chats menu renames it.
-    renaming: Option<TextEdit>,
     /// Takes the typing meant for a text box that closed before the typing reached it, which is then dropped: a box
     /// can close and a key come in before the window is drawn again.
     stray_edit: TextEdit,
@@ -465,7 +463,6 @@ impl Host {
             model_query: TextEdit::new(""),
             model_lists: Default::default(),
             account_menu: false,
-            renaming: None,
             stray_edit: TextEdit::new(""),
             seen: Default::default(),
             started_ms: now_ms(),
@@ -614,7 +611,6 @@ impl Host {
         if self.preview.is_some() {
             self.close_preview();
         }
-        self.renaming = None;
         if self.chat.as_deref() != Some(chat) {
             self.chat = Some(chat.to_owned());
             let focused = self.edit.focused;
@@ -663,23 +659,6 @@ impl Host {
             match api.new_chat(&bot, None).await {
                 Ok(chat) => Some(Incoming::Opened(chat)),
                 Err(e) => Some(Incoming::Failed(t!("main_chat_open_failed", why = format!("{e:#}")))),
-            }
-        });
-    }
-
-    /// Gives the chat on screen the title written in the chats menu; an empty one changes nothing.
-    fn rename_chat(&mut self) {
-        let Some(title) = self.renaming.take().map(|e| e.text.trim().to_owned()).filter(|t| !t.is_empty()) else {
-            return;
-        };
-        let Some(chat) = self.chat.clone() else { return };
-        self.chats_menu = false;
-        self.model_menu = None;
-        let api = self.api.clone();
-        self.spawn(async move {
-            match api.rename_chat(&chat, &title).await {
-                Ok(chat) => Some(Incoming::Opened(chat)),
-                Err(e) => Some(Incoming::Failed(t!("main_chat_rename_failed", why = format!("{e:#}")))),
             }
         });
     }
@@ -782,9 +761,9 @@ impl Host {
                             self.open_tab(settings::tab_named(&tab["settings:".len()..]).unwrap_or_default());
                         }
                         Some("chats") => self.chats_menu = true,
-                        Some("chats:icon") | Some("chats:snooze") => {
+                        Some("chats:snooze") => {
                             self.chats_menu = true;
-                            self.chat_menu_sub = Some(if arg("--open").as_deref() == Some("chats:icon") { chat_menu::Sub::Icon } else { chat_menu::Sub::Snooze });
+                            self.chat_menu_sub = Some(chat_menu::Sub::Snooze);
                         }
                         Some("log") => self.action_log = self.chat.clone(),
                         Some(m) if m.starts_with("side:") => {
@@ -824,11 +803,6 @@ impl Host {
                             if let Some(bot) = self.open_bot_id().map(str::to_owned) {
                                 self.open_computer(&bot);
                             }
-                        }
-                        Some("rename") => {
-                            self.chats_menu = true;
-                            let title = self.chat.as_deref().and_then(|c| self.store.chats().iter().find(|x| x.id == c)).map(|c| c.title.clone());
-                            self.renaming = title.map(|t| TextEdit::new(&t));
                         }
                         Some("pair") => {
                             self.open_settings();

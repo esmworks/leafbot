@@ -9,7 +9,6 @@
   "main_card_type": "Ketik jawaban Anda; nomor sebuah pilihan juga bisa.",
   "main_card_unknown": "(Kartu yang tidak dapat ditampilkan aplikasi ini.)",
   "main_chat_open_failed": "Tidak bisa membuka obrolan: {{why}}",
-  "main_chat_rename_failed": "Obrolan tidak diganti namanya: {{why}}",
   "main_continue": "Lanjutkan",
   "main_copy_error": "Salin detail",
   "main_disconnected": "Koneksi terputus, mencoba lagi ({{why}}).",

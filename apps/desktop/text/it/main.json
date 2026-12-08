@@ -9,7 +9,6 @@
   "main_card_type": "Scrivi la tua risposta; funziona anche il numero di un’opzione.",
   "main_card_unknown": "(Una scheda che questa app non può mostrare.)",
   "main_chat_open_failed": "Impossibile aprire la conversazione: {{why}}",
-  "main_chat_rename_failed": "La conversazione non è stata rinominata: {{why}}",
   "main_continue": "Continua",
   "main_copy_error": "Copia i dettagli",
   "main_disconnected": "Connessione persa, nuovo tentativo ({{why}}).",

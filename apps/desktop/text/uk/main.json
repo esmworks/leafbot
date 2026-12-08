@@ -9,7 +9,6 @@
   "main_card_type": "Введіть відповідь; можна вказати номер варіанта.",
   "main_card_unknown": "(Картка, яку цей застосунок не може показати.)",
   "main_chat_open_failed": "Не вдалося відкрити чат: {{why}}",
-  "main_chat_rename_failed": "Чат не перейменовано: {{why}}",
   "main_continue": "Продовжити",
   "main_copy_error": "Копіювати подробиці",
   "main_disconnected": "З’єднання втрачено, повторна спроба ({{why}}).",

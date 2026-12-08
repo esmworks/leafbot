@@ -9,7 +9,6 @@
   "main_card_type": "Wpisz odpowiedź; numer opcji też działa.",
   "main_card_unknown": "(Karta, której ta aplikacja nie potrafi pokazać.)",
   "main_chat_open_failed": "Nie udało się otworzyć rozmowy: {{why}}",
-  "main_chat_rename_failed": "Nie zmieniono nazwy rozmowy: {{why}}",
   "main_continue": "Kontynuuj",
   "main_copy_error": "Kopiuj szczegóły",
   "main_disconnected": "Utracono połączenie, ponawiam próbę ({{why}}).",

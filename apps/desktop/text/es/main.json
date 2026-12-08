@@ -9,7 +9,6 @@
   "main_card_type": "Escribe tu respuesta; también sirve el número de una opción.",
   "main_card_unknown": "(Una tarjeta que esta aplicación no puede mostrar.)",
   "main_chat_open_failed": "No se pudo abrir el chat: {{why}}",
-  "main_chat_rename_failed": "No se cambió el nombre del chat: {{why}}",
   "main_continue": "Continuar",
   "main_copy_error": "Copiar los detalles",
   "main_disconnected": "Conexión perdida, reintentando ({{why}}).",

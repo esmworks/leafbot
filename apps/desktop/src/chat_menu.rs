@@ -8,20 +8,16 @@
 
 use crate::panels::Loaded;
 use crate::shell::{
-    ARCHIVE, CHEVRON_DOWN, PANEL_RIGHT, CHEVRON_RIGHT, CLOCK, DOWNLOAD, HISTORY, LINK, PENCIL, PIN, PIN_OFF, SCROLL_TEXT, SMILE_PLUS, SQUARE_PEN, TRASH, hex,
+    ARCHIVE, CHEVRON_DOWN, PANEL_RIGHT, CHEVRON_RIGHT, CLOCK, DOWNLOAD, HISTORY, PIN, SCROLL_TEXT, SQUARE_PEN, TRASH, hex,
     short_time,
 };
 use crate::text::t;
 use crate::ui::{Ask, Undo, YesFor};
 use crate::Host;
 use protocol::{Author, Chat, ChatMessage, EditChat, Part, Routine, RunPlace, ToolStatus};
-use rune::tok::type_;
-use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text, text_input};
-use session_view::dock::{Variant, button};
+use rune::{Color, El, Icon, ScrollSpec, TextStyle, col, el, icon, row, text};
 use session_view::palette::Pal;
 
-/// The icons a chat can be given: few enough to pick from at a glance.
-pub const ICONS: [&str; 12] = ["📌", "💼", "🏠", "💡", "📊", "🧾", "✈️", "🛒", "📚", "🔧", "❤️", "⭐"];
 /// What a chat's address starts with after its scheme; the earlier Leaf Bot app called a chat a thread.
 const CHAT_PATHS: [&str; 2] = ["chat/", "thread/"];
 const HOUR_MS: i64 = 3_600_000;
@@ -32,7 +28,6 @@ const LOG_TURNS: usize = 30;
 /// A part of the menu opened in place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sub {
-    Icon,
     Snooze,
 }
 
@@ -40,10 +35,6 @@ fn style(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
 }
 
-/// The address that opens `chat`, which this app and the phone app open.
-pub(crate) fn link(chat: &str) -> String {
-    format!("{}://chat/{chat}", protocol::account::LINK_SCHEME)
-}
 
 /// The chat an address opens, when it is a chat's.
 pub(crate) fn chat_of_link(url: &str) -> Option<&str> {
@@ -236,20 +227,11 @@ fn actions(s: &Host, p: &Pal, mut list: El, chat: &Chat, bot: &str, bot_name: &s
         }))
         .child({
             let id = id.clone();
-            item(p, "link", &LINK, t!("chat_menu_copy_link"), false).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
-                s.close_chats_menu();
-                tx.copy(link(&id));
-                s.say(t!("chat_menu_link_copied"), None);
-            })
-        })
-        .child({
-            let id = id.clone();
             item(p, "log", &SCROLL_TEXT, t!("chat_menu_action_log"), false).on_press(move |s: &mut Host| {
                 s.close_chats_menu();
                 s.action_log = Some(id.clone());
             })
         })
-        .child(rename_item(s, p, chat))
         .child({
             let id = id.clone();
             item(p, "fresh", &HISTORY, t!("chat_menu_start_over"), false).on_press(move |s: &mut Host| {
@@ -261,19 +243,7 @@ fn actions(s: &Host, p: &Pal, mut list: El, chat: &Chat, bot: &str, bot_name: &s
                     then: YesFor::StartChatOver(id.clone()),
                 });
             })
-        })
-        .child(sub_item(s, p, "icon", &SMILE_PLUS, t!("chat_menu_icon").to_owned(), Sub::Icon));
-    if s.chat_menu_sub == Some(Sub::Icon) {
-        list = list.child(icon_grid(p, chat));
-    }
-    let top = chat.on_top;
-    list = list.child({
-        let id = id.clone();
-        let (glyph, label) = if top { (&PIN_OFF, t!("chat_menu_off_top")) } else { (&PIN, t!("chat_menu_on_top")) };
-        item(p, "top", glyph, label, false).on_press(move |s: &mut Host| {
-            s.place_chat(id.clone(), EditChat { on_top: Some(!top), ..Default::default() }, None, None);
-        })
-    });
+        });
     if snoozed(chat, now) {
         let id = id.clone();
         list = list.child(item(p, "wake", &CLOCK, t!("chat_menu_wake"), false).on_press(move |s: &mut Host| {
@@ -339,40 +309,6 @@ fn sub_line(p: &Pal, key: &str, label: &str) -> El {
         .child(text(label.to_owned()).font(style(14.0, 400.0)).color(p.text))
 }
 
-/// The icons to pick from, and taking the chat's away when it has one.
-fn icon_grid(p: &Pal, chat: &Chat) -> El {
-    let mut grid = col().key("chats-icons").w_full().pl(36.0).pr(10.0).py(4.0).gap(4.0);
-    for (n, line) in ICONS.chunks(6).enumerate() {
-        let mut r = row().key(format!("chats-icons-{n}")).gap(4.0);
-        for emoji in line {
-            let id = chat.id.clone();
-            let on = chat.icon.as_deref() == Some(*emoji);
-            r = r.child(
-                el().key(format!("chats-icon-{emoji}"))
-                    .role("button")
-                    .label((*emoji).to_owned())
-                    .w(32.0)
-                    .h(32.0)
-                    .radius(8.0)
-                    .center()
-                    .fill(if on { p.layer3 } else { Color::TRANSPARENT })
-                    .hover(p.layer3)
-                    .child(text((*emoji).to_owned()).font(style(17.0, 400.0)))
-                    .on_press(move |s: &mut Host| {
-                        s.place_chat(id.clone(), EditChat { icon: Some((*emoji).to_owned()), ..Default::default() }, None, None);
-                    }),
-            );
-        }
-        grid = grid.child(r);
-    }
-    if chat.icon.is_some() {
-        let id = chat.id.clone();
-        grid = grid.child(sub_line(p, "icon-none", t!("chat_menu_icon_none")).pl(0.0).px(6.0).on_press(move |s: &mut Host| {
-            s.place_chat(id.clone(), EditChat { icon: Some(String::new()), ..Default::default() }, None, None);
-        }));
-    }
-    grid
-}
 
 /// One of the bot's chats in the list.
 fn chat_row(s: &Host, p: &Pal, c: &Chat, bot_name: &str, main: Option<&str>) -> El {
@@ -406,51 +342,6 @@ fn chat_row(s: &Host, p: &Pal, c: &Chat, bot_name: &str, main: Option<&str>) -> 
             s.chats_menu = false;
             s.select(&id);
         })
-}
-
-/// Renaming the chat on screen: an item of the chats menu, which becomes a field with its title once pressed.
-fn rename_item(s: &Host, p: &Pal, chat: &Chat) -> El {
-    let Some(edit) = &s.renaming else {
-        let title = chat.title.clone();
-        return item(p, "rename", &PENCIL, t!("shell_rename_chat"), false).on_press_tx(move |s: &mut Host, tx: &mut Tx| {
-            s.renaming = Some(TextEdit::new(&title));
-            tx.focus("chats-rename-input", false);
-        });
-    };
-    let input = text_input(edit, type_::BODY)
-        .key("chats-rename-input")
-        .label(t!("shell_rename_label"))
-        .single_line()
-        .color(p.text)
-        .placeholder(t!("shell_rename_placeholder"), p.faint)
-        .on_edit(|s: &mut Host| s.renaming.get_or_insert_with(|| TextEdit::new("")))
-        .on_submit(|s: &mut Host, _| s.rename_chat())
-        .grow(1.0);
-    let ready = !edit.text.trim().is_empty();
-    col()
-        .key("chats-rename-form")
-        .w_full()
-        .padding(6.0)
-        .gap(6.0)
-        .child(
-            el().key("chats-rename-box")
-                .w_full()
-                .px(10.0)
-                .py(7.0)
-                .radius(10.0)
-                .fill(p.bg_base)
-                .border(1.0, p.border_muted)
-                .child(input),
-        )
-        .child(
-            row()
-                .key("chats-rename-actions")
-                .w_full()
-                .gap(6.0)
-                .child(spacer())
-                .child(button(p, "chats-rename-cancel", t!("shell_cancel"), Variant::Ghost, None, true).on_press(|s: &mut Host| s.renaming = None))
-                .child(button(p, "chats-rename-save", t!("shell_save"), Variant::Submit, None, ready).on_press(|s: &mut Host| s.rename_chat())),
-        )
 }
 
 /// A time the chat comes back: the clock today, else the day and the clock.
@@ -582,7 +473,6 @@ impl Host {
     pub(crate) fn close_chats_menu(&mut self) {
         self.chats_menu = false;
         self.chat_menu_sub = None;
-        self.renaming = None;
     }
 
     /// Changes how `chat` sits in the list; `said` is the note after it, with `back` to undo it.
@@ -641,8 +531,7 @@ mod tests {
 
     #[test]
     fn a_link_names_its_chat_and_nothing_else() {
-        assert_eq!(chat_of_link(&link("c-1_x")), Some("c-1_x"));
-        assert!(link("c").starts_with("leafbot://chat/"));
+        assert_eq!(chat_of_link("leafbot://chat/c-1_x"), Some("c-1_x"));
         // Addresses copied before the product was named Leaf Bot, and the earlier Leaf Bot app's, whose chats keep
         // their ids when imported.
         assert_eq!(chat_of_link("openrustbot://chat/c-1"), Some("c-1"));

@@ -9,7 +9,6 @@
   "main_card_type": "Yanıtınızı yazın; seçenek numarası da olur.",
   "main_card_unknown": "(Bu uygulamanın gösteremediği bir kart.)",
   "main_chat_open_failed": "Sohbet açılamadı: {{why}}",
-  "main_chat_rename_failed": "Sohbetin adı değişmedi: {{why}}",
   "main_continue": "Devam ettir",
   "main_copy_error": "Ayrıntıları kopyala",
   "main_disconnected": "Bağlantı koptu, yeniden deneniyor ({{why}}).",
