@@ -141,10 +141,12 @@ async function discover(hereName: string): Promise<Start> {
   // This computer's server named by its id at the account opens on loopback all the same.
   const asked = here && named && named === here.hostId ? THIS_COMPUTER : named;
   // A link that names a server opens that one; one the account cannot reach shows the list.
-  const pick = asked
+  const found = asked
     ? servers.find((s) => s.id === asked)
     : (servers.find((s) => s.id === remembered()) ??
       (here?.entry || (servers.length === 1 ? servers[0] : undefined)));
+  // The new Leaf Bot server does not open here; the list shows it without a way in.
+  const pick = found && !isNewServer(found.id) ? found : undefined;
   return { at: 'servers', servers, ...(pick ? { pick } : {}) };
 }
 
@@ -839,18 +841,29 @@ function ServerList({
       <ul className="divide-y overflow-hidden rounded-lg border">
         {servers.map((s) => (
           <li key={s.id}>
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 px-4 py-3 text-start hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
-              onClick={() => onOpen(s)}
-            >
-              <Server className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium">{s.name}</span>
-                <span className="block text-xs text-muted-foreground">{t(ROLE[s.role])}</span>
-              </span>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" />
-            </button>
+            {isNewServer(s.id) ? (
+              // The new Leaf Bot server: listed, as it is the person's, but this page cannot open it.
+              <div className="flex w-full items-center gap-3 px-4 py-3 text-start">
+                <Server className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{s.name}</span>
+                  <span className="block text-xs text-muted-foreground">{t('bots.newServer')}</span>
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="flex w-full items-center gap-3 px-4 py-3 text-start hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                onClick={() => onOpen(s)}
+              >
+                <Server className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{s.name}</span>
+                  <span className="block text-xs text-muted-foreground">{t(ROLE[s.role])}</span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" />
+              </button>
+            )}
           </li>
         ))}
       </ul>
