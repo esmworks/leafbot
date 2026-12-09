@@ -2,6 +2,8 @@
   "general_advanced": "Erweitert",
   "general_advanced_hint": "Wie Chats und die Liste angeordnet sind. Die meisten müssen hier nichts ändern.",
   "general_clock": "Uhrzeit",
+  "general_island": "Oben auf dem Bildschirm zeigen",
+  "general_island_hint": "Ein kleiner Streifen oben auf dem Bildschirm zeigt, wenn ein Bot etwas fragt oder arbeitet, und du antwortest dort, ohne Leaf Bot zu öffnen.",
   "general_login": "Mit dem Computer starten",
   "general_login_failed": "Die Einstellung konnte nicht geändert werden: {{error}}",
   "general_login_hint": "Leaf Bot startet von selbst, wenn du dich an diesem Computer anmeldest, damit Routinen und Mitteilungen laufen, ohne dass du es öffnest.",

@@ -2,6 +2,8 @@
   "general_advanced": "Nâng cao",
   "general_advanced_hint": "Cách sắp xếp các cuộc trò chuyện và danh sách. Hầu hết mọi người không cần thay đổi.",
   "general_clock": "Thời gian",
+  "general_island": "Hiện ở đầu màn hình",
+  "general_island_hint": "Một dải nhỏ ở đầu màn hình hiện ra khi bot hỏi điều gì hoặc đang làm việc, và bạn trả lời ngay đó mà không cần mở Leaf Bot.",
   "general_login": "Khởi động cùng máy tính",
   "general_login_failed": "Không thể thay đổi cài đặt: {{error}}",
   "general_login_hint": "Leaf Bot tự khởi động khi bạn đăng nhập vào máy tính này, để các thói quen và thông báo chạy mà không cần mở nó.",

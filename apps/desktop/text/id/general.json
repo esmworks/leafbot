@@ -2,6 +2,8 @@
   "general_advanced": "Lanjutan",
   "general_advanced_hint": "Tata letak obrolan dan daftar. Kebanyakan orang tidak perlu mengubahnya.",
   "general_clock": "Waktu",
+  "general_island": "Tampilkan di atas layar",
+  "general_island_hint": "Strip kecil di atas layar muncul saat bot menanyakan sesuatu atau bekerja, dan Anda menjawab di sana tanpa membuka Leaf Bot.",
   "general_login": "Mulai bersama komputer",
   "general_login_failed": "Pengaturan tidak dapat diubah: {{error}}",
   "general_login_hint": "Leaf Bot mulai sendiri saat Anda masuk ke komputer ini, sehingga rutinitas dan notifikasi berjalan tanpa perlu membukanya.",

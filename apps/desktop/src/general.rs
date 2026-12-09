@@ -78,7 +78,7 @@ fn zone_of(chosen: &str, here: &str) -> String {
 }
 
 pub(crate) fn view(s: &Host, p: &Pal) -> Vec<El> {
-    let mut out = vec![look(s, p), background(s, p), typing(s, p), start(p)];
+    let mut out = vec![look(s, p), background(s, p), typing(s, p), start(s, p)];
     out.extend(clock(s, p));
     out.push(advanced(s, p));
     out
@@ -182,17 +182,28 @@ fn typing(s: &Host, p: &Pal) -> El {
     )
 }
 
-/// Whether Leaf Bot starts with the computer: what the system's list says, changed there or here.
-fn start(p: &Pal) -> El {
+/// Whether Leaf Bot starts with the computer, what the system's list says, changed there or here; and whether the
+/// strip at the top of the screen shows what the bots wait for.
+fn start(s: &Host, p: &Pal) -> El {
     let on = crate::login_item::is_on();
+    let island = s.prefs.island;
     card(
         p,
         "general-start",
         Some(t!("general_start")),
         None,
-        vec![item(p, "login", None, t!("general_login"), Some(t!("general_login_hint").into()), vec![
-            shell::switch(p, "login-switch", on).on_press(move |s: &mut Host| s.set_login_item(!on)),
-        ])],
+        vec![
+            item(p, "login", None, t!("general_login"), Some(t!("general_login_hint").into()), vec![
+                shell::switch(p, "login-switch", on).on_press(move |s: &mut Host| s.set_login_item(!on)),
+            ]),
+            item(p, "island", None, t!("general_island"), Some(t!("general_island_hint").into()), vec![
+                shell::switch(p, "island-switch", island).on_press(move |s: &mut Host| {
+                    s.prefs.island = !island;
+                    s.save_prefs();
+                    crate::island::feed(s);
+                }),
+            ]),
+        ],
     )
 }
 

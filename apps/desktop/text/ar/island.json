@@ -1,0 +1,23 @@
+{
+  "island_asks": "يسأل",
+  "island_later": "لاحقًا",
+  "island_next": "التالي",
+  "island_open": "فتح في Leaf Bot",
+  "island_previous": "السابق",
+  "island_send": "إرسال",
+  "island_sent": "تم الإرسال",
+  "island_summary.few": "{{count}} أشياء تنتظرك",
+  "island_summary.many": "{{count}} شيئًا ينتظرك",
+  "island_summary.one": "{{count}} شيء ينتظرك",
+  "island_summary.other": "{{count}} شيء ينتظرك",
+  "island_summary.two": "{{count}} شيء ينتظرك",
+  "island_summary.zero": "{{count}} شيء ينتظرك",
+  "island_working": "يعمل",
+  "island_working_summary.few": "{{count}} بوتات تعمل",
+  "island_working_summary.many": "{{count}} بوتًا يعمل",
+  "island_working_summary.one": "{{count}} بوت يعمل",
+  "island_working_summary.other": "{{count}} بوت يعمل",
+  "island_working_summary.two": "{{count}} بوت يعمل",
+  "island_working_summary.zero": "{{count}} بوت يعمل",
+  "island_write_placeholder": "أو اكتب إجابتك بنفسك"
+}

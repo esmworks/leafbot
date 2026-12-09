@@ -2,6 +2,8 @@
   "general_advanced": "Avanzate",
   "general_advanced_hint": "Come sono disposte le chat e l’elenco. Quasi nessuno ha bisogno di cambiarle.",
   "general_clock": "Ora",
+  "general_island": "Mostra in cima allo schermo",
+  "general_island_hint": "Una piccola striscia in cima allo schermo compare quando un bot chiede qualcosa o lavora, e rispondi lì senza aprire Leaf Bot.",
   "general_login": "Avvia con il computer",
   "general_login_failed": "Impossibile cambiare l’impostazione: {{error}}",
   "general_login_hint": "Leaf Bot si avvia da solo quando accedi a questo computer, così routine e notifiche funzionano senza aprirlo.",

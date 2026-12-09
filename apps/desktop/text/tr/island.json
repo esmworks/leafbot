@@ -1,0 +1,15 @@
+{
+  "island_asks": "soruyor",
+  "island_later": "Daha sonra",
+  "island_next": "Sonraki",
+  "island_open": "Leaf Bot'ta aç",
+  "island_previous": "Önceki",
+  "island_send": "Gönder",
+  "island_sent": "Gönderildi",
+  "island_summary.one": "Sizi bekleyen {{count}} şey var",
+  "island_summary.other": "Sizi bekleyen {{count}} şey var",
+  "island_working": "Çalışıyor",
+  "island_working_summary.one": "{{count}} bot çalışıyor",
+  "island_working_summary.other": "{{count}} bot çalışıyor",
+  "island_write_placeholder": "Ya da kendi yanıtınızı yazın"
+}

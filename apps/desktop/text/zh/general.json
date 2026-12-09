@@ -2,6 +2,8 @@
   "general_advanced": "高级",
   "general_advanced_hint": "聊天和列表的布局。大多数人无需更改。",
   "general_clock": "时间",
+  "general_island": "在屏幕顶部显示",
+  "general_island_hint": "当机器人提问或工作时，屏幕顶部会出现一条小横条，你无需打开 Leaf Bot 就能在那里回答。",
   "general_login": "随电脑启动",
   "general_login_failed": "无法更改设置：{{error}}",
   "general_login_hint": "登录这台电脑时 Leaf Bot 会自动启动，无需打开即可运行例程和通知。",

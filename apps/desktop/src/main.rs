@@ -37,6 +37,7 @@
 mod browser_profiles;
 mod computer;
 mod wallpaper;
+mod island;
 mod plan_meter;
 mod key_ceremony;
 mod keys;
@@ -2228,6 +2229,10 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= doing::poll(s, now, tx);
+    // The strip at the top of the screen learns what waits from the same news, the window open or not.
+    if changed {
+        island::feed(s);
+    }
     changed |= s.voice_poll(now, tx);
     changed |= s.whatsapp_poll(now, tx);
     let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
@@ -2522,6 +2527,9 @@ fn main() {
             Ok(t) => _tray = Some(t),
             Err(e) => tracing_note(&format!("menu bar icon failed: {e}")),
         }
+    }
+    if !headless {
+        island::install(&mut app);
     }
     app.run();
     stop_started_server();

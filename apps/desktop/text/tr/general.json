@@ -2,6 +2,8 @@
   "general_advanced": "Gelişmiş",
   "general_advanced_hint": "Sohbetlerin ve listenin yerleşimi. Çoğu kişinin bunları değiştirmesi gerekmez.",
   "general_clock": "Saat",
+  "general_island": "Ekranın üstünde göster",
+  "general_island_hint": "Bir bot bir şey sorduğunda ya da çalışırken ekranın üst ortasında küçük bir şerit çıkar; soruyu Leaf Bot'u açmadan oradan yanıtlarsınız.",
   "general_login": "Bilgisayar açılınca başlat",
   "general_login_failed": "Ayar değiştirilemedi: {{error}}",
   "general_login_hint": "Bilgisayarınızı açtığınızda Leaf Bot kendiliğinden başlar; rutinler ve bildirimler siz açmadan çalışır.",
