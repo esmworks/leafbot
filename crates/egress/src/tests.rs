@@ -118,3 +118,10 @@ async fn an_open_given_up_ends_at_the_exit_too() {
     assert!(lock(&exit.0.streams).is_empty(), "the exit dropped what it connected for nobody");
     drop(l);
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_exit_that_never_answers_is_unavailable_so_the_caller_can_go_another_way() {
+    // The frames go nowhere: the far end is a computer that went to sleep without closing anything.
+    let (entry, _frames) = Mux::new(None);
+    assert_eq!(entry.open("example.com", 443).await.err(), Some(Code::Unavailable));
+}

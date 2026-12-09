@@ -32,7 +32,12 @@ pub const PATH: &str = protocol::computer::EGRESS_PATH;
 /// The socket the computer service asks on, in the folder the two share.
 const DOOR: &str = "egress";
 /// A link that has carried nothing this long is asked whether it is still there.
-const PING: Duration = Duration::from_secs(30);
+const PING: Duration = Duration::from_secs(20);
+/// A link that heard nothing, not even an answer to a ping, this long is let go: a computer that went to sleep closes
+/// nothing, and its owner's bots would otherwise wait on it for every page.
+const SILENCE: Duration = Duration::from_secs(50);
+/// A frame the link cannot take in this long means it is not there.
+const SEND: Duration = Duration::from_secs(10);
 
 struct Link {
     id: u64,
@@ -101,23 +106,30 @@ pub async fn socket(State(app): State<AppState>, axum::Extension(caller): axum::
 async fn carry(mut socket: WebSocket, mux: &Mux, mut frames: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>, mut stopped: oneshot::Receiver<()>) {
     let mut ping = tokio::time::interval(PING);
     ping.tick().await;
+    let mut heard = tokio::time::Instant::now();
     loop {
         tokio::select! {
             msg = socket.recv() => match msg {
-                Some(Ok(WsMessage::Binary(f))) => mux.receive(&f),
+                Some(Ok(WsMessage::Binary(f))) => {
+                    heard = tokio::time::Instant::now();
+                    mux.receive(&f);
+                }
                 Some(Ok(WsMessage::Close(_))) | None | Some(Err(_)) => return,
-                Some(Ok(_)) => {}
+                Some(Ok(_)) => heard = tokio::time::Instant::now(),
             },
             f = frames.recv() => match f {
                 Some(f) => {
-                    if socket.send(WsMessage::Binary(f.into())).await.is_err() {
+                    if !matches!(tokio::time::timeout(SEND, socket.send(WsMessage::Binary(f.into()))).await, Ok(Ok(()))) {
                         return;
                     }
                 }
                 None => return,
             },
             _ = ping.tick() => {
-                if socket.send(WsMessage::Ping(Vec::new().into())).await.is_err() {
+                if heard.elapsed() > SILENCE {
+                    return;
+                }
+                if !matches!(tokio::time::timeout(SEND, socket.send(WsMessage::Ping(Vec::new().into()))).await, Ok(Ok(()))) {
                     return;
                 }
             }

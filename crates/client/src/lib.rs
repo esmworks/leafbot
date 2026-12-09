@@ -459,14 +459,26 @@ impl Api {
         opened();
         let (mut tx, mut rx) = ws.split();
         let (mux, mut frames) = egress::Mux::new(Some(dial));
+        // The server asks every 20 seconds; a link that hears nothing for longer than a few of those (this computer
+        // slept, the network changed) is let go and made again, rather than shown as held.
+        let mut check = tokio::time::interval(std::time::Duration::from_secs(15));
+        let mut heard = tokio::time::Instant::now();
         let ended = loop {
             tokio::select! {
                 msg = rx.next() => match msg {
-                    Some(Ok(tungstenite::Message::Binary(f))) => mux.receive(&f),
+                    Some(Ok(tungstenite::Message::Binary(f))) => {
+                        heard = tokio::time::Instant::now();
+                        mux.receive(&f);
+                    }
                     Some(Ok(tungstenite::Message::Close(_))) | None => break Ok(()),
                     Some(Err(e)) => break Err(e.into()),
-                    Some(Ok(_)) => {}
+                    Some(Ok(_)) => heard = tokio::time::Instant::now(),
                 },
+                _ = check.tick() => {
+                    if heard.elapsed() > std::time::Duration::from_secs(60) {
+                        break Err(anyhow::anyhow!("the server has not been heard from in a minute"));
+                    }
+                }
                 f = frames.recv() => match f {
                     Some(f) => {
                         if let Err(e) = tx.send(tungstenite::Message::Binary(f.into())).await {

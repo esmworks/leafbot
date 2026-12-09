@@ -41,7 +41,9 @@ const HEADER: usize = 5;
 const MAX_CHUNK: usize = 64 * 1024;
 /// The most a stream sends before the other end says it used it.
 pub const WINDOW: usize = 256 * 1024;
-const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Longer than the exit's own wait for a site (see `public`), so its answer comes first; an exit that says nothing in
+/// this time is not there (a computer asleep, a link gone silent), and the caller may go another way.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(25);
 const MAX_STREAMS: usize = 512;
 
 /// Why a connection could not be made: refused by the exit's rules (a private address, a port it does not serve),
@@ -185,7 +187,7 @@ impl Mux {
             Err(_) => {
                 lock(&self.0.opening).remove(&id);
                 self.reset(id);
-                Err(Code::Timeout)
+                Err(Code::Unavailable)
             }
         }
     }
