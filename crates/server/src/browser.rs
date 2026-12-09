@@ -584,7 +584,12 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     }
     command.arg(format!("--user-data-dir={}", profile.display()));
     let exit = match app.hub.bot_owner(bot) {
-        Some(owner) if !app.config.local => crate::browser_exit::door(app.exits.clone(), owner).await,
+        Some(owner) if !app.config.local => {
+            // The clock of the place its connections leave from, as a computer's (`computer::zone_for`): a page that
+            // compares the address's country with the browser's time zone would otherwise see two places.
+            command.env("TZ", crate::computer::zone_for(app, &owner).await);
+            crate::browser_exit::door(app.exits.clone(), owner).await
+        }
         _ => None,
     };
     if let Some(exit) = &exit {

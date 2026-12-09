@@ -118,6 +118,13 @@ async fn site() -> String {
         )
         // What the browser tells a site of itself: the headers of the request, and what the page reads.
         .route(
+            "/zone",
+            get(|| async {
+                Html(r#"<html><head><title>Zone</title></head><body><p id="z"></p>
+                       <script>document.getElementById('z').textContent = 'Page zone: ' + Intl.DateTimeFormat().resolvedOptions().timeZone;</script></body></html>"#)
+            }),
+        )
+        .route(
             "/identity",
             get(|headers: axum::http::HeaderMap| async move {
                 let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).unwrap_or("none").to_owned();
@@ -388,6 +395,27 @@ async fn the_headless_browser_tells_sites_it_is_chrome_with_a_window_and_not_dri
     assert!(page.contains("Header brands: 'Chromium'") || page.contains("'Chromium';v="), "{page}");
     assert!(page.contains("Page brands: ") && page.contains("Chromium"), "{page}");
     assert!(page.contains("Header languages: en-US"), "{page}");
+    s.shutdown().await;
+}
+
+/// On a server elsewhere the headless browser keeps the clock of the place its connections leave from, as a computer
+/// does, here the server's time zone setting while the owner offers no computer of theirs.
+#[tokio::test]
+async fn on_a_server_elsewhere_the_headless_browser_keeps_its_owners_time_zone() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (status, body) = s.http("PATCH", "/api/settings", Some(&json!({ "timezone": "Asia/Tokyo" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/zone") })).await;
+    assert!(!failed, "{page}");
+    assert!(page.contains("Page zone: Asia/Tokyo"), "{page}");
     s.shutdown().await;
 }
 
