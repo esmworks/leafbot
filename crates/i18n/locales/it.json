@@ -201,6 +201,8 @@
   "vault_login_password": "Indica la password: una riga di al massimo 500 caratteri.",
   "vault_login_totp": "Il segreto dell'autenticatore non può essere usato: {why}",
   "vault_login_not_found": "Accesso inesistente.",
+  "vault_import_unknown": "Questo file non ha colonne per indirizzo e password; scegli un file CSV esportato da un browser o da un gestore di password.",
+  "vault_import_too_many": "Il file è troppo grande: al massimo 5.000 righe e 1 MB.",
   "vault_login_ask": "{bot} chiede la password di {username} su {site}. Resta nella tua cassaforte e viene scritta nella pagina di accesso del sito; il bot non la vede mai.",
   "vault_login_save": "{bot} vuole salvare nella tua cassaforte la nuova password di {username} su {site}, così com'è ora nel campo password della pagina.",
   "push_not_linked": "Le notifiche richiedono che il server sia collegato al proprio servizio account.",

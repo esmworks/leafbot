@@ -221,6 +221,8 @@
   "vault_login_password": "Parolayı gir: en çok 500 karakterlik tek satır.",
   "vault_login_totp": "Doğrulayıcı anahtarı kullanılamaz: {why}",
   "vault_login_not_found": "Böyle bir giriş yok.",
+  "vault_import_unknown": "Bu dosyada adres ve parola sütunları bulunamadı; bir tarayıcının ya da parola yöneticisinin dışa aktardığı CSV dosyasını seç.",
+  "vault_import_too_many": "Dosya çok büyük: en çok 5.000 satır ve 1 MB.",
   "vault_login_ask": "{bot}, {site} sitesindeki {username} hesabının parolasını istiyor. Parola kasanda saklanır ve sitenin giriş sayfasına yazılır; bot onu hiç görmez.",
   "vault_login_save": "{bot}, {site} sitesindeki {username} hesabının yeni parolasını, sayfanın parola alanında şu an nasılsa öyle kasana kaydetmek istiyor.",
   "push_not_linked": "Bildirimler için sunucunun kendi hesap servisine bağlı olması gerekir.",

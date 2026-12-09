@@ -244,6 +244,10 @@ pub enum Loaded {
     VaultLogins(protocol::VaultLogins),
     /// The sign-ins after one was kept: the form closes.
     VaultLoginSaved(protocol::VaultLogins),
+    /// A passwords file read for the vault: its name, its text, and what it would bring.
+    VaultImportPreview(String, String, protocol::VaultImportResult),
+    VaultImportFailed(String),
+    VaultImported(protocol::VaultImportResult, protocol::VaultLogins),
     /// The server's last import of a Leaf Bot backup.
     LeafbotImport(protocol::LeafbotImport),
     /// Sending a backup or starting its import failed, and why.
@@ -440,6 +444,9 @@ impl Host {
             Loaded::Vault(keys) => self.settings.connect.keys = Some(keys),
             Loaded::VaultLogins(list) => self.settings.connect.logins.list = Some(list),
             Loaded::VaultLoginSaved(list) => self.vault_login_saved(list),
+            Loaded::VaultImportPreview(name, csv, preview) => self.vault_import_preview(name, csv, preview),
+            Loaded::VaultImportFailed(why) => self.vault_import_failed(why),
+            Loaded::VaultImported(done, list) => self.vault_imported(done, list),
             Loaded::LeafbotImport(shown) => self.leafbot_import_loaded(shown),
             Loaded::LeafbotImportFailed(why) => self.leafbot_import_failed(why),
             Loaded::Push(push) => self.settings.push = Some(push),

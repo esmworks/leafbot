@@ -27,6 +27,8 @@ pub struct Logins {
     pub remove_totp: bool,
     /// What the list is narrowed to: a part of the site or the account.
     pub query: TextEdit,
+    /// The import from a passwords file, while its panel is open.
+    pub import: Option<crate::vault_import::Import>,
 }
 
 fn opt(t: &TextEdit) -> Option<String> {
@@ -57,6 +59,11 @@ pub fn view(s: &Host, p: &Pal) -> Vec<El> {
         .gap(8.0)
         .center_y()
         .child(crate::discover::search(p, "logins-search", &f.query, t!("logins_search"), |s| &mut s.settings.connect.logins.query))
+        .child(round(p, "logins-import-open", &shell::FILE_UP, t!("logins_import_open")).on_press(|s: &mut Host| {
+            if s.settings.connect.logins.import.is_none() {
+                s.settings.connect.logins.import = Some(Default::default());
+            }
+        }))
         .child(button(p, "login-add-open", t!("logins_add"), Variant::Neutral, None, !adding).on_press(|s: &mut Host| open_form(s, None)));
     let mut head = col()
         .key("logins")
@@ -66,6 +73,7 @@ pub fn view(s: &Host, p: &Pal) -> Vec<El> {
         .child(text(t!("logins_hint").to_owned()).font(type_::LABEL).color(p.muted).wrap())
         .child(el().key("logins-tools-gap").h(4.0))
         .child(tools);
+    head = head.children(crate::vault_import::view(s, p));
     if adding {
         head = head.child(card(p, "login-new", None, None, vec![form(s, p)]));
     }

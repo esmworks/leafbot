@@ -221,6 +221,8 @@
   "vault_login_password": "Give the password: one line of at most 500 characters.",
   "vault_login_totp": "The authenticator secret cannot be used: {why}",
   "vault_login_not_found": "No such login.",
+  "vault_import_unknown": "No address and password columns in this file; choose a CSV file exported by a browser or a password manager.",
+  "vault_import_too_many": "The file is too large: 5,000 rows and 1 MB at most.",
   "vault_login_ask": "{bot} asks for the password of {username} on {site}. It is kept in your vault and typed into the site's sign-in page; the bot never sees it.",
   "vault_login_save": "{bot} wants to keep the new password of {username} on {site} in your vault, as it is in the page's password field now.",
   "push_not_linked": "Notifications need the server to be linked to its own account service.",

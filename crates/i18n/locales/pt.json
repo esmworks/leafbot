@@ -201,6 +201,8 @@
   "vault_login_password": "Informe a senha: uma linha de no máximo 500 caracteres.",
   "vault_login_totp": "O segredo do autenticador não pode ser usado: {why}",
   "vault_login_not_found": "Esse login não existe.",
+  "vault_import_unknown": "Este arquivo não tem colunas de endereço e senha; escolha um arquivo CSV exportado por um navegador ou um gerenciador de senhas.",
+  "vault_import_too_many": "O arquivo é grande demais: no máximo 5.000 linhas e 1 MB.",
   "vault_login_ask": "{bot} pede a senha de {username} em {site}. Ela fica guardada no seu cofre e é digitada na página de login do site; o bot nunca a vê.",
   "vault_login_save": "{bot} quer guardar no seu cofre a nova senha de {username} em {site}, como está agora no campo de senha da página.",
   "push_not_linked": "As notificações exigem que o servidor esteja vinculado ao seu próprio serviço de contas.",

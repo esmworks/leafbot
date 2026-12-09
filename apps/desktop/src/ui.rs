@@ -789,6 +789,15 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
                 s.settings.import.file = Some(arg.into());
             }
         }
+        // `login-import:<file>` opens the vault's import with that passwords file read.
+        "login-import" => {
+            s.open_settings();
+            s.open_tab(crate::panels::Tab::Vault);
+            s.settings.connect.logins.import = Some(Default::default());
+            if !arg.is_empty() {
+                s.read_vault_import(arg.into());
+            }
+        }
         "login-add" => {
             s.open_settings();
             s.open_tab(crate::panels::Tab::Vault);

@@ -120,6 +120,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/vault/keys", get(vault_keys).post(new_vault_key))
         .route("/api/vault/keys/{key}", axum::routing::delete(delete_vault_key))
         .route("/api/vault/logins", get(vault_logins).post(new_vault_login))
+        .route("/api/vault/logins/import", axum::routing::post(import_vault_logins))
         .route("/api/vault/logins/{login}", axum::routing::delete(delete_vault_login))
         .route("/api/import/leafbot/file", axum::routing::put(crate::leafbot_import::upload))
         .route("/api/import/leafbot", get(crate::leafbot_import::status).post(crate::leafbot_import::start))
@@ -2424,6 +2425,10 @@ async fn vault_logins(State(app): State<AppState>, axum::Extension(me): axum::Ex
 
 async fn new_vault_login(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewVaultLogin>) -> Result<Json<protocol::VaultLogin>, Failure> {
     Ok(Json(crate::vault_logins::add(&app, &me, body(b)?).await?))
+}
+
+async fn import_vault_logins(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::VaultImport>) -> Result<Json<protocol::VaultImportResult>, Failure> {
+    Ok(Json(crate::vault_import::run(&app, &me, body(b)?).await?))
 }
 
 async fn delete_vault_login(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {

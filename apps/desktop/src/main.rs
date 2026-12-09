@@ -24,7 +24,7 @@
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
 //! who is in the open one, and its members beside it; `--open computer` the open bot's computer filling the window;
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
-//! `--open connection-add:gmail`, `connection-add:<address>`, `key-add` and `login-add` open those forms, `import:<backup>`
+//! `--open connection-add:gmail`, `connection-add:<address>`, `key-add` and `login-add` open those forms, `login-import:<file>` the vault's import with that file read, `import:<backup>`
 //! the Leaf Bot import with that backup chosen, `link:<address>` opens a link as one from outside the app; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
 //! with `--open bot:<name>` opens that table of the bot (`--table-edit` with its first cell open for writing), `--open tool:apps`
@@ -41,6 +41,7 @@ mod key_ceremony;
 mod keys;
 mod home_exit;
 mod connect;
+mod vault_import;
 mod vault_keys;
 mod vault_logins;
 mod leafbot_import;

@@ -201,6 +201,8 @@
   "vault_login_password": "Podaj hasło: jedna linia do 500 znaków.",
   "vault_login_totp": "Sekretu uwierzytelniania nie można użyć: {why}",
   "vault_login_not_found": "Nie ma takiego logowania.",
+  "vault_import_unknown": "Ten plik nie ma kolumn z adresem i hasłem; wybierz plik CSV wyeksportowany z przeglądarki lub menedżera haseł.",
+  "vault_import_too_many": "Plik jest za duży: najwyżej 5000 wierszy i 1 MB.",
   "vault_login_ask": "{bot} prosi o hasło użytkownika {username} na {site}. Jest przechowywane w Twoim sejfie i wpisywane na stronie logowania witryny; bot nigdy go nie widzi.",
   "vault_login_save": "{bot} chce zapisać w Twoim sejfie nowe hasło użytkownika {username} na {site}, takie jak teraz w polu hasła na stronie.",
   "push_not_linked": "Powiadomienia wymagają, aby serwer był połączony z własną usługą kont.",

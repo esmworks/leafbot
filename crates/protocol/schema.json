@@ -7153,7 +7153,7 @@
         "origin",
         "secret"
       ],
-      "description": "`POST /api/vault/keys`: keeps a key, in place of one of the same name."
+      "description": "`POST /api/vault/keys`: keeps a key, in place of one of the same name. An empty `secret` keeps the value of the\nkey of that name when its origin stays the same."
     },
     "VaultLogin": {
       "type": "object",
@@ -7254,6 +7254,153 @@
         "username"
       ],
       "description": "`POST /api/vault/logins`: keeps a sign-in, in place of the one for the same site and username."
+    },
+    "VaultImport": {
+      "type": "object",
+      "properties": {
+        "csv": {
+          "type": "string",
+          "description": "The file's text."
+        },
+        "apply": {
+          "type": "boolean",
+          "description": "Keeps what the preview showed; left out, nothing is kept."
+        }
+      },
+      "required": [
+        "csv"
+      ],
+      "description": "`POST /api/vault/logins/import`."
+    },
+    "VaultImportResult": {
+      "type": "object",
+      "properties": {
+        "add": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultImportAdd"
+          }
+        },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VaultImportSkip"
+          }
+        },
+        "totpDropped": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Sign-ins taken without their authenticator setup, which could not be read."
+        },
+        "saved": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many were kept; 0 for a preview."
+        }
+      },
+      "required": [
+        "add",
+        "skipped",
+        "totpDropped",
+        "saved"
+      ]
+    },
+    "VaultImportAdd": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The file's line, counting the header as 1."
+        },
+        "site": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "hasTotp": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "line",
+        "site",
+        "username",
+        "hasTotp"
+      ],
+      "description": "A sign-in the import brings, without its password."
+    },
+    "VaultImportSkip": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "site": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/VaultImportReason"
+        }
+      },
+      "required": [
+        "line",
+        "site",
+        "username",
+        "reason"
+      ],
+      "description": "A line the import leaves out."
+    },
+    "VaultImportReason": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "noPassword",
+            "tooLong"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "notLogin",
+          "description": "A card, a note or another kind of item in a password manager's export."
+        },
+        {
+          "type": "string",
+          "const": "noUsername",
+          "description": "The vault keeps a sign-in under an account; the line has none."
+        },
+        {
+          "type": "string",
+          "const": "noSite",
+          "description": "No website's address: an app's sign-in, or an empty address."
+        },
+        {
+          "type": "string",
+          "const": "notHttps",
+          "description": "Over plain http the bots neither type nor ask for a password."
+        },
+        {
+          "type": "string",
+          "const": "duplicate",
+          "description": "The file has the same site and account more than once; the first is taken."
+        },
+        {
+          "type": "string",
+          "const": "exists",
+          "description": "The vault already has it; it is left as it is there."
+        }
+      ],
+      "description": "Why a line of the file is not brought in."
     },
     "LeafbotUpload": {
       "type": "object",

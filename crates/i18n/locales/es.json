@@ -201,6 +201,8 @@
   "vault_login_password": "Indica la contraseña: una línea de como máximo 500 caracteres.",
   "vault_login_totp": "No se puede usar el secreto del autenticador: {why}",
   "vault_login_not_found": "No existe ese inicio de sesión.",
+  "vault_import_unknown": "Este archivo no tiene columnas de dirección y contraseña; elige un archivo CSV exportado por un navegador o un gestor de contraseñas.",
+  "vault_import_too_many": "El archivo es demasiado grande: 5.000 filas y 1 MB como máximo.",
   "vault_login_ask": "{bot} pide la contraseña de {username} en {site}. Se guarda en tu caja fuerte y se escribe en la página de inicio de sesión del sitio; el bot nunca la ve.",
   "vault_login_save": "{bot} quiere guardar en tu caja fuerte la nueva contraseña de {username} en {site}, tal como está ahora en el campo de contraseña de la página.",
   "push_not_linked": "Las notificaciones necesitan que el servidor esté vinculado a su propio servicio de cuentas.",

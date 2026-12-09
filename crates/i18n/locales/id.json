@@ -201,6 +201,8 @@
   "vault_login_password": "Berikan kata sandi: satu baris paling banyak 500 karakter.",
   "vault_login_totp": "Rahasia autentikator tidak bisa dipakai: {why}",
   "vault_login_not_found": "Login tidak ditemukan.",
+  "vault_import_unknown": "File ini tidak punya kolom alamat dan kata sandi; pilih file CSV yang diekspor oleh peramban atau pengelola kata sandi.",
+  "vault_import_too_many": "File terlalu besar: paling banyak 5.000 baris dan 1 MB.",
   "vault_login_ask": "{bot} meminta kata sandi {username} di {site}. Kata sandi disimpan di brankas Anda dan diketik ke halaman login situs; bot tidak pernah melihatnya.",
   "vault_login_save": "{bot} ingin menyimpan kata sandi baru {username} di {site} ke brankas Anda, sesuai isi kolom kata sandi di halaman saat ini.",
   "push_not_linked": "Notifikasi memerlukan server yang ditautkan ke layanan akunnya sendiri.",

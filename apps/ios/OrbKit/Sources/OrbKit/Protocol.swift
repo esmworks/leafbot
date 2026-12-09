@@ -4654,7 +4654,8 @@ public struct ActivityStarted: Codable, Sendable, Equatable {
     }
 }
 
-/// `POST /api/vault/keys`: keeps a key, in place of one of the same name.
+/// `POST /api/vault/keys`: keeps a key, in place of one of the same name. An empty `secret` keeps the value of the
+/// key of that name when its origin stays the same.
 public struct NewVaultKey: Codable, Sendable, Equatable {
     public var name: String
     public var origin: String
@@ -4726,6 +4727,110 @@ public struct NewVaultLogin: Codable, Sendable, Equatable {
         self.totp = totp
         self.removeTotp = removeTotp
         self.note = note
+    }
+}
+
+/// `POST /api/vault/logins/import`.
+public struct VaultImport: Codable, Sendable, Equatable {
+    /// The file's text.
+    public var csv: String
+    /// Keeps what the preview showed; left out, nothing is kept.
+    public var apply: Bool?
+
+    public init(csv: String, apply: Bool? = nil) {
+        self.csv = csv
+        self.apply = apply
+    }
+}
+
+public struct VaultImportResult: Codable, Sendable, Equatable {
+    public var add: [VaultImportAdd]
+    public var skipped: [VaultImportSkip]
+    /// Sign-ins taken without their authenticator setup, which could not be read.
+    public var totpDropped: UInt32
+    /// How many were kept; 0 for a preview.
+    public var saved: UInt32
+
+    public init(add: [VaultImportAdd], skipped: [VaultImportSkip], totpDropped: UInt32, saved: UInt32) {
+        self.add = add
+        self.skipped = skipped
+        self.totpDropped = totpDropped
+        self.saved = saved
+    }
+}
+
+/// A sign-in the import brings, without its password.
+public struct VaultImportAdd: Codable, Sendable, Equatable {
+    /// The file's line, counting the header as 1.
+    public var line: UInt32
+    public var site: String
+    public var username: String
+    public var hasTotp: Bool
+
+    public init(line: UInt32, site: String, username: String, hasTotp: Bool) {
+        self.line = line
+        self.site = site
+        self.username = username
+        self.hasTotp = hasTotp
+    }
+}
+
+/// A line the import leaves out.
+public struct VaultImportSkip: Codable, Sendable, Equatable {
+    public var line: UInt32
+    public var site: String
+    public var username: String
+    public var reason: VaultImportReason
+
+    public init(line: UInt32, site: String, username: String, reason: VaultImportReason) {
+        self.line = line
+        self.site = site
+        self.username = username
+        self.reason = reason
+    }
+}
+
+/// Why a line of the file is not brought in.
+public enum VaultImportReason: Codable, Sendable, Equatable {
+    case noPassword
+    case tooLong
+    case notLogin
+    case noUsername
+    case noSite
+    case notHttps
+    case duplicate
+    case exists
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "noPassword": self = .noPassword
+        case "tooLong": self = .tooLong
+        case "notLogin": self = .notLogin
+        case "noUsername": self = .noUsername
+        case "noSite": self = .noSite
+        case "notHttps": self = .notHttps
+        case "duplicate": self = .duplicate
+        case "exists": self = .exists
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .noPassword: try c.encode("noPassword")
+        case .tooLong: try c.encode("tooLong")
+        case .notLogin: try c.encode("notLogin")
+        case .noUsername: try c.encode("noUsername")
+        case .noSite: try c.encode("noSite")
+        case .notHttps: try c.encode("notHttps")
+        case .duplicate: try c.encode("duplicate")
+        case .exists: try c.encode("exists")
+        case .unknown(let s): try c.encode(s)
+        }
     }
 }
 

@@ -930,6 +930,11 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/vault/logins/{id}")))).await
     }
 
+    /// Reads a passwords file (CSV) for the vault: what would come in and what not, kept only with `apply`.
+    pub async fn import_vault_logins(&self, input: &protocol::VaultImport) -> anyhow::Result<protocol::VaultImportResult> {
+        self.call(self.http.post(self.url("/api/vault/logins/import")).json(input)).await
+    }
+
     /// Sends a backup of the earlier Leaf Bot app to the server, read from disk as it goes, for an import to name.
     pub async fn upload_leafbot_backup(&self, path: &std::path::Path) -> anyhow::Result<protocol::LeafbotUpload> {
         let file = tokio::fs::File::open(path).await?;

@@ -201,6 +201,8 @@
   "vault_login_password": "Hãy nhập mật khẩu: một dòng tối đa 500 ký tự.",
   "vault_login_totp": "Không dùng được mã bí mật của trình xác thực: {why}",
   "vault_login_not_found": "Không có đăng nhập này.",
+  "vault_import_unknown": "Tệp này không có cột địa chỉ và mật khẩu; hãy chọn tệp CSV do trình duyệt hoặc trình quản lý mật khẩu xuất ra.",
+  "vault_import_too_many": "Tệp quá lớn: tối đa 5.000 dòng và 1 MB.",
   "vault_login_ask": "{bot} xin mật khẩu của {username} trên {site}. Mật khẩu được giữ trong kho của bạn và nhập vào trang đăng nhập của trang web; bot không bao giờ thấy nó.",
   "vault_login_save": "{bot} muốn lưu vào kho của bạn mật khẩu mới của {username} trên {site}, đúng như đang có trong ô mật khẩu của trang.",
   "push_not_linked": "Thông báo cần máy chủ được liên kết với dịch vụ tài khoản riêng của nó.",
