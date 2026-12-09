@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Profil de navigateur",
+  "browser_profile_hint": "Les bots d'un même profil partagent leurs connexions : connectez-vous à un site sur l'ordinateur d'un bot et les autres le sont aussi. Un bot avec son propre profil garde ses connexions pour lui.",
+  "browser_profile_shared": "Profil partagé",
+  "browser_profile_own": "Ce bot uniquement",
+  "browser_profile_new": "Nouveau profil…",
+  "browser_profile_new_title": "Nouveau profil de navigateur",
+  "browser_profile_rename": "Renommer",
+  "browser_profile_rename_title": "Renommer le profil",
+  "browser_profile_delete": "Supprimer",
+  "browser_profile_delete_title": "Supprimer ce profil ?",
+  "browser_profile_delete_words": "Ses connexions sont oubliées et les bots de {{name}} reviennent au profil partagé."
+}

@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "浏览器配置",
+  "browser_profile_hint": "同一配置下的机器人共享登录：在一个机器人的电脑上登录网站，其他机器人也会登录。使用独立配置的机器人只保留自己的登录。",
+  "browser_profile_shared": "共享配置",
+  "browser_profile_own": "仅此机器人",
+  "browser_profile_new": "新建配置…",
+  "browser_profile_new_title": "新建浏览器配置",
+  "browser_profile_rename": "重命名",
+  "browser_profile_rename_title": "重命名配置",
+  "browser_profile_delete": "删除",
+  "browser_profile_delete_title": "删除此配置？",
+  "browser_profile_delete_words": "它的登录将被清除，{{name}} 中的机器人回到共享配置。"
+}

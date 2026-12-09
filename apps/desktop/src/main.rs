@@ -18,7 +18,7 @@
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
-//! presses ⌘K (`--finder-text <words>` writes them in it and waits for the messages found), `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen, `--open chats`
+//! presses ⌘K (`--finder-text <words>` writes them in it and waits for the messages found), `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen (`bot-advanced:<name>` with its advanced settings unfolded), `--open chats`
 //! the menu of the open bot's chats (`chats:icon` and `chats:snooze` with that part open), `--open log` the open chat's action log, `--open side:<title>` that chat beside the one on screen, `--open models` (or `models:<provider>`) the model menu, `--open plan` the plan's usage under its button, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
@@ -34,6 +34,7 @@
 // A release build on Windows is a windowed program: started from the Start menu it opens no console beside it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod browser_profiles;
 mod computer;
 mod plan_meter;
 mod key_ceremony;
@@ -860,10 +861,12 @@ impl Host {
                             self.settings.tab = panels::Tab::Connection;
                             self.pair();
                         }
-                        Some(bot) if bot.starts_with("bot:") => {
-                            let id = self.store.bots().iter().find(|b| b.name == bot[4..]).map(|b| b.id.clone());
+                        Some(bot) if bot.starts_with("bot:") || bot.starts_with("bot-advanced:") => {
+                            let (kind, name) = bot.split_once(':').unwrap_or((bot, ""));
+                            let id = self.store.bots().iter().find(|b| b.name == name).map(|b| b.id.clone());
                             if let Some(id) = id {
                                 self.open_bot(&id);
+                                self.bot_panel.advanced = kind == "bot-advanced";
                             }
                         }
                         Some(tool) if tool.starts_with("tool:") => {

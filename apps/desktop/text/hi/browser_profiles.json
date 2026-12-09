@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "ब्राउज़र प्रोफ़ाइल",
+  "browser_profile_hint": "एक ही प्रोफ़ाइल के बॉट अपने साइन-इन साझा करते हैं: किसी एक बॉट के कंप्यूटर पर साइट में साइन इन करें, तो बाकी भी साइन इन रहेंगे। अपनी प्रोफ़ाइल वाला बॉट अपने साइन-इन अपने पास रखता है।",
+  "browser_profile_shared": "साझा प्रोफ़ाइल",
+  "browser_profile_own": "सिर्फ़ यह बॉट",
+  "browser_profile_new": "नई प्रोफ़ाइल…",
+  "browser_profile_new_title": "नई ब्राउज़र प्रोफ़ाइल",
+  "browser_profile_rename": "नाम बदलें",
+  "browser_profile_rename_title": "प्रोफ़ाइल का नाम बदलें",
+  "browser_profile_delete": "हटाएँ",
+  "browser_profile_delete_title": "यह प्रोफ़ाइल हटाएँ?",
+  "browser_profile_delete_words": "इसके साइन-इन भुला दिए जाएँगे और {{name}} के बॉट साझा प्रोफ़ाइल पर लौट आएँगे।"
+}

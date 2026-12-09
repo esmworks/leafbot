@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Browserprofil",
+  "browser_profile_hint": "Bots im selben Profil teilen ihre Anmeldungen: Meldest du dich auf dem Computer eines Bots bei einer Seite an, sind die anderen auch angemeldet. Ein Bot mit eigenem Profil behält seine Anmeldungen für sich.",
+  "browser_profile_shared": "Gemeinsames Profil",
+  "browser_profile_own": "Nur dieser Bot",
+  "browser_profile_new": "Neues Profil…",
+  "browser_profile_new_title": "Neues Browserprofil",
+  "browser_profile_rename": "Umbenennen",
+  "browser_profile_rename_title": "Profil umbenennen",
+  "browser_profile_delete": "Löschen",
+  "browser_profile_delete_title": "Dieses Profil löschen?",
+  "browser_profile_delete_words": "Seine Anmeldungen werden vergessen, und die Bots in {{name}} kehren zum gemeinsamen Profil zurück."
+}

@@ -497,6 +497,7 @@ mod tests {
             model: (!model.is_empty()).then(|| model.into()),
             effort: None,
             engine: Some(engine.into()),
+            browser_profile: None,
             archived: None,
             manager: None,
             paused: None,

@@ -294,7 +294,7 @@ fn card(p: &Pal, key: &str, title: &str, hint: &str, status: Option<(String, run
 }
 
 /// Settings most bots leave alone, folded away until asked for.
-pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, managers: &[(String, String)]) -> El {
+pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, managers: &[(String, String)], browser_profile: Option<El>) -> El {
     let toggle = row()
         .key("advanced-toggle")
         .role("button")
@@ -331,7 +331,7 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, manag
     // for a bot that was given one before, so it can still be changed, and a document's new text still be taken.
     let doc = bot.filter(|b| b.instructions_doc.is_some()).map(|b| crate::instructions_doc::field(p, f, Some(b), now));
     let folder = bot.filter(|b| b.project_dir.is_some()).map(|_| project_dir(p, f));
-    out = out.children(doc).children(folder).children(reset_computer(f, p, bot.is_some()));
+    out = out.children(doc).children(folder).children(browser_profile).children(reset_computer(f, p, bot.is_some()));
     out.child(
         switch_card(p, "manager", t!("botpage_manager"), t!("botpage_manager_hint"), None, f.manager)
             .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
