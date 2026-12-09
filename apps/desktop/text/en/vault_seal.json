@@ -1,0 +1,6 @@
+{
+  "seal_title": "Encrypt conversations in the database",
+  "seal_hint": "The whole database file is encrypted: messages, search, memory, cards and tasks. A copy of that file alone (a disk image, a synced copy) then reveals nothing. The key comes from secret-key in the server's data folder and goes into backups with it; if that key is lost, nothing in the database can be read again. Files in the bots' folders are not in the database and are not encrypted.",
+  "seal_on_next": "Encrypted when the server next starts.",
+  "seal_off_next": "Stored plain again when the server next starts."
+}

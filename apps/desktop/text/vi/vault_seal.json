@@ -1,0 +1,6 @@
+{
+  "seal_title": "Mã hóa cuộc trò chuyện trong cơ sở dữ liệu",
+  "seal_hint": "Toàn bộ tệp cơ sở dữ liệu được mã hóa: tin nhắn, tìm kiếm, bộ nhớ, thẻ và việc cần làm. Khi đó, chỉ một bản sao của tệp ấy (ảnh đĩa, bản sao đồng bộ) không để lộ gì. Khóa lấy từ secret-key trong thư mục dữ liệu của máy chủ và đi cùng nó vào các bản sao lưu; nếu mất khóa này, không gì trong cơ sở dữ liệu có thể đọc lại được nữa. Tệp trong thư mục của bot không nằm trong cơ sở dữ liệu và không được mã hóa.",
+  "seal_on_next": "Sẽ được mã hóa khi máy chủ khởi động lần tới.",
+  "seal_off_next": "Sẽ được lưu không mã hóa trở lại khi máy chủ khởi động lần tới."
+}

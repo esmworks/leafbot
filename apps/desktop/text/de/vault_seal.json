@@ -1,0 +1,6 @@
+{
+  "seal_title": "Unterhaltungen in der Datenbank verschlüsseln",
+  "seal_hint": "Die ganze Datenbankdatei wird verschlüsselt: Nachrichten, Suche, Gedächtnis, Karten und Aufgaben. Eine Kopie nur dieser Datei (ein Festplattenabbild, eine synchronisierte Kopie) verrät dann nichts. Der Schlüssel stammt aus secret-key im Datenordner des Servers und kommt mit ihm in die Sicherungen; geht dieser Schlüssel verloren, kann nichts in der Datenbank je wieder gelesen werden. Dateien in den Ordnern der Bots liegen nicht in der Datenbank und werden nicht verschlüsselt.",
+  "seal_on_next": "Wird beim nächsten Start des Servers verschlüsselt.",
+  "seal_off_next": "Wird beim nächsten Start des Servers wieder unverschlüsselt gespeichert."
+}

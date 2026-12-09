@@ -1,0 +1,6 @@
+{
+  "seal_title": "Konuşmaları veritabanında şifrele",
+  "seal_hint": "Veritabanı dosyasının tamamı şifrelenir: mesajlar, arama, hafıza, kartlar ve görevler. Böylece o dosyanın tek başına bir kopyası (disk görüntüsü, eşitlenmiş bir kopya) hiçbir şey göstermez. Anahtar, sunucunun veri klasöründeki secret-key dosyasından gelir ve yedeklere onunla birlikte girer; bu anahtar kaybolursa veritabanındaki hiçbir şey bir daha okunamaz. Botların klasörlerindeki dosyalar veritabanında değildir ve şifrelenmez.",
+  "seal_on_next": "Sunucu bir sonraki açılışında şifreler.",
+  "seal_off_next": "Sunucu bir sonraki açılışında yeniden şifresiz saklar."
+}

@@ -47,6 +47,7 @@ mod vault_contacts;
 mod vault_logins;
 mod vault_payment;
 mod vault_apis;
+mod vault_seal;
 mod vault_managers;
 mod leafbot_import;
 mod links;

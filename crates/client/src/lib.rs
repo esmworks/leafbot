@@ -973,6 +973,16 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/vault/apis/{id}")))).await
     }
 
+    /// Whether the database file is encrypted, and whether the person wants it to be.
+    pub async fn database_encryption(&self) -> anyhow::Result<protocol::DatabaseEncryption> {
+        self.call(self.http.get(self.url("/api/database/encryption"))).await
+    }
+
+    /// Kept by the server for its next start, when the file is converted.
+    pub async fn set_database_encryption(&self, on: bool) -> anyhow::Result<protocol::DatabaseEncryption> {
+        self.call(self.http.put(self.url("/api/database/encryption")).json(&protocol::SetDatabaseEncryption { on })).await
+    }
+
     pub async fn vault_managers(&self) -> anyhow::Result<protocol::PasswordManagerList> {
         self.call(self.http.get(self.url("/api/vault/managers"))).await
     }

@@ -1,0 +1,6 @@
+{
+  "seal_title": "Enkripsi percakapan di basis data",
+  "seal_hint": "Seluruh berkas basis data dienkripsi: pesan, pencarian, memori, kartu, dan tugas. Salinan berkas itu saja (citra disk, salinan yang disinkronkan) lalu tidak mengungkap apa pun. Kuncinya berasal dari secret-key di folder data server dan ikut masuk ke cadangan bersamanya; jika kunci itu hilang, tidak ada isi basis data yang bisa dibaca lagi. Berkas di folder bot tidak ada di basis data dan tidak dienkripsi.",
+  "seal_on_next": "Dienkripsi saat server dinyalakan berikutnya.",
+  "seal_off_next": "Disimpan tanpa enkripsi lagi saat server dinyalakan berikutnya."
+}

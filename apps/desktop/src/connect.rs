@@ -54,6 +54,8 @@ pub struct Connect {
     pub apis: crate::vault_apis::Apis,
     /// The password managers bots read logins from (`vault_managers`).
     pub managers: crate::vault_managers::Managers,
+    /// Whether the server's database file is encrypted (`vault_seal`).
+    pub seal: Option<protocol::DatabaseEncryption>,
 }
 
 fn status_words(c: &protocol::Connection) -> String {
@@ -253,6 +255,7 @@ impl Host {
         self.load_vault_cards();
         self.load_vault_apis();
         self.load_vault_managers();
+        self.load_database_encryption();
     }
 
     fn add_connection(&mut self) {

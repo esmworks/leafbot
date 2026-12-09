@@ -248,6 +248,7 @@ pub enum Loaded {
     VaultCardSaved(protocol::PaymentCardList),
     VaultApis(protocol::ApiDocumentList),
     VaultApiSaved(protocol::ApiDocumentList),
+    DatabaseEncryption(protocol::DatabaseEncryption),
     VaultManagers(protocol::PasswordManagerList),
     /// The list after a manager was connected, and why it was refused when it was.
     VaultManagerSaved(protocol::PasswordManagerList, Option<String>),
@@ -458,6 +459,7 @@ impl Host {
             Loaded::VaultCardSaved(list) => self.vault_card_saved(list),
             Loaded::VaultApis(list) => self.settings.connect.apis.list = Some(list),
             Loaded::VaultApiSaved(list) => self.vault_api_saved(list),
+            Loaded::DatabaseEncryption(state) => self.settings.connect.seal = Some(state),
             Loaded::VaultManagers(list) => self.settings.connect.managers.list = Some(list),
             Loaded::VaultManagerSaved(list, refused) => self.vault_manager_saved(list, refused),
             Loaded::VaultLoginSaved(list) => self.vault_login_saved(list),

@@ -1,0 +1,6 @@
+{
+  "seal_title": "Cifrar as conversas na base de dados",
+  "seal_hint": "Todo o ficheiro da base de dados é cifrado: mensagens, pesquisa, memória, cartões e tarefas. Uma cópia apenas desse ficheiro (uma imagem de disco, uma cópia sincronizada) não revela então nada. A chave vem de secret-key na pasta de dados do servidor e vai com ela para as cópias de segurança; se essa chave se perder, nada na base de dados volta a poder ser lido. Os ficheiros nas pastas dos bots não estão na base de dados e não são cifrados.",
+  "seal_on_next": "Será cifrada no próximo arranque do servidor.",
+  "seal_off_next": "Voltará a ser guardada sem cifra no próximo arranque do servidor."
+}

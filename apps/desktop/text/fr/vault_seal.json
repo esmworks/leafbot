@@ -1,0 +1,6 @@
+{
+  "seal_title": "Chiffrer les conversations dans la base de données",
+  "seal_hint": "Tout le fichier de la base de données est chiffré : messages, recherche, mémoire, cartes et tâches. Une copie de ce seul fichier (une image disque, une copie synchronisée) ne révèle alors rien. La clé vient de secret-key dans le dossier de données du serveur et part avec lui dans les sauvegardes ; si cette clé est perdue, plus rien dans la base ne pourra être lu. Les fichiers des dossiers des bots ne sont pas dans la base et ne sont pas chiffrés.",
+  "seal_on_next": "Chiffrée au prochain démarrage du serveur.",
+  "seal_off_next": "De nouveau stockée en clair au prochain démarrage du serveur."
+}
