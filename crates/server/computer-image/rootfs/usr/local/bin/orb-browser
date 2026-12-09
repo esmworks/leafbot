@@ -46,3 +46,25 @@ until up; do
   [ "$i" -gt 150 ] && { echo "the browser did not start" >&2; tail -n 20 /run/orb/chrome.log >&2; exit 1; }
   sleep 0.1
 done
+
+# 1Password opens a welcome tab once it has installed itself, which on a new profile is some seconds after the browser
+# started; it then lies over the page the bot is working on. That one tab is closed when it comes, for two minutes after
+# a start; a 1Password page the person opens themselves is left alone.
+setsid python3 - >/dev/null 2>&1 <<'PY' &
+import json, time, urllib.request
+WELCOME = "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/app/app.html#/page/welcome"
+end = time.time() + 120
+while time.time() < end:
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:9222/json/list", timeout=2) as r:
+            tabs = json.load(r)
+        for t in tabs:
+            if t.get("type") == "page" and t.get("url", "").startswith(WELCOME):
+                urllib.request.urlopen("http://127.0.0.1:9222/json/close/" + t["id"], timeout=2).read()
+                raise SystemExit
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+    time.sleep(1)
+PY
