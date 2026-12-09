@@ -883,7 +883,7 @@ async fn the_account_linked_before_stays_linked() {
         "DROP TABLE whatsapp_chats",
         "DROP TABLE whatsapp_links",
         "CREATE TABLE whatsapp_links (person TEXT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, device TEXT, number TEXT, name TEXT, error TEXT, created_at INTEGER NOT NULL)",
-        "DELETE FROM _sqlx_migrations WHERE version = 60",
+        "DELETE FROM _sqlx_migrations WHERE version = 61",
     ] {
         sqlx::query(step).execute(&db).await.unwrap();
     }
