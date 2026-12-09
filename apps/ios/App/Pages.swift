@@ -49,8 +49,10 @@ struct SectionStack: Layout {
             }
             if !first { y += spacing }
             first = false
+            // Height stays open, as a scroll view leaves it: pinned to the measured height, a rounding short of it
+            // made a stack of wrapping text inside drop a line from one of them.
             view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
-                       proposal: ProposedViewSize(width: bounds.width, height: size.height))
+                       proposal: ProposedViewSize(width: bounds.width, height: nil))
             y += size.height
         }
     }
