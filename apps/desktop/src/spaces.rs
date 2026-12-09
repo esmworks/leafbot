@@ -1,7 +1,8 @@
 //! Team spaces in the app, and the list's two sides. A space is a group of the server's whose bots its members use; a
-//! folder keeps one person's own bots. The list shows either the person's own ("Ben": their folders and the rest of
-//! their own bots) or what they share with others ("Takım": the spaces, the bots others shared with them, the group
-//! chats), so a bot that others use is never mistaken for one only the person sees. The switch shows only when both
+//! folder keeps one person's own bots. The list shows either the person's own ("Ben": their folders, the rest of their
+//! own bots and the group chats they made with those bots alone) or what they share with others ("Takım": the spaces,
+//! the bots others shared with them, the group chats with other people in them), so a bot or a chat that others use is
+//! never mistaken for one only the person sees. The switch shows only when both
 //! sides have something, and not while the list is searched.
 //!
 //! Settings' "Alanlar ve klasörler" lists the spaces: anyone joins, asks to join or leaves one there; the owner and
@@ -31,9 +32,9 @@ pub static LOG_OUT: Icon = Icon {
 /// Which of the person's bots the list shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
-    /// Their own: folders and the rest of their own bots.
+    /// Their own: folders, the rest of their own bots, group chats with no one else in them.
     Me,
-    /// What is shared: spaces, bots shared with them, group chats.
+    /// What is shared: spaces, bots shared with them, group chats with other people.
     Team,
 }
 
@@ -93,6 +94,13 @@ impl Host {
         if self.space_of(bot).is_some() || !self.is_mine(bot) { Side::Team } else { Side::Me }
     }
 
+    /// The side a group chat is listed on: one the person made with only their bots in it is theirs; one with other
+    /// people in it is shared, so it is the team's.
+    pub(crate) fn chat_side(&self, chat: &protocol::Chat) -> Side {
+        let alone = chat.group.as_ref().zip(self.me.as_ref()).is_some_and(|(g, me)| g.owner.id == me.id && g.people.is_empty());
+        if alone { Side::Me } else { Side::Team }
+    }
+
     /// Whether the person may move the bot to `section` (a group's id or [`PRIVATE`]); staying where it is, only its
     /// order changes, which is anyone's own.
     pub(crate) fn may_move_to(&self, bot: &Bot, section: &str) -> bool {
@@ -131,9 +139,14 @@ impl Host {
                 Side::Team => team = true,
             }
         }
+        for c in self.store.chats().iter().filter(|c| c.group.is_some()) {
+            match self.chat_side(c) {
+                Side::Me => me = true,
+                Side::Team => team = true,
+            }
+        }
         let spaces = self.store.groups().iter().any(|g| self.lists_space(g));
-        let group_chats = self.store.chats().iter().any(|c| c.group.is_some());
-        me && (team || spaces || group_chats)
+        me && (team || spaces)
     }
 
     /// Shows `side`, and keeps the choice for this person on this computer.
@@ -149,7 +162,7 @@ impl Host {
     /// Whether something on `side` waits: unread, or a bot waiting for an answer.
     fn side_unread(&self, side: Side) -> bool {
         let bots = self.store.bots().iter().filter(|b| b.archived != Some(true) && self.side_of(b) == side).any(|b| self.bot_unread(&b.id) || self.waiting(&b.id).is_some());
-        bots || (side == Side::Team && self.store.chats().iter().any(|c| c.group.is_some() && self.unread(&c.id)))
+        bots || self.store.chats().iter().any(|c| c.group.is_some() && self.chat_side(c) == side && self.unread(&c.id))
     }
 
     /// A bot opened from elsewhere (a notice, a search, the keyboard) brings its side with it.
@@ -161,12 +174,13 @@ impl Host {
         }
     }
 
-    /// A chat opened from elsewhere brings its side with it: a group chat the team's, a bot's chat its bot's.
+    /// A chat opened from elsewhere brings its side with it: a group chat its own, a bot's chat its bot's.
     pub(crate) fn follow_chat_side(&mut self, chat: &str) {
         let Some(c) = self.store.chats().iter().find(|c| c.id == chat) else { return };
         if c.group.is_some() {
-            if self.shown_side() == Some(Side::Me) {
-                self.show_side(Side::Team);
+            let side = self.chat_side(c);
+            if self.shown_side().is_some_and(|shown| shown != side) {
+                self.show_side(side);
             }
         } else {
             let bot = c.bot.clone();

@@ -974,10 +974,8 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             list = list.child(pinned_area(s, p));
         }
     }
-    // The group chats come under the bots.
-    if s.shown_side() != Some(Side::Me) {
-        list = list.children(group::section(s, p));
-    }
+    // The group chats come under the bots, each on its side.
+    list = list.children(group::section(s, p));
     let any = s.store.bots().iter().any(|b| b.archived != Some(true));
     if !any {
         list = list.child(
