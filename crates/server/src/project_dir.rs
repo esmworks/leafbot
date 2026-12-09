@@ -14,6 +14,7 @@
 
 use crate::hub::ChatRow;
 use i18n::{Key, Text};
+use anyhow::bail;
 use std::path::{Path, PathBuf};
 
 /// Folders of the home that keep keys, other tools' sign-ins and settings.
@@ -86,6 +87,38 @@ pub fn place(data_dir: &Path, chat: &ChatRow) -> Place {
         Some(project) => Place { workdir: project, extra: vec![own, shared], note: Some(note) },
         None => Place { workdir: own, extra: vec![shared], note: Some(note) },
     }
+}
+
+/// The folders `chat`'s agent reaches: where it works and the folders beside it.
+pub fn reachable(data_dir: &Path, chat: &ChatRow) -> Vec<PathBuf> {
+    let place = place(data_dir, chat);
+    std::iter::once(place.workdir).chain(place.extra).collect()
+}
+
+/// The file `written` names for the caller's agent, which must be in a folder it reaches: a tool given a path by the
+/// bot opens only what the bot itself could.
+pub async fn agent_file(app: &crate::App, caller: &crate::mcp::Caller, written: &str) -> anyhow::Result<PathBuf> {
+    let chat = anyhow::Context::context(app.hub.chat(&caller.chat).await?, "this chat is gone")?;
+    resolve(written, &reachable(&app.config.data_dir, &chat))
+}
+
+/// The file `written` names, which must be a file inside one of `roots` once links are followed. A relative path is
+/// looked for in each root in turn, so a file named as the prompt names it is found from a project folder too.
+pub fn resolve(written: &str, roots: &[PathBuf]) -> anyhow::Result<PathBuf> {
+    let given = Path::new(written);
+    let candidates: Vec<PathBuf> = if given.is_absolute() { vec![given.to_path_buf()] } else { roots.iter().map(|r| r.join(given)).collect() };
+    let inside: Vec<PathBuf> = roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
+    for c in candidates {
+        let Ok(real) = c.canonicalize() else { continue };
+        if !inside.iter().any(|r| real.starts_with(r)) {
+            bail!("{written} is outside your folders; only a file in your working folder or the folders beside it can be read.");
+        }
+        if !real.is_file() {
+            bail!("{written} is not a file.");
+        }
+        return Ok(real);
+    }
+    bail!("There is no file {written} in your folders.")
 }
 
 /// The folders the agent works with, in words for it.
@@ -185,5 +218,20 @@ mod tests {
         let (_root, home, data) = dirs();
         let p = place(&data, &chat("guest", "me", Some(&home.join("code/app"))));
         assert_eq!(p, Place { workdir: bot_dir(&data, "b"), extra: vec![], note: None });
+    }
+
+    #[test]
+    fn a_file_outside_the_folders_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("attachments")).unwrap();
+        std::fs::write(root.path().join("attachments/a.pdf"), b"%PDF").unwrap();
+        std::fs::write(other.path().join("b.pdf"), b"%PDF").unwrap();
+        let roots = vec![root.path().to_path_buf()];
+        assert!(resolve("attachments/a.pdf", &roots).is_ok());
+        assert!(resolve(other.path().join("b.pdf").to_str().unwrap(), &roots).is_err());
+        assert!(resolve("../b.pdf", &roots).is_err());
+        assert!(resolve("attachments", &roots).is_err());
+        assert!(resolve("missing.pdf", &roots).is_err());
     }
 }

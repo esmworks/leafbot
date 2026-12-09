@@ -424,6 +424,8 @@ const READING_OWN: &[&str] = &[
     "browser_wait",
     "computer_read_file",
     "api_keys_list",
+    "pdf_read",
+    "files_search",
     "whatsapp_chats",
     "whatsapp_read",
     "whatsapp_file",

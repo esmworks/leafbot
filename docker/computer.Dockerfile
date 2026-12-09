@@ -41,6 +41,7 @@ RUN printf 'path-include /usr/share/locale/tr/*\n' > /etc/dpkg/dpkg.cfg.d/zz-orb
     xfce4-panel xfwm4 xfdesktop4 xfce4-settings xfce4-terminal thunar mousepad \
     adwaita-icon-theme gnome-themes-extra-data \
     google-chrome-stable \
+    libreoffice-calc libreoffice-writer libreoffice-impress libreoffice-gtk3 libreoffice-l10n-tr \
     python3 python3-openpyxl python3-docx xdotool scrot socat git openssh-client postgresql-client \
     fonts-dejavu-core fonts-liberation fonts-noto-color-emoji fonts-noto-cjk \
     bubblewrap passt iproute2 tini \

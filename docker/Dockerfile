@@ -22,10 +22,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM debian:trixie-slim
 ARG DEBIAN_FRONTEND=noninteractive
 # The agents' shell tools: git, ripgrep and the usual commands a bot runs. Chromium is the bots' own browser (the
-# `browser_*` tools), with fonts that draw Turkish, other scripts and emoji on the pages it reads and shows.
+# `browser_*` tools), with fonts that draw Turkish, other scripts and emoji on the pages it reads and shows. poppler
+# draws a PDF's pages for `pdf_read`, so a scanned page is read as a picture.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
-       bash ca-certificates curl git less procps ripgrep tini unzip xz-utils \
+       bash ca-certificates curl git less procps ripgrep tini unzip xz-utils poppler-utils \
        chromium fonts-liberation fonts-noto-color-emoji fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 # The server and the agents run as one user; the container is the boundary.

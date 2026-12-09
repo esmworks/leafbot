@@ -7,7 +7,8 @@ ARG DEBIAN_FRONTEND=noninteractive
 # google-chrome-stable: the browser, from Google's own apt repository (amd64 and arm64); Chrome carries every language
 # itself and is the browser most sites are made and tested for. Its apt source is removed afterwards: nothing updates
 # packages inside a computer by itself. python3 with openpyxl and python-docx: bots edit spreadsheets and documents with
-# them, which needs no screen, so the computer carries no office suite. xdotool and scrot: the bot's mouse, keyboard and
+# them. LibreOffice (Calc, Writer, Impress): bots turn documents, spreadsheets and slides into PDF with
+# `soffice --headless --convert-to pdf`, and open them on the screen as a person would. xdotool and scrot: the bot's mouse, keyboard and
 # eyes. socat: the streams the server opens to the screen and the browser. git, ssh and psql: bots reach repositories,
 # other machines and databases. fonts: Turkish letters, emoji and CJK. The slim base leaves out every translation;
 # Turkish is kept so the desktop's menus follow the locale.
@@ -25,6 +26,7 @@ RUN printf 'path-include /usr/share/locale/tr/*\n' > /etc/dpkg/dpkg.cfg.d/zz-orb
     xfce4-panel xfwm4 xfdesktop4 xfce4-settings xfce4-terminal thunar mousepad \
     adwaita-icon-theme gnome-themes-extra-data \
     google-chrome-stable \
+    libreoffice-calc libreoffice-writer libreoffice-impress libreoffice-gtk3 libreoffice-l10n-tr \
     python3 python3-openpyxl python3-docx xdotool scrot socat git openssh-client postgresql-client \
     fonts-dejavu-core fonts-liberation fonts-noto-color-emoji fonts-noto-cjk \
  && rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/google-chrome.* \
