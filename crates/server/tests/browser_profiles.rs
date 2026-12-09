@@ -90,6 +90,8 @@ async fn the_bots_on_a_profile_share_their_sign_ins_and_a_bot_of_its_own_keeps_n
     // Back on the shared one it is signed in again, and a sign-out on the first reaches it too.
     assert_eq!(patch_bot(&s, &second, json!({ "browserProfile": "shared" })).await.0, 200);
     assert_eq!(title(&call(&s, b, "browser_open", json!({ "url": format!("{base}/whoami") })).await), "Who: ann");
+    // A browser closed with the sign-in on it does not bring it back once the first has signed out.
+    s.app.browsers.close(&second).await;
     assert_eq!(title(&call(&s, a, "browser_open", json!({ "url": format!("{base}/signout") })).await), "Signed out");
     assert_eq!(title(&call(&s, b, "browser_open", json!({ "url": format!("{base}/whoami") })).await), "Who: nobody");
 

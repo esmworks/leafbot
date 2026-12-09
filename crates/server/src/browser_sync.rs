@@ -3,7 +3,9 @@
 //! after each of the bot's steps, and when the person hands its computer back: what changed in it since it was last
 //! seen goes into the jar (a cookie set, changed or gone), then what the jar holds that the browser does not goes into
 //! the browser. So a sign-in on one bot's computer reaches the others at their next step, a sign-out does too, and a
-//! browser that was away cannot put old cookies back over newer ones.
+//! browser that was away cannot put old cookies back over newer ones. A cookie signed out of is remembered for a while
+//! (until it would have run out, a month at most), so a browser that was closed with it, or not seen since the server
+//! started, has it taken away instead of bringing it back.
 //!
 //! Only cookies are shared: a site that keeps its sign-in in the page's own storage keeps it per bot. The jar is a
 //! secret of the person's: it is written only to the server's data folder, readable by the server alone, and never
@@ -11,6 +13,7 @@
 
 use crate::App;
 use crate::browser::Session;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -20,10 +23,22 @@ use tokio::sync::Mutex;
 /// One profile's cookies, by [`key`], as [`normal`] writes them.
 type Cookies = BTreeMap<String, Value>;
 
+/// How long a cookie signed out of is remembered at most, in seconds.
+const GONE_FOR: f64 = 30.0 * 24.0 * 3600.0;
+
+/// A jar as it is kept: its cookies, and those signed out of, by key, with the value they had and until when they are
+/// remembered.
+#[derive(Serialize, Deserialize, Default, Debug, PartialEq)]
+struct Stored {
+    cookies: Cookies,
+    #[serde(default)]
+    gone: BTreeMap<String, (String, i64)>,
+}
+
 #[derive(Default)]
 struct Jar {
     loaded: bool,
-    cookies: Cookies,
+    stored: Stored,
     /// What each bot's browser held when it was last brought into step, by bot, with the session it was seen in. A
     /// browser not seen in its session yet (started again, or since the server started) only adds what the jar does
     /// not hold: what it lacks may be what it lost, not what was signed out of.
@@ -48,11 +63,11 @@ fn file(app: &App, name: &str) -> Option<PathBuf> {
     fits.then(|| app.config.data_dir.join("cookie-jars").join(format!("{name}.json")))
 }
 
-fn load(app: &App, name: &str) -> Cookies {
+fn load(app: &App, name: &str) -> Stored {
     file(app, name).and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn save(app: &App, name: &str, cookies: &Cookies) -> anyhow::Result<()> {
+fn save(app: &App, name: &str, stored: &Stored) -> anyhow::Result<()> {
     let Some(path) = file(app, name) else { return Ok(()) };
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -68,7 +83,7 @@ fn save(app: &App, name: &str, cookies: &Cookies) -> anyhow::Result<()> {
             open.mode(0o600);
         }
         let mut f = open.open(&tmp)?;
-        f.write_all(&serde_json::to_vec(cookies)?)?;
+        f.write_all(&serde_json::to_vec(stored)?)?;
     }
     std::fs::rename(&tmp, &path)?;
     Ok(())
@@ -139,17 +154,52 @@ async fn held(s: &mut Session, now: f64) -> anyhow::Result<Cookies> {
     Ok(got.get("cookies").and_then(Value::as_array).map(|all| all.iter().filter_map(|c| normal(c, now)).collect()).unwrap_or_default())
 }
 
-/// What a browser that held `before` when last seen and `now` holds now changes in a jar holding `jar`: the cookies set
-/// or changed, and the ones gone. A browser not seen before only adds what the jar does not hold.
-fn changes(jar: &Cookies, before: Option<&Cookies>, now: &Cookies) -> (Vec<(String, Value)>, Vec<String>) {
+fn value(c: &Value) -> &str {
+    c.get("value").and_then(Value::as_str).unwrap_or("")
+}
+
+fn expires(c: &Value) -> Option<f64> {
+    c.get("expires").and_then(Value::as_f64)
+}
+
+/// Takes into the jar what a browser that held `before` when last seen in its session, and `now` now, changed; true
+/// when the jar changed. A browser seen before gives what it set or changed, and what it dropped is dropped from the
+/// jar too, unless another bot has since set it anew, and remembered as signed out of. A browser not seen in its
+/// session only adds what the jar lacks and was not signed out of: what it is missing may be what it lost, and what it
+/// holds that was signed out of is what it was closed with.
+fn take(jar: &mut Stored, before: Option<&Cookies>, now: &Cookies, at: f64) -> bool {
+    let mut changed = false;
     match before {
         Some(before) => {
-            let set = now.iter().filter(|(k, v)| before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
-            let gone = before.keys().filter(|k| !now.contains_key(*k)).cloned().collect();
-            (set, gone)
+            for (k, v) in now.iter().filter(|(k, v)| before.get(*k) != Some(*v)) {
+                jar.cookies.insert(k.clone(), v.clone());
+                jar.gone.remove(k);
+                changed = true;
+            }
+            for (k, was) in before.iter().filter(|(k, _)| !now.contains_key(*k)) {
+                if jar.cookies.get(k) == Some(was) {
+                    jar.cookies.remove(k);
+                    let until = expires(was).unwrap_or(f64::MAX).min(at + GONE_FOR);
+                    jar.gone.insert(k.clone(), (value(was).to_owned(), until as i64));
+                    changed = true;
+                }
+            }
         }
-        None => (now.iter().filter(|(k, _)| !jar.contains_key(*k)).map(|(k, v)| (k.clone(), v.clone())).collect(), vec![]),
+        None => {
+            for (k, v) in now {
+                if jar.cookies.contains_key(k) || jar.gone.get(k).is_some_and(|(was, _)| was == value(v)) {
+                    continue;
+                }
+                jar.cookies.insert(k.clone(), v.clone());
+                jar.gone.remove(k);
+                changed = true;
+            }
+        }
     }
+    let count = (jar.cookies.len(), jar.gone.len());
+    jar.cookies.retain(|_, c| expires(c).is_none_or(|e| e > at));
+    jar.gone.retain(|_, (_, until)| *until as f64 > at);
+    changed || count != (jar.cookies.len(), jar.gone.len())
 }
 
 /// Brings the browser of `bot` into step with its profile's other bots; nothing for a bot on a profile of its own.
@@ -158,43 +208,38 @@ pub async fn sync(app: &App, bot: &str, s: &mut Session) -> anyhow::Result<()> {
     let jar = app.jars.jar(&name).await;
     let mut jar = jar.lock().await;
     if !jar.loaded {
-        jar.cookies = load(app, &name);
+        jar.stored = load(app, &name);
         jar.loaded = true;
     }
     let now = crate::now_ms() as f64 / 1000.0;
-    let held = held(s, now).await?;
-    let before = jar.seen.get(bot).filter(|(id, _)| *id == s.id).map(|(_, c)| c);
-    let (set, gone) = changes(&jar.cookies, before, &held);
-    let mut changed = !set.is_empty() || !gone.is_empty();
-    for (k, v) in set {
-        jar.cookies.insert(k, v);
-    }
-    for k in gone {
-        jar.cookies.remove(&k);
-    }
-    let before = jar.cookies.len();
-    jar.cookies.retain(|_, c| c.get("expires").and_then(Value::as_f64).is_none_or(|e| e > now));
-    changed |= jar.cookies.len() != before;
+    let mut held = held(s, now).await?;
+    let before = jar.seen.get(bot).filter(|(id, _)| *id == s.id).map(|(_, c)| c.clone());
+    let changed = take(&mut jar.stored, before.as_ref(), &held, now);
 
     // The browser takes what the jar holds that it does not, and lets go of what the jar no longer holds.
-    let give: Vec<Value> = jar.cookies.iter().filter(|(k, v)| held.get(*k) != Some(*v)).map(|(_, v)| param(v)).collect();
+    let give: Vec<Value> = jar.stored.cookies.iter().filter(|(k, v)| held.get(*k) != Some(*v)).map(|(_, v)| param(v)).collect();
+    let drop: Vec<Value> = held.iter().filter(|(k, _)| !jar.stored.cookies.contains_key(*k)).map(|(_, c)| c.clone()).collect();
     if !give.is_empty() && s.call("Storage.setCookies", json!({ "cookies": give })).await.is_err() {
         // One the browser refuses would leave out the rest; given one by one, only it is left out.
-        for c in give {
+        for c in &give {
             let _ = s.call("Storage.setCookies", json!({ "cookies": [c] })).await;
         }
     }
-    for c in held.iter().filter(|(k, _)| !jar.cookies.contains_key(*k)).map(|(_, c)| c) {
+    for c in &drop {
         let mut which = json!({ "name": c.get("name"), "domain": c.get("domain"), "path": c.get("path") });
         if let (Some(o), Some(partition)) = (which.as_object_mut(), c.get("partitionKey")) {
             o.insert("partitionKey".into(), partition.clone());
         }
         let _ = s.call("Network.deleteCookies", which).await;
     }
-    let after = jar.cookies.clone();
-    jar.seen.insert(bot.to_owned(), (s.id, after));
+    // What the browser is taken to hold next time is what it holds, not what it was given: a cookie it refused is no
+    // sign-out of it, and one it would not let go of no sign-in.
+    if !give.is_empty() || !drop.is_empty() {
+        held = self::held(s, now).await?;
+    }
+    jar.seen.insert(bot.to_owned(), (s.id, held));
     if changed {
-        save(app, &name, &jar.cookies)?;
+        save(app, &name, &jar.stored)?;
     }
     Ok(())
 }
@@ -248,25 +293,60 @@ mod tests {
         of.iter().cloned().collect()
     }
 
-    #[test]
-    fn a_browser_seen_before_gives_what_it_set_changed_or_dropped_and_nothing_more() {
-        let (a, b, b2, c) = (cookie("a", "1"), cookie("b", "1"), cookie("b", "2"), cookie("c", "1"));
-        let shared = jar(&[a.clone(), b.clone(), c.clone()]);
-        // It signed in to b anew and signed out of c; a it holds as the jar does, and d, another bot's, it never had.
-        let before = jar(&[a.clone(), b.clone(), c.clone()]);
-        let now = jar(&[a.clone(), b2.clone()]);
-        let (set, gone) = changes(&shared, Some(&before), &now);
-        assert_eq!(set, vec![b2]);
-        assert_eq!(gone, vec![c.0]);
+    fn stored(of: &[(String, Value)]) -> Stored {
+        Stored { cookies: jar(of), gone: BTreeMap::new() }
     }
 
     #[test]
-    fn a_browser_not_seen_before_only_adds_what_the_jar_lacks() {
-        let (a_old, a_new, z) = (cookie("a", "old"), cookie("a", "new"), cookie("z", "1"));
-        let shared = jar(&[a_new]);
-        let (set, gone) = changes(&shared, None, &jar(&[a_old, z.clone()]));
-        assert_eq!(set, vec![z]);
-        assert!(gone.is_empty());
+    fn a_browser_seen_before_gives_what_it_set_changed_or_dropped_and_nothing_more() {
+        let (a, b, b2, c, d) = (cookie("a", "1"), cookie("b", "1"), cookie("b", "2"), cookie("c", "1"), cookie("d", "1"));
+        // It signed in to b anew and signed out of c; a it holds as the jar does, and d, another bot's, it never had.
+        let mut shared = stored(&[a.clone(), b.clone(), c.clone(), d.clone()]);
+        let before = jar(&[a.clone(), b.clone(), c.clone()]);
+        assert!(take(&mut shared, Some(&before), &jar(&[a.clone(), b2.clone()]), 1.0));
+        assert_eq!(shared.cookies, jar(&[a, b2, d]));
+        assert_eq!(shared.gone.get(&c.0).map(|(v, _)| v.as_str()), Some("1"));
+    }
+
+    #[test]
+    fn a_cookie_the_browser_refused_is_no_sign_out_of_it() {
+        // The jar gave it b, which it refused: it was seen holding a alone, and still does.
+        let (a, b) = (cookie("a", "1"), cookie("b", "1"));
+        let mut shared = stored(&[a.clone(), b.clone()]);
+        assert!(!take(&mut shared, Some(&jar(std::slice::from_ref(&a))), &jar(std::slice::from_ref(&a)), 1.0));
+        assert_eq!(shared.cookies, jar(&[a, b]));
+    }
+
+    #[test]
+    fn a_cookie_another_bot_set_anew_stays_when_this_browser_drops_the_old_one() {
+        let (s1, s2) = (cookie("sid", "1"), cookie("sid", "2"));
+        let mut shared = stored(std::slice::from_ref(&s2));
+        assert!(!take(&mut shared, Some(&jar(&[s1])), &jar(&[]), 1.0));
+        assert_eq!(shared.cookies, jar(&[s2]));
+    }
+
+    #[test]
+    fn a_browser_not_seen_before_only_adds_what_the_jar_lacks_and_was_not_signed_out_of() {
+        let (a_old, a_new, z, sid, sid_anew) = (cookie("a", "old"), cookie("a", "new"), cookie("z", "1"), cookie("sid", "ann"), cookie("sid", "bob"));
+        // Another bot signed out of sid.
+        let mut shared = stored(&[a_new.clone(), sid.clone()]);
+        take(&mut shared, Some(&jar(&[a_new.clone(), sid.clone()])), &jar(std::slice::from_ref(&a_new)), 1.0);
+        // A browser closed with sid, and the old a, brings back neither.
+        assert!(take(&mut shared, None, &jar(&[a_old, z.clone(), sid.clone()]), 2.0));
+        assert_eq!(shared.cookies, jar(&[a_new.clone(), z.clone()]));
+        // One signed in anew with another value is a sign-in.
+        assert!(take(&mut shared, None, &jar(std::slice::from_ref(&sid_anew)), 3.0));
+        assert_eq!(shared.cookies, jar(&[a_new, sid_anew, z]));
+        assert!(shared.gone.is_empty());
+    }
+
+    #[test]
+    fn a_sign_out_is_remembered_a_month_at_most() {
+        let sid = cookie("sid", "ann");
+        let mut shared = stored(std::slice::from_ref(&sid));
+        take(&mut shared, Some(&jar(std::slice::from_ref(&sid))), &jar(&[]), 0.0);
+        assert!(take(&mut shared, None, &jar(&[]), GONE_FOR + 1.0));
+        assert!(shared.gone.is_empty());
     }
 
     #[test]
