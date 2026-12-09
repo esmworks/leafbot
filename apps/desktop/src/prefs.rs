@@ -66,6 +66,10 @@ pub struct Prefs {
     pub library: bool,
     /// This computer is offered as the way out to the web for the person's bots' browsers (see `home_exit`).
     pub route: bool,
+    /// How much of the theme's background lies over the person's own picture, in percent (`wallpaper::DIMS`).
+    pub wallpaper_dim: u8,
+    /// The side panes frost the picture behind them rather than letting it show sharp.
+    pub wallpaper_blur: bool,
 }
 
 pub const SIDEBAR: f32 = 340.0;
@@ -74,7 +78,7 @@ pub const SIDEBAR_MAX: f32 = 480.0;
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false }
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false, wallpaper_dim: crate::wallpaper::DIM_DEFAULT, wallpaper_blur: true }
     }
 }
 
@@ -101,6 +105,12 @@ impl Prefs {
                 ("all", "yes") => prefs.all = true,
                 ("panel", "library") => prefs.library = true,
                 ("route", "yes") => prefs.route = true,
+                ("wallpaper-blur", "no") => prefs.wallpaper_blur = false,
+                ("wallpaper-dim", d) => {
+                    if let Some(d) = d.parse::<u8>().ok().filter(|d| crate::wallpaper::DIMS.contains(d)) {
+                        prefs.wallpaper_dim = d;
+                    }
+                }
                 ("notify", "needs") => prefs.notify = Notify::NeedsYou,
                 ("notify", "off") => prefs.notify = Notify::Off,
                 ("language", id) => prefs.language = crate::text::languages().iter().map(|l| l.id()).find(|l| *l == id),
@@ -144,6 +154,7 @@ impl Prefs {
         if let Some(id) = self.language {
             out.push_str(&format!("language={id}\n"));
         }
+        out.push_str(&format!("wallpaper-dim={}\nwallpaper-blur={}\n", self.wallpaper_dim, if self.wallpaper_blur { "yes" } else { "no" }));
         out
     }
 
@@ -180,14 +191,14 @@ mod tests {
 
     #[test]
     fn saved_choices_come_back_as_they_were_written() {
-        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true };
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true, wallpaper_dim: 75, wallpaper_blur: false };
         assert_eq!(Prefs::parse(&prefs.render()), prefs);
         assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
     }
 
     #[test]
     fn a_broken_or_unknown_line_keeps_the_default() {
-        let prefs = Prefs::parse("width=huge\nzoom=7\nsend\ndensity=compact\nsidebar=900\nlanguage=xx\n");
+        let prefs = Prefs::parse("width=huge\nzoom=7\nsend\ndensity=compact\nsidebar=900\nlanguage=xx\nwallpaper-dim=50\n");
         assert_eq!(prefs, Prefs { density: Density::Compact, ..Prefs::default() });
     }
 }

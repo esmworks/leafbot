@@ -9,7 +9,9 @@ use crate::text::t;
 use crate::{Host, shell};
 use protocol::EditServerSettings;
 use rune::tok::type_;
-use rune::{El, TextStyle, col, icon, row, text};
+use crate::wallpaper::{DIM_DEFAULT, DIMS};
+use rune::{El, TextStyle, Tx, col, icon, row, text};
+use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 use crate::panels::Loaded;
@@ -76,7 +78,7 @@ fn zone_of(chosen: &str, here: &str) -> String {
 }
 
 pub(crate) fn view(s: &Host, p: &Pal) -> Vec<El> {
-    let mut out = vec![look(s, p), typing(s, p), start(p)];
+    let mut out = vec![look(s, p), background(s, p), typing(s, p), start(p)];
     out.extend(clock(s, p));
     out.push(advanced(s, p));
     out
@@ -130,6 +132,39 @@ fn look(s: &Host, p: &Pal) -> El {
             item(p, "zoom", None, t!("general_size"), Some(t!("general_size_hint").into()), vec![zoom]),
         ],
     )
+}
+
+/// The person's own picture behind the window, and, once there is one, how much it is dimmed and whether the side
+/// panes frost it.
+fn background(s: &Host, p: &Pal) -> El {
+    let w = &s.wallpaper;
+    let pick = button(p, "wallpaper-choose", if w.on { t!("general_wallpaper_change") } else { t!("general_wallpaper_choose") }, Variant::Neutral, None, !w.busy)
+        .on_press_tx(|s: &mut Host, tx: &mut Tx| s.choose_wallpaper(tx));
+    let mut controls = vec![pick];
+    if w.on {
+        controls.push(
+            crate::botpage::round(p, "wallpaper-remove", &shell::TRASH, t!("general_wallpaper_remove")).on_press(|s: &mut Host| s.remove_wallpaper()),
+        );
+    }
+    let mut rows = vec![item(p, "wallpaper", None, t!("general_wallpaper"), Some(t!("general_wallpaper_hint").into()), vec![row().key("wallpaper-controls").gap(8.0).center_y().children(controls)])];
+    if w.on {
+        let dims: Vec<String> = DIMS.iter().map(|d| t!("settings_zoom_percent", value = d)).collect();
+        let at = DIMS.iter().position(|d| *d == s.prefs.wallpaper_dim).unwrap_or(0);
+        let dim = choose(s, p, "wallpaper-dim", t!("general_wallpaper_dim"), &dims, dims.get(at).map_or("", String::as_str), |s, chosen| {
+            let percent = chosen.trim_matches(|c: char| !c.is_ascii_digit()).parse::<u8>().unwrap_or(DIM_DEFAULT);
+            s.prefs.wallpaper_dim = DIMS.iter().copied().find(|d| *d == percent).unwrap_or(DIM_DEFAULT);
+            s.save_prefs();
+        });
+        let blur = s.prefs.wallpaper_blur;
+        rows.push(item(p, "wallpaper-dim", None, t!("general_wallpaper_dim"), Some(t!("general_wallpaper_dim_hint").into()), vec![dim]));
+        rows.push(item(p, "wallpaper-blur", None, t!("general_wallpaper_blur"), Some(t!("general_wallpaper_blur_hint").into()), vec![
+            shell::switch(p, "wallpaper-blur-switch", blur).on_press(move |s: &mut Host| {
+                s.prefs.wallpaper_blur = !blur;
+                s.save_prefs();
+            }),
+        ]));
+    }
+    card(p, "general-background", Some(t!("general_wallpaper")), None, rows)
 }
 
 fn typing(s: &Host, p: &Pal) -> El {

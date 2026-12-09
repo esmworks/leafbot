@@ -36,6 +36,7 @@
 
 mod browser_profiles;
 mod computer;
+mod wallpaper;
 mod plan_meter;
 mod key_ceremony;
 mod keys;
@@ -249,6 +250,8 @@ struct Host {
     view: ViewState,
     /// Choices kept on this computer: chat width, send key, sidebar density, zoom.
     prefs: prefs::Prefs,
+    /// The person's own picture behind the window, if they chose one.
+    wallpaper: wallpaper::Wallpaper,
     /// The people on this computer whose list shows the team's side, by their id on the server.
     team_side: Vec<String>,
     dark: bool,
@@ -476,6 +479,7 @@ impl Host {
             dock: Dock::default(),
             view: ViewState::default(),
             prefs,
+            wallpaper: wallpaper::Wallpaper::load(),
             team_side: spaces::load_team_side(),
             dark: match arg("--theme") {
                 Some(theme) => theme != "light",
@@ -2346,7 +2350,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .h_full()
-                .fill(p.bg_base)
+                .fill(wallpaper::stage_fill(s, p))
                 .child(shell::header(s, p))
                 .child(match &s.preview {
                     Some(preview) => file_preview::view(p, preview),
@@ -2376,6 +2380,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
         .w_full()
         .h_full()
         .fill(p.bg_base)
+        .children(wallpaper::backdrop(s, p))
         // Bots' faces look at the pointer; aiming them changes nothing the view reads.
         .on_pointer_move_local(|s: &mut Host, at, tx| {
             shell::follow_pointer(s.window_focused.then_some([at.window_x, at.window_y]));

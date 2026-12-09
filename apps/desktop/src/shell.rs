@@ -994,11 +994,7 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
     } else if wanted.is_some() && !s.store.bots().iter().filter(live).any(|_| true) {
         list = list.child(empty_line(p, t!("shell_no_bot_named")));
     }
-    col()
-        .key("sidebar")
-        .w(s.prefs.sidebar)
-        .h_full()
-        .fill(p.bg_deep)
+    crate::wallpaper::pane(s, col().key("sidebar").w(s.prefs.sidebar).h_full(), p.bg_deep)
         .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
         .child(top)
         .child(

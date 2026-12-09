@@ -263,6 +263,10 @@ pub enum Loaded {
     /// A passwords file read for the vault: its name, its text, and what it would bring.
     VaultImportPreview(String, String, protocol::VaultImportResult),
     VaultImportFailed(String),
+    /// A picture was taken as the background.
+    Wallpaper(bool),
+    /// A picture was not taken, and why.
+    WallpaperRefused(String),
     VaultImported(protocol::VaultImportResult, protocol::VaultLogins),
     /// The server's last import of a Leaf Bot backup.
     LeafbotImport(protocol::LeafbotImport),
@@ -478,6 +482,8 @@ impl Host {
             Loaded::VaultLoginSaved(list) => self.vault_login_saved(list),
             Loaded::VaultImportPreview(name, csv, preview) => self.vault_import_preview(name, csv, preview),
             Loaded::VaultImportFailed(why) => self.vault_import_failed(why),
+            Loaded::Wallpaper(on) => self.wallpaper_taken(on),
+            Loaded::WallpaperRefused(why) => self.wallpaper_refused(why),
             Loaded::VaultImported(done, list) => self.vault_imported(done, list),
             Loaded::LeafbotImport(shown) => self.leafbot_import_loaded(shown),
             Loaded::LeafbotImportFailed(why) => self.leafbot_import_failed(why),
