@@ -31,6 +31,8 @@ const FILES: &[(&str, &[u8])] = files![
     "rootfs/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml",
     "rootfs/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml",
     "rootfs/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml",
+    "rootfs/opt/orb/consent/consent.js",
+    "rootfs/opt/orb/consent/manifest.json",
     "rootfs/opt/orb/keys/manifest.json",
     "rootfs/opt/orb/keys/worker.js",
     "rootfs/opt/orb/pack-extensions.sh",

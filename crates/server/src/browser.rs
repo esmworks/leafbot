@@ -240,6 +240,9 @@ impl Session {
         } else {
             self.call("Emulation.setDeviceMetricsOverride", json!({ "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false })).await?;
             let _ = self.call("Page.setDownloadBehavior", json!({ "behavior": "deny" })).await;
+            // A site's cookie notice is answered as on the computer's Chrome, whose extension runs this same script:
+            // the optional cookies are turned down, in a world of the server's own that the page cannot see.
+            let _ = self.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": CONSENT, "worldName": "orb-consent" })).await;
             if let Some(identity) = self.identity.clone() {
                 self.call("Emulation.setUserAgentOverride", identity).await?;
             }
@@ -788,6 +791,9 @@ pub use crate::browser_tools::{call, enabled, is_tool, tools};
 pub(crate) use crate::browser_tools::{click, gone, locate, prepare_field};
 
 // ---- Reading the page ---------------------------------------------------------------------------------------------
+
+/// What turns down a site's optional cookies when its notice asks; the computer's Chrome runs it as an extension.
+const CONSENT: &str = include_str!("../computer-image/rootfs/opt/orb/consent/consent.js");
 
 /// A script that runs in the page with `find(n)` at hand: the element the last read gave that number. It is a
 /// function of its own, since what a script declares at the top level stays for the next.
