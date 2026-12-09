@@ -1,5 +1,4 @@
-//! A deck written as a PowerPoint file (Office Open XML), which PowerPoint, Keynote, Google Slides and LibreOffice
-//! open. Only what the decks of `slides_create` use is written: one master and one blank layout, text boxes, filled
+//! A deck written as a PowerPoint file (Office Open XML). Only what the decks of `slides_create` use is written: one master and one blank layout, text boxes, filled
 //! rectangles, pictures and speaker notes. Positions are in inches, as the layouts are drawn; the file holds EMUs.
 
 use std::fmt::Write as _;
@@ -218,7 +217,9 @@ pub fn write(deck: &Deck) -> anyhow::Result<Vec<u8>> {
     if has_notes {
         presentation_rels.push((format!("{REL}/notesMaster"), "notesMasters/notesMaster1.xml".to_owned()));
         notes_master = format!(r#"<p:notesMasterIdLst><p:notesMasterId r:id="rId{}"/></p:notesMasterIdLst>"#, presentation_rels.len());
-        parts.push(("ppt/notesMasters/notesMaster1.xml".to_owned(), format!(r#"{DECL}<p:notesMaster {NS}><p:cSld><p:spTree>{GROUP}</p:spTree></p:cSld>{CLR_MAP}</p:notesMaster>"#).into_bytes()));
+        // The notes' body placeholder is defined here too: a notes slide's placeholder takes its place from the master.
+        let body = r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="685800" y="4400550"/><a:ext cx="5486400" cy="3600450"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>"#;
+        parts.push(("ppt/notesMasters/notesMaster1.xml".to_owned(), format!(r#"{DECL}<p:notesMaster {NS}><p:cSld><p:spTree>{GROUP}{body}</p:spTree></p:cSld>{CLR_MAP}</p:notesMaster>"#).into_bytes()));
         parts.push(("ppt/notesMasters/_rels/notesMaster1.xml.rels".to_owned(), rels(&[(&format!("{REL}/theme"), "../theme/theme2.xml")]).into_bytes()));
         parts.push(("ppt/theme/theme2.xml".to_owned(), theme(font).into_bytes()));
         overrides.push(("/ppt/notesMasters/notesMaster1.xml".to_owned(), format!("{CT}.notesMaster+xml")));

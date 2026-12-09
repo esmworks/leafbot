@@ -35,8 +35,8 @@ const DARK: Theme = Theme { background: "1B1B1B", text: "F2F2F2", muted: "A8A8A8
 pub fn tool() -> Tool {
     Tool {
         name: NAME,
-        description: "Make a deck of slides as a PowerPoint file (.pptx, which Keynote and Google Slides open too) and \
-                      show it to the person in the chat; a copy is kept in your folder under made/. Give each slide a \
+        description: "Make a deck of slides as a PowerPoint file (.pptx) and \
+                      show it to the person in the chat; a copy is kept in your folder. Give each slide a \
                       layout: \"title\" (the first slide, by default), \"section\" (a divider), \"content\" (a title \
                       with text and/or bullets, and a picture beside them) or \"image\" (a title and a large picture). \
                       Keep a slide to a few short bullets; put what you would say in its notes. Pictures are PNG, JPEG \
@@ -173,6 +173,28 @@ fn picture_size(data: &[u8]) -> Option<(&'static str, (u32, u32))> {
     None
 }
 
+/// The largest text size, from `start` down to `least` points, at which `paragraphs` (each with its space after, in
+/// points) fit an area `w` by `h` inches. A reader shrinks text to its box only once the file is edited, so the size
+/// is chosen here; the width of a character is taken as about half its size, which Arial keeps to.
+fn fitting_size(paragraphs: &[(&str, u32, bool)], w: f64, h: f64, start: u32, least: u32) -> u32 {
+    let mut size = start;
+    while size > least {
+        let pt = f64::from(size);
+        let per_line = ((w * 72.0) / (pt * 0.5)).max(1.0);
+        let mut height = 0.0;
+        for (text, after, bullet) in paragraphs {
+            let usable = if *bullet { per_line - 3.0 } else { per_line }.max(1.0);
+            let lines: f64 = text.lines().map(|l| (l.chars().count() as f64 / usable).ceil().max(1.0)).sum::<f64>().max(1.0);
+            height += lines * pt * 1.2 + f64::from(*after);
+        }
+        if height / 72.0 <= h {
+            break;
+        }
+        size -= 1;
+    }
+    size
+}
+
 /// The largest box of the picture's shape that fits in the area, centred in it.
 fn fit(p: &Picture, area: Area) -> Area {
     let scale = (area.w / p.width).min(area.h / p.height);
@@ -196,13 +218,16 @@ fn draw(i: usize, s: &Given, picture: Option<Picture>, theme: &Theme, accent: &s
     if matches!(layout, "title" | "section") {
         let top = if layout == "title" { HEIGHT * 0.32 } else { HEIGHT * 0.38 };
         shapes.push(Shape::Fill { at: Area { x: MARGIN, y: top - 0.35, w: 1.2, h: 0.08 }, color: accent.to_owned() });
-        let size = if layout == "title" { 44 } else { 36 };
+        let start = if layout == "title" { 44 } else { 36 };
+        let size = fitting_size(&[(title, 0, false)], wide, 1.6, start, 24);
         shapes.push(Shape::Text { at: Area { x: MARGIN, y: top, w: wide, h: 1.6 }, paragraphs: vec![para(title, size, true, theme.text)] });
         if let Some(sub) = s.subtitle.as_deref().filter(|t| !t.trim().is_empty()) {
-            shapes.push(Shape::Text { at: Area { x: MARGIN, y: top + 1.7, w: wide, h: 1.2 }, paragraphs: vec![para(sub, 20, false, theme.muted)] });
+            let size = fitting_size(&[(sub, 0, false)], wide, 1.2, 20, 12);
+            shapes.push(Shape::Text { at: Area { x: MARGIN, y: top + 1.7, w: wide, h: 1.2 }, paragraphs: vec![para(sub, size, false, theme.muted)] });
         }
     } else {
-        shapes.push(Shape::Text { at: Area { x: MARGIN, y: MARGIN, w: wide, h: 0.9 }, paragraphs: vec![para(title, 30, true, theme.text)] });
+        let size = fitting_size(&[(title, 0, false)], wide, 0.9, 30, 18);
+        shapes.push(Shape::Text { at: Area { x: MARGIN, y: MARGIN, w: wide, h: 0.9 }, paragraphs: vec![para(title, size, true, theme.text)] });
         let body = Area { x: MARGIN, y: MARGIN + 1.2, w: wide, h: HEIGHT - MARGIN * 2.0 - 1.2 };
         let words_at = if picture.is_some() && has_words && layout == "content" { Area { w: body.w * 0.55, ..body } } else { body };
         if let Some(p) = &picture {
@@ -210,11 +235,15 @@ fn draw(i: usize, s: &Given, picture: Option<Picture>, theme: &Theme, accent: &s
             shapes.push(Shape::Picture { at: fit(p, at), data: p.data.clone(), ext: p.ext });
         }
         if layout == "content" && has_words {
+            let text = s.text.as_deref().filter(|t| !t.trim().is_empty());
+            let mut measured: Vec<(&str, u32, bool)> = text.map(|t| (t, 10, false)).into_iter().collect();
+            measured.extend(s.bullets.iter().map(|b| (b.as_str(), 8, true)));
+            let size = fitting_size(&measured, words_at.w, words_at.h, 20, 12);
             let mut paragraphs = vec![];
-            if let Some(t) = s.text.as_deref().filter(|t| !t.trim().is_empty()) {
-                paragraphs.push(Paragraph { after: 10, ..para(t, 20, false, theme.text) });
+            if let Some(t) = text {
+                paragraphs.push(Paragraph { after: 10, ..para(t, size, false, theme.text) });
             }
-            paragraphs.extend(s.bullets.iter().map(|b| Paragraph { bullet: true, after: 8, ..para(b, 20, false, theme.text) }));
+            paragraphs.extend(s.bullets.iter().map(|b| Paragraph { bullet: true, after: 8, ..para(b, size, false, theme.text) }));
             shapes.push(Shape::Text { at: words_at, paragraphs });
         }
     }
@@ -254,6 +283,15 @@ mod tests {
         assert_eq!(draw(0, &words, None, &LIGHT, ACCENT).unwrap().shapes.len(), 2, "the first slide is a title: a bar and its title");
         assert_eq!(draw(1, &words, None, &LIGHT, ACCENT).unwrap().shapes.len(), 2, "a content slide: a title and its bullets");
         assert!(draw(1, &Given { layout: Some("grid".into()), ..Given::default() }, None, &LIGHT, ACCENT).is_err());
+    }
+
+    #[test]
+    fn long_words_are_set_smaller_so_they_stay_on_the_slide() {
+        assert_eq!(fitting_size(&[("Short", 0, false)], 12.0, 0.9, 30, 18), 30);
+        let long = "word ".repeat(60);
+        assert!(fitting_size(&[(long.as_str(), 0, false)], 12.0, 0.9, 30, 18) < 30);
+        let many: Vec<(&str, u32, bool)> = (0..12).map(|_| (long.as_str(), 8, true)).collect();
+        assert_eq!(fitting_size(&many, 6.0, 4.0, 20, 12), 12, "never below the least size");
     }
 
     #[test]

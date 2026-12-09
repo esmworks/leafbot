@@ -9,14 +9,14 @@ start.
 
 ### Added
 
-- Bots make decks of slides with `slides_create`: a PowerPoint file (which Keynote and Google Slides open too) in a
-  light or dark theme with one accent colour, from title, section, content and picture slides, with speaker notes,
-  shown in the chat.
+- Bots make decks of slides with `slides_create`: a PowerPoint file (.pptx) in a light or dark theme with one accent
+  colour, from title, section, content and picture slides, with speaker notes, shown in the chat. Long text is set
+  smaller so it stays on its slide.
 - Bots find a file shared before with `files_search`: by its name, or by words inside text files and PDFs, among the
   files sent in their chats with the person, their pages and their folder. A file found in a chat is put where the bot
   can open it.
 - Bots make pictures with `image_create`, through the OpenAI or xAI key the bot's owner saved, and show them in the
-  chat; a copy stays in the bot's folder under `made/`. A turn makes at most four, as each is paid for.
+  chat; a copy stays in the bot's folder for it to work on. A turn makes at most four, as each is paid for.
 - Bots make short videos (1 to 15 seconds, 720p) with `video_create`, through the owner's xAI key, one a turn. A video
   too large for a chat is still kept in the bot's folder, and the bot says so.
 - Bots read PDFs page by page with `pdf_read`: each page's text, and the page as a picture where it has little or no

@@ -33,7 +33,7 @@ pub fn tool() -> Tool {
     Tool {
         name: NAME,
         description: "Make a short video (1 to 15 seconds, 720p) from a description and show it to the person in the \
-                      chat; a copy is kept in your folder under made/. Describe the scene, the motion and the camera. \
+                      chat; a copy is kept in your folder. Describe the scene, the motion and the camera. \
                       Making it takes a minute or more. It is paid for with the person's xAI key, so make one only \
                       when asked, at most one in a turn.",
         input_schema: json!({

@@ -1,5 +1,7 @@
-//! Files a bot's tools make (a picture, a video, a deck of slides): kept in the bot's folder under `made/`, for it to
-//! work on, and shown to the person in the chat as the bot's file.
+//! Files a bot's tools make (a picture, a video, a deck of slides): kept in the bot's folder for it to work on, and
+//! shown to the person in the chat as the bot's file. The bot's folder is shared by everyone who uses the bot, so what
+//! is made for one person goes in their own part of it, beside the files they sent (`attachments/<person>/made`),
+//! which no one else's library lists.
 
 use crate::App;
 use crate::mcp::Caller;
@@ -10,15 +12,16 @@ pub fn stamp() -> String {
     jiff::Timestamp::now().strftime("%Y-%m-%d-%H%M%S").to_string()
 }
 
-/// Keeps `data` in the bot's folder under `made/`, for it to work on, and shows it in the chat as the bot's file.
-/// The copy is written first: what was paid for is kept even when it is too large for a chat. Gives the name it was
-/// shown under, if it was, and its path in the bot's folder.
+/// Keeps `data` in the person's part of the bot's folder, for the bot to work on, and shows it in the chat as the
+/// bot's file. The copy is written first: what was paid for is kept even when it is too large for a chat. Gives the
+/// name it was shown under, if it was, and the copy's full path: a bot working in a project folder reaches its own
+/// folder by that.
 pub async fn hand_over(app: &App, caller: &Caller, name: &str, mime: &str, data: axum::body::Bytes) -> anyhow::Result<(Option<String>, String)> {
-    let dir = crate::project_dir::bot_dir(&app.config.data_dir, &caller.bot).join("made");
+    let dir = crate::project_dir::bot_dir(&app.config.data_dir, &caller.bot).join("attachments").join(&caller.person).join("made");
     tokio::fs::create_dir_all(&dir).await?;
     let name = &free_name(&dir, name);
     tokio::fs::write(dir.join(name), &data).await?;
-    let rel = format!("made/{name}");
+    let rel = dir.join(name).display().to_string();
     let info = match crate::files::save(app, &caller.person, name, Some(mime), axum::body::Body::from(data)).await {
         Ok(i) => i,
         Err(crate::files::Refused::TooLarge) => return Ok((None, rel)),
@@ -46,9 +49,9 @@ fn free_name(dir: &std::path::Path, name: &str) -> String {
 /// What the bot is told of a file it made: `what` says what and how ("the picture with openai").
 pub fn handed(what: &str, shown: Option<String>, path: &str) -> String {
     match shown {
-        Some(name) => format!("Made {what} and showed it in the chat as {name}; a copy is at {path} in your folder."),
+        Some(name) => format!("Made {what} and showed it in the chat as {name}; a copy is at {path} for you to work on."),
         None => format!(
-            "Made {what}, but it is larger than a chat holds ({} MB), so it was not shown; it is at {path} in your folder.",
+            "Made {what}, but it is larger than a chat holds ({} MB), so it was not shown; it is at {path}.",
             crate::files::MAX_BYTES >> 20
         ),
     }

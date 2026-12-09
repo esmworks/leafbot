@@ -138,8 +138,10 @@ async fn a_picture_is_made_with_the_owners_key_shown_in_the_chat_and_capped_per_
     let files = bot_files(&s, &chat, &bot).await;
     assert_eq!(files.len(), 1);
     assert_eq!(files[0]["mime"], "image/png");
-    let made = dir.path().join("workspaces").join(&bot).join("made").join(files[0]["name"].as_str().unwrap());
-    assert_eq!(std::fs::read(made).unwrap(), PNG, "a copy is in the bot's folder");
+    let owner = s.app.owner.id.clone();
+    let made = dir.path().join("workspaces").join(&bot).join("attachments").join(&owner).join("made").join(files[0]["name"].as_str().unwrap());
+    assert_eq!(std::fs::read(&made).unwrap(), PNG, "a copy is in the person's part of the bot's folder");
+    assert!(said.contains(made.to_str().unwrap()), "the bot is given its full path: {said}");
 
     // A refusal says why, without the key.
     let (failed, said) = call(&s, &key, "image_create", json!({ "prompt": "refuse" })).await;
@@ -233,7 +235,7 @@ async fn a_deck_is_made_from_the_bots_words_and_a_picture_in_its_folder() {
     assert!(!failed && said.contains("4 slides") && said.contains("Çeyrek Özet.pptx"), "{said}");
     let files = bot_files(&s, &chat, &bot).await;
     assert_eq!(files[0]["mime"], "application/vnd.openxmlformats-officedocument.presentationml.presentation");
-    let deck = std::fs::read(folder.join("made/Çeyrek Özet.pptx")).unwrap();
+    let deck = std::fs::read(folder.join("attachments").join(&s.app.owner.id).join("made/Çeyrek Özet.pptx")).unwrap();
     assert!(deck.starts_with(b"PK\x03\x04"));
     // Set to keep the deck for a look in an app that opens it.
     if let Ok(to) = std::env::var("ORB_KEEP_DECK") {

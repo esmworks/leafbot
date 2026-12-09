@@ -23,7 +23,7 @@ FROM debian:trixie-slim
 ARG DEBIAN_FRONTEND=noninteractive
 # The agents' shell tools: git, ripgrep and the usual commands a bot runs. Chromium is the bots' own browser (the
 # `browser_*` tools), with fonts that draw Turkish, other scripts and emoji on the pages it reads and shows. poppler
-# draws a PDF's pages for `pdf_read`, so a scanned page is read as a picture; Claude's own Read uses it for PDF pages.
+# draws a PDF's pages for `pdf_read`, so a scanned page is read as a picture.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
        bash ca-certificates curl git less procps ripgrep tini unzip xz-utils poppler-utils \
