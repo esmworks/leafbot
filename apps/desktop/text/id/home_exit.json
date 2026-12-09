@@ -1,0 +1,7 @@
+{
+  "exit_title": "Penjelajahan bot",
+  "exit_route": "Arahkan lalu lintas melalui komputer ini",
+  "exit_hint": "Browser bot Anda membuka situs dari koneksi internet komputer ini, bukan dari alamat pusat data server yang ditolak oleh beberapa situs.",
+  "exit_carried": "{{count}} koneksi dialihkan pada sesi ini.",
+  "exit_waiting": "Menghubungkan ke server…"
+}

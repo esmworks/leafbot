@@ -38,6 +38,7 @@ mod computer;
 mod plan_meter;
 mod key_ceremony;
 mod keys;
+mod home_exit;
 mod connect;
 mod vault_logins;
 mod leafbot_import;
@@ -139,6 +140,8 @@ enum Incoming {
     Panel(panels::Loaded),
     /// A security-key request of a bot's computer, or news of one.
     Key(keys::Event),
+    /// The offer of this computer as the bots' way out was taken up or dropped.
+    Exit,
     /// Another server answered; the window moves to it. `local_data` is set for this computer's server.
     Switch { endpoint: Endpoint, open: servers::Open, local_data: Option<PathBuf> },
 }
@@ -268,6 +271,7 @@ struct Host {
     desk: computer::Desk,
     /// The links that bring the computers' security-key requests, and the requests waiting for the person.
     keys: keys::Keys,
+    exit: home_exit::Exit,
     /// Everyone on the server, for sharing.
     people: Vec<protocol::PersonInfo>,
     /// `--send`: a message to send once connected (headless checks).
@@ -478,6 +482,7 @@ impl Host {
             said: None,
             desk: computer::Desk::default(),
             keys: keys::Keys::default(),
+            exit: home_exit::Exit::default(),
             people: Vec::new(),
             send_once: None,
             sent_nonce: None,
@@ -876,6 +881,7 @@ impl Host {
                 }
                 Incoming::Panel(loaded) => self.apply_loaded(loaded),
                 Incoming::Key(event) => self.key_event(event),
+                Incoming::Exit => {}
                 // What came with it in this batch is the last server's and goes with it.
                 Incoming::Switch { endpoint, open, local_data } => {
                     self.switch_to(endpoint, open, local_data);
@@ -1144,6 +1150,7 @@ impl Host {
         self.sync_secret();
         self.desk_sync();
         self.keys_sync();
+        self.exit_sync();
     }
 
     /// For headless checks: the sent message has its answer, and an open panel has what it reads.

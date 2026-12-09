@@ -1,0 +1,7 @@
+{
+  "exit_title": "Bots' browsing",
+  "exit_route": "Route traffic through this computer",
+  "exit_hint": "Your bots' browsers open sites from this computer's internet connection instead of the server's data-centre address, which some sites refuse.",
+  "exit_carried": "{{count}} connections routed this session.",
+  "exit_waiting": "Connecting to the server…"
+}

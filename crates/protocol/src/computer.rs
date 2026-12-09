@@ -71,6 +71,10 @@ pub fn valid_viewer(viewer: &str) -> bool {
 /// The WebSocket the owner's app keeps open while the computer runs, to answer the sites in the computer's browser that
 /// ask for a security key (WebAuthn) with the key plugged into the owner's own machine. JSON text frames: [`KeyAsk`]
 /// from the server, [`KeyAnswer`] from the app. The latest app to open it is the one asked.
+/// `GET`: the desktop app offers its computer as the way out to the web for its person's bots' browsers, as a
+/// WebSocket of binary frames (see the `egress` crate).
+pub const EGRESS_PATH: &str = "/api/egress";
+
 pub fn keys_path(bot: &str) -> String {
     format!("/api/bots/{bot}/computer/keys")
 }

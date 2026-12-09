@@ -1,0 +1,7 @@
+{
+  "exit_title": "Navegação dos bots",
+  "exit_route": "Encaminhar o tráfego por este computador",
+  "exit_hint": "Os navegadores dos seus bots abrem os sites pela conexão de internet deste computador em vez do endereço de data center do servidor, que alguns sites recusam.",
+  "exit_carried": "{{count}} conexões encaminhadas nesta sessão.",
+  "exit_waiting": "Conectando ao servidor…"
+}

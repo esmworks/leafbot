@@ -3,6 +3,7 @@
 
 mod args;
 mod client;
+mod exit;
 mod sandbox;
 mod service;
 mod wire;

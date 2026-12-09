@@ -30,6 +30,7 @@ pub mod connection_catalog;
 pub mod connections;
 pub mod apps;
 pub mod db;
+mod exit_link;
 pub mod files;
 pub mod fallback;
 pub mod fetch;
@@ -201,6 +202,8 @@ pub struct App {
     pub browsers: browser::Browsers,
     /// The computers bots have been given, as far as this server knows them.
     pub computers: computer::Computers,
+    /// The computers people offer as the way out for their bots' browsers.
+    pub exits: exit_link::Exits,
     /// How much of the Claude subscription's usage limits is used, as last heard.
     pub plan: plan::Plan,
     /// The sign-ins of the agent CLIs to the people's subscriptions under way.
@@ -285,6 +288,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         push: Default::default(),
         browsers: Default::default(),
         computers: Default::default(),
+        exits: Default::default(),
         plan: Default::default(),
         sign_ins: Default::default(),
         leafbot_imports: Default::default(),
@@ -324,6 +328,7 @@ pub async fn serve_on(
     let notices = push::spawn(app.clone());
     let reaper = browser::spawn_reaper(app.clone());
     let computer_reaper = computer::spawn_reaper(app.clone());
+    let exit_door = exit_link::spawn_computer_door(app.clone());
     let instruction_docs = instructions_doc::spawn(app.clone());
     let upkeep = workspace_upkeep::spawn(app.clone());
     let memory = memory_work::spawn(app.clone());
@@ -347,6 +352,9 @@ pub async fn serve_on(
     let _ = notices.await;
     let _ = reaper.await;
     let _ = computer_reaper.await;
+    if let Some(door) = exit_door {
+        door.abort();
+    }
     let _ = instruction_docs.await;
     let _ = upkeep.await;
     let _ = memory.await;

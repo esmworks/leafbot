@@ -3,6 +3,7 @@
 //! volume and environment), so it is started again after this service restarts; its files are its volume's folder.
 
 use crate::args::{self, Command, ExecArgs, RunArgs};
+use crate::exit::{self, Door};
 use crate::sandbox::{self, Sandbox};
 use crate::wire;
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,8 @@ pub struct Service {
     /// Whether sandboxes can start here (see `sandbox::self_check`).
     ready: Result<(), String>,
     running: Mutex<HashMap<String, Sandbox>>,
+    /// Where the server is asked whether a computer's browser connection goes through its owner's computer.
+    server_door: Option<PathBuf>,
 }
 
 /// What a command answers: its output, its errors and its exit code.
@@ -61,7 +64,13 @@ impl Answer {
 
 impl Service {
     pub fn new(data: PathBuf, max: usize, ready: Result<(), String>) -> Service {
-        Service { data, max, ready, running: Mutex::new(HashMap::new()) }
+        Service { data, max, ready, running: Mutex::new(HashMap::new()), server_door: None }
+    }
+
+    /// Asks the server at `door` about each of the computers' browser connections (see `exit`).
+    pub fn with_server_door(mut self, door: PathBuf) -> Service {
+        self.server_door = Some(door);
+        self
     }
 
     fn made_path(&self, name: &str) -> PathBuf {
@@ -108,9 +117,13 @@ impl Service {
             );
         }
         let home = sandbox::home_of(&self.data, &made.volume);
-        let env = sandbox::environment(&made.env);
+        let mut env = sandbox::environment(&made.env);
+        let door = Door::open(name, self.server_door.clone()).await;
+        if let Some(door) = &door {
+            env.push((exit::PROXY_ENV.to_owned(), door.address()));
+        }
         let command = if made.command.is_empty() { vec!["/usr/local/bin/orb-session".to_owned()] } else { made.command.clone() };
-        match Sandbox::start(&self.data, &self.data.join("run"), name, &home, env, &command).await {
+        match Sandbox::start(&self.data, &self.data.join("run"), name, &home, env, &command, door).await {
             Ok(s) => {
                 running.insert(name.to_owned(), s);
                 Answer::ok("")
@@ -363,7 +376,11 @@ pub async fn serve(socket: &Path, data: PathBuf, max: usize) -> anyhow::Result<(
     let _ = std::fs::remove_file(socket);
     let listener = UnixListener::bind(socket)?;
     std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
-    let service = Arc::new(Service::new(data, max, ready));
+    let mut service = Service::new(data, max, ready);
+    if let Some(dir) = socket.parent() {
+        service = service.with_server_door(dir.join("egress"));
+    }
+    let service = Arc::new(service);
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
         tokio::select! {

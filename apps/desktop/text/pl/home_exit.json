@@ -1,0 +1,7 @@
+{
+  "exit_title": "Przeglądanie przez boty",
+  "exit_route": "Kieruj ruch przez ten komputer",
+  "exit_hint": "Przeglądarki Twoich botów otwierają strony przez połączenie internetowe tego komputera zamiast adresu centrum danych serwera, który niektóre strony odrzucają.",
+  "exit_carried": "Przekierowane połączenia w tej sesji: {{count}}.",
+  "exit_waiting": "Łączenie z serwerem…"
+}

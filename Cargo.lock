@@ -524,6 +524,7 @@ name = "client"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "egress",
  "engine",
  "flate2",
  "futures-util",
@@ -916,6 +917,15 @@ dependencies = [
  "sha2 0.10.9",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "egress"
+version = "0.18.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -3560,6 +3570,7 @@ dependencies = [
  "client",
  "ctr",
  "ed25519-dalek",
+ "egress",
  "engine",
  "flate2",
  "futures-util",

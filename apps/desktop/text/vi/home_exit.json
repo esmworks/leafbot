@@ -1,0 +1,7 @@
+{
+  "exit_title": "Duyệt web của bot",
+  "exit_route": "Định tuyến lưu lượng qua máy tính này",
+  "exit_hint": "Trình duyệt của các bot mở trang web qua kết nối internet của máy tính này thay vì địa chỉ trung tâm dữ liệu của máy chủ, vốn bị một số trang từ chối.",
+  "exit_carried": "Đã định tuyến {{count}} kết nối trong phiên này.",
+  "exit_waiting": "Đang kết nối với máy chủ…"
+}

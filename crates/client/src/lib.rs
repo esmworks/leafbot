@@ -447,6 +447,40 @@ impl Api {
         }
     }
 
+    /// Offers this computer as the way out to the web for the person's bots' browsers until the link closes or the
+    /// connection drops; `dial` makes each connection the server asks for, and `opened` hears once the server holds the
+    /// offer. Sites then see this computer's connection instead of the server's.
+    pub async fn serve_egress(&self, dial: egress::Dial, opened: impl FnOnce()) -> anyhow::Result<()> {
+        let endpoint = self.endpoint();
+        let base = endpoint.base.replacen("http", "ws", 1);
+        let mut req = format!("{base}{}", protocol::computer::EGRESS_PATH).into_client_request()?;
+        req.headers_mut().insert("Authorization", format!("Bearer {}", endpoint.key).parse()?);
+        let (ws, _) = tokio_tungstenite::connect_async(req).await?;
+        opened();
+        let (mut tx, mut rx) = ws.split();
+        let (mux, mut frames) = egress::Mux::new(Some(dial));
+        let ended = loop {
+            tokio::select! {
+                msg = rx.next() => match msg {
+                    Some(Ok(tungstenite::Message::Binary(f))) => mux.receive(&f),
+                    Some(Ok(tungstenite::Message::Close(_))) | None => break Ok(()),
+                    Some(Err(e)) => break Err(e.into()),
+                    Some(Ok(_)) => {}
+                },
+                f = frames.recv() => match f {
+                    Some(f) => {
+                        if let Err(e) = tx.send(tungstenite::Message::Binary(f.into())).await {
+                            break Err(e.into());
+                        }
+                    }
+                    None => break Ok(()),
+                },
+            }
+        };
+        mux.close();
+        ended
+    }
+
     /// Opens the computer's live screen as `viewer`: RFB in binary WebSocket frames, for [`rfb::Viewer`].
     pub async fn open_screen(&self, bot: &str, viewer: &str) -> anyhow::Result<ScreenSocket> {
         let endpoint = self.endpoint();

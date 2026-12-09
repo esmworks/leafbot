@@ -812,6 +812,7 @@ name = "client"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "egress",
  "flate2",
  "futures-util",
  "protocol",
@@ -1249,6 +1250,15 @@ dependencies = [
  "sha2",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "egress"
+version = "0.18.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -3297,6 +3307,7 @@ dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
  "client",
+ "egress",
  "emojis",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -4069,6 +4080,7 @@ dependencies = [
  "reqwest",
  "rustls",
  "rustls-native-certs",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2",

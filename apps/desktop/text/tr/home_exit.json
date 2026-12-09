@@ -1,0 +1,7 @@
+{
+  "exit_title": "Botların tarayıcısı",
+  "exit_route": "Trafiği bu bilgisayar üzerinden yönlendir",
+  "exit_hint": "Botlarınızın tarayıcısı siteleri, bazı sitelerin geri çevirdiği sunucu veri merkezi adresi yerine bu bilgisayarın internet bağlantısından açar.",
+  "exit_carried": "Bu oturumda {{count}} bağlantı yönlendirildi.",
+  "exit_waiting": "Sunucuya bağlanıyor…"
+}
