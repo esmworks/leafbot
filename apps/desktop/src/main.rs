@@ -38,6 +38,7 @@ mod computer;
 mod plan_meter;
 mod key_ceremony;
 mod keys;
+mod home_exit;
 mod connect;
 mod vault_logins;
 mod leafbot_import;
@@ -104,6 +105,8 @@ mod tool_rows;
 mod ui;
 mod chatapps;
 mod telegram;
+mod whatsapp;
+mod whatsapp_chats;
 mod usage;
 mod os_notice;
 mod web_pane;
@@ -140,6 +143,8 @@ enum Incoming {
     Panel(panels::Loaded),
     /// A security-key request of a bot's computer, or news of one.
     Key(keys::Event),
+    /// The offer of this computer as the bots' way out was taken up or dropped.
+    Exit,
     /// Another server answered; the window moves to it. `local_data` is set for this computer's server.
     Switch { endpoint: Endpoint, open: servers::Open, local_data: Option<PathBuf> },
 }
@@ -271,6 +276,7 @@ struct Host {
     desk: computer::Desk,
     /// The links that bring the computers' security-key requests, and the requests waiting for the person.
     keys: keys::Keys,
+    exit: home_exit::Exit,
     /// Everyone on the server, for sharing.
     people: Vec<protocol::PersonInfo>,
     /// `--send`: a message to send once connected (headless checks).
@@ -482,6 +488,7 @@ impl Host {
             said: None,
             desk: computer::Desk::default(),
             keys: keys::Keys::default(),
+            exit: home_exit::Exit::default(),
             people: Vec::new(),
             send_once: None,
             sent_nonce: None,
@@ -882,6 +889,7 @@ impl Host {
                 }
                 Incoming::Panel(loaded) => self.apply_loaded(loaded),
                 Incoming::Key(event) => self.key_event(event),
+                Incoming::Exit => {}
                 // What came with it in this batch is the last server's and goes with it.
                 Incoming::Switch { endpoint, open, local_data } => {
                     self.switch_to(endpoint, open, local_data);
@@ -1148,6 +1156,7 @@ impl Host {
         self.sync_secret();
         self.desk_sync();
         self.keys_sync();
+        self.exit_sync();
     }
 
     /// For headless checks: the sent message has its answer, and an open panel has what it reads.
@@ -1179,6 +1188,7 @@ impl Host {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
+                    panels::Tab::WhatsApp => f.whatsapp.links.is_some(),
                     panels::Tab::Memory => f.memory.is_some() && self.voice.settings.is_some(),
                     panels::Tab::Subscriptions => f.subs.list.is_some(),
                     panels::Tab::Connection => f.here_running.is_some(),
@@ -2169,6 +2179,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= doing::poll(s, now, tx);
     changed |= s.voice_poll(now, tx);
+    changed |= s.whatsapp_poll(now, tx);
     let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
     // `session_view::poll` step by step, to ask for motion right after the timeline paces the text in by a
     // step, which would jump otherwise, and before the steps that may snap their own change (a diagram

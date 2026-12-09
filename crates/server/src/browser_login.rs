@@ -249,7 +249,7 @@ async fn numbered(s: &mut Session, n: u64) -> anyhow::Result<String> {
 
 /// The element a script gives, as a handle; none when it gives none.
 async fn found(s: &mut Session, body: &str) -> anyhow::Result<Option<String>> {
-    let r = s.call("Runtime.evaluate", json!({ "expression": script(body) })).await?;
+    let r = s.evaluate(json!({ "expression": script(body) })).await?;
     Ok(r.pointer("/result/objectId").and_then(Value::as_str).map(str::to_owned))
 }
 

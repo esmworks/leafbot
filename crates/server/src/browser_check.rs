@@ -67,7 +67,9 @@ pub(crate) struct Look {
     hold: Option<Point>,
     /// The HTTP status of the page's own response, when known.
     status: Option<u16>,
-    /// Identifies the document, so the wait follows a page and not an address.
+    /// Identifies the document, so the wait follows a page and not an address: the browser's id of what loaded it,
+    /// which the page cannot see and which stays the same over a new connection to the tab.
+    #[serde(skip)]
     doc: String,
     /// The vendor's block page names a refusal.
     block_page_words: bool,
@@ -205,14 +207,12 @@ const LOOK: &str = r#"(() => {
     return null;
   })();
   const nav = performance.getEntriesByType('navigation')[0];
-  document.documentElement.dataset.orbDoc ||= Math.random().toString(36).slice(2);
   return JSON.stringify({
     textLen: text.length,
     markers,
     puzzle,
     hold,
     status: nav && nav.responseStatus ? nav.responseStatus : null,
-    doc: document.documentElement.dataset.orbDoc,
     blockPageWords: markers.includes('blockPage') && /blocked|error 10(?:0[0-9]|20)|access denied/i.test(words),
     refusedWithReference: /incapsula incident id/i.test(words) || (/^access denied/i.test(title) && /reference #\s*\d+/i.test(text)),
     blockedTitle: /access denied|you have been blocked|unusual traffic|request blocked|too many requests|forbidden|are you a robot|incapsula incident id|reference #\s*\d+\.[0-9a-f]+|sign in to confirm you(?:'|’)re not a bot|eri(?:ş|s)im engellendi/i.test(title),
@@ -224,7 +224,10 @@ const LOOK: &str = r#"(() => {
 /// How the page in front of the bot looks; a page that cannot be read looks clear, and the bot reads what is there.
 async fn look_at(s: &mut Session) -> anyhow::Result<Look> {
     let raw = s.eval(LOOK).await?;
-    Ok(serde_json::from_str(&raw).unwrap_or_default())
+    let mut look: Look = serde_json::from_str(&raw).unwrap_or_default();
+    let tree = s.call("Page.getFrameTree", json!({})).await?;
+    look.doc = tree.pointer("/frameTree/frame/loaderId").and_then(Value::as_str).unwrap_or_default().to_owned();
+    Ok(look)
 }
 
 /// What happened to a check on this read, for the note the bot is given.

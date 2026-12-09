@@ -13,6 +13,8 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::{Child, Command};
 
+use crate::exit::Door;
+
 /// What a computer's processes see, whatever the service's own environment holds.
 const BASE_ENV: &[(&str, &str)] = &[
     ("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
@@ -74,10 +76,12 @@ until ip -brief addr show eth0 2>/dev/null | grep -q '[0-9]\.'; do
 done
 exec "$@""#;
 
-/// pasta, in the foreground, giving the sandbox whose first process is `pid` a network: no port forwarded either way,
-/// and the gateway not mapped to this container, whose own services are no sandbox's business.
-pub fn pasta_args(pid: u32) -> Vec<String> {
-    ["--config-net", "--quiet", "--foreground", "-t", "none", "-u", "none", "-T", "none", "-U", "none", "--no-map-gw", "--dns-forward", DNS]
+/// pasta, in the foreground, giving the sandbox whose first process is `pid` a network: no port forwarded into it, and
+/// the gateway not mapped to this container, whose own services are no sandbox's business. Only `door`, the port of
+/// this computer's own browser proxy (see `exit`), is carried out from the sandbox's loopback to this container's.
+pub fn pasta_args(pid: u32, door: Option<u16>) -> Vec<String> {
+    let out = door.map_or_else(|| "none".to_owned(), |p| p.to_string());
+    ["--config-net", "--quiet", "--foreground", "-t", "none", "-u", "none", "-T", &out, "-U", "none", "--no-map-gw", "--dns-forward", DNS]
         .iter()
         .map(|s| (*s).to_owned())
         .chain([pid.to_string()])
@@ -113,11 +117,21 @@ pub struct Sandbox {
     pub env: Vec<(String, String)>,
     bwrap: Child,
     pasta: Child,
+    /// The browser's proxy, open while the computer runs.
+    _door: Option<Door>,
 }
 
 impl Sandbox {
     /// Starts the bot's sandbox with its desktop, and gives it its network.
-    pub async fn start(data: &Path, run_dir: &Path, name: &str, home: &Path, env: Vec<(String, String)>, command: &[String]) -> anyhow::Result<Sandbox> {
+    pub async fn start(
+        data: &Path,
+        run_dir: &Path,
+        name: &str,
+        home: &Path,
+        env: Vec<(String, String)>,
+        command: &[String],
+        door: Option<Door>,
+    ) -> anyhow::Result<Sandbox> {
         std::fs::create_dir_all(home).with_context(|| format!("{} cannot be made", home.display()))?;
         std::fs::create_dir_all(run_dir)?;
         let info = run_dir.join(format!("{name}.info"));
@@ -146,28 +160,26 @@ impl Sandbox {
                 bail!("{e:#}: {}", tail(&log));
             }
         };
-        let mut pasta = Command::new("pasta");
-        pasta.args(pasta_args(pid)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
-        let mut pasta = match pasta.spawn() {
+        let mut door = door;
+        let pasta = match pasta(pid, door.as_ref().map(|d| d.port)).await {
+            Ok(p) => Ok(p),
+            // The proxy's port is the one thing more than before: without it the browser goes out directly, as it
+            // did, rather than the computer not starting (its `orb-browser` uses the proxy only when it answers).
+            Err(_) if door.is_some() => {
+                door = None;
+                pasta(pid, None).await
+            }
+            Err(e) => Err(e),
+        };
+        let pasta = match pasta {
             Ok(p) => p,
             Err(e) => {
                 let _ = bwrap.kill().await;
-                bail!("pasta cannot be started: {e}");
+                // pasta fails when the sandbox it was pointed at is gone: what ended it is in bubblewrap's log.
+                bail!("{e} / {}", tail(&log));
             }
         };
-        // pasta that cannot reach the sandbox ends at once; one that stays is serving it.
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        if let Ok(Some(status)) = pasta.try_wait() {
-            let mut said = String::new();
-            if let Some(mut err) = pasta.stderr.take() {
-                use tokio::io::AsyncReadExt;
-                let _ = err.read_to_string(&mut said).await;
-            }
-            let _ = bwrap.kill().await;
-            // pasta fails when the sandbox it was pointed at is gone: what ended it is in bubblewrap's log.
-            bail!("the computer's network did not start ({status}): {} / {}", said.trim(), tail(&log));
-        }
-        Ok(Sandbox { pid, env, bwrap, pasta })
+        Ok(Sandbox { pid, env, bwrap, pasta, _door: door })
     }
 
     pub fn running(&mut self) -> bool {
@@ -182,6 +194,24 @@ impl Sandbox {
         }
         let _ = self.pasta.kill().await;
     }
+}
+
+/// Starts pasta for the sandbox whose first process is `pid`; an error when it ends at once.
+async fn pasta(pid: u32, door: Option<u16>) -> anyhow::Result<Child> {
+    let mut pasta = Command::new("pasta");
+    pasta.args(pasta_args(pid, door)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
+    let mut pasta = pasta.spawn().map_err(|e| anyhow::anyhow!("pasta cannot be started: {e}"))?;
+    // pasta that cannot reach the sandbox ends at once; one that stays is serving it.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    if let Ok(Some(status)) = pasta.try_wait() {
+        let mut said = String::new();
+        if let Some(mut err) = pasta.stderr.take() {
+            use tokio::io::AsyncReadExt;
+            let _ = err.read_to_string(&mut said).await;
+        }
+        bail!("the computer's network did not start ({status}): {}", said.trim());
+    }
+    Ok(pasta)
 }
 
 async fn wait_for_pid(info: &Path, bwrap: &mut Child) -> anyhow::Result<u32> {
@@ -227,7 +257,7 @@ pub async fn self_check(data: &Path) -> Result<(), String> {
 }
 
 async fn try_a_sandbox(data: &Path, home: &Path) -> Result<(), String> {
-    let sandbox = Sandbox::start(data, &data.join("run"), ".self-check", home, environment(&[]), &["sleep".into(), "60".into()])
+    let sandbox = Sandbox::start(data, &data.join("run"), ".self-check", home, environment(&[]), &["sleep".into(), "60".into()], None)
         .await
         .map_err(|e| format!("a sandbox cannot start here (is the container's AppArmor profile one that allows user namespaces, and its seccomp profile the one beside the compose file?): {e:#}"))?;
     let command = ["/bin/sh".to_owned(), "-c".into(), "hostname; i=0; until ip -brief addr show eth0 | grep -q '[0-9]\\.' || [ $i -gt 30 ]; do i=$((i + 1)); sleep 0.1; done; ip -brief addr show eth0".into()];
@@ -297,8 +327,10 @@ mod tests {
 
     #[test]
     fn pasta_forwards_nothing_and_bubblewraps_answer_gives_the_first_process() {
-        let args = pasta_args(9).join(" ");
+        let args = pasta_args(9, None).join(" ");
         assert!(args.contains("-t none -u none -T none -U none --no-map-gw --dns-forward 169.254.1.53") && args.ends_with(" 9"), "{args}");
+        let args = pasta_args(9, Some(40123)).join(" ");
+        assert!(args.contains("-t none -u none -T 40123 -U none --no-map-gw"), "only the browser's proxy goes out: {args}");
         assert_eq!(child_pid("{\n \"child-pid\": 10,\n \"net-namespace\": 4026536671\n}"), Some(10));
         assert_eq!(child_pid(""), None);
     }

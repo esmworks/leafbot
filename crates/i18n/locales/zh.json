@@ -260,5 +260,6 @@
   "approval_remembered": "已记为 {rule}",
   "no_such_skill_suggestion": "没有这个技能建议。",
   "skill_exists": "该机器人已有名为 {name} 的技能；请给这个技能换个名称。",
-  "row_cell_count": "此表格的一行有 {count} 个单元格，每列一个。"
+  "row_cell_count": "此表格的一行有 {count} 个单元格，每列一个。",
+  "whatsapp_phone": "请输入带国家代码的号码，例如 +90 532 123 45 67。"
 }

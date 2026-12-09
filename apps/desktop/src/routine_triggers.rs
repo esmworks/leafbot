@@ -1,8 +1,8 @@
 //! What starts a routine besides its time, on the settings: a new email, a row the person adds or changes, a message
-//! in a Slack channel, an event of the calendar. Each is a switch with the fields it needs and a filter written one
+//! in a Slack channel, an event of the calendar, new messages in a WhatsApp chat. Each is a switch with the fields it needs and a filter written one
 //! condition a line. The settings window and the page both show them through [`section`].
 
-use protocol::{BotTable, CalendarTrigger, CalendarWhen, EmailTrigger, RoutineHealth, RoutineSettings, SlackTrigger, TableTrigger};
+use protocol::{BotTable, CalendarTrigger, CalendarWhen, EmailTrigger, RoutineHealth, RoutineSettings, SlackTrigger, TableTrigger, WhatsAppStatus, WhatsAppTrigger};
 use rune::{El, TextEdit, TextStyle, col, text};
 use rune_kit::{Select, SelectAppearance};
 use session_view::palette::Pal;
@@ -35,6 +35,16 @@ pub struct Draft {
     when_open: bool,
     minutes: TextEdit,
     calendar_filter: TextEdit,
+    whatsapp: bool,
+    /// The chosen WhatsApp account's id.
+    wa_link: String,
+    wa_open: bool,
+    /// One chat to watch; empty watches every direct chat the account reads.
+    wa_chat: TextEdit,
+    wa_filter: TextEdit,
+    wa_answer: bool,
+    /// The person's WhatsApp accounts, to choose from; none until they are read.
+    pub whatsapp_links: Option<Vec<WhatsAppStatus>>,
 }
 
 impl Default for Draft {
@@ -47,6 +57,7 @@ impl Draft {
     pub fn of(s: &RoutineSettings) -> Draft {
         let calendar = s.calendar.clone().unwrap_or_default();
         let table = s.table.clone().unwrap_or_default();
+        let wa = s.whatsapp.clone().unwrap_or_default();
         Draft {
             email: s.email.is_some(),
             email_filter: TextEdit::new(s.email.as_ref().map_or("", |e| e.filter.as_str())),
@@ -63,6 +74,13 @@ impl Draft {
             when_open: false,
             minutes: TextEdit::new(&calendar.minutes.to_string()),
             calendar_filter: TextEdit::new(&calendar.filter),
+            whatsapp: s.whatsapp.is_some(),
+            wa_link: wa.link,
+            wa_open: false,
+            wa_chat: TextEdit::new(wa.chat.as_deref().map(|c| if c.contains('@') { c.to_owned() } else { format!("+{c}") }).as_deref().unwrap_or_default()),
+            wa_filter: TextEdit::new(&wa.filter),
+            wa_answer: wa.answer,
+            whatsapp_links: None,
         }
     }
 
@@ -91,18 +109,37 @@ impl Draft {
             let minutes = self.minutes.text.trim().parse::<u32>().ok().filter(|m| *m <= MINUTES_MAX).ok_or_else(|| t!("routine_triggers_minutes_format").to_owned())?;
             out.calendar = Some(CalendarTrigger { when: self.when, minutes, filter: filter(&self.calendar_filter) });
         }
+        out.whatsapp = None;
+        if self.whatsapp {
+            if self.wa_link.is_empty() {
+                return Err(t!("routine_triggers_whatsapp_pick_first").into());
+            }
+            let chat = Some(chat_as_kept(&self.wa_chat.text)).filter(|c| !c.is_empty());
+            out.whatsapp = Some(WhatsAppTrigger { link: self.wa_link.clone(), chat, filter: filter(&self.wa_filter), answer: self.wa_answer });
+        }
         Ok(())
     }
 
     /// Whether a menu of these fields is open.
     pub fn any_open(&self) -> bool {
-        self.table_open || self.when_open
+        self.table_open || self.when_open || self.wa_open
     }
 
     /// Closes the menus; whether one was open.
     pub fn close_menus(&mut self) -> bool {
-        std::mem::take(&mut self.table_open) | std::mem::take(&mut self.when_open)
+        std::mem::take(&mut self.table_open) | std::mem::take(&mut self.when_open) | std::mem::take(&mut self.wa_open)
     }
+}
+
+/// A chat as the server keeps it: a number as its digits, an address as written. The server checks its shape; this
+/// only writes it the same way, so a routine read back is not taken for one changed.
+fn chat_as_kept(given: &str) -> String {
+    let given = given.trim();
+    if given.contains('@') || given.chars().any(|c| !(c.is_ascii_digit() || " +-().".contains(c))) {
+        return given.to_owned();
+    }
+    let digits: String = given.chars().filter(char::is_ascii_digit).collect();
+    digits.strip_prefix("00").map(str::to_owned).unwrap_or(digits)
 }
 
 impl Host {
@@ -110,6 +147,23 @@ impl Host {
     pub(crate) fn load_routine_tables(&self) {
         let (api, bot) = (self.api.clone(), self.routine_page.bot.clone());
         self.job(async move { Ok(Loaded::RoutineTables(bot.clone(), api.bot_tables(&bot).await.map(|l| l.tables).unwrap_or_default())) });
+    }
+
+    /// Reads the person's WhatsApp accounts, which the WhatsApp trigger chooses from.
+    pub(crate) fn load_routine_whatsapp(&self) {
+        let api = self.api.clone();
+        self.job(async move { Ok(Loaded::RoutineWhatsApp(api.whatsapp().await.map(|l| l.links).unwrap_or_default())) });
+    }
+
+    pub(crate) fn routine_whatsapp_loaded(&mut self, links: Vec<WhatsAppStatus>) {
+        let d = &mut self.routine_page.set.triggers;
+        // With one account there is nothing to choose.
+        if d.wa_link.is_empty()
+            && let [only] = links.as_slice()
+        {
+            d.wa_link = only.id.clone();
+        }
+        d.whatsapp_links = Some(links);
     }
 
     pub(crate) fn routine_tables_loaded(&mut self, bot: String, list: Vec<BotTable>) {
@@ -194,7 +248,71 @@ pub fn section(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
             |s| &mut s.routine_page.set.triggers.calendar_filter,
         ));
     }
+
+    out = out.child(switch_card(
+        p,
+        "trg-whatsapp",
+        t!("routine_triggers_whatsapp"),
+        t!("routine_triggers_whatsapp_hint"),
+        d.whatsapp,
+        |d: &mut Settings| d.triggers.whatsapp = !d.triggers.whatsapp,
+    ));
+    if d.whatsapp {
+        out = out.child(whatsapp_choice(d, p, popups));
+        out = out.child(
+            labelled(p, "trg-wa-chat", t!("routine_triggers_whatsapp_chat"), Some(t!("routine_triggers_whatsapp_chat_hint")))
+                .w(320.0)
+                .child(input(p, "trg-wa-chat", t!("routine_triggers_whatsapp_chat"), "+90 532 123 45 67", &d.wa_chat, false, |s| &mut s.routine_page.set.triggers.wa_chat)),
+        );
+        out = out.child(filter_field(
+            p,
+            "trg-wa-filter",
+            t!("routine_triggers_whatsapp_filter"),
+            t!("routine_triggers_whatsapp_filter_hint"),
+            t!("routine_triggers_whatsapp_filter_example"),
+            &d.wa_filter,
+            |s| &mut s.routine_page.set.triggers.wa_filter,
+        ));
+        out = out.child(switch_card(
+            p,
+            "trg-wa-answer",
+            t!("routine_triggers_whatsapp_answer"),
+            t!("routine_triggers_whatsapp_answer_hint"),
+            d.wa_answer,
+            |d: &mut Settings| d.triggers.wa_answer = !d.triggers.wa_answer,
+        ));
+    }
     out
+}
+
+/// The WhatsApp account to watch, from the person's; one that is no longer among them is shown by its id.
+fn whatsapp_choice(d: &Draft, p: &Pal, popups: &mut Vec<El>) -> El {
+    let links = d.whatsapp_links.as_deref().unwrap_or_default();
+    if d.whatsapp_links.is_some() && links.is_empty() && d.wa_link.is_empty() {
+        return card("trg-wa-none", p).child(card_head(p, t!("routine_triggers_whatsapp_label"), t!("routine_triggers_whatsapp_none")));
+    }
+    let mut names: Vec<String> = links.iter().map(crate::whatsapp::account_words).collect();
+    let current = links.iter().find(|l| l.id == d.wa_link).map_or_else(|| d.wa_link.clone(), crate::whatsapp::account_words);
+    if !d.wa_link.is_empty() && !names.contains(&current) {
+        names.push(current.clone());
+    }
+    let select = Select::new("trg-wa-select", &names)
+        .label(t!("routine_triggers_whatsapp_label"))
+        .current(Some(&current).filter(|c| !c.is_empty()).map(String::as_str))
+        .appearance(SelectAppearance::Field)
+        .width(320.0)
+        .menu_width(320.0)
+        .open(d.wa_open)
+        .on_toggle(|s: &mut Host| s.routine_page.set.triggers.wa_open = !s.routine_page.set.triggers.wa_open)
+        .on_close(|s: &mut Host| s.routine_page.set.triggers.wa_open = false)
+        .on_choose(|s: &mut Host, chosen: &str, _: &mut rune::Tx| {
+            let d = &mut s.routine_page.set.triggers;
+            if let Some(l) = d.whatsapp_links.as_deref().unwrap_or_default().iter().find(|l| crate::whatsapp::account_words(l) == chosen) {
+                d.wa_link = l.id.clone();
+            }
+            d.wa_open = false;
+        });
+    labelled(p, "trg-wa-field", t!("routine_triggers_whatsapp_label"), None).child(select.build(ui::kit(p), popups))
 }
 
 /// The table to watch, from the bot's tables; one that is no longer among them is shown by its id.

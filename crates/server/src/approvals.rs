@@ -426,6 +426,9 @@ const READING_OWN: &[&str] = &[
     "api_keys_list",
     "pdf_read",
     "files_search",
+    "whatsapp_chats",
+    "whatsapp_read",
+    "whatsapp_file",
 ];
 
 /// What a routine that only reports may also do: its bot's own notes and reminders, which change nothing of the

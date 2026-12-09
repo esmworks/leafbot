@@ -5,6 +5,7 @@ use crate::App;
 use crate::mcp::{Caller, Tool};
 use crate::notes::{self, Scope};
 use anyhow::{Context, bail};
+use i18n::{Key, Text};
 use serde_json::{Value, json};
 
 /// The tools offered to `caller`: the browser's and the computer's only when its bot has one, and setting up bots only
@@ -42,6 +43,7 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     if crate::self_setup::offered(app, caller).await {
         tools.push(crate::self_setup::tool());
     }
+    tools.extend(crate::whatsapp::tools::offered(app, caller).await);
     if app.hub.bot(&caller.bot).await.ok().flatten().is_some_and(|(_, b)| b.manager == Some(true)) {
         tools.extend(crate::bot_making::tools());
         tools.extend(crate::bot_managing::tools());
@@ -270,6 +272,17 @@ fn always() -> Vec<Tool> {
         }),
     },
     Tool {
+        name: "task_delete",
+        description: "Delete a task for good, with its comments and the chat its bot worked on it in. The person is \
+                      asked on a card first, and the person's press is what deletes it. Only when they want it gone: \
+                      a task that is done or no longer needed is closed with task_update and stays on the board.",
+        input_schema: json!({
+            "type": "object",
+            "properties": { "task": { "type": "string", "description": "The task's number, like #12, or its id." } },
+            "required": ["task"]
+        }),
+    },
+    Tool {
         name: "memory_forget",
         description: "Forget a note that is wrong or no longer needed.",
         input_schema: json!({
@@ -461,6 +474,8 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "tasks_list" => tasks_list(app, caller, &args).await,
         "task_create" => task_create(app, caller, &args).await,
         "task_update" => task_update(app, caller, &args).await,
+        "task_delete" => task_delete(app, caller, &args).await,
+        n if crate::whatsapp::tools::names().contains(&n) => crate::whatsapp::tools::call(app, caller, n, &args).await,
         "ask_user" => crate::cards::ask(app, caller, crate::cards::question_spec(&args)?).await,
         "ask_form" => crate::cards::ask(app, caller, crate::cards::form_spec(&args)?).await,
         "wait_for_card" => crate::cards::wait(app, caller, args.get("card").and_then(Value::as_str).context("card is needed")?).await,
@@ -948,6 +963,40 @@ async fn task_update(app: &App, caller: &Caller, args: &Value) -> anyhow::Result
         now = crate::tasks::edit(app, &caller.person, &now.id, &change, start).await.map_err(|e| anyhow::anyhow!("{e}"))?;
     }
     Ok(format!("Task #{} is {} now.", now.number, now.status.as_str()))
+}
+
+/// Deletes a task, but only after the person presses to allow it: a bot that misread a request must not be able to
+/// take the board's record of the work away, and words written in the chat are not a press.
+async fn task_delete(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let reference = args["task"].as_str().context("task is needed")?;
+    let Some(task) = crate::tasks::get(app, &caller.person, reference).await? else {
+        bail!("There is no task {reference}; tasks_list shows them.");
+    };
+    let locale = app.locale_of(&caller.person);
+    let me = app.hub.bot(&caller.bot).await?.map(|(_, b)| b.name).unwrap_or_else(|| "The bot".into());
+    let question = Text::with(Key::TaskDeleteConfirm, [("bot", me), ("number", task.number.to_string()), ("title", task.title.clone())]).render(locale);
+    let detail = Text::with(
+        if task.chat.is_some() { Key::TaskDeleteDetailChat } else { Key::TaskDeleteDetail },
+        [("comments", task.comments.len().to_string())],
+    )
+    .render(locale);
+    let detail = match task.description.lines().find(|l| !l.trim().is_empty()) {
+        Some(line) => format!("{}\n\n{detail}", line.chars().take(300).collect::<String>()),
+        None => detail,
+    };
+    // Nobody in the chat can press while a routine, a task or another bot runs the turn the tool is called from;
+    // the card says so itself.
+    let why = match crate::cards::confirm(app, caller, &question, &detail, Key::TaskDeleteAllow.into(), Key::TaskDeleteDeny.into()).await? {
+        crate::cards::Confirmed::Yes => None,
+        crate::cards::Confirmed::No => Some("The person kept it.".to_owned()),
+        crate::cards::Confirmed::Expired => Some("Nobody answered the card in time.".to_owned()),
+        crate::cards::Confirmed::Wrote(w) => Some(format!("The person wrote in the chat instead of pressing: {w:?}. Words in the chat do not delete a task; call again for a new card if they want it gone.")),
+    };
+    if let Some(why) = why {
+        return Ok(format!("Task #{} was not deleted. {why}", task.number));
+    }
+    crate::tasks::delete(app, &caller.person, &task.id).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(format!("Deleted task #{}, with its comments.", task.number))
 }
 
 /// Unix milliseconds as a UTC time an agent reads easily.

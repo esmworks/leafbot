@@ -46,6 +46,7 @@ impl Sections {
             Section { tab: Tab::Vault, name: t!("settings_section_vault"), group: ai, icon: &shell::KEY_ROUND, words: t!("settings_words_vault") },
             Section { tab: Tab::Routines, name: t!("settings_section_routines"), group: bots, icon: &shell::CLOCK, words: t!("settings_words_routines") },
             Section { tab: Tab::Groups, name: t!("settings_section_groups"), group: bots, icon: &shell::FOLDER, words: t!("settings_words_groups") },
+            Section { tab: Tab::WhatsApp, name: t!("whatsapp_title"), group: bots, icon: &shell::MESSAGE_CIRCLE, words: t!("whatsapp_words") },
             Section { tab: Tab::People, name: t!("settings_section_people"), group: people, icon: &shell::USERS, words: t!("settings_words_people") },
             Section { tab: Tab::Notices, name: t!("settings_section_notices"), group: people, icon: &shell::BELL, words: t!("settings_words_notices") },
             Section { tab: Tab::Usage, name: t!("settings_section_usage"), group: server, icon: &shell::CHART, words: t!("settings_words_usage") },
@@ -219,6 +220,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::Connections => crate::connect::connections(s, p),
         Tab::Vault => crate::vault_logins::view(s, p).into_iter().chain(crate::connect::vault(s, p)).collect(),
         Tab::Notices => crate::notices::section(s, p),
+        Tab::WhatsApp => crate::whatsapp::section(s, p),
         Tab::Routines => routines(s, p),
         Tab::Groups => groups(s, p),
         Tab::People => people(s, p),
@@ -1114,7 +1116,7 @@ fn connection(s: &Host, p: &Pal) -> Vec<El> {
             })
             .collect(),
     };
-    vec![servers, crate::leafbot::account_card(s, p), server, pair, card(p, "sessions", Some(t!("settings_sessions_title")), None, devices)]
+    vec![servers, crate::leafbot::account_card(s, p), server, crate::home_exit::card_for(s, p), pair, card(p, "sessions", Some(t!("settings_sessions_title")), None, devices)]
 }
 
 fn about(s: &Host, p: &Pal) -> Vec<El> {
@@ -1220,6 +1222,7 @@ impl Host {
             Tab::Connections => self.load_connections(),
             Tab::Vault => self.load_vault(),
             Tab::Notices => self.load_push(),
+            Tab::WhatsApp => self.open_whatsapp_page(),
             Tab::Import => self.load_leafbot_import(),
             Tab::Connection => {
                 self.leafbot_open();

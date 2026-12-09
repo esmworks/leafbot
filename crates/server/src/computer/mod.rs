@@ -560,8 +560,7 @@ impl Computers {
             Locale::Tr => "tr_TR.UTF-8",
             _ => "en_US.UTF-8",
         });
-        let zone = crate::usage::settings(app).await.map(|s| s.timezone).unwrap_or_else(|_| "UTC".into());
-        let zone = format!("TZ={}", if zone.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c)) { zone } else { "UTC".into() });
+        let zone = format!("TZ={}", zone_for(app, owner).await);
         let mut args: Vec<&str> = vec!["run", "-d", "--name", name, "--label", &label, "--init", "--network", "bridge", "-v", &volume];
         if desktop {
             // A fixed host name: the browser's profile lock names the host, and a computer made again must still open it.
@@ -841,6 +840,23 @@ pub fn spawn_reaper(app: Arc<App>) -> tokio::task::JoinHandle<()> {
             app.computers.stop_idle(&app, sleep::after(&app).await).await;
         }
     })
+}
+
+/// The time zone a computer of `owner` keeps, so the clock its pages read goes with the address sites see: the zone of
+/// the owner's own computer while its connection is the way out (see `exit_link`), else the server's chosen zone, else
+/// Istanbul for a person who uses the app in Turkish (a server in a container has no zone of its own), else the
+/// machine's. Read as the computer starts; its browser keeps it until it starts again.
+pub(crate) async fn zone_for(app: &App, owner: &str) -> String {
+    let chosen = match app.exits.zone(owner) {
+        Some(zone) => Some(zone),
+        None => crate::usage::setting(app, "timezone").await.ok().flatten(),
+    };
+    let zone = match chosen {
+        Some(zone) => zone,
+        None if app.locale_of(owner) == Locale::Tr => "Europe/Istanbul".to_owned(),
+        None => crate::usage::settings(app).await.map(|s| s.timezone).unwrap_or_else(|_| "UTC".into()),
+    };
+    if !zone.is_empty() && zone.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c)) { zone } else { "UTC".into() }
 }
 
 #[cfg(test)]

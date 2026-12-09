@@ -1,0 +1,7 @@
+{
+  "exit_title": "Surfen der Bots",
+  "exit_route": "Datenverkehr über diesen Computer leiten",
+  "exit_hint": "Die Browser deiner Bots öffnen Websites über die Internetverbindung dieses Computers statt über die Rechenzentrumsadresse des Servers, die manche Websites ablehnen.",
+  "exit_carried": "{{count}} Verbindungen in dieser Sitzung weitergeleitet.",
+  "exit_waiting": "Verbindung zum Server wird hergestellt…"
+}

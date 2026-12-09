@@ -216,6 +216,62 @@ impl Api {
         self.call(self.http.patch(self.url("/api/memory")).json(change)).await
     }
 
+    /// The person's linked WhatsApp accounts.
+    pub async fn whatsapp(&self) -> anyhow::Result<protocol::WhatsAppLinks> {
+        self.call(self.http.get(self.url("/api/whatsapp"))).await
+    }
+
+    /// Starts linking a WhatsApp account: a new one when `link` is none, else the link's account again. With a number
+    /// a pairing code is shown too.
+    pub async fn link_whatsapp(&self, link: Option<&str>, given: &protocol::LinkWhatsApp) -> anyhow::Result<protocol::WhatsAppStatus> {
+        let path = match link {
+            Some(id) => format!("/api/whatsapp/links/{id}/link"),
+            None => "/api/whatsapp/links".to_owned(),
+        };
+        self.call(self.http.post(self.url(&path)).json(given)).await
+    }
+
+    /// Sets what a link reads.
+    pub async fn update_whatsapp(&self, link: &str, change: &protocol::UpdateWhatsApp) -> anyhow::Result<protocol::WhatsAppStatus> {
+        self.call(self.http.patch(self.url(&format!("/api/whatsapp/links/{link}"))).json(change)).await
+    }
+
+    /// Takes a link's device off its WhatsApp and forgets the link.
+    pub async fn unlink_whatsapp(&self, link: &str) -> anyhow::Result<protocol::WhatsAppLinks> {
+        self.call(self.http.delete(self.url(&format!("/api/whatsapp/links/{link}")))).await
+    }
+
+    /// A link's chats, narrowed by `q`.
+    pub async fn whatsapp_chats(&self, link: &str, q: Option<&str>) -> anyhow::Result<protocol::WhatsAppChats> {
+        let mut path = format!("/api/whatsapp/links/{link}/chats");
+        if let Some(q) = q.filter(|q| !q.trim().is_empty()) {
+            // Every byte but letters and digits is escaped, so the words reach the server as written.
+            let escaped: String = q.bytes().map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
+            path.push_str(&format!("?q={escaped}"));
+        }
+        self.call(self.http.get(self.url(&path))).await
+    }
+
+    /// Sets what one chat of a link does.
+    pub async fn set_whatsapp_chat(&self, link: &str, given: &protocol::SetWhatsAppChat) -> anyhow::Result<protocol::WhatsAppChats> {
+        self.call(self.http.put(self.url(&format!("/api/whatsapp/links/{link}/chats"))).json(given)).await
+    }
+
+    /// The drafts waiting for the person.
+    pub async fn whatsapp_drafts(&self) -> anyhow::Result<protocol::WhatsAppDrafts> {
+        self.call(self.http.get(self.url("/api/whatsapp/drafts"))).await
+    }
+
+    /// Sends a draft as it is.
+    pub async fn send_whatsapp_draft(&self, draft: &str) -> anyhow::Result<protocol::WhatsAppDrafts> {
+        self.call(self.http.post(self.url(&format!("/api/whatsapp/drafts/{draft}/send")))).await
+    }
+
+    /// Drops a draft.
+    pub async fn drop_whatsapp_draft(&self, draft: &str) -> anyhow::Result<protocol::WhatsAppDrafts> {
+        self.call(self.http.delete(self.url(&format!("/api/whatsapp/drafts/{draft}")))).await
+    }
+
     /// How the person's voice is turned into words.
     pub async fn voice_settings(&self) -> anyhow::Result<protocol::VoiceSettings> {
         self.call(self.http.get(self.url("/api/voice"))).await
@@ -445,6 +501,57 @@ impl Api {
                 },
             }
         }
+    }
+
+    /// Offers this computer as the way out to the web for the person's bots' browsers until the link closes or the
+    /// connection drops; `dial` makes each connection the server asks for, and `opened` hears once the server holds the
+    /// offer. Sites then see this computer's connection instead of the server's.
+    pub async fn serve_egress(&self, dial: egress::Dial, opened: impl FnOnce()) -> anyhow::Result<()> {
+        let endpoint = self.endpoint();
+        let base = endpoint.base.replacen("http", "ws", 1);
+        let mut req = format!("{base}{}", protocol::computer::EGRESS_PATH).into_client_request()?;
+        req.headers_mut().insert("Authorization", format!("Bearer {}", endpoint.key).parse()?);
+        if let Some(zone) = jiff::tz::TimeZone::system().iana_name()
+            && let Ok(value) = zone.parse()
+        {
+            req.headers_mut().insert(protocol::computer::EGRESS_ZONE_HEADER, value);
+        }
+        let (ws, _) = tokio_tungstenite::connect_async(req).await?;
+        opened();
+        let (mut tx, mut rx) = ws.split();
+        let (mux, mut frames) = egress::Mux::new(Some(dial));
+        // The server asks every 20 seconds; a link that hears nothing for longer than a few of those (this computer
+        // slept, the network changed) is let go and made again, rather than shown as held.
+        let mut check = tokio::time::interval(std::time::Duration::from_secs(15));
+        let mut heard = tokio::time::Instant::now();
+        let ended = loop {
+            tokio::select! {
+                msg = rx.next() => match msg {
+                    Some(Ok(tungstenite::Message::Binary(f))) => {
+                        heard = tokio::time::Instant::now();
+                        mux.receive(&f);
+                    }
+                    Some(Ok(tungstenite::Message::Close(_))) | None => break Ok(()),
+                    Some(Err(e)) => break Err(e.into()),
+                    Some(Ok(_)) => heard = tokio::time::Instant::now(),
+                },
+                _ = check.tick() => {
+                    if heard.elapsed() > std::time::Duration::from_secs(60) {
+                        break Err(anyhow::anyhow!("the server has not been heard from in a minute"));
+                    }
+                }
+                f = frames.recv() => match f {
+                    Some(f) => {
+                        if let Err(e) = tx.send(tungstenite::Message::Binary(f.into())).await {
+                            break Err(e.into());
+                        }
+                    }
+                    None => break Ok(()),
+                },
+            }
+        };
+        mux.close();
+        ended
     }
 
     /// Opens the computer's live screen as `viewer`: RFB in binary WebSocket frames, for [`rfb::Viewer`].

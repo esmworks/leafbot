@@ -7,7 +7,7 @@
 mod common;
 
 use common::*;
-use protocol::{ServerMsg, Task, TaskStatus, Tasks};
+use protocol::{Card, CardState, ServerMsg, Task, TaskStatus, Tasks};
 use serde_json::{Value, json};
 use sha2::Digest;
 use std::time::Duration;
@@ -132,6 +132,23 @@ async fn a_task_given_to_a_bot_comes_back_for_review_and_a_comment_sends_the_bot
     s.shutdown().await;
 }
 
+/// The next card that waits for an answer.
+async fn asked_card(feed: &mut Feed) -> Card {
+    loop {
+        if let ServerMsg::Card { card, .. } = feed.next().await
+            && card.state == CardState::Pending
+        {
+            return *card;
+        }
+    }
+}
+
+async fn press(s: &Server, card: &Card, value: &str) {
+    let body = json!({ "values": [{ "id": "confirm", "values": [value] }] }).to_string();
+    let (status, text) = s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+}
+
 #[tokio::test]
 async fn bots_read_open_and_change_tasks_and_a_task_opened_from_a_task_waits() {
     let dir = tempfile::tempdir().unwrap();
@@ -168,5 +185,61 @@ async fn bots_read_open_and_change_tasks_and_a_task_opened_from_a_task_waits() {
     assert!(failed && said.contains("no task"), "{said}");
     let (failed, said) = call(&chat, "task_update", json!({ "task": "#2", "status": "later" })).await;
     assert!(failed && said.contains("not a status"), "{said}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_task_is_deleted_only_when_the_person_presses_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let call = async |chat: &str, tool: &str, args: Value| {
+        let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.into(), bot: row.bot.id.clone(), person: row.owner.clone() });
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+        let auth = format!("Bearer {key}");
+        let (_, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+        let r: Value = serde_json::from_str(&text).unwrap();
+        (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+    };
+    let mut feed = s.connect(None).await;
+    // A card shows in a chat that runs a turn, as a person's message opens one; a person then reads the chat, so
+    // the card can be answered.
+    s.app.hub.start_turn(&row).await.unwrap();
+
+    let (failed, said) = call(&chat, "task_create", json!({ "title": "Bak", "description": "Haftalık rapor", "bot": row.bot.name })).await;
+    assert!(!failed && said.contains("started"), "{said}");
+    let first = tasks(&s, None).await.remove(0);
+    let first = settled(&s, &first.id).await;
+
+    // A task not there is not offered on a card at all.
+    let (failed, said) = call(&chat, "task_delete", json!({ "task": "#9" })).await;
+    assert!(failed && said.contains("no task"), "{said}");
+
+    // Kept: nothing goes, and the bot is told the person's wish.
+    // The tool waits for the press, so the card is pressed while the call is still open.
+    let (closed, card) = tokio::join!(call(&chat, "task_delete", json!({ "task": "#1" })), async {
+        let card = asked_card(&mut feed).await;
+        press(&s, &card, "no").await;
+        card
+    });
+    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
+    assert!(questions[0].question.contains("Bak"), "the card says which task: {}", questions[0].question);
+    let detail = questions[0].detail.clone().unwrap_or_default();
+    assert!(detail.contains("Haftalık rapor") && detail.contains("go with it"), "and what goes with it: {detail}");
+    let (failed, said) = closed;
+    assert!(!failed && said.contains("was not deleted"), "{said}");
+    assert!(tasks(&s, None).await.iter().any(|t| t.number == 1));
+
+    // Pressed: the task goes with its comments and the chat its bot worked on it in.
+    let worked_in = first.chat.clone().unwrap();
+    let (closed, ()) = tokio::join!(call(&chat, "task_delete", json!({ "task": "#1" })), async {
+        let card = asked_card(&mut feed).await;
+        press(&s, &card, "yes").await;
+    });
+    let (failed, said) = closed;
+    assert!(!failed && said.contains("Deleted task #1"), "{said}");
+    assert!(tasks(&s, None).await.is_empty());
+    assert!(s.app.hub.chat(&worked_in).await.unwrap().is_none());
     s.shutdown().await;
 }

@@ -1668,7 +1668,8 @@
             "email": null,
             "table": null,
             "slack": null,
-            "calendar": null
+            "calendar": null,
+            "whatsapp": null
           }
         },
         "webhook": {
@@ -2171,6 +2172,18 @@
           ],
           "description": "It also runs shortly before or after an event of the person's primary Google Calendar.",
           "default": null
+        },
+        "whatsapp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhatsAppTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.",
+          "default": null
         }
       },
       "description": "How a routine runs, besides what and when."
@@ -2290,6 +2303,35 @@
         "after"
       ],
       "description": "Whether a calendar trigger runs before an event starts or after it ends."
+    },
+    "WhatsAppTrigger": {
+      "type": "object",
+      "properties": {
+        "link": {
+          "type": "string",
+          "description": "The link's id."
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "One chat (a number, or a group's address ending `@g.us`); none for every direct chat the link reads. A group\nstarts a run only when it is named here."
+        },
+        "filter": {
+          "type": "string",
+          "default": ""
+        },
+        "answer": {
+          "type": "boolean",
+          "description": "The run may answer the direct chat that started it without the person pressing Send, at most a few messages an\nhour; anything else it writes waits as a draft. Never a group.",
+          "default": false
+        }
+      },
+      "required": [
+        "link"
+      ],
+      "description": "New WhatsApp messages as the trigger: a run starts once a chat the link reads has been quiet a little while after\nthem, and is given the messages that came since its last run for that chat. The filter's fields are `from` (the\nsender's number or name), `chat` (the chat's number, address or name) and `text`."
     },
     "FlowPoint": {
       "type": "object",
@@ -8260,6 +8302,363 @@
         "shares"
       ],
       "description": "`PUT /api/bots/{bot}/shares`: everyone the bot is shared with, replacing the list."
+    },
+    "WhatsAppStatus": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The link's id; empty when the person has none.",
+          "default": ""
+        },
+        "state": {
+          "$ref": "#/$defs/WhatsAppState"
+        },
+        "qr": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the QR code holds while `linking`; it changes every minute or so, so a client reads the status again."
+        },
+        "pairCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The code to type on the phone (Linked devices, Link with phone number instead), when a number was given."
+        },
+        "linkUntil": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Until when the link in progress waits, in Unix milliseconds."
+        },
+        "number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The linked account's number, digits only with the country code."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The name the linked account goes by on WhatsApp."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the link stopped or did not finish: `expired`, `loggedOut`, `unreachable`, `banned`, `outdated`,\n`replaced` or `failed`; none while it works."
+        },
+        "reads": {
+          "$ref": "#/$defs/WhatsAppReads",
+          "default": "none"
+        },
+        "drafts": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Drafts of this link waiting for the person to send them.",
+          "default": 0
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "description": "One linked account."
+    },
+    "WhatsAppState": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "connected"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "off",
+          "description": "Nothing is linked."
+        },
+        {
+          "type": "string",
+          "const": "linking",
+          "description": "A QR code (or pairing code) waits to be used on the phone."
+        },
+        {
+          "type": "string",
+          "const": "connecting",
+          "description": "A linked device is reaching WhatsApp."
+        },
+        {
+          "type": "string",
+          "const": "error",
+          "description": "The link stopped; `error` says why."
+        }
+      ],
+      "description": "Where a link stands."
+    },
+    "WhatsAppReads": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "none",
+          "description": "Nothing is read or kept."
+        },
+        {
+          "type": "string",
+          "const": "all",
+          "description": "Every direct chat but those the person set aside."
+        },
+        {
+          "type": "string",
+          "const": "chosen",
+          "description": "Only the chats the person picked."
+        }
+      ],
+      "description": "Which chats a link reads and keeps. Groups are read only once picked, whatever this says."
+    },
+    "LinkWhatsApp": {
+      "type": "object",
+      "properties": {
+        "phone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The number of the account to link, with the country code: then a pairing code is shown too, for a phone that\ncannot scan the screen the QR code is on."
+        }
+      },
+      "description": "`POST /api/whatsapp/links` (a new account) and `POST /api/whatsapp/links/{id}/link` (the same account again, in\nplace of the device linked now once the new one is used)."
+    },
+    "WhatsAppLinks": {
+      "type": "object",
+      "properties": {
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WhatsAppStatus"
+          }
+        }
+      },
+      "required": [
+        "links"
+      ],
+      "description": "`GET /api/whatsapp`: the person's linked accounts, oldest first."
+    },
+    "UpdateWhatsApp": {
+      "type": "object",
+      "properties": {
+        "reads": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhatsAppReads"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "`PATCH /api/whatsapp/links/{id}`: what the link reads."
+    },
+    "WhatsAppChats": {
+      "type": "object",
+      "properties": {
+        "chats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WhatsAppChat"
+          }
+        }
+      },
+      "required": [
+        "chats"
+      ],
+      "description": "`GET /api/whatsapp/links/{id}/chats`: the link's chats (groups among them), newest first, `q` narrowing them by\nname or number."
+    },
+    "WhatsAppChat": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string",
+          "description": "The other side's number (digits with the country code), or the chat's WhatsApp address: a group's ends `@g.us`."
+        },
+        "group": {
+          "type": "boolean",
+          "default": false
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhatsAppRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the person set; none follows the link's `reads`."
+        },
+        "read": {
+          "type": "boolean",
+          "description": "Whether the link reads it now."
+        },
+        "lastAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "When its newest kept message came, in Unix milliseconds."
+        }
+      },
+      "required": [
+        "chat",
+        "read"
+      ],
+      "description": "A chat of a link."
+    },
+    "WhatsAppRule": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "read",
+          "description": "Read and keep it."
+        },
+        {
+          "type": "string",
+          "const": "skip",
+          "description": "Never read or keep it."
+        }
+      ],
+      "description": "What the person set for one chat."
+    },
+    "SetWhatsAppChat": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "rule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhatsAppRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None goes back to following the link's `reads`."
+        }
+      },
+      "required": [
+        "chat"
+      ],
+      "description": "`PUT /api/whatsapp/links/{id}/chats`: sets what one chat does, naming it by its number or address (a number need\nnot have written yet, so a chat can be set aside before its first message)."
+    },
+    "WhatsAppDrafts": {
+      "type": "object",
+      "properties": {
+        "drafts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WhatsAppDraft"
+          }
+        }
+      },
+      "required": [
+        "drafts"
+      ],
+      "description": "`GET /api/whatsapp/drafts`: the drafts waiting for the person, newest first."
+    },
+    "WhatsAppDraft": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "link": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "string"
+        },
+        "chatName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat's name, when known."
+        },
+        "text": {
+          "type": "string"
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot that wrote it."
+        },
+        "state": {
+          "$ref": "#/$defs/WhatsAppDraftState"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "link",
+        "chat",
+        "text",
+        "state",
+        "createdAt"
+      ],
+      "description": "A message a bot wrote to send from a link."
+    },
+    "WhatsAppDraftState": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "sending",
+            "sent",
+            "failed"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "draft",
+          "description": "Waits for the person to send it."
+        },
+        {
+          "type": "string",
+          "const": "dropped",
+          "description": "The person dropped it, or a newer draft to the same chat took its place."
+        }
+      ],
+      "description": "Where a draft stands."
     }
   }
 }

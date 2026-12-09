@@ -169,7 +169,7 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
                     _ => t!("cards_send"),
                 };
                 let send = button(p, &format!("card-send-{}", card.id), label, Variant::Submit, None, ready);
-                foot = foot.child(if ready { send.on_press(move |s: &mut Host| send_picks(s, &id)) } else { send });
+                foot = foot.child(if ready { send.on_press(move |s: &mut Host| self::send(s, &id)) } else { send });
             }
             body = body.child(foot);
         }
@@ -293,16 +293,16 @@ fn other_key(card: &str) -> String {
     format!("card-other-{card}")
 }
 
-/// The box an answer of the person's own is written in, with OK beside it. Enter sends it too; Escape closes it.
+/// The box an answer of the person's own is written in. The card's Send sends it, as Enter does; Escape closes it.
+/// A button of its own beside it would only be a second Send.
 fn other_input(s: &Host, p: &Pal, card: &Card) -> El {
-    let ready = !s.card_draft.text.trim().is_empty();
     let input = text_input(&s.card_draft, rune::tok::type_::BODY)
         .key(other_key(&card.id))
         .label(t!("cards_other"))
         .single_line()
         .color(p.text)
         .placeholder(t!("cards_other_placeholder"), p.faint)
-        // The card's row is drawn again only when the version moves, so the words and OK follow each key.
+        // The card's row is drawn again only when the version moves, so the words and Send follow each key.
         .on_edit(|s: &mut Host| {
             s.version += 1;
             &mut s.card_draft
@@ -321,15 +321,7 @@ fn other_input(s: &Host, p: &Pal, card: &Card) -> El {
             tx.instant();
         });
     let field = el().grow(1.0).min_w(0.0).px(12.0).py(9.0).radius(12.0).fill(p.layer1).border(1.0, p.border).child(input.grow(1.0));
-    let ok = button(p, &format!("card-other-ok-{}", card.id), t!("cards_ok"), Variant::Submit, None, ready);
-    row()
-        .key("other")
-        .w_full()
-        .pt(4.0)
-        .gap(8.0)
-        .center_y()
-        .child(field)
-        .child(if ready { ok.on_press(|s: &mut Host| write_other(s)) } else { ok })
+    row().key("other").w_full().pt(4.0).center_y().child(field)
 }
 
 /// Sends what was written in a card's own box. The server takes written words as the whole answer of the card, so
@@ -418,6 +410,10 @@ fn toggle(values: &mut Vec<CardValue>, question: &str, option: &str, many: bool)
 /// Whether the card is answered with Send (`Some`), and if so whether every question has a pick. A card with a
 /// question to write or a secret is answered in the message field instead.
 fn sendable(s: &Host, card: &Card) -> Option<bool> {
+    // Words in the card's own box are an answer, even on a card whose picks alone could not be sent.
+    if writes(s, &card.id) {
+        return Some(true);
+    }
     if let CardSpec::Form { fields, .. } = &card.spec {
         return Some(fields.iter().filter(|f| f.required).all(|f| !form_value(s, &card.id, f).is_empty()));
     }
@@ -426,6 +422,20 @@ fn sendable(s: &Host, card: &Card) -> Option<bool> {
         return None;
     }
     Some(questions.iter().all(|q| !picked(s, &card.id, &q.id).is_empty()))
+}
+
+/// Whether the person has written an answer of their own in this card's box.
+fn writes(s: &Host, card: &str) -> bool {
+    s.card_writing.as_ref().is_some_and(|(c, _)| c == card) && !s.card_draft.text.trim().is_empty()
+}
+
+/// What the card's Send does: the words written in its box go with the picks, else the picks alone.
+fn send(s: &mut Host, card: &str) {
+    if writes(s, card) {
+        write_other(s);
+    } else {
+        send_picks(s, card);
+    }
 }
 
 fn send_picks(s: &mut Host, card: &str) {

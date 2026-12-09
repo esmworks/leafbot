@@ -33,5 +33,17 @@
   "routine_triggers_calendar_filter_example": "title~=toplantı",
   "routine_triggers_minutes_format": "Dakikayı 0 ile 1440 arasında bir sayı olarak yaz.",
   "routine_triggers_problem_email": "E-posta tetikleyicisi Gmail'ini okuyamıyor. Ayarlar'da Bağlantılar bölümünden bağla.",
-  "routine_triggers_problem_calendar": "Takvim tetikleyicisi Google Takvim'ini okuyamıyor. Ayarlar'da Bağlantılar bölümünden bağla."
+  "routine_triggers_problem_calendar": "Takvim tetikleyicisi Google Takvim'ini okuyamıyor. Ayarlar'da Bağlantılar bölümünden bağla.",
+  "routine_triggers_whatsapp": "Bir WhatsApp sohbetine yeni mesaj gelince",
+  "routine_triggers_whatsapp_hint": "Bağlı bir WhatsApp hesabının okuduğu sohbetler için (Ayarlar › WhatsApp). Sohbet bir dakika sessiz kalınca, içindeki bütün yeni mesajlar tek çalıştırmaya verilir; sizin mesajlarınız çalıştırma başlatmaz.",
+  "routine_triggers_whatsapp_label": "Hesap",
+  "routine_triggers_whatsapp_none": "Bağlı WhatsApp hesabı yok. Ayarlar › WhatsApp'tan bağlayın.",
+  "routine_triggers_whatsapp_pick_first": "Önce WhatsApp hesabını seçin.",
+  "routine_triggers_whatsapp_chat": "Yalnızca bu sohbet (isteğe bağlı)",
+  "routine_triggers_whatsapp_chat_hint": "Ülke koduyla bir numara ya da bir grup adresi. Boş bırakırsanız hesabın okuduğu bütün birebir sohbetler izlenir; bir grup yalnızca burada yazılırsa izlenir.",
+  "routine_triggers_whatsapp_filter": "Süzgeç",
+  "routine_triggers_whatsapp_filter_hint": "E-postadaki gibi her satırda bir koşul. Alanlar: from, chat, text.",
+  "routine_triggers_whatsapp_filter_example": "text~=teklif",
+  "routine_triggers_whatsapp_answer": "Sohbete kendisi cevap versin",
+  "routine_triggers_whatsapp_answer_hint": "Çalıştırmanın, kendisini başlatan sohbete yazdığı cevap sizi beklemeden gider; saatte en fazla birkaç tane, gruplara asla. Yazdığı başka her şey taslak olarak bekler."
 }

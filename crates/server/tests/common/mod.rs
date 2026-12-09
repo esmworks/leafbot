@@ -26,6 +26,11 @@ impl Server {
 
     /// With some settings changed.
     pub async fn start_with(dir: &Path, change: impl FnOnce(&mut server::Config)) -> Server {
+        Server::start_prepared(dir, change, |_| {}).await
+    }
+
+    /// With some settings changed and the app readied (a fake given) before it serves and starts its listeners.
+    pub async fn start_prepared(dir: &Path, change: impl FnOnce(&mut server::Config), prepare: impl FnOnce(&Arc<server::App>)) -> Server {
         let mut config = server::Config {
             data_dir: dir.to_owned(),
             listen: "127.0.0.1:0".parse().unwrap(),
@@ -48,6 +53,7 @@ impl Server {
         // Every bot has a computer where docker answers; a test that wants one gives its own docker, and the others
         // do not reach the Docker of the machine they run on.
         app.computers.use_docker("/nonexistent/docker".into());
+        prepare(&app);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (tx, rx) = tokio::sync::oneshot::channel();

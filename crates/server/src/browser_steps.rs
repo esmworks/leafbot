@@ -351,7 +351,7 @@ async fn upload(s: &mut Session, n: u64, files: &[String]) -> anyhow::Result<Str
     }
     s.quiet().await?;
     if what == "field" {
-        let found = s.call("Runtime.evaluate", json!({ "expression": script(&format!("return find({n});")) })).await?;
+        let found = s.evaluate(json!({ "expression": script(&format!("return find({n});")) })).await?;
         let object = found.pointer("/result/objectId").and_then(Value::as_str).context("The file field could not be reached.")?;
         s.call("DOM.setFileInputFiles", json!({ "files": files, "objectId": object })).await?;
     } else {

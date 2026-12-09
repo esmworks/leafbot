@@ -1,0 +1,7 @@
+{
+  "exit_title": "Navegación de los bots",
+  "exit_route": "Enrutar el tráfico a través de este equipo",
+  "exit_hint": "Los navegadores de tus bots abren los sitios desde la conexión a internet de este equipo en lugar de la dirección del centro de datos del servidor, que algunos sitios rechazan.",
+  "exit_carried": "{{count}} conexiones enrutadas en esta sesión.",
+  "exit_waiting": "Conectando con el servidor…"
+}

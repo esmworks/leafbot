@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 protocol.workspace = true
+egress.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
@@ -19,6 +20,8 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "str
 tokio-tungstenite = "0.28"
 # ZRLE, the encoding a computer's screen is sent in, is zlib-packed.
 flate2 = "1"
+# This computer's time zone by its IANA name, told with the way out it offers.
+jiff = "1"
 
 # Whether the local server's process runs, what it runs, and ending it, without a console window for each look.
 [target.'cfg(windows)'.dependencies]

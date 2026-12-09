@@ -1,0 +1,7 @@
+{
+  "exit_title": "Navigazione dei bot",
+  "exit_route": "Instrada il traffico tramite questo computer",
+  "exit_hint": "I browser dei tuoi bot aprono i siti dalla connessione internet di questo computer invece che dall'indirizzo del data center del server, che alcuni siti rifiutano.",
+  "exit_carried": "{{count}} connessioni instradate in questa sessione.",
+  "exit_waiting": "Connessione al server…"
+}

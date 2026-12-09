@@ -142,6 +142,7 @@ pub enum Tab {
     Memory,
     Connections,
     Vault,
+    WhatsApp,
     Notices,
     Routines,
     Groups,
@@ -197,6 +198,8 @@ pub struct Settings {
     pub subs: crate::subscriptions::Subs,
     /// The Claude accounts besides the server's own sign-in.
     pub accounts: crate::accounts::Accounts,
+    /// The person's WhatsApp accounts.
+    pub whatsapp: crate::whatsapp::Form,
 }
 
 /// What a panel's request brought back.
@@ -210,6 +213,16 @@ pub enum Loaded {
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
     Memory(protocol::MemorySettings),
+    /// The person's WhatsApp accounts.
+    WhatsApp(Vec<protocol::WhatsAppStatus>),
+    /// One WhatsApp account, linking or changed.
+    WhatsAppLink(protocol::WhatsAppStatus),
+    /// The chats of a WhatsApp account, by its id.
+    WhatsAppChats(String, Vec<protocol::WhatsAppChat>),
+    /// The messages bots wrote that wait to be sent.
+    WhatsAppDrafts(Vec<protocol::WhatsAppDraft>),
+    /// A WhatsApp change that failed, and why.
+    WhatsAppFailed(String),
     Voice(protocol::VoiceSettings),
     /// The words of a dictation, or why there are none.
     Dictated(Result<String, String>),
@@ -335,6 +348,8 @@ pub enum Loaded {
     BotTables(String, Vec<protocol::BotTable>),
     /// The tables of the routine's bot, for its table trigger to choose from.
     RoutineTables(String, Vec<protocol::BotTable>),
+    /// The person's WhatsApp accounts, for a routine's WhatsApp trigger.
+    RoutineWhatsApp(Vec<protocol::WhatsAppStatus>),
     /// A page of an open table's rows.
     /// A table's rows, read for what was looked for in it then.
     TableOpened(protocol::TableRows, String),
@@ -400,6 +415,11 @@ impl Host {
                 self.settings.memory = Some(m);
             }
             Loaded::Voice(v) => self.voice_loaded(v),
+            Loaded::WhatsApp(links) => self.whatsapp_loaded(links),
+            Loaded::WhatsAppLink(status) => self.whatsapp_link_loaded(status),
+            Loaded::WhatsAppChats(link, chats) => self.whatsapp_chats_loaded(link, chats),
+            Loaded::WhatsAppDrafts(drafts) => self.whatsapp_drafts_loaded(drafts),
+            Loaded::WhatsAppFailed(why) => self.whatsapp_failed(why),
             Loaded::Dictated(heard) => self.voice_heard(heard),
             Loaded::Agents(list) => self.settings.agents = Some(list),
             Loaded::Connections(list) => self.settings.connect.list = Some(list),
@@ -539,6 +559,7 @@ impl Host {
             }
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
             Loaded::RoutineTables(bot, list) => self.routine_tables_loaded(bot, list),
+            Loaded::RoutineWhatsApp(links) => self.routine_whatsapp_loaded(links),
             Loaded::TableOpened(rows, query) => self.table_opened(rows, query),
             Loaded::TableFailed(rows, query, why) => {
                 self.table_opened(rows, query);

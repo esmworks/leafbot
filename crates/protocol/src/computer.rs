@@ -71,6 +71,13 @@ pub fn valid_viewer(viewer: &str) -> bool {
 /// The WebSocket the owner's app keeps open while the computer runs, to answer the sites in the computer's browser that
 /// ask for a security key (WebAuthn) with the key plugged into the owner's own machine. JSON text frames: [`KeyAsk`]
 /// from the server, [`KeyAnswer`] from the app. The latest app to open it is the one asked.
+/// `GET`: the desktop app offers its computer as the way out to the web for its person's bots' browsers, as a
+/// WebSocket of binary frames (see the `egress` crate).
+pub const EGRESS_PATH: &str = "/api/egress";
+/// The header the desktop app names its own time zone in when it offers its computer, by its IANA name: a bot's
+/// browser that leaves from there keeps that clock, so the address a site sees and the time the page reads agree.
+pub const EGRESS_ZONE_HEADER: &str = "x-orb-time-zone";
+
 pub fn keys_path(bot: &str) -> String {
     format!("/api/bots/{bot}/computer/keys")
 }

@@ -25,6 +25,18 @@ case "${LANG:-}" in
   tr*) lang="--lang=tr --accept-lang=tr-TR,tr,en-US,en" ;;
   *) lang="--lang=en-US --accept-lang=en-US,en" ;;
 esac
+# ORB_BROWSER_PROXY: where the computer service carries this browser's connections, through the owner's own computer
+# when they offer it (some sites refuse a data centre's address outright) and from the server otherwise. Used only when
+# it answers, so a proxy that is not there never leaves the browser without the web. WebRTC is kept to the proxy too,
+# or a page would still see the server's address over UDP.
+proxy=
+case "${ORB_BROWSER_PROXY:-}" in
+  socks5://127.0.0.1:*)
+    port=${ORB_BROWSER_PROXY##*:}
+    if curl -s -m 1 -o /dev/null "telnet://127.0.0.1:$port" </dev/null 2>/dev/null || [ $? -eq 28 ]; then
+      proxy="--proxy-server=$ORB_BROWSER_PROXY --force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+    fi ;;
+esac
 # --no-sandbox: Chrome refuses to run as root otherwise, and this computer runs as root; the container is the bot's
 # sandbox. --enable-unsafe-swiftshader: there is no GPU, and without it pages (maps) get no WebGL at all. The crash
 # bubble flags keep the offer to restore pages away after the computer was stopped mid-browse.
@@ -37,7 +49,7 @@ setsid google-chrome-stable --user-data-dir="$profile" --no-first-run --no-defau
   --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
   --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader \
   --disable-blink-features=AutomationControlled --disable-features=TLSTrustAnchorIDs \
-  --hide-crash-restore-bubble --disable-session-crashed-bubble --start-maximized $lang \
+  --hide-crash-restore-bubble --disable-session-crashed-bubble --start-maximized $lang $proxy \
   ${url:+"$url"} >>/run/orb/chrome.log 2>&1 </dev/null &
 
 i=0
@@ -46,3 +58,25 @@ until up; do
   [ "$i" -gt 150 ] && { echo "the browser did not start" >&2; tail -n 20 /run/orb/chrome.log >&2; exit 1; }
   sleep 0.1
 done
+
+# 1Password opens a welcome tab once it has installed itself, which on a new profile is some seconds after the browser
+# started; it then lies over the page the bot is working on. That one tab is closed when it comes, for two minutes after
+# a start; a 1Password page the person opens themselves is left alone.
+setsid python3 - >/dev/null 2>&1 <<'PY' &
+import json, time, urllib.request
+WELCOME = "chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/app/app.html#/page/welcome"
+end = time.time() + 120
+while time.time() < end:
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:9222/json/list", timeout=2) as r:
+            tabs = json.load(r)
+        for t in tabs:
+            if t.get("type") == "page" and t.get("url", "").startswith(WELCOME):
+                urllib.request.urlopen("http://127.0.0.1:9222/json/close/" + t["id"], timeout=2).read()
+                raise SystemExit
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+    time.sleep(1)
+PY

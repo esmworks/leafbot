@@ -199,6 +199,9 @@ pub(crate) struct Session {
     identity: Option<Value>,
     /// What was spent on the bot check of the document in front of the bot (`browser_check`).
     pub(crate) wall: crate::browser_check::Spent,
+    /// The server's own world in the document in front of the bot, where every script of the server runs (see
+    /// [`Session::evaluate`]); none until one is needed, and again once the page moves on.
+    world: Option<i64>,
 }
 
 impl Session {
@@ -222,6 +225,7 @@ impl Session {
             target,
             identity: None,
             wall: crate::browser_check::Spent::default(),
+            world: None,
         }
     }
 
@@ -257,6 +261,7 @@ impl Session {
         self.ws = ws;
         self.loaded = false;
         self.chooser = None;
+        self.world = None;
         self.target = target.to_owned();
         if let Some(strays) = self.strays.as_mut() {
             strays.drive(target);
@@ -274,6 +279,10 @@ impl Session {
     fn note(&mut self, event: &Value) {
         if event["method"] == "Page.loadEventFired" {
             self.loaded = true;
+        }
+        // A new document in the tab comes with no world of the server's yet.
+        if event["method"] == "Page.frameNavigated" && event.pointer("/params/frame/parentId").is_none() {
+            self.world = None;
         }
         if event["method"] == "Page.fileChooserOpened" {
             self.chooser = event.pointer("/params/backendNodeId").and_then(Value::as_i64);
@@ -373,9 +382,41 @@ impl Session {
         }
     }
 
+    /// The server's own world in the page's top document: it sees the same elements, but the page sees nothing of
+    /// its scripts. A script run in the page's own world shows: a bot check that wraps `document.querySelector` and
+    /// the like sees the server look for its markers and refuses the browser, a person's own click on it included.
+    /// Nothing the server keeps between scripts is written into the page either; it stays in this world's globals.
+    async fn world(&mut self) -> anyhow::Result<i64> {
+        if let Some(id) = self.world {
+            return Ok(id);
+        }
+        let tree = self.call("Page.getFrameTree", json!({})).await?;
+        let frame = tree.pointer("/frameTree/frame/id").and_then(Value::as_str).context("The page has no frame.")?.to_owned();
+        let made = self.call("Page.createIsolatedWorld", json!({ "frameId": frame, "worldName": "orb" })).await?;
+        let id = made.get("executionContextId").and_then(Value::as_i64).context("The page gave no world for the server's scripts.")?;
+        self.world = Some(id);
+        Ok(id)
+    }
+
+    /// `Runtime.evaluate` with `params`, in the server's own world (see [`Session::world`]). A world gone with its
+    /// document is made again once.
+    pub(crate) async fn evaluate(&mut self, params: Value) -> anyhow::Result<Value> {
+        for again in [false, true] {
+            let mut params = params.clone();
+            if let Some(o) = params.as_object_mut() {
+                o.insert("contextId".to_owned(), json!(self.world().await?));
+            }
+            match self.call("Runtime.evaluate", params).await {
+                Err(e) if !again && e.to_string().contains("context") => self.world = None,
+                other => return other,
+            }
+        }
+        bail!("The page's world for the server's scripts could not be had.")
+    }
+
     /// Runs `expression` in the page and gives what it returns as text.
     pub(crate) async fn eval(&mut self, expression: &str) -> anyhow::Result<String> {
-        let r = self.call("Runtime.evaluate", json!({ "expression": expression, "returnByValue": true, "awaitPromise": true })).await?;
+        let r = self.evaluate(json!({ "expression": expression, "returnByValue": true, "awaitPromise": true })).await?;
         if let Some(e) = r.get("exceptionDetails") {
             bail!("The page script failed: {}", e.pointer("/exception/description").and_then(Value::as_str).or(e.get("text").and_then(Value::as_str)).unwrap_or("error"));
         }
@@ -751,13 +792,14 @@ pub(crate) use crate::browser_tools::{click, gone, locate, prepare_field};
 /// A script that runs in the page with `find(n)` at hand: the element the last read gave that number. It is a
 /// function of its own, since what a script declares at the top level stays for the next.
 pub(crate) fn script(body: &str) -> String {
-    format!("(() => {{ const find = n => document.querySelector('[data-orb-n=\"' + n + '\"]'); {body} }})()")
+    format!("(() => {{ const find = n => (globalThis.orbNumbered || [])[n] || null; {body} }})()")
 }
 
-/// Numbers what can be clicked or typed into (with a `data-orb-n` mark, which stays only until the next read) and
-/// gives the title, address and visible text with them as JSON.
+/// Numbers what can be clicked or typed into and gives the title, address and visible text with them as JSON. The
+/// numbers are kept in the server's own world (`globalThis.orbNumbered`), not marked on the elements, where the page
+/// would see them, until the next read.
 const READ: &str = r#"(() => {
-  document.querySelectorAll('[data-orb-n]').forEach(e => e.removeAttribute('data-orb-n'));
+  const numbered = globalThis.orbNumbered = [];
   const clean = (t, max = 120) => (t || '').replace(/\s+/g, ' ').trim().slice(0, max);
   const shown = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const selector = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [contenteditable=""], [contenteditable=true]';
@@ -784,7 +826,7 @@ const READ: &str = r#"(() => {
     if (tag === 'a') item.href = e.href;
     if (tag === 'select') { item.options = [...e.options].slice(0, 30).map(o => clean(o.text, 60)); item.selected = e.selectedIndex >= 0 ? clean(e.options[e.selectedIndex].text, 60) : ''; }
     if (e.disabled) item.disabled = true;
-    e.setAttribute('data-orb-n', item.n);
+    numbered[item.n] = e;
     elements.push(item);
   }
   const text = document.body ? document.body.innerText : '';
