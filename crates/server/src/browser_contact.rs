@@ -185,7 +185,7 @@ fn pick<'a>(all: &'a [ContactDetails], named: Option<&str>) -> anyhow::Result<&'
 
 pub async fn call(app: &App, caller: &Caller, _name: &str, args: &Value) -> anyhow::Result<String> {
     // A message from another bot or a routine's turn could read the details back from the page.
-    if !app.runners.asked_by_person(&caller.chat) {
+    if !cards::person_here(app, caller).await {
         bail!("Contact details are filled only while the person reads this chat (not in a routine or for another bot); ask them to fill the form instead.");
     }
     let wants = wants(args)?;

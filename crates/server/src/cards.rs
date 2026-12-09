@@ -556,6 +556,13 @@ pub enum Allowed {
     Expired,
 }
 
+/// Whether the person reads the chat now: a turn runs in it and their own message started it. A tool call that comes
+/// between turns (an agent's background work) or in a routine's or another bot's turn is not read by them, which
+/// matters most where an agreed site shows no card at all.
+pub async fn person_here(app: &App, caller: &Caller) -> bool {
+    app.hub.running(&caller.chat).await && app.runners.asked_by_person(&caller.chat)
+}
+
 /// Asks the person whether a bot may do something on a site, this once or from now on, on a card with three buttons.
 /// As with [`confirm`], only a button is a yes.
 pub async fn allow_on_site(app: &App, caller: &Caller, question: &str, detail: &str) -> anyhow::Result<Allowed> {

@@ -1,6 +1,6 @@
 //! Filling a form with the person's contact details on a site of ours, in a real headless browser: the details reach
 //! the site only after the person allows it, a field of another kind gets nothing, an agreed site is not asked about
-//! again, and nothing is kept in the clear.
+//! again, nothing is filled with nobody reading the chat, and nothing is kept in the clear.
 // A test crate: a panic here is a failed test, which is what it should be.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -125,7 +125,7 @@ async fn a_bot_fills_the_persons_contact_details_only_where_they_allowed_it() {
     assert!(said.contains("did not allow"), "{said}");
 
     // Allowed on this site from now on, it is filled, and the next time nobody is asked.
-    let filling = call(&s, &key, "browser_fill_contact", all);
+    let filling = call(&s, &key, "browser_fill_contact", all.clone());
     let card = asked_card(&mut feed).await;
     press(&s, &card, "always").await;
     let (failed, said) = filling.await.unwrap();
@@ -152,6 +152,12 @@ async fn a_bot_fills_the_persons_contact_details_only_where_they_allowed_it() {
     let raw: Vec<Vec<u8>> = sqlx::query_scalar("SELECT secret FROM contact_details").fetch_all(&s.app.hub.read).await.unwrap();
     assert!(raw.iter().all(|r| !String::from_utf8_lossy(r).contains("Lovelace")));
 
+
+    // With nobody reading the chat (the turn over, an agent's work going on after it), nothing is filled, even on an
+    // agreed site.
+    s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap();
+    let (failed, said) = call(&s, &key, "browser_fill_contact", all).await.unwrap();
+    assert!(failed && said.contains("only while the person reads"), "{said}");
 
     // Removed, it is gone with its sealed details.
     let id = serde_json::from_str::<Value>(&listed).unwrap()["contacts"][0]["id"].as_str().unwrap().to_owned();
