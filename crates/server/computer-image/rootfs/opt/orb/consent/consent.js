@@ -41,9 +41,11 @@
     'rifiuta(?: tutto| tutti)?',
     '(?:alles )?weigeren',
   ].join('|') + ')$', 'u');
-  // Words a cookie notice holds, so a "Reject" elsewhere on a page is never pressed.
-  const ABOUT = /cookie|çerez|cerez|consent|gdpr|kvkk|datenschutz|privacy|gizlilik/iu;
-  const BUTTONS = 'button, [role="button"], input[type="button"], input[type="submit"], a';
+  // What a cookie notice says, so a "Reject" elsewhere on a page is never pressed.
+  const COOKIE = /cookie|çerez|cerez/iu;
+  // The names notice makers give their boxes.
+  const NAMED = /cookie|consent|gdpr|kvkk|çerez|cerez|\bcmp\b/iu;
+  const BUTTONS = 'button, [role="button"], input[type="button"], a';
   const LONG = 15000;
 
   const words = (e) => (e.innerText || e.value || e.getAttribute('aria-label') || '')
@@ -61,11 +63,21 @@
     }
     return found;
   };
-  // The notice a button sits in: its nearest ancestor that speaks of cookies, within a few levels.
+  // Whether a button sits in a cookie notice: a box that lies over the page (fixed or sticky), a dialog, or one a
+  // notice maker named, whose words speak of cookies. The page itself is never taken for one, so a form's "Reject" on
+  // a page that links to its cookie policy is left alone.
+  const PAGE = new Set(['BODY', 'HTML', 'MAIN', 'ARTICLE', 'FORM']);
+  const notice = (e) => {
+    const role = e.getAttribute && (e.getAttribute('role') || '');
+    const s = getComputedStyle(e);
+    return s.position === 'fixed' || s.position === 'sticky' || role === 'dialog' || role === 'alertdialog'
+      || (e.getAttribute && e.getAttribute('aria-modal') === 'true') || NAMED.test(e.id || '') || NAMED.test(String(e.className || ''));
+  };
   const inNotice = (button) => {
-    let e = button;
-    for (let up = 0; e && up < 8; up++) {
-      if (ABOUT.test((e.innerText || '').slice(0, 3000)) || ABOUT.test(e.id || '') || ABOUT.test(String(e.className || ''))) return true;
+    let e = button.parentElement || (button.getRootNode && button.getRootNode().host) || null;
+    for (let up = 0; e && up < 10; up++) {
+      if (PAGE.has(e.tagName)) return false;
+      if (e.nodeType === 1 && notice(e)) return COOKIE.test((e.innerText || '').slice(0, 4000));
       e = e.parentElement || (e.getRootNode && e.getRootNode().host) || null;
     }
     return false;
