@@ -98,13 +98,13 @@ struct BotRail: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            // Always there and faded rather than added and removed: a view on its way out keeps taking touches until
+            // its fade ends, so a tap on back right after closing the strip only closed it again.
             .overlay {
-                if shown {
-                    Color.black.opacity(0.18)
-                        .ignoresSafeArea()
-                        .onTapGesture { close() }
-                        .transition(.opacity)
-                }
+                Color.black.opacity(shown ? 0.18 : 0)
+                    .ignoresSafeArea()
+                    .onTapGesture { close() }
+                    .allowsHitTesting(shown)
             }
             .overlay(alignment: .trailing) {
                 if enabled {
