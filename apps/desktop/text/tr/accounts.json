@@ -1,14 +1,13 @@
 {
   "accounts_title": "Ek hesaplar",
-  "accounts_hint": "Sunucunun oturumundan başka Claude hesapları. Bir botun sayfasında bunlardan birini hesabı ya da yedeği olarak seçin; hesabı sınıra ulaşan bot sıradaki hesaba geçer ve yanıtı kaybolmaz. Bir belirteç (claude setup-token ile alınır) ya da API anahtarı ekleyin; sunucuda mühürlü saklanır ve bir daha gösterilmez.",
+  "accounts_hint": "Sunucunun oturumundan başka Claude abonelikleri. Bir botun sayfasında bunlardan birini hesabı ya da yedeği olarak seçin; hesabı sınıra ulaşan bot sıradaki hesaba geçer ve yanıtı kaybolmaz. Belirteç sunucuda mühürlü saklanır ve bir daha gösterilmez.",
   "accounts_default": "Varsayılan oturum",
   "accounts_none": "Henüz başka hesap yok.",
-  "accounts_credential_token": "Belirteç",
+  "accounts_credential_token": "Abonelik belirteci",
   "accounts_credential_key": "API anahtarı",
   "accounts_add_title": "Hesap ekle",
   "accounts_label": "Ad",
-  "accounts_secret_token": "Belirteç",
-  "accounts_secret_key": "API anahtarı",
+  "accounts_secret_token": "Abonelik belirteci",
   "accounts_add": "Ekle",
   "accounts_rename": "Yeniden adlandır",
   "accounts_save": "Kaydet",
@@ -23,5 +22,6 @@
   "bot_accounts_remove": "Kaldır",
   "accounts_page_title": "Claude",
   "accounts_sign_in_title": "Sunucunun oturumu",
-  "accounts_sign_in_hint": "Botlar sayfalarında başka bir hesap seçilmedikçe bu oturumla çalışır."
+  "accounts_sign_in_hint": "Botlar sayfalarında başka bir hesap seçilmedikçe bu oturumla çalışır.",
+  "accounts_secret_hint": "Claude Code kurulu bir bilgisayarda claude setup-token komutunu çalıştırın, tarayıcıda bu hesapla giriş yapın ve terminalin yazdığı sk-ant-oat01- ile başlayan metni buraya yapıştırın."
 }

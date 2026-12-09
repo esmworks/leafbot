@@ -18,6 +18,16 @@ async fn add(s: &Server, label: &str, credential: &str, secret: &str) -> AiAccou
     serde_json::from_str(&body).unwrap()
 }
 
+/// An account added with an API key, as servers took them before keys were refused: added as a token, then turned
+/// into a key in the database, since the API no longer adds one.
+async fn add_key(s: &Server, label: &str, secret: &str) -> AiAccount {
+    let made = add(s, label, "token", secret).await;
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(s.app.config.data_dir.join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("UPDATE ai_accounts SET credential = 'api_key' WHERE id = ?").bind(&made.id).execute(&mut conn).await.unwrap();
+    AiAccount { credential: "api_key".into(), ..made }
+}
+
 /// A bot on the claude engine (the server runs the script in its place) and its chat.
 async fn claude_bot(s: &Server) -> (String, String) {
     let owner = s.app.hub.chat(&s.chat().await).await.unwrap().unwrap().owner;
@@ -71,6 +81,8 @@ async fn accounts_are_sealed_never_sent_back_and_only_for_the_owner_and_admins()
     for (body, want) in [
         (json!({ "label": "", "credential": "token", "secret": "x" }), 400),
         (json!({ "label": "A", "credential": "password", "secret": "x" }), 400),
+        // A model paid by API key runs on a provider's key, not as a Claude account.
+        (json!({ "label": "A", "credential": "api_key", "secret": "sk-ant-api03-x" }), 400),
         (json!({ "label": "A", "credential": "token", "secret": "two words" }), 400),
         (json!({ "label": "A", "credential": "token", "secret": "" }), 400),
         (json!({ "label": "A", "kind": "codex", "credential": "token", "secret": "x" }), 400),
@@ -108,7 +120,7 @@ async fn a_bots_accounts_are_checked_and_leave_it_when_the_account_is_deleted() 
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let (_, bot) = claude_bot(&s).await;
-    let (a, b) = (add(&s, "A", "token", "ta").await, add(&s, "B", "api_key", "kb").await);
+    let (a, b) = (add(&s, "A", "token", "ta").await, add_key(&s, "B", "kb").await);
 
     let (status, body) = set_bot(&s, &bot, json!({ "account": a.id, "backupAccounts": [b.id, "default"] })).await;
     assert_eq!(status, 200, "{body}");
@@ -175,8 +187,8 @@ async fn a_limited_turn_that_did_nothing_runs_again_on_the_backup_and_the_restin
     assert_eq!(text_of(&second), format!("account: {}, credential: token", backup.id));
     assert_eq!(notes(&s, &chat).await.len(), 1, "nothing to tell: the turn started where it could");
 
-    // A backup of the api-key kind is told apart from a token by the script too.
-    let key = add(&s, "Keyed", "api_key", "key-b").await;
+    // An account added with an API key before keys were refused still runs, told apart from a token by the script.
+    let key = add_key(&s, "Keyed", "key-b").await;
     assert_eq!(set_bot(&s, &bot, json!({ "account": key.id, "backupAccounts": [] })).await.0, 200);
     s.send(&chat, "n3", "which account").await;
     let third = answer(&mut feed, &chat).await;

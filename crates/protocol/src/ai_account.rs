@@ -30,7 +30,8 @@ pub struct NewAiAccount {
     #[serde(default)]
     pub kind: Option<String>,
     pub label: String,
-    /// `token` or `api_key`.
+    /// `token` (from `claude setup-token`); `api_key` is refused, since a model paid by API key runs on a provider's
+    /// key instead.
     pub credential: String,
     pub secret: String,
 }
