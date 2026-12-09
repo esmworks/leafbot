@@ -16,7 +16,6 @@ struct MainView: View {
     /// The server answered once since this view began, so what is on screen is its own and not only what was kept.
     @State private var reached = false
     @State private var path: [Route] = []
-    @State private var showSkills = false
     @State private var suggestions: [SkillSuggestion] = []
     @State private var problem: String?
 
@@ -36,6 +35,10 @@ struct MainView: View {
         case editBot(String?)
         /// A routine's editor; with no routine, a new one of the bot.
         case routine(bot: String, id: String?)
+        /// Keşfet, on one of its tabs.
+        case discover(DiscoverView.Part)
+        /// The pages bots made, saved among the person's apps.
+        case apps
     }
 
     init(server: SavedServer) {
@@ -66,6 +69,7 @@ struct MainView: View {
         NavigationStack(path: $path) {
             BotList(
                 store: store,
+                api: api,
                 me: me,
                 server: server.name,
                 ready: ready,
@@ -73,7 +77,6 @@ struct MainView: View {
                 problem: problem,
                 openBot: open(bot:),
                 openChat: { path.append(.chat($0)) },
-                showSkills: { showSkills = true },
                 showSettings: { path.append(.settings) },
                 show: { path.append($0) }
             )
@@ -82,11 +85,6 @@ struct MainView: View {
             .onAppear { openTapped() }
             .navigationDestination(for: Route.self) { route in
                 destination(route)
-            }
-            .sheet(isPresented: $showSkills) {
-                if let me {
-                    SkillsView(store: store, api: api, me: me, suggestions: suggestions) { await refreshSuggestions() }
-                }
             }
         }
         .tint(Palette.foreground)
@@ -169,6 +167,13 @@ struct MainView: View {
             LeafbotAccountView()
         case .editBot(let id):
             BotEditor(store: store, api: api, bot: id.flatMap { b in store.bots.first { $0.id == b } }, me: me) { _ in }
+        case .discover(let part):
+            if let me {
+                DiscoverView(store: store, api: api, me: me, suggestions: suggestions, reload: { await refreshSuggestions() },
+                             openChat: { path.append(.chat($0)) }, part: part)
+            }
+        case .apps:
+            AppsView(store: store, api: api)
         case .routine(let bot, let id):
             RoutineEditor(store: store, api: api, bot: bot, routine: id.flatMap { r in store.routines.first { $0.id == r } },
                           openChat: { path.append(.chat($0)) })

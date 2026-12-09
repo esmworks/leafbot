@@ -51,22 +51,15 @@ struct TodayView: View {
     // MARK: Summary
 
     func summary(_ d: Today) -> some View {
-        let waiting = waitingCards(d).count
         let turns = (d.bots ?? []).reduce(0) { $0 + Int($1.turns) }
         let runs = (d.runs ?? []).count
-        var parts: [String] = []
-        if waiting > 0 { parts.append(String(localized: "\(waiting) questions are waiting for you")) }
-        if turns > 0 { parts.append(String(localized: "your bots ran \(turns) times")) }
-        if runs > 0 { parts.append(String(localized: "\(runs) routines ran")) }
-        if let cost = d.costUsd, cost > 0 { parts.append(String(localized: "\(dollars(cost)) spent")) }
-        let words = parts.isEmpty ? String(localized: "Nothing has happened today yet.") : String(localized: "Today: \(parts.joined(separator: ", ")).")
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(Date().formatted(.dateTime.month(.wide).day()))
-                .font(.system(size: 13)).foregroundStyle(Palette.mutedText)
-            Text(words).font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.foreground)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
+        let cost = dollars(d.costUsd ?? 0)
+        return Text("So far today: \(turns) turns, \(runs) routine runs, \(cost) spent.")
+            .font(.system(size: 16))
+            .foregroundStyle(Palette.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
     }
 
     // MARK: Waiting
@@ -145,17 +138,17 @@ struct TodayView: View {
         let chat = store.chats(of: day.bot).first?.id
         let count = Int(day.turns)
         let failed = Int(day.failed)
-        let jobs = if let cost = day.costUsd, cost > 0 { String(localized: "\(count) jobs · \(dollars(cost))") } else { String(localized: "\(count) jobs") }
+        let jobs = String(localized: "\(count) turns")
         let row = HStack(spacing: 12) {
             face(day.bot, size: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(botName(day.bot)).font(.system(size: 17)).foregroundStyle(Palette.foreground).lineLimit(1)
+                Text(botName(day.bot)).font(.system(size: 16, weight: .medium)).foregroundStyle(Palette.foreground).lineLimit(1)
                 if failed > 0 {
-                    Text("\(failed) ended with an error").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+                    Text("\(failed) failed").font(.system(size: 13)).foregroundStyle(Palette.destructive)
                 }
             }
             Spacer(minLength: 8)
-            Text(jobs).font(.system(size: 15)).foregroundStyle(Palette.mutedText).lineLimit(1)
+            Text(jobs).font(.system(size: 13)).foregroundStyle(Palette.mutedText).lineLimit(1)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

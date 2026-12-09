@@ -28,6 +28,10 @@ targets:
       - path: ../../assets/mascots
         type: folder
         buildPhase: resources
+      # The logos of the connection catalog's services, the desktop's own, found by the service's id.
+      - path: ../../assets/connections
+        type: folder
+        buildPhase: resources
       # The mark over the sign-in screens.
       - path: ../../assets/icon/logo.png
         type: file

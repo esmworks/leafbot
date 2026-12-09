@@ -1,0 +1,335 @@
+import OrbKit
+import SwiftUI
+
+/// Connecting a service: a catalog one by its name, with the key or own app it asks for, or any other MCP server by
+/// its address. An OAuth service is signed in to in the browser right after it is made.
+struct ConnectSheet: View {
+    let api: Api
+    /// None connects a server by its address.
+    let entry: CatalogConnection?
+    /// Where an OAuth sign-in comes back to, for registering an own app.
+    let redirect: String
+    let done: () -> Void
+    @State private var name = ""
+    @State private var url = ""
+    @State private var auth = ConnectionAuth.none
+    @State private var token = ""
+    @State private var clientId = ""
+    @State private var clientSecret = ""
+    @State private var busy = false
+    @State private var problem: String?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    var signsIn: Bool { (entry?.auth ?? auth) == .oauth }
+    var asksToken: Bool { (entry?.auth ?? auth) == .token }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let entry {
+                    Section {
+                        HStack(spacing: 14) {
+                            ServiceLogo(id: entry.id, name: entry.name, size: 52)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.name).font(.system(size: 20, weight: .semibold))
+                                if let words = entry.description {
+                                    Text(words).font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+                                }
+                            }
+                        }
+                    }
+                    Section(String(localized: "What happens when you connect")) {
+                        Text(how(entry)).font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+                    }
+                } else {
+                    Section {
+                        TextField(String(localized: "Name (optional)"), text: $name)
+                        TextField(String(localized: "Server address"), text: $url)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Picker(String(localized: "Sign-in"), selection: $auth) {
+                            Text("No sign-in needed").tag(ConnectionAuth.none)
+                            Text("API key (token)").tag(ConnectionAuth.token)
+                            Text("Sign in with OAuth").tag(ConnectionAuth.oauth)
+                        }
+                    } footer: {
+                        Text("The service's MCP address; it usually ends in /mcp.")
+                    }
+                }
+                if asksToken {
+                    Section {
+                        SecureField(String(localized: "API key (token)"), text: $token)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if let help = entry?.tokenHelp.flatMap(URL.init(string:)) {
+                            Link(String(localized: "Where do I make the key?"), destination: help)
+                        }
+                    }
+                }
+                if entry?.needsClient == true {
+                    Section {
+                        TextField(String(localized: "Client ID"), text: $clientId)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField(entry?.secretOptional == true ? String(localized: "Client secret (optional)") : String(localized: "Client secret"), text: $clientSecret)
+                        LabeledContent(String(localized: "Return address (redirect URL)")) {
+                            Text(redirect).font(.system(size: 13)).textSelection(.enabled)
+                        }
+                        if let help = entry?.clientHelp.flatMap(URL.init(string:)) {
+                            Link(String(localized: "Where do I make the app?"), destination: help)
+                        }
+                    }
+                }
+                if let asks = entry?.asks, !asks.isEmpty {
+                    Section(String(localized: "What you can ask once it is connected")) {
+                        ForEach(asks, id: \.self) { Text($0).font(.system(size: 15)) }
+                    }
+                }
+                if let problem {
+                    Section { Text(problem).foregroundStyle(Palette.destructive) }
+                }
+                Section {
+                    Button(signsIn ? String(localized: "Connect and sign in") : String(localized: "Connect"), action: connect)
+                        .buttonStyle(PrimaryButton())
+                        .disabled(busy || !ready)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+            }
+            .navigationTitle(entry?.name ?? String(localized: "Custom MCP server"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+    }
+
+    /// The fields the service cannot do without are filled.
+    var ready: Bool {
+        if entry == nil, url.trimmingCharacters(in: .whitespaces).isEmpty { return false }
+        if asksToken, token.trimmingCharacters(in: .whitespaces).isEmpty { return false }
+        if entry?.needsClient == true {
+            if clientId.trimmingCharacters(in: .whitespaces).isEmpty { return false }
+            if entry?.secretOptional != true, clientSecret.isEmpty { return false }
+        }
+        return true
+    }
+
+    func how(_ e: CatalogConnection) -> String {
+        if e.needsClient {
+            return String(localized: "\(e.name) signs in only apps registered with it beforehand. Make an app there, give it the return address below, and enter its credentials here; your browser then opens the sign-in.")
+        }
+        switch e.auth {
+        case .oauth?: return String(localized: "Your browser opens \(e.name)'s sign-in page; once you sign in there, your bots can use its tools on your account's behalf.")
+        case .token?: return String(localized: "You make an API key in your \(e.name) account and paste it here. It is kept encrypted and never shown again.")
+        default: return String(localized: "No sign-in or key is needed; your bots can use its tools as soon as it is connected.")
+        }
+    }
+
+    func connect() {
+        let trimmed = { (s: String) -> String? in
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
+        }
+        let new = entry.map { e in
+            NewConnection(catalog: e.id, token: asksToken ? trimmed(token) : nil, clientId: trimmed(clientId), clientSecret: trimmed(clientSecret))
+        } ?? NewConnection(name: trimmed(name), url: trimmed(url), auth: auth, token: asksToken ? trimmed(token) : nil)
+        busy = true
+        Task {
+            do {
+                let made = try await api.newConnection(new)
+                if made.auth == .oauth, made.status != .connected {
+                    openURL(try await api.signInConnection(made.id))
+                }
+                done()
+                dismiss()
+            } catch {
+                problem = String(localized: "Could not connect: \(error.localizedDescription)")
+            }
+            busy = false
+        }
+    }
+}
+
+/// A connected service's accounts: each one's sign-in, the bots that may use it and its tools, and taking it away.
+struct ManageConnection: View {
+    let api: Api
+    let store: ChatStore
+    let me: Person
+    let service: ConnectedService
+    let redirect: String
+    let changed: () -> Void
+    @State private var accounts: [Connection] = []
+    @State private var problem: String?
+    @State private var busy: String?
+    @State private var removing: Connection?
+    @State private var adding = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    /// The person's own bots, which a connection can be given to.
+    var bots: [Bot] { store.inOrder(store.bots.filter { $0.archived != true && ($0.owner ?? me.id) == me.id }) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack(spacing: 14) {
+                        ServiceLogo(id: service.entry?.id, name: service.name, size: 52)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(service.name).font(.system(size: 20, weight: .semibold))
+                            if let words = service.entry?.description {
+                                Text(words).font(.system(size: 15)).foregroundStyle(Palette.mutedText)
+                            }
+                        }
+                    }
+                }
+                if let problem {
+                    Section { Text(problem).foregroundStyle(Palette.destructive) }
+                }
+                ForEach(accounts, id: \.id) { account in
+                    accountSections(account)
+                }
+                if service.entry != nil {
+                    Section {
+                        Button(String(localized: "Add another account"), systemImage: "plus") { adding = true }
+                    }
+                }
+            }
+            // A switch that is on reads at a glance in green, not in the app's own black and white.
+            .tint(Palette.success)
+            .navigationTitle(service.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .onAppear { if accounts.isEmpty { accounts = service.accounts } }
+            .sheet(isPresented: $adding) {
+                if let entry = service.entry {
+                    ConnectSheet(api: api, entry: entry, redirect: redirect) {
+                        changed()
+                        dismiss()
+                    }
+                }
+            }
+            .confirmationDialog(String(localized: "Remove the connection?"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { account in
+                Button(String(localized: "Remove"), role: .destructive) { remove(account) }
+            } message: { account in
+                Text("Remove the connection to \(account.name)? Bots can no longer use its tools.")
+            }
+        }
+    }
+
+    @ViewBuilder func accountSections(_ account: Connection) -> some View {
+        Section {
+            StateLine(text: connectionState(account), ok: account.status == .connected)
+            if let error = account.error, account.status != .connected {
+                Text(error).font(.system(size: 14)).foregroundStyle(Palette.mutedText)
+            }
+            if account.auth == .oauth {
+                if account.status == .connected {
+                    Button(String(localized: "Sign out")) { run(account) { try await api.signOutConnection(account.id) } }
+                } else {
+                    Button(String(localized: "Sign in")) {
+                        Task {
+                            do { openURL(try await api.signInConnection(account.id)) } catch { problem = error.localizedDescription }
+                        }
+                    }
+                }
+            }
+            Button(String(localized: "Refresh")) { run(account) { try await api.refreshConnection(account.id) } }
+            Button(String(localized: "Remove"), role: .destructive) { removing = account }
+        } header: {
+            Text(accounts.count > 1 ? account.name : String(localized: "Account"))
+        }
+        .disabled(busy == account.id)
+        Section {
+            Toggle(String(localized: "Every bot"), isOn: Binding(get: { account.allBots }, set: { on in
+                run(account) { try await api.editConnection(account.id, EditConnection(allBots: on)) }
+            }))
+            if !account.allBots {
+                ForEach(bots, id: \.id) { bot in
+                    let on = account.bots?.contains(bot.id) == true
+                    Button {
+                        var ids = account.bots ?? []
+                        if on { ids.removeAll { $0 == bot.id } } else { ids.append(bot.id) }
+                        run(account) { try await api.editConnection(account.id, EditConnection(bots: ids)) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: 28)
+                            Text(bot.name).foregroundStyle(Palette.foreground)
+                            Spacer()
+                            if on { Image(systemName: "checkmark").foregroundStyle(Palette.foreground) }
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Bots that can use it")
+        } footer: {
+            if account.allBots { Text("Every bot, including bots added later, can use this connection's tools.") }
+        }
+        .disabled(busy == account.id)
+        if !account.tools.isEmpty {
+            Section(String(localized: "Tools")) {
+                ForEach(account.tools, id: \.name) { tool in
+                    Toggle(isOn: Binding(get: { tool.enabled }, set: { on in
+                        run(account) { try await api.editConnection(account.id, EditConnection(tools: [ToolSwitch(name: tool.name, enabled: on)])) }
+                    })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tool.title ?? tool.name).font(.system(size: 16))
+                            if let words = tool.description {
+                                Text(words).font(.system(size: 13)).foregroundStyle(Palette.mutedText).lineLimit(2)
+                            }
+                        }
+                    }
+                }
+            }
+            .disabled(busy == account.id)
+        }
+    }
+
+    /// Sends a change of one account and puts the server's answer in its place.
+    func run(_ account: Connection, _ work: @escaping () async throws -> Connection) {
+        busy = account.id
+        Task {
+            do {
+                let now = try await work()
+                if let i = accounts.firstIndex(where: { $0.id == now.id }) { accounts[i] = now }
+                problem = nil
+                changed()
+            } catch {
+                problem = error.localizedDescription
+            }
+            busy = nil
+        }
+    }
+
+    func remove(_ account: Connection) {
+        busy = account.id
+        Task {
+            do {
+                try await api.deleteConnection(account.id)
+                accounts.removeAll { $0.id == account.id }
+                changed()
+                if accounts.isEmpty { dismiss() }
+            } catch {
+                problem = error.localizedDescription
+            }
+            busy = nil
+        }
+    }
+}
+
+extension ConnectionAuth: @retroactive Hashable {
+    public func hash(into hasher: inout Hasher) {
+        switch self {
+        case .none: hasher.combine(0)
+        case .token: hasher.combine(1)
+        case .oauth: hasher.combine(2)
+        case .unknown(let s): hasher.combine(s)
+        }
+    }
+}

@@ -5,6 +5,7 @@ import SwiftUI
 /// the person and the server at the foot.
 struct BotList: View {
     let store: ChatStore
+    let api: Api
     let me: Person?
     let server: String
     /// The server answered and the list is its own.
@@ -13,13 +14,16 @@ struct BotList: View {
     let problem: String?
     let openBot: (Bot) -> Void
     let openChat: (String) -> Void
-    let showSkills: () -> Void
     let showSettings: () -> Void
     /// Opens one of the pages beyond the chats: the day, the board, a search of the messages, a new bot.
     let show: (MainView.Route) -> Void
     @State private var searching = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
+    /// The bots whose answers send no notices, as the server last said.
+    @State private var muted: Set<String> = []
+    /// The sections folded shut, by group id, kept on the phone across launches.
+    @AppStorage("list.folded") private var foldedIds = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,9 +34,87 @@ struct BotList: View {
             } else {
                 connecting
             }
-            BottomBar(name: me?.name, server: server, connected: ready && store.connected, open: showSettings)
+            BottomBar(name: me?.name, server: server, connected: ready && store.connected, open: showSettings, show: show)
         }
         .background(Palette.sidebar)
+        .task(id: ready) { if ready { await readMutes() } }
+    }
+
+    var folded: Set<String> { Set(foldedIds.split(separator: ",").map(String.init)) }
+
+    func fold(_ id: String) {
+        var set = folded
+        if set.contains(id) { set.remove(id) } else { set.insert(id) }
+        foldedIds = set.sorted().joined(separator: ",")
+    }
+
+    /// A section's heading, which folds the section away and opens it again; a search opens every section.
+    @ViewBuilder func section(_ id: String, _ title: String, @ViewBuilder rows: () -> some View) -> some View {
+        let shut = folded.contains(id) && query.isEmpty
+        Button { withAnimation(.easeInOut(duration: 0.2)) { fold(id) } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: shut ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 16)
+                ListHeading(text: title).padding(.horizontal, -12)
+            }
+            .foregroundStyle(Palette.mutedText)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 2)
+            .frame(minHeight: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(shut ? Text("Folded") : Text("Open"))
+        if !shut { rows() }
+    }
+
+    func readMutes() async {
+        guard let push = try? await api.pushDevices() else { return }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        muted = Set((push.mutes ?? []).filter { ($0.until ?? .max) > now }.map(\.bot))
+    }
+
+    /// What a long press on a bot offers: pinning it, muting it, its settings.
+    @ViewBuilder func menu(_ bot: Bot) -> some View {
+        let pinnedNow = store.isPinned(bot.id)
+        Button(pinnedNow ? String(localized: "Unpin") : String(localized: "Pin"), systemImage: pinnedNow ? "pin.slash" : "pin") {
+            let top = store.places.values.filter { $0.pinned == true }.compactMap(\.position).max() ?? -1
+            let place = BotPlace(bot: bot.id, pinned: !pinnedNow, position: pinnedNow ? store.places[bot.id]?.position : top + 1)
+            Task { _ = try? await api.setPlaces([place]) }
+        }
+        if muted.contains(bot.id) {
+            Button(String(localized: "Unmute"), systemImage: "bell") {
+                Task {
+                    if (try? await api.unmute(bot: bot.id)) != nil { muted.remove(bot.id) }
+                }
+            }
+        } else {
+            Menu(String(localized: "Mute"), systemImage: "bell.slash") {
+                Button(String(localized: "For an hour")) { mute(bot, for: 3600) }
+                Button(String(localized: "Until tomorrow morning")) { mute(bot, until: tomorrowMorning()) }
+                Button(String(localized: "Always")) { mute(bot, until: nil) }
+            }
+        }
+        if isMine(bot) {
+            Button(String(localized: "Bot settings"), systemImage: "gearshape") { show(.editBot(bot.id)) }
+        }
+    }
+
+    func mute(_ bot: Bot, for seconds: TimeInterval) { mute(bot, until: Date().addingTimeInterval(seconds)) }
+
+    func mute(_ bot: Bot, until: Date?) {
+        Task {
+            let ms = until.map { Int64($0.timeIntervalSince1970 * 1000) }
+            if (try? await api.mute(bot: bot.id, until: ms)) != nil { muted.insert(bot.id) }
+        }
+    }
+
+    func tomorrowMorning() -> Date {
+        let calendar = Calendar.current
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date()
+        return calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
     }
 
     var header: some View {
@@ -46,24 +128,24 @@ struct BotList: View {
                 searching.toggle()
                 if searching { searchFocused = true } else { query = "" }
             }
-            IconButton(symbol: "sun.max", label: "Today", filled: true) { show(.today) }
-                .disabled(!ready)
-            IconButton(symbol: "checklist", label: "Tasks", filled: true) { show(.tasks) }
-                .disabled(!ready)
-            let skills: LocalizedStringKey = suggestions == 0 ? "Skills" : "Skills, \(suggestions) suggestions waiting"
-            IconButton(symbol: "sparkles", label: skills, filled: true, action: showSkills)
-                .overlay(alignment: .topTrailing) {
-                    // The count of skills bots proposed, which wait for the person's answer.
-                    if suggestions > 0 {
-                        Text(verbatim: "\(suggestions)")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(minWidth: 18, minHeight: 18)
-                            .padding(.horizontal, 3)
-                            .background(Palette.unread, in: Capsule())
-                            .allowsHitTesting(false)
-                    }
+            let discover: LocalizedStringKey = suggestions == 0 ? "Discover" : "Discover, \(suggestions) skill suggestions waiting"
+            IconButton(symbol: "safari", label: discover, filled: true) {
+                show(.discover(suggestions > 0 ? .skills : .connections))
+            }
+            .overlay(alignment: .topTrailing) {
+                // The count of skills bots proposed, which wait for the person's answer.
+                if suggestions > 0 {
+                    Text(verbatim: "\(suggestions)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .padding(.horizontal, 3)
+                        .background(Palette.unread, in: Capsule())
+                        .allowsHitTesting(false)
                 }
+            }
+            .disabled(!ready)
+            IconButton(symbol: "plus", label: "New bot", filled: true) { show(.editBot(nil)) }
                 .disabled(!ready)
         }
         .padding(.leading, 16)
@@ -142,46 +224,36 @@ struct BotList: View {
                                 running: chats.contains { $0.runningTurn != nil },
                                 unread: chats.contains { store.unread.contains($0.id) }
                             ) { openBot(bot) }
+                            .contextMenu { menu(bot) }
                         }
                     }
                     .padding(.vertical, 4)
                 }
                 let groupChats = store.groupChats.filter { matches($0.title) }
                 if !groupChats.isEmpty {
-                    ListHeading(text: String(localized: "Group chats"))
-                    ForEach(groupChats, id: \.id) { chat in
-                        GroupChatRow(chat: chat, latest: store.caughtUp ? store.latest[chat.id] : nil, unread: store.unread.contains(chat.id), me: me?.id) { openChat(chat.id) }
+                    section("_groupchats", String(localized: "Group chats")) {
+                        ForEach(groupChats, id: \.id) { chat in
+                            GroupChatRow(chat: chat, latest: store.caughtUp ? store.latest[chat.id] : nil, unread: store.unread.contains(chat.id), me: me?.id) { openChat(chat.id) }
+                        }
                     }
                 }
                 ForEach(store.groups, id: \.id) { group in
                     let bots = mine.filter { $0.group == group.id }
                     if !bots.isEmpty {
-                        ListHeading(text: group.name)
-                        rows(bots)
+                        section(group.id, group.name) { rows(bots) }
                     }
                 }
                 let loose = mine.filter { b in b.group == nil || !store.groups.contains { $0.id == b.group } }
                 if !loose.isEmpty {
                     if store.groups.contains(where: { g in mine.contains { $0.group == g.id } }) {
-                        ListHeading(text: String(localized: "Other"))
+                        section("_other", String(localized: "Other")) { rows(loose) }
+                    } else {
+                        rows(loose)
                     }
-                    rows(loose)
                 }
                 let shared = store.inOrder(store.bots.filter { !isMine($0) && listed($0) })
                 if !shared.isEmpty {
-                    ListHeading(text: String(localized: "Shared with you"))
-                    rows(shared)
-                }
-                if query.isEmpty {
-                    Button { show(.editBot(nil)) } label: {
-                        Label(String(localized: "New bot"), systemImage: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Palette.mutedText)
-                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                            .padding(.horizontal, 16)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(Pressed(shape: RoundedRectangle(cornerRadius: 16)))
+                    section("_shared", String(localized: "Shared with you")) { rows(shared) }
                 }
                 if store.bots.isEmpty && store.groupChats.isEmpty {
                     empty(String(localized: "No bots yet."))
@@ -233,8 +305,10 @@ struct BotList: View {
                 latest: store.caughtUp ? chats.first.flatMap { store.latest[$0.id] } : nil,
                 running: chats.contains { $0.runningTurn != nil },
                 unread: chats.contains { store.unread.contains($0.id) },
+                muted: muted.contains(bot.id),
                 me: me?.id
             ) { openBot(bot) }
+            .contextMenu { menu(bot) }
         }
     }
 }
@@ -245,6 +319,7 @@ struct BotRow: View {
     let latest: ChatMessage?
     let running: Bool
     let unread: Bool
+    var muted = false
     let me: String?
     let open: () -> Void
 
@@ -274,7 +349,8 @@ struct BotRow: View {
                     time: latest.map { shortTime($0.createdAt) },
                     line: latest.map { previewLine($0, me: me) } ?? bot.description,
                     unread: unread,
-                    paused: bot.paused == true
+                    paused: bot.paused == true,
+                    muted: muted
                 )
             }
             .padding(.horizontal, 12)
@@ -393,6 +469,10 @@ struct RowText: View {
     let line: String?
     let unread: Bool
     let paused: Bool
+    var muted = false
+
+    /// New words that the person wants to hear about: the time and the line stand out.
+    var loud: Bool { unread && !muted }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -406,18 +486,22 @@ struct RowText: View {
                         .accessibilityLabel(Text("Paused"))
                 }
                 Spacer(minLength: 4)
+                if muted {
+                    Image(systemName: "bell.slash").font(.system(size: 14)).foregroundStyle(Palette.mutedText)
+                        .accessibilityLabel(Text("Muted"))
+                }
                 if let time {
-                    Text(time).font(.system(size: 13)).foregroundStyle(unread ? Palette.unread : Palette.mutedText)
+                    Text(time).font(.system(size: 13, weight: loud ? .semibold : .regular)).foregroundStyle(loud ? Palette.foreground : Palette.mutedText)
                 }
             }
             HStack(spacing: 8) {
                 Text(line ?? " ")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Palette.mutedText)
+                    .font(.system(size: 16, weight: loud ? .medium : .regular))
+                    .foregroundStyle(loud ? Palette.foreground : Palette.mutedText)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if unread {
-                    Circle().fill(Palette.unread).frame(width: 10, height: 10)
+                    Circle().fill(muted ? Palette.mutedText : Palette.unread).frame(width: 10, height: 10)
                         .accessibilityLabel(Text("New messages"))
                 }
             }
@@ -425,43 +509,50 @@ struct RowText: View {
     }
 }
 
-/// The person and the server the phone is connected to; a tap opens the settings.
+/// The person and the server the phone is connected to, then the pages beyond the chats: the day, the board, the
+/// apps bots made, and the settings.
 struct BottomBar: View {
     let name: String?
     let server: String
     let connected: Bool
     let open: () -> Void
+    let show: (MainView.Route) -> Void
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: 12) {
-                Text(initials)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Palette.foreground)
-                    .frame(width: 36, height: 36)
-                    .background(Palette.muted, in: Circle())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name ?? server)
-                        .font(.system(size: 16, weight: .medium))
+        HStack(spacing: 4) {
+            Button(action: open) {
+                HStack(spacing: 12) {
+                    Text(initials)
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Palette.foreground)
-                        .lineLimit(1)
-                    HStack(spacing: 6) {
-                        Circle().fill(connected ? Palette.success : Palette.amber).frame(width: 6, height: 6)
-                        Text(connected ? server : String(localized: "Connecting…"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(Palette.mutedText)
+                        .frame(width: 36, height: 36)
+                        .background(Palette.muted, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name ?? server)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Palette.foreground)
                             .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Circle().fill(connected ? Palette.success : Palette.amber).frame(width: 6, height: 6)
+                            Text(connected ? server : String(localized: "Connecting…"))
+                                .font(.system(size: 13))
+                                .foregroundStyle(Palette.mutedText)
+                                .lineLimit(1)
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer()
-                Image(systemName: "gearshape").font(.system(size: 18)).foregroundStyle(Palette.mutedText)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .contentShape(RoundedRectangle(cornerRadius: 16))
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .buttonStyle(Pressed(shape: RoundedRectangle(cornerRadius: 16)))
+            .accessibilityLabel(Text(name ?? server))
+            IconButton(symbol: "calendar.badge.checkmark", label: "Today") { show(.today) }
+            IconButton(symbol: "checklist", label: "Tasks") { show(.tasks) }
+            IconButton(symbol: "square.grid.2x2", label: "Apps") { show(.apps) }
+            IconButton(symbol: "slider.horizontal.3", label: "Settings", filled: true, action: open)
         }
-        .buttonStyle(Pressed(shape: RoundedRectangle(cornerRadius: 12)))
-        .accessibilityLabel(Text("Settings"))
         .padding(8)
         .overlay(alignment: .top) {
             Rectangle().fill(Palette.border).frame(height: 1 / UIScreen.main.scale)
