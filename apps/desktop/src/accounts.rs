@@ -27,8 +27,6 @@ pub struct Accounts {
     pub list: Option<Vec<AiAccount>>,
     pub label: TextEdit,
     pub secret: TextEdit,
-    /// The new account is an API key, not a token.
-    pub api_key: bool,
     /// A request is on its way, so a second press does not send it again.
     pub busy: bool,
     /// The account being renamed, and the name being written.
@@ -120,13 +118,6 @@ fn account_row(s: &Host, p: &Pal, a: &AiAccount) -> El {
 
 fn add_form(s: &Host, p: &Pal) -> El {
     let f = &s.settings.accounts;
-    let secret_label = if f.api_key { t!("accounts_secret_key") } else { t!("accounts_secret_token") };
-    let kinds = row()
-        .key("accounts-kinds")
-        .w_full()
-        .gap(8.0)
-        .child(panels::choice(p, "accounts-kind-token", t!("accounts_credential_token"), !f.api_key).on_press(|s: &mut Host| s.settings.accounts.api_key = false))
-        .child(panels::choice(p, "accounts-kind-key", t!("accounts_credential_key"), f.api_key).on_press(|s: &mut Host| s.settings.accounts.api_key = true));
     let can_add = !f.busy && !f.label.text.trim().is_empty() && !f.secret.text.trim().is_empty();
     col()
         .key("accounts-add")
@@ -135,9 +126,9 @@ fn add_form(s: &Host, p: &Pal) -> El {
         .py(12.0)
         .gap(8.0)
         .child(text(t!("accounts_add_title")).color(p.text))
-        .child(kinds)
         .child(panels::field(p, "accounts-label", t!("accounts_label"), &f.label, false, |s| &mut s.settings.accounts.label))
-        .child(panels::field(p, "accounts-secret", secret_label, &f.secret, false, |s| &mut s.settings.accounts.secret))
+        .child(panels::field(p, "accounts-secret", t!("accounts_secret_token"), &f.secret, false, |s| &mut s.settings.accounts.secret))
+        .child(text(t!("accounts_secret_hint")).font(rune::tok::type_::LABEL).color(p.muted).wrap())
         .child(
             row().key("accounts-add-row").w_full().child(spacer()).child(
                 button(p, "accounts-add-button", t!("accounts_add"), Variant::Submit, None, can_add).on_press(|s: &mut Host| s.add_account()),
@@ -240,6 +231,10 @@ impl Host {
         let f = &mut self.settings.accounts;
         f.managing = true;
         f.renaming = None;
+        // The token is a secret: the field hides it from the first letter, not only after the first add.
+        if f.secret.text.is_empty() {
+            f.secret = TextEdit::new("").secure();
+        }
         self.said = None;
         self.load_accounts();
     }
@@ -285,7 +280,8 @@ impl Host {
         let new = NewAiAccount {
             kind: Some("claude".into()),
             label: f.label.text.trim().to_owned(),
-            credential: if f.api_key { "api_key" } else { "token" }.into(),
+            // Only a subscription's token is added here; a model paid by API key runs on a provider's key instead.
+            credential: "token".into(),
             secret: f.secret.text.trim().to_owned(),
         };
         f.label = TextEdit::new("");

@@ -1,14 +1,13 @@
 {
   "accounts_title": "More accounts",
-  "accounts_hint": "Claude accounts besides the server's sign-in. Pick one on a bot's page as its account or a backup; a bot whose account hits a limit moves to its next account, and its answer is not lost. Add a token (from claude setup-token) or an API key; it is kept sealed on the server and never shown again.",
+  "accounts_hint": "Claude subscriptions besides the server's sign-in. Pick one on a bot's page as its account or a backup; a bot whose account hits a limit moves to its next account, and its answer is not lost. The token is kept sealed on the server and never shown again.",
   "accounts_default": "Default sign-in",
   "accounts_none": "No other accounts yet.",
-  "accounts_credential_token": "Token",
+  "accounts_credential_token": "Subscription token",
   "accounts_credential_key": "API key",
   "accounts_add_title": "Add an account",
   "accounts_label": "Name",
-  "accounts_secret_token": "Token",
-  "accounts_secret_key": "API key",
+  "accounts_secret_token": "Subscription token",
   "accounts_add": "Add",
   "accounts_rename": "Rename",
   "accounts_save": "Save",
@@ -23,5 +22,6 @@
   "bot_accounts_remove": "Remove",
   "accounts_page_title": "Claude",
   "accounts_sign_in_title": "The server's sign-in",
-  "accounts_sign_in_hint": "Bots run on this sign-in unless their page picks another account."
+  "accounts_sign_in_hint": "Bots run on this sign-in unless their page picks another account.",
+  "accounts_secret_hint": "On a computer with Claude Code, run claude setup-token, sign in with this account in the browser, and paste the text starting with sk-ant-oat01- that the terminal prints."
 }
