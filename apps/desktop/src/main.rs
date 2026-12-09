@@ -57,6 +57,7 @@ mod show_cards;
 mod file_preview;
 mod chat_marks;
 mod chat_menu;
+mod chat_notes;
 mod side_chat;
 mod discover;
 mod discover_apps;
@@ -129,8 +130,8 @@ enum Incoming {
     Update(Update),
     /// A command failed; shown as a line in the chat.
     Failed(String),
-    /// A send failed; its pending copy goes away.
-    SendFailed { nonce: String, error: String },
+    /// A send failed; its pending copy goes away and its words go back to the composer.
+    SendFailed { chat: String, nonce: String, words: String, error: String },
     /// A chat this app opened; it is shown.
     Opened(protocol::Chat),
     /// A bot this app made, shown in its chat, and what of the making did not go through.
@@ -202,8 +203,10 @@ struct Host {
     updates: updates::Updates,
     me: Option<protocol::Person>,
     connected: bool,
-    /// Problems to show under the chat (a failed command, a lost connection).
+    /// Problems to show under every chat (a lost connection, a server that would not start).
     notes: Vec<String>,
+    /// Problems to show under one chat (a message that did not go, a command that failed there).
+    chat_notes: chat_notes::ChatNotes,
     /// The lost-connection note among `notes`, kept as it was written: it is found by this, not by its words, which
     /// are another language's once the person picks one while the connection is down.
     disconnected: Option<String>,
@@ -439,6 +442,7 @@ impl Host {
             me: None,
             connected: false,
             notes,
+            chat_notes: Default::default(),
             disconnected: None,
             talk: Transcript { session: String::new(), messages: Vec::new() },
             findable: Transcript { session: String::new(), messages: Vec::new() },
@@ -547,7 +551,7 @@ impl Host {
 
     fn send(&mut self, typed: String) {
         let Some(chat) = self.chat.clone() else {
-            self.notes.push(t!("main_send_offline").into());
+            self.note_here(t!("main_send_offline").into());
             self.rebuild();
             return;
         };
@@ -558,7 +562,7 @@ impl Host {
     /// on screen; the chat beside it has neither.
     pub(crate) fn send_in(&mut self, chat: String, typed: String) {
         let Some(me) = self.me.clone() else {
-            self.notes.push(t!("main_send_offline").into());
+            self.chat_notes.push(&chat, t!("main_send_offline").into());
             self.rebuild();
             return;
         };
@@ -603,6 +607,8 @@ impl Host {
         });
         let reply_to = reply.map(|r| r.message);
         self.sent_nonce = Some(nonce.clone());
+        // A new message answers what went wrong in this chat before.
+        self.chat_notes.clear(&chat);
         let api = self.api.clone();
         self.spawn(async move {
             // Each file goes up first; the message then names them.
@@ -610,12 +616,12 @@ impl Host {
             for f in files {
                 match api.upload(&f.name, &f.mime, f.bytes.to_vec()).await {
                     Ok(info) => ids.push(info.id),
-                    Err(e) => return Some(Incoming::SendFailed { nonce, error: format!("{}: {e:#}", f.name) }),
+                    Err(e) => return Some(Incoming::SendFailed { chat, nonce, words: typed, error: format!("{}: {e:#}", f.name) }),
                 }
             }
             match api.send_with_files(&chat, &nonce, &typed, ids, reply_to).await {
                 Ok(_) => None,
-                Err(e) => Some(Incoming::SendFailed { nonce, error: format!("{e:#}") }),
+                Err(e) => Some(Incoming::SendFailed { chat, nonce, words: typed, error: format!("{e:#}") }),
             }
         });
         self.rebuild();
@@ -720,7 +726,7 @@ impl Host {
                     let mime = mime_for(path, bytes.get(..4096).unwrap_or(&bytes));
                     push_unique(&mut self.files, Attachment { mime: mime.into(), name, bytes: bytes.into(), media: None });
                 }
-                Err(e) => self.notes.push(t!("main_attach_failed", name = name, why = e)),
+                Err(e) => self.note_here(t!("main_attach_failed", name = name, why = e)),
             }
         }
         self.rebuild();
@@ -1013,11 +1019,8 @@ impl Host {
                         self.open_waiting_link();
                     }
                 }
-                Incoming::Failed(e) => self.notes.push(e),
-                Incoming::SendFailed { nonce, error } => {
-                    self.store.drop_pending(&nonce);
-                    self.notes.push(t!("main_send_failed", why = error));
-                }
+                Incoming::Failed(e) => self.note_here(e),
+                Incoming::SendFailed { chat, nonce, words, error } => self.send_failed(&chat, &nonce, words, &error),
             }
         }
         self.mark_seen();
@@ -1135,10 +1138,11 @@ impl Host {
         let marks = Marks { now: self.now_ms, first_new };
         self.side_check();
         let (all, turns) = (self.prefs.all, &self.actions);
-        self.talk = transcript(&self.store, &chat, &self.notes, self.me.as_ref().map(|m| m.id.as_str()), Some(&marks), &|turn| all || turns.whole(turn));
+        let notes: Vec<String> = self.notes.iter().chain(self.chat_notes.of(&chat)).cloned().collect();
+        self.talk = transcript(&self.store, &chat, &notes, self.me.as_ref().map(|m| m.id.as_str()), Some(&marks), &|turn| all || turns.whole(turn));
         self.findable = find::findable(&self.talk);
         if let Some(side) = &mut self.side {
-            side.talk = transcript(&self.store, &side.chat, &[], self.me.as_ref().map(|m| m.id.as_str()), None, &|turn| all || turns.whole(turn));
+            side.talk = transcript(&self.store, &side.chat, self.chat_notes.of(&side.chat), self.me.as_ref().map(|m| m.id.as_str()), None, &|turn| all || turns.whole(turn));
         }
         self.version += 1;
         self.sync_secret();
@@ -1691,7 +1695,7 @@ impl ComposerHost for Host {
                 Ok(Some(paths)) => s.attach(&paths),
                 Ok(None) => {}
                 Err(e) => {
-                    s.notes.push(t!("main_file_pick_failed", why = e));
+                    s.note_here(t!("main_file_pick_failed", why = e));
                     s.rebuild();
                 }
             }

@@ -91,6 +91,10 @@ start.
 
 ### Fixed
 
+- A message that did not reach the server (the server restarting, the network dropping) is noted under its own chat
+  only, not under every chat for as long as the app stays open, and its words go back to the message box. A failed
+  command, attachment or voice note is likewise noted where it happened, and the note goes once the person writes in
+  that chat again.
 - A remote MCP server added with "no sign-in" that answers with its OAuth metadata becomes an OAuth connection and
   opens its sign-in, instead of saying "Sign in to use it." with no way to. One added earlier switches the next time
   it is refreshed.

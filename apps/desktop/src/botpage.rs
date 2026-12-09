@@ -299,7 +299,7 @@ impl Host {
         if self.screen == Screen::Bot(id) {
             self.left_page();
         }
-        self.notes.push(t!("botpage_archived_note", name = name));
+        self.note_here(t!("botpage_archived_note", name = name));
     }
 
     /// Brings an archived bot back into the list.
