@@ -167,4 +167,22 @@ struct StoreTests {
         }
         #expect(store.caughtUp)
     }
+
+    @Test func theFeedBringingThePastAgainLeavesTheBotsReadFromTheServer() {
+        let store = ChatStore()
+        store.setCatalog(bots: [Bot(id: "b1", name: "Kahya", avatar: "object:mascot-mint")], groups: [], chats: [])
+        store.apply(.hello(ServerMsgHello(rev: 5, minApp: "0.1.0", serverVersion: "0.1.0")))
+        // The bot's first face, from long before the list was read.
+        store.apply(.bot(ServerMsgBot(rev: 1, bot: Bot(id: "b1", name: "Kahya", avatar: "object:chat"))))
+        #expect(store.bots.first?.avatar == "object:mascot-mint")
+        #expect(store.catalogStale)
+        store.apply(.bot(ServerMsgBot(rev: 5, bot: Bot(id: "b1", name: "Kahya", avatar: "object:mascot-moon"))))
+        #expect(store.caughtUp)
+        #expect(store.bots.first?.avatar == "object:mascot-moon")
+        // Read again from the server once caught up.
+        store.setCatalog(bots: store.bots, groups: [], chats: [])
+        #expect(!store.catalogStale)
+        store.apply(.bot(ServerMsgBot(rev: 6, bot: Bot(id: "b1", name: "Kahya", avatar: "object:mascot-bell"))))
+        #expect(store.bots.first?.avatar == "object:mascot-bell")
+    }
 }

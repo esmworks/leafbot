@@ -96,6 +96,17 @@ struct MainView: View {
         .onChange(of: store.skillSuggestionsChanges) { Task { await refreshSuggestions() } }
         // What the phone keeps of the server is written when the app leaves the screen, the moment it may be ended.
         .onChange(of: scenePhase) { if scenePhase != .active { keep() } }
+        // Also once the feed has caught up and whenever a bot changes: an app ended without leaving the screen first
+        // (stopped from Xcode, or by a crash) otherwise opened next time on the bots as they were long before, their
+        // old faces in place until the feed swapped them.
+        .onChange(of: store.caughtUp) {
+            guard store.caughtUp else { return }
+            keep()
+            // The feed passed over the bots and the rest while it brought the past again; what changed between the
+            // server's list and the feed connecting is read now.
+            if store.catalogStale { Task { await refreshCatalog() } }
+        }
+        .onChange(of: store.bots) { if store.caughtUp { keep() } }
         // The socket's task outlives the view; a phone that opened another server must not keep this one's connection.
         .onDisappear {
             keep()
@@ -217,6 +228,16 @@ struct MainView: View {
                 try? await Api(endpoint: endpoint).forgetPushDevice(id)
             }
         }
+    }
+
+    /// The bots, groups, chats and tasks read again from the server; on a failure the next connection reads them.
+    func refreshCatalog() async {
+        guard let state = try? await api.state() else { return }
+        store.setCatalog(bots: state.bots, groups: state.groups ?? [], chats: state.chats, routines: state.routines ?? [], places: state.places ?? [])
+        me = state.me
+        people = state.people ?? []
+        if let tasks = try? await api.tasks() { store.setTasks(tasks) }
+        keep()
     }
 
     /// Writes what the phone keeps of this server.

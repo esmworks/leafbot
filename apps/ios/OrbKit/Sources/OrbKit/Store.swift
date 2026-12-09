@@ -93,6 +93,20 @@ public final class ChatStore {
         if let at = connectedAt, rev >= at { caughtUp = true }
     }
 
+    /// A change to the bots, groups, chats, routines, places or tasks was passed over while the feed brought again
+    /// what was saved before it connected; the app reads them once more from the server when the feed has caught up.
+    public private(set) var catalogStale = false
+
+    /// Moves the rev on and says whether this change is one the feed is bringing again from before it connected. The
+    /// bots and the rest were read from the server just before, newer than any of those: applied, a phone starting
+    /// from nothing showed each bot's first face, then every later one, until the feed reached the present.
+    private func replaying(_ rev: UInt64) -> Bool {
+        advance(rev)
+        guard connectedAt != nil, !caughtUp else { return false }
+        catalogStale = true
+        return true
+    }
+
     /// A bot's chats, newest first as the server keeps them in order of making.
     /// A meeting's chat lives on the meetings page and a thread's as a line in the chat it came from, so neither is listed.
     /// A chat in which another bot writes to this one opens from the line that names it, not as the bot's own.
@@ -144,6 +158,7 @@ public final class ChatStore {
         self.chats = chats
         self.routines = routines
         self.places = Dictionary(places.map { ($0.bot, $0) }, uniquingKeysWith: { _, last in last })
+        catalogStale = false
     }
 
     public func isPinned(_ bot: String) -> Bool {
@@ -250,27 +265,27 @@ public final class ChatStore {
         case .turnSnapshot(let s):
             lives[s.chat] = LiveTurn(turn: s.turn, bot: s.bot, parts: s.parts)
         case .bot(let b):
-            advance(b.rev)
+            guard !replaying(b.rev) else { break }
             upsert(&bots, b.bot) { $0.id }
         case .group(let g):
-            advance(g.rev)
+            guard !replaying(g.rev) else { break }
             upsert(&groups, g.group) { $0.id }
             groups.sort { $0.position < $1.position }
         case .groupDeleted(let g):
-            advance(g.rev)
+            guard !replaying(g.rev) else { break }
             groups.removeAll { $0.id == g.id }
         case .chat(let c):
-            advance(c.rev)
+            guard !replaying(c.rev) else { break }
             upsert(&chats, c.chat) { $0.id }
         case .routine(let r):
-            advance(r.rev)
+            guard !replaying(r.rev) else { break }
             upsert(&routines, r.routine) { $0.id }
         case .routineDeleted(let r):
-            advance(r.rev)
+            guard !replaying(r.rev) else { break }
             routines.removeAll { $0.id == r.id }
         case .botUnshared(let b):
             // The person's chats with it stay, to read.
-            advance(b.rev)
+            guard !replaying(b.rev) else { break }
             bots.removeAll { $0.id == b.id }
         case .card(let c):
             advance(c.rev)
@@ -281,13 +296,13 @@ public final class ChatStore {
                 lives[card.chat] = l
             }
         case .places(let p):
-            advance(p.rev)
+            guard !replaying(p.rev) else { break }
             for place in p.places { places[place.bot] = place }
         case .task(let t):
-            advance(t.rev)
+            guard !replaying(t.rev) else { break }
             upsert(&tasks, t.task) { $0.id }
         case .taskDeleted(let t):
-            advance(t.rev)
+            guard !replaying(t.rev) else { break }
             tasks.removeAll { $0.id == t.id }
         case .chatsDeleted(let d):
             advance(d.rev)
