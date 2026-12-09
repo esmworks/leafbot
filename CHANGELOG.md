@@ -13,9 +13,16 @@ start.
   linked devices once the phone scans the QR code shown, or once the pairing code shown for the number given is typed
   on the phone. The link survives a restart, says when WhatsApp removed the device or the code was not used in time,
   and a new link leaves the working device alone until the phone accepts the new one; unlinking takes the device off
-  the phone's list and deletes its keys. For now only the link is made: nothing is read, kept or sent, and the
-  device never shows the account online, which would keep the phone from notifying. It is an unofficial linked
+  the phone's list and deletes its keys. The device never shows the account online, which would keep the phone from
+  notifying. It is an unofficial linked
   device, so the account carries a small risk of being restricted.
+- WhatsApp messages: up to five accounts can be linked (your own number, a firm's line). Each reads nothing until you
+  choose, under Settings → WhatsApp, every direct chat but those you set aside, or only the chats you pick; groups are
+  read only when picked. Messages of the chats read are kept for 30 days, codes sent to the account without their
+  words, and a chat no longer read loses what was kept of it. Bots read those chats and take the files sent in them;
+  what they write goes out only when you press Send, on a card while you read their chat or from the drafts listed on
+  the page. Routines can start from new messages in a read chat, once it has been quiet for a minute, and a routine
+  you let answer the chat that started it replies by itself, a few times an hour at most and never to a group.
 - Team spaces take bots from the person's own side of the list: a space's heading and an empty space show "Add
   bots", which lists the bots that may go there, says who will be able to talk with them, and moves the ones chosen.
   The owner and the admins can also turn a folder of their own into a team space, its bots with it; it starts secret,

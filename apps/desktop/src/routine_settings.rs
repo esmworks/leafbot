@@ -595,8 +595,14 @@ mod tests {
             table: Some(protocol::TableTrigger { table: "t1".into(), filter: "Status=new".into() }),
             slack: Some(protocol::SlackTrigger { channel: "C0123ABCD".into(), filter: String::new() }),
             calendar: Some(protocol::CalendarTrigger { when: protocol::CalendarWhen::After, minutes: 0, filter: "title~=sync".into() }),
+            whatsapp: Some(protocol::WhatsAppTrigger { link: "l1".into(), chat: Some("905321234567".into()), filter: "text~=teklif".into(), answer: true }),
         };
         assert_eq!(Draft::of(&kept).settings().unwrap(), kept);
+        let group = RoutineSettings {
+            whatsapp: Some(protocol::WhatsAppTrigger { link: "l1".into(), chat: Some("120363000000000001@g.us".into()), ..Default::default() }),
+            ..Default::default()
+        };
+        assert_eq!(Draft::of(&group).settings().unwrap(), group);
         assert_eq!(Draft::of(&RoutineSettings::default()).settings().unwrap(), RoutineSettings::default());
     }
 
