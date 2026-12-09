@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 /// Room for the shape at its largest; the surface is see-through around it.
-const ROOM: (f32, f32) = (600.0, 480.0);
+const ROOM: (f32, f32) = (600.0, 760.0);
 /// How long a card that just came is shown in the small shape, in seconds.
 const PEEK: f64 = 6.0;
 /// How long the shape says an answer went.
@@ -60,12 +60,28 @@ pub struct Waiting {
 /// How a card is answered in the strip.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
-    /// One question with options, `multiple` when more than one may be chosen; words of one's own answer it too.
-    Choose { question: String, options: Vec<(String, String)>, multiple: bool },
-    /// One question answered in words.
-    Words { question: String },
-    /// More than the strip can take: the chat opens in the app.
+    /// Its questions, each answered with its options or in words of one's own.
+    Ask(Vec<Asked>),
+    /// More than the strip can take, a form or a code kept secret: the chat opens in the app.
     InApp,
+}
+
+/// One question of a card, as the strip asks it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    pub id: String,
+    pub question: String,
+    /// Each option's id and label; none for a question answered only in words.
+    pub options: Vec<(String, String)>,
+    /// More than one option may be chosen.
+    pub multiple: bool,
+}
+
+impl Answer {
+    /// A single question of a single pick is answered by pressing an option; any other waits for Send.
+    fn at_a_press(&self) -> bool {
+        matches!(self, Answer::Ask(asked) if matches!(asked.as_slice(), [q] if !q.options.is_empty() && !q.multiple))
+    }
 }
 
 /// A bot at work in a chat.
@@ -102,7 +118,8 @@ enum Mode {
 #[derive(Debug, PartialEq)]
 enum Out {
     Answer { card: String, values: Vec<CardValue> },
-    Words { card: String, question: String, picks: Vec<String>, words: String },
+    /// Some words of the person's own are in `values`: the card is answered in words, the way its own box does.
+    Words { card: String, values: Vec<CardValue> },
     Open { chat: String },
 }
 
@@ -124,8 +141,10 @@ pub struct Island {
     /// was seen or can be found in the app.
     since: i64,
     peeked: HashSet<String>,
-    picks: Vec<String>,
-    draft: TextEdit,
+    /// The options chosen on the open card, by question.
+    picks: Vec<CardValue>,
+    /// The words written on the open card, one box for each of its questions.
+    drafts: Vec<TextEdit>,
 }
 
 thread_local! {
@@ -227,15 +246,20 @@ fn waiting(card: &protocol::Card, bot: Bot) -> Option<Waiting> {
     let (question, detail, answer) = match &card.spec {
         CardSpec::Question { questions } => {
             let first = questions.first()?;
-            let answer = match questions.as_slice() {
-                [q] if q.secret => Answer::InApp,
-                [q] if q.options.is_empty() => Answer::Words { question: q.id.clone() },
-                [q] => Answer::Choose {
-                    question: q.id.clone(),
-                    options: q.options.iter().map(|o| (o.id.clone(), o.label.clone())).collect(),
-                    multiple: q.multiple,
-                },
-                _ => Answer::InApp,
+            let answer = if questions.iter().any(|q| q.secret) {
+                Answer::InApp
+            } else {
+                Answer::Ask(
+                    questions
+                        .iter()
+                        .map(|q| Asked {
+                            id: q.id.clone(),
+                            question: q.question.clone(),
+                            options: q.options.iter().map(|o| (o.id.clone(), o.label.clone())).collect(),
+                            multiple: q.multiple,
+                        })
+                        .collect(),
+                )
             };
             (first.question.clone(), first.detail.clone().or_else(|| card.review.clone()), answer)
         }
@@ -277,7 +301,7 @@ impl Island {
             since,
             peeked: HashSet::new(),
             picks: Vec::new(),
-            draft: TextEdit::new(""),
+            drafts: Vec::new(),
         }
     }
 
@@ -289,9 +313,7 @@ impl Island {
         };
         match out {
             Out::Answer { card, values } => app.update(move |s: &mut Host, _| s.answer_card(card, values)),
-            Out::Words { card, question, picks, words } => {
-                app.update(move |s: &mut Host, _| s.answer_card_in_words(card, question, picks, words));
-            }
+            Out::Words { card, values } => app.update(move |s: &mut Host, _| s.answer_card_in_words(card, values)),
             Out::Open { chat } => {
                 app.open();
                 app.update(move |s: &mut Host, tx: &mut Tx| {
@@ -329,7 +351,7 @@ impl Island {
     fn open_card(&mut self, card: Option<String>) {
         if card != self.open {
             self.picks.clear();
-            self.draft = TextEdit::new("");
+            self.drafts.clear();
         }
         self.mode = if card.is_some() { Mode::Open } else { Mode::Compact };
         self.open = card;
@@ -357,21 +379,84 @@ impl Island {
         let Some((at, _)) = self.current() else { return };
         let len = self.feed.cards.len() as isize;
         let next = (at as isize + by).rem_euclid(len.max(1)) as usize;
-        self.open_card(self.feed.cards.get(next).map(|c| c.card.clone()));
+        self.press_open(self.feed.cards.get(next).map(|c| c.card.clone()));
     }
 
-    /// Sends what the person chose on the open card; `words`, when written, go as the card's own box sends them.
-    fn answer(&mut self, values: Vec<CardValue>, words: Option<(String, String)>) {
+    /// Opens a card at the person's press, and takes the keys for its boxes; a card that opens by itself, when the
+    /// one before was answered elsewhere, leaves them with the app the person is in.
+    fn press_open(&mut self, card: Option<String>) {
+        self.open_card(card);
+        if self.current().is_some_and(|(_, c)| matches!(c.answer, Answer::Ask(_))) {
+            with_handle(|h| h.request_keys());
+        }
+    }
+
+    fn written(&self, at: usize) -> &str {
+        self.drafts.get(at).map_or("", |d| d.text.trim())
+    }
+
+    fn picked(&self, question: &str) -> &[String] {
+        self.picks.iter().find(|v| v.id == question).map_or(&[], |v| v.values.as_slice())
+    }
+
+    /// Marks an option: on a question of several picks it turns on or off, on one of a single pick it replaces the last.
+    fn toggle(&mut self, question: &str, option: &str, many: bool) {
+        let at = match self.picks.iter().position(|v| v.id == question) {
+            Some(at) => at,
+            None => {
+                self.picks.push(CardValue { id: question.to_owned(), values: Vec::new() });
+                self.picks.len() - 1
+            }
+        };
+        let chosen = &mut self.picks[at].values;
+        match chosen.iter().position(|o| o == option) {
+            Some(i) if many => _ = chosen.remove(i),
+            Some(_) => {}
+            None if many => chosen.push(option.to_owned()),
+            None => *chosen = vec![option.to_owned()],
+        }
+    }
+
+    /// The open card's answer once every question has one: its picks, and the words written for it, which join
+    /// the picks of a question of several and take the place of a single one. Whether any words are in it.
+    fn gathered(&self) -> Option<(Vec<CardValue>, bool)> {
+        let (_, card) = self.current()?;
+        let Answer::Ask(asked) = &card.answer else { return None };
+        let mut words = false;
+        let mut values = Vec::new();
+        for (at, q) in asked.iter().enumerate() {
+            let mut chosen = self.picked(&q.id).to_vec();
+            let written = self.written(at);
+            if !written.is_empty() {
+                words = true;
+                if !q.multiple {
+                    chosen.clear();
+                }
+                chosen.push(written.to_owned());
+            }
+            if chosen.is_empty() {
+                return None;
+            }
+            values.push(CardValue { id: q.id.clone(), values: chosen });
+        }
+        Some((values, words))
+    }
+
+    /// Sends the open card's answer, once every question has one.
+    fn send(&mut self) -> bool {
+        let Some((values, words)) = self.gathered() else { return false };
+        self.answer(values, words);
+        true
+    }
+
+    /// Sends `values` for the open card; with words of the person's own among them, the card is answered in words.
+    fn answer(&mut self, values: Vec<CardValue>, words: bool) {
         let Some((_, card)) = self.current() else { return };
         let card = card.card.clone();
-        let out = match words {
-            Some((question, words)) => Out::Words { card, question, picks: self.picks.clone(), words },
-            None => Out::Answer { card, values },
-        };
-        self.ask(out);
+        self.ask(if words { Out::Words { card, values } } else { Out::Answer { card, values } });
         self.open = None;
         self.picks.clear();
-        self.draft = TextEdit::new("");
+        self.drafts.clear();
         self.mode = Mode::Sent;
         self.arm = Some(SENT);
         with_handle(|h| h.release_keys());
@@ -520,7 +605,7 @@ fn compact(st: &Island, at_work: bool) -> El {
     shape("island-shape", width, Some(h), small_radius(f)).child(content).on_press_tx(move |st: &mut Island, tx: &mut Tx| {
         if !st.feed.cards.is_empty() {
             let first = st.feed.cards.first().map(|c| c.card.clone());
-            st.open_card(first);
+            st.press_open(first);
         } else if let [one] = st.feed.work.as_slice() {
             let chat = one.chat.clone();
             st.open_in_app(chat);
@@ -560,7 +645,7 @@ fn peek(f: &Feed, card: &Waiting) -> El {
         .child(text(first_line(&card.question)).font(style(13.0, 400.0)).color(white(0.85)).truncate());
     let id = card.card.clone();
     shape("island-shape", width, Some(h), 22.0).child(content).on_press_tx(move |st: &mut Island, tx: &mut Tx| {
-        st.open_card(Some(id.clone()));
+        st.press_open(Some(id.clone()));
         tx.instant();
     })
 }
@@ -642,38 +727,38 @@ fn open(st: &Island, at: usize, card: &Waiting) -> El {
         .pt(below_bar(&st.feed))
         .pb(16.0)
         .gap(12.0)
-        .child(head)
-        .child(text(card.question.clone()).font(style(15.0, 500.0)).color(Color::WHITE).wrap());
+        .child(head);
+    let several = matches!(&card.answer, Answer::Ask(asked) if asked.len() > 1);
+    if !several {
+        body = body.child(text(card.question.clone()).font(style(15.0, 500.0)).color(Color::WHITE).wrap());
+    }
     if let Some(detail) = &card.detail {
         body = body.child(text(detail.clone()).font(style(13.0, 400.0)).color(white(0.6)).wrap());
     }
-    match &card.answer {
-        Answer::Choose { question, options, multiple } => {
-            let mut choices = col().key("island-options").w_full().gap(6.0);
-            for (id, label) in options {
-                let on = st.picks.contains(id);
-                let (q, o, many) = (question.clone(), id.clone(), *multiple);
-                choices = choices.child(pill(format!("option-{id}"), label.clone(), on).on_press_tx(move |st: &mut Island, tx: &mut Tx| {
-                    if many {
-                        if let Some(i) = st.picks.iter().position(|p| p == &o) {
-                            st.picks.remove(i);
-                        } else {
-                            st.picks.push(o.clone());
-                        }
-                        tx.instant();
+    let at_a_press = card.answer.at_a_press();
+    if let Answer::Ask(asked) = &card.answer {
+        for (at, q) in asked.iter().enumerate() {
+            let mut one = col().key(format!("island-question-{}", q.id)).w_full().gap(6.0);
+            if several {
+                one = one.child(text(q.question.clone()).font(style(14.0, 500.0)).color(Color::WHITE).wrap());
+            }
+            for (id, label) in &q.options {
+                let on = st.picked(&q.id).contains(id);
+                let (question, option, many) = (q.id.clone(), id.clone(), q.multiple);
+                one = one.child(pill(format!("option-{}-{id}", q.id), label.clone(), on).on_press_tx(move |st: &mut Island, tx: &mut Tx| {
+                    if at_a_press && st.written(0).is_empty() {
+                        st.answer(vec![CardValue { id: question.clone(), values: vec![option.clone()] }], false);
                     } else {
-                        st.answer(vec![CardValue { id: q.clone(), values: vec![o.clone()] }], None);
-                        tx.instant();
+                        st.toggle(&question, &option, many);
                     }
+                    tx.instant();
                 }));
             }
-            body = body.child(choices).child(words_box(st, question, *multiple));
+            body = body.child(one.child(words_box(st, at)));
         }
-        Answer::Words { question } => body = body.child(words_box(st, question, false)),
-        Answer::InApp => {}
     }
     let chat = card.chat.clone();
-    let foot = row()
+    let mut foot = row()
         .key("island-foot")
         .w_full()
         .gap(8.0)
@@ -681,48 +766,57 @@ fn open(st: &Island, at: usize, card: &Waiting) -> El {
         .child(quiet_button("island-later", t!("island_later").into()).on_press(|st: &mut Island| st.fold()))
         .child(spacer())
         .child(quiet_button("island-open", t!("island_open").into()).on_press(move |st: &mut Island| st.open_in_app(chat.clone())));
+    if matches!(card.answer, Answer::Ask(_)) {
+        let ready = st.gathered().is_some();
+        foot = foot.child(
+            el().key("island-send")
+                .role("button")
+                .px(14.0)
+                .py(7.0)
+                .radius(10.0)
+                .fill(if ready { Color::WHITE } else { white(0.12) })
+                .child(text(t!("island_send")).font(style(13.0, 600.0)).color(if ready { INK } else { white(0.45) }))
+                .on_press_tx(|st: &mut Island, tx: &mut Tx| {
+                    if st.send() {
+                        tx.instant();
+                    }
+                }),
+        );
+    }
     shape("island-shape", OPEN_WIDTH, None, 28.0).child(body.child(foot))
 }
 
-/// The box for an answer in the person's own words, with Send; with several options picked, Send sends those too.
-fn words_box(st: &Island, question: &str, multiple: bool) -> El {
-    let q = question.to_owned();
-    let submit = move |st: &mut Island, tx: &mut Tx| {
-        let typed = st.draft.text.trim().to_owned();
-        if !typed.is_empty() {
-            st.answer(Vec::new(), Some((q.clone(), typed)));
-        } else if multiple && !st.picks.is_empty() {
-            let picks = st.picks.clone();
-            st.answer(vec![CardValue { id: q.clone(), values: picks }], None);
-        } else {
-            return;
-        }
-        tx.instant();
-    };
-    let ready = !st.draft.text.trim().is_empty() || (multiple && !st.picks.is_empty());
-    let input = text_input(&st.draft, style(13.0, 400.0))
-        .key("island-words")
+/// The box for the person's own words on the open card's question at `at`; Return sends the card once every
+/// question has an answer.
+fn words_box(st: &Island, at: usize) -> El {
+    let empty = TextEdit::new("");
+    let draft = st.drafts.get(at).unwrap_or(&empty);
+    let input = text_input(draft, style(13.0, 400.0))
+        .key(format!("island-words-{at}"))
         .label(t!("island_write_placeholder"))
         .single_line()
         .color(Color::WHITE)
         .placeholder(t!("island_write_placeholder"), white(0.4))
-        .on_edit(|st: &mut Island| &mut st.draft)
-        .on_submit(submit.clone());
-    let field = el().grow(1.0).min_w(0.0).px(12.0).py(8.0).radius(10.0).fill(white(0.08)).border(1.0, white(0.14)).child(input.grow(1.0));
-    let send = el()
-        .key("island-send")
-        .role("button")
-        .label(t!("island_send"))
-        .w(32.0)
-        .h(32.0)
-        .radius(16.0)
-        .center()
-        .fill(if ready { Color::WHITE } else { white(0.15) })
-        .child(icon(&shell::ARROW_UP, 16.0).color(if ready { INK } else { white(0.5) }))
-        .on_press_tx(submit);
-    row().key("island-write").w_full().gap(8.0).center_y().child(field).child(send).on_press_tx(|_: &mut Island, _: &mut Tx| {
-        with_handle(|h| h.request_keys());
-    })
+        .on_edit(move |st: &mut Island| {
+            if st.drafts.len() <= at {
+                st.drafts.resize_with(at + 1, || TextEdit::new(""));
+            }
+            &mut st.drafts[at]
+        })
+        .on_submit(|st: &mut Island, tx: &mut Tx| {
+            if st.send() {
+                tx.instant();
+            }
+        });
+    el().key(format!("island-write-{at}"))
+        .w_full()
+        .px(12.0)
+        .py(8.0)
+        .radius(10.0)
+        .fill(white(0.08))
+        .border(1.0, white(0.14))
+        .child(input.grow(1.0))
+        .on_press_tx(|_: &mut Island, _: &mut Tx| with_handle(|h| h.request_keys()))
 }
 
 fn workers(f: &Feed) -> El {
@@ -783,16 +877,36 @@ mod tests {
     }
 
     #[test]
-    fn a_card_is_answered_in_the_strip_only_when_it_asks_one_plain_question() {
+    fn a_card_is_answered_in_the_strip_unless_it_keeps_a_secret() {
         let bot = Bot::default();
         let one = waiting(&card(vec![question("q", &["a", "b"], false)]), bot.clone()).unwrap();
-        assert!(matches!(&one.answer, Answer::Choose { options, multiple: false, .. } if options.len() == 2 && options[0].1 == "A"));
+        assert!(one.answer.at_a_press());
+        assert!(matches!(&one.answer, Answer::Ask(asked) if asked[0].options[0].1 == "A"));
         let words = waiting(&card(vec![question("q", &[], false)]), bot.clone()).unwrap();
-        assert!(matches!(words.answer, Answer::Words { .. }));
-        let secret = waiting(&card(vec![question("q", &[], true)]), bot.clone()).unwrap();
+        assert!(!words.answer.at_a_press());
+        let secret = waiting(&card(vec![question("q", &[], false), question("r", &[], true)]), bot.clone()).unwrap();
         assert_eq!(secret.answer, Answer::InApp);
         let many = waiting(&card(vec![question("q", &["a"], false), question("r", &[], false)]), bot).unwrap();
-        assert_eq!((many.answer, many.question.as_str()), (Answer::InApp, "q?"));
+        assert!(matches!(&many.answer, Answer::Ask(asked) if asked.len() == 2) && !many.answer.at_a_press());
+        assert_eq!(many.question, "q?");
+    }
+
+    #[test]
+    fn a_card_of_two_questions_goes_once_each_has_an_answer() {
+        let mut st = Island::new(None, 0);
+        let mut two = asking("c", 1);
+        two.answer = Answer::Ask(vec![
+            Asked { id: "q".into(), question: "Nasıl?".into(), options: vec![("a".into(), "İyi".into())], multiple: false },
+            Asked { id: "r".into(), question: "Not?".into(), options: Vec::new(), multiple: false },
+        ]);
+        st.take(fed(vec![two]));
+        st.open_card(Some("c".into()));
+        st.toggle("q", "a", false);
+        assert!(!st.send());
+        st.drafts = vec![TextEdit::new(""), TextEdit::new(" Kısa bir not ")];
+        assert!(st.send());
+        let picks = vec![CardValue { id: "q".into(), values: vec!["a".into()] }, CardValue { id: "r".into(), values: vec!["Kısa bir not".into()] }];
+        assert_eq!(st.asked, vec![Out::Words { card: "c".into(), values: picks }]);
     }
 
     #[test]
@@ -808,7 +922,7 @@ mod tests {
             bot: Bot::default(),
             question: "?".into(),
             detail: None,
-            answer: Answer::Choose { question: "q".into(), options: vec![("a".into(), "A".into())], multiple: false },
+            answer: Answer::Ask(vec![Asked { id: "q".into(), question: "?".into(), options: Vec::new(), multiple: false }]),
             created_at: at,
         }
     }
@@ -853,8 +967,9 @@ mod tests {
         let mut st = Island::new(None, 0);
         st.take(fed(vec![asking("a", 1), asking("b", 2)]));
         st.open_card(Some("b".into()));
-        st.answer(Vec::new(), Some(("q".into(), "Salı".into())));
-        assert_eq!(st.asked, vec![Out::Words { card: "b".into(), question: "q".into(), picks: Vec::new(), words: "Salı".into() }]);
+        st.drafts = vec![TextEdit::new("Salı")];
+        assert!(st.send());
+        assert_eq!(st.asked, vec![Out::Words { card: "b".into(), values: vec![CardValue { id: "q".into(), values: vec!["Salı".into()] }] }]);
         assert_eq!(st.mode, Mode::Sent);
         st.tick(1.0);
         assert_eq!(st.tick(1.0 + SENT), (true, None));

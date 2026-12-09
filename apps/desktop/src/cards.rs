@@ -75,7 +75,8 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
         .gap(12.0)
         .radius(24.0)
         .border(1.0, if waiting && !card.spec.shows_only() { amber.alpha(0.4) } else { p.border })
-        .fill(if waiting { amber.alpha(0.05) } else { p.layer1 });
+        // Laid over the background as one colour, so a picture behind the window does not show through the card.
+        .fill(if waiting { crate::wallpaper::over(amber.alpha(0.05), p.bg_base) } else { p.layer1 });
     match &card.spec {
         CardSpec::Question { questions } => {
             for (n, q) in questions.iter().enumerate() {
@@ -347,13 +348,13 @@ fn write_other(s: &mut Host) {
 }
 
 impl Host {
-    /// Answers a waiting card in the person's own words, from outside its chat: the way its own box sends them, with
-    /// the options `picks` on `question` going along.
-    pub(crate) fn answer_card_in_words(&mut self, card_id: String, question: String, picks: Vec<String>, words: String) {
+    /// Answers a waiting card in words, from outside its chat, the way its own box sends them: `values` holds each
+    /// question's picks by their ids and the person's own words as they are.
+    pub(crate) fn answer_card_in_words(&mut self, card_id: String, values: Vec<CardValue>) {
         let Some(card) = self.store.card(&card_id) else { return };
         let CardSpec::Question { questions } = &card.spec else { return };
-        let picks = if picks.is_empty() { Vec::new() } else { vec![CardValue { id: question.clone(), values: picks }] };
-        let typed = written_answer(questions, &picks, &question, &words);
+        // An id no option has is the person's own words, which the answer keeps as they are.
+        let typed = written_answer(questions, &values, "", "");
         let chat = card.chat.clone();
         self.send_in(chat, typed);
     }
