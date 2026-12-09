@@ -48,6 +48,8 @@ pub struct Connect {
     pub logins: crate::vault_logins::Logins,
     /// The contact details a bot fills into forms (`vault_contacts`).
     pub contacts: crate::vault_contacts::Contacts,
+    /// The payment cards a bot fills into checkout forms (`vault_payment`).
+    pub payment: crate::vault_payment::Payment,
 }
 
 fn status_words(c: &protocol::Connection) -> String {
@@ -244,6 +246,7 @@ impl Host {
         self.job(async move { Ok(Loaded::Vault(api.vault_keys().await?)) });
         self.load_vault_logins();
         self.load_vault_contacts();
+        self.load_vault_cards();
     }
 
     fn add_connection(&mut self) {

@@ -4915,6 +4915,168 @@ public struct NewContactDetails: Codable, Sendable, Equatable {
     }
 }
 
+public struct PaymentCardList: Codable, Sendable, Equatable {
+    public var cards: [PaymentCard]
+
+    public init(cards: [PaymentCard]) {
+        self.cards = cards
+    }
+}
+
+/// `GET /api/vault/cards`: a card as its owner sees it. The number shows only by its last four digits; the security
+/// code never shows.
+public struct PaymentCard: Codable, Sendable, Equatable {
+    public var id: String
+    /// What the person calls it; may be empty.
+    public var label: String
+    public var brand: CardBrand
+    public var last4: String
+    public var expMonth: UInt32
+    public var expYear: UInt32
+    public var hasCvc: Bool
+    /// The name printed on it, when kept.
+    public var holder: String?
+    public var note: String?
+    /// The sites it may be filled on without asking again.
+    public var sites: [String]?
+    public var problem: CardProblem?
+    public var createdAt: Int64
+    public var lastUsedAt: Int64?
+
+    public init(id: String, label: String, brand: CardBrand, last4: String, expMonth: UInt32, expYear: UInt32, hasCvc: Bool, holder: String? = nil, note: String? = nil, sites: [String]? = nil, problem: CardProblem? = nil, createdAt: Int64, lastUsedAt: Int64? = nil) {
+        self.id = id
+        self.label = label
+        self.brand = brand
+        self.last4 = last4
+        self.expMonth = expMonth
+        self.expYear = expYear
+        self.hasCvc = hasCvc
+        self.holder = holder
+        self.note = note
+        self.sites = sites
+        self.problem = problem
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+/// The card's network, told from its number.
+public enum CardBrand: Codable, Sendable, Equatable {
+    case visa
+    case mastercard
+    case amex
+    case troy
+    case discover
+    case other
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "visa": self = .visa
+        case "mastercard": self = .mastercard
+        case "amex": self = .amex
+        case "troy": self = .troy
+        case "discover": self = .discover
+        case "other": self = .other
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .visa: try c.encode("visa")
+        case .mastercard: try c.encode("mastercard")
+        case .amex: try c.encode("amex")
+        case .troy: try c.encode("troy")
+        case .discover: try c.encode("discover")
+        case .other: try c.encode("other")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// A site's refusal of the card: where (the page's own site, never the bot's word) and when.
+public struct CardProblem: Codable, Sendable, Equatable {
+    public var reason: CardProblemReason
+    public var site: String
+    public var at: Int64
+
+    public init(reason: CardProblemReason, site: String, at: Int64) {
+        self.reason = reason
+        self.site = site
+        self.at = at
+    }
+}
+
+/// Why a site turned a card down, as the bot reported it.
+public enum CardProblemReason: Codable, Sendable, Equatable {
+    case declined
+    case expired
+    case details
+    case other
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "declined": self = .declined
+        case "expired": self = .expired
+        case "details": self = .details
+        case "other": self = .other
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .declined: try c.encode("declined")
+        case .expired: try c.encode("expired")
+        case .details: try c.encode("details")
+        case .other: try c.encode("other")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `POST /api/vault/cards`: a new card, or with `id` a change to one kept. A kept card's number does not change (a
+/// new card is a new record); a security code left out keeps the one kept, and `remove_cvc` drops it; a name on the
+/// card left out keeps the one kept, and an empty one drops it.
+public struct NewPaymentCard: Codable, Sendable, Equatable {
+    public var id: String?
+    public var label: String?
+    /// Needed for a new card; spaces and dashes are left out.
+    public var number: String?
+    public var expMonth: UInt32
+    /// Four digits, or two for this century.
+    public var expYear: UInt32
+    public var cvc: String?
+    public var removeCvc: Bool?
+    public var holder: String?
+    public var note: String?
+    public var forgetSites: [String]?
+    /// The person read the warning a site's refusal left, and it goes.
+    public var clearProblem: Bool?
+
+    public init(id: String? = nil, label: String? = nil, number: String? = nil, expMonth: UInt32, expYear: UInt32, cvc: String? = nil, removeCvc: Bool? = nil, holder: String? = nil, note: String? = nil, forgetSites: [String]? = nil, clearProblem: Bool? = nil) {
+        self.id = id
+        self.label = label
+        self.number = number
+        self.expMonth = expMonth
+        self.expYear = expYear
+        self.cvc = cvc
+        self.removeCvc = removeCvc
+        self.holder = holder
+        self.note = note
+        self.forgetSites = forgetSites
+        self.clearProblem = clearProblem
+    }
+}
+
 /// `PUT /api/import/leafbot/file`: a backup of the earlier Leaf Bot app, kept for the import that names it.
 public struct LeafbotUpload: Codable, Sendable, Equatable {
     public var upload: String

@@ -7556,6 +7556,216 @@
       ],
       "description": "`POST /api/vault/contacts`: a new record, or with `id` the one it replaces; its agreed sites stay, less\n`forget_sites`."
     },
+    "PaymentCardList": {
+      "type": "object",
+      "properties": {
+        "cards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PaymentCard"
+          }
+        }
+      },
+      "required": [
+        "cards"
+      ]
+    },
+    "PaymentCard": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "What the person calls it; may be empty."
+        },
+        "brand": {
+          "$ref": "#/$defs/CardBrand"
+        },
+        "last4": {
+          "type": "string"
+        },
+        "expMonth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "expYear": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "hasCvc": {
+          "type": "boolean"
+        },
+        "holder": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The name printed on it, when kept."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The sites it may be filled on without asking again.",
+          "default": []
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CardProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "lastUsedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "brand",
+        "last4",
+        "expMonth",
+        "expYear",
+        "hasCvc",
+        "createdAt"
+      ],
+      "description": "`GET /api/vault/cards`: a card as its owner sees it. The number shows only by its last four digits; the security\ncode never shows."
+    },
+    "CardBrand": {
+      "type": "string",
+      "enum": [
+        "visa",
+        "mastercard",
+        "amex",
+        "troy",
+        "discover",
+        "other"
+      ],
+      "description": "The card's network, told from its number."
+    },
+    "CardProblem": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "$ref": "#/$defs/CardProblemReason"
+        },
+        "site": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "reason",
+        "site",
+        "at"
+      ],
+      "description": "A site's refusal of the card: where (the page's own site, never the bot's word) and when."
+    },
+    "CardProblemReason": {
+      "type": "string",
+      "enum": [
+        "declined",
+        "expired",
+        "details",
+        "other"
+      ],
+      "description": "Why a site turned a card down, as the bot reported it."
+    },
+    "NewPaymentCard": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "default": ""
+        },
+        "number": {
+          "type": "string",
+          "description": "Needed for a new card; spaces and dashes are left out.",
+          "default": ""
+        },
+        "expMonth": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "expYear": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Four digits, or two for this century."
+        },
+        "cvc": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "removeCvc": {
+          "type": "boolean",
+          "default": false
+        },
+        "holder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "forgetSites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "clearProblem": {
+          "type": "boolean",
+          "description": "The person read the warning a site's refusal left, and it goes.",
+          "default": false
+        }
+      },
+      "required": [
+        "expMonth",
+        "expYear"
+      ],
+      "description": "`POST /api/vault/cards`: a new card, or with `id` a change to one kept. A kept card's number does not change (a\nnew card is a new record); a security code left out keeps the one kept, and `remove_cvc` drops it; a name on the\ncard left out keeps the one kept, and an empty one drops it."
+    },
     "LeafbotUpload": {
       "type": "object",
       "properties": {

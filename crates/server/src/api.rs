@@ -123,6 +123,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/vault/logins/import", axum::routing::post(import_vault_logins))
         .route("/api/vault/contacts", get(vault_contacts).post(save_vault_contact))
         .route("/api/vault/contacts/{contact}", axum::routing::delete(delete_vault_contact))
+        .route("/api/vault/cards", get(vault_cards).post(save_vault_card))
+        .route("/api/vault/cards/{card}", axum::routing::delete(delete_vault_card))
         .route("/api/vault/logins/{login}", axum::routing::delete(delete_vault_login))
         .route("/api/import/leafbot/file", axum::routing::put(crate::leafbot_import::upload))
         .route("/api/import/leafbot", get(crate::leafbot_import::status).post(crate::leafbot_import::start))
@@ -2435,6 +2437,19 @@ async fn vault_contacts(State(app): State<AppState>, axum::Extension(me): axum::
 
 async fn save_vault_contact(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewContactDetails>) -> Result<Json<protocol::ContactDetails>, Failure> {
     Ok(Json(crate::contact_details::save(&app, &me, body(b)?).await?))
+}
+
+async fn vault_cards(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::PaymentCardList>, Failure> {
+    Ok(Json(crate::payment_cards::list(&app, &me).await?))
+}
+
+async fn save_vault_card(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewPaymentCard>) -> Result<Json<protocol::PaymentCard>, Failure> {
+    Ok(Json(crate::payment_cards::save(&app, &me, body(b)?).await?))
+}
+
+async fn delete_vault_card(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    crate::payment_cards::delete(&app, &me, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn delete_vault_contact(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {

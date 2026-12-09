@@ -80,6 +80,7 @@ pub fn tools(local: bool) -> Vec<Tool> {
     .chain(crate::browser_tabs::tools())
     .chain(crate::browser_login::tools())
     .chain(crate::browser_contact::tools())
+    .chain(crate::browser_card::tools())
     .collect()
 }
 
@@ -105,9 +106,17 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
 }
 
 /// `text` with every value the bot must not read put out of sight, written as it is or as an address carries it (a
-/// form sent by GET, a redirect).
+/// form sent by GET, a redirect). A card's number goes however its digits are grouped; a value too short to look for
+/// in text (a card's security code) goes where the page reader shows it as a field's value.
 fn mask(mut text: String, hidden: &[String]) -> String {
-    for value in hidden.iter().filter(|v| v.chars().count() >= 4) {
+    for value in hidden {
+        if value.chars().count() < 4 {
+            text = text.replace(&format!(" value=\"{value}\""), &format!(" value=\"{HIDDEN}\""));
+            continue;
+        }
+        if card_number(value) {
+            text = hide_digits(&text, value);
+        }
         let form: String = url::form_urlencoded::byte_serialize(value.as_bytes()).collect();
         let path = form.replace('+', "%20");
         for written in [value.clone(), form, path] {
@@ -268,7 +277,60 @@ async fn shows_hidden(s: &mut Session, hidden: &[String]) -> anyhow::Result<bool
     }
     let shown = s.eval("JSON.stringify([document.body ? document.body.innerText : '', ...[...document.querySelectorAll('input, textarea')].filter(e => e.type !== 'password').map(e => e.value)])").await?;
     let shown: Vec<String> = serde_json::from_str(&shown).unwrap_or_default();
-    Ok(hidden.iter().any(|v| shown.iter().any(|t| t.contains(v.as_str()))))
+    let fields = shown.get(1..).unwrap_or_default();
+    Ok(hidden.iter().any(|v| {
+        if v.chars().count() < 4 {
+            fields.iter().any(|f| f.trim() == v)
+        } else if card_number(v) {
+            shown.iter().any(|t| t.chars().filter(char::is_ascii_digit).collect::<String>().contains(v.as_str()))
+        } else {
+            shown.iter().any(|t| t.contains(v.as_str()))
+        }
+    }))
+}
+
+/// Whether a hidden value is a card's number, which pages show in groups of digits.
+fn card_number(v: &str) -> bool {
+    (13..=19).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `text` with every run of `number`'s digits put out of sight, whatever single mark stands between two of them: a
+/// space, a dash or a dot, or how an address writes a space.
+fn hide_digits(text: &str, number: &str) -> String {
+    let (b, want) = (text.as_bytes(), number.as_bytes());
+    let (mut out, mut i, mut last) = (String::with_capacity(text.len()), 0, 0);
+    while i < b.len() {
+        if Some(&b[i]) == want.first()
+            && let Some(end) = digits_at(b, i, want)
+        {
+            out.push_str(&text[last..i]);
+            out.push_str(HIDDEN);
+            (i, last) = (end, end);
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// Where `want`'s digits end when they start at `i` of `b`, one mark at most between two.
+fn digits_at(b: &[u8], mut i: usize, want: &[u8]) -> Option<usize> {
+    for (k, d) in want.iter().enumerate() {
+        if k > 0 {
+            i += match b.get(i..).unwrap_or_default() {
+                [b' ' | b'-' | b'.' | b'+', ..] => 1,
+                [0xC2, 0xA0, ..] => 2,
+                [b'%', b'2', b'0', ..] => 3,
+                _ => 0,
+            };
+        }
+        if b.get(i) != Some(d) {
+            return None;
+        }
+        i += 1;
+    }
+    Some(i)
 }
 
 /// Saves the picture as a file of the person's and puts it in the chat as a message of the bot's.
@@ -295,5 +357,21 @@ mod tests {
         let hidden = vec!["p@ss word/1".to_owned(), "123".to_owned()];
         let text = "Typed p@ss word/1. URL: https://x.test/?pw=p%40ss+word%2F1&q=p%40ss%20word%2F1 code 123".to_owned();
         assert_eq!(mask(text, &hidden), "Typed ••••••. URL: https://x.test/?pw=••••••&q=•••••• code 123");
+    }
+
+    #[test]
+    fn a_card_number_is_hidden_however_its_digits_are_grouped_and_a_short_code_only_as_a_fields_value() {
+        let hidden = vec!["4242424242424242".to_owned(), "378282246310005".to_owned(), "737".to_owned()];
+        let text = "[1] input (text) \"Card\" value=\"4242 4242 4242 4242\"\n[2] input (tel) \"CVC\" value=\"737\"\nPaid with 4242-4242-4242-4242, \
+                    Amex 3782 822463 10005, sent as card=4242+4242+4242+4242&b=4242%204242%204242%204242 and 4242\u{a0}4242\u{a0}4242\u{a0}4242; \
+                    room 737; ends in 4242"
+            .to_owned();
+        assert_eq!(
+            mask(text, &hidden),
+            "[1] input (text) \"Card\" value=\"••••••\"\n[2] input (tel) \"CVC\" value=\"••••••\"\nPaid with ••••••, Amex ••••••, sent as \
+             card=••••••&b=•••••• and ••••••; room 737; ends in 4242"
+        );
+        // Digits of another number stay.
+        assert_eq!(mask("4242 4242 4242 4241".to_owned(), &hidden), "4242 4242 4242 4241");
     }
 }
