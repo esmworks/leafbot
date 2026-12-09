@@ -25,7 +25,7 @@ pub struct Stored {
     pub id: String,
     pub kind: String,
     pub label: String,
-    /// `token` or `api_key`.
+    /// `token`, or `api_key` for an account added before keys were refused.
     pub credential: String,
     pub created_at: i64,
 }
@@ -133,8 +133,10 @@ pub async fn create_route(State(app): State<Arc<App>>, axum::Extension(caller): 
     if new.kind.as_deref().is_some_and(|k| k != KIND_CLAUDE) {
         return Err(bad(Key::AiAccountKind));
     }
+    // Only a subscription's token is added: a model paid by API key runs on a provider's key through the Codex CLI,
+    // not as a Claude account. Accounts added with a key before this still run.
     let credential = match new.credential.as_str() {
-        "token" | "api_key" => new.credential.clone(),
+        "token" => new.credential.clone(),
         _ => return Err(bad(Key::AiAccountCredential)),
     };
     let label = clean_label(&new.label)?;
