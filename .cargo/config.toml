@@ -1,4 +1,8 @@
 [build]
-# Every worktree of this repository, and both workspaces in it, keep their intermediate artifacts in one folder, so a
-# dependency is compiled once and not again in each worktree. Final binaries stay in each worktree's own `target/`.
-build-dir = "{cargo-cache-home}/build/openrustbot"
+# Each worktree builds into its own `target/`. A shared build folder mixed worktrees: Cargo names a workspace crate's
+# artifacts by its path inside the workspace, so the same crate in two worktrees landed on the same files and one
+# worktree ran another's code while Cargo called it fresh.
+#
+# No incremental state: it took more than half of every worktree's `target/` (about 16 of 28 GB), and with several
+# worktrees at once the disk filled. A rebuild after an edit is slower in exchange.
+incremental = false
