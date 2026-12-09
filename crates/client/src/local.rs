@@ -213,7 +213,9 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
             reap(child);
             return Ok(local);
         }
-        if Instant::now() > deadline {
+        // A server converting its database (encrypting or decrypting it, see the server's `db_seal`) answers only
+        // when that is done, which takes longer on a large one; it is given the time while it works.
+        if Instant::now() > deadline && !data_dir.join(protocol::DATABASE_CONVERTING_FILE).exists() {
             stop(pid);
             reap(child);
             bail!("the server did not answer within {} s; see {}", START_WAIT.as_secs(), log_path.display());

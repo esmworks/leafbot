@@ -153,3 +153,25 @@ async fn a_backup_of_an_encrypted_database_stays_encrypted_and_restores() {
     let texts: Vec<String> = sqlx::query_scalar("SELECT text FROM messages").fetch_all(&app.hub.read).await.unwrap();
     assert!(texts.iter().any(|t| t == WORD), "{texts:?}");
 }
+
+#[tokio::test]
+async fn a_conversion_that_fails_opens_the_database_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = server::open(config(dir.path(), None)).await.unwrap();
+    let chat = app.hub.chats(&app.owner.id).await.unwrap().remove(0);
+    app.hub.add_person_message(&chat.id, &app.owner, "n1", WORD).await.unwrap();
+    // A copy no running server writes to, with a folder where the new file would go, so the conversion fails.
+    let copy = tempfile::tempdir().unwrap();
+    for e in std::fs::read_dir(dir.path()).unwrap().flatten().filter(|e| e.path().is_file()) {
+        std::fs::copy(e.path(), copy.path().join(e.file_name())).unwrap();
+    }
+    drop(app);
+    std::fs::create_dir(copy.path().join("openrustbot.sqlite.converting")).unwrap();
+    db_seal::set_wanted(copy.path(), true).unwrap();
+
+    let app = server::open(config(copy.path(), None)).await.unwrap();
+    assert_eq!(db_seal::stored(copy.path()).unwrap(), Stored::Plain, "left as it was");
+    assert!(db_seal::wanted(copy.path()), "still wanted, for the next start to try again");
+    let texts: Vec<String> = sqlx::query_scalar("SELECT text FROM messages").fetch_all(&app.hub.read).await.unwrap();
+    assert!(texts.iter().any(|t| t == WORD), "{texts:?}");
+}

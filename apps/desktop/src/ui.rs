@@ -141,6 +141,8 @@ pub(crate) enum YesFor {
     StopHere,
     /// Quit and open the downloaded version of the app.
     RestartForUpdate,
+    /// Starts this computer's server again, so it encrypts or decrypts its database.
+    RestartForSeal,
     /// A message, by id.
     DeleteMessage(String),
     /// The person's message `.1` of chat `.0` and all after it; its words come back to the composer.
@@ -429,6 +431,7 @@ impl Host {
             YesFor::ForgetServer(id) => self.forget_server(&id),
             YesFor::StopHere => self.stop_here(),
             YesFor::RestartForUpdate => self.restart_for_update(),
+            YesFor::RestartForSeal => self.restart_for_seal(),
             YesFor::DeleteMessage(id) => self.act(async move {
                 api.delete_message(&id).await?;
                 Ok(Loaded::Done)

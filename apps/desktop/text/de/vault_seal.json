@@ -2,5 +2,10 @@
   "seal_title": "Unterhaltungen in der Datenbank verschlüsseln",
   "seal_hint": "Die ganze Datenbankdatei wird verschlüsselt: Nachrichten, Suche, Gedächtnis, Karten und Aufgaben. Eine Kopie nur dieser Datei (ein Festplattenabbild, eine synchronisierte Kopie) verrät dann nichts. Der Schlüssel stammt aus secret-key im Datenordner des Servers und kommt mit ihm in die Sicherungen; geht dieser Schlüssel verloren, kann nichts in der Datenbank je wieder gelesen werden. Dateien in den Ordnern der Bots liegen nicht in der Datenbank und werden nicht verschlüsselt.",
   "seal_on_next": "Wird beim nächsten Start des Servers verschlüsselt.",
-  "seal_off_next": "Wird beim nächsten Start des Servers wieder unverschlüsselt gespeichert."
+  "seal_off_next": "Wird beim nächsten Start des Servers wieder unverschlüsselt gespeichert.",
+  "seal_restart": "Server jetzt neu starten",
+  "seal_restart_title": "Server neu starten?",
+  "seal_restart_detail": "Der Server hält an, startet erneut und wandelt beim Start seine Datenbank um. Eine große Datenbank dauert eine Weile.",
+  "seal_restart_busy": "Bots arbeiten gerade: Der Neustart bricht ihre Arbeit ab. Der Server wandelt beim Start seine Datenbank um.",
+  "seal_restart_failed": "Der Server konnte nicht neu gestartet werden: {{error}}"
 }

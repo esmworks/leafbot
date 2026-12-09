@@ -2,5 +2,10 @@
   "seal_title": "Cifrar las conversaciones en la base de datos",
   "seal_hint": "Se cifra todo el archivo de la base de datos: mensajes, búsqueda, memoria, tarjetas y tareas. Así, una copia de ese archivo por sí sola (una imagen de disco, una copia sincronizada) no revela nada. La clave sale de secret-key en la carpeta de datos del servidor y va con ella a las copias de seguridad; si se pierde esa clave, nada de la base de datos se podrá volver a leer. Los archivos de las carpetas de los bots no están en la base de datos y no se cifran.",
   "seal_on_next": "Se cifrará cuando el servidor vuelva a arrancar.",
-  "seal_off_next": "Se guardará sin cifrar cuando el servidor vuelva a arrancar."
+  "seal_off_next": "Se guardará sin cifrar cuando el servidor vuelva a arrancar.",
+  "seal_restart": "Reiniciar el servidor ahora",
+  "seal_restart_title": "¿Reiniciar el servidor?",
+  "seal_restart_detail": "El servidor se detiene, vuelve a arrancar y convierte su base de datos al arrancar. Una base de datos grande tarda un poco.",
+  "seal_restart_busy": "Hay bots trabajando: el reinicio corta lo que están haciendo. El servidor convierte su base de datos al arrancar.",
+  "seal_restart_failed": "No se pudo reiniciar el servidor: {{error}}"
 }

@@ -27,7 +27,7 @@ pub const DB: &str = "openrustbot.sqlite";
 /// Present when the person wants the database encrypted.
 const WANTED: &str = "encrypt-database";
 /// The new file while a conversion writes it.
-const CONVERTING: &str = "openrustbot.sqlite.converting";
+const CONVERTING: &str = protocol::DATABASE_CONVERTING_FILE;
 /// Every plain SQLite file starts with this; an encrypted one starts with random bytes.
 const PLAIN_HEADER: &[u8; 16] = b"SQLite format 3\0";
 
@@ -117,10 +117,16 @@ pub fn folder_key(data_dir: &Path) -> anyhow::Result<Option<[u8; 32]>> {
 }
 
 /// Brings the database file to the form the person wants before the server opens it, and returns the key to open
-/// it with. An encrypted file the key does not open is never written over: the server refuses to start instead.
+/// it with. An encrypted file the key does not open is never written over: the server refuses to start instead. A
+/// conversion that fails (a full disk) leaves the file as it was, and the server opens it in that form rather than
+/// not at all; the setting's status then shows the file is not yet as the switch says.
 pub async fn prepare(data_dir: &Path, key: &[u8; 32]) -> anyhow::Result<Option<[u8; 32]>> {
-    remove_if_there(&data_dir.join(CONVERTING))?;
-    remove_if_there(&data_dir.join(format!("{CONVERTING}-journal")))?;
+    // What a conversion cut short left behind; the old file is whole, so these are only in the way.
+    for leftover in [CONVERTING.to_owned(), format!("{CONVERTING}-journal")] {
+        if let Err(e) = remove_if_there(&data_dir.join(&leftover)) {
+            tracing::warn!("cannot remove {leftover} from the data folder: {e}");
+        }
+    }
     let want = wanted(data_dir);
     match (stored(data_dir)?, want) {
         (Stored::Missing, true) => Ok(Some(*key)),
@@ -130,14 +136,31 @@ pub async fn prepare(data_dir: &Path, key: &[u8; 32]) -> anyhow::Result<Option<[
             if want {
                 return Ok(Some(*key));
             }
-            convert(data_dir, key, false).await?;
+            if !converted(data_dir, key, false).await {
+                return Ok(Some(*key));
+            }
             tracing::info!("the database is stored plain again");
             Ok(None)
         }
         (Stored::Plain, true) => {
-            convert(data_dir, key, true).await?;
+            if !converted(data_dir, key, true).await {
+                return Ok(None);
+            }
             tracing::info!("the database is encrypted now");
             Ok(Some(*key))
+        }
+    }
+}
+
+/// Whether the conversion went through; when it did not, the old file is as it was and the new one is gone.
+async fn converted(data_dir: &Path, key: &[u8; 32], encrypt: bool) -> bool {
+    match convert(data_dir, key, encrypt).await {
+        Ok(()) => true,
+        Err(e) => {
+            let _ = std::fs::remove_file(data_dir.join(CONVERTING));
+            let to = if encrypt { "encrypt" } else { "decrypt" };
+            tracing::error!("cannot {to} the database, so it opens as it is; the next start tries again: {e:#}");
+            false
         }
     }
 }

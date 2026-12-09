@@ -2,5 +2,10 @@
   "seal_title": "Szyfruj rozmowy w bazie danych",
   "seal_hint": "Szyfrowany jest cały plik bazy danych: wiadomości, wyszukiwanie, pamięć, karty i zadania. Sama kopia tego pliku (obraz dysku, zsynchronizowana kopia) niczego wtedy nie ujawnia. Klucz pochodzi z secret-key w folderze danych serwera i trafia z nim do kopii zapasowych; jeśli ten klucz zginie, niczego w bazie nie da się już odczytać. Pliki w folderach botów nie są w bazie danych i nie są szyfrowane.",
   "seal_on_next": "Zostanie zaszyfrowana przy następnym uruchomieniu serwera.",
-  "seal_off_next": "Przy następnym uruchomieniu serwera znów będzie przechowywana bez szyfrowania."
+  "seal_off_next": "Przy następnym uruchomieniu serwera znów będzie przechowywana bez szyfrowania.",
+  "seal_restart": "Uruchom serwer ponownie teraz",
+  "seal_restart_title": "Uruchomić serwer ponownie?",
+  "seal_restart_detail": "Serwer zatrzyma się, uruchomi ponownie i przy starcie przekształci bazę danych. Duża baza zajmie chwilę.",
+  "seal_restart_busy": "Boty pracują: ponowne uruchomienie przerwie ich pracę. Serwer przy starcie przekształci bazę danych.",
+  "seal_restart_failed": "Nie udało się ponownie uruchomić serwera: {{error}}"
 }

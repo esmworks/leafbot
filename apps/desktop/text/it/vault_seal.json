@@ -2,5 +2,10 @@
   "seal_title": "Cifra le conversazioni nel database",
   "seal_hint": "Viene cifrato l'intero file del database: messaggi, ricerca, memoria, schede e attività. Una copia di quel solo file (un'immagine del disco, una copia sincronizzata) non rivela così nulla. La chiave viene da secret-key nella cartella dei dati del server e finisce con essa nei backup; se quella chiave va persa, niente nel database potrà più essere letto. I file nelle cartelle dei bot non sono nel database e non vengono cifrati.",
   "seal_on_next": "Verrà cifrato al prossimo avvio del server.",
-  "seal_off_next": "Tornerà in chiaro al prossimo avvio del server."
+  "seal_off_next": "Tornerà in chiaro al prossimo avvio del server.",
+  "seal_restart": "Riavvia ora il server",
+  "seal_restart_title": "Riavviare il server?",
+  "seal_restart_detail": "Il server si ferma, si riavvia e converte il database all'avvio. Un database grande richiede un po' di tempo.",
+  "seal_restart_busy": "Ci sono bot al lavoro: il riavvio interrompe ciò che stanno facendo. Il server converte il database all'avvio.",
+  "seal_restart_failed": "Impossibile riavviare il server: {{error}}"
 }

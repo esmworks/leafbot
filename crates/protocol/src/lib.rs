@@ -1824,7 +1824,7 @@ pub mod whatsapp;
 
 pub use ai_account::{AiAccount, DEFAULT_ACCOUNT, EditAiAccount, NewAiAccount};
 pub use contacts::{ContactDetails, ContactList, ContactParts, NewContactDetails};
-pub use database::{DatabaseEncryption, SetDatabaseEncryption};
+pub use database::{DATABASE_CONVERTING_FILE, DatabaseEncryption, SetDatabaseEncryption};
 pub use password_managers::{NewPasswordManager, PasswordManager, PasswordManagerKind, PasswordManagerList, PasswordManagerProblem};
 pub use api_docs::{ApiDocument, ApiDocumentList, NewApiDocument};
 pub use payment::{CardBrand, CardProblem, CardProblemReason, NewPaymentCard, PaymentCard, PaymentCardList};
