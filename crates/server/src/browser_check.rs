@@ -205,14 +205,14 @@ const LOOK: &str = r#"(() => {
     return null;
   })();
   const nav = performance.getEntriesByType('navigation')[0];
-  document.documentElement.dataset.orbDoc ||= Math.random().toString(36).slice(2);
+  globalThis.orbDoc ||= Math.random().toString(36).slice(2);
   return JSON.stringify({
     textLen: text.length,
     markers,
     puzzle,
     hold,
     status: nav && nav.responseStatus ? nav.responseStatus : null,
-    doc: document.documentElement.dataset.orbDoc,
+    doc: globalThis.orbDoc,
     blockPageWords: markers.includes('blockPage') && /blocked|error 10(?:0[0-9]|20)|access denied/i.test(words),
     refusedWithReference: /incapsula incident id/i.test(words) || (/^access denied/i.test(title) && /reference #\s*\d+/i.test(text)),
     blockedTitle: /access denied|you have been blocked|unusual traffic|request blocked|too many requests|forbidden|are you a robot|incapsula incident id|reference #\s*\d+\.[0-9a-f]+|sign in to confirm you(?:'|’)re not a bot|eri(?:ş|s)im engellendi/i.test(title),
