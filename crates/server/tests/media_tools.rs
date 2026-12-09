@@ -1,5 +1,5 @@
-//! The tools that make pictures and videos, against a small server playing the provider: offered only with a key,
-//! paid with the bot owner's key, capped per turn, and what was made shown in the chat as the bot's file.
+//! The tools that make pictures and videos, against a small server playing the provider (offered only with a key, paid
+//! with the bot owner's key, capped per turn, shown in the chat as the bot's file), and finding a file shared before.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -180,4 +180,37 @@ async fn a_video_is_made_as_a_job_with_an_xai_key_and_one_a_turn() {
 
     let (failed, said) = call(&s, &key, "video_create", json!({ "prompt": "again" })).await;
     assert!(failed && said.contains("already made 1"), "{said}");
+}
+
+async fn upload(s: &Server, name: &str, mime: &str, body: &[u8]) -> protocol::FileInfo {
+    let res = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{}/api/files?name={name}", s.addr.port()))
+        .bearer_auth(KEY)
+        .header("Content-Type", mime)
+        .body(body.to_vec())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    serde_json::from_str(&res.text().await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_file_sent_in_the_chat_is_found_by_a_word_inside_it_and_handed_to_the_bot() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, chat, bot) = caller(&s).await;
+    let file = upload(&s, "notlar.txt", "text/plain", "Toplantı: İstanbul şubesinin kira sözleşmesi Ekim'de bitiyor.".as_bytes()).await;
+    let body = json!({ "clientNonce": "n1", "text": "şunu sakla", "files": [file.id] }).to_string();
+    assert_eq!(s.http("POST", &format!("/api/chats/{chat}/messages"), Some(&body), &[]).await.0, 200);
+
+    let (failed, said) = call(&s, &key, "files_search", json!({ "query": "istanbul KİRA" })).await;
+    assert!(!failed && said.contains("notlar.txt") && said.contains("İstanbul şubesinin"), "{said}");
+    let path = said.lines().find_map(|l| l.trim().strip_prefix("path: ")).expect("a path");
+    assert!(path.contains(&bot) && std::fs::read_to_string(path).unwrap().contains("kira"), "the bot can open it: {path}");
+
+    let (failed, said) = call(&s, &key, "files_search", json!({ "query": "notlar" })).await;
+    assert!(!failed && said.contains("notlar.txt"), "found by its name: {said}");
+    let (failed, said) = call(&s, &key, "files_search", json!({ "query": "ankara" })).await;
+    assert!(!failed && said.starts_with("No file matches"), "{said}");
 }

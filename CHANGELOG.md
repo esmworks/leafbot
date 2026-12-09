@@ -9,6 +9,9 @@ start.
 
 ### Added
 
+- Bots find a file shared before with `files_search`: by its name, or by words inside text files and PDFs, among the
+  files sent in their chats with the person, their pages and their folder. A file found in a chat is put where the bot
+  can open it.
 - Bots make pictures with `image_create`, through the OpenAI or xAI key the bot's owner saved, and show them in the
   chat; a copy stays in the bot's folder under `made/`. A turn makes at most four, as each is paid for.
 - Bots make short videos (1 to 15 seconds, 720p) with `video_create`, through the owner's xAI key, one a turn. A video

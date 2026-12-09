@@ -174,6 +174,16 @@ fn resolve(written: &str, roots: &[PathBuf]) -> anyhow::Result<PathBuf> {
     bail!("There is no file {written} in your folders.")
 }
 
+/// The text of the first `pages` pages of the PDF at `path`, for searching; none when it cannot be read.
+pub async fn text_of(path: &Path, pages: u32) -> Option<String> {
+    if !offered() {
+        return None;
+    }
+    let last = pages.to_string();
+    let args: [&std::ffi::OsStr; 7] = ["-l".as_ref(), last.as_ref(), "-enc".as_ref(), "UTF-8".as_ref(), "-q".as_ref(), path.as_os_str(), "-".as_ref()];
+    run("pdftotext", &args).await.ok().map(|t| String::from_utf8_lossy(&t).into_owned())
+}
+
 /// Runs a poppler program and gives what it wrote, or why it failed in words for the bot.
 async fn run(program: &str, args: &[&std::ffi::OsStr]) -> anyhow::Result<Vec<u8>> {
     let child = tokio::process::Command::new(program)

@@ -425,6 +425,7 @@ const READING_OWN: &[&str] = &[
     "computer_read_file",
     "api_keys_list",
     "pdf_read",
+    "files_search",
 ];
 
 /// What a routine that only reports may also do: its bot's own notes and reminders, which change nothing of the
