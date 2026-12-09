@@ -8260,6 +8260,105 @@
         "shares"
       ],
       "description": "`PUT /api/bots/{bot}/shares`: everyone the bot is shared with, replacing the list."
+    },
+    "WhatsAppStatus": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/WhatsAppState"
+        },
+        "qr": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the QR code holds while `linking`; it changes every minute or so, so a client reads the status again."
+        },
+        "pairCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The code to type on the phone (Linked devices, Link with phone number instead), when a number was given."
+        },
+        "linkUntil": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "description": "Until when the link in progress waits, in Unix milliseconds."
+        },
+        "number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The linked account's number, digits only with the country code."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The name the linked account goes by on WhatsApp."
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the link stopped or did not finish: `expired`, `loggedOut`, `unreachable`, `banned`, `outdated`,\n`replaced` or `failed`; none while it works."
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "description": "`GET /api/whatsapp`: the person's link."
+    },
+    "WhatsAppState": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "connected"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "off",
+          "description": "Nothing is linked."
+        },
+        {
+          "type": "string",
+          "const": "linking",
+          "description": "A QR code (or pairing code) waits to be used on the phone."
+        },
+        {
+          "type": "string",
+          "const": "connecting",
+          "description": "A linked device is reaching WhatsApp."
+        },
+        {
+          "type": "string",
+          "const": "error",
+          "description": "The link stopped; `error` says why."
+        }
+      ],
+      "description": "Where the link stands."
+    },
+    "LinkWhatsApp": {
+      "type": "object",
+      "properties": {
+        "phone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The number of the account to link, with the country code: then a pairing code is shown too, for a phone that\ncannot scan the screen the QR code is on."
+        }
+      },
+      "description": "`POST /api/whatsapp/link`: starts linking a device, in place of the one linked now once the new one is used."
     }
   }
 }

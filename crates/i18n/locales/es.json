@@ -260,5 +260,6 @@
   "approval_remembered": "Recordado como {rule}",
   "no_such_skill_suggestion": "No existe esa sugerencia de habilidad.",
   "skill_exists": "El bot ya tiene una habilidad llamada {name}; ponle otro nombre a esta.",
-  "row_cell_count": "Una fila de esta tabla tiene {count} celdas, una por columna."
+  "row_cell_count": "Una fila de esta tabla tiene {count} celdas, una por columna.",
+  "whatsapp_phone": "Escribe el número con el prefijo del país, por ejemplo +90 532 123 45 67."
 }

@@ -260,5 +260,6 @@
   "approval_remembered": "Gemerkt als {rule}",
   "no_such_skill_suggestion": "Diesen Skill-Vorschlag gibt es nicht.",
   "skill_exists": "Der Bot hat bereits einen Skill namens {name}; gib diesem einen anderen Namen.",
-  "row_cell_count": "Eine Zeile dieser Tabelle hat {count} Zellen, eine je Spalte."
+  "row_cell_count": "Eine Zeile dieser Tabelle hat {count} Zellen, eine je Spalte.",
+  "whatsapp_phone": "Schreib die Nummer mit Ländervorwahl, etwa +90 532 123 45 67."
 }

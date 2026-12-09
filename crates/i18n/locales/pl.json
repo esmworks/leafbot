@@ -260,5 +260,6 @@
   "approval_remembered": "Zapamiętano jako {rule}",
   "no_such_skill_suggestion": "Nie ma takiej propozycji umiejętności.",
   "skill_exists": "Bot ma już umiejętność o nazwie {name}; nadaj tej inną nazwę.",
-  "row_cell_count": "Wiersz tej tabeli ma {count} komórek, po jednej na kolumnę."
+  "row_cell_count": "Wiersz tej tabeli ma {count} komórek, po jednej na kolumnę.",
+  "whatsapp_phone": "Wpisz numer z kodem kraju, na przykład +90 532 123 45 67."
 }

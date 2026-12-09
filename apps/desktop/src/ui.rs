@@ -141,6 +141,8 @@ pub(crate) enum YesFor {
     StartChatOver(String),
     /// Chat `.1` of bot `.0`.
     DeleteChat(String, String),
+    /// The person's WhatsApp device: off the phone and forgotten.
+    UnlinkWhatsApp,
 }
 
 pub(crate) enum Ask {
@@ -388,6 +390,7 @@ impl Host {
             YesFor::DeleteProvider(id) => self.delete_provider(id),
             YesFor::DeleteAiAccount(id) => self.delete_ai_account(id),
             YesFor::DeleteConnection(id) => self.delete_connection(id),
+            YesFor::UnlinkWhatsApp => self.unlink_whatsapp(),
             YesFor::DeleteVaultKey(id) => self.delete_vault_key(id),
             YesFor::DeleteVaultLogin(id) => self.delete_vault_login(id),
             YesFor::RemovePhone(id) => self.remove_phone(id),

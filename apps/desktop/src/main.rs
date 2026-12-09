@@ -104,6 +104,7 @@ mod tool_rows;
 mod ui;
 mod chatapps;
 mod telegram;
+mod whatsapp;
 mod usage;
 mod os_notice;
 mod web_pane;
@@ -1179,6 +1180,7 @@ impl Host {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
+                    panels::Tab::WhatsApp => f.whatsapp.status.is_some(),
                     panels::Tab::Memory => f.memory.is_some() && self.voice.settings.is_some(),
                     panels::Tab::Subscriptions => f.subs.list.is_some(),
                     panels::Tab::Connection => f.here_running.is_some(),
@@ -2169,6 +2171,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= doing::poll(s, now, tx);
     changed |= s.voice_poll(now, tx);
+    changed |= s.whatsapp_poll(now, tx);
     let found = s.screen == panels::Screen::Chat && opencode_feature_find::poll(s, tx);
     // `session_view::poll` step by step, to ask for motion right after the timeline paces the text in by a
     // step, which would jump otherwise, and before the steps that may snap their own change (a diagram
