@@ -960,3 +960,40 @@ async fn with_no_wait_each_message_starts_a_run_as_it_comes() {
     assert_eq!(long.settings.whatsapp.unwrap().wait, protocol::WHATSAPP_WAIT_MAX);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_answer_to_a_message_sent_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    let link = connected(&s, &fake).await;
+    let chat = s.chat().await;
+    let (key, _) = key_of(&s, &chat).await;
+    let veli = "905554443322";
+    let aside = "905556667788";
+    set_rule(&s, &link, aside, Some("skip")).await;
+    assert_eq!(status(&s).await.reads, protocol::WhatsAppReads::None);
+
+    // The person sends a bot's message: that chat is read from then on, and only it.
+    for to in [veli, aside] {
+        tool(&s, &key, "whatsapp_send", json!({ "chat": to, "text": format!("Merhaba {to}") })).await.unwrap();
+    }
+    for d in drafts(&s).await.drafts {
+        let (code, body) = s.http("POST", &format!("/api/whatsapp/drafts/{}/send", d.id), None, &[]).await;
+        assert_eq!(code, 200, "{body}");
+    }
+    assert_eq!(fake.sent().len(), 2);
+    assert_eq!(status(&s).await.reads, protocol::WhatsAppReads::Chosen);
+    assert_eq!(kept(&s, &link, veli).await.len(), 1, "what was sent is kept");
+    take(&s, &link, incoming(veli, "V1", "Veli", "Görüştüm, fiyat bekliyorlar", server::now_ms())).await;
+    assert_eq!(kept(&s, &link, veli).await.len(), 2, "the answer is kept");
+    let read = tool(&s, &key, "whatsapp_read", json!({ "chat": veli })).await.unwrap();
+    assert!(read.contains("fiyat bekliyorlar"), "{read}");
+
+    // A chat set aside stays aside, and another one is still not read.
+    take(&s, &link, incoming(aside, "X1", "Ayrı", "Cevap", server::now_ms())).await;
+    assert!(kept(&s, &link, aside).await.is_empty());
+    take(&s, &link, incoming("905550001122", "O1", "Başka", "Merhaba", server::now_ms())).await;
+    assert!(kept(&s, &link, "905550001122").await.is_empty());
+    s.shutdown().await;
+}

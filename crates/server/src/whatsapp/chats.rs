@@ -141,6 +141,23 @@ pub async fn set_rule(app: &App, link: &str, chat: &str, rule: Option<WhatsAppRu
     forget_unread(app, link).await
 }
 
+/// A chat the person sent a message to, with their press, is read from then on, so a bot sees the answer: a link that
+/// read nothing reads the chats chosen, this one among them. A chat the person set aside stays set aside.
+pub async fn read_after_send(app: &App, link: &str, chat: &str) -> anyhow::Result<()> {
+    let mut w = app.hub.writer().await;
+    sqlx::query("UPDATE whatsapp_links SET reads = 'chosen' WHERE id = ? AND reads = 'none'").bind(link).execute(&mut *w).await?;
+    sqlx::query(
+        "INSERT INTO whatsapp_chats (link, chat, group_chat, rule) VALUES (?, ?, ?, 'read')
+         ON CONFLICT (link, chat) DO UPDATE SET rule = 'read' WHERE rule IS NULL",
+    )
+    .bind(link)
+    .bind(chat)
+    .bind(is_group(chat))
+    .execute(&mut *w)
+    .await?;
+    Ok(())
+}
+
 /// The chats of link `?1` it does not read now, as SQL; [`decide`] says the same.
 const UNREAD: &str = "SELECT c.chat FROM whatsapp_chats c JOIN whatsapp_links l ON l.id = c.link WHERE c.link = ?1
     AND NOT (l.reads != 'none' AND (COALESCE(c.rule, '') = 'read' OR c.rule IS NULL AND c.group_chat = 0 AND l.reads = 'all'))";

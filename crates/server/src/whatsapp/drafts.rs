@@ -129,9 +129,12 @@ async fn deliver(app: &App, id: &str, link: &str, chat: &str, text: &str, back_t
     Ok(outcome)
 }
 
-/// A sent message joins the chat's kept messages when the link reads the chat, so a bot reading it later sees the
-/// whole conversation.
+/// A sent message joins the chat's kept messages, and the chat is read from then on unless the person set it aside,
+/// so a bot reading it later sees the whole conversation and the answer.
 async fn remember_sent(app: &App, link: &str, chat: &str, message: &str, text: &str, at: i64) {
+    if let Err(e) = super::chats::read_after_send(app, link, chat).await {
+        tracing::warn!("cannot read a WhatsApp chat a message went to: {e:#}");
+    }
     match super::chats::reads(app, link, chat).await {
         Ok(true) => {}
         _ => return,
