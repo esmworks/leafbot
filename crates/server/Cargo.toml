@@ -52,6 +52,8 @@ lettre = { version = "0.11", default-features = false, features = ["builder"] }
 rsa = "0.9"
 # Knows the public suffixes (co.uk, github.io) a site may not claim credentials for.
 psl = "2.1.273"
+# Links a person's WhatsApp as a linked device; its own SQLite store keeps the device's keys, one file per device.
+whatsapp-rust = { version = "0.8", default-features = false, features = ["tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "sqlite-storage"] }
 
 [dev-dependencies]
 client = { path = "../client" }

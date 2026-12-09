@@ -57,7 +57,7 @@ struct ChatView: View {
         return (from, bot)
     }
     /// The colour the person's own messages and the send button take: the bot's, as its other apps show it.
-    var tintHex: String? { chat?.group == nil ? bot.map { botHex(id: $0.id, color: $0.color) } : nil }
+    var tintHex: String? { chat?.group == nil ? bot.map { botHex(id: $0.id, color: $0.color, avatar: $0.avatar) } : nil }
 
     var body: some View {
         VStack(spacing: 0) {

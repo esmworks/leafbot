@@ -242,7 +242,7 @@ impl Host {
     }
 
     fn voice_say(&mut self, note: String) {
-        self.notes.push(note);
+        self.note_here(note);
         self.rebuild();
     }
 

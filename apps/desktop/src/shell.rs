@@ -177,6 +177,7 @@ lucide!(
 );
 
 lucide!(CHART, "lb-chart-column", r#"<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>"#);
+lucide!(MESSAGE_CIRCLE, "lb-message-circle", r#"<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>"#);
 lucide!(USER_ROUND, "lb-user-round", r#"<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>"#);
 lucide!(
     SLIDERS,
@@ -974,10 +975,8 @@ pub fn sidebar(s: &Host, p: &Pal, leading: f32) -> El {
             list = list.child(pinned_area(s, p));
         }
     }
-    // The group chats come under the bots.
-    if s.shown_side() != Some(Side::Me) {
-        list = list.children(group::section(s, p));
-    }
+    // The group chats come under the bots, each on its side.
+    list = list.children(group::section(s, p));
     let any = s.store.bots().iter().any(|b| b.archived != Some(true));
     if !any {
         list = list.child(

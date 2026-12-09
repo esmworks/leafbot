@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// A bot's face: an object of its own (`object:<id>`) in its colour with eyes, a picture, a short emoji on a tint of
-/// its colour, else its initial on its colour.
+/// A bot's face: a figure of its own (`object:<id>`), else a drawn object in its colour with eyes, a picture, a short
+/// emoji on a tint of its colour, else its initial on its colour.
 struct BotAvatar: View {
     let id: String
     let name: String
@@ -11,10 +11,12 @@ struct BotAvatar: View {
     let size: CGFloat
 
     var body: some View {
-        let hex = botHex(id: id, color: color)
+        let hex = botHex(id: id, color: color, avatar: avatar)
         let own = avatar?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         Group {
-            if let face = face(own) {
+            if own.hasPrefix("object:"), let figure = mascotPicture(String(own.dropFirst("object:".count))) {
+                Image(uiImage: figure).resizable().scaledToFit()
+            } else if let face = face(own) {
                 FaceView(face: face, color: Color(hex: hex))
             } else if own.hasPrefix("data:image/"), let image = picture(own) {
                 Image(uiImage: image).resizable().scaledToFill().clipShape(Circle())

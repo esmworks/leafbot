@@ -142,6 +142,7 @@ pub enum Tab {
     Memory,
     Connections,
     Vault,
+    WhatsApp,
     Notices,
     Routines,
     Groups,
@@ -197,6 +198,8 @@ pub struct Settings {
     pub subs: crate::subscriptions::Subs,
     /// The Claude accounts besides the server's own sign-in.
     pub accounts: crate::accounts::Accounts,
+    /// The person's WhatsApp link.
+    pub whatsapp: crate::whatsapp::Form,
 }
 
 /// What a panel's request brought back.
@@ -210,6 +213,9 @@ pub enum Loaded {
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
     Memory(protocol::MemorySettings),
+    WhatsApp(protocol::WhatsAppStatus),
+    /// A WhatsApp link or unlink that failed, and why.
+    WhatsAppFailed(String),
     Voice(protocol::VoiceSettings),
     /// The words of a dictation, or why there are none.
     Dictated(Result<String, String>),
@@ -400,6 +406,8 @@ impl Host {
                 self.settings.memory = Some(m);
             }
             Loaded::Voice(v) => self.voice_loaded(v),
+            Loaded::WhatsApp(status) => self.whatsapp_loaded(status),
+            Loaded::WhatsAppFailed(why) => self.whatsapp_failed(why),
             Loaded::Dictated(heard) => self.voice_heard(heard),
             Loaded::Agents(list) => self.settings.agents = Some(list),
             Loaded::Connections(list) => self.settings.connect.list = Some(list),

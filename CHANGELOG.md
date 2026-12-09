@@ -9,10 +9,19 @@ start.
 
 ### Added
 
+- WhatsApp can be linked under Settings → WhatsApp, the way WhatsApp Web is: the server becomes one of the account's
+  linked devices once the phone scans the QR code shown, or once the pairing code shown for the number given is typed
+  on the phone. The link survives a restart, says when WhatsApp removed the device or the code was not used in time,
+  and a new link leaves the working device alone until the phone accepts the new one; unlinking takes the device off
+  the phone's list and deletes its keys. For now only the link is made: nothing is read, kept or sent, and the
+  device never shows the account online, which would keep the phone from notifying. It is an unofficial linked
+  device, so the account carries a small risk of being restricted.
 - Team spaces take bots from the person's own side of the list: a space's heading and an empty space show "Add
   bots", which lists the bots that may go there, says who will be able to talk with them, and moves the ones chosen.
   The owner and the admins can also turn a folder of their own into a team space, its bots with it; it starts secret,
   with only them in it, until they add people. A bot moved keeps its chats with its owner.
+- A group chat someone made with only their own bots is listed under "Me", with their bots; one with other people in
+  it stays under "Team".
 - Voice: with a transcription model chosen under Settings → Voice (`openai/gpt-4o-mini-transcribe`, or any
   OpenAI-compatible endpoint through the person's own key; off until chosen, as the recording goes to that provider),
   the Mac app gets a dictation button that writes what is said into the message box, and a voice-note button that
@@ -89,6 +98,10 @@ start.
 
 ### Fixed
 
+- A message that did not reach the server (the server restarting, the network dropping) is noted under its own chat
+  only, not under every chat for as long as the app stays open, and its words go back to the message box. A failed
+  command, attachment or voice note is likewise noted where it happened, and the note goes once the person writes in
+  that chat again.
 - A remote MCP server added with "no sign-in" that answers with its OAuth metadata becomes an OAuth connection and
   opens its sign-in, instead of saying "Sign in to use it." with no way to. One added earlier switches the next time
   it is refreshed.
