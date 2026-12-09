@@ -11,5 +11,6 @@
   "defaults_claude_advisor": "Advisor model (Claude bots)",
   "defaults_claude_advisor_hint": "A Claude bot on another model family can consult this model while it works. It is billed at its own rates.",
   "defaults_advisor": "Advisor model (other providers)",
-  "defaults_advisor_hint": "Bots on other providers get a tool that asks this model when they are stuck, at most three times a turn, with the bot owner's key. Its tokens are billed at its own rates."
+  "defaults_advisor_hint": "Bots on other providers get a tool that asks this model when they are stuck, at most three times a turn, with the bot owner's key. Its tokens are billed at its own rates.",
+  "defaults_not_kept": "The server did not keep this choice; it may be older than this app. Update the server and try again."
 }

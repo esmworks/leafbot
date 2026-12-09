@@ -42,6 +42,9 @@ impl Choice {
 #[derive(Default)]
 pub struct Defaults {
     pub(crate) picking: HashMap<Choice, String>,
+    /// The engine new bots should start on after a save on its way: a server without the setting answers without
+    /// it, and is told so rather than seeming to have taken it.
+    pub(crate) sent_engine: Option<String>,
 }
 
 /// The connection and the model a row has now: the engine and model new bots start on, or a `provider/model`.
@@ -232,6 +235,11 @@ impl Host {
     }
 
     pub(crate) fn server_settings_loaded(&mut self, settings: ServerSettings) {
+        if let Some(sent) = self.settings.defaults.sent_engine.take()
+            && sent != settings.new_bot_engine
+        {
+            self.said = Some(t!("defaults_not_kept").into());
+        }
         for choice in [Choice::NewBots, Choice::Fallback, Choice::Advisor] {
             let (source, _) = current(&settings, choice);
             self.read_models(&source);
@@ -257,6 +265,7 @@ impl Host {
     }
 
     fn save_server_settings(&mut self, edit: EditServerSettings) {
+        self.settings.defaults.sent_engine.clone_from(&edit.new_bot_engine);
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::ServerSettings(api.edit_server_settings(&edit).await?)) });
     }

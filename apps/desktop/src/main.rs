@@ -808,6 +808,8 @@ impl Host {
                         self.chat_chosen = true;
                     }
                     self.me = Some(state.me);
+                    // The chat shown on arriving is not opened through `select`, so its bot's list is read here.
+                    self.read_open_bot_models();
                     self.arrived();
                     self.load_push();
                     match arg("--open").as_deref() {
@@ -1175,6 +1177,13 @@ impl Host {
     fn ready(&self) -> bool {
         let Some(chat) = self.chat.as_deref() else { return false };
         if !self.connected || self.switching || self.settings.server_busy {
+            return false;
+        }
+        // The header waits for the open bot's model list, to name its model as the list does.
+        if let Some(bot) = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id))
+            && bot.model.as_deref().is_some_and(|m| !m.is_empty())
+            && !self.model_lists.get(&models::connection_of(bot)).is_some_and(|l| l.is_some())
+        {
             return false;
         }
         // The model menu waits for its providers and the list it shows.

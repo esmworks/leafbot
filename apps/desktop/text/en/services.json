@@ -22,5 +22,7 @@
   "services_clear": "Clear",
   "services_try": "Try",
   "services_speech_sample": "Hello, this is how replies will sound.",
-  "services_saved": "Saved."
+  "services_saved": "Saved.",
+  "services_not_kept": "The server did not keep this setting; it may be older than this app. Update the server and try again.",
+  "services_try_unsaved": "Save a text-to-speech model first, then try it."
 }

@@ -11,5 +11,6 @@
   "defaults_claude_advisor": "Danışman model (Claude botları)",
   "defaults_claude_advisor_hint": "Başka bir model ailesindeki Claude botu çalışırken bu modele danışabilir. Kendi ücretiyle faturalanır.",
   "defaults_advisor": "Danışman model (diğer sağlayıcılar)",
-  "defaults_advisor_hint": "Diğer sağlayıcılardaki botlar takıldıklarında bu modele danışabilecekleri bir araç alır; bir turda en fazla üç kez, botun sahibinin anahtarıyla. Tokenleri kendi modelinin fiyatından ücretlendirilir."
+  "defaults_advisor_hint": "Diğer sağlayıcılardaki botlar takıldıklarında bu modele danışabilecekleri bir araç alır; bir turda en fazla üç kez, botun sahibinin anahtarıyla. Tokenleri kendi modelinin fiyatından ücretlendirilir.",
+  "defaults_not_kept": "Sunucu bu seçimi saklamadı; bu uygulamadan eski olabilir. Sunucuyu güncelleyip yeniden deneyin."
 }

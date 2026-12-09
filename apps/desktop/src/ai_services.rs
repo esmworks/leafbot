@@ -77,6 +77,9 @@ pub struct Services {
     pub embeddings: Service,
     pub transcription: Service,
     pub speech: Service,
+    /// What a save on its way should come back as: a server without the setting answers without it, and is told so
+    /// rather than called saved.
+    pub(crate) sent: Option<(Kind, String, String)>,
 }
 
 impl Services {
@@ -157,7 +160,12 @@ fn service_card(s: &Host, p: &Pal, kind: Kind, title: &str, hint: &str) -> El {
         let reading = s.actions.speaking(SAMPLE);
         let words = if reading { t!("actions_stop_reading") } else { t!("services_try") };
         actions = actions.child(button(p, "services-speech-try", words, Variant::Neutral, None, true).on_press_tx(|s: &mut Host, tx: &mut Tx| {
-            s.read_aloud(SAMPLE, t!("services_speech_sample"), None);
+            // Only a saved model is tried: the computer's own voice reading instead would pass for the service.
+            if crate::read_aloud::through_server(s) || s.actions.speaking(SAMPLE) {
+                s.read_aloud(SAMPLE, t!("services_speech_sample"), None);
+            } else {
+                s.said = Some(t!("services_try_unsaved").into());
+            }
             tx.instant();
         }));
     }
@@ -200,11 +208,25 @@ impl Host {
     /// voice settings.
     pub(crate) fn services_from_memory(&mut self, m: &protocol::MemorySettings) {
         self.settings.services.embeddings = Service::from_saved(&m.embeddings, "");
+        self.services_kept(Kind::Embeddings, &m.embeddings, "");
     }
 
     pub(crate) fn services_from_voice(&mut self, v: &protocol::VoiceSettings) {
         self.settings.services.transcription = Service::from_saved(&v.transcription, "");
         self.settings.services.speech = Service::from_saved(&v.speech, &v.speech_voice);
+        self.services_kept(Kind::Transcription, &v.transcription, "");
+        self.services_kept(Kind::Speech, &v.speech, &v.speech_voice);
+    }
+
+    /// Says whether a save came back as sent.
+    fn services_kept(&mut self, kind: Kind, model: &str, voice: &str) {
+        let Some((sent_kind, sent_model, sent_voice)) = self.settings.services.sent.take() else { return };
+        if sent_kind != kind {
+            self.settings.services.sent = Some((sent_kind, sent_model, sent_voice));
+            return;
+        }
+        let kept = sent_model == model && (kind != Kind::Speech || sent_voice == voice);
+        self.said = Some(if kept { t!("services_saved") } else { t!("services_not_kept") }.into());
     }
 
     /// A provider picked: the model it is usually asked for is filled in when none is written yet.
@@ -231,6 +253,7 @@ impl Host {
             return;
         }
         let api = self.api.clone();
+        self.settings.services.sent = Some((kind, model.clone(), voice.clone()));
         match kind {
             Kind::Embeddings => self.save_memory(Some(model), None),
             Kind::Transcription => {
@@ -242,7 +265,6 @@ impl Host {
                 self.job(async move { Ok(Loaded::Voice(api.edit_voice_settings(&change).await?)) });
             }
         }
-        self.said = Some(t!("services_saved").into());
     }
 
     fn clear_service(&mut self, kind: Kind) {
