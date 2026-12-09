@@ -182,6 +182,23 @@ async fn site() -> String {
             "/frame/recaptcha/api2/bframe",
             get(|| async { Html(r#"<html><body><script>document.addEventListener('mousedown', () => { parent.document.title = 'Clicked'; });</script>Buses</body></html>"#) }),
         )
+        // A waiting page that, as a bot check may, wraps the page's own element lookups and watches its attributes; once
+        // it clears, its button tells whether the server's scripts were seen.
+        .route(
+            "/watching",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Just a moment...</title></head><body><p>Checking your browser</p>
+                       <script>let seen = 0;
+                         for (const proto of [Document.prototype, Element.prototype]) for (const name of ['querySelector', 'querySelectorAll', 'getElementsByTagName']) {
+                           const real = proto[name]; proto[name] = function (...a) { seen++; return real.apply(this, a); };
+                         }
+                         new MutationObserver(() => { seen++; }).observe(document.documentElement, { attributes: true, subtree: true });
+                         setTimeout(() => { document.title = 'Watched'; document.body.innerHTML = '<button id="report">Report</button>';
+                           document.getElementById('report').addEventListener('click', () => { document.title = seen ? 'Seen ' + seen : 'Unseen'; }); }, 2500);</script></body></html>"#,
+                )
+            }),
+        )
         .route("/shop", get(|| async { Html(r#"<html><head><title>Shop</title></head><body><a href="/kettle">Blue kettle</a></body></html>"#) }))
         // A page that keeps a request open for as long as it is shown and asks again every moment, as live feeds do.
         .route(
@@ -366,6 +383,14 @@ async fn a_box_is_ticked_once_and_a_control_held_where_a_hand_would_but_a_puzzle
     let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/hold") })).await;
     assert!(!failed, "{page}");
     assert!(page.starts_with("[bot-check] status=cleared mark=hold") && page.contains("Held long enough"), "{page}");
+
+    // The page never sees the server look at it: not while the check is waited out, nor in a read, nor in a click.
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/watching") })).await;
+    assert!(!failed, "{page}");
+    assert!(page.contains("Title: Watched"), "{page}");
+    let (failed, said) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Report") })).await;
+    assert!(!failed, "{said}");
+    assert!(said.contains("Title: Unseen"), "{said}");
 
     // A picture is neither clicked nor answered: it is the person's.
     let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/puzzle") })).await;
