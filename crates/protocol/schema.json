@@ -7877,6 +7877,164 @@
       ],
       "description": "`POST /api/vault/apis`: a new API, from a document read at `spec_url` or pasted as `spec`."
     },
+    "PasswordManagerList": {
+      "type": "object",
+      "properties": {
+        "managers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PasswordManager"
+          }
+        }
+      },
+      "required": [
+        "managers"
+      ]
+    },
+    "PasswordManager": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PasswordManagerKind"
+        },
+        "scope": {
+          "type": "string",
+          "description": "The folder (Bitwarden) or vault (Proton Pass) read; empty for all a Proton Pass token sees."
+        },
+        "server": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A Bitwarden server of the person's own, or the EU one."
+        },
+        "count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many logins the last read found."
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PasswordManagerProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "readAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "scope",
+        "count",
+        "createdAt"
+      ]
+    },
+    "PasswordManagerKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "bitwarden",
+          "description": "Through its `bw` program, with the account's API key and master password."
+        },
+        {
+          "type": "string",
+          "const": "protonPass",
+          "description": "Through its `pass-cli` program, with a personal access token."
+        }
+      ]
+    },
+    "PasswordManagerProblem": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "auth",
+          "description": "The details it is connected with are no longer taken."
+        },
+        {
+          "type": "string",
+          "const": "scope",
+          "description": "The vault or folder named is not there."
+        },
+        {
+          "type": "string",
+          "const": "noCli",
+          "description": "Its program is not installed where the server runs."
+        }
+      ],
+      "description": "Why a manager could not be read last time."
+    },
+    "NewPasswordManager": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PasswordManagerKind"
+        },
+        "scope": {
+          "type": "string",
+          "default": ""
+        },
+        "server": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Proton Pass's personal access token."
+        },
+        "clientId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Bitwarden's API key and master password."
+        },
+        "clientSecret": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "password": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "description": "`POST /api/vault/managers`: connects a manager. It is read once first; nothing is kept when that fails."
+    },
     "LeafbotUpload": {
       "type": "object",
       "properties": {

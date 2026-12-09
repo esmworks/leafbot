@@ -84,16 +84,27 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
         bail!("The page is not on https, so nothing is typed into it from the vault.");
     }
     let logins = vault_logins::for_host(app, &caller.person, &host).await?;
+    // The logins the person's password managers hold for the page, read now; never kept, never copied into the vault.
+    let managed = match name {
+        "browser_login" | "browser_code" => crate::password_managers::for_host(app, &caller.person, &host).await,
+        _ => vec![],
+    };
+    let mut known = logins.clone();
+    known.extend(managed.iter().filter(|m| !logins.iter().any(|l| l.username.eq_ignore_ascii_case(&m.view.username))).map(|m| m.view.clone()));
+    let open = async |login: &VaultLogin| match managed.iter().find(|m| m.view.id == login.id) {
+        Some(m) => anyhow::Ok(vault_logins::Opened { view: m.view.clone(), password: m.password.clone(), totp: m.totp.clone() }),
+        None => vault_logins::open(app, &caller.person, &login.id).await,
+    };
     match name {
         "browser_login" => {
-            let login = match choose(&logins, account.as_deref(), "browser_login")? {
+            let login = match choose(&known, account.as_deref(), "browser_login")? {
                 Some(l) => l.clone(),
                 None => match ask(app, caller, &host, account.as_deref()).await? {
                     Ok(l) => l,
                     Err(why) => return Ok(why),
                 },
             };
-            let opened = vault_logins::open(app, &caller.person, &login.id).await?;
+            let opened = open(&login).await?;
             let user_n = args["username_n"].as_u64();
             let pass_n = args["password_n"].as_u64();
             let done = with_page(app, bot, async |s| sign_in(s, &opened, user_n, pass_n, submit).await).await?;
@@ -101,11 +112,11 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             Ok(done)
         }
         "browser_code" => {
-            let with_code: Vec<VaultLogin> = logins.into_iter().filter(|l| l.has_totp).collect();
+            let with_code: Vec<VaultLogin> = known.into_iter().filter(|l| l.has_totp).collect();
             let Some(login) = choose(&with_code, account.as_deref(), "browser_code")? else {
                 bail!("No login for {host} in the person's vault keeps an authenticator secret; the person can add it to the login in the vault.");
             };
-            let opened = vault_logins::open(app, &caller.person, &login.id).await?;
+            let opened = open(login).await?;
             let secret = opened.totp.clone().context("the login keeps no authenticator secret")?;
             let mut now = unix();
             if crate::totp::left(now) < CODE_MARGIN {

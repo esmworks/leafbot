@@ -1,0 +1,74 @@
+//! Password managers a person connects to their vault, so their bots sign in with the logins kept there without
+//! each one being copied in. A password is read from the manager only when a page asks for it, and not kept.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PasswordManagerKind {
+    /// Through its `bw` program, with the account's API key and master password.
+    #[default]
+    Bitwarden,
+    /// Through its `pass-cli` program, with a personal access token.
+    ProtonPass,
+}
+
+/// Why a manager could not be read last time.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PasswordManagerProblem {
+    /// The details it is connected with are no longer taken.
+    Auth,
+    /// The vault or folder named is not there.
+    Scope,
+    /// Its program is not installed where the server runs.
+    NoCli,
+    Failed,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordManager {
+    pub id: String,
+    pub kind: PasswordManagerKind,
+    /// The folder (Bitwarden) or vault (Proton Pass) read; empty for all a Proton Pass token sees.
+    pub scope: String,
+    /// A Bitwarden server of the person's own, or the EU one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// How many logins the last read found.
+    pub count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<PasswordManagerProblem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<i64>,
+    pub created_at: i64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordManagerList {
+    pub managers: Vec<PasswordManager>,
+}
+
+/// `POST /api/vault/managers`: connects a manager. It is read once first; nothing is kept when that fails.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NewPasswordManager {
+    pub kind: PasswordManagerKind,
+    #[serde(default)]
+    pub scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// Proton Pass's personal access token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// Bitwarden's API key and master password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+}

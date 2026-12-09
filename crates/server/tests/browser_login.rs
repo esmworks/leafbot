@@ -193,3 +193,42 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
     assert!(sealed.iter().all(|b| !String::from_utf8_lossy(b).contains("Pass")));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_bot_signs_in_with_a_login_read_from_a_password_manager_which_is_never_copied_into_the_vault() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let seen: Seen = Arc::default();
+    let base = site(seen.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let progs = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    s.app.managers.use_programs(common::managers::bitwarden(progs.path(), &base), progs.path().join("pass-cli"));
+    let connect = json!({ "kind": "bitwarden", "clientId": "user.istemci", "clientSecret": "istemci-sirri", "password": "ana-parola", "scope": "Botlar" });
+    let (status, text) = s.http("POST", "/api/vault/managers", Some(&connect.to_string()), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    s.app.hub.start_turn(&row).await.unwrap();
+    let bot = row.bot.id.clone();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: bot.clone(), person: row.owner.clone() });
+    s.http("PATCH", &format!("/api/bots/{bot}"), Some(&json!({ "browser": true }).to_string()), &[]).await;
+
+    call(&s, &key, "browser_open", json!({ "url": base })).await.unwrap();
+    let (failed, said) = call(&s, &key, "browser_login", json!({})).await.unwrap();
+    assert!(!failed && said.contains("The username ayse@example.com and its password were typed."), "{said}");
+    assert!(!said.contains("bw-Sifresi-7"), "{said}");
+    assert_eq!(seen.lock().unwrap()[0]["pw"], "bw-Sifresi-7");
+
+    // The manager's authenticator setup makes the code.
+    call(&s, &key, "browser_open", json!({ "url": format!("{base}/code") })).await.unwrap();
+    let (failed, said) = call(&s, &key, "browser_code", json!({})).await.unwrap();
+    assert!(!failed && said.contains("Code accepted ••••••"), "{said}");
+
+    // Nothing of it was kept in the vault.
+    let (_, listed) = s.http("GET", "/api/vault/logins", None, &[]).await;
+    assert_eq!(serde_json::from_str::<Value>(&listed).unwrap()["logins"], json!([]), "{listed}");
+    s.shutdown().await;
+}

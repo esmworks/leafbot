@@ -248,6 +248,9 @@ pub enum Loaded {
     VaultCardSaved(protocol::PaymentCardList),
     VaultApis(protocol::ApiDocumentList),
     VaultApiSaved(protocol::ApiDocumentList),
+    VaultManagers(protocol::PasswordManagerList),
+    /// The list after a manager was connected, and why it was refused when it was.
+    VaultManagerSaved(protocol::PasswordManagerList, Option<String>),
     /// The sign-ins after one was kept: the form closes.
     VaultLoginSaved(protocol::VaultLogins),
     /// A passwords file read for the vault: its name, its text, and what it would bring.
@@ -455,6 +458,8 @@ impl Host {
             Loaded::VaultCardSaved(list) => self.vault_card_saved(list),
             Loaded::VaultApis(list) => self.settings.connect.apis.list = Some(list),
             Loaded::VaultApiSaved(list) => self.vault_api_saved(list),
+            Loaded::VaultManagers(list) => self.settings.connect.managers.list = Some(list),
+            Loaded::VaultManagerSaved(list, refused) => self.vault_manager_saved(list, refused),
             Loaded::VaultLoginSaved(list) => self.vault_login_saved(list),
             Loaded::VaultImportPreview(name, csv, preview) => self.vault_import_preview(name, csv, preview),
             Loaded::VaultImportFailed(why) => self.vault_import_failed(why),

@@ -51,6 +51,8 @@ pub mod leafbot_import;
 pub use i18n::Locale;
 pub mod mcp;
 pub mod meetings;
+pub mod password_manager_drivers;
+pub mod password_managers;
 pub mod payment_cards;
 pub mod threads;
 pub mod mcp_client;
@@ -231,6 +233,8 @@ pub struct App {
     pub sign_ins: subscriptions::SignIns,
     /// The Leaf Bot backup an app sent and the last import of one.
     pub leafbot_imports: leafbot_import::Imports,
+    /// The password managers' programs and their lists read lately.
+    pub managers: password_managers::Managers,
 }
 
 impl App {
@@ -308,6 +312,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         connections,
         locales: Default::default(),
         push: Default::default(),
+        managers: Default::default(),
         browsers: Default::default(),
         computers: Default::default(),
         exits: Default::default(),

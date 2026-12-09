@@ -1,6 +1,8 @@
 //! What the server tests share: a server on a free port with the script engine, plain HTTP and the feed.
 #![allow(dead_code)]
 
+pub mod managers;
+
 use futures_util::{SinkExt, StreamExt};
 use protocol::{ChatMessage, Part, ServerMsg};
 use std::net::SocketAddr;

@@ -5134,6 +5134,119 @@ public struct NewApiDocument: Codable, Sendable, Equatable {
     }
 }
 
+public struct PasswordManagerList: Codable, Sendable, Equatable {
+    public var managers: [PasswordManager]
+
+    public init(managers: [PasswordManager]) {
+        self.managers = managers
+    }
+}
+
+public struct PasswordManager: Codable, Sendable, Equatable {
+    public var id: String
+    public var kind: PasswordManagerKind
+    /// The folder (Bitwarden) or vault (Proton Pass) read; empty for all a Proton Pass token sees.
+    public var scope: String
+    /// A Bitwarden server of the person's own, or the EU one.
+    public var server: String?
+    /// How many logins the last read found.
+    public var count: UInt32
+    public var problem: PasswordManagerProblem?
+    public var readAt: Int64?
+    public var createdAt: Int64
+
+    public init(id: String, kind: PasswordManagerKind, scope: String, server: String? = nil, count: UInt32, problem: PasswordManagerProblem? = nil, readAt: Int64? = nil, createdAt: Int64) {
+        self.id = id
+        self.kind = kind
+        self.scope = scope
+        self.server = server
+        self.count = count
+        self.problem = problem
+        self.readAt = readAt
+        self.createdAt = createdAt
+    }
+}
+
+public enum PasswordManagerKind: Codable, Sendable, Equatable {
+    case bitwarden
+    case protonPass
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "bitwarden": self = .bitwarden
+        case "protonPass": self = .protonPass
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .bitwarden: try c.encode("bitwarden")
+        case .protonPass: try c.encode("protonPass")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// Why a manager could not be read last time.
+public enum PasswordManagerProblem: Codable, Sendable, Equatable {
+    case failed
+    case auth
+    case scope
+    case noCli
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "failed": self = .failed
+        case "auth": self = .auth
+        case "scope": self = .scope
+        case "noCli": self = .noCli
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .failed: try c.encode("failed")
+        case .auth: try c.encode("auth")
+        case .scope: try c.encode("scope")
+        case .noCli: try c.encode("noCli")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `POST /api/vault/managers`: connects a manager. It is read once first; nothing is kept when that fails.
+public struct NewPasswordManager: Codable, Sendable, Equatable {
+    public var kind: PasswordManagerKind
+    public var scope: String?
+    public var server: String?
+    /// Proton Pass's personal access token.
+    public var token: String?
+    /// Bitwarden's API key and master password.
+    public var clientId: String?
+    public var clientSecret: String?
+    public var password: String?
+
+    public init(kind: PasswordManagerKind, scope: String? = nil, server: String? = nil, token: String? = nil, clientId: String? = nil, clientSecret: String? = nil, password: String? = nil) {
+        self.kind = kind
+        self.scope = scope
+        self.server = server
+        self.token = token
+        self.clientId = clientId
+        self.clientSecret = clientSecret
+        self.password = password
+    }
+}
+
 /// `PUT /api/import/leafbot/file`: a backup of the earlier Leaf Bot app, kept for the import that names it.
 public struct LeafbotUpload: Codable, Sendable, Equatable {
     public var upload: String

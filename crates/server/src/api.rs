@@ -175,6 +175,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/account/invites/{invite}", axum::routing::delete(revoke_invite))
         .route("/api/account/members/{person}", axum::routing::patch(set_member_role).delete(remove_member))
         .route(protocol::WS_PATH, get(ws))
+        .merge(crate::password_managers::routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), authenticate));
     Router::new()
         .route("/api/health", get(health))

@@ -973,6 +973,23 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/vault/apis/{id}")))).await
     }
 
+    pub async fn vault_managers(&self) -> anyhow::Result<protocol::PasswordManagerList> {
+        self.call(self.http.get(self.url("/api/vault/managers"))).await
+    }
+
+    /// Connects a password manager; the server reads it once first and keeps nothing when that fails.
+    pub async fn save_vault_manager(&self, new: &protocol::NewPasswordManager) -> anyhow::Result<protocol::PasswordManager> {
+        self.call(self.http.post(self.url("/api/vault/managers")).json(new)).await
+    }
+
+    pub async fn refresh_vault_manager(&self, id: &str) -> anyhow::Result<protocol::PasswordManager> {
+        self.call(self.http.post(self.url(&format!("/api/vault/managers/{id}/refresh")))).await
+    }
+
+    pub async fn delete_vault_manager(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/vault/managers/{id}")))).await
+    }
+
     /// Reads a passwords file (CSV) for the vault: what would come in and what not, kept only with `apply`.
     pub async fn import_vault_logins(&self, input: &protocol::VaultImport) -> anyhow::Result<protocol::VaultImportResult> {
         self.call(self.http.post(self.url("/api/vault/logins/import")).json(input)).await
