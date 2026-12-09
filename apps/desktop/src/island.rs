@@ -162,7 +162,7 @@ pub fn install(app: &mut rune::App<Host>) {
         ..Default::default()
     });
     let state = Island::new(Some(app.handle()), crate::now_ms());
-    let handle = app.overlay(spec.poll(poll).on_key(on_key).on_focus(on_focus), state);
+    let handle = app.overlay(spec.poll(poll).on_key(on_key), state);
     HANDLE.with_borrow_mut(|h| *h = Some(handle));
 }
 
@@ -496,14 +496,6 @@ fn poll(st: &mut Island, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The person went on elsewhere after writing in the open card: it folds rather than stay over the menu bar.
-fn on_focus(st: &mut Island, focused: bool, tx: &mut Tx) {
-    if !focused && st.mode == Mode::Open {
-        st.fold();
-        tx.instant();
-    }
-}
-
 fn on_key(st: &mut Island, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.key == Key::Escape && matches!(st.mode, Mode::Open | Mode::Workers) {
         st.fold();
@@ -816,7 +808,6 @@ fn words_box(st: &Island, at: usize) -> El {
         .fill(white(0.08))
         .border(1.0, white(0.14))
         .child(input.grow(1.0))
-        .on_press_tx(|_: &mut Island, _: &mut Tx| with_handle(|h| h.request_keys()))
 }
 
 fn workers(f: &Feed) -> El {
