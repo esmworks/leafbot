@@ -107,11 +107,18 @@ struct BotRail: ViewModifier {
                     .allowsHitTesting(shown)
             }
             .overlay(alignment: .trailing) {
+                // The strip too stays in place and slides off the edge, taking touches only while open: removed, it
+                // would take them for as long as it slid out.
                 if enabled {
-                    if shown {
-                        strip.transition(.move(edge: .trailing))
-                    } else {
+                    ZStack(alignment: .trailing) {
                         handle
+                            .opacity(shown ? 0 : 1)
+                            .allowsHitTesting(!shown)
+                            .accessibilityHidden(shown)
+                        strip
+                            .offset(x: shown ? 0 : Self.width + 32)
+                            .allowsHitTesting(shown)
+                            .accessibilityHidden(!shown)
                     }
                 }
             }
