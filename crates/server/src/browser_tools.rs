@@ -79,6 +79,7 @@ pub fn tools(local: bool) -> Vec<Tool> {
     .chain(crate::browser_steps::tools())
     .chain(crate::browser_tabs::tools())
     .chain(crate::browser_login::tools())
+    .chain(crate::browser_contact::tools())
     .collect()
 }
 

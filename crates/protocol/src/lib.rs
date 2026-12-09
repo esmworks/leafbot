@@ -1753,6 +1753,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<NewVaultLogin>();
     generator.subschema_for::<VaultImport>();
     generator.subschema_for::<VaultImportResult>();
+    generator.subschema_for::<ContactList>();
+    generator.subschema_for::<NewContactDetails>();
     generator.subschema_for::<LeafbotUpload>();
     generator.subschema_for::<StartLeafbotImport>();
     generator.subschema_for::<LeafbotImport>();
@@ -1799,6 +1801,7 @@ pub fn schema() -> serde_json::Value {
 pub mod account;
 pub mod ai_account;
 pub mod computer;
+pub mod contacts;
 pub mod library;
 pub mod plan;
 pub mod spaces;
@@ -1808,6 +1811,7 @@ pub mod vault_import;
 pub mod whatsapp;
 
 pub use ai_account::{AiAccount, DEFAULT_ACCOUNT, EditAiAccount, NewAiAccount};
+pub use contacts::{ContactDetails, ContactList, ContactParts, NewContactDetails};
 pub use computer::{ComputerControl, ComputerPhase, ComputerState};
 pub use library::{Library, LibraryItem, LibraryKind};
 pub use vault_import::{VaultImport, VaultImportAdd, VaultImportReason, VaultImportResult, VaultImportSkip};

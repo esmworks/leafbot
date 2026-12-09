@@ -242,6 +242,8 @@ pub enum Loaded {
     /// The keys after one was kept: the form closes.
     VaultKeyAdded(protocol::VaultKeys),
     VaultLogins(protocol::VaultLogins),
+    VaultContacts(protocol::ContactList),
+    VaultContactSaved(protocol::ContactList),
     /// The sign-ins after one was kept: the form closes.
     VaultLoginSaved(protocol::VaultLogins),
     /// A passwords file read for the vault: its name, its text, and what it would bring.
@@ -443,6 +445,8 @@ impl Host {
             }
             Loaded::Vault(keys) => self.settings.connect.keys = Some(keys),
             Loaded::VaultLogins(list) => self.settings.connect.logins.list = Some(list),
+            Loaded::VaultContacts(list) => self.settings.connect.contacts.list = Some(list),
+            Loaded::VaultContactSaved(list) => self.vault_contact_saved(list),
             Loaded::VaultLoginSaved(list) => self.vault_login_saved(list),
             Loaded::VaultImportPreview(name, csv, preview) => self.vault_import_preview(name, csv, preview),
             Loaded::VaultImportFailed(why) => self.vault_import_failed(why),

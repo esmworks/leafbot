@@ -46,6 +46,8 @@ pub struct Connect {
     pub key_editing: Option<protocol::VaultKey>,
     /// The website sign-ins beside the keys (`vault_logins`).
     pub logins: crate::vault_logins::Logins,
+    /// The contact details a bot fills into forms (`vault_contacts`).
+    pub contacts: crate::vault_contacts::Contacts,
 }
 
 fn status_words(c: &protocol::Connection) -> String {
@@ -241,6 +243,7 @@ impl Host {
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Vault(api.vault_keys().await?)) });
         self.load_vault_logins();
+        self.load_vault_contacts();
     }
 
     fn add_connection(&mut self) {

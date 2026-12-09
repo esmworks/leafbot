@@ -546,6 +546,42 @@ pub async fn confirm(app: &App, caller: &Caller, question: &str, detail: &str, y
     })
 }
 
+/// What the person said to something a bot wants to do on a site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Allowed {
+    Once,
+    /// On this site from now on, without asking again.
+    Always,
+    No,
+    Expired,
+}
+
+/// Asks the person whether a bot may do something on a site, this once or from now on, on a card with three buttons.
+/// As with [`confirm`], only a button is a yes.
+pub async fn allow_on_site(app: &App, caller: &Caller, question: &str, detail: &str) -> anyhow::Result<Allowed> {
+    let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
+    let option = |id: &str, label: Key| CardOption { id: id.into(), label: Text::from(label).render(locale), ..Default::default() };
+    let spec = CardSpec::Question {
+        questions: vec![CardQuestion {
+            id: "allow".into(),
+            question: question.chars().take(QUESTION_MAX).collect(),
+            detail: Some(detail.chars().take(DETAIL_MAX).collect::<String>()).filter(|d| !d.is_empty()),
+            options: vec![option("once", Key::VaultAllowOnce), option("always", Key::VaultAllowAlways), option("no", Key::VaultDeny)],
+            multiple: false,
+            secret: false,
+        }],
+    };
+    Ok(match ask_here(app, caller, spec).await? {
+        Outcome::Answered(a) if a.text.is_none() => match a.values.iter().find(|v| v.id == "allow").and_then(|v| v.values.first()).map(String::as_str) {
+            Some("once") => Allowed::Once,
+            Some("always") => Allowed::Always,
+            _ => Allowed::No,
+        },
+        Outcome::Answered(_) | Outcome::Skipped => Allowed::No,
+        Outcome::Expired => Allowed::Expired,
+    })
+}
+
 /// Asks the person for a secret on a masked card; the secret comes back here only. `None` when they did not give it.
 pub async fn ask_secret(app: &App, caller: &Caller, question: &str, detail: &str) -> anyhow::Result<Option<String>> {
     let spec = CardSpec::Question {

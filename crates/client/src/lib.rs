@@ -930,6 +930,19 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/vault/logins/{id}")))).await
     }
 
+    /// The person's contact details in the vault, whole: only their owner reads them here.
+    pub async fn vault_contacts(&self) -> anyhow::Result<protocol::ContactList> {
+        self.call(self.http.get(self.url("/api/vault/contacts"))).await
+    }
+
+    pub async fn save_vault_contact(&self, new: &protocol::NewContactDetails) -> anyhow::Result<protocol::ContactDetails> {
+        self.call(self.http.post(self.url("/api/vault/contacts")).json(new)).await
+    }
+
+    pub async fn delete_vault_contact(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/vault/contacts/{id}")))).await
+    }
+
     /// Reads a passwords file (CSV) for the vault: what would come in and what not, kept only with `apply`.
     pub async fn import_vault_logins(&self, input: &protocol::VaultImport) -> anyhow::Result<protocol::VaultImportResult> {
         self.call(self.http.post(self.url("/api/vault/logins/import")).json(input)).await

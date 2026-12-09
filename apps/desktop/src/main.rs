@@ -24,7 +24,7 @@
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
 //! who is in the open one, and its members beside it; `--open computer` the open bot's computer filling the window;
 //! `--open server:<name>` (or `server:here`) moves to that server and `--open server-add:<link>` adds one;
-//! `--open connection-add:gmail`, `connection-add:<address>`, `key-add` and `login-add` open those forms, `login-import:<file>` the vault's import with that file read, `import:<backup>`
+//! `--open connection-add:gmail`, `connection-add:<address>`, `key-add`, `login-add` and `contact-add` open those forms, `login-import:<file>` the vault's import with that file read, `import:<backup>`
 //! the Leaf Bot import with that backup chosen, `link:<address>` opens a link as one from outside the app; `--open tool:meetings`,
 //! `meeting:<title>` and `meeting-new` show the meetings page, one meeting and the form for a new one; `--table <name>`
 //! with `--open bot:<name>` opens that table of the bot (`--table-edit` with its first cell open for writing), `--open tool:apps`
@@ -43,6 +43,7 @@ mod home_exit;
 mod connect;
 mod vault_import;
 mod vault_keys;
+mod vault_contacts;
 mod vault_logins;
 mod leafbot_import;
 mod links;
@@ -1191,7 +1192,7 @@ impl Host {
                 let f = &self.settings;
                 let tab = match f.tab {
                     panels::Tab::Connections => f.connect.list.is_some(),
-                    panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
+                    panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some() && f.connect.contacts.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
                     panels::Tab::WhatsApp => f.whatsapp.links.is_some(),
                     panels::Tab::Memory => f.memory.is_some() && self.voice.settings.is_some(),

@@ -170,7 +170,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
     }
 }
 
-async fn bot_name(app: &App, caller: &Caller) -> String {
+pub(crate) async fn bot_name(app: &App, caller: &Caller) -> String {
     app.hub.bot(&caller.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default()
 }
 
@@ -179,7 +179,7 @@ fn unix() -> u64 {
 }
 
 /// Where the page is, as the browser has it: the top frame's address and host.
-async fn here(s: &mut Session) -> anyhow::Result<(String, String)> {
+pub(crate) async fn here(s: &mut Session) -> anyhow::Result<(String, String)> {
     let tree = s.call("Page.getFrameTree", json!({})).await?;
     let url = tree.pointer("/frameTree/frame/url").and_then(Value::as_str).unwrap_or_default().to_owned();
     let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
@@ -187,7 +187,7 @@ async fn here(s: &mut Session) -> anyhow::Result<(String, String)> {
 }
 
 /// https, or plain http on the person's own machine.
-fn secure(url: &str) -> bool {
+pub(crate) fn secure(url: &str) -> bool {
     match url::Url::parse(url) {
         Ok(u) => u.scheme() == "https" || (u.scheme() == "http" && u.host_str().is_some_and(is_loopback)),
         Err(_) => false,
@@ -243,12 +243,12 @@ enum Kind {
 }
 
 /// The field of number `n`, as a handle of the browser's.
-async fn numbered(s: &mut Session, n: u64) -> anyhow::Result<String> {
+pub(crate) async fn numbered(s: &mut Session, n: u64) -> anyhow::Result<String> {
     found(s, &format!("return find({n});")).await?.with_context(|| crate::browser::gone(n))
 }
 
 /// The element a script gives, as a handle; none when it gives none.
-async fn found(s: &mut Session, body: &str) -> anyhow::Result<Option<String>> {
+pub(crate) async fn found(s: &mut Session, body: &str) -> anyhow::Result<Option<String>> {
     let r = s.evaluate(json!({ "expression": script(body) })).await?;
     Ok(r.pointer("/result/objectId").and_then(Value::as_str).map(str::to_owned))
 }
@@ -314,7 +314,7 @@ async fn check_field(s: &mut Session, field: &str, kind: Kind, site: &str) -> an
 }
 
 /// Types `text` into `field`, after making sure once more that the page is still on `site`.
-async fn type_into(s: &mut Session, field: &str, text: &str, site: &str) -> anyhow::Result<()> {
+pub(crate) async fn type_into(s: &mut Session, field: &str, text: &str, site: &str) -> anyhow::Result<()> {
     s.call("Runtime.callFunctionOn", json!({ "objectId": field, "functionDeclaration": "function () { this.scrollIntoView({ block: 'center' }); this.focus(); if (typeof this.select === 'function') this.select(); }" })).await?;
     let (url, host) = here(s).await?;
     if !secure(&url) || !site_has(site, &host) {
@@ -332,7 +332,7 @@ async fn press_enter(s: &mut Session) -> anyhow::Result<()> {
 }
 
 /// Presses Enter when asked, and gives what was done and the page afterwards.
-async fn finish(s: &mut Session, submit: bool, done: String) -> anyhow::Result<String> {
+pub(crate) async fn finish(s: &mut Session, submit: bool, done: String) -> anyhow::Result<String> {
     s.quiet().await?;
     if submit {
         press_enter(s).await?;

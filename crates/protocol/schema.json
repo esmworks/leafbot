@@ -7402,6 +7402,160 @@
       ],
       "description": "Why a line of the file is not brought in."
     },
+    "ContactList": {
+      "type": "object",
+      "properties": {
+        "contacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContactDetails"
+          }
+        }
+      },
+      "required": [
+        "contacts"
+      ]
+    },
+    "ContactDetails": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "What the person calls it; empty to go by the name in it."
+        },
+        "parts": {
+          "$ref": "#/$defs/ContactParts"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The sites it may be filled on without asking again.",
+          "default": []
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "lastUsedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "parts",
+        "createdAt"
+      ],
+      "description": "`GET /api/vault/contacts`: a record, whole, as its owner sees it."
+    },
+    "ContactParts": {
+      "type": "object",
+      "properties": {
+        "givenName": {
+          "type": "string",
+          "default": ""
+        },
+        "familyName": {
+          "type": "string",
+          "default": ""
+        },
+        "emails": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The main address first.",
+          "default": []
+        },
+        "phones": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The main number first.",
+          "default": []
+        },
+        "organization": {
+          "type": "string",
+          "default": ""
+        },
+        "address1": {
+          "type": "string",
+          "default": ""
+        },
+        "address2": {
+          "type": "string",
+          "default": ""
+        },
+        "city": {
+          "type": "string",
+          "default": ""
+        },
+        "region": {
+          "type": "string",
+          "description": "A state, province or county.",
+          "default": ""
+        },
+        "postalCode": {
+          "type": "string",
+          "default": ""
+        },
+        "country": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "description": "The parts of a record, each empty when not given."
+    },
+    "NewContactDetails": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "default": ""
+        },
+        "parts": {
+          "$ref": "#/$defs/ContactParts"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "forgetSites": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "parts"
+      ],
+      "description": "`POST /api/vault/contacts`: a new record, or with `id` the one it replaces; its agreed sites stay, less\n`forget_sites`."
+    },
     "LeafbotUpload": {
       "type": "object",
       "properties": {

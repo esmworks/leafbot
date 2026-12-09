@@ -4834,6 +4834,87 @@ public enum VaultImportReason: Codable, Sendable, Equatable {
     }
 }
 
+public struct ContactList: Codable, Sendable, Equatable {
+    public var contacts: [ContactDetails]
+
+    public init(contacts: [ContactDetails]) {
+        self.contacts = contacts
+    }
+}
+
+/// `GET /api/vault/contacts`: a record, whole, as its owner sees it.
+public struct ContactDetails: Codable, Sendable, Equatable {
+    public var id: String
+    /// What the person calls it; empty to go by the name in it.
+    public var label: String
+    public var parts: ContactParts
+    public var note: String?
+    /// The sites it may be filled on without asking again.
+    public var sites: [String]?
+    public var createdAt: Int64
+    public var lastUsedAt: Int64?
+
+    public init(id: String, label: String, parts: ContactParts, note: String? = nil, sites: [String]? = nil, createdAt: Int64, lastUsedAt: Int64? = nil) {
+        self.id = id
+        self.label = label
+        self.parts = parts
+        self.note = note
+        self.sites = sites
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+/// The parts of a record, each empty when not given.
+public struct ContactParts: Codable, Sendable, Equatable {
+    public var givenName: String?
+    public var familyName: String?
+    /// The main address first.
+    public var emails: [String]?
+    /// The main number first.
+    public var phones: [String]?
+    public var organization: String?
+    public var address1: String?
+    public var address2: String?
+    public var city: String?
+    /// A state, province or county.
+    public var region: String?
+    public var postalCode: String?
+    public var country: String?
+
+    public init(givenName: String? = nil, familyName: String? = nil, emails: [String]? = nil, phones: [String]? = nil, organization: String? = nil, address1: String? = nil, address2: String? = nil, city: String? = nil, region: String? = nil, postalCode: String? = nil, country: String? = nil) {
+        self.givenName = givenName
+        self.familyName = familyName
+        self.emails = emails
+        self.phones = phones
+        self.organization = organization
+        self.address1 = address1
+        self.address2 = address2
+        self.city = city
+        self.region = region
+        self.postalCode = postalCode
+        self.country = country
+    }
+}
+
+/// `POST /api/vault/contacts`: a new record, or with `id` the one it replaces; its agreed sites stay, less
+/// `forget_sites`.
+public struct NewContactDetails: Codable, Sendable, Equatable {
+    public var id: String?
+    public var label: String?
+    public var parts: ContactParts
+    public var note: String?
+    public var forgetSites: [String]?
+
+    public init(id: String? = nil, label: String? = nil, parts: ContactParts, note: String? = nil, forgetSites: [String]? = nil) {
+        self.id = id
+        self.label = label
+        self.parts = parts
+        self.note = note
+        self.forgetSites = forgetSites
+    }
+}
+
 /// `PUT /api/import/leafbot/file`: a backup of the earlier Leaf Bot app, kept for the import that names it.
 public struct LeafbotUpload: Codable, Sendable, Equatable {
     public var upload: String

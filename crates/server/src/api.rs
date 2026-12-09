@@ -121,6 +121,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/vault/keys/{key}", axum::routing::delete(delete_vault_key))
         .route("/api/vault/logins", get(vault_logins).post(new_vault_login))
         .route("/api/vault/logins/import", axum::routing::post(import_vault_logins))
+        .route("/api/vault/contacts", get(vault_contacts).post(save_vault_contact))
+        .route("/api/vault/contacts/{contact}", axum::routing::delete(delete_vault_contact))
         .route("/api/vault/logins/{login}", axum::routing::delete(delete_vault_login))
         .route("/api/import/leafbot/file", axum::routing::put(crate::leafbot_import::upload))
         .route("/api/import/leafbot", get(crate::leafbot_import::status).post(crate::leafbot_import::start))
@@ -2425,6 +2427,19 @@ async fn vault_logins(State(app): State<AppState>, axum::Extension(me): axum::Ex
 
 async fn new_vault_login(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewVaultLogin>) -> Result<Json<protocol::VaultLogin>, Failure> {
     Ok(Json(crate::vault_logins::add(&app, &me, body(b)?).await?))
+}
+
+async fn vault_contacts(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::ContactList>, Failure> {
+    Ok(Json(crate::contact_details::list(&app, &me).await?))
+}
+
+async fn save_vault_contact(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewContactDetails>) -> Result<Json<protocol::ContactDetails>, Failure> {
+    Ok(Json(crate::contact_details::save(&app, &me, body(b)?).await?))
+}
+
+async fn delete_vault_contact(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    crate::contact_details::delete(&app, &me, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn import_vault_logins(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::VaultImport>) -> Result<Json<protocol::VaultImportResult>, Failure> {
