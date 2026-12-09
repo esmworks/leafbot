@@ -15,7 +15,7 @@ use crate::routine_filter;
 use crate::routines::{COLUMNS, RUNNABLE, from_row};
 use crate::tables;
 use i18n::{Key, Text};
-use protocol::{BotTable, CalendarTrigger, CalendarWhen, EmailTrigger, Routine, RoutineSettings, SlackTrigger, TableTrigger};
+use protocol::{BotTable, CalendarTrigger, CalendarWhen, EmailTrigger, Routine, RoutineSettings, SlackTrigger, TableTrigger, WhatsAppTrigger};
 
 /// The most of an item's text a run is given.
 pub const TEXT_MAX: usize = 8000;
@@ -26,13 +26,15 @@ pub const MINUTES_MAX: u32 = 1440;
 pub const EMAIL_FIELDS: &[&str] = &["from", "to", "subject", "text"];
 pub const SLACK_FIELDS: &[&str] = &["from", "text"];
 pub const CALENDAR_FIELDS: &[&str] = &["title", "guest", "organizer", "description"];
+pub const WHATSAPP_FIELDS: &[&str] = &["from", "chat", "text"];
 
-/// The four triggers as they are kept: written trimmed, and a trigger of no use left out.
+/// The triggers as they are kept: written trimmed, and a trigger of no use left out.
 pub(crate) struct Kept {
     pub email: Option<EmailTrigger>,
     pub table: Option<TableTrigger>,
     pub slack: Option<SlackTrigger>,
     pub calendar: Option<CalendarTrigger>,
+    pub whatsapp: Option<WhatsAppTrigger>,
 }
 
 fn filter_of(filter: &str, known: Option<&[&str]>) -> Result<String, Error> {
@@ -89,7 +91,23 @@ pub(crate) fn checked(s: &RoutineSettings) -> Result<Kept, Error> {
         }
         None => None,
     };
-    Ok(Kept { email, table, slack, calendar })
+    let whatsapp = match &s.whatsapp {
+        Some(t) => {
+            let link = t.link.trim();
+            if link.is_empty() || link.len() > 64 {
+                return Err(Error::Refused(Key::RoutineTriggerWhatsapp.into()));
+            }
+            let chat = match t.chat.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                Some(c) => Some(crate::whatsapp::chats::address(c).ok_or_else(|| Error::Refused(Key::RoutineTriggerWhatsappChat.into()))?),
+                None => None,
+            };
+            // A group is never answered by itself, whatever was asked.
+            let answer = t.answer && !chat.as_deref().is_some_and(crate::whatsapp::chats::is_group);
+            Some(WhatsAppTrigger { link: link.to_owned(), chat, filter: filter_of(&t.filter, Some(WHATSAPP_FIELDS))?, answer })
+        }
+        None => None,
+    };
+    Ok(Kept { email, table, slack, calendar, whatsapp })
 }
 
 /// The table trigger's table is one of the person's and holds the columns its filter names.
@@ -99,9 +117,10 @@ pub(crate) async fn check_table(app: &App, owner: &str, trigger: &TableTrigger) 
     routine_filter::check(&trigger.filter, |f| names.iter().any(|n| n == f)).map_err(|why| Error::Refused(Text::with(Key::RoutineTriggerFilter, [("why", why)])))
 }
 
-/// The routines of everyone (or of `owner`) that are on and have `trigger` set (`email`, `table`, `slack`, `calendar`).
+/// The routines of everyone (or of `owner`) that are on and have `trigger` set (`email`, `table`, `slack`, `calendar`,
+/// `whatsapp`).
 pub(crate) async fn with(app: &App, trigger: &str, owner: Option<&str>) -> Vec<(String, Routine)> {
-    // `trigger` is one of four names written in this crate, never text from outside.
+    // `trigger` is one of the names written in this crate, never text from outside.
     let sql = format!(
         "SELECT {COLUMNS} FROM routines WHERE enabled = 1 AND {RUNNABLE} AND json_extract(settings, '$.{trigger}') IS NOT NULL AND (?1 IS NULL OR owner = ?1)"
     );
@@ -241,6 +260,7 @@ pub(crate) async fn saved(app: &App, routine: &Routine, was_watching_mail: bool)
     if routine.settings.calendar.is_none() {
         forget(app, &routine.id, "problem:calendar").await;
     }
+    crate::routine_whatsapp::saved(app, routine).await;
 }
 
 /// `text` cut to what a run is given.
@@ -313,14 +333,22 @@ pub async fn slack_message(app: &App, routines: &[(String, Routine)], post: &Sla
 pub struct Polled {
     mail: i64,
     calendar: i64,
+    whatsapp: i64,
 }
 
-/// Looks for mail every [`crate::routine_mail::EVERY`] and at events every [`crate::routine_calendar::EVERY`], and
-/// forgets old keys; called from the scheduler's loop, which wakes at least once a minute.
+/// Looks for mail every [`crate::routine_mail::EVERY`], at events every [`crate::routine_calendar::EVERY`] and at
+/// quiet WhatsApp chats as often as the loop comes, and forgets old keys; called from the scheduler's loop, which wakes
+/// at least once a minute.
 pub async fn poll_due(app: &App, polled: &mut Polled, now: i64) {
     if now - polled.mail >= crate::routine_mail::EVERY {
         polled.mail = now;
         crate::routine_mail::poll(app, now).await;
+    }
+    // Kept messages are in the server already: looking costs a query, so it is done every time a chat may have gone
+    // quiet.
+    if now - polled.whatsapp >= crate::routine_whatsapp::QUIET / 2 {
+        polled.whatsapp = now;
+        crate::routine_whatsapp::poll(app, now).await;
     }
     if now - polled.calendar >= crate::routine_calendar::EVERY {
         polled.calendar = now;
@@ -332,7 +360,7 @@ pub async fn poll_due(app: &App, polled: &mut Polled, now: i64) {
 /// Forgets the keys of items older than [`KEEP_DAYS`]; the bookkeeping keys stay.
 pub async fn prune(app: &App, now: i64) {
     let done = sqlx::query(
-        "DELETE FROM routine_events WHERE at < ? AND (key LIKE 'mail:%' OR key LIKE 'table:%' OR key LIKE 'slackmsg:%' OR key LIKE 'calendar:%')",
+        "DELETE FROM routine_events WHERE at < ? AND (key LIKE 'mail:%' OR key LIKE 'table:%' OR key LIKE 'slackmsg:%' OR key LIKE 'calendar:%' OR key LIKE 'wa:%')",
     )
     .bind(now - KEEP_DAYS * 86_400_000)
     .execute(&mut *app.hub.writer().await)

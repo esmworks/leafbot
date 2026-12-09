@@ -1425,8 +1425,10 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var slack: SlackTrigger?
     /// It also runs shortly before or after an event of the person's primary Google Calendar.
     public var calendar: CalendarTrigger?
+    /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
+    public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1440,6 +1442,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.table = table
         self.slack = slack
         self.calendar = calendar
+        self.whatsapp = whatsapp
     }
 }
 
@@ -1579,6 +1582,28 @@ public enum CalendarWhen: Codable, Sendable, Equatable {
         case .after: try c.encode("after")
         case .unknown(let s): try c.encode(s)
         }
+    }
+}
+
+/// New WhatsApp messages as the trigger: a run starts once a chat the link reads has been quiet a little while after
+/// them, and is given the messages that came since its last run for that chat. The filter's fields are `from` (the
+/// sender's number or name), `chat` (the chat's number, address or name) and `text`.
+public struct WhatsAppTrigger: Codable, Sendable, Equatable {
+    /// The link's id.
+    public var link: String
+    /// One chat (a number, or a group's address ending `@g.us`); none for every direct chat the link reads. A group
+    /// starts a run only when it is named here.
+    public var chat: String?
+    public var filter: String?
+    /// The run may answer the direct chat that started it without the person pressing Send, at most a few messages an
+    /// hour; anything else it writes waits as a draft. Never a group.
+    public var answer: Bool?
+
+    public init(link: String, chat: String? = nil, filter: String? = nil, answer: Bool? = nil) {
+        self.link = link
+        self.chat = chat
+        self.filter = filter
+        self.answer = answer
     }
 }
 
@@ -5308,8 +5333,10 @@ public struct BotShares: Codable, Sendable, Equatable {
     }
 }
 
-/// `GET /api/whatsapp`: the person's link.
+/// One linked account.
 public struct WhatsAppStatus: Codable, Sendable, Equatable {
+    /// The link's id; empty when the person has none.
+    public var id: String?
     public var state: WhatsAppState
     /// What the QR code holds while `linking`; it changes every minute or so, so a client reads the status again.
     public var qr: String?
@@ -5324,8 +5351,12 @@ public struct WhatsAppStatus: Codable, Sendable, Equatable {
     /// Why the link stopped or did not finish: `expired`, `loggedOut`, `unreachable`, `banned`, `outdated`,
     /// `replaced` or `failed`; none while it works.
     public var error: String?
+    public var reads: WhatsAppReads?
+    /// Drafts of this link waiting for the person to send them.
+    public var drafts: UInt32?
 
-    public init(state: WhatsAppState, qr: String? = nil, pairCode: String? = nil, linkUntil: Int64? = nil, number: String? = nil, name: String? = nil, error: String? = nil) {
+    public init(id: String? = nil, state: WhatsAppState, qr: String? = nil, pairCode: String? = nil, linkUntil: Int64? = nil, number: String? = nil, name: String? = nil, error: String? = nil, reads: WhatsAppReads? = nil, drafts: UInt32? = nil) {
+        self.id = id
         self.state = state
         self.qr = qr
         self.pairCode = pairCode
@@ -5333,10 +5364,12 @@ public struct WhatsAppStatus: Codable, Sendable, Equatable {
         self.number = number
         self.name = name
         self.error = error
+        self.reads = reads
+        self.drafts = drafts
     }
 }
 
-/// Where the link stands.
+/// Where a link stands.
 public enum WhatsAppState: Codable, Sendable, Equatable {
     case connected
     case off
@@ -5371,7 +5404,37 @@ public enum WhatsAppState: Codable, Sendable, Equatable {
     }
 }
 
-/// `POST /api/whatsapp/link`: starts linking a device, in place of the one linked now once the new one is used.
+/// Which chats a link reads and keeps. Groups are read only once picked, whatever this says.
+public enum WhatsAppReads: Codable, Sendable, Equatable {
+    case none
+    case all
+    case chosen
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "none": self = .none
+        case "all": self = .all
+        case "chosen": self = .chosen
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .none: try c.encode("none")
+        case .all: try c.encode("all")
+        case .chosen: try c.encode("chosen")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `POST /api/whatsapp/links` (a new account) and `POST /api/whatsapp/links/{id}/link` (the same account again, in
+/// place of the device linked now once the new one is used).
 public struct LinkWhatsApp: Codable, Sendable, Equatable {
     /// The number of the account to link, with the country code: then a pairing code is shown too, for a phone that
     /// cannot scan the screen the QR code is on.
@@ -5379,5 +5442,166 @@ public struct LinkWhatsApp: Codable, Sendable, Equatable {
 
     public init(phone: String? = nil) {
         self.phone = phone
+    }
+}
+
+/// `GET /api/whatsapp`: the person's linked accounts, oldest first.
+public struct WhatsAppLinks: Codable, Sendable, Equatable {
+    public var links: [WhatsAppStatus]
+
+    public init(links: [WhatsAppStatus]) {
+        self.links = links
+    }
+}
+
+/// `PATCH /api/whatsapp/links/{id}`: what the link reads.
+public struct UpdateWhatsApp: Codable, Sendable, Equatable {
+    public var reads: WhatsAppReads?
+
+    public init(reads: WhatsAppReads? = nil) {
+        self.reads = reads
+    }
+}
+
+/// `GET /api/whatsapp/links/{id}/chats`: the link's chats (groups among them), newest first, `q` narrowing them by
+/// name or number.
+public struct WhatsAppChats: Codable, Sendable, Equatable {
+    public var chats: [WhatsAppChat]
+
+    public init(chats: [WhatsAppChat]) {
+        self.chats = chats
+    }
+}
+
+/// A chat of a link.
+public struct WhatsAppChat: Codable, Sendable, Equatable {
+    /// The other side's number (digits with the country code), or the chat's WhatsApp address: a group's ends `@g.us`.
+    public var chat: String
+    public var group: Bool?
+    public var name: String?
+    /// What the person set; none follows the link's `reads`.
+    public var rule: WhatsAppRule?
+    /// Whether the link reads it now.
+    public var read: Bool
+    /// When its newest kept message came, in Unix milliseconds.
+    public var lastAt: Int64?
+
+    public init(chat: String, group: Bool? = nil, name: String? = nil, rule: WhatsAppRule? = nil, read: Bool, lastAt: Int64? = nil) {
+        self.chat = chat
+        self.group = group
+        self.name = name
+        self.rule = rule
+        self.read = read
+        self.lastAt = lastAt
+    }
+}
+
+/// What the person set for one chat.
+public enum WhatsAppRule: Codable, Sendable, Equatable {
+    case read
+    case skip
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "read": self = .read
+        case "skip": self = .skip
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .read: try c.encode("read")
+        case .skip: try c.encode("skip")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `PUT /api/whatsapp/links/{id}/chats`: sets what one chat does, naming it by its number or address (a number need
+/// not have written yet, so a chat can be set aside before its first message).
+public struct SetWhatsAppChat: Codable, Sendable, Equatable {
+    public var chat: String
+    /// None goes back to following the link's `reads`.
+    public var rule: WhatsAppRule?
+
+    public init(chat: String, rule: WhatsAppRule? = nil) {
+        self.chat = chat
+        self.rule = rule
+    }
+}
+
+/// `GET /api/whatsapp/drafts`: the drafts waiting for the person, newest first.
+public struct WhatsAppDrafts: Codable, Sendable, Equatable {
+    public var drafts: [WhatsAppDraft]
+
+    public init(drafts: [WhatsAppDraft]) {
+        self.drafts = drafts
+    }
+}
+
+/// A message a bot wrote to send from a link.
+public struct WhatsAppDraft: Codable, Sendable, Equatable {
+    public var id: String
+    public var link: String
+    public var chat: String
+    /// The chat's name, when known.
+    public var chatName: String?
+    public var text: String
+    /// The bot that wrote it.
+    public var bot: String?
+    public var state: WhatsAppDraftState
+    public var error: String?
+    public var createdAt: Int64
+
+    public init(id: String, link: String, chat: String, chatName: String? = nil, text: String, bot: String? = nil, state: WhatsAppDraftState, error: String? = nil, createdAt: Int64) {
+        self.id = id
+        self.link = link
+        self.chat = chat
+        self.chatName = chatName
+        self.text = text
+        self.bot = bot
+        self.state = state
+        self.error = error
+        self.createdAt = createdAt
+    }
+}
+
+/// Where a draft stands.
+public enum WhatsAppDraftState: Codable, Sendable, Equatable {
+    case sending
+    case sent
+    case failed
+    case draft
+    case dropped
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "sending": self = .sending
+        case "sent": self = .sent
+        case "failed": self = .failed
+        case "draft": self = .draft
+        case "dropped": self = .dropped
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .sending: try c.encode("sending")
+        case .sent: try c.encode("sent")
+        case .failed: try c.encode("failed")
+        case .draft: try c.encode("draft")
+        case .dropped: try c.encode("dropped")
+        case .unknown(let s): try c.encode(s)
+        }
     }
 }

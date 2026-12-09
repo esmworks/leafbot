@@ -336,6 +336,7 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         table: triggers.table,
         slack: triggers.slack,
         calendar: triggers.calendar,
+        whatsapp: triggers.whatsapp,
     })
 }
 
@@ -534,6 +535,9 @@ pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutin
     if let Some(t) = &settings.table {
         crate::routine_triggers::check_table(app, owner, t).await?;
     }
+    if let Some(t) = &settings.whatsapp {
+        crate::routine_whatsapp::check(app, owner, t).await?;
+    }
     let layout = checked_layout(new.layout.clone().unwrap_or_default())?;
     let notes = checked_notes(new.notes.clone().unwrap_or_default())?;
     let enabled = new.enabled.unwrap_or(true);
@@ -616,6 +620,10 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
         // A table that was checked when it was chosen may be gone later; only a new choice is checked again.
         if let Some(t) = settings.table.as_ref().filter(|t| old_table.as_ref() != Some(*t)) {
             crate::routine_triggers::check_table(app, owner, t).await?;
+        }
+        // The link is checked again on every change: one the person unlinked must not stay watched.
+        if let Some(t) = &settings.whatsapp {
+            crate::routine_whatsapp::check(app, owner, t).await?;
         }
         routine.settings = settings;
     }

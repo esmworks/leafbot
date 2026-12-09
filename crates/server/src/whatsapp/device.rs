@@ -1,7 +1,7 @@
-//! The linked device itself, on the WhatsApp library: what it tells is turned into the few events the link follows,
-//! and every message it gets is left unread.
+//! The linked device itself, on the WhatsApp library: what it tells is turned into the few events the link follows, and
+//! each message it gets into an [`Incoming`] the inbox decides about. Nothing is marked read on the phone.
 
-use super::{Event, Library, Session};
+use super::{Attachment, Event, Incoming, Library, Session};
 use async_trait::async_trait;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -9,11 +9,13 @@ use tokio::sync::mpsc;
 use whatsapp_rust::bot::{Bot, BotHandle};
 use whatsapp_rust::features::PresencePolicy;
 use whatsapp_rust::pair_code::PairCodeOptions;
-use whatsapp_rust::types::events::Event as WaEvent;
+use whatsapp_rust::types::events::{Event as WaEvent, InboundMessage};
+use whatsapp_rust::wacore::proto_helpers::MessageExt;
 use whatsapp_rust::wacore::store::DevicePropsOverride;
+use whatsapp_rust::waproto::whatsapp as wa;
 use whatsapp_rust::waproto::whatsapp::device_props::PlatformType;
-use whatsapp_rust::Client;
 use whatsapp_rust::store::SqliteStore;
+use whatsapp_rust::{Client, Jid, Server};
 
 /// How long a device may take to close before it is ended as it is.
 const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -23,23 +25,39 @@ pub struct Real;
 
 #[async_trait]
 impl Library for Real {
-    async fn start(&self, store: &Path, phone: Option<String>, events: mpsc::UnboundedSender<Event>) -> anyhow::Result<Arc<dyn Session>> {
+    async fn start(
+        &self,
+        store: &Path,
+        phone: Option<String>,
+        events: mpsc::UnboundedSender<Event>,
+        messages: mpsc::UnboundedSender<Incoming>,
+    ) -> anyhow::Result<Arc<dyn Session>> {
         let path = store.to_str().ok_or_else(|| anyhow::anyhow!("the data folder's path is not UTF-8"))?;
         let backend = SqliteStore::open(path).await.map_err(|e| anyhow::anyhow!("cannot open the WhatsApp keys: {e}"))?;
         let mut builder = Bot::builder()
             .with_backend(backend)
             // An online device is taken as where the person reads, and the phone stops being notified.
             .with_presence_policy(PresencePolicy::Manual)
-            // The phone's chat history is not wanted: nothing here reads chats.
+            // The phone's chat history is not wanted: only what comes after the person chose what to read is kept.
             .skip_history_sync()
             // How the device is named in the phone's Linked devices.
             .with_device_props(DevicePropsOverride::new().with_os("Leaf Bot").with_platform_type(PlatformType::Chrome))
-            .on_event(move |event, _client| {
+            .on_event(move |event, client| {
                 let told = told(&event);
+                let batch = match event.as_ref() {
+                    WaEvent::Messages(batch) => Some(batch.messages.clone()),
+                    _ => None,
+                };
                 let events = events.clone();
+                let messages = messages.clone();
                 async move {
                     if let Some(e) = told {
                         let _ = events.send(e);
+                    }
+                    for m in batch.iter().flat_map(|b| b.iter()) {
+                        if let Some(incoming) = incoming(&client, m).await {
+                            let _ = messages.send(incoming);
+                        }
                     }
                 }
             });
@@ -53,7 +71,7 @@ impl Library for Real {
     }
 }
 
-/// What the link follows of what the library tells; the rest (messages among it) is let go.
+/// What the link follows of what the library tells; the rest (messages among it) is let go here.
 fn told(event: &WaEvent) -> Option<Event> {
     Some(match event {
         WaEvent::PairingQrCode(qr) => Event::Qr(qr.code.clone()),
@@ -73,6 +91,100 @@ fn told(event: &WaEvent) -> Option<Event> {
     })
 }
 
+/// A person's address as the server keeps it: the number's digits when WhatsApp gives it, else the address itself.
+/// WhatsApp may name one person by a number or by a hidden id (a LID), so a LID is looked up first: a rule set for a
+/// number must hold whichever way the person's messages come.
+async fn person_address(client: &Client, jid: &Jid, alternative: Option<&Jid>) -> String {
+    if jid.server.is_pn_family() {
+        return jid.user_base().to_owned();
+    }
+    if let Some(alt) = alternative.filter(|a| a.server.is_pn_family()) {
+        return alt.user_base().to_owned();
+    }
+    if jid.server.is_lid_family()
+        && let Ok(Some(entry)) = client.get_lid_pn_entry(&jid.to_non_ad()).await
+    {
+        return entry.phone_number.to_string();
+    }
+    jid.to_non_ad_string()
+}
+
+/// A message as the inbox takes it, or none for what is not a chat's message: statuses, channels, broadcast lists,
+/// reactions, receipts and other protocol traffic.
+async fn incoming(client: &Arc<Client>, m: &InboundMessage) -> Option<Incoming> {
+    let info = &m.info;
+    let source = &info.source;
+    if info.is_status_stanza || matches!(source.chat.server, Server::Broadcast | Server::Newsletter) {
+        return None;
+    }
+    let group = source.chat.server == Server::Group;
+    let chat = if group {
+        source.chat.to_non_ad_string()
+    } else if source.chat.server.is_pn_family() || source.chat.server.is_lid_family() {
+        // The other side of a direct chat; a message of the account's own names it in `recipient_alt`.
+        let alt = if source.is_from_me { source.recipient_alt.as_ref() } else { source.sender_alt.as_ref() };
+        person_address(client, &source.chat, alt).await
+    } else {
+        return None;
+    };
+    let sender = if source.is_from_me { None } else { Some(person_address(client, &source.sender, source.sender_alt.as_ref()).await) };
+    let base = m.message.get_base_message();
+    let text = base.text_content().or_else(|| base.get_caption()).unwrap_or_default().to_owned();
+    let quoted = base.extended_text_message.as_option().and_then(|e| e.context_info.as_option()).and_then(|c| c.stanza_id.clone());
+    let file = attachment(client, base, info.id.as_ref());
+    if text.trim().is_empty() && file.is_none() {
+        return None;
+    }
+    Some(Incoming {
+        chat,
+        group,
+        id: info.id.to_string(),
+        sender: sender.filter(|s| s.bytes().all(|b| b.is_ascii_digit())),
+        sender_name: info.push_name.to_string(),
+        from_me: source.is_from_me,
+        at: info.timestamp.as_millis(),
+        text,
+        quoted,
+        file,
+    })
+}
+
+/// The file a message carries, fetched only when the inbox wants it.
+fn attachment(client: &Arc<Client>, base: &wa::Message, id: &str) -> Option<Attachment> {
+    let extension = |mime: Option<&str>| mime.and_then(|m| m.split(';').next()).and_then(|m| m.split('/').nth(1)).map(|e| e.trim().to_owned()).unwrap_or_else(|| "bin".into());
+    macro_rules! carried {
+        ($field:ident, $kind:literal, $name:expr) => {
+            if let Some(media) = base.$field.as_option() {
+                let media = media.clone();
+                let mime = media.mimetype.clone();
+                let name: Option<String> = $name(&media);
+                let name = name.unwrap_or_else(|| format!("{}-{id}.{}", $kind, extension(mime.as_deref())));
+                let size = media.file_length;
+                let client = client.clone();
+                return Some(Attachment {
+                    name,
+                    mime,
+                    size,
+                    fetch: Box::new(move || {
+                        Box::pin(async move { client.download(&media, Default::default()).await.map_err(|e| anyhow::anyhow!("cannot fetch the file: {e}")) })
+                    }),
+                });
+            }
+        };
+    }
+    carried!(document_message, "document", |d: &wa::message::DocumentMessage| d.file_name.clone().filter(|n| !n.trim().is_empty()));
+    carried!(image_message, "image", |_: &wa::message::ImageMessage| None);
+    carried!(audio_message, "audio", |_: &wa::message::AudioMessage| None);
+    carried!(video_message, "video", |_: &wa::message::VideoMessage| None);
+    None
+}
+
+/// An address as the server keeps it, as WhatsApp wants it.
+fn jid_of(chat: &str) -> anyhow::Result<Jid> {
+    let full = if chat.contains('@') { chat.to_owned() } else { format!("{chat}@s.whatsapp.net") };
+    full.parse().map_err(|e| anyhow::anyhow!("not a WhatsApp address: {e}"))
+}
+
 struct Running {
     client: Arc<Client>,
     handle: Mutex<Option<BotHandle>>,
@@ -90,6 +202,16 @@ impl Session for Running {
         let number = self.client.pn().map(|jid| jid.user.to_string()).filter(|n| !n.is_empty());
         let name = Some(self.client.push_name()).filter(|n| !n.trim().is_empty());
         (number, name)
+    }
+
+    async fn groups(&self) -> anyhow::Result<Vec<(String, Option<String>)>> {
+        let groups = self.client.groups().list_participating().await.map_err(|e| anyhow::anyhow!("cannot list the groups: {e}"))?;
+        Ok(groups.into_iter().map(|g| (g.id.to_non_ad_string(), g.subject)).collect())
+    }
+
+    async fn send_text(&self, chat: &str, text: &str) -> anyhow::Result<String> {
+        let sent = self.client.send_text(jid_of(chat)?, text).await.map_err(|e| anyhow::anyhow!("WhatsApp did not take the message: {e}"))?;
+        Ok(sent.message_id.to_string())
     }
 
     async fn logout(&self) {

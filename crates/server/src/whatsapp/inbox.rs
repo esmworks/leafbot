@@ -1,0 +1,324 @@
+//! The messages of the chats a link reads, kept for [`KEEP_DAYS`] so bots can read them and routines can start from
+//! them. A message of a chat the link does not read leaves no trace, not even the chat's name. A message that looks
+//! like a one-time code is kept without its words, so a code meant for the person never reaches a bot. A file is
+//! fetched only for a chat that is read, and kept beside the link's messages, apart from the device keys.
+//!
+//! Each running device has one task here that takes its messages in the order they came; it never waits on a link or
+//! an unlink, nor they on it. WhatsApp may hand the same message over twice, so a message is kept by its chat and id
+//! and a second copy is let go.
+
+use super::Incoming;
+use crate::App;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::mpsc;
+
+/// How long messages are kept, with their files.
+pub const KEEP_DAYS: i64 = 30;
+/// The most of a message's words kept.
+const TEXT_MAX: usize = 16_000;
+
+/// Takes one device's messages until it stops.
+pub async fn follow(app: Arc<App>, link: String, mut messages: mpsc::UnboundedReceiver<Incoming>) {
+    while let Some(m) = messages.recv().await {
+        if let Err(e) = take(&app, &link, m).await {
+            tracing::warn!("cannot keep a WhatsApp message: {e:#}");
+        }
+    }
+}
+
+/// What one-time codes come with. Only these: a product's, an order's or an account's code ("ürün kodu 1234") is
+/// business a bot must read.
+const CODE_PHRASES: &[&str] = &[
+    "doğrulama kod", "dogrulama kod", "onay kod", "giriş kod", "giris kod", "güvenlik kod", "guvenlik kod", "kodunuz", "tek kullanımlık",
+    "tek kullanimlik", "şifre", "sifre", "parola", "verification code", "security code", "login code", "your code", "one-time", "one time password",
+    "passcode", "otp",
+];
+
+/// Whether a message looks like a one-time code: a run of four to eight digits (`123 456` and `123-456` count as one)
+/// beside words codes come with.
+pub fn looks_like_code(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    if !CODE_PHRASES.iter().any(|w| lower.contains(w)) {
+        return false;
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut run = 0usize;
+    for (i, c) in chars.iter().enumerate() {
+        if c.is_ascii_digit() {
+            run += 1;
+            continue;
+        }
+        let joins = matches!(c, ' ' | '-') && run > 0 && chars.get(i + 1).is_some_and(char::is_ascii_digit);
+        if joins {
+            continue;
+        }
+        if (4..=8).contains(&run) {
+            return true;
+        }
+        run = 0;
+    }
+    (4..=8).contains(&run)
+}
+
+/// Keeps a message, if its chat is read.
+pub async fn take(app: &App, link: &str, m: Incoming) -> anyhow::Result<()> {
+    if !super::chats::reads(app, link, &m.chat).await? {
+        return note_writer(app, link, m).await;
+    }
+    let withheld = looks_like_code(&m.text);
+    let text: String = if withheld { String::new() } else { m.text.chars().take(TEXT_MAX).collect() };
+    // The other side's own name names a direct chat; a group keeps its subject.
+    let name = (!m.group && !m.from_me).then(|| m.sender_name.trim().to_owned()).filter(|n| !n.is_empty());
+    let file_name = m.file.as_ref().map(|f| f.name.clone());
+    let file_mime = m.file.as_ref().and_then(|f| f.mime.clone());
+    let kept = {
+        let mut w = app.hub.writer().await;
+        sqlx::query(
+            "INSERT INTO whatsapp_chats (link, chat, group_chat, name, last_at) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (link, chat) DO UPDATE SET name = COALESCE(excluded.name, name), last_at = MAX(COALESCE(last_at, 0), excluded.last_at)",
+        )
+        .bind(link)
+        .bind(&m.chat)
+        .bind(m.group)
+        .bind(&name)
+        .bind(m.at)
+        .execute(&mut *w)
+        .await?;
+        sqlx::query(
+            "INSERT OR IGNORE INTO whatsapp_messages (link, chat, id, sender, sender_name, from_me, at, text, withheld, quoted, file_name, file_mime)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(link)
+        .bind(&m.chat)
+        .bind(&m.id)
+        .bind(&m.sender)
+        .bind(Some(m.sender_name.trim()).filter(|n| !n.is_empty()))
+        .bind(m.from_me)
+        .bind(m.at)
+        .bind(&text)
+        .bind(withheld)
+        .bind(&m.quoted)
+        .bind(&file_name)
+        .bind(&file_mime)
+        .execute(&mut *w)
+        .await?
+        .rows_affected()
+            > 0
+    };
+    // A second copy of a message kept already brings nothing new.
+    if !kept {
+        return Ok(());
+    }
+    if let Some(file) = m.file {
+        let (stored, error) = match fetch(app, link, &m.id, file).await {
+            Ok(stored) => (Some(stored), None),
+            Err(why) => (None, Some(why)),
+        };
+        let mut w = app.hub.writer().await;
+        sqlx::query("UPDATE whatsapp_messages SET file = ?, file_error = ? WHERE link = ? AND chat = ? AND id = ?")
+            .bind(stored)
+            .bind(error)
+            .bind(link)
+            .bind(&m.chat)
+            .bind(&m.id)
+            .execute(&mut *w)
+            .await?;
+    }
+    Ok(())
+}
+
+/// A link that reads only chosen chats still lists who wrote, by name and without their words, so the person can
+/// choose them; a chat set aside, a group, or a link that reads nothing notes nothing.
+async fn note_writer(app: &App, link: &str, m: Incoming) -> anyhow::Result<()> {
+    if m.group || m.from_me {
+        return Ok(());
+    }
+    let name = Some(m.sender_name.trim()).filter(|n| !n.is_empty());
+    let mut w = app.hub.writer().await;
+    sqlx::query(
+        "INSERT INTO whatsapp_chats (link, chat, group_chat, name, last_at)
+         SELECT ?1, ?2, 0, ?3, ?4 FROM whatsapp_links WHERE id = ?1 AND reads = 'chosen'
+         ON CONFLICT (link, chat) DO UPDATE SET name = COALESCE(excluded.name, name), last_at = MAX(COALESCE(last_at, 0), excluded.last_at)
+         WHERE rule IS NULL",
+    )
+    .bind(link)
+    .bind(&m.chat)
+    .bind(name)
+    .bind(m.at)
+    .execute(&mut *w)
+    .await?;
+    Ok(())
+}
+
+/// The folder a link's files are kept in.
+pub fn media_dir(app: &App, link: &str) -> PathBuf {
+    app.config.data_dir.join("whatsapp-media").join(link)
+}
+
+/// Where a kept file is, by the name `fetch` gave it.
+pub fn file_path(app: &App, link: &str, stored: &str) -> Option<PathBuf> {
+    // Only a name this module wrote: no folder in it, nothing that climbs out.
+    (!stored.is_empty() && !stored.contains(['/', '\\']) && stored != "." && stored != "..").then(|| media_dir(app, link).join(stored))
+}
+
+/// Fetches a message's file into the link's folder, giving back the name it is kept by, or why it could not be.
+async fn fetch(app: &App, link: &str, id: &str, file: super::Attachment) -> Result<String, String> {
+    if file.size.is_some_and(|s| s > crate::files::MAX_BYTES) {
+        return Err("too large".into());
+    }
+    let bytes = match tokio::time::timeout(std::time::Duration::from_secs(120), (file.fetch)()).await {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(e)) => return Err(format!("{e:#}")),
+        Err(_) => return Err("WhatsApp did not give the file in time".into()),
+    };
+    if bytes.len() as u64 > crate::files::MAX_BYTES {
+        return Err("too large".into());
+    }
+    let name = crate::files::clean_name(&file.name).unwrap_or_else(|| "file".into());
+    let safe_id: String = id.chars().filter(char::is_ascii_alphanumeric).take(40).collect();
+    let stored = format!("{safe_id}-{name}");
+    let dir = media_dir(app, link);
+    let write = async {
+        tokio::fs::create_dir_all(&dir).await?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            tokio::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).await?;
+        }
+        tokio::fs::write(dir.join(&stored), &bytes).await
+    };
+    write.await.map_err(|e| format!("cannot keep the file: {e}"))?;
+    Ok(stored)
+}
+
+/// Removes one kept file.
+pub fn remove_file(app: &App, link: &str, stored: &str) {
+    if let Some(path) = file_path(app, link, stored) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Removes every file a link kept.
+pub fn remove_media(app: &App, link: &str) {
+    let _ = std::fs::remove_dir_all(media_dir(app, link));
+}
+
+/// Removes what is older than [`KEEP_DAYS`]: messages with their files, chats nothing is left of and no rule names,
+/// and drafts long done.
+pub async fn prune(app: &App, now: i64) {
+    let before = now - KEEP_DAYS * 86_400_000;
+    let files: Vec<(String, String)> = match sqlx::query_as("SELECT link, file FROM whatsapp_messages WHERE at < ? AND file IS NOT NULL").bind(before).fetch_all(&app.hub.read).await {
+        Ok(files) => files,
+        Err(e) => return tracing::warn!("cannot look for old WhatsApp messages: {e:#}"),
+    };
+    let done = async {
+        let mut w = app.hub.writer().await;
+        sqlx::query("DELETE FROM whatsapp_messages WHERE at < ?").bind(before).execute(&mut *w).await?;
+        sqlx::query(
+            "DELETE FROM whatsapp_chats WHERE rule IS NULL AND group_chat = 0 AND COALESCE(last_at, 0) < ?
+             AND NOT EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m.link = whatsapp_chats.link AND m.chat = whatsapp_chats.chat)",
+        )
+        .bind(before)
+        .execute(&mut *w)
+        .await?;
+        sqlx::query("DELETE FROM whatsapp_drafts WHERE state != 'draft' AND COALESCE(done_at, created_at) < ?").bind(before).execute(&mut *w).await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = done.await {
+        return tracing::warn!("cannot remove old WhatsApp messages: {e:#}");
+    }
+    for (link, file) in files {
+        remove_file(app, &link, &file);
+    }
+}
+
+/// A kept message, as bots and routines read it.
+#[derive(Debug, Clone)]
+pub struct Kept {
+    pub chat: String,
+    pub id: String,
+    pub sender: Option<String>,
+    pub sender_name: Option<String>,
+    pub from_me: bool,
+    pub at: i64,
+    pub text: String,
+    pub withheld: bool,
+    pub file_name: Option<String>,
+    pub file: Option<String>,
+    pub file_error: Option<String>,
+}
+
+type KeptColumns = (String, String, Option<String>, Option<String>, bool, i64, String, bool, Option<String>, Option<String>, Option<String>);
+
+const KEPT: &str = "SELECT chat, id, sender, sender_name, from_me, at, text, withheld, file_name, file, file_error FROM whatsapp_messages";
+
+fn from_kept((chat, id, sender, sender_name, from_me, at, text, withheld, file_name, file, file_error): KeptColumns) -> Kept {
+    Kept { chat, id, sender, sender_name, from_me, at, text, withheld, file_name, file, file_error }
+}
+
+/// The newest `limit` messages of a chat, oldest first.
+pub async fn latest(app: &App, link: &str, chat: &str, limit: i64) -> anyhow::Result<Vec<Kept>> {
+    let mut rows: Vec<KeptColumns> =
+        sqlx::query_as(&format!("{KEPT} WHERE link = ? AND chat = ? ORDER BY at DESC, rowid DESC LIMIT ?")).bind(link).bind(chat).bind(limit).fetch_all(&app.hub.read).await?;
+    rows.reverse();
+    Ok(rows.into_iter().map(from_kept).collect())
+}
+
+/// The messages of a chat that came after `after` (Unix milliseconds) and up to `until`, oldest first.
+pub async fn between(app: &App, link: &str, chat: &str, after: i64, until: i64, limit: i64) -> anyhow::Result<Vec<Kept>> {
+    let rows: Vec<KeptColumns> = sqlx::query_as(&format!("{KEPT} WHERE link = ? AND chat = ? AND at > ? AND at <= ? ORDER BY at, rowid LIMIT ?"))
+        .bind(link)
+        .bind(chat)
+        .bind(after)
+        .bind(until)
+        .bind(limit)
+        .fetch_all(&app.hub.read)
+        .await?;
+    Ok(rows.into_iter().map(from_kept).collect())
+}
+
+/// A message as a line a bot reads: when, who, what, and the file with it.
+pub fn line(m: &Kept, file_note: Option<&str>) -> String {
+    let who = if m.from_me {
+        "me".to_owned()
+    } else {
+        match (&m.sender_name, &m.sender) {
+            (Some(name), Some(number)) => format!("{name} (+{number})"),
+            (Some(name), None) => name.clone(),
+            (None, Some(number)) => format!("+{number}"),
+            (None, None) => "someone".to_owned(),
+        }
+    };
+    let mut line = format!("[{}] {who}: ", crate::tools::iso(m.at));
+    if m.withheld {
+        line.push_str("(a one-time code; its words were not kept)");
+    } else {
+        line.push_str(&m.text);
+    }
+    if let Some(name) = &m.file_name {
+        match (&m.file, &m.file_error, file_note) {
+            (Some(_), _, Some(note)) => line.push_str(&format!("\n  file: {name} ({note})")),
+            (Some(_), _, None) => line.push_str(&format!("\n  file: {name}")),
+            (None, Some(why), _) => line.push_str(&format!("\n  file: {name} (not fetched: {why})")),
+            (None, None, _) => line.push_str(&format!("\n  file: {name} (not fetched)")),
+        }
+    }
+    line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::looks_like_code;
+
+    #[test]
+    fn a_code_is_known_by_its_digits_and_the_words_around_them() {
+        assert!(looks_like_code("WhatsApp kodunuz: 123-456"));
+        assert!(looks_like_code("Your verification code is 482913"));
+        assert!(looks_like_code("Giriş için şifreniz 4821"));
+        assert!(!looks_like_code("Fiyat 12500 TL olur"), "digits alone are not a code");
+        assert!(!looks_like_code("Doğrulama kodunu gönderirim"), "the words alone are not a code");
+        assert!(!looks_like_code("Ürün kodu 1234, stok kodu 5678"), "a product's code is business");
+        assert!(!looks_like_code("şifre 12"), "too short to be a code");
+    }
+}

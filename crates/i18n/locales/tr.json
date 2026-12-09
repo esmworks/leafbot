@@ -451,5 +451,15 @@
   "transcribe_off": "Önce ses ayarlarından konuşmayı yazıya çeviren bir model seçin.",
   "transcribe_audio_only": "Kayıt bir ses dosyası olmalı.",
   "transcribe_too_large": "Bir kayıt en çok {mb} MB olabilir.",
-  "transcribe_failed": "Kayıt yazıya çevrilemedi: {why}"
+  "transcribe_failed": "Kayıt yazıya çevrilemedi: {why}",
+  "whatsapp_no_link": "Böyle bir WhatsApp bağlantısı yok.",
+  "whatsapp_too_many": "En fazla {max} WhatsApp hesabı bağlanabilir.",
+  "whatsapp_chat": "Sohbeti ülke koduyla bir numara (örneğin +90 532 123 45 67) ya da bir grup adresi olarak yazın.",
+  "whatsapp_no_draft": "Bekleyen böyle bir taslak yok.",
+  "whatsapp_not_sent": "Mesaj gitmedi: {why}. Taslak olarak bekliyor.",
+  "whatsapp_send_confirm": "{bot} bu WhatsApp mesajını {account} hesabından {chat} kişisine göndermek istiyor.",
+  "whatsapp_send": "Gönder",
+  "whatsapp_dont_send": "Gönderme",
+  "routine_trigger_whatsapp": "Bağlı WhatsApp hesaplarınızdan birini seçin.",
+  "routine_trigger_whatsapp_chat": "Sohbeti ülke koduyla bir numara ya da @g.us ile biten bir grup adresi olarak yazın."
 }

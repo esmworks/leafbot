@@ -1,11 +1,13 @@
-//! A person's WhatsApp, linked to the server as one of the account's linked devices, the way WhatsApp Web links: the
-//! person scans a QR code with the phone, or types a pairing code on it. Which bot answers there, and who may write,
-//! are set apart from the link.
+//! A person's WhatsApp accounts, each linked to the server as one of the account's linked devices, the way WhatsApp Web
+//! links: the person scans a QR code with the phone, or types a pairing code on it. A person may link more than one
+//! (their own number and a firm's line). What a link reads is the person's choice and starts at nothing; bots read the
+//! chats it keeps, and what a bot writes goes out only when the person presses Send, or by itself in a chat the person
+//! handed to a routine that may answer.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Where the link stands.
+/// Where a link stands.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum WhatsAppState {
@@ -21,10 +23,26 @@ pub enum WhatsAppState {
     Error,
 }
 
-/// `GET /api/whatsapp`: the person's link.
+/// Which chats a link reads and keeps. Groups are read only once picked, whatever this says.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WhatsAppReads {
+    /// Nothing is read or kept.
+    #[default]
+    None,
+    /// Every direct chat but those the person set aside.
+    All,
+    /// Only the chats the person picked.
+    Chosen,
+}
+
+/// One linked account.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WhatsAppStatus {
+    /// The link's id; empty when the person has none.
+    #[serde(default)]
+    pub id: String,
     pub state: WhatsAppState,
     /// What the QR code holds while `linking`; it changes every minute or so, so a client reads the status again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,9 +63,22 @@ pub struct WhatsAppStatus {
     /// `replaced` or `failed`; none while it works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default)]
+    pub reads: WhatsAppReads,
+    /// Drafts of this link waiting for the person to send them.
+    #[serde(default)]
+    pub drafts: u32,
 }
 
-/// `POST /api/whatsapp/link`: starts linking a device, in place of the one linked now once the new one is used.
+/// `GET /api/whatsapp`: the person's linked accounts, oldest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsAppLinks {
+    pub links: Vec<WhatsAppStatus>,
+}
+
+/// `POST /api/whatsapp/links` (a new account) and `POST /api/whatsapp/links/{id}/link` (the same account again, in
+/// place of the device linked now once the new one is used).
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkWhatsApp {
@@ -55,4 +86,101 @@ pub struct LinkWhatsApp {
     /// cannot scan the screen the QR code is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone: Option<String>,
+}
+
+/// `PATCH /api/whatsapp/links/{id}`: what the link reads.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateWhatsApp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<WhatsAppReads>,
+}
+
+/// What the person set for one chat.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum WhatsAppRule {
+    /// Read and keep it.
+    Read,
+    /// Never read or keep it.
+    Skip,
+}
+
+/// A chat of a link.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsAppChat {
+    /// The other side's number (digits with the country code), or the chat's WhatsApp address: a group's ends `@g.us`.
+    pub chat: String,
+    #[serde(default)]
+    pub group: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What the person set; none follows the link's `reads`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<WhatsAppRule>,
+    /// Whether the link reads it now.
+    pub read: bool,
+    /// When its newest kept message came, in Unix milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_at: Option<i64>,
+}
+
+/// `GET /api/whatsapp/links/{id}/chats`: the link's chats (groups among them), newest first, `q` narrowing them by
+/// name or number.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsAppChats {
+    pub chats: Vec<WhatsAppChat>,
+}
+
+/// `PUT /api/whatsapp/links/{id}/chats`: sets what one chat does, naming it by its number or address (a number need
+/// not have written yet, so a chat can be set aside before its first message).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetWhatsAppChat {
+    pub chat: String,
+    /// None goes back to following the link's `reads`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<WhatsAppRule>,
+}
+
+/// Where a draft stands.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum WhatsAppDraftState {
+    /// Waits for the person to send it.
+    Draft,
+    Sending,
+    Sent,
+    Failed,
+    /// The person dropped it, or a newer draft to the same chat took its place.
+    Dropped,
+}
+
+/// A message a bot wrote to send from a link.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsAppDraft {
+    pub id: String,
+    pub link: String,
+    pub chat: String,
+    /// The chat's name, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_name: Option<String>,
+    pub text: String,
+    /// The bot that wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    pub state: WhatsAppDraftState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub created_at: i64,
+}
+
+/// `GET /api/whatsapp/drafts`: the drafts waiting for the person, newest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsAppDrafts {
+    pub drafts: Vec<WhatsAppDraft>,
 }
