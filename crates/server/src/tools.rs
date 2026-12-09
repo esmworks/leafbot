@@ -29,6 +29,9 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     if crate::pdf_read::offered() {
         tools.push(crate::pdf_read::tool());
     }
+    if crate::image_create::offered(app, caller).await {
+        tools.push(crate::image_create::tool());
+    }
     tools.extend(crate::tables::tools(crate::tables::count(app, &caller.person, &caller.bot).await > 0));
     tools.extend(crate::apps::tools());
     if crate::self_setup::offered(app, caller).await {
@@ -471,6 +474,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         crate::web_fetch::NAME => crate::web_fetch::call(app, caller, &args).await,
         crate::self_setup::NAME => crate::self_setup::call(app, caller, &args).await,
         crate::advisor::NAME => crate::advisor::call(app, caller, &args).await,
+        crate::image_create::NAME => crate::image_create::call(app, caller, &args).await,
         other if crate::browser::is_tool(other) => crate::browser::call(app, caller, other, &args).await,
         other if crate::computer::is_tool(other) => crate::computer::call(app, caller, other, &args).await,
         other if crate::tables::is_tool(other) => crate::tables::call(app, caller, other, &args).await,
