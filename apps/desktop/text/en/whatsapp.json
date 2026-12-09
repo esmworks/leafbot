@@ -41,7 +41,7 @@
   "whatsapp_search_label": "Search",
   "whatsapp_search_placeholder": "A name or a number",
   "whatsapp_chats_title": "Chats",
-  "whatsapp_chats_hint": "Routines can start from a chat read here, and bots can read it with their WhatsApp tools.",
+  "whatsapp_chats_hint": "Routines can start from a chat read here, and bots can read it with their WhatsApp tools. Group names come from WhatsApp when the account connects, so Refresh does not change them.",
   "whatsapp_chats_none": "No chats yet. Chats appear as people write; the account's groups appear once it connects.",
   "whatsapp_group": "Group",
   "whatsapp_chat_read": "Read",
