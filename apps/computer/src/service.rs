@@ -118,6 +118,13 @@ impl Service {
         }
         let home = sandbox::home_of(&self.data, &made.volume);
         let mut env = sandbox::environment(&made.env);
+        // The clock goes with the way out, which may have changed since the computer was made.
+        if let Some(server) = &self.server_door
+            && let Some(zone) = exit::zone(server, name).await
+        {
+            env.retain(|(k, _)| k != "TZ");
+            env.push(("TZ".to_owned(), zone));
+        }
         let door = Door::open(name, self.server_door.clone()).await;
         if let Some(door) = &door {
             env.push((exit::PROXY_ENV.to_owned(), door.address()));

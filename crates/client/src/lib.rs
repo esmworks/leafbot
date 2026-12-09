@@ -470,6 +470,11 @@ impl Api {
         let base = endpoint.base.replacen("http", "ws", 1);
         let mut req = format!("{base}{}", protocol::computer::EGRESS_PATH).into_client_request()?;
         req.headers_mut().insert("Authorization", format!("Bearer {}", endpoint.key).parse()?);
+        if let Some(zone) = jiff::tz::TimeZone::system().iana_name()
+            && let Ok(value) = zone.parse()
+        {
+            req.headers_mut().insert(protocol::computer::EGRESS_ZONE_HEADER, value);
+        }
         let (ws, _) = tokio_tungstenite::connect_async(req).await?;
         opened();
         let (mut tx, mut rx) = ws.split();

@@ -31,6 +31,16 @@ fn config(dir: &std::path::Path) -> server::Config {
     }
 }
 
+/// Asks the server's door, as the computer service does when a computer starts, which time zone it keeps.
+async fn zone(door: &std::path::Path, computer: &str) -> String {
+    let mut s = UnixStream::connect(door).await.unwrap();
+    let line = serde_json::json!({ "computer": computer, "zone": true }).to_string() + "\n";
+    s.write_all(line.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    s.read_to_string(&mut answer).await.unwrap();
+    answer.trim().to_owned()
+}
+
 /// Asks the server's door as the computer service does; its answer line, and the stream after it.
 async fn ask(door: &std::path::Path, computer: &str) -> (String, UnixStream) {
     let mut s = UnixStream::connect(door).await.unwrap();
@@ -74,8 +84,11 @@ async fn a_bots_computer_reaches_the_web_through_its_owners_computer_once_it_is_
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    // Nobody offers a computer yet: the service is told to connect from itself.
+    // Nobody offers a computer yet: the service is told to connect from itself, and the computer keeps the server's
+    // chosen zone.
     assert_eq!(ask(&door, &computer).await.0, "unavailable");
+    api.edit_server_settings(&protocol::EditServerSettings { timezone: Some("America/Lima".into()), ..Default::default() }).await.unwrap();
+    assert_eq!(zone(&door, &computer).await, "America/Lima");
 
     // The "site", which the person's computer reaches in place of the one asked for.
     let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -113,6 +126,10 @@ async fn a_bots_computer_reaches_the_web_through_its_owners_computer_once_it_is_
     through.read_exact(&mut back).await.unwrap();
     assert_eq!(&back, b"HELLO");
     assert_eq!(asked.lock().unwrap().as_slice(), &[("example.com".to_owned(), 443)]);
+    // While the person's computer is the way out, the bot's computer keeps that computer's clock.
+    if let Some(here) = jiff::tz::TimeZone::system().iana_name().filter(|z| *z != "America/Lima") {
+        assert_eq!(zone(&door, &computer).await, here);
+    }
 
     // A computer whose bot this server does not know goes out from the service itself.
     assert_eq!(ask(&door, "openrustbot-nobody").await.0, "unavailable");

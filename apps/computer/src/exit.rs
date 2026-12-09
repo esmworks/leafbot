@@ -135,6 +135,24 @@ enum Through {
     Failed(u8),
 }
 
+/// The time zone the server gives computer `name` as it starts (that of its owner's computer while that is the way out);
+/// none when the server does not answer at once, and the computer keeps the zone it was made with.
+pub async fn zone(server: &Path, name: &str) -> Option<String> {
+    let asked = async {
+        let mut s = UnixStream::connect(server).await.ok()?;
+        let line = serde_json::json!({ "computer": name, "zone": true }).to_string() + "\n";
+        s.write_all(line.as_bytes()).await.ok()?;
+        let mut answer = String::new();
+        (&mut s).take(64).read_to_string(&mut answer).await.ok()?;
+        let zone = answer.lines().next()?.trim().to_owned();
+        let named = !zone.is_empty() && !zone.starts_with(['/', '.']) && !zone.contains("..");
+        // Only a zone this machine knows: an unknown name would leave the computer's clock on UTC without a word.
+        let known = Path::new("/usr/share/zoneinfo").join(&zone).is_file();
+        (named && known && zone.chars().all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c))).then_some(zone)
+    };
+    tokio::time::timeout(Duration::from_secs(3), asked).await.ok().flatten()
+}
+
 async fn ask_server(server: &Path, name: &str, host: &str, port: u16) -> Through {
     let asked = async {
         let mut s = UnixStream::connect(server).await.ok()?;
@@ -279,5 +297,25 @@ mod tests {
         });
         let door = Door::open("openrustbot-b", Some(path)).await.unwrap();
         assert_eq!(through(&door, port).await, b"HELLO");
+    }
+
+    /// The server's answer becomes the computer's zone only when it is a zone's name; no server, no zone.
+    #[tokio::test]
+    async fn a_computer_takes_the_zone_the_server_names_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        for (said, kept) in [("Europe/Istanbul\n", Some("Europe/Istanbul")), ("../../etc/passwd\n", None), ("unknown\n", None), ("\n", None), ("a b\n", None)] {
+            let path = dir.path().join("door");
+            let _ = std::fs::remove_file(&path);
+            let l = UnixListener::bind(&path).unwrap();
+            let answer = said.to_owned();
+            tokio::spawn(async move {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut line = [0u8; 1];
+                while s.read_exact(&mut line).await.is_ok() && line[0] != b'\n' {}
+                s.write_all(answer.as_bytes()).await.unwrap();
+            });
+            assert_eq!(zone(&path, "openrustbot-x").await.as_deref(), kept, "{said}");
+        }
+        assert_eq!(zone(&dir.path().join("none"), "openrustbot-x").await, None);
     }
 }

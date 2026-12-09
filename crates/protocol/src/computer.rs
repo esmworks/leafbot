@@ -74,6 +74,9 @@ pub fn valid_viewer(viewer: &str) -> bool {
 /// `GET`: the desktop app offers its computer as the way out to the web for its person's bots' browsers, as a
 /// WebSocket of binary frames (see the `egress` crate).
 pub const EGRESS_PATH: &str = "/api/egress";
+/// The header the desktop app names its own time zone in when it offers its computer, by its IANA name: a bot's
+/// browser that leaves from there keeps that clock, so the address a site sees and the time the page reads agree.
+pub const EGRESS_ZONE_HEADER: &str = "x-orb-time-zone";
 
 pub fn keys_path(bot: &str) -> String {
     format!("/api/bots/{bot}/computer/keys")

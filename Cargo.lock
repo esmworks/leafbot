@@ -647,6 +647,7 @@ dependencies = [
  "engine",
  "flate2",
  "futures-util",
+ "jiff",
  "protocol",
  "reqwest",
  "serde",

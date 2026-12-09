@@ -42,6 +42,8 @@ const SEND: Duration = Duration::from_secs(10);
 struct Link {
     id: u64,
     mux: Mux,
+    /// The time zone that computer keeps, when it said.
+    zone: Option<String>,
     /// Ends that link's socket when another computer of the same person takes over.
     stop: Option<oneshot::Sender<()>>,
 }
@@ -54,9 +56,9 @@ pub struct Exits {
 }
 
 impl Exits {
-    fn attach(&self, person: &str, mux: Mux, stop: oneshot::Sender<()>) -> u64 {
+    fn attach(&self, person: &str, mux: Mux, stop: oneshot::Sender<()>, zone: Option<String>) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let before = self.links.lock().unwrap_or_else(PoisonError::into_inner).insert(person.to_owned(), Link { id, mux, stop: Some(stop) });
+        let before = self.links.lock().unwrap_or_else(PoisonError::into_inner).insert(person.to_owned(), Link { id, mux, stop: Some(stop), zone });
         if let Some(mut before) = before {
             before.mux.close();
             if let Some(stop) = before.stop.take() {
@@ -78,6 +80,11 @@ impl Exits {
         self.links.lock().unwrap_or_else(PoisonError::into_inner).contains_key(person)
     }
 
+    /// The time zone of the computer `person` offers now, when it named one.
+    pub fn zone(&self, person: &str) -> Option<String> {
+        self.links.lock().unwrap_or_else(PoisonError::into_inner).get(person).and_then(|l| l.zone.clone())
+    }
+
     /// A connection to `host:port` through `person`'s computer; [`Code::Unavailable`] when they offer none.
     pub async fn dial(&self, person: &str, host: &str, port: u16) -> Result<DuplexStream, Code> {
         let mux = self.links.lock().unwrap_or_else(PoisonError::into_inner).get(person).map(|l| l.mux.clone());
@@ -89,12 +96,23 @@ impl Exits {
 }
 
 /// `GET /api/egress`: the caller's desktop app offers its computer, as a WebSocket of binary frames (see `egress`).
-pub async fn socket(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, upgrade: WebSocketUpgrade) -> Response {
+pub async fn socket(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    headers: axum::http::HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let zone = headers
+        .get(protocol::computer::EGRESS_ZONE_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|z| crate::schedule::time_zone(z).is_ok())
+        .map(str::to_owned);
     upgrade.on_upgrade(move |socket| async move {
         let person = caller.person.id.clone();
         let (mux, frames) = Mux::new(None);
         let (stop, stopped) = oneshot::channel();
-        let id = app.exits.attach(&person, mux.clone(), stop);
+        let id = app.exits.attach(&person, mux.clone(), stop, zone);
         tracing::info!(person, "a person's computer is the way out for their bots' browsers");
         carry(socket, &mux, frames, stopped).await;
         mux.close();
@@ -141,13 +159,18 @@ async fn carry(mut socket: WebSocket, mux: &Mux, mut frames: tokio::sync::mpsc::
     }
 }
 
-/// What the computer service asks for one connection of a computer's browser.
+/// What the computer service asks: a way through for one connection of a computer's browser, or, as a computer
+/// starts, the time zone it is to keep (`zone`).
 #[derive(serde::Deserialize)]
 struct Ask {
     /// The computer, as the service names it: `openrustbot-<bot>`.
     computer: String,
+    #[serde(default)]
     host: String,
+    #[serde(default)]
     port: u16,
+    #[serde(default)]
+    zone: bool,
 }
 
 /// Where the computer service asks, when this server's computers run in one: beside the service's own socket.
@@ -189,6 +212,13 @@ async fn answer(app: &AppState, conn: tokio::net::UnixStream) -> std::io::Result
         return conn.get_mut().write_all(b"refused\n").await;
     };
     let owner = ask.computer.strip_prefix("openrustbot-").and_then(|bot| app.hub.bot_owner(bot));
+    if ask.zone {
+        let Some(owner) = owner else {
+            return conn.get_mut().write_all(b"\n").await;
+        };
+        let zone = crate::computer::zone_for(app, &owner).await;
+        return conn.get_mut().write_all(format!("{zone}\n").as_bytes()).await;
+    }
     let dialed = match owner {
         Some(owner) => app.exits.dial(&owner, &ask.host, ask.port).await,
         None => Err(Code::Unavailable),
