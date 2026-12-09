@@ -153,7 +153,5 @@
   "settings_words_usage": "gasto custo preço dólar limite token modelo fatura fuso horário",
   "settings_words_vault": "chave api segredo senha privado",
   "settings_you_tag": "você",
-  "settings_zoom": "Tamanho da interface",
-  "settings_zoom_hint": "Escala o app inteiro neste dispositivo.",
   "settings_zoom_percent": "{{value}}%"
 }

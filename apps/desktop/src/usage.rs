@@ -1,6 +1,6 @@
 //! Settings › Kullanım: what the bots spent over the last days, by day, bot and model, and the limits on spending.
-//! The owner and the admins see the whole server and set the server's limits, its time zone and each person's
-//! monthly limit; anyone else sees what their own turns spent and the limit they were given.
+//! The owner and the admins see the whole server and set the server's limits and each person's monthly limit
+//! (its time zone is on Genel); anyone else sees what their own turns spent and the limit they were given.
 
 use protocol::{EditServerSettings, ServerSettings, SetLimits, Spend, UsageReport};
 use rune::tok::type_;
@@ -24,7 +24,6 @@ pub struct Usage {
     pub days: u32,
     pub monthly: TextEdit,
     pub daily: TextEdit,
-    pub zone: TextEdit,
     /// The person whose monthly limit is being written, and what is written.
     pub person: Option<(String, TextEdit)>,
 }
@@ -64,7 +63,6 @@ impl Host {
         let u = &mut self.settings.usage;
         u.monthly = limit_text(report.month.limit_usd);
         u.daily = limit_text(report.today.limit_usd);
-        u.zone = TextEdit::new(&settings.timezone);
         u.report = Some(report);
         u.settings = Some(settings.clone());
         // The model choices on the Providers page read the same settings.
@@ -85,9 +83,8 @@ impl Host {
                 return;
             }
         };
-        let zone = u.zone.text.trim().to_owned();
+        // The time zone is changed in Settings › Genel.
         let edit = EditServerSettings {
-            timezone: Some(zone),
             monthly_limit_usd: Some(monthly),
             daily_limit_usd: Some(daily),
             // The model choices are saved on the Providers page, each as it is picked.
@@ -242,7 +239,6 @@ fn limits(s: &Host, p: &Pal, r: &UsageReport) -> El {
                     .child(el().key("usage-monthly").grow(1.0).child(panels::field(p, "usage-monthly", t!("usage_monthly_limit"), &u.monthly, false, |s| &mut s.settings.usage.monthly)))
                     .child(el().key("usage-daily").grow(1.0).child(panels::field(p, "usage-daily", t!("usage_daily_limit"), &u.daily, false, |s| &mut s.settings.usage.daily))),
             )
-            .child(panels::field(p, "usage-zone", t!("usage_zone"), &u.zone, false, |s| &mut s.settings.usage.zone))
             .child(row().key("usage-limit-actions").w_full().child(spacer()).child(button(p, "usage-limit-save", t!("usage_save"), Variant::Submit, None, true).on_press(|s: &mut Host| s.save_server_limits())));
         rows.push(form);
     }

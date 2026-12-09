@@ -44,7 +44,6 @@
   "usage_unpriced.other": "{{count}} maliyetsiz",
   "usage_unpriced_of.one": "{{count}} tanesinin maliyeti bilinmiyor",
   "usage_unpriced_of.other": "{{count}} tanesinin maliyeti bilinmiyor",
-  "usage_zone": "Saat dilimi (ör. Europe/Istanbul)",
   "usage_fallback_model": "Yedek model",
   "usage_fallback_hint": "sağlayıcı/model, örneğin openai/gpt-5. Bir botun hesabı ya da modeli yanıt veremediğinde, o tek tur botun sahibinin o sağlayıcı için anahtarıyla bu modelde çalışır. Boşsa yok.",
   "usage_claude_advisor": "Claude danışman modeli",

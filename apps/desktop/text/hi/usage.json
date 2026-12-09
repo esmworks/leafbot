@@ -43,6 +43,5 @@
   "usage_unpriced.one": "{{count}} बिना लागत",
   "usage_unpriced.other": "{{count}} बिना लागत",
   "usage_unpriced_of.one": "उनमें से {{count}} की लागत अज्ञात है",
-  "usage_unpriced_of.other": "उनमें से {{count}} की लागत अज्ञात है",
-  "usage_zone": "टाइम ज़ोन (जैसे Europe/Istanbul)"
+  "usage_unpriced_of.other": "उनमें से {{count}} की लागत अज्ञात है"
 }

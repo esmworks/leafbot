@@ -152,7 +152,5 @@
   "settings_words_usage": "chi tiêu chi phí giá đô la giới hạn token mô hình hóa đơn múi giờ spending cost price dollar limit model bill time zone",
   "settings_words_vault": "khóa api bí mật mật khẩu riêng tư kho key secret password private",
   "settings_you_tag": "bạn",
-  "settings_zoom": "Cỡ giao diện",
-  "settings_zoom_hint": "Đổi tỉ lệ toàn bộ ứng dụng trên thiết bị này.",
   "settings_zoom_percent": "{{value}}%"
 }
