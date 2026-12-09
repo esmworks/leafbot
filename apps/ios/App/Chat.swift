@@ -88,7 +88,13 @@ struct ChatView: View {
         // Among messages the colour lies over them under the bar. Behind them, a long answer under the bar hid it
         // while the chat slid in, and it showed only once the system's soft edge came on at the end of the slide.
         .overlay(alignment: .top) {
-            if let tintHex, !isEmpty { BotGlow(hex: tintHex, full: false, barBottom: barBottom).ignoresSafeArea() }
+            if let tintHex, !isEmpty {
+                ZStack(alignment: .top) {
+                    BarBlur(barBottom: barBottom)
+                    BotGlow(hex: tintHex, full: false, barBottom: barBottom)
+                }
+                .ignoresSafeArea()
+            }
         }
         // The chat's content starts where the bar ends, which is where the bot's colour fades out.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barBottom = $0 }
@@ -172,7 +178,7 @@ struct ChatView: View {
             }
             // Opened at the end; earlier messages shown above keep the person's place.
             .defaultScrollAnchor(.bottom)
-            .softTopEdge()
+            .softTopEdge(drawn: tintHex != nil)
             .scrollDismissesKeyboard(.interactively)
             // The chat always shows its last message when it opens and when the person starts to write.
             .onAppear {

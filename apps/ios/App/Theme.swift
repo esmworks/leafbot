@@ -300,7 +300,37 @@ struct BotGlow: View {
 
 extension View {
     /// Messages scrolling under the bar fade into it instead of stopping at a sharp line.
-    @ViewBuilder func softTopEdge() -> some View {
-        if #available(iOS 26, *) { scrollEdgeEffectStyle(.soft, for: .top) } else { self }
+    /// With `drawn`, the page draws its own (`BarBlur`) and the system's stays off.
+    @ViewBuilder func softTopEdge(drawn: Bool = false) -> some View {
+        if #available(iOS 26, *) {
+            if drawn { scrollEdgeEffectHidden(true, for: .top) } else { scrollEdgeEffectStyle(.soft, for: .top) }
+        } else {
+            self
+        }
+    }
+}
+
+/// Messages blurred under the bar, fading out by its lower edge. The system's own soft edge comes on only once a
+/// pushed page has finished sliding in, so a bot's chat, whose colour shows from the first frame, drew its blur a
+/// moment after the colour.
+struct BarBlur: View {
+    /// How far down the bar reaches from the top of the screen.
+    let barBottom: CGFloat
+
+    var body: some View {
+        // Before the bar has been measured, about where it ends on a phone with a Dynamic Island.
+        let bar = barBottom > 0 ? barBottom : 116
+        // Full beside the bar's buttons, where faded early it left the line behind them readable, and gone a little
+        // below the bar.
+        let height = bar + 16
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0),
+                                         .init(color: .black, location: (bar - 12) / height),
+                                         .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .frame(height: height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .allowsHitTesting(false)
     }
 }
