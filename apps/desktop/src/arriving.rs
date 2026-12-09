@@ -49,6 +49,23 @@ impl Host {
     }
 }
 
+impl Host {
+    /// Reads the bots, groups, chats, routines and places again: the feed passed over their changes from before it
+    /// connected, as the lists read on opening were newer, and what changed between that read and the feed
+    /// connecting is read now.
+    pub(crate) fn read_catalog_again(&self) {
+        let api = self.api.clone();
+        self.spawn(async move { api.state().await.ok().map(crate::Incoming::Catalog) });
+    }
+
+    pub(crate) fn catalog_read_again(&mut self, state: protocol::ServerState) {
+        self.store.set_catalog(state.bots, state.groups, state.chats);
+        self.store.set_routines(state.routines);
+        self.store.set_places(state.places);
+        self.people = state.people;
+    }
+}
+
 /// Whether the window is still opening.
 pub(crate) fn shown(s: &Host) -> bool {
     s.arriving && s.now_ms - s.started_ms < GIVE_UP_MS

@@ -141,6 +141,8 @@ use crate::text::{plural, t};
 /// What the network thread passes to the window.
 enum Incoming {
     State(protocol::ServerState),
+    /// The lists read again after the feed caught up, for the changes it passed over meanwhile.
+    Catalog(protocol::ServerState),
     Update(Update),
     /// A command failed; shown as a line in the chat.
     Failed(String),
@@ -799,6 +801,7 @@ impl Host {
         });
         for item in items {
             match item {
+                Incoming::Catalog(state) => self.catalog_read_again(state),
                 Incoming::State(state) => {
                     self.store.set_catalog(state.bots, state.groups, state.chats);
                     self.store.set_routines(state.routines);
@@ -1007,6 +1010,9 @@ impl Host {
                     // A bot's model may be one whose list was not read yet: on connecting, or once it changed.
                     let models_moved = matches!(event, ServerMsg::Hello { .. } | ServerMsg::Bot { .. });
                     self.store.apply(event);
+                    if self.store.take_stale_catalog() {
+                        self.read_catalog_again();
+                    }
                     if models_moved {
                         self.read_open_bot_models();
                     }

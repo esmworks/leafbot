@@ -43,6 +43,13 @@ pub struct ChatStore {
     computers: HashMap<String, ComputerState>,
     /// How much of each Claude account's usage limits is used, as the server last said, by account id.
     plans: HashMap<String, protocol::plan::PlanUsage>,
+    /// The lists were read from `GET /api/state` and the feed has not caught up since: they are newer than the
+    /// changes it brings again from before it connected.
+    catalog_fresh: bool,
+    /// The server's `rev` when the feed connected, while the saved changes up to it are still coming.
+    connected_at: Option<u64>,
+    /// A change to the lists was passed over while the feed caught up; they are read again once it has.
+    catalog_stale: bool,
 }
 
 impl ChatStore {
@@ -51,6 +58,37 @@ impl ChatStore {
         self.bots = bots;
         self.groups = groups;
         self.chats = chats;
+        // Newer than what the feed brings again only while it has yet to catch up for the first time, or is doing so.
+        self.catalog_fresh = self.connected_at.is_some() || self.last_rev.is_none();
+        self.catalog_stale = false;
+    }
+
+    /// Whether the lists should be read again from `GET /api/state`: the feed passed over some of their changes
+    /// while it caught up and has caught up since. Says so once.
+    pub fn take_stale_catalog(&mut self) -> bool {
+        let stale = self.catalog_stale && self.connected_at.is_none();
+        if stale {
+            self.catalog_stale = false;
+        }
+        stale
+    }
+
+    /// Whether a change to the lists is one the feed brings again from before it connected, while the lists read
+    /// from the server are newer. Applied, a window starting from nothing showed each bot's first face, then every
+    /// later one, until the feed reached the present. A change made here (`rev` 0) always applies, and so do those
+    /// a reconnect brings, which are newer than lists read long before.
+    fn replayed(&mut self, rev: u64) -> bool {
+        let Some(at) = self.connected_at else { return false };
+        if rev >= at {
+            self.connected_at = None;
+            self.catalog_fresh = false;
+            return false;
+        }
+        if rev == 0 || !self.catalog_fresh {
+            return false;
+        }
+        self.catalog_stale = true;
+        true
     }
 
     pub fn bots(&self) -> &[Bot] {
@@ -159,6 +197,26 @@ impl ChatStore {
         if let Some(rev) = event.rev() {
             self.last_rev = Some(self.last_rev.map_or(rev, |r| r.max(rev)));
         }
+        let catalog = matches!(
+            event,
+            ServerMsg::Bot { .. }
+                | ServerMsg::Group { .. }
+                | ServerMsg::GroupDeleted { .. }
+                | ServerMsg::Chat { .. }
+                | ServerMsg::Routine { .. }
+                | ServerMsg::RoutineDeleted { .. }
+                | ServerMsg::BotUnshared { .. }
+                | ServerMsg::Places { .. }
+        );
+        if catalog && let Some(rev) = event.rev() && self.replayed(rev) {
+            return;
+        }
+        if let Some(rev) = event.rev()
+            && self.connected_at.is_some_and(|at| rev >= at)
+        {
+            self.connected_at = None;
+            self.catalog_fresh = false;
+        }
         match event {
             ServerMsg::Bot { bot, .. } => upsert(&mut self.bots, bot, |b| b.id.clone()),
             ServerMsg::Group { group, .. } => {
@@ -173,7 +231,14 @@ impl ChatStore {
             ServerMsg::TaskDeleted { id, .. } => self.tasks.retain(|t| t.id != id),
             // The person's chats with it stay, to read.
             ServerMsg::BotUnshared { id, .. } => self.bots.retain(|b| b.id != id),
-            ServerMsg::Hello { .. } => self.live.clear(),
+            ServerMsg::Hello { rev, .. } => {
+                self.live.clear();
+                // Nothing to catch up on when this copy already has all the server saved.
+                self.connected_at = (rev > self.last_rev.unwrap_or(0)).then_some(rev);
+                if self.connected_at.is_none() {
+                    self.catalog_fresh = false;
+                }
+            }
             ServerMsg::Message { message, .. } => {
                 if let Some(nonce) = &message.client_nonce {
                     self.pending.retain(|m| m.client_nonce.as_ref() != Some(nonce));
@@ -463,5 +528,52 @@ mod tests {
         assert_eq!(s.chats().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["d"]);
         assert!(s.messages("c").is_empty() && s.live("c").is_none());
         assert_eq!(s.last_rev, Some(3));
+    }
+
+    fn kahya(avatar: &str) -> Bot {
+        Bot { id: "b".into(), name: "Kahya".into(), avatar: Some(avatar.into()), ..Default::default() }
+    }
+
+    fn hello(rev: u64) -> ServerMsg {
+        ServerMsg::Hello { rev, min_app: "0.1.0".into(), server_version: "0.1.0".into() }
+    }
+
+    #[test]
+    fn the_feed_bringing_the_past_again_leaves_the_bots_read_from_the_server() {
+        let mut s = ChatStore::default();
+        s.set_catalog(vec![kahya("object:mascot-mint")], vec![], vec![]);
+        s.apply(hello(5));
+        // The bot's first face, from long before the lists were read.
+        s.apply(ServerMsg::Bot { rev: 1, bot: kahya("object:chat") });
+        assert_eq!(s.bots()[0].avatar.as_deref(), Some("object:mascot-mint"));
+        assert!(!s.take_stale_catalog(), "read again only once caught up");
+        // A change made here applies at once.
+        s.apply(ServerMsg::Bot { rev: 0, bot: kahya("object:mascot-bell") });
+        assert_eq!(s.bots()[0].avatar.as_deref(), Some("object:mascot-bell"));
+        s.apply(ServerMsg::Bot { rev: 5, bot: kahya("object:mascot-moon") });
+        assert_eq!(s.bots()[0].avatar.as_deref(), Some("object:mascot-moon"));
+        assert!(s.take_stale_catalog());
+        assert!(!s.take_stale_catalog(), "said once");
+    }
+
+    #[test]
+    fn a_reconnect_brings_the_missed_changes_over_lists_read_long_before() {
+        let mut s = ChatStore::default();
+        s.set_catalog(vec![kahya("object:mascot-mint")], vec![], vec![]);
+        s.apply(hello(2));
+        s.apply(ServerMsg::Bot { rev: 2, bot: kahya("object:mascot-mint") });
+        // The feed dropped; meanwhile the bot changed twice.
+        s.apply(hello(4));
+        s.apply(ServerMsg::Bot { rev: 3, bot: kahya("object:mascot-bell") });
+        assert_eq!(s.bots()[0].avatar.as_deref(), Some("object:mascot-bell"));
+        assert!(!s.take_stale_catalog());
+    }
+
+    #[test]
+    fn without_lists_read_the_feed_builds_them() {
+        let mut s = ChatStore::default();
+        s.apply(hello(3));
+        s.apply(ServerMsg::Bot { rev: 1, bot: kahya("object:chat") });
+        assert_eq!(s.bots()[0].avatar.as_deref(), Some("object:chat"));
     }
 }
