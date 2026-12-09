@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Профіль браузера",
+  "browser_profile_hint": "Боти в одному профілі ділять входи на сайти: увійдіть на сайт на комп'ютері одного бота, і решта теж будуть у ньому. Бот із власним профілем зберігає входи лише для себе.",
+  "browser_profile_shared": "Спільний профіль",
+  "browser_profile_own": "Лише цей бот",
+  "browser_profile_new": "Новий профіль…",
+  "browser_profile_new_title": "Новий профіль браузера",
+  "browser_profile_rename": "Перейменувати",
+  "browser_profile_rename_title": "Перейменувати профіль",
+  "browser_profile_delete": "Видалити",
+  "browser_profile_delete_title": "Видалити цей профіль?",
+  "browser_profile_delete_words": "Його входи буде забуто, а боти з {{name}} повернуться до спільного профілю."
+}

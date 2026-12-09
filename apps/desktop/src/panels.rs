@@ -85,6 +85,11 @@ pub struct BotPanel {
     pub effort: Option<String>,
     /// The Claude account it runs on and its backups.
     pub accounts: crate::accounts::BotAccounts,
+    /// The browser profile it is on (`own`, or a named one's id); none for its owner's shared one.
+    pub browser_profile: Option<String>,
+    pub browser_profile_open: bool,
+    /// The owner's named browser profiles, once read.
+    pub browser_profiles: Option<Vec<protocol::BrowserProfile>>,
     /// A bot being made asks before a step; one that exists sends its mode as it is picked.
     pub ask_first: bool,
     /// Which of the page's lists is open.
@@ -212,6 +217,8 @@ pub enum Loaded {
     MessageHits(String, Vec<protocol::MessageHit>),
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
+    /// The named browser profiles, with the one just made, for the page to pick.
+    BrowserProfiles(Vec<protocol::BrowserProfile>, Option<String>),
     Memory(protocol::MemorySettings),
     /// The person's WhatsApp accounts.
     WhatsApp(Vec<protocol::WhatsAppStatus>),
@@ -550,6 +557,7 @@ impl Host {
             Loaded::Subscriptions(list) => self.subscriptions_loaded(list),
             Loaded::SubscriptionsPoll => self.subscriptions_poll(),
             Loaded::Accounts(list) => self.accounts_loaded(list),
+            Loaded::BrowserProfiles(list, made) => self.browser_profiles_loaded(list, made),
             Loaded::AccountFailed(why) => self.account_failed(why),
             Loaded::SubscriptionFailed(why) => self.subscription_failed(why),
             Loaded::FollowUps(bot, list) => {
@@ -614,6 +622,7 @@ impl Host {
             model: edit(bot.model.as_deref().unwrap_or("")),
             effort: bot.effort.clone(),
             accounts: crate::accounts::BotAccounts::of(bot),
+            browser_profile: bot.browser_profile.clone(),
             instructions: edit(bot.instructions.as_deref().unwrap_or("")),
             shares: bot.shares.clone(),
             avatar_tab,
@@ -626,6 +635,7 @@ impl Host {
         self.said = None;
         self.load_notes(Some(id.to_owned()));
         self.load_accounts();
+        self.load_browser_profiles();
         self.load_bot_limits(id.to_owned());
         self.load_telegram(id.to_owned());
         self.load_computer_status(id.to_owned());

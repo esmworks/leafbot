@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "ملف المتصفح",
+  "browser_profile_hint": "تتشارك الروبوتات في الملف نفسه عمليات تسجيل الدخول: سجّل الدخول إلى موقع على حاسوب أحد الروبوتات فيصبح الآخرون مسجّلين أيضًا. الروبوت ذو الملف الخاص يحتفظ بتسجيلات دخوله لنفسه.",
+  "browser_profile_shared": "الملف المشترك",
+  "browser_profile_own": "هذا الروبوت فقط",
+  "browser_profile_new": "ملف جديد…",
+  "browser_profile_new_title": "ملف متصفح جديد",
+  "browser_profile_rename": "إعادة التسمية",
+  "browser_profile_rename_title": "إعادة تسمية الملف",
+  "browser_profile_delete": "حذف",
+  "browser_profile_delete_title": "حذف هذا الملف؟",
+  "browser_profile_delete_words": "تُنسى تسجيلات دخوله، وتعود روبوتات {{name}} إلى الملف المشترك."
+}

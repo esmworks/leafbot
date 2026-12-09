@@ -12,12 +12,33 @@ case "$url" in *'
 
 up() { curl -fsS -m 2 http://127.0.0.1:9222/json/version >/dev/null 2>&1; }
 
+# ORB_PROFILE: the browser profile the bot is on, as the server names its folder (empty for the shared one). The server
+# gives it each time it reaches the browser; it is kept, so a start from the desktop's own launcher opens the same one.
+# A browser running on another profile is closed and started again on this one, so no page keeps the sign-ins of the
+# profile the bot left.
+chosen=/root/.config/orb-profile
+if [ "${ORB_PROFILE+set}" = set ]; then
+  key=$ORB_PROFILE
+  mkdir -p /root/.config && printf '%s' "$key" > "$chosen"
+else
+  key=$(cat "$chosen" 2>/dev/null || true)
+fi
+case "$key" in *[!A-Za-z0-9-]*) key= ;; esac
+running=/run/orb/chrome-profile
+
 if up; then
-  [ -n "$url" ] && curl -fsS -m 5 -X PUT "http://127.0.0.1:9222/json/new?$url" >/dev/null
-  exit 0
+  if [ "$(cat "$running" 2>/dev/null || true)" = "$key" ]; then
+    [ -n "$url" ] && curl -fsS -m 5 -X PUT "http://127.0.0.1:9222/json/new?$url" >/dev/null
+    exit 0
+  fi
+  pkill -TERM -x chrome 2>/dev/null || true
+  i=0
+  while up && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+  pkill -KILL -x chrome 2>/dev/null || true
+  sleep 0.3
 fi
 
-profile=/root/.config/orb-chrome
+profile=/root/.config/orb-chrome${key:+-$key}
 # Downloads: where the server asks the browser to keep the files the bot downloads.
 mkdir -p "$profile" /root/Downloads
 orb-chrome-prep "$profile"
@@ -52,6 +73,7 @@ setsid google-chrome-stable --user-data-dir="$profile" --no-first-run --no-defau
   --hide-crash-restore-bubble --disable-session-crashed-bubble --start-maximized $lang $proxy \
   ${url:+"$url"} >>/run/orb/chrome.log 2>&1 </dev/null &
 
+mkdir -p /run/orb && printf '%s' "$key" > "$running"
 i=0
 until up; do
   i=$((i + 1))

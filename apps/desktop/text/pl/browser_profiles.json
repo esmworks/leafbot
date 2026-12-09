@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Profil przeglądarki",
+  "browser_profile_hint": "Boty w tym samym profilu dzielą się logowaniami: zaloguj się na stronie na komputerze jednego bota, a pozostałe też będą zalogowane. Bot z własnym profilem zachowuje logowania dla siebie.",
+  "browser_profile_shared": "Wspólny profil",
+  "browser_profile_own": "Tylko ten bot",
+  "browser_profile_new": "Nowy profil…",
+  "browser_profile_new_title": "Nowy profil przeglądarki",
+  "browser_profile_rename": "Zmień nazwę",
+  "browser_profile_rename_title": "Zmień nazwę profilu",
+  "browser_profile_delete": "Usuń",
+  "browser_profile_delete_title": "Usunąć ten profil?",
+  "browser_profile_delete_words": "Jego logowania zostaną zapomniane, a boty z {{name}} wrócą do wspólnego profilu."
+}

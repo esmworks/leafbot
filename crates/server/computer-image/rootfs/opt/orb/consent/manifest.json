@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "openrustbot cookie notices",
+  "description": "Turns down a site's optional cookies when it asks, so its notice does not lie over the page.",
+  "version": "1",
+  "minimum_chrome_version": "118",
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["consent.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

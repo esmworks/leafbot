@@ -841,6 +841,24 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/accounts/{id}")))).await
     }
 
+    /// The person's named browser profiles; their shared one and a bot's own are not listed.
+    pub async fn browser_profiles(&self) -> anyhow::Result<Vec<protocol::BrowserProfile>> {
+        self.call(self.http.get(self.url("/api/browser-profiles"))).await
+    }
+
+    pub async fn add_browser_profile(&self, name: &str) -> anyhow::Result<protocol::BrowserProfile> {
+        self.call(self.http.post(self.url("/api/browser-profiles")).json(&protocol::NameBrowserProfile { name: name.to_owned() })).await
+    }
+
+    pub async fn rename_browser_profile(&self, id: &str, name: &str) -> anyhow::Result<protocol::BrowserProfile> {
+        self.call(self.http.patch(self.url(&format!("/api/browser-profiles/{id}"))).json(&protocol::NameBrowserProfile { name: name.to_owned() })).await
+    }
+
+    /// Deletes a profile; its bots go back to the shared one.
+    pub async fn delete_browser_profile(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/browser-profiles/{id}")))).await
+    }
+
     /// The models one of those agents lists for a bot.
     pub async fn agent_models(&self, agent: &str) -> anyhow::Result<protocol::ModelList> {
         self.call(self.http.get(self.url(&format!("/api/models/{agent}")))).await

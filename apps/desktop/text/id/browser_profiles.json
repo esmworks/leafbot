@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Profil browser",
+  "browser_profile_hint": "Bot pada profil yang sama berbagi login: masuk ke situs di komputer satu bot dan bot lainnya ikut masuk. Bot dengan profil sendiri menyimpan loginnya untuk dirinya.",
+  "browser_profile_shared": "Profil bersama",
+  "browser_profile_own": "Hanya bot ini",
+  "browser_profile_new": "Profil baru…",
+  "browser_profile_new_title": "Profil browser baru",
+  "browser_profile_rename": "Ganti nama",
+  "browser_profile_rename_title": "Ganti nama profil",
+  "browser_profile_delete": "Hapus",
+  "browser_profile_delete_title": "Hapus profil ini?",
+  "browser_profile_delete_words": "Login-nya dilupakan, dan bot di {{name}} kembali ke profil bersama."
+}

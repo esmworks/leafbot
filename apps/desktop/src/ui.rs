@@ -89,6 +89,9 @@ pub(crate) enum NameFor {
     PageFolder,
     /// A new team space.
     NewSpace,
+    /// A new browser profile, for the bot page to pick.
+    NewBrowserProfile,
+    RenameBrowserProfile(String),
 }
 
 /// What a yes in the box does.
@@ -114,6 +117,7 @@ pub(crate) enum YesFor {
     DeleteProvider(String),
     /// A Claude account of the server's, by id.
     DeleteAiAccount(String),
+    DeleteBrowserProfile(String),
     DeleteConnection(String),
     DeleteVaultKey(String),
     DeleteVaultLogin(String),
@@ -346,6 +350,8 @@ impl Host {
                 Ok(Loaded::Groups(vec![group]))
             }),
             NameFor::NewSpace => self.new_space(name),
+            NameFor::NewBrowserProfile => self.new_browser_profile(name),
+            NameFor::RenameBrowserProfile(id) => self.rename_browser_profile(id, name),
             NameFor::PageFolder => {
                 self.bot_panel.new_group = TextEdit::new(&name);
                 self.bot_panel.group = None;
@@ -389,6 +395,7 @@ impl Host {
             YesFor::LeaveBot => self.left_page(),
             YesFor::DeleteProvider(id) => self.delete_provider(id),
             YesFor::DeleteAiAccount(id) => self.delete_ai_account(id),
+            YesFor::DeleteBrowserProfile(id) => self.delete_browser_profile(id),
             YesFor::DeleteConnection(id) => self.delete_connection(id),
             YesFor::UnlinkWhatsApp(link) => self.unlink_whatsapp(link),
             YesFor::DeleteVaultKey(id) => self.delete_vault_key(id),

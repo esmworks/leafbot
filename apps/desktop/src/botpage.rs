@@ -94,6 +94,7 @@ fn update_for(f: &BotPanel, bot: &Bot, mine: bool) -> protocol::UpdateBot {
         effort: changed(f.effort.as_deref().unwrap_or(""), bot.effort.as_deref()),
         account: crate::accounts::changes(f, bot).0.filter(|_| mine),
         backup_accounts: crate::accounts::changes(f, bot).1.filter(|_| mine),
+        browser_profile: crate::browser_profiles::change(f, bot).filter(|_| mine),
         ..Default::default()
     }
 }
@@ -281,6 +282,7 @@ impl Host {
             }
             self.bot_panel.effort = bot.effort.clone();
             self.bot_panel.accounts = crate::accounts::BotAccounts::of(&bot);
+            self.bot_panel.browser_profile = bot.browser_profile.clone();
         }
         self.store.apply(protocol::ServerMsg::Bot { rev: 0, bot });
         self.said = Some(t!("botpage_saved").into());
@@ -427,7 +429,8 @@ pub fn view(s: &Host, p: &Pal) -> El {
             .filter(|b| b.manager == Some(true) && b.archived != Some(true) && b.id != f.bot && b.owner == bot.and_then(|x| x.owner.clone()).or_else(|| s.me.as_ref().map(|m| m.id.clone())))
             .map(|b| (b.id.clone(), b.name.clone()))
             .collect();
-        sections.push(crate::bot_form::advanced(p, f, bot.filter(|_| !creating), s.now_ms, &managers));
+        let profile = crate::browser_profiles::bot_picker(p, f).filter(|_| !creating);
+        sections.push(crate::bot_form::advanced(p, f, bot.filter(|_| !creating), s.now_ms, &managers, profile));
     }
     if !creating && let Some(l) = &f.limits {
         sections.push(limits(p, f, l));

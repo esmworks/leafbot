@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Tarayıcı profili",
+  "browser_profile_hint": "Aynı profildeki botlar girişlerini paylaşır: bir botun bilgisayarında bir siteye giriş yapınca diğerlerinde de açık olur. Kendi profilindeki bot girişlerini yalnız kendine saklar.",
+  "browser_profile_shared": "Ortak profil",
+  "browser_profile_own": "Yalnız bu bot",
+  "browser_profile_new": "Yeni profil…",
+  "browser_profile_new_title": "Yeni tarayıcı profili",
+  "browser_profile_rename": "Yeniden adlandır",
+  "browser_profile_rename_title": "Profili yeniden adlandır",
+  "browser_profile_delete": "Sil",
+  "browser_profile_delete_title": "Bu profil silinsin mi?",
+  "browser_profile_delete_words": "Girişleri unutulur, {{name}} profilindeki botlar ortak profile döner."
+}

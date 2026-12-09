@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Browser profile",
+  "browser_profile_hint": "Bots on the same profile share their sign-ins: sign in to a site on one bot's computer and the others are signed in too. A bot on a profile of its own keeps its sign-ins to itself.",
+  "browser_profile_shared": "Shared profile",
+  "browser_profile_own": "This bot only",
+  "browser_profile_new": "New profile…",
+  "browser_profile_new_title": "New browser profile",
+  "browser_profile_rename": "Rename",
+  "browser_profile_rename_title": "Rename profile",
+  "browser_profile_delete": "Delete",
+  "browser_profile_delete_title": "Delete this profile?",
+  "browser_profile_delete_words": "Its sign-ins are forgotten, and the bots on {{name}} go back to the shared profile."
+}

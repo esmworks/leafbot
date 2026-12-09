@@ -461,5 +461,7 @@
   "whatsapp_send": "Gönder",
   "whatsapp_dont_send": "Gönderme",
   "routine_trigger_whatsapp": "Bağlı WhatsApp hesaplarınızdan birini seçin.",
-  "routine_trigger_whatsapp_chat": "Sohbeti ülke koduyla bir numara ya da @g.us ile biten bir grup adresi olarak yazın."
+  "routine_trigger_whatsapp_chat": "Sohbeti ülke koduyla bir numara ya da @g.us ile biten bir grup adresi olarak yazın.",
+  "browser_profile_unknown": "Böyle bir tarayıcı profili yok.",
+  "browser_profile_name": "Tarayıcı profilinin adı 1 ile 60 karakter arasında olur."
 }

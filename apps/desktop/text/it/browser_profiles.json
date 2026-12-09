@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Profilo del browser",
+  "browser_profile_hint": "I bot sullo stesso profilo condividono gli accessi: accedi a un sito sul computer di un bot e anche gli altri risultano connessi. Un bot con un profilo suo tiene gli accessi per sé.",
+  "browser_profile_shared": "Profilo condiviso",
+  "browser_profile_own": "Solo questo bot",
+  "browser_profile_new": "Nuovo profilo…",
+  "browser_profile_new_title": "Nuovo profilo del browser",
+  "browser_profile_rename": "Rinomina",
+  "browser_profile_rename_title": "Rinomina profilo",
+  "browser_profile_delete": "Elimina",
+  "browser_profile_delete_title": "Eliminare questo profilo?",
+  "browser_profile_delete_words": "I suoi accessi vengono dimenticati e i bot di {{name}} tornano al profilo condiviso."
+}

@@ -508,6 +508,10 @@ pub struct Bot {
     /// own sign-in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub backup_accounts: Vec<String>,
+    /// Where its browser keeps its sign-ins: [`OWN_BROWSER_PROFILE`] for a profile of its own, the id of one of its
+    /// owner's [`BrowserProfile`]s, or none for the owner's shared profile, which their other bots on it share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_profile: Option<String>,
     /// The person whose bot it is; someone else's for a bot shared with the person.
     #[serde(default)]
     pub owner: Option<String>,
@@ -742,6 +746,34 @@ pub struct UpdateBot {
     /// Replaces the accounts the bot moves to when its own hits a limit (five at most). The owner's alone.
     #[serde(default)]
     pub backup_accounts: Option<Vec<String>>,
+    /// Moves the bot's browser to another profile: [`SHARED_BROWSER_PROFILE`], [`OWN_BROWSER_PROFILE`] or one of the
+    /// owner's profiles by id. Its browser closes, so no page keeps the sign-ins of the profile it left. The owner's
+    /// alone.
+    #[serde(default)]
+    pub browser_profile: Option<String>,
+}
+
+/// A bot's browser on its owner's shared profile, as [`UpdateBot::browser_profile`] says it.
+pub const SHARED_BROWSER_PROFILE: &str = "shared";
+/// A bot's browser on a profile of its own, which no other bot shares.
+pub const OWN_BROWSER_PROFILE: &str = "own";
+/// The longest name of a browser profile.
+pub const BROWSER_PROFILE_NAME_MAX: usize = 60;
+
+/// One of a person's browser profiles: a set of sign-ins the bots on it share. The browser of each bot keeps its own
+/// pages; their sign-in cookies are what is shared.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserProfile {
+    pub id: String,
+    pub name: String,
+}
+
+/// `POST /api/browser-profiles` makes one; `PATCH /api/browser-profiles/{id}` renames it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NameBrowserProfile {
+    pub name: String,
 }
 
 /// `GET /api/browser`: whether this server can run the browsers bots are given, and which program it would use.

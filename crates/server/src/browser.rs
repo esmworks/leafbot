@@ -199,10 +199,16 @@ pub(crate) struct Session {
     identity: Option<Value>,
     /// What was spent on the bot check of the document in front of the bot (`browser_check`).
     pub(crate) wall: crate::browser_check::Spent,
+    /// Tells this session from the bot's sessions before it (`browser_sync`): what a browser held is known only
+    /// within one, since a browser started again may have lost what it had not written down yet.
+    pub(crate) id: u64,
     /// The server's own world in the document in front of the bot, where every script of the server runs (see
     /// [`Session::evaluate`]); none until one is needed, and again once the page moves on.
     world: Option<i64>,
 }
+
+/// The sessions made so far, to number the next.
+static SESSIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Session {
     fn new(local: Option<(Child, u32)>, ws: Socket, strays: Option<crate::browser_upkeep::Strays>, port: Option<u16>, page: &str) -> Session {
@@ -225,6 +231,7 @@ impl Session {
             target,
             identity: None,
             wall: crate::browser_check::Spent::default(),
+            id: SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             world: None,
         }
     }
@@ -240,6 +247,9 @@ impl Session {
         } else {
             self.call("Emulation.setDeviceMetricsOverride", json!({ "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false })).await?;
             let _ = self.call("Page.setDownloadBehavior", json!({ "behavior": "deny" })).await;
+            // A site's cookie notice is answered as on the computer's Chrome, whose extension runs this same script:
+            // the optional cookies are turned down, in a world of the server's own that the page cannot see.
+            let _ = self.call("Page.addScriptToEvaluateOnNewDocument", json!({ "source": CONSENT, "worldName": "orb-consent" })).await;
             if let Some(identity) = self.identity.clone() {
                 self.call("Emulation.setUserAgentOverride", identity).await?;
             }
@@ -529,16 +539,20 @@ fn sandboxed(root: bool, setting: Option<&str>) -> bool {
     !root && !setting.is_some_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no" | "off"))
 }
 
-fn profile_dir(app: &App, bot: &str) -> anyhow::Result<PathBuf> {
+/// The folder of the bot's browser on the profile it is on: the one it always had on the shared profile, so what it
+/// signed in to before stays, and one beside it for each other profile, so a page never keeps the sign-ins of a
+/// profile the bot left.
+fn profile_dir(app: &App, bot: &str, folder: &str) -> anyhow::Result<PathBuf> {
     if bot.is_empty() || !bot.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         bail!("This bot has no usable id.");
     }
-    Ok(app.config.data_dir.join("browsers").join(bot))
+    let name = if folder.is_empty() { bot.to_owned() } else { format!("{bot}-{folder}") };
+    Ok(app.config.data_dir.join("browsers").join(name))
 }
 
 async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     let binary = find_binary().map_err(|why| anyhow::anyhow!("{}", why.text().render(Locale::En)))?;
-    let profile = profile_dir(app, bot)?;
+    let profile = profile_dir(app, bot, &crate::browser_profiles::place_of(app, bot).await.folder)?;
     tokio::fs::create_dir_all(&profile).await?;
     let shell = binary.file_stem().is_some_and(|n| n == "chrome-headless-shell");
     let locale = app.hub.bot_owner(bot).map(|owner| app.locale_of(&owner)).unwrap_or_default();
@@ -761,11 +775,20 @@ pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&m
     }
     let Some(session) = slot.session.as_mut() else { bail!("The browser did not start.") };
     session.last_used = Instant::now();
+    // The sign-ins the bot's profile shares come in before the step, and what the step signed in to goes out after.
+    if let Err(e) = crate::browser_sync::sync(app, bot, session).await {
+        tracing::warn!(bot, "the browser's sign-ins could not be brought into step: {e:#}");
+    }
     let done = work(session).await;
     let now = Instant::now();
     let typed: Vec<_> = session.hide.drain(..).map(|(v, span)| (v, now + span)).collect();
     // A step that failed part way still stops watching the page's requests.
     session.unwatch().await;
+    if !session.broken
+        && let Err(e) = crate::browser_sync::sync(app, bot, session).await
+    {
+        tracing::warn!(bot, "the browser's sign-ins could not be brought into step: {e:#}");
+    }
     if let Some(strays) = session.strays.as_mut() {
         strays.sweep(&app.http).await;
     }
@@ -788,6 +811,9 @@ pub use crate::browser_tools::{call, enabled, is_tool, tools};
 pub(crate) use crate::browser_tools::{click, gone, locate, prepare_field};
 
 // ---- Reading the page ---------------------------------------------------------------------------------------------
+
+/// What turns down a site's optional cookies when its notice asks; the computer's Chrome runs it as an extension.
+const CONSENT: &str = include_str!("../computer-image/rootfs/opt/orb/consent/consent.js");
 
 /// A script that runs in the page with `find(n)` at hand: the element the last read gave that number. It is a
 /// function of its own, since what a script declares at the top level stays for the next.

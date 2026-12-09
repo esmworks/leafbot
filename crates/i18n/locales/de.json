@@ -261,5 +261,7 @@
   "no_such_skill_suggestion": "Diesen Skill-Vorschlag gibt es nicht.",
   "skill_exists": "Der Bot hat bereits einen Skill namens {name}; gib diesem einen anderen Namen.",
   "row_cell_count": "Eine Zeile dieser Tabelle hat {count} Zellen, eine je Spalte.",
-  "whatsapp_phone": "Schreib die Nummer mit Ländervorwahl, etwa +90 532 123 45 67."
+  "whatsapp_phone": "Schreib die Nummer mit Ländervorwahl, etwa +90 532 123 45 67.",
+  "browser_profile_unknown": "Dieses Browserprofil gibt es nicht.",
+  "browser_profile_name": "Der Name eines Browserprofils hat 1 bis 60 Zeichen."
 }

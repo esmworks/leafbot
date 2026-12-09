@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Perfil del navegador",
+  "browser_profile_hint": "Los bots del mismo perfil comparten sus sesiones: inicia sesión en un sitio en el ordenador de un bot y los demás también la tendrán. Un bot con perfil propio guarda sus sesiones para sí.",
+  "browser_profile_shared": "Perfil compartido",
+  "browser_profile_own": "Solo este bot",
+  "browser_profile_new": "Nuevo perfil…",
+  "browser_profile_new_title": "Nuevo perfil del navegador",
+  "browser_profile_rename": "Cambiar nombre",
+  "browser_profile_rename_title": "Cambiar nombre del perfil",
+  "browser_profile_delete": "Eliminar",
+  "browser_profile_delete_title": "¿Eliminar este perfil?",
+  "browser_profile_delete_words": "Se olvidan sus sesiones y los bots de {{name}} vuelven al perfil compartido."
+}

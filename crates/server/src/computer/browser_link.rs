@@ -18,10 +18,12 @@ pub async fn on_desktop(app: &App, bot: &str) -> bool {
 /// Starts the desktop's Chrome unless it runs, and opens a pipe to its DevTools port with the address of the page to
 /// drive: the tab the person sees, when there is one.
 pub async fn open(app: &App, bot: &str) -> anyhow::Result<(String, Pipe)> {
+    // The profile the bot is on picks the browser's folder; a browser running on another is started again on it.
+    let profile = format!("ORB_PROFILE={}", crate::browser_profiles::place_of(app, bot).await.folder);
     let started = app
         .computers
         .in_container(app, bot, |bin, c| {
-            Run::new(bin, &["exec", c, "orb-browser"], QUICK)
+            Run::new(bin, &["exec", "-e", &profile, c, "orb-browser"], QUICK)
         })
         .await?;
     if !started.ok() {
@@ -66,6 +68,15 @@ pub async fn open(app: &App, bot: &str) -> anyhow::Result<(String, Pipe)> {
         url,
         Pipe::open(&app.computers.bin()?, &container_name(bot)?, Part::Browser)?,
     ))
+}
+
+/// Whether the Chrome on the bot's computer runs now; nothing is started to find out.
+pub async fn running(app: &App, bot: &str) -> bool {
+    let asked = app
+        .computers
+        .in_container(app, bot, |bin, c| Run::new(bin, &["exec", c, "curl", "-fsS", "-m", "2", "http://127.0.0.1:9222/json/version"], QUICK))
+        .await;
+    asked.is_ok_and(|r| r.ok())
 }
 
 /// Where Chrome's DevTools listens inside the computer.

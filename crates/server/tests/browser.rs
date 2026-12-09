@@ -199,6 +199,36 @@ async fn site() -> String {
                 )
             }),
         )
+        // A shop whose cookie notice comes a moment after the page, with a button to accept everything and one to keep
+        // the necessary cookies only.
+        .route(
+            "/notice",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Airline</title></head><body><h1>Flights</h1>
+                       <script>setTimeout(() => {
+                         const n = document.createElement('div'); n.style = 'position:fixed;bottom:0;left:0;right:0;background:#123';
+                         n.innerHTML = '<p>Türk Hava Yolları&#39;na hoş geldiniz! İnternet sitemizde çerezler kullanılır.</p>'
+                           + '<button id="all">Tüm çerezleri kabul ediyorum</button>'
+                           + '<button id="needed">Sadece zorunlu çerezleri kabul ediyorum</button>';
+                         document.body.appendChild(n);
+                         document.getElementById('all').onclick = () => { document.title = 'Accepted'; n.remove(); };
+                         document.getElementById('needed').onclick = () => { document.title = 'Refused'; n.remove(); };
+                       }, 600);</script></body></html>"#,
+                )
+            }),
+        )
+        // A page that is no cookie notice, with a form's "Reddet" and a link to its cookie policy.
+        .route(
+            "/review",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Review</title></head><body><h1>Request 42</h1>
+                       <form onsubmit="return false"><p>Approve this request?</p><button onclick="document.title = 'Pressed'">Reddet</button></form>
+                       <footer><a href="/policy">Çerez politikası</a> · Gizlilik</footer></body></html>"#,
+                )
+            }),
+        )
         .route("/shop", get(|| async { Html(r#"<html><head><title>Shop</title></head><body><a href="/kettle">Blue kettle</a></body></html>"#) }))
         // A page that keeps a request open for as long as it is shown and asks again every moment, as live feeds do.
         .route(
@@ -391,6 +421,26 @@ async fn a_box_is_ticked_once_and_a_control_held_where_a_hand_would_but_a_puzzle
     let (failed, said) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Report") })).await;
     assert!(!failed, "{said}");
     assert!(said.contains("Title: Unseen"), "{said}");
+
+    // A cookie notice is answered with the optional cookies turned down, never accepted.
+    let (failed, _) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/notice") })).await;
+    assert!(!failed);
+    let mut title = String::new();
+    for _ in 0..30 {
+        let (_, page) = call(&s, &key, "browser_read", json!({})).await;
+        title = page.lines().find(|l| l.starts_with("Title: ")).unwrap_or_default().to_owned();
+        if title != "Title: Airline" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    assert_eq!(title, "Title: Refused");
+    // A "Reddet" that is no notice's is never pressed.
+    let (failed, _) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/review") })).await;
+    assert!(!failed);
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    let (_, page) = call(&s, &key, "browser_read", json!({})).await;
+    assert!(page.contains("Title: Review"), "{page}");
 
     // A picture is neither clicked nor answered: it is the person's.
     let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/puzzle") })).await;

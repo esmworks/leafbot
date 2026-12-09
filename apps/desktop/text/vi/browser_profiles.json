@@ -1,0 +1,13 @@
+{
+  "browser_profile_label": "Hồ sơ trình duyệt",
+  "browser_profile_hint": "Các bot cùng hồ sơ dùng chung đăng nhập: đăng nhập một trang trên máy của một bot thì các bot khác cũng đã đăng nhập. Bot có hồ sơ riêng giữ đăng nhập cho riêng nó.",
+  "browser_profile_shared": "Hồ sơ chung",
+  "browser_profile_own": "Chỉ bot này",
+  "browser_profile_new": "Hồ sơ mới…",
+  "browser_profile_new_title": "Hồ sơ trình duyệt mới",
+  "browser_profile_rename": "Đổi tên",
+  "browser_profile_rename_title": "Đổi tên hồ sơ",
+  "browser_profile_delete": "Xóa",
+  "browser_profile_delete_title": "Xóa hồ sơ này?",
+  "browser_profile_delete_words": "Các đăng nhập của nó bị quên, và các bot trong {{name}} quay về hồ sơ chung."
+}
