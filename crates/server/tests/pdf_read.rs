@@ -106,7 +106,7 @@ async fn a_scanned_page_comes_as_a_picture_and_a_long_pdf_is_read_in_parts() {
     }
     let folder = dir.path().join("workspaces").join(&row.bot.id);
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("scan.pdf"), pdf(&[Page::Text("Invoice number 4711 for the Istanbul office"), Page::Picture])).unwrap();
+    std::fs::write(folder.join("scan.pdf"), pdf(&[Page::Text("Invoice number 4711 for the Istanbul office, due on the first of next month"), Page::Picture])).unwrap();
     let call = |args: Value| rpc(&s, &key, json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "pdf_read", "arguments": args } }));
 
     let r = call(json!({ "path": "scan.pdf" })).await;
