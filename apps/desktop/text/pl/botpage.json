@@ -22,7 +22,7 @@
   "botpage_description": "Krótki opis",
   "botpage_description_placeholder": "Co robi?",
   "botpage_description_too_long": "Krótki opis może mieć najwyżej {{max}} znaków.",
-  "botpage_discard": "Skasuj",
+  "botpage_discard": "Odrzuć",
   "botpage_drop": "Zrezygnuj",
   "botpage_engine": "Połączenie",
   "botpage_engine_default": "Domyślne",

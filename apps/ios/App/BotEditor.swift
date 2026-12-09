@@ -174,8 +174,30 @@ struct BotEditor: View {
                 TablesSection(api: api, bot: current.id)
                 if editable { pauseAndArchive(current) }
             }
-            if let said { Text(said).font(.system(size: 15)).foregroundStyle(Palette.mutedText).padding(.horizontal, 16) }
-            if let problem { ProblemLine(text: problem) }
+        }
+        // Save is at the top and archiving at the bottom of a long page, so what they say is held above the bottom
+        // edge, where it is seen wherever the page is scrolled to.
+        .safeAreaInset(edge: .bottom) {
+            if let words = problem ?? said {
+                HStack(alignment: .top, spacing: 12) {
+                    Text(words)
+                        .font(.system(size: 15))
+                        .foregroundStyle(problem != nil ? Palette.destructive : Palette.foreground)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        problem = nil
+                        said = nil
+                    } label: {
+                        Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                    }
+                    .accessibilityLabel(String(localized: "Close"))
+                }
+                .padding(16)
+                .background(Palette.muted, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.outline))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
         }
         .navigationBarBackButtonHidden(true)
         .interactiveDismissDisabled(changed)

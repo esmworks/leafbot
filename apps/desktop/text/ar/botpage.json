@@ -22,7 +22,7 @@
   "botpage_description": "وصف قصير",
   "botpage_description_placeholder": "ماذا يفعل؟",
   "botpage_description_too_long": "يمكن أن يبلغ الوصف القصير {{max}} حرفًا على الأكثر.",
-  "botpage_discard": "حذف",
+  "botpage_discard": "تجاهل",
   "botpage_drop": "التخلي",
   "botpage_engine": "الاتصال",
   "botpage_engine_default": "الافتراضي",

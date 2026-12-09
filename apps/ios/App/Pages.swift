@@ -9,12 +9,50 @@ struct Page<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) { content }
+            SectionStack { content }
                 .padding(16)
                 .padding(.bottom, 24)
         }
         .background(Palette.background)
         .pageBar(title)
+    }
+}
+
+/// The page's sections down a column with a gap between them. A section that shows nothing yet, or never will for
+/// this person, takes no gap: it stays in the column so it can read what it shows, but leaves no hole.
+struct SectionStack: Layout {
+    var spacing: CGFloat = 20
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        var height: CGFloat = 0
+        var width: CGFloat = 0
+        var first = true
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+            guard size.height > 0 else { continue }
+            if !first { height += spacing }
+            first = false
+            height += size.height
+            width = max(width, size.width)
+        }
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        var first = true
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            guard size.height > 0 else {
+                view.place(at: CGPoint(x: bounds.minX, y: y), proposal: .zero)
+                continue
+            }
+            if !first { y += spacing }
+            first = false
+            view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: bounds.width, height: size.height))
+            y += size.height
+        }
     }
 }
 

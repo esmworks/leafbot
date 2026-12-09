@@ -22,7 +22,7 @@
   "botpage_description": "Mô tả ngắn",
   "botpage_description_placeholder": "Nó làm gì?",
   "botpage_description_too_long": "Mô tả ngắn tối đa {{max}} ký tự.",
-  "botpage_discard": "Xóa",
+  "botpage_discard": "Bỏ",
   "botpage_drop": "Từ bỏ",
   "botpage_engine": "Kết nối",
   "botpage_engine_default": "Mặc định",

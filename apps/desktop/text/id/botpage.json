@@ -22,7 +22,7 @@
   "botpage_description": "Deskripsi singkat",
   "botpage_description_placeholder": "Apa yang dilakukannya?",
   "botpage_description_too_long": "Deskripsi singkat paling banyak {{max}} karakter.",
-  "botpage_discard": "Hapus",
+  "botpage_discard": "Buang",
   "botpage_drop": "Batalkan",
   "botpage_engine": "Koneksi",
   "botpage_engine_default": "Bawaan",

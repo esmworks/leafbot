@@ -89,9 +89,13 @@ struct AdvancedSection: View {
     }
 
     var approval: some View {
-        PageSection(footer: asking
-            ? String(localized: "Shows an approval card before a step and waits for your answer; the rules below say what it may do without asking. A change applies at once.")
-            : String(localized: "Works without asking. A step a rule says to always ask about still waits for you.")) {
+        // A bot not made yet has nothing to change at once and no rules below yet: its mode goes with the rest when it
+        // is made, and its rules are added after.
+        PageSection(footer: !asking
+            ? String(localized: "Works without asking. A step a rule says to always ask about still waits for you.")
+            : bot == nil
+            ? String(localized: "Shows an approval card before a step and waits for your answer. What it may do without asking can be set once the bot is made.")
+            : String(localized: "Shows an approval card before a step and waits for your answer; the rules below say what it may do without asking. A change applies at once.")) {
             MenuRow(label: String(localized: "Permission mode"), value: asking ? String(localized: "Ask first") : String(localized: "Full access")) {
                 MenuChoice(title: String(localized: "Full access"), picked: !asking) { setAsking(false) }
                 MenuChoice(title: String(localized: "Ask first"), picked: asking) { setAsking(true) }

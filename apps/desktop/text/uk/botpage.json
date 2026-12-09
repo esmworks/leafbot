@@ -22,7 +22,7 @@
   "botpage_description": "Короткий опис",
   "botpage_description_placeholder": "Що він робить?",
   "botpage_description_too_long": "Короткий опис — не більше {{max}} символів.",
-  "botpage_discard": "Видалити",
+  "botpage_discard": "Відкинути",
   "botpage_drop": "Відмовитися",
   "botpage_engine": "Підключення",
   "botpage_engine_default": "За замовчуванням",

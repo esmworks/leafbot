@@ -22,7 +22,7 @@
   "botpage_description": "Descrizione breve",
   "botpage_description_placeholder": "Cosa fa?",
   "botpage_description_too_long": "La descrizione breve può avere al massimo {{max}} caratteri.",
-  "botpage_discard": "Elimina",
+  "botpage_discard": "Scarta",
   "botpage_drop": "Rinuncia",
   "botpage_engine": "Connessione",
   "botpage_engine_default": "Predefinito",

@@ -22,7 +22,7 @@
   "botpage_description": "Краткое описание",
   "botpage_description_placeholder": "Что он делает?",
   "botpage_description_too_long": "Краткое описание — не больше {{max}} символов.",
-  "botpage_discard": "Удалить",
+  "botpage_discard": "Сбросить",
   "botpage_drop": "Отказаться",
   "botpage_engine": "Подключение",
   "botpage_engine_default": "По умолчанию",

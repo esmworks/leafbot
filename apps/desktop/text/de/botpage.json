@@ -22,7 +22,7 @@
   "botpage_description": "Kurzbeschreibung",
   "botpage_description_placeholder": "Was macht er?",
   "botpage_description_too_long": "Die Kurzbeschreibung darf höchstens {{max}} Zeichen lang sein.",
-  "botpage_discard": "Löschen",
+  "botpage_discard": "Verwerfen",
   "botpage_drop": "Aufgeben",
   "botpage_engine": "Verbindung",
   "botpage_engine_default": "Standard",

@@ -22,7 +22,7 @@
   "botpage_description": "छोटा विवरण",
   "botpage_description_placeholder": "यह क्या करता है?",
   "botpage_description_too_long": "छोटा विवरण अधिकतम {{max}} वर्णों का हो सकता है।",
-  "botpage_discard": "हटाएँ",
+  "botpage_discard": "छोड़ दें",
   "botpage_drop": "छोड़ दें",
   "botpage_engine": "कनेक्शन",
   "botpage_engine_default": "डिफ़ॉल्ट",

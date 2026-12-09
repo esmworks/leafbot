@@ -22,7 +22,7 @@
   "botpage_description": "简短描述",
   "botpage_description_placeholder": "它做什么？",
   "botpage_description_too_long": "简短描述最多 {{max}} 个字符。",
-  "botpage_discard": "删除",
+  "botpage_discard": "放弃",
   "botpage_drop": "放弃",
   "botpage_engine": "连接",
   "botpage_engine_default": "默认",
