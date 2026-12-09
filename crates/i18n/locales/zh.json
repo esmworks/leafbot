@@ -261,5 +261,7 @@
   "no_such_skill_suggestion": "没有这个技能建议。",
   "skill_exists": "该机器人已有名为 {name} 的技能；请给这个技能换个名称。",
   "row_cell_count": "此表格的一行有 {count} 个单元格，每列一个。",
-  "whatsapp_phone": "请输入带国家代码的号码，例如 +90 532 123 45 67。"
+  "whatsapp_phone": "请输入带国家代码的号码，例如 +90 532 123 45 67。",
+  "browser_profile_unknown": "没有这个浏览器配置文件。",
+  "browser_profile_name": "浏览器配置文件的名称为 1 到 60 个字符。"
 }

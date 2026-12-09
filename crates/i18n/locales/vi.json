@@ -261,5 +261,7 @@
   "no_such_skill_suggestion": "Không có gợi ý kỹ năng này.",
   "skill_exists": "Bot đã có một kỹ năng tên {name}; hãy đặt tên khác cho kỹ năng này.",
   "row_cell_count": "Một hàng của bảng này có {count} ô, mỗi cột một ô.",
-  "whatsapp_phone": "Nhập số kèm mã quốc gia, ví dụ +90 532 123 45 67."
+  "whatsapp_phone": "Nhập số kèm mã quốc gia, ví dụ +90 532 123 45 67.",
+  "browser_profile_unknown": "Không có hồ sơ trình duyệt này.",
+  "browser_profile_name": "Tên hồ sơ trình duyệt dài từ 1 đến 60 ký tự."
 }

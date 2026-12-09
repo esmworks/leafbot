@@ -451,5 +451,7 @@
   "transcribe_off": "Choose a speech-to-text model in the voice settings first.",
   "transcribe_audio_only": "The recording must be audio.",
   "transcribe_too_large": "A recording is at most {mb} MB.",
-  "transcribe_failed": "The recording could not be turned into text: {why}"
+  "transcribe_failed": "The recording could not be turned into text: {why}",
+  "browser_profile_unknown": "There is no such browser profile.",
+  "browser_profile_name": "A browser profile's name is 1 to 60 characters."
 }

@@ -261,5 +261,7 @@
   "no_such_skill_suggestion": "Cette suggestion de compétence n’existe pas.",
   "skill_exists": "Le bot a déjà une compétence nommée {name} ; donnez un autre nom à celle-ci.",
   "row_cell_count": "Une ligne de ce tableau a {count} cellules, une par colonne.",
-  "whatsapp_phone": "Écrivez le numéro avec l’indicatif du pays, par exemple +90 532 123 45 67."
+  "whatsapp_phone": "Écrivez le numéro avec l’indicatif du pays, par exemple +90 532 123 45 67.",
+  "browser_profile_unknown": "Ce profil de navigateur n’existe pas.",
+  "browser_profile_name": "Le nom d’un profil de navigateur compte de 1 à 60 caractères."
 }

@@ -143,9 +143,9 @@ const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'ask' ORDER BY position)),
     b.project_dir, b.voice,
     b.instructions_url, b.instructions_checked_at, b.instructions_error, b.instructions_pending, b.reports_to, b.reviewer,
-    b.account, b.backup_accounts";
+    b.account, b.backup_accounts, b.browser_profile";
 
-/// A bot from the thirty-one columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the thirty-two columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -182,6 +182,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         reviewer: r.get::<Option<String>, _>(at + 28).filter(|m| !m.is_empty()),
         account: r.get::<Option<String>, _>(at + 29).filter(|a| !a.is_empty()),
         backup_accounts: serde_json::from_str(r.get::<&str, _>(at + 30)).unwrap_or_default(),
+        browser_profile: r.get::<Option<String>, _>(at + 31).filter(|p| !p.is_empty()),
     }
 }
 
@@ -749,6 +750,10 @@ impl Hub {
         }
         if let Some(image) = &change.computer_image {
             sqlx::query("UPDATE bots SET computer_image = ? WHERE id = ?").bind(image.trim()).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(profile) = &change.browser_profile {
+            let kept = Some(profile.trim()).filter(|p| !p.is_empty() && *p != protocol::SHARED_BROWSER_PROFILE);
+            sqlx::query("UPDATE bots SET browser_profile = ? WHERE id = ?").bind(kept).bind(id).execute(&mut *tx).await?;
         }
         // The agents keep their sessions by the folder they ran in, so a session cannot go on in another one: the owner's
         // own chats with the bot, which run in its project folder, start a new session and are told the chat again.

@@ -451,5 +451,7 @@
   "transcribe_off": "Önce ses ayarlarından konuşmayı yazıya çeviren bir model seçin.",
   "transcribe_audio_only": "Kayıt bir ses dosyası olmalı.",
   "transcribe_too_large": "Bir kayıt en çok {mb} MB olabilir.",
-  "transcribe_failed": "Kayıt yazıya çevrilemedi: {why}"
+  "transcribe_failed": "Kayıt yazıya çevrilemedi: {why}",
+  "browser_profile_unknown": "Böyle bir tarayıcı profili yok.",
+  "browser_profile_name": "Tarayıcı profilinin adı 1 ile 60 karakter arasında olur."
 }

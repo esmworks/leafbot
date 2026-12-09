@@ -261,5 +261,7 @@
   "no_such_skill_suggestion": "Nie ma takiej propozycji umiejętności.",
   "skill_exists": "Bot ma już umiejętność o nazwie {name}; nadaj tej inną nazwę.",
   "row_cell_count": "Wiersz tej tabeli ma {count} komórek, po jednej na kolumnę.",
-  "whatsapp_phone": "Wpisz numer z kodem kraju, na przykład +90 532 123 45 67."
+  "whatsapp_phone": "Wpisz numer z kodem kraju, na przykład +90 532 123 45 67.",
+  "browser_profile_unknown": "Nie ma takiego profilu przeglądarki.",
+  "browser_profile_name": "Nazwa profilu przeglądarki ma od 1 do 60 znaków."
 }

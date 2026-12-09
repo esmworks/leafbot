@@ -108,6 +108,16 @@ impl Computers {
         }
     }
 
+    /// The bots whose computer a person has the mouse and keyboard of now.
+    pub fn controlled(&self) -> Vec<String> {
+        self.desks.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().filter(|(_, d)| d.controller.is_some()).map(|(bot, _)| bot.clone()).collect()
+    }
+
+    /// Told each time a computer's state changes (who has its controls among it).
+    pub fn changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changed.subscribe()
+    }
+
     /// Whether this viewer has the mouse and keyboard now.
     pub fn controlled_by(&self, bot: &str, viewer: &str) -> bool {
         self.with_desk(bot, |d| d.controller.as_deref() == Some(viewer))

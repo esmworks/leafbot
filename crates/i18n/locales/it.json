@@ -261,5 +261,7 @@
   "no_such_skill_suggestion": "Suggerimento di competenza inesistente.",
   "skill_exists": "Il bot ha già una competenza chiamata {name}; dai a questa un altro nome.",
   "row_cell_count": "Una riga di questa tabella ha {count} celle, una per colonna.",
-  "whatsapp_phone": "Scrivi il numero con il prefisso internazionale, ad esempio +90 532 123 45 67."
+  "whatsapp_phone": "Scrivi il numero con il prefisso internazionale, ad esempio +90 532 123 45 67.",
+  "browser_profile_unknown": "Questo profilo del browser non esiste.",
+  "browser_profile_name": "Il nome di un profilo del browser ha da 1 a 60 caratteri."
 }

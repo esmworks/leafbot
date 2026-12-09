@@ -261,5 +261,7 @@
   "no_such_skill_suggestion": "No existe esa sugerencia de habilidad.",
   "skill_exists": "El bot ya tiene una habilidad llamada {name}; ponle otro nombre a esta.",
   "row_cell_count": "Una fila de esta tabla tiene {count} celdas, una por columna.",
-  "whatsapp_phone": "Escribe el número con el prefijo del país, por ejemplo +90 532 123 45 67."
+  "whatsapp_phone": "Escribe el número con el prefijo del país, por ejemplo +90 532 123 45 67.",
+  "browser_profile_unknown": "No existe ese perfil de navegador.",
+  "browser_profile_name": "El nombre de un perfil de navegador tiene de 1 a 60 caracteres."
 }

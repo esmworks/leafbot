@@ -261,5 +261,7 @@
   "no_such_skill_suggestion": "Saran keterampilan tidak ditemukan.",
   "skill_exists": "Bot sudah punya keterampilan bernama {name}; beri nama lain untuk yang ini.",
   "row_cell_count": "Satu baris tabel ini punya {count} sel, satu untuk tiap kolom.",
-  "whatsapp_phone": "Tulis nomor dengan kode negaranya, misalnya +90 532 123 45 67."
+  "whatsapp_phone": "Tulis nomor dengan kode negaranya, misalnya +90 532 123 45 67.",
+  "browser_profile_unknown": "Profil peramban itu tidak ada.",
+  "browser_profile_name": "Nama profil peramban terdiri dari 1 sampai 60 karakter."
 }
