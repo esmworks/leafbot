@@ -15,5 +15,9 @@
   "logins_password_keep": "Kata sandi baru (kosongkan untuk tetap memakai yang tersimpan)",
   "logins_totp": "Rahasia autentikator atau tautan otpauth:// (opsional)",
   "logins_remove_totp": "Hapus autentikator",
-  "logins_note": "Kapan dipakai (opsional)"
+  "logins_note": "Kapan dipakai (opsional)",
+  "logins_search": "Cari di brankas",
+  "logins_no_match": "Tidak ada entri yang cocok.",
+  "logins_no_username": "(tanpa nama pengguna)",
+  "logins_last_used": "terakhir dipakai {{when}}"
 }

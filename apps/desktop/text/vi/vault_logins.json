@@ -15,5 +15,9 @@
   "logins_password_keep": "Mật khẩu mới (để trống để giữ mật khẩu đã lưu)",
   "logins_totp": "Mã bí mật của trình xác thực hoặc liên kết otpauth:// (tùy chọn)",
   "logins_remove_totp": "Xóa trình xác thực",
-  "logins_note": "Khi nào dùng (tùy chọn)"
+  "logins_note": "Khi nào dùng (tùy chọn)",
+  "logins_search": "Tìm trong kho bí mật",
+  "logins_no_match": "Không có mục nào khớp.",
+  "logins_no_username": "(không có tên người dùng)",
+  "logins_last_used": "dùng lần cuối {{when}}"
 }

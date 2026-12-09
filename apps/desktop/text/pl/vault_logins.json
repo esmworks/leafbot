@@ -15,5 +15,9 @@
   "logins_password_keep": "Nowe hasło (zostaw puste, by zachować zapisane)",
   "logins_totp": "Sekret uwierzytelniania lub link otpauth:// (opcjonalnie)",
   "logins_remove_totp": "Usuń uwierzytelnianie",
-  "logins_note": "Kiedy użyć (opcjonalnie)"
+  "logins_note": "Kiedy użyć (opcjonalnie)",
+  "logins_search": "Szukaj w sejfie",
+  "logins_no_match": "Brak pasujących wpisów.",
+  "logins_no_username": "(bez nazwy użytkownika)",
+  "logins_last_used": "ostatnio użyto {{when}}"
 }

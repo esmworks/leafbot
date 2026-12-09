@@ -2,11 +2,14 @@
 //! password and an authenticator secret are typed here once and go to the server; nothing shows them again.
 
 use crate::panels::{self, Loaded};
-use crate::settings::{card, empty, item, tag};
+use crate::botpage::round;
+use crate::settings::{card, empty, item};
+use crate::shell;
 use crate::text::t;
 use crate::ui::{Ask, YesFor};
 use crate::Host;
-use rune::{El, TextEdit, col, row, spacer};
+use rune::tok::type_;
+use rune::{El, TextEdit, TextStyle, col, el, row, spacer, text};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -22,6 +25,8 @@ pub struct Logins {
     pub totp: TextEdit,
     pub note: TextEdit,
     pub remove_totp: bool,
+    /// What the list is narrowed to: a part of the site or the account.
+    pub query: TextEdit,
 }
 
 fn opt(t: &TextEdit) -> Option<String> {
@@ -31,79 +36,118 @@ fn opt(t: &TextEdit) -> Option<String> {
 pub fn view(s: &Host, p: &Pal) -> Vec<El> {
     let f = &s.settings.connect.logins;
     let Some(list) = &f.list else { return vec![] };
-    let mut rows: Vec<El> = list
-        .logins
+    let find = f.query.text.trim().to_lowercase();
+    let shown: Vec<&protocol::VaultLogin> =
+        list.logins.iter().filter(|l| find.is_empty() || l.site.to_lowercase().contains(&find) || l.username.to_lowercase().contains(&find)).collect();
+    let adding = f.form && f.editing.is_none();
+    let mut rows: Vec<El> = shown
         .iter()
-        .map(|l| {
-            let mut hint = l.username.clone();
-            if let Some(n) = &l.note {
-                hint.push_str(&format!(" · {n}"));
-            }
-            let (id, site, chosen) = (l.id.clone(), l.site.clone(), l.clone());
-            let mut controls = vec![];
-            if l.has_totp {
-                controls.push(tag(p, &format!("login-totp-{}", l.id), t!("logins_has_totp")));
-            }
-            controls.push(button(p, &format!("login-edit-{}", l.id), t!("logins_edit"), Variant::Ghost, None, true).on_press(move |s: &mut Host| open_form(s, Some(chosen.clone()))));
-            controls.push(button(p, &format!("login-del-{}", l.id), t!("logins_remove"), Variant::GhostMuted, None, true).on_press(move |s: &mut Host| {
-                s.asking = Some(Ask::Yes {
-                    title: t!("logins_remove_title").into(),
-                    words: t!("logins_remove_words", site = site),
-                    yes: t!("logins_remove"),
-                    then: YesFor::DeleteVaultLogin(id.clone()),
-                });
-            }));
-            item(p, &format!("login-{}", l.id), None, l.site.clone(), Some(hint), controls)
+        .map(|l| match &f.editing {
+            Some(e) if f.form && e.id == l.id => el().key(format!("login-{}", l.id)).w_full().child(form(s, p)),
+            _ => row_of(s, p, l),
         })
         .collect();
     if rows.is_empty() {
-        rows.push(empty(p, "logins-none", t!("logins_none")));
+        let words = if find.is_empty() { t!("logins_none") } else { t!("logins_no_match") };
+        rows.push(empty(p, "logins-none", words));
     }
-    let mut out = vec![card(p, "logins", Some(t!("logins_title")), Some(t!("logins_hint").into()), rows)];
-    let form = if f.form {
-        let mut form = col().key("login-form").w_full().px(16.0).py(16.0).gap(8.0);
-        match &f.editing {
-            Some(l) => form = form.child(item(p, "login-editing", None, l.site.clone(), Some(l.username.clone()), vec![])),
-            None => {
-                form = form
-                    .child(panels::field(p, "login-site", t!("logins_site"), &f.site, false, |s| &mut s.settings.connect.logins.site))
-                    .child(panels::field(p, "login-username", t!("logins_username"), &f.username, false, |s| &mut s.settings.connect.logins.username));
-            }
+    let tools = row()
+        .key("logins-tools")
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(crate::discover::search(p, "logins-search", &f.query, t!("logins_search"), |s| &mut s.settings.connect.logins.query))
+        .child(button(p, "login-add-open", t!("logins_add"), Variant::Neutral, None, !adding).on_press(|s: &mut Host| open_form(s, None)));
+    let mut head = col()
+        .key("logins")
+        .w_full()
+        .gap(6.0)
+        .child(text(t!("logins_title").to_owned()).font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(text(t!("logins_hint").to_owned()).font(type_::LABEL).color(p.muted).wrap())
+        .child(el().key("logins-tools-gap").h(4.0))
+        .child(tools);
+    if adding {
+        head = head.child(card(p, "login-new", None, None, vec![form(s, p)]));
+    }
+    vec![head.child(card(p, "logins-list", None, None, rows))]
+}
+
+/// A sign-in in the list: the site's first letter, the site, and under it the account, whether an authenticator is
+/// kept, when a bot last used it and the note.
+fn row_of(s: &Host, p: &Pal, l: &protocol::VaultLogin) -> El {
+    let mut hint = if l.username.is_empty() { t!("logins_no_username").to_owned() } else { l.username.clone() };
+    if l.has_totp {
+        hint.push_str(&format!(" · {}", t!("logins_has_totp")));
+    }
+    if let Some(at) = l.last_used_at {
+        hint.push_str(&format!(" · {}", t!("logins_last_used", when = crate::shell::day_label(at, s.now_ms))));
+    }
+    if let Some(n) = &l.note {
+        hint.push_str(&format!(" · {n}"));
+    }
+    let (id, site, chosen) = (l.id.clone(), l.site.clone(), l.clone());
+    let letter = l.site.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
+    let lead = el()
+        .key("letter")
+        .w(36.0)
+        .h(36.0)
+        .radius(10.0)
+        .border(1.0, p.border)
+        .fill(p.layer2)
+        .center()
+        .child(text(letter).font(TextStyle::new(14.0, 600.0)).color(p.muted));
+    let controls = vec![
+        round(p, &format!("login-edit-{}", l.id), &shell::PENCIL, t!("logins_edit")).on_press(move |s: &mut Host| open_form(s, Some(chosen.clone()))),
+        round(p, &format!("login-del-{}", l.id), &shell::TRASH, t!("logins_remove")).on_press(move |s: &mut Host| {
+            s.asking = Some(Ask::Yes {
+                title: t!("logins_remove_title").into(),
+                words: t!("logins_remove_words", site = site),
+                yes: t!("logins_remove"),
+                then: YesFor::DeleteVaultLogin(id.clone()),
+            });
+        }),
+    ];
+    item(p, &format!("login-{}", l.id), Some(lead), l.site.clone(), Some(hint), controls)
+}
+
+/// The form for a new sign-in, or for the one being changed, in place of its row.
+fn form(s: &Host, p: &Pal) -> El {
+    let f = &s.settings.connect.logins;
+    let mut form = col().key("login-form").w_full().px(16.0).py(16.0).gap(8.0);
+    match &f.editing {
+        Some(l) => form = form.child(item(p, "login-editing", None, l.site.clone(), Some(l.username.clone()), vec![])),
+        None => {
+            form = form
+                .child(panels::field(p, "login-site", t!("logins_site"), &f.site, false, |s| &mut s.settings.connect.logins.site))
+                .child(panels::field(p, "login-username", t!("logins_username"), &f.username, false, |s| &mut s.settings.connect.logins.username));
         }
-        let password = if f.editing.is_some() { t!("logins_password_keep") } else { t!("logins_password") };
-        form = form
-            .child(panels::field(p, "login-password", password, &f.password, false, |s| &mut s.settings.connect.logins.password))
-            .child(panels::field(p, "login-totp", t!("logins_totp"), &f.totp, false, |s| &mut s.settings.connect.logins.totp));
-        if f.editing.as_ref().is_some_and(|l| l.has_totp) {
-            let on = f.remove_totp;
-            form = form.child(
-                row().key("login-totp-remove").gap(8.0).child(
-                    button(p, "login-totp-remove-btn", t!("logins_remove_totp"), if on { Variant::Neutral } else { Variant::Ghost }, None, true)
-                        .on_press(|s: &mut Host| s.settings.connect.logins.remove_totp = !s.settings.connect.logins.remove_totp),
-                ),
-            );
-        }
-        form.child(panels::field(p, "login-note", t!("logins_note"), &f.note, false, |s| &mut s.settings.connect.logins.note)).child(
-            row()
-                .key("login-actions")
-                .w_full()
-                .gap(8.0)
-                .child(spacer())
-                .child(button(p, "login-actions-cancel", t!("connect_cancel"), Variant::Ghost, None, true).on_press(|s: &mut Host| s.settings.connect.logins.form = false))
-                .child(button(p, "login-actions-save", t!("connect_save"), Variant::Submit, None, true).on_press(Host::save_vault_login)),
-        )
-    } else {
-        item(
-            p,
-            "login-add",
-            None,
-            t!("logins_new"),
-            None,
-            vec![button(p, "login-add-open", t!("logins_add"), Variant::Neutral, None, true).on_press(|s: &mut Host| open_form(s, None))],
-        )
-    };
-    out.push(card(p, "login-new", None, None, vec![form]));
-    out
+    }
+    let password = if f.editing.is_some() { t!("logins_password_keep") } else { t!("logins_password") };
+    form = form
+        .child(panels::field(p, "login-password", password, &f.password, false, |s| &mut s.settings.connect.logins.password))
+        .child(panels::field(p, "login-totp", t!("logins_totp"), &f.totp, false, |s| &mut s.settings.connect.logins.totp));
+    if f.editing.as_ref().is_some_and(|l| l.has_totp) {
+        let on = f.remove_totp;
+        form = form.child(
+            row().key("login-totp-remove").gap(8.0).child(
+                button(p, "login-totp-remove-btn", t!("logins_remove_totp"), if on { Variant::Neutral } else { Variant::Ghost }, None, true)
+                    .on_press(|s: &mut Host| s.settings.connect.logins.remove_totp = !s.settings.connect.logins.remove_totp),
+            ),
+        );
+    }
+    form.child(panels::field(p, "login-note", t!("logins_note"), &f.note, false, |s| &mut s.settings.connect.logins.note)).child(
+        row()
+            .key("login-actions")
+            .w_full()
+            .gap(8.0)
+            .child(spacer())
+            .child(button(p, "login-actions-cancel", t!("connect_cancel"), Variant::Ghost, None, true).on_press(|s: &mut Host| {
+                let f = &mut s.settings.connect.logins;
+                f.form = false;
+                f.editing = None;
+            }))
+            .child(button(p, "login-actions-save", t!("connect_save"), Variant::Submit, None, true).on_press(Host::save_vault_login)),
+    )
 }
 
 pub(crate) fn open_form(s: &mut Host, editing: Option<protocol::VaultLogin>) {

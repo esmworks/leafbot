@@ -15,5 +15,9 @@
   "logins_password_keep": "New password (leave empty to keep the one kept)",
   "logins_totp": "Authenticator secret or otpauth:// link (optional)",
   "logins_remove_totp": "Remove the authenticator",
-  "logins_note": "When to use it (optional)"
+  "logins_note": "When to use it (optional)",
+  "logins_search": "Search the vault",
+  "logins_no_match": "No matching entries.",
+  "logins_no_username": "(no username)",
+  "logins_last_used": "last used {{when}}"
 }

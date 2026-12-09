@@ -15,5 +15,9 @@
   "logins_password_keep": "Yeni parola (kayıtlı olan kalsın diye boş bırak)",
   "logins_totp": "Doğrulayıcı anahtarı ya da otpauth:// bağlantısı (isteğe bağlı)",
   "logins_remove_totp": "Doğrulayıcıyı kaldır",
-  "logins_note": "Ne zaman kullanılır (isteğe bağlı)"
+  "logins_note": "Ne zaman kullanılır (isteğe bağlı)",
+  "logins_search": "Kasada ara",
+  "logins_no_match": "Eşleşen kayıt yok.",
+  "logins_no_username": "(kullanıcı adı yok)",
+  "logins_last_used": "son kullanım {{when}}"
 }

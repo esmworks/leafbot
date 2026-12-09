@@ -15,5 +15,9 @@
   "logins_password_keep": "Nova senha (deixe vazio para manter a guardada)",
   "logins_totp": "Segredo do autenticador ou link otpauth:// (opcional)",
   "logins_remove_totp": "Remover o autenticador",
-  "logins_note": "Quando usar (opcional)"
+  "logins_note": "Quando usar (opcional)",
+  "logins_search": "Buscar no cofre",
+  "logins_no_match": "Nenhuma entrada correspondente.",
+  "logins_no_username": "(sem usuário)",
+  "logins_last_used": "último uso {{when}}"
 }

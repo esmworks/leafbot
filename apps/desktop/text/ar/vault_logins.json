@@ -15,5 +15,9 @@
   "logins_password_keep": "كلمة مرور جديدة (اتركها فارغة للإبقاء على المحفوظة)",
   "logins_totp": "سر المصادقة أو رابط otpauth:// (اختياري)",
   "logins_remove_totp": "إزالة المصادقة",
-  "logins_note": "متى يُستخدم (اختياري)"
+  "logins_note": "متى يُستخدم (اختياري)",
+  "logins_search": "البحث في الخزنة",
+  "logins_no_match": "لا مدخلات مطابقة.",
+  "logins_no_username": "(بلا اسم مستخدم)",
+  "logins_last_used": "آخر استخدام {{when}}"
 }

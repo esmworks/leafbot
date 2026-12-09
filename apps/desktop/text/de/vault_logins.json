@@ -15,5 +15,9 @@
   "logins_password_keep": "Neues Passwort (leer lassen, um das gespeicherte zu behalten)",
   "logins_totp": "Authenticator-Geheimnis oder otpauth://-Link (optional)",
   "logins_remove_totp": "Authenticator entfernen",
-  "logins_note": "Wann sie verwendet wird (optional)"
+  "logins_note": "Wann sie verwendet wird (optional)",
+  "logins_search": "Tresor durchsuchen",
+  "logins_no_match": "Keine passenden Einträge.",
+  "logins_no_username": "(kein Benutzername)",
+  "logins_last_used": "zuletzt genutzt {{when}}"
 }

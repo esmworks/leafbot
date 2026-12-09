@@ -15,5 +15,9 @@
   "logins_password_keep": "Nouveau mot de passe (laissez vide pour garder celui enregistré)",
   "logins_totp": "Secret de l’authentificateur ou lien otpauth:// (facultatif)",
   "logins_remove_totp": "Supprimer l’authentificateur",
-  "logins_note": "Quand l’utiliser (facultatif)"
+  "logins_note": "Quand l’utiliser (facultatif)",
+  "logins_search": "Rechercher dans le coffre",
+  "logins_no_match": "Aucune entrée correspondante.",
+  "logins_no_username": "(sans nom d’utilisateur)",
+  "logins_last_used": "dernière utilisation {{when}}"
 }

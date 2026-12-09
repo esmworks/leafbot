@@ -15,5 +15,9 @@
   "logins_password_keep": "Nuova password (lascia vuoto per tenere quella salvata)",
   "logins_totp": "Segreto dell'autenticatore o link otpauth:// (facoltativo)",
   "logins_remove_totp": "Rimuovi l'autenticatore",
-  "logins_note": "Quando usarlo (facoltativo)"
+  "logins_note": "Quando usarlo (facoltativo)",
+  "logins_search": "Cerca nella cassaforte",
+  "logins_no_match": "Nessuna voce corrispondente.",
+  "logins_no_username": "(nessun nome utente)",
+  "logins_last_used": "ultimo uso {{when}}"
 }
