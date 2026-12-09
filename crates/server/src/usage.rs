@@ -68,7 +68,28 @@ pub async fn settings(app: &App) -> anyhow::Result<ServerSettings> {
         fallback_model: setting(app, "fallback_model").await?.unwrap_or_default(),
         claude_advisor_model: setting(app, "claude_advisor_model").await?.unwrap_or_default(),
         codezal_advisor_model: setting(app, "codezal_advisor_model").await?.unwrap_or_default(),
+        new_bot_engine: setting(app, "new_bot_engine").await?.unwrap_or_default(),
+        new_bot_model: setting(app, "new_bot_model").await?.unwrap_or_default(),
     })
+}
+
+/// The engine and model a bot made without its own starts on, when the server's settings name one.
+pub async fn new_bot_default(app: &App) -> anyhow::Result<Option<(String, Option<String>)>> {
+    let Some(engine) = setting(app, "new_bot_engine").await?.filter(|e| !e.is_empty()) else { return Ok(None) };
+    let model = setting(app, "new_bot_model").await?.filter(|m| !m.is_empty());
+    Ok(Some((engine, model)))
+}
+
+/// Why the engine and model new bots start on cannot be saved, if they cannot. An empty engine takes no model.
+fn check_new_bot(engine: &str, model: &str) -> Result<(), Text> {
+    let known = matches!(engine, "" | "claude" | "codex" | "codezal") || engine::agents::spec(engine).is_some();
+    if !known || (engine.is_empty() && !model.is_empty()) || model.chars().count() > 200 || model.chars().any(char::is_control) {
+        return Err(Key::NewBotEngine.into());
+    }
+    if engine == "codezal" {
+        return engine::codezal::model_problem(model).map_or(Ok(()), |why| Err(Text::Raw(why)));
+    }
+    Ok(())
 }
 
 /// Why a limit cannot be saved, if it cannot. 0 means none.
@@ -129,6 +150,13 @@ pub async fn edit_settings(app: &App, e: EditServerSettings) -> Result<ServerSet
             // Running agents read it when they start; they start again at their next idle point.
             crate::advisor::reload_chats(app, engine).await?;
         }
+    }
+    if let Some(engine) = e.new_bot_engine.as_deref().map(str::trim) {
+        // The model goes with its engine: one without the other would start bots on a model their engine lacks.
+        let model = if engine.is_empty() { "" } else { e.new_bot_model.as_deref().map_or("", str::trim) };
+        check_new_bot(engine, model).map_err(crate::api::bad)?;
+        set_setting(app, "new_bot_engine", Some(engine.to_owned()).filter(|v| !v.is_empty())).await?;
+        set_setting(app, "new_bot_model", Some(model.to_owned()).filter(|v| !v.is_empty())).await?;
     }
     if e.daily_limit_usd.is_some() {
         set_setting(app, "daily_limit_usd", daily.map(|v| v.to_string())).await?;

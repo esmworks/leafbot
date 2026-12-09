@@ -1,5 +1,6 @@
-//! How a person's voice is turned into words, for that person alone: the speech-to-text model. Kept on the person,
-//! not on the server or a bot, because the audio goes to a provider only when the person chose one, with their key.
+//! How a person's voice is turned into words and words into a voice, for that person alone: the speech-to-text
+//! model, and the text-to-speech model with its voice. Kept on the person, not on the server or a bot, because the
+//! audio and the words go to a provider only when the person chose one, with their key.
 
 use crate::App;
 use crate::api::{Body, Failure, bad, body};
@@ -11,14 +12,29 @@ use std::sync::Arc;
 
 /// The person's settings.
 pub async fn read(app: &App, person: &str) -> anyhow::Result<VoiceSettings> {
-    let model: Option<String> = sqlx::query_scalar("SELECT transcription FROM people WHERE id = ?").bind(person).fetch_optional(&app.hub.read).await?;
-    Ok(VoiceSettings { transcription: model.unwrap_or_default() })
+    let row: Option<(String, String, String)> =
+        sqlx::query_as("SELECT transcription, speech, speech_voice FROM people WHERE id = ?").bind(person).fetch_optional(&app.hub.read).await?;
+    let (transcription, speech, speech_voice) = row.unwrap_or_default();
+    Ok(VoiceSettings { transcription, speech, speech_voice })
 }
+
+/// The longest voice name kept.
+const VOICE_MAX: usize = 100;
 
 /// The provider and the model id of a speech-to-text model, or why it is not one.
 pub fn transcription_model(model: &str) -> Option<(&str, &str)> {
+    audio_model(model)
+}
+
+/// The provider and the model id of a text-to-speech model, or why it is not one.
+pub fn speech_model(model: &str) -> Option<(&str, &str)> {
+    audio_model(model)
+}
+
+/// A `provider/model` whose provider can take audio work: Anthropic has no audio endpoint, and every other provider
+/// here speaks the OpenAI shape (or, for an own endpoint, whatever it is).
+fn audio_model(model: &str) -> Option<(&str, &str)> {
     let (provider, id) = engine::codezal::split_model(model)?;
-    // Anthropic has no audio endpoint; every other provider here speaks the OpenAI shape.
     let probe = engine::codezal::Provider { id: provider.into(), api_key: String::new(), base_url: None };
     (engine::codezal::endpoint(&probe).0 != "anthropic").then_some((provider, id))
 }
@@ -34,6 +50,18 @@ pub async fn edit(State(app): State<Arc<App>>, axum::Extension(me): axum::Extens
             return Err(bad(Key::VoiceTranscriptionModel));
         }
         sqlx::query("UPDATE people SET transcription = ? WHERE id = ?").bind(m).bind(&me.id).execute(&mut *app.hub.writer().await).await.map_err(anyhow::Error::from)?;
+    }
+    if let Some(m) = edit.speech.as_deref().map(str::trim) {
+        if !m.is_empty() && speech_model(m).is_none() {
+            return Err(bad(Key::VoiceSpeechModel));
+        }
+        sqlx::query("UPDATE people SET speech = ? WHERE id = ?").bind(m).bind(&me.id).execute(&mut *app.hub.writer().await).await.map_err(anyhow::Error::from)?;
+    }
+    if let Some(v) = edit.speech_voice.as_deref().map(str::trim) {
+        if v.chars().count() > VOICE_MAX || v.chars().any(char::is_control) {
+            return Err(bad(Key::VoiceSpeechVoice));
+        }
+        sqlx::query("UPDATE people SET speech_voice = ? WHERE id = ?").bind(v).bind(&me.id).execute(&mut *app.hub.writer().await).await.map_err(anyhow::Error::from)?;
     }
     Ok(Json(read(&app, &me.id).await?))
 }

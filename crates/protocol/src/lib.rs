@@ -929,6 +929,13 @@ pub struct VoiceSettings {
     /// `provider/model` of the speech-to-text model; empty is off. The recording is sent to that provider, with the
     /// person's key for it.
     pub transcription: String,
+    /// `provider/model` of the text-to-speech model that reads replies aloud; empty leaves that to the device's own
+    /// voice. The words read are sent to that provider, with the person's key for it.
+    #[serde(default)]
+    pub speech: String,
+    /// The voice that model speaks in (`alloy`, `tr-TR-Chirp3-HD-Kore`); empty is the provider's own.
+    #[serde(default)]
+    pub speech_voice: String,
 }
 
 /// `PATCH /api/voice`: only what is given changes.
@@ -937,6 +944,17 @@ pub struct VoiceSettings {
 pub struct EditVoiceSettings {
     #[serde(default)]
     pub transcription: Option<String>,
+    #[serde(default)]
+    pub speech: Option<String>,
+    #[serde(default)]
+    pub speech_voice: Option<String>,
+}
+
+/// `POST /api/speech`: words to read aloud with the person's text-to-speech model. The answer is the audio itself.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Speak {
+    pub text: String,
 }
 
 /// `GET /api/transcribe`: whether the person has chosen a speech-to-text model, so an app can show dictation.
@@ -1702,6 +1720,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditMemorySettings>();
     generator.subschema_for::<VoiceSettings>();
     generator.subschema_for::<EditVoiceSettings>();
+    generator.subschema_for::<Speak>();
     generator.subschema_for::<TranscribeAvailable>();
     generator.subschema_for::<Transcript>();
     generator.subschema_for::<NewRoutine>();
@@ -3308,6 +3327,13 @@ pub struct ServerSettings {
     /// provider; empty for none. Its use is billed at its own rates.
     #[serde(default)]
     pub codezal_advisor_model: String,
+    /// The engine a bot made without one starts on (`claude`, `codex`, `codezal` or another coding agent); empty
+    /// is the server's own default.
+    #[serde(default)]
+    pub new_bot_engine: String,
+    /// The model such a bot starts with, written as a bot's model is for that engine; empty is the engine's default.
+    #[serde(default)]
+    pub new_bot_model: String,
 }
 
 /// `PATCH /api/settings`: only what is given changes. A limit of 0 removes it; an empty time zone goes back to the
@@ -3330,6 +3356,11 @@ pub struct EditServerSettings {
     /// Empty removes the codezal advisor.
     #[serde(default)]
     pub codezal_advisor_model: Option<String>,
+    /// Empty goes back to the server's own default engine, and its model to that engine's default.
+    #[serde(default)]
+    pub new_bot_engine: Option<String>,
+    #[serde(default)]
+    pub new_bot_model: Option<String>,
 }
 
 /// `GET /api/bots/{bot}/limits` and `GET /api/people/{person}/limits`: the limits and what was spent against
