@@ -113,7 +113,20 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
     }
     let origin = origin_of(&new.origin, crate::connections::private_allowed(app, owner)).map_err(|why| Text::with(Key::VaultKeyOrigin, [("why", why.to_owned())]))?;
     let param = check_param(new.placement, new.param.as_deref()).map_err(|_| Text::from(Key::VaultKeyParam))?;
-    let secret = new.secret.trim();
+    // A change that leaves the key out keeps the one kept, but only for the same origin: a key is never sent to a
+    // new address unless the person types it again for it.
+    let kept = match new.secret.trim() {
+        "" => match by_name(app, owner, name).await {
+            Ok(Some(k)) if k.view.origin == origin => Some(k.secret),
+            Ok(_) => return Err(Key::VaultKeySecret.into()),
+            Err(e) => {
+                tracing::error!("cannot read a vault key: {e:#}");
+                return Err(Key::Internal.into());
+            }
+        },
+        _ => None,
+    };
+    let secret = kept.as_deref().unwrap_or(new.secret.trim());
     if secret.is_empty() || secret.len() > SECRET_MAX || secret.contains(['\r', '\n']) {
         return Err(Key::VaultKeySecret.into());
     }

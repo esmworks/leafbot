@@ -3670,7 +3670,8 @@ pub struct VaultKeys {
     pub keys: Vec<VaultKey>,
 }
 
-/// `POST /api/vault/keys`: keeps a key, in place of one of the same name.
+/// `POST /api/vault/keys`: keeps a key, in place of one of the same name. An empty `secret` keeps the value of the
+/// key of that name when its origin stays the same.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NewVaultKey {

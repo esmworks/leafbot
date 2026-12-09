@@ -51,5 +51,7 @@
   "connect_token": "Token",
   "connect_tool_here": "Chạy trên máy chủ này và hỏi trước khi gửi. {{description}}",
   "connect_tools": "Công cụ",
-  "connect_url": "Địa chỉ máy chủ (Streamable HTTP)"
+  "connect_url": "Địa chỉ máy chủ (Streamable HTTP)",
+  "connect_key_edit": "Sửa",
+  "connect_key_secret_keep": "Khóa mới (để trống để giữ nguyên)"
 }

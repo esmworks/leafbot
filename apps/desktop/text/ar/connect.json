@@ -56,5 +56,7 @@
   "connect_token": "الرمز",
   "connect_tool_here": "يعمل على هذا الخادم ويسأل قبل الإرسال. {{description}}",
   "connect_tools": "الأدوات",
-  "connect_url": "عنوان الخادم (Streamable HTTP)"
+  "connect_url": "عنوان الخادم (Streamable HTTP)",
+  "connect_key_edit": "تعديل",
+  "connect_key_secret_keep": "مفتاح جديد (اتركه فارغًا للإبقاء عليه)"
 }

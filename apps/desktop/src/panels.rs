@@ -447,6 +447,7 @@ impl Host {
                 let f = &mut self.settings.connect;
                 f.keys = Some(keys);
                 f.key_form = false;
+                f.key_editing = None;
                 f.key_secret = TextEdit::new("").secure();
             }
             Loaded::Sessions(list) => self.settings.sessions = Some(list),

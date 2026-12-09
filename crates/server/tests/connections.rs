@@ -521,3 +521,31 @@ async fn a_vault_key_goes_to_its_own_origin_and_never_to_the_bot() {
     assert!(!String::from_utf8_lossy(&raw).contains("SECRET"));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_changed_vault_key_keeps_its_value_only_on_its_own_origin() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+    let (_row, key) = running_turn(&s).await;
+    let put = |origin: &str, secret: &str, note: &str| json!({ "name": "crm", "origin": origin, "secret": secret, "note": note }).to_string();
+
+    let (status, _) = s.http("POST", "/api/vault/keys", Some(&put(&base, "sk-live-SECRET-0042", "")), &[]).await;
+    assert_eq!(status, 200);
+    // The note changes and the value left out stays.
+    let (status, text) = s.http("POST", "/api/vault/keys", Some(&put(&base, "", "müşteriler")), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let (_, text) = s.http("GET", "/api/vault/keys", None, &[]).await;
+    assert!(text.contains("müşteriler") && !text.contains("SECRET"), "{text}");
+    call_tool(&s, &key, "/mcp", "api_request", json!({ "key": "crm", "url": format!("{base}/api/echo") })).await.unwrap();
+    assert_eq!(f.lock().unwrap().api_seen[0].1.as_deref(), Some("Bearer sk-live-SECRET-0042"));
+
+    // Moved to another origin, it must be typed again; a new key must always be.
+    let (status, _) = s.http("POST", "/api/vault/keys", Some(&put("https://elsewhere.example.com", "", "")), &[]).await;
+    assert_eq!(status, 400);
+    let (status, _) = s.http("POST", "/api/vault/keys", Some(&json!({ "name": "other", "origin": base, "secret": "" }).to_string()), &[]).await;
+    assert_eq!(status, 400);
+    let (_, text) = s.http("GET", "/api/vault/keys", None, &[]).await;
+    assert!(text.contains(&base) && !text.contains("elsewhere"), "{text}");
+    s.shutdown().await;
+}

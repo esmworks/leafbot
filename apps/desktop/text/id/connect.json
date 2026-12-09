@@ -51,5 +51,7 @@
   "connect_token": "Token",
   "connect_tool_here": "Berjalan di server ini dan bertanya sebelum mengirim. {{description}}",
   "connect_tools": "Alat",
-  "connect_url": "Alamat server (Streamable HTTP)"
+  "connect_url": "Alamat server (Streamable HTTP)",
+  "connect_key_edit": "Ubah",
+  "connect_key_secret_keep": "Kunci baru (biarkan kosong untuk mempertahankannya)"
 }

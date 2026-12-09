@@ -52,5 +52,7 @@
   "connect_token": "Jeton",
   "connect_tool_here": "Bu sunucuda çalışır, göndermeden önce sorar. {{description}}",
   "connect_tools": "Araçlar",
-  "connect_url": "Sunucunun adresi (Streamable HTTP)"
+  "connect_url": "Sunucunun adresi (Streamable HTTP)",
+  "connect_key_edit": "Düzenle",
+  "connect_key_secret_keep": "Yeni anahtar (aynı kalsın diye boş bırak)"
 }

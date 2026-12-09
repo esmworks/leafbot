@@ -1,5 +1,5 @@
-//! Settings › Bağlantılar and Settings › Kasa: the person's remote MCP servers (Gmail among them) and the API keys
-//! their bots use. Secrets are typed here once and go to the server; nothing shows them again.
+//! Settings › Bağlantılar: the person's remote MCP servers (Gmail among them), and the state of Settings › Kasa's
+//! API keys (`vault_keys`). Secrets are typed here once and go to the server; nothing shows them again.
 
 use crate::panels::{self, Loaded};
 use crate::settings::{card, empty, item, tag};
@@ -42,6 +42,8 @@ pub struct Connect {
     pub key_param: TextEdit,
     pub key_secret: TextEdit,
     pub key_note: TextEdit,
+    /// The key being changed: its name stays, and its value is kept when none is typed.
+    pub key_editing: Option<protocol::VaultKey>,
     /// The website sign-ins beside the keys (`vault_logins`).
     pub logins: crate::vault_logins::Logins,
 }
@@ -160,7 +162,7 @@ fn connection(s: &Host, p: &Pal, c: &protocol::Connection) -> El {
     col().key(format!("conn-open-{}", c.id)).w_full().child(head).child(tools)
 }
 
-fn actions(p: &Pal, key: &str, save: &str, then: fn(&mut Host), cancel: fn(&mut Host)) -> El {
+pub(crate) fn actions(p: &Pal, key: &str, save: &str, then: fn(&mut Host), cancel: fn(&mut Host)) -> El {
     row()
         .key(key.to_owned())
         .w_full()
@@ -225,99 +227,7 @@ fn address_form(p: &Pal, f: &Connect) -> El {
     form.child(actions(p, "conn-address-actions", t!("connect_add"), Host::add_connection, |s| s.settings.connect.adding = Adding::Nothing))
 }
 
-pub fn vault(s: &Host, p: &Pal) -> Vec<El> {
-    let f = &s.settings.connect;
-    let Some(keys) = &f.keys else { return vec![panels::faint(p, t!("connect_loading"))] };
-    let mut rows: Vec<El> = keys
-        .keys
-        .iter()
-        .map(|k| {
-            let (id, name) = (k.id.clone(), k.name.clone());
-            let place = match k.placement {
-                KeyPlacement::Header => t!("connect_place_header", param = k.param.clone().unwrap_or_default()),
-                KeyPlacement::Query => t!("connect_place_query", param = k.param.clone().unwrap_or_default()),
-                _ => "Bearer".into(),
-            };
-            let mut hint = format!("{} · {place}", k.origin);
-            if let Some(n) = &k.note {
-                hint.push_str(&format!(" · {n}"));
-            }
-            item(
-                p,
-                &format!("key-{}", k.id),
-                None,
-                k.name.clone(),
-                Some(hint),
-                vec![button(p, &format!("key-del-{}", k.id), t!("connect_remove"), Variant::GhostMuted, None, true).on_press(move |s: &mut Host| {
-                    s.asking = Some(Ask::Yes {
-                        title: t!("connect_key_remove_title").into(),
-                        words: t!("connect_key_remove_words", name = name),
-                        yes: t!("connect_remove"),
-                        then: YesFor::DeleteVaultKey(id.clone()),
-                    });
-                })],
-            )
-        })
-        .collect();
-    if rows.is_empty() {
-        rows.push(empty(p, "keys-none", t!("connect_keys_none")));
-    }
-    let mut out = vec![card(
-        p,
-        "keys",
-        Some(t!("connect_keys_title")),
-        Some(t!("connect_keys_hint").into()),
-        rows,
-    )];
-    let form = if f.key_form {
-        let choice = |key: &str, label: &str, place: KeyPlacement| {
-            let on = f.key_placement == place;
-            button(p, key, label, if on { Variant::Neutral } else { Variant::Ghost }, None, true).on_press(move |s: &mut Host| s.settings.connect.key_placement = place)
-        };
-        let mut form = col()
-            .key("key-form")
-            .w_full()
-            .px(16.0).py(16.0)
-            .gap(8.0)
-            .child(panels::field(p, "key-name", t!("connect_key_name"), &f.key_name, false, |s| &mut s.settings.connect.key_name))
-            .child(panels::field(p, "key-origin", t!("connect_key_origin"), &f.key_origin, false, |s| &mut s.settings.connect.key_origin))
-            .child(
-                row()
-                    .key("key-place")
-                    .gap(8.0)
-                    .child(choice("key-place-bearer", "Bearer", KeyPlacement::Bearer))
-                    .child(choice("key-place-header", t!("connect_key_in_header"), KeyPlacement::Header))
-                    .child(choice("key-place-query", t!("connect_key_in_query"), KeyPlacement::Query)),
-            );
-        if f.key_placement != KeyPlacement::Bearer {
-            form = form.child(panels::field(p, "key-param", t!("connect_key_param"), &f.key_param, false, |s| &mut s.settings.connect.key_param));
-        }
-        form.child(panels::field(p, "key-secret", t!("connect_key_secret"), &f.key_secret, false, |s| &mut s.settings.connect.key_secret))
-            .child(panels::field(p, "key-note", t!("connect_key_note"), &f.key_note, false, |s| &mut s.settings.connect.key_note))
-            .child(actions(p, "key-actions", t!("connect_save"), Host::add_vault_key, |s| s.settings.connect.key_form = false))
-    } else {
-        item(
-            p,
-            "key-add",
-            None,
-            t!("connect_key_new"),
-            None,
-            vec![button(p, "key-add-open", t!("connect_key_add"), Variant::Neutral, None, true).on_press(|s: &mut Host| {
-                let f = &mut s.settings.connect;
-                f.key_form = true;
-                f.key_placement = KeyPlacement::Bearer;
-                for t in [&mut f.key_name, &mut f.key_origin, &mut f.key_param, &mut f.key_note] {
-                    *t = TextEdit::new("");
-                }
-                f.key_secret = TextEdit::new("").secure();
-            })],
-        )
-    };
-    out.push(card(p, "key-new", None, None, vec![form]));
-    out
-}
-
-fn opt(t: &TextEdit) -> Option<String> {
+pub(crate) fn opt(t: &TextEdit) -> Option<String> {
     Some(t.text.trim().to_owned()).filter(|v| !v.is_empty())
 }
 
@@ -396,31 +306,6 @@ impl Host {
         self.job(async move {
             api.delete_connection(&id).await?;
             Ok(Loaded::Connections(api.connections().await?))
-        });
-    }
-
-    fn add_vault_key(&mut self) {
-        let f = &mut self.settings.connect;
-        let new = protocol::NewVaultKey {
-            name: f.key_name.text.trim().to_owned(),
-            origin: f.key_origin.text.trim().to_owned(),
-            placement: f.key_placement,
-            param: opt(&f.key_param).filter(|_| f.key_placement != KeyPlacement::Bearer),
-            secret: f.key_secret.text.trim().to_owned(),
-            note: opt(&f.key_note),
-        };
-        let api = self.api.clone();
-        self.job(async move {
-            api.new_vault_key(&new).await?;
-            Ok(Loaded::VaultKeyAdded(api.vault_keys().await?))
-        });
-    }
-
-    pub(crate) fn delete_vault_key(&self, id: String) {
-        let api = self.api.clone();
-        self.job(async move {
-            api.delete_vault_key(&id).await?;
-            Ok(Loaded::Vault(api.vault_keys().await?))
         });
     }
 }

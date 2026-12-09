@@ -777,7 +777,7 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
         "key-add" => {
             s.open_settings();
             s.open_tab(crate::panels::Tab::Vault);
-            s.settings.connect.key_form = true;
+            crate::vault_keys::open_form(s, None);
         }
         // `link:<address>` is opened as a link from outside the app would be.
         "link" => s.open_outside_link(arg),

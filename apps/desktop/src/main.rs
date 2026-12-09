@@ -41,6 +41,7 @@ mod key_ceremony;
 mod keys;
 mod home_exit;
 mod connect;
+mod vault_keys;
 mod vault_logins;
 mod leafbot_import;
 mod links;

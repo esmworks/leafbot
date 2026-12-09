@@ -52,5 +52,7 @@
   "connect_token": "Token",
   "connect_tool_here": "Runs on this server and asks before sending. {{description}}",
   "connect_tools": "Tools",
-  "connect_url": "Server address (Streamable HTTP)"
+  "connect_url": "Server address (Streamable HTTP)",
+  "connect_key_edit": "Edit",
+  "connect_key_secret_keep": "New key (leave empty to keep it)"
 }

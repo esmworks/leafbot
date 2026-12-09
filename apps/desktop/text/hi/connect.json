@@ -52,5 +52,7 @@
   "connect_token": "टोकन",
   "connect_tool_here": "इसी सर्वर पर चलता है और भेजने से पहले पूछता है। {{description}}",
   "connect_tools": "टूल",
-  "connect_url": "सर्वर का पता (Streamable HTTP)"
+  "connect_url": "सर्वर का पता (Streamable HTTP)",
+  "connect_key_edit": "संपादित करें",
+  "connect_key_secret_keep": "नई कुंजी (रखने के लिए खाली छोड़ें)"
 }

@@ -52,5 +52,7 @@
   "connect_token": "Jeton",
   "connect_tool_here": "S’exécute sur ce serveur et demande avant d’envoyer. {{description}}",
   "connect_tools": "Outils",
-  "connect_url": "Adresse du serveur (Streamable HTTP)"
+  "connect_url": "Adresse du serveur (Streamable HTTP)",
+  "connect_key_edit": "Modifier",
+  "connect_key_secret_keep": "Nouvelle clé (laisser vide pour la conserver)"
 }

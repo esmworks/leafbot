@@ -54,5 +54,7 @@
   "connect_token": "Токен",
   "connect_tool_here": "Работает на этом сервере и спрашивает перед отправкой. {{description}}",
   "connect_tools": "Инструменты",
-  "connect_url": "Адрес сервера (Streamable HTTP)"
+  "connect_url": "Адрес сервера (Streamable HTTP)",
+  "connect_key_edit": "Редактировать",
+  "connect_key_secret_keep": "Новый ключ (оставьте пустым, чтобы сохранить прежний)"
 }
