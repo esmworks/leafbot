@@ -346,6 +346,19 @@ fn write_other(s: &mut Host) {
     s.send_in(chat, typed);
 }
 
+impl Host {
+    /// Answers a waiting card in the person's own words, from outside its chat: the way its own box sends them, with
+    /// the options `picks` on `question` going along.
+    pub(crate) fn answer_card_in_words(&mut self, card_id: String, question: String, picks: Vec<String>, words: String) {
+        let Some(card) = self.store.card(&card_id) else { return };
+        let CardSpec::Question { questions } = &card.spec else { return };
+        let picks = if picks.is_empty() { Vec::new() } else { vec![CardValue { id: question.clone(), values: picks }] };
+        let typed = written_answer(questions, &picks, &question, &words);
+        let chat = card.chat.clone();
+        self.send_in(chat, typed);
+    }
+}
+
 /// The words a card is answered with when the person writes their own answer to `question`: on a question of
 /// several picks the words join what was ticked, on one of a single pick they take its place. With more than one
 /// question, each answer goes after its question, so the bot knows which is which.

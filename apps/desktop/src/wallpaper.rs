@@ -65,13 +65,24 @@ enum Refused {
 }
 
 fn read(path: &Path) -> Result<(u32, u32, Vec<u8>), Refused> {
-    let picture = image::ImageReader::open(path)
-        .and_then(|r| r.with_guessed_format())
-        .map_err(|_| Refused::Unreadable)?
-        .decode()
-        .map_err(|_| Refused::Unreadable)?;
+    let picture = decode(path)?;
     let rgba = picture.into_rgba8();
     Ok((rgba.width(), rgba.height(), rgba.into_raw()))
+}
+
+/// Reads a picture the way it is meant to be seen: a phone keeps its photos as the sensor took them and says in
+/// the file which way is up, which decoding alone leaves out.
+fn decode(path: &Path) -> Result<image::DynamicImage, Refused> {
+    use image::ImageDecoder;
+    let mut decoder = image::ImageReader::open(path)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|_| Refused::Unreadable)?
+        .into_decoder()
+        .map_err(|_| Refused::Unreadable)?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut picture = image::DynamicImage::from_decoder(decoder).map_err(|_| Refused::Unreadable)?;
+    picture.apply_orientation(orientation);
+    Ok(picture)
 }
 
 /// The size a picture of `width` × `height` is kept at: its own, or scaled down to `long_edge`.
@@ -85,11 +96,7 @@ fn take(from: &Path, to: &Path) -> Result<(u32, u32, Vec<u8>), Refused> {
     if std::fs::metadata(from).map_err(|_| Refused::Unreadable)?.len() > MAX_FILE_BYTES {
         return Err(Refused::TooLarge);
     }
-    let picture = image::ImageReader::open(from)
-        .and_then(|r| r.with_guessed_format())
-        .map_err(|_| Refused::Unreadable)?
-        .decode()
-        .map_err(|_| Refused::Unreadable)?;
+    let picture = decode(from)?;
     let (w, h) = fit_size(picture.width(), picture.height(), LONG_EDGE);
     let picture = if (w, h) == (picture.width(), picture.height()) {
         picture

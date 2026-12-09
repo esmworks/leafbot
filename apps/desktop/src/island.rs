@@ -21,7 +21,7 @@ use rune::{
     TextStyle, Tx, col, el, icon, row, spacer, text, text_input,
 };
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Room for the shape at its largest; the surface is see-through around it.
 const ROOM: (f32, f32) = (600.0, 480.0);
@@ -53,6 +53,8 @@ pub struct Waiting {
     pub question: String,
     pub detail: Option<String>,
     pub answer: Answer,
+    /// Unix milliseconds.
+    pub created_at: i64,
 }
 
 /// How a card is answered in the strip.
@@ -96,18 +98,32 @@ enum Mode {
     Sent,
 }
 
+/// What the strip asks of the app.
+#[derive(Debug, PartialEq)]
+enum Out {
+    Answer { card: String, values: Vec<CardValue> },
+    Words { card: String, question: String, picks: Vec<String>, words: String },
+    Open { chat: String },
+}
+
 pub struct Island {
-    app: AppHandle<Host>,
+    /// None in tests, where what the strip asks of the app is kept in `asked` instead.
+    app: Option<AppHandle<Host>>,
+    #[cfg(test)]
+    asked: Vec<Out>,
     feed: Feed,
     mode: Mode,
-    /// When a peek or the word that an answer went ends, on the strip's clock.
+    /// How long the peek or the word that an answer went lasts, until `poll` reads the clock and sets `until`.
+    arm: Option<f64>,
+    /// When the peek or the word that an answer went ends, on the strip's clock.
     until: f64,
-    now: f64,
     /// The open card, by its id: a card that comes before it must not change the one on screen.
     open: Option<String>,
     peek: Option<String>,
-    /// The cards there when last fed; none before the first feed, whose cards are not news.
-    seen: Option<HashSet<String>>,
+    /// Only a card made after the app started is news; one that was there before, or came back after the server did,
+    /// was seen or can be found in the app.
+    since: i64,
+    peeked: HashSet<String>,
     picks: Vec<String>,
     draft: TextEdit,
 }
@@ -126,19 +142,8 @@ pub fn install(app: &mut rune::App<Host>) {
         input: OverlayInput::Regions,
         ..Default::default()
     });
-    let state = Island {
-        app: app.handle(),
-        feed: Feed::default(),
-        mode: Mode::Compact,
-        until: 0.0,
-        now: 0.0,
-        open: None,
-        peek: None,
-        seen: None,
-        picks: Vec::new(),
-        draft: TextEdit::new(""),
-    };
-    let handle = app.overlay(spec.poll(poll).on_key(on_key), state);
+    let state = Island::new(Some(app.handle()), crate::now_ms());
+    let handle = app.overlay(spec.poll(poll).on_key(on_key).on_focus(on_focus), state);
     HANDLE.with_borrow_mut(|h| *h = Some(handle));
 }
 
@@ -178,33 +183,44 @@ pub fn feed(s: &Host) {
     LAST.with_borrow_mut(|last| *last = Some(feed.clone()));
     if feed.cards.is_empty() && feed.work.is_empty() {
         // Nothing to show; an answer that just went still says so before the strip goes.
-        with_handle(|h| h.update(move |st: &mut Island, tx: &mut Tx| st.take(feed, tx)));
+        with_handle(|h| h.update(move |st: &mut Island, tx: &mut Tx| taken(st, feed, tx)));
         return;
     }
     show(true);
-    with_handle(|h| h.update(move |st: &mut Island, tx: &mut Tx| st.take(feed, tx)));
+    with_handle(|h| h.update(move |st: &mut Island, tx: &mut Tx| taken(st, feed, tx)));
+}
+
+fn taken(st: &mut Island, feed: Feed, tx: &mut Tx) {
+    st.take(feed);
+    st.settle();
+    // A peek that just began is timed from the strip's clock, which only `poll` reads.
+    tx.request_poll();
+    tx.instant();
 }
 
 /// The cards that wait on the person, oldest first, and the bots at work while nothing of theirs waits.
 fn gather(s: &Host) -> Feed {
     let store = &s.store;
-    let bot_of = |id: &str| store.bots().iter().find(|b| b.id == id && b.archived != Some(true)).cloned();
-    let mut cards: Vec<(i64, Waiting)> = Vec::new();
-    let mut work: Vec<Work> = Vec::new();
+    let bots: HashMap<&str, &Bot> = store.bots().iter().filter(|b| b.archived != Some(true)).map(|b| (b.id.as_str(), b)).collect();
     // A chat bots keep between themselves is not the person's to be called to.
-    for chat in store.chats().iter().filter(|c| c.thread_of.is_none()) {
-        let Some(bot) = bot_of(&chat.bot) else { continue };
-        if let Some(card) = store.waiting_card(&chat.id) {
-            if let Some(w) = waiting(card, bot) {
-                cards.push((card.created_at, w));
-            }
-        } else if store.live(&chat.id).is_some() && !work.iter().any(|w| w.bot.id == bot.id) {
-            work.push(Work { chat: chat.id.clone(), bot });
+    let chats: HashMap<&str, &Bot> = store
+        .chats()
+        .iter()
+        .filter(|c| c.thread_of.is_none())
+        .filter_map(|c| Some((c.id.as_str(), *bots.get(c.bot.as_str())?)))
+        .collect();
+    let mut cards: Vec<Waiting> = store.waiting_cards().filter_map(|c| waiting(c, (*chats.get(c.chat.as_str())?).clone())).collect();
+    cards.sort_by(|a, b| (a.created_at, &a.card).cmp(&(b.created_at, &b.card)));
+    let mut work: Vec<Work> = Vec::new();
+    for chat in store.chats() {
+        let Some(bot) = chats.get(chat.id.as_str()) else { continue };
+        let asks = cards.iter().any(|c| c.chat == chat.id);
+        if !asks && store.live(&chat.id).is_some() && !work.iter().any(|w| w.bot.id == bot.id) {
+            work.push(Work { chat: chat.id.clone(), bot: (*bot).clone() });
         }
     }
-    cards.sort_by_key(|(at, _)| *at);
     let (bar, notch) = menu_bar();
-    Feed { cards: cards.into_iter().map(|(_, w)| w).collect(), work, bar, notch }
+    Feed { cards, work, bar, notch }
 }
 
 fn waiting(card: &protocol::Card, bot: Bot) -> Option<Waiting> {
@@ -226,7 +242,7 @@ fn waiting(card: &protocol::Card, bot: Bot) -> Option<Waiting> {
         CardSpec::Form { title, .. } => (title.clone(), None, Answer::InApp),
         _ => return None,
     };
-    Some(Waiting { card: card.id.clone(), chat: card.chat.clone(), bot, question, detail, answer })
+    Some(Waiting { card: card.id.clone(), chat: card.chat.clone(), bot, question, detail, answer, created_at: card.created_at })
 }
 
 /// The main display's menu bar: its height, and whether it holds a camera notch. Read once, on the window's thread.
@@ -247,21 +263,56 @@ fn menu_bar() -> (f32, bool) {
 }
 
 impl Island {
-    fn take(&mut self, feed: Feed, tx: &mut Tx) {
-        let ids: HashSet<String> = feed.cards.iter().map(|c| c.card.clone()).collect();
-        let fresh: Vec<&Waiting> = match &self.seen {
-            Some(seen) => feed.cards.iter().filter(|c| !seen.contains(&c.card)).collect(),
-            None => Vec::new(),
+    fn new(app: Option<AppHandle<Host>>, since: i64) -> Self {
+        Island {
+            app,
+            #[cfg(test)]
+            asked: Vec::new(),
+            feed: Feed::default(),
+            mode: Mode::Compact,
+            arm: None,
+            until: 0.0,
+            open: None,
+            peek: None,
+            since,
+            peeked: HashSet::new(),
+            picks: Vec::new(),
+            draft: TextEdit::new(""),
+        }
+    }
+
+    fn ask(&mut self, out: Out) {
+        let Some(app) = &self.app else {
+            #[cfg(test)]
+            self.asked.push(out);
+            return;
         };
-        if let Some(newest) = fresh.last()
-            && self.mode != Mode::Open
+        match out {
+            Out::Answer { card, values } => app.update(move |s: &mut Host, _| s.answer_card(card, values)),
+            Out::Words { card, question, picks, words } => {
+                app.update(move |s: &mut Host, _| s.answer_card_in_words(card, question, picks, words));
+            }
+            Out::Open { chat } => {
+                app.open();
+                app.update(move |s: &mut Host, tx: &mut Tx| {
+                    s.open_waiting(&chat);
+                    tx.instant();
+                });
+            }
+        }
+    }
+
+    fn take(&mut self, feed: Feed) {
+        let newest = feed.cards.iter().rev().find(|c| c.created_at > self.since && !self.peeked.contains(&c.card));
+        if let Some(newest) = newest
+            && !matches!(self.mode, Mode::Open | Mode::Workers)
         {
             self.peek = Some(newest.card.clone());
             self.mode = Mode::Peek;
-            self.until = self.now + PEEK;
-            tx.wake_at(self.until);
+            self.arm = Some(PEEK);
         }
-        self.seen = Some(ids);
+        // A card the person saw come, or that came while they had the strip open, is not news once more.
+        self.peeked.extend(feed.cards.iter().filter(|c| c.created_at > self.since).map(|c| c.card.clone()));
         // The open card answered elsewhere: the next one opens in its place, or the strip folds.
         if self.mode == Mode::Open && !self.open.as_ref().is_some_and(|o| feed.cards.iter().any(|c| &c.card == o)) {
             self.open_card(feed.cards.first().map(|c| c.card.clone()));
@@ -273,8 +324,6 @@ impl Island {
             self.mode = Mode::Compact;
         }
         self.feed = feed;
-        self.settle();
-        tx.instant();
     }
 
     fn open_card(&mut self, card: Option<String>) {
@@ -311,40 +360,63 @@ impl Island {
         self.open_card(self.feed.cards.get(next).map(|c| c.card.clone()));
     }
 
-    fn answer(&mut self, values: Vec<CardValue>, tx: &mut Tx) {
+    /// Sends what the person chose on the open card; `words`, when written, go as the card's own box sends them.
+    fn answer(&mut self, values: Vec<CardValue>, words: Option<(String, String)>) {
         let Some((_, card)) = self.current() else { return };
-        let id = card.card.clone();
-        self.app.update(move |s: &mut Host, _| s.answer_card(id, values));
+        let card = card.card.clone();
+        let out = match words {
+            Some((question, words)) => Out::Words { card, question, picks: self.picks.clone(), words },
+            None => Out::Answer { card, values },
+        };
+        self.ask(out);
         self.open = None;
         self.picks.clear();
         self.draft = TextEdit::new("");
         self.mode = Mode::Sent;
-        self.until = self.now + SENT;
-        tx.wake_at(self.until);
+        self.arm = Some(SENT);
         with_handle(|h| h.release_keys());
     }
 
     fn open_in_app(&mut self, chat: String) {
-        self.app.open();
-        self.app.update(move |s: &mut Host, tx: &mut Tx| {
-            s.open_waiting(&chat);
-            tx.instant();
-        });
+        self.ask(Out::Open { chat });
         self.fold();
+    }
+
+    /// Moves the strip's clock to `now`: a peek or the word that an answer went is timed from when it began, and ends
+    /// once its time is up. Gives when to look again, if a moment is still shown.
+    fn tick(&mut self, now: f64) -> (bool, Option<f64>) {
+        if let Some(lasts) = self.arm.take() {
+            self.until = now + lasts;
+        }
+        if !matches!(self.mode, Mode::Peek | Mode::Sent) {
+            return (false, None);
+        }
+        if now >= self.until {
+            self.mode = Mode::Compact;
+            self.peek = None;
+            return (true, None);
+        }
+        (false, Some(self.until))
     }
 }
 
 fn poll(st: &mut Island, now: f64, tx: &mut Tx) -> bool {
-    st.now = now;
-    if matches!(st.mode, Mode::Peek | Mode::Sent) {
-        if now >= st.until {
-            st.mode = Mode::Compact;
-            st.settle();
-            return true;
-        }
-        tx.wake_at(st.until);
+    let (changed, next) = st.tick(now);
+    if changed {
+        st.settle();
     }
-    false
+    if let Some(next) = next {
+        tx.wake_at(next);
+    }
+    changed
+}
+
+/// The person went on elsewhere after writing in the open card: it folds rather than stay over the menu bar.
+fn on_focus(st: &mut Island, focused: bool, tx: &mut Tx) {
+    if !focused && st.mode == Mode::Open {
+        st.fold();
+        tx.instant();
+    }
 }
 
 fn on_key(st: &mut Island, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -493,21 +565,26 @@ fn peek(f: &Feed, card: &Waiting) -> El {
     })
 }
 
+/// Where an open shape's content starts: under the menu bar when its middle is the camera notch, which would hide
+/// a name or a question running under it.
+fn below_bar(f: &Feed) -> f32 {
+    if f.notch { f.bar + 6.0 } else { 10.0 }
+}
+
 fn first_line(words: &str) -> String {
     words.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_owned()
 }
 
 fn sent(f: &Feed) -> El {
     let h = f.bar.max(BAR);
-    let content = row()
-        .key("island-sent")
-        .w_full()
-        .h(h)
-        .px(14.0)
-        .gap(6.0)
-        .center()
-        .child(icon(&CHECK, 14.0).color(shell::hex("#10b981")))
-        .child(text(t!("island_sent")).font(style(12.0, 500.0)).color(white(0.9)));
+    let check = icon(&CHECK, 14.0).color(shell::hex("#10b981"));
+    let words = text(t!("island_sent")).font(style(12.0, 500.0)).color(white(0.9));
+    // Beside the notch the mark and the word go on either side of it; on a plain bar they sit together.
+    let content = if f.notch {
+        row().key("island-sent").w_full().h(h).px(14.0).center_y().child(check).child(spacer()).child(words)
+    } else {
+        row().key("island-sent").w_full().h(h).px(14.0).gap(6.0).center().child(check).child(words)
+    };
     shape("island-shape", small_width(f, false), Some(h), small_radius(f)).child(content)
 }
 
@@ -562,7 +639,7 @@ fn open(st: &Island, at: usize, card: &Waiting) -> El {
         .key(format!("island-card-{}", card.card))
         .w_full()
         .px(18.0)
-        .pt(10.0)
+        .pt(below_bar(&st.feed))
         .pb(16.0)
         .gap(12.0)
         .child(head)
@@ -585,7 +662,8 @@ fn open(st: &Island, at: usize, card: &Waiting) -> El {
                         }
                         tx.instant();
                     } else {
-                        st.answer(vec![CardValue { id: q.clone(), values: vec![o.clone()] }], tx);
+                        st.answer(vec![CardValue { id: q.clone(), values: vec![o.clone()] }], None);
+                        tx.instant();
                     }
                 }));
             }
@@ -611,13 +689,15 @@ fn words_box(st: &Island, question: &str, multiple: bool) -> El {
     let q = question.to_owned();
     let submit = move |st: &mut Island, tx: &mut Tx| {
         let typed = st.draft.text.trim().to_owned();
-        let mut values = if multiple { st.picks.clone() } else { Vec::new() };
         if !typed.is_empty() {
-            values.push(typed);
+            st.answer(Vec::new(), Some((q.clone(), typed)));
+        } else if multiple && !st.picks.is_empty() {
+            let picks = st.picks.clone();
+            st.answer(vec![CardValue { id: q.clone(), values: picks }], None);
+        } else {
+            return;
         }
-        if !values.is_empty() {
-            st.answer(vec![CardValue { id: q.clone(), values }], tx);
-        }
+        tx.instant();
     };
     let ready = !st.draft.text.trim().is_empty() || (multiple && !st.picks.is_empty());
     let input = text_input(&st.draft, style(13.0, 400.0))
@@ -646,7 +726,7 @@ fn words_box(st: &Island, question: &str, multiple: bool) -> El {
 }
 
 fn workers(f: &Feed) -> El {
-    let mut list = col().key("island-workers").w_full().px(12.0).pt(10.0).pb(12.0).gap(2.0);
+    let mut list = col().key("island-workers").w_full().px(12.0).pt(below_bar(f)).pb(12.0).gap(2.0);
     for w in &f.work {
         let chat = w.chat.clone();
         list = list.child(
@@ -719,5 +799,68 @@ mod tests {
     fn the_first_line_of_a_question_is_what_a_peek_shows() {
         assert_eq!(first_line("\n  Hangi gün?  \nAyrıntı"), "Hangi gün?");
         assert_eq!(first_line(""), "");
+    }
+
+    fn asking(id: &str, at: i64) -> Waiting {
+        Waiting {
+            card: id.into(),
+            chat: format!("chat-{id}"),
+            bot: Bot::default(),
+            question: "?".into(),
+            detail: None,
+            answer: Answer::Choose { question: "q".into(), options: vec![("a".into(), "A".into())], multiple: false },
+            created_at: at,
+        }
+    }
+
+    fn fed(cards: Vec<Waiting>) -> Feed {
+        Feed { cards, work: Vec::new(), bar: 24.0, notch: false }
+    }
+
+    #[test]
+    fn only_a_card_made_after_the_start_peeks_and_only_once() {
+        let mut st = Island::new(None, 100);
+        // There before the app started: no peek, also not when the server's news comes in several parts.
+        st.take(fed(vec![]));
+        st.take(fed(vec![asking("old", 50)]));
+        assert_eq!(st.mode, Mode::Compact);
+        st.take(fed(vec![asking("old", 50), asking("new", 150)]));
+        assert_eq!((st.mode, st.peek.as_deref()), (Mode::Peek, Some("new")));
+        st.tick(10.0);
+        st.tick(10.0 + PEEK);
+        assert_eq!(st.mode, Mode::Compact);
+        // The server went away and came back: the same card is no news.
+        st.take(fed(vec![]));
+        st.take(fed(vec![asking("old", 50), asking("new", 150)]));
+        assert_eq!(st.mode, Mode::Compact);
+    }
+
+    #[test]
+    fn a_peek_lasts_from_the_first_look_at_the_clock_not_from_the_last_one() {
+        let mut st = Island::new(None, 0);
+        // The strip's clock was last read long ago; the peek is timed from the next reading.
+        st.tick(5.0);
+        st.take(fed(vec![asking("c", 1)]));
+        assert_eq!(st.tick(500.0), (false, Some(500.0 + PEEK)));
+        assert_eq!(st.tick(500.0 + PEEK - 0.1).0, false);
+        assert_eq!(st.mode, Mode::Peek);
+        assert_eq!(st.tick(500.0 + PEEK), (true, None));
+        assert_eq!(st.mode, Mode::Compact);
+    }
+
+    #[test]
+    fn an_answer_goes_to_the_open_card_and_the_strip_says_so_for_a_moment() {
+        let mut st = Island::new(None, 0);
+        st.take(fed(vec![asking("a", 1), asking("b", 2)]));
+        st.open_card(Some("b".into()));
+        st.answer(Vec::new(), Some(("q".into(), "Salı".into())));
+        assert_eq!(st.asked, vec![Out::Words { card: "b".into(), question: "q".into(), picks: Vec::new(), words: "Salı".into() }]);
+        assert_eq!(st.mode, Mode::Sent);
+        st.tick(1.0);
+        assert_eq!(st.tick(1.0 + SENT), (true, None));
+        // A card answered elsewhere while open: the next one opens in its place.
+        st.open_card(Some("a".into()));
+        st.take(fed(vec![asking("b", 2)]));
+        assert_eq!((st.mode, st.open.as_deref()), (Mode::Open, Some("b")));
     }
 }
