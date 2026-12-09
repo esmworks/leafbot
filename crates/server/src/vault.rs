@@ -113,17 +113,18 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
     }
     let origin = origin_of(&new.origin, crate::connections::private_allowed(app, owner)).map_err(|why| Text::with(Key::VaultKeyOrigin, [("why", why.to_owned())]))?;
     let param = check_param(new.placement, new.param.as_deref()).map_err(|_| Text::from(Key::VaultKeyParam))?;
+    let before = match by_name(app, owner, name).await {
+        Ok(b) => b,
+        Err(e) => {
+            tracing::error!("cannot read a vault key: {e:#}");
+            return Err(Key::Internal.into());
+        }
+    };
     // A change that leaves the key out keeps the one kept, but only for the same origin: a key is never sent to a
     // new address unless the person types it again for it.
-    let kept = match new.secret.trim() {
-        "" => match by_name(app, owner, name).await {
-            Ok(Some(k)) if k.view.origin == origin => Some(k.secret),
-            Ok(_) => return Err(Key::VaultKeySecret.into()),
-            Err(e) => {
-                tracing::error!("cannot read a vault key: {e:#}");
-                return Err(Key::Internal.into());
-            }
-        },
+    let kept = match (new.secret.trim(), &before) {
+        ("", Some(k)) if k.view.origin == origin => Some(k.secret.clone()),
+        ("", _) => return Err(Key::VaultKeySecret.into()),
         _ => None,
     };
     let secret = kept.as_deref().unwrap_or(new.secret.trim());
@@ -133,11 +134,13 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
     let note = new.note.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().take(NOTE_MAX).collect::<String>());
     let id = uuid::Uuid::now_v7().to_string();
     let sealed = app.secrets.seal(secret, &bound(&id, owner, &origin));
-    let now = crate::now_ms();
+    // A key changed is the same key: when it was made and last used carry over.
+    let created_at = before.as_ref().map_or_else(crate::now_ms, |k| k.view.created_at);
+    let last_used_at = before.as_ref().and_then(|k| k.view.last_used_at);
     let mut w = app.hub.writer().await;
     let done = async {
         sqlx::query("DELETE FROM vault_keys WHERE owner = ? AND name = ?").bind(owner).bind(name).execute(&mut *w).await?;
-        sqlx::query("INSERT INTO vault_keys (id, owner, name, origin, kind, param, secret, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        sqlx::query("INSERT INTO vault_keys (id, owner, name, origin, kind, param, secret, note, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .bind(&id)
             .bind(owner)
             .bind(name)
@@ -146,7 +149,8 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
             .bind(&param)
             .bind(sealed)
             .bind(&note)
-            .bind(now)
+            .bind(created_at)
+            .bind(last_used_at)
             .execute(&mut *w)
             .await?;
         anyhow::Ok(())
@@ -156,7 +160,7 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
         tracing::error!("cannot keep a vault key: {e:#}");
         return Err(Key::Internal.into());
     }
-    Ok(VaultKey { id, name: name.to_owned(), origin, placement: new.placement, param, note, created_at: now, last_used_at: None })
+    Ok(VaultKey { id, name: name.to_owned(), origin, placement: new.placement, param, note, created_at, last_used_at })
 }
 
 // ---- The API --------------------------------------------------------------------------------------------------

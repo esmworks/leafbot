@@ -539,6 +539,10 @@ async fn a_changed_vault_key_keeps_its_value_only_on_its_own_origin() {
     assert!(text.contains("müşteriler") && !text.contains("SECRET"), "{text}");
     call_tool(&s, &key, "/mcp", "api_request", json!({ "key": "crm", "url": format!("{base}/api/echo") })).await.unwrap();
     assert_eq!(f.lock().unwrap().api_seen[0].1.as_deref(), Some("Bearer sk-live-SECRET-0042"));
+    // A key changed after use still says when it was last used.
+    s.http("POST", "/api/vault/keys", Some(&put(&base, "", "yine")), &[]).await;
+    let (_, text) = s.http("GET", "/api/vault/keys", None, &[]).await;
+    assert!(text.contains("lastUsedAt"), "{text}");
 
     // Moved to another origin, it must be typed again; a new key must always be.
     let (status, _) = s.http("POST", "/api/vault/keys", Some(&put("https://elsewhere.example.com", "", "")), &[]).await;
