@@ -2,7 +2,7 @@
 //! folder keeps one person's own bots. The list shows either the person's own ("Ben": their folders, the rest of their
 //! own bots and the group chats they made with those bots alone) or what they share with others ("Takım": the spaces,
 //! the bots others shared with them, the group chats with other people in them), so a bot or a chat that others use is
-//! never mistaken for one only the person sees. The switch shows only when both
+//! never mistaken for one only the person sees. The switch shows only when someone else is on the server and both
 //! sides have something, and not while the list is searched.
 //!
 //! Settings' "Alanlar ve klasörler" lists the spaces: anyone joins, asks to join or leaves one there; the owner and
@@ -129,8 +129,19 @@ impl Host {
         Some(if self.team_side.iter().any(|p| p == me) { Side::Team } else { Side::Me })
     }
 
-    /// Whether both sides have something to show.
+    /// Whether someone besides the person has an account on the server. A server that sends no people at all is an
+    /// older one, which keeps showing the switch as it did.
+    fn has_others(&self) -> bool {
+        let me = self.me.as_ref().map(|m| m.id.as_str());
+        self.people.is_empty() || self.people.iter().any(|x| Some(x.id.as_str()) != me)
+    }
+
+    /// Whether both sides have something to show. Alone on the server there is no team to share with, so a space or
+    /// a group chat there is the person's own and everything stays in one list.
     fn sides_both(&self) -> bool {
+        if !self.has_others() {
+            return false;
+        }
         let live = self.store.bots().iter().filter(|b| b.archived != Some(true));
         let (mut me, mut team) = (false, false);
         for b in live {
