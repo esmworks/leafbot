@@ -2250,8 +2250,8 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     cx.zoom(s.prefs.zoom);
     cx.titlebar_height(shell::TOP_ROW * s.prefs.zoom);
     // The open app's page is a view of its own laid over the window: it shows only while its place is drawn and
-    // nothing is drawn over it.
-    web_pane::set_shown(apps::page_in_sight(s) || file_preview::in_sight(s));
+    // nothing is drawn over it. The bot's computer over the whole window hides its place on every screen.
+    web_pane::set_shown(s.desk.full.is_none() && (apps::page_in_sight(s) || file_preview::in_sight(s)));
     session_view::scroller::set_device_scale(cx.env().scale);
     shell::register_theme();
     session_view::themes::set_active("openrustbot");
