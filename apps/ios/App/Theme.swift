@@ -265,17 +265,16 @@ extension View {
     }
 }
 
-/// A bot's colour behind the bar at the top of its chat, fading out just under it, so whose chat it is shows at a
-/// glance. Among messages it ends close under the bar: carried further down it showed only in the narrow margins
-/// beside the bubbles, as coloured strips framing them. An empty chat, with no bubbles, shows it fuller. The dark page
-/// takes less of it, where a strong colour glares.
+/// A bot's colour behind the bar at the top of its chat, so whose chat it is shows at a glance. Among messages it fades
+/// out by the bar's lower edge: carried below it, it showed in the narrow margins beside the bubbles as thin coloured
+/// lines framing them. An empty chat, with no bubbles, shows it fuller. The dark page takes less of it, where a strong
+/// colour glares.
 struct BotGlow: View {
     let hex: String
     let full: Bool
+    /// How far down the bar reaches from the top of the screen, where the colour has faded out among messages.
+    let barBottom: CGFloat
     @Environment(\.colorScheme) private var scheme
-
-    /// How far down the colour reaches among messages, from the top of the screen: past the status bar and the bar.
-    static let reach: CGFloat = 170
 
     var body: some View {
         let color = Color(hex: hex)
@@ -287,11 +286,12 @@ struct BotGlow: View {
                        .init(color: color.opacity(strength * 0.45), location: 0.45),
                        .init(color: color.opacity(0), location: 1)]
                     : [.init(color: color.opacity(strength), location: 0),
-                       .init(color: color.opacity(strength * 0.7), location: 0.6),
+                       .init(color: color.opacity(strength * 0.6), location: 0.6),
                        .init(color: color.opacity(0), location: 1)],
                 startPoint: .top, endPoint: .bottom
             )
-            .frame(height: full ? g.size.height * 0.6 : Self.reach)
+            // Before the bar has been measured, about where it ends on a phone with a Dynamic Island.
+            .frame(height: full ? g.size.height * 0.6 : (barBottom > 0 ? barBottom : 116))
         }
         .allowsHitTesting(false)
         .animation(.easeInOut(duration: 0.4), value: full)

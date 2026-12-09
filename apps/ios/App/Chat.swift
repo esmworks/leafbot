@@ -45,6 +45,8 @@ struct ChatView: View {
     @State private var lit: String?
     /// The message field has the keyboard; the last message is brought up above it.
     @FocusState private var writing: Bool
+    /// How far down the screen the bar ends.
+    @State private var barBottom: CGFloat = 0
 
     /// The largest file the server takes.
     static let maxFile = 25 << 20
@@ -79,10 +81,12 @@ struct ChatView: View {
         .background {
             ZStack(alignment: .top) {
                 Palette.background
-                if let tintHex { BotGlow(hex: tintHex, full: isEmpty) }
+                if let tintHex { BotGlow(hex: tintHex, full: isEmpty, barBottom: barBottom) }
             }
             .ignoresSafeArea()
         }
+        // The chat's content starts where the bar ends, which is where the bot's colour fades out.
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barBottom = $0 }
         .pageBar("")
         // The bot's colour runs on behind the bar instead of stopping under it; the system still softens the messages
         // that scroll beneath it.
