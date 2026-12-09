@@ -5,11 +5,11 @@
 
 use crate::Host;
 use crate::panels::Loaded;
-use crate::settings::{card, choose, empty, inline_field, item, label_at, tag};
+use crate::settings::{choose, empty, inline_field, item, label_at, tag};
 use crate::text::t;
-use protocol::{SetWhatsAppChat, UpdateWhatsApp, WhatsAppChat, WhatsAppDraft, WhatsAppReads, WhatsAppRule, WhatsAppState};
+use protocol::{SetWhatsAppChat, UpdateWhatsApp, WhatsAppChat, WhatsAppDraft, WhatsAppReads, WhatsAppRule, WhatsAppState, WhatsAppStatus};
 use rune::tok::type_;
-use rune::{El, TextEdit, col, text};
+use rune::{El, TextEdit, TextStyle, col, text};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -38,17 +38,31 @@ fn number_words(chat: &str) -> String {
     if chat.contains('@') { chat.to_owned() } else { format!("+{chat}") }
 }
 
-pub(crate) fn section(s: &Host, p: &Pal) -> Vec<El> {
+/// What an opened account shows under its row: how it reads, its chats, and what waits to go from it.
+pub(crate) fn rows(s: &Host, p: &Pal, l: &WhatsAppStatus) -> Vec<El> {
     let mut out = Vec::new();
-    if let Some(l) = s.settings.whatsapp.shown().filter(|l| l.state != WhatsAppState::Linking || l.number.is_some()) {
-        out.push(reading(s, p, l.reads));
+    if l.state != WhatsAppState::Linking || l.number.is_some() {
+        out.extend(reading(s, p, l.reads));
     }
-    out.push(drafts(s, p));
+    out.extend(drafts(s, p, &l.id));
     out
 }
 
+/// A heading inside an account's card.
+fn heading(p: &Pal, key: &str, title: &str, hint: &str) -> El {
+    col()
+        .key(key.to_owned())
+        .w_full()
+        .px(16.0)
+        .pt(16.0)
+        .pb(8.0)
+        .gap(2.0)
+        .child(text(title.to_owned()).font(TextStyle::new(14.0, 500.0)).color(p.text))
+        .child(text(hint.to_owned()).font(type_::LABEL).color(p.muted).wrap())
+}
+
 /// How the account reads, and its chats.
-fn reading(s: &Host, p: &Pal, reads: WhatsAppReads) -> El {
+fn reading(s: &Host, p: &Pal, reads: WhatsAppReads) -> Vec<El> {
     let f = &s.settings.whatsapp.chats;
     let options: Vec<&str> = READS.iter().map(|r| reads_words(*r)).collect();
     let at = READS.iter().position(|r| *r == reads).unwrap_or(0);
@@ -62,7 +76,10 @@ fn reading(s: &Host, p: &Pal, reads: WhatsAppReads) -> El {
         WhatsAppReads::All => t!("whatsapp_reads_all_hint"),
         WhatsAppReads::Chosen => t!("whatsapp_reads_chosen_hint"),
     };
-    let mut rows = vec![item(p, "whatsapp-reads-row", None, t!("whatsapp_reads_label"), Some(hint.into()), vec![pick])];
+    let mut rows = vec![
+        heading(p, "whatsapp-chats-head", t!("whatsapp_chats_title"), t!("whatsapp_chats_hint")),
+        item(p, "whatsapp-reads-row", None, t!("whatsapp_reads_label"), Some(hint.into()), vec![pick]),
+    ];
     if reads != WhatsAppReads::None {
         let (label, rule) = if reads == WhatsAppReads::All { (t!("whatsapp_number_skip"), WhatsAppRule::Skip) } else { (t!("whatsapp_number_read"), WhatsAppRule::Read) };
         let add = button(p, "whatsapp-number-add", label, Variant::Neutral, None, !f.busy).on_press(move |s: &mut Host| s.set_whatsapp_number(rule));
@@ -89,7 +106,7 @@ fn reading(s: &Host, p: &Pal, reads: WhatsAppReads) -> El {
         Some(list) if list.is_empty() => rows.push(empty(p, "whatsapp-chats-none", t!("whatsapp_chats_none"))),
         Some(list) => rows.extend(list.iter().map(|c| chat(p, c, reads, !f.busy))),
     }
-    card(p, "whatsapp-chats", Some(t!("whatsapp_chats_title")), Some(t!("whatsapp_chats_hint").into()), rows)
+    rows
 }
 
 /// One chat: whether it is read, and the button that changes it.
@@ -118,19 +135,25 @@ fn chat(p: &Pal, c: &WhatsAppChat, reads: WhatsAppReads, live: bool) -> El {
     };
     let id = c.chat.clone();
     controls.push(button(p, &format!("whatsapp-chat-{}", c.chat), label, Variant::Ghost, None, live && reads != WhatsAppReads::None).on_press(move |s: &mut Host| s.set_whatsapp_chat(id.clone(), rule)));
-    item(p, &format!("whatsapp-chat-{}", c.chat), None, c.name.clone().unwrap_or_else(|| number_words(&c.chat)), Some(hint), controls)
+    let name = c.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| if c.group { t!("whatsapp_group_unnamed").to_owned() } else { number_words(&c.chat) });
+    item(p, &format!("whatsapp-chat-{}", c.chat), None, name, Some(hint), controls)
 }
 
-/// The messages bots wrote, waiting for the person.
-fn drafts(s: &Host, p: &Pal) -> El {
+/// The messages bots wrote to go from `link`, waiting for the person.
+fn drafts(s: &Host, p: &Pal, link: &str) -> Vec<El> {
     let f = &s.settings.whatsapp.chats;
-    let mut rows = Vec::new();
+    let mut rows = vec![heading(p, "whatsapp-drafts-head", t!("whatsapp_drafts_title"), t!("whatsapp_drafts_hint"))];
     match &f.drafts {
         None => rows.push(empty(p, "whatsapp-drafts-wait", t!("settings_loading"))),
-        Some(list) if list.is_empty() => rows.push(empty(p, "whatsapp-drafts-none", t!("whatsapp_drafts_none"))),
-        Some(list) => rows.extend(list.iter().map(|d| draft(s, p, d, !f.busy))),
+        Some(list) => {
+            let mine: Vec<&WhatsAppDraft> = list.iter().filter(|d| d.link == link).collect();
+            if mine.is_empty() {
+                rows.push(empty(p, "whatsapp-drafts-none", t!("whatsapp_drafts_none")));
+            }
+            rows.extend(mine.into_iter().map(|d| draft(s, p, d, !f.busy)));
+        }
     }
-    card(p, "whatsapp-drafts", Some(t!("whatsapp_drafts_title")), Some(t!("whatsapp_drafts_hint").into()), rows)
+    rows
 }
 
 fn draft(s: &Host, p: &Pal, d: &WhatsAppDraft, live: bool) -> El {

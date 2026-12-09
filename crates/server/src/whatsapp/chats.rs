@@ -83,8 +83,9 @@ pub async fn learn_groups(app: &App, link: &str, session: &dyn super::Session) {
     let mut w = app.hub.writer().await;
     for (chat, name) in groups {
         let Some(chat) = address(&chat).filter(|c| is_group(c)) else { continue };
+        let name = name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
         let done = sqlx::query(
-            "INSERT INTO whatsapp_chats (link, chat, group_chat, name) VALUES (?, ?, 1, ?) ON CONFLICT (link, chat) DO UPDATE SET name = COALESCE(excluded.name, name)",
+            "INSERT INTO whatsapp_chats (link, chat, group_chat, name) VALUES (?, ?, 1, ?) ON CONFLICT (link, chat) DO UPDATE SET name = COALESCE(excluded.name, NULLIF(name, ''))",
         )
         .bind(link)
         .bind(&chat)
@@ -121,6 +122,7 @@ pub async fn list(app: &App, link: &str, reads: WhatsAppReads, q: Option<&str>) 
         .into_iter()
         .map(|(chat, group, name, rule, last_at)| {
             let rule = rule_of(rule.as_deref());
+            let name = name.filter(|n| !n.trim().is_empty());
             WhatsAppChat { read: decide(reads, rule, group != 0), chat, group: group != 0, name, rule, last_at }
         })
         .collect())

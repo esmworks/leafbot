@@ -1,16 +1,18 @@
 //! Settings' WhatsApp page: the person links one or more WhatsApp accounts (their own number, a firm's line) by
 //! scanning the QR code with the phone, or by typing the pairing code shown when they wrote the account's number. The
 //! QR code changes every minute or so, so the page asks the server again while a link waits or a device connects.
-//! What each account lets bots read, and the messages bots wrote that wait to be sent, are in `whatsapp_chats.rs`.
+//! Each account is a card of its own that opens under its arrow; what it lets bots read, and the messages bots wrote
+//! from it that wait to be sent, are in `whatsapp_chats.rs`.
 
 use crate::Host;
 use crate::panels::{Loaded, Screen, Tab};
 use crate::settings::{card, empty, inline_field, item, tag};
+use crate::shell;
 use crate::text::t;
 use crate::ui::{Ask, YesFor};
 use protocol::{LinkWhatsApp, WhatsAppState, WhatsAppStatus};
 use rune::tok::type_;
-use rune::{El, TextEdit, Tx, col, row, text};
+use rune::{El, TextEdit, Tx, col, el, icon, row, text};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -26,16 +28,18 @@ pub(crate) struct Form {
     pub(crate) busy: bool,
     /// When the page asks the server again, in the clock `poll` is given.
     next_ask: f64,
-    /// The account whose chats are shown.
+    /// The account opened under its arrow.
     pub(crate) open: Option<String>,
+    /// The person opened or closed an account, so the page no longer opens the first by itself.
+    chose: bool,
     pub(crate) chats: crate::whatsapp_chats::Chats,
 }
 
 impl Form {
-    /// The account whose chats are shown: the one chosen, else the first.
+    /// The account opened under its arrow.
     pub(crate) fn shown(&self) -> Option<&WhatsAppStatus> {
         let links = self.links.as_ref()?;
-        self.open.as_ref().and_then(|o| links.iter().find(|l| &l.id == o)).or_else(|| links.first())
+        self.open.as_ref().and_then(|o| links.iter().find(|l| &l.id == o))
     }
 }
 
@@ -73,39 +77,42 @@ fn state_words(s: &WhatsAppStatus) -> String {
 pub(crate) fn section(s: &Host, p: &Pal) -> Vec<El> {
     let f = &s.settings.whatsapp;
     let Some(links) = &f.links else { return vec![card(p, "whatsapp-card", None, None, vec![empty(p, "whatsapp-wait", t!("settings_loading"))])] };
-    let shown = f.shown().map(|l| l.id.clone());
-    let mut rows = Vec::new();
+    let refresh = button(p, "whatsapp-refresh", t!("whatsapp_refresh"), Variant::Neutral, None, !f.busy).on_press(|s: &mut Host| s.refresh_whatsapp());
+    let mut out = vec![
+        row()
+            .key("whatsapp-top")
+            .w_full()
+            .gap(16.0)
+            .center_y()
+            .child(text(t!("whatsapp_intro").to_owned()).font(type_::LABEL).color(p.muted).wrap().grow(1.0).min_w(0.0))
+            .child(refresh),
+    ];
     for l in links {
-        rows.extend(account(s, p, l, links.len() > 1 && shown.as_deref() == Some(l.id.as_str())));
+        out.push(account(s, p, l));
     }
     let linking = links.iter().any(|l| l.state == WhatsAppState::Linking);
     if !linking {
         let add = button(p, "whatsapp-add", t!("whatsapp_link"), Variant::Submit, None, !f.busy).on_press(|s: &mut Host| s.link_whatsapp(None));
-        rows.push(item(
+        let row = item(
             p,
             "whatsapp-phone",
             None,
             if links.is_empty() { t!("whatsapp_phone_label") } else { t!("whatsapp_add_label") },
             Some(t!("whatsapp_phone_hint").into()),
             vec![inline_field(p, "whatsapp-phone", "+90 532 123 45 67", &f.phone, |s| &mut s.settings.whatsapp.phone, |s| s.link_whatsapp(None)), add],
-        ));
+        );
+        out.push(card(p, "whatsapp-add-card", None, None, vec![row]));
     }
-    let mut out = vec![card(p, "whatsapp-card", None, Some(t!("whatsapp_intro").into()), rows)];
-    out.extend(crate::whatsapp_chats::section(s, p));
     out.push(text(t!("whatsapp_risk").to_owned()).key("whatsapp-risk").font(type_::LABEL).color(p.muted).wrap());
     out
 }
 
-/// One account's row, with its QR code while it waits for the phone.
-fn account(s: &Host, p: &Pal, l: &WhatsAppStatus, chosen: bool) -> Vec<El> {
+/// One account's card: its row with the arrow, its QR code while it waits for the phone, and, opened, what it reads
+/// and what waits to go from it.
+fn account(s: &Host, p: &Pal, l: &WhatsAppStatus) -> El {
     let f = &s.settings.whatsapp;
+    let open = f.open.as_deref() == Some(l.id.as_str());
     let mut controls = Vec::new();
-    if chosen {
-        controls.push(tag(p, "whatsapp-shown", t!("whatsapp_shown")));
-    } else if f.links.as_ref().is_some_and(|all| all.len() > 1) {
-        let id = l.id.clone();
-        controls.push(button(p, &format!("whatsapp-show-{}", l.id), t!("whatsapp_show"), Variant::Ghost, None, true).on_press(move |s: &mut Host| s.open_whatsapp(id.clone())));
-    }
     if l.drafts > 0 {
         controls.push(tag(p, &format!("whatsapp-drafts-{}", l.id), &t!("whatsapp_drafts_count", count = l.drafts)));
     }
@@ -123,7 +130,19 @@ fn account(s: &Host, p: &Pal, l: &WhatsAppStatus, chosen: bool) -> Vec<El> {
             then: YesFor::UnlinkWhatsApp(id.clone()),
         });
     }));
-    let mut out = vec![item(p, &format!("whatsapp-account-{}", l.id), None, account_words(l), Some(state_words(l)), controls)];
+    let id = l.id.clone();
+    let arrow = el()
+        .key(format!("whatsapp-open-{}", l.id))
+        .role("button")
+        .label(if open { t!("whatsapp_close") } else { t!("whatsapp_open") }.to_owned())
+        .w(32.0)
+        .h(32.0)
+        .radius(16.0)
+        .center()
+        .hover(shell::soft(p))
+        .child(icon(if open { &shell::CHEVRON_DOWN } else { &shell::CHEVRON_RIGHT }, 18.0).color(p.text))
+        .on_press(move |s: &mut Host| s.open_whatsapp(id.clone()));
+    let mut out = vec![item(p, "head", Some(arrow), account_words(l), Some(state_words(l)), controls)];
     if l.state == WhatsAppState::Linking {
         let mut waiting = col().key(format!("whatsapp-linking-{}", l.id)).w_full().px(16.0).py(12.0).gap(12.0);
         match &f.qr {
@@ -137,7 +156,10 @@ fn account(s: &Host, p: &Pal, l: &WhatsAppStatus, chosen: bool) -> Vec<El> {
         }
         out.push(waiting);
     }
-    out
+    if open {
+        out.extend(crate::whatsapp_chats::rows(s, p, l));
+    }
+    card(p, &format!("whatsapp-account-{}", l.id), None, None, out)
 }
 
 /// A pairing code as the phone shows its boxes: two groups of four.
@@ -173,6 +195,10 @@ impl Host {
         if f.open.as_ref().is_some_and(|o| !links.iter().any(|l| &l.id == o)) {
             f.open = None;
         }
+        // Until the person opens or closes one, the first account is open.
+        if !f.chose && f.open.is_none() {
+            f.open = links.first().map(|l| l.id.clone());
+        }
         f.links = Some(links);
         let after = f.shown().map(|l| l.id.clone());
         if after != before || f.chats.list.is_none() {
@@ -193,9 +219,23 @@ impl Host {
         self.whatsapp_loaded(links);
     }
 
+    /// The arrow of `link` pressed: it opens, closing the one open, or closes.
     pub(crate) fn open_whatsapp(&mut self, link: String) {
-        self.settings.whatsapp.open = Some(link);
-        self.settings.whatsapp.chats = Default::default();
+        let f = &mut self.settings.whatsapp;
+        f.chose = true;
+        f.open = if f.open.as_ref() == Some(&link) { None } else { Some(link) };
+        let chats = &mut f.chats;
+        chats.list = None;
+        chats.search = TextEdit::new("");
+        chats.number = TextEdit::new("");
+        self.load_whatsapp_chats();
+    }
+
+    /// Asks the server again for the accounts, the chats of the one open and what waits to be sent.
+    pub(crate) fn refresh_whatsapp(&mut self) {
+        self.settings.whatsapp.busy = true;
+        // The drafts bring the accounts after them.
+        self.load_whatsapp_drafts();
         self.load_whatsapp_chats();
     }
 

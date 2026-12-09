@@ -206,7 +206,16 @@ impl Session for Running {
 
     async fn groups(&self) -> anyhow::Result<Vec<(String, Option<String>)>> {
         let groups = self.client.groups().list_participating().await.map_err(|e| anyhow::anyhow!("cannot list the groups: {e}"))?;
-        Ok(groups.into_iter().map(|g| (g.id.to_non_ad_string(), g.subject)).collect())
+        let mut out = Vec::with_capacity(groups.len());
+        for g in groups {
+            let mut subject = g.subject.filter(|s| !s.trim().is_empty());
+            // The list may leave a subject out; the group's own metadata has it.
+            if subject.is_none() {
+                subject = self.client.groups().fetch_metadata(&g.id).await.ok().and_then(|m| m.subject).filter(|s| !s.trim().is_empty());
+            }
+            out.push((g.id.to_non_ad_string(), subject));
+        }
+        Ok(out)
     }
 
     async fn send_text(&self, chat: &str, text: &str) -> anyhow::Result<String> {
