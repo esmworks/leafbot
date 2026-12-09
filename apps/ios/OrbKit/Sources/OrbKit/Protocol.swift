@@ -1589,9 +1589,9 @@ public enum CalendarWhen: Codable, Sendable, Equatable {
     }
 }
 
-/// New WhatsApp messages as the trigger: a run starts once a chat the link reads has been quiet a little while after
-/// them, and is given the messages that came since its last run for that chat. The filter's fields are `from` (the
-/// sender's number or name), `chat` (the chat's number, address or name) and `text`.
+/// New WhatsApp messages as the trigger: a run starts once a chat the link reads has been quiet for `wait` seconds
+/// after them (at once with none), and is given the messages that came since its last run for that chat. The filter's
+/// fields are `from` (the sender's number or name), `chat` (the chat's number, address or name) and `text`.
 public struct WhatsAppTrigger: Codable, Sendable, Equatable {
     /// The link's id.
     public var link: String
@@ -1602,12 +1602,17 @@ public struct WhatsAppTrigger: Codable, Sendable, Equatable {
     /// The run may answer the direct chat that started it without the person pressing Send, at most a few messages an
     /// hour; anything else it writes waits as a draft. Never a group.
     public var answer: Bool?
+    /// How long a chat stays quiet before its new messages start a run, in seconds, at most
+    /// [`WHATSAPP_WAIT_MAX`]. People write in bursts, so waiting gives one run the whole of what was said; 0 starts a run
+    /// for each message as it comes, the next ones following once the run before is done.
+    public var wait: UInt32?
 
-    public init(link: String, chat: String? = nil, filter: String? = nil, answer: Bool? = nil) {
+    public init(link: String, chat: String? = nil, filter: String? = nil, answer: Bool? = nil, wait: UInt32? = nil) {
         self.link = link
         self.chat = chat
         self.filter = filter
         self.answer = answer
+        self.wait = wait
     }
 }
 

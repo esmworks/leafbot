@@ -21,8 +21,10 @@ const TEXT_MAX: usize = 16_000;
 /// Takes one device's messages until it stops.
 pub async fn follow(app: Arc<App>, link: String, mut messages: mpsc::UnboundedReceiver<Incoming>) {
     while let Some(m) = messages.recv().await {
-        if let Err(e) = take(&app, &link, m).await {
-            tracing::warn!("cannot keep a WhatsApp message: {e:#}");
+        match take(&app, &link, m).await {
+            Ok(true) => crate::routine_whatsapp::nudge(&app, &link),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("cannot keep a WhatsApp message: {e:#}"),
         }
     }
 }
@@ -61,11 +63,12 @@ pub fn looks_like_code(text: &str) -> bool {
     (4..=8).contains(&run)
 }
 
-/// Keeps a message, if its chat is read.
-pub async fn take(app: &App, link: &str, m: Incoming) -> anyhow::Result<()> {
+/// Keeps a message, if its chat is read; whether it was a new one from someone else.
+pub async fn take(app: &App, link: &str, m: Incoming) -> anyhow::Result<bool> {
     if !super::chats::reads(app, link, &m.chat).await? {
-        return note_writer(app, link, m).await;
+        return note_writer(app, link, m).await.map(|()| false);
     }
+    let theirs = !m.from_me;
     let withheld = looks_like_code(&m.text);
     let text: String = if withheld { String::new() } else { m.text.chars().take(TEXT_MAX).collect() };
     // The other side's own name names a direct chat; a group keeps its subject.
@@ -108,7 +111,7 @@ pub async fn take(app: &App, link: &str, m: Incoming) -> anyhow::Result<()> {
     };
     // A second copy of a message kept already brings nothing new.
     if !kept {
-        return Ok(());
+        return Ok(false);
     }
     if let Some(file) = m.file {
         let (stored, error) = match fetch(app, link, &m.id, file).await {
@@ -125,7 +128,7 @@ pub async fn take(app: &App, link: &str, m: Incoming) -> anyhow::Result<()> {
             .execute(&mut *w)
             .await?;
     }
-    Ok(())
+    Ok(theirs)
 }
 
 /// A link that reads only chosen chats still lists who wrote, by name and without their words, so the person can

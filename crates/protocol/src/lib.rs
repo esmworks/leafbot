@@ -2096,10 +2096,10 @@ pub struct SlackTrigger {
     pub filter: String,
 }
 
-/// New WhatsApp messages as the trigger: a run starts once a chat the link reads has been quiet a little while after
-/// them, and is given the messages that came since its last run for that chat. The filter's fields are `from` (the
-/// sender's number or name), `chat` (the chat's number, address or name) and `text`.
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+/// New WhatsApp messages as the trigger: a run starts once a chat the link reads has been quiet for `wait` seconds
+/// after them (at once with none), and is given the messages that came since its last run for that chat. The filter's
+/// fields are `from` (the sender's number or name), `chat` (the chat's number, address or name) and `text`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WhatsAppTrigger {
     /// The link's id.
@@ -2114,6 +2114,26 @@ pub struct WhatsAppTrigger {
     /// hour; anything else it writes waits as a draft. Never a group.
     #[serde(default)]
     pub answer: bool,
+    /// How long a chat stays quiet before its new messages start a run, in seconds, at most
+    /// [`WHATSAPP_WAIT_MAX`]. People write in bursts, so waiting gives one run the whole of what was said; 0 starts a run
+    /// for each message as it comes, the next ones following once the run before is done.
+    #[serde(default = "whatsapp_wait_default")]
+    pub wait: u32,
+}
+
+/// The wait of a WhatsApp trigger that names none: a minute.
+pub const WHATSAPP_WAIT_DEFAULT: u32 = 60;
+/// The longest a WhatsApp trigger waits, in seconds.
+pub const WHATSAPP_WAIT_MAX: u32 = 600;
+
+fn whatsapp_wait_default() -> u32 {
+    WHATSAPP_WAIT_DEFAULT
+}
+
+impl Default for WhatsAppTrigger {
+    fn default() -> WhatsAppTrigger {
+        WhatsAppTrigger { link: String::new(), chat: None, filter: String::new(), answer: false, wait: WHATSAPP_WAIT_DEFAULT }
+    }
 }
 
 /// Whether a calendar trigger runs before an event starts or after it ends.

@@ -103,7 +103,13 @@ pub(crate) fn checked(s: &RoutineSettings) -> Result<Kept, Error> {
             };
             // A group is never answered by itself, whatever was asked.
             let answer = t.answer && !chat.as_deref().is_some_and(crate::whatsapp::chats::is_group);
-            Some(WhatsAppTrigger { link: link.to_owned(), chat, filter: filter_of(&t.filter, Some(WHATSAPP_FIELDS))?, answer })
+            Some(WhatsAppTrigger {
+                link: link.to_owned(),
+                chat,
+                filter: filter_of(&t.filter, Some(WHATSAPP_FIELDS))?,
+                answer,
+                wait: t.wait.min(protocol::WHATSAPP_WAIT_MAX),
+            })
         }
         None => None,
     };
@@ -346,7 +352,7 @@ pub async fn poll_due(app: &App, polled: &mut Polled, now: i64) {
     }
     // Kept messages are in the server already: looking costs a query, so it is done every time a chat may have gone
     // quiet.
-    if now - polled.whatsapp >= crate::routine_whatsapp::QUIET / 2 {
+    if now - polled.whatsapp >= crate::routine_whatsapp::LOOK_EVERY {
         polled.whatsapp = now;
         crate::routine_whatsapp::poll(app, now).await;
     }
