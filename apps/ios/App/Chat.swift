@@ -24,6 +24,10 @@ struct ChatView: View {
     let openPanel: (String) -> Void
     /// Opens a routine by its id, from the line a routine's run draws.
     let openRoutine: (String) -> Void
+    /// Puts another bot's chat in this one's place.
+    var switchBot: (Bot) -> Void = { _ in }
+    /// Whether it may: not where back leads to another chat. Asked each time, as the stack under this chat changes.
+    var switchesBot: () -> Bool = { false }
     /// A chat between two bots was pushed on top of the one it was opened from; "Close chat" goes back.
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
@@ -247,6 +251,17 @@ struct ChatView: View {
                     }
                 }
                 Button("About the bot", glyph: .info) { openPanel(bot.id) }
+                // The strip at the right edge, for those who do not pull it out.
+                if switchesBot() {
+                    let others = railBots(store, keeping: bot.id).filter { $0.id != bot.id }
+                    if !others.isEmpty {
+                        Section("Switch bot") {
+                            ForEach(others, id: \.id) { other in
+                                Button { switchBot(other) } label: { Text(verbatim: other.name) }
+                            }
+                        }
+                    }
+                }
             }
             Toggle(isOn: $showAll) { Label("Show everything", glyph: .scrollText) }
         } label: {

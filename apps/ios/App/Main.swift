@@ -87,6 +87,9 @@ struct MainView: View {
                 destination(route)
             }
         }
+        // Over the whole stack rather than in a chat's destination: a destination is not drawn again when the path
+        // changes, and the strip stays in place while one chat is swapped for another under it.
+        .botRail(store: store, current: shownBot, enabled: switchesBot) { switchBot($0) }
         .tint(Palette.foreground)
         .task { await connect() }
         .onChange(of: Notices.shared.token) { Task { await register() } }
@@ -122,7 +125,9 @@ struct MainView: View {
                     switchChat: { put(chat: $0) },
                     newChat: newChat(bot:),
                     openPanel: { path.append(.panel($0)) },
-                    openRoutine: openRoutine
+                    openRoutine: openRoutine,
+                    switchBot: { (bot: Bot) in switchBot(bot) },
+                    switchesBot: { switchesBot }
                 )
                 // A chat put in this one's place keeps this view, so it takes the chat the path now ends with.
                 .id(store.chat ?? id)
@@ -281,6 +286,23 @@ struct MainView: View {
     /// The chat whose words the bot's row shows.
     func latestChat(of bot: String) -> String? {
         listedChats(store, bot: bot).first?.id ?? store.chats(of: bot).first?.id
+    }
+
+    /// The open chat is the bottom of the stack and with one bot, so another bot's chat can take its place. A thread
+    /// or a chat between two bots has a chat under it that back returns to, and is left as it is.
+    var switchesBot: Bool {
+        guard path.count == 1, let id = shownChat, let chat = store.chats.first(where: { $0.id == id }) else { return false }
+        return chat.fromBot == nil
+    }
+
+    /// The bot of the chat the path ends with.
+    var shownBot: String? {
+        shownChat.flatMap { id in store.chats.first { $0.id == id }?.bot }
+    }
+
+    /// Another bot's chat in the open one's place, so back still leads to the list.
+    func switchBot(_ bot: Bot) {
+        if let chat = latestChat(of: bot.id) { put(chat: chat) } else { newChat(bot: bot.id) }
     }
 
     func newChat(bot: String) {
