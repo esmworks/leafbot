@@ -390,7 +390,7 @@ impl Host {
             .and_then(|at| std::fs::write(&at, md).map(|_| at))
             .and_then(|at| crate::system_open::reveal(&at));
         if let Err(e) = saved {
-            self.notes.push(t!("slash_export_failed", error = e));
+            self.note_here(t!("slash_export_failed", error = e));
             self.rebuild();
         }
     }

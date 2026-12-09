@@ -561,7 +561,7 @@ impl Host {
             match picked {
                 Ok(Some(path)) => s.bot_panel.project_dir = TextEdit::new(&path.display().to_string()),
                 Ok(None) => {}
-                Err(e) => s.notes.push(t!("bot_form_project_dir_pick_failed", why = e)),
+                Err(e) => s.note_here(t!("bot_form_project_dir_pick_failed", why = e)),
             }
             s.rebuild();
             tx.instant();

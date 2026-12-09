@@ -159,7 +159,7 @@ impl Host {
                 let Some(at) = self.keys.queue.iter().position(|w| w.bot == bot && w.request.id == id) else { return };
                 let Some(w) = self.keys.queue.remove(at) else { return };
                 if let Err(e) = &outcome {
-                    self.notes.push(t!("keys_failed", site = site(&w.request.origin), why = e.message));
+                    self.note_here(t!("keys_failed", site = site(&w.request.origin), why = e.message));
                 }
                 self.key_answer(&w.bot, id, outcome);
             }
