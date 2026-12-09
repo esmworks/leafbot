@@ -13,6 +13,8 @@ start.
   bots", which lists the bots that may go there, says who will be able to talk with them, and moves the ones chosen.
   The owner and the admins can also turn a folder of their own into a team space, its bots with it; it starts secret,
   with only them in it, until they add people. A bot moved keeps its chats with its owner.
+- A group chat someone made with only their own bots is listed under "Me", with their bots; one with other people in
+  it stays under "Team".
 - Voice: with a transcription model chosen under Settings → Voice (`openai/gpt-4o-mini-transcribe`, or any
   OpenAI-compatible endpoint through the person's own key; off until chosen, as the recording goes to that provider),
   the Mac app gets a dictation button that writes what is said into the message box, and a voice-note button that

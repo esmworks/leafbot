@@ -151,7 +151,13 @@ pub(crate) fn section(s: &Host, p: &Pal) -> Option<El> {
             ),
     );
     let wanted = s.bot_search.as_ref().map(|e| e.text.trim().to_lowercase()).filter(|q| !q.is_empty());
-    let all = chats(s);
+    // Those of the side shown: the person's own with their bots alone under "Ben", those with other people under
+    // "Takım", where the section shows only when there is one.
+    let side = s.shown_side();
+    let all: Vec<&Chat> = chats(s).into_iter().filter(|c| side.is_none_or(|x| s.chat_side(c) == x)).collect();
+    if side == Some(crate::spaces::Side::Team) && all.is_empty() {
+        return None;
+    }
     let shown: Vec<&Chat> = all
         .iter()
         .copied()
