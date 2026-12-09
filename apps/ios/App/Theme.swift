@@ -112,7 +112,7 @@ func darkened(hex: String, keep share: Double) -> Color {
 
 /// A round button with one symbol, on a muted disc when it is one a screen leans on most.
 struct IconButton: View {
-    let symbol: String
+    let symbol: Glyph
     let label: LocalizedStringKey
     var filled = false
     var size: CGFloat = 20
@@ -120,8 +120,7 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size, weight: .regular))
+            symbol.image(size + 2)
                 .foregroundStyle(Palette.foreground)
                 .frame(width: 44, height: 44)
                 .background(filled ? Palette.muted : .clear, in: Circle())
@@ -210,7 +209,7 @@ struct PageRow: View {
     let label: String
     var value: String?
     var detail: String?
-    var symbol: String?
+    var symbol: Glyph?
     var destructive = false
     var action: (() -> Void)?
 
@@ -225,7 +224,7 @@ struct PageRow: View {
     func content(chevron: Bool) -> some View {
         HStack(spacing: 12) {
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 18)).frame(width: 24)
+                symbol.image(22).frame(width: 24)
                     .foregroundStyle(destructive ? Palette.destructive : Palette.foreground)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -239,7 +238,7 @@ struct PageRow: View {
                 Text(value).font(.system(size: 17)).foregroundStyle(Palette.mutedText).lineLimit(1)
             }
             if chevron {
-                Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                Glyph.chevronRight.image(18).foregroundStyle(Palette.mutedText)
             }
         }
         .padding(.horizontal, 16)

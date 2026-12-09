@@ -52,7 +52,7 @@ struct ChatMarkLine: View {
     /// The routine's name behind a clock; a tap opens it unless it was deleted or this app has no such routine.
     @ViewBuilder func routine(_ id: String, called: String, gone: Bool) -> some View {
         let chip = HStack(spacing: 4) {
-            Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(Palette.mutedText)
+            Glyph.clock.image(14).foregroundStyle(Palette.mutedText)
             Text(verbatim: called).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.foreground).lineLimit(1)
         }
         if !gone, store.routines.contains(where: { $0.id == id }) {
@@ -107,7 +107,7 @@ struct PairPill: View {
     var body: some View {
         HStack(spacing: 8) {
             side(from)
-            Image(systemName: "arrow.left.arrow.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.mutedText)
+            Glyph.arrowLeftRight.image(16).foregroundStyle(Palette.mutedText)
             side(to)
         }
         .padding(.horizontal, 6)

@@ -32,7 +32,7 @@ struct VaultLoginsSection: View {
                         )
                     }
                     RowDivider()
-                    PageRow(label: String(localized: "Add sign-in"), symbol: "plus") { form = .new }
+                    PageRow(label: String(localized: "Add sign-in"), symbol: .plus) { form = .new }
                 } else if problem == nil {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 52)
                 }

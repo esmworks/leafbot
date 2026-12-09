@@ -85,7 +85,7 @@ struct RoutineEditor: View {
             if let note { Text(note).font(.system(size: 15)).foregroundStyle(Palette.mutedText).padding(.horizontal, 16) }
             if let routine {
                 PageSection {
-                    PageRow(label: String(localized: "Delete routine"), symbol: "trash", destructive: true) { asking = true }
+                    PageRow(label: String(localized: "Delete routine"), symbol: .trash, destructive: true) { asking = true }
                 }
                 .disabled(busy)
                 .confirmationDialog(String(localized: "Delete routine"), isPresented: $asking, titleVisibility: .visible) {
@@ -181,7 +181,7 @@ struct RoutineEditor: View {
     @ViewBuilder
     func runsSection(_ routine: Routine) -> some View {
         PageSection(title: String(localized: "Latest runs")) {
-            PageRow(label: String(localized: "Run now"), symbol: "play") { runNow(routine) }.disabled(busy)
+            PageRow(label: String(localized: "Run now"), symbol: .play) { runNow(routine) }.disabled(busy)
             if let runsProblem {
                 RowDivider()
                 PageRow(label: runsProblem)
@@ -212,13 +212,13 @@ struct RoutineEditor: View {
         }
     }
 
-    func symbol(of run: RoutineRun) -> String {
+    func symbol(of run: RoutineRun) -> Glyph {
         switch run.status {
-        case .done: "checkmark.circle"
-        case .failed: "exclamationmark.circle"
-        case .stopped, .skipped: "minus.circle"
-        case .running, .waiting: "clock"
-        case .unknown: "questionmark.circle"
+        case .done: .circleCheck
+        case .failed: .circleAlert
+        case .stopped, .skipped: .circleMinus
+        case .running, .waiting: .clock
+        case .unknown: .circleQuestionMark
         }
     }
 

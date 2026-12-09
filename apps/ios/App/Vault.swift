@@ -41,8 +41,7 @@ struct VaultItemRow: View {
         HStack(spacing: 0) {
             PageRow(label: label, value: value, detail: detail, action: open)
             Button(action: remove) {
-                Image(systemName: "trash")
-                    .font(.system(size: 17))
+                Glyph.trash.image(20)
                     .foregroundStyle(Palette.mutedText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -141,7 +140,7 @@ struct VaultKeysSection: View {
                         VaultItemRow(label: key.name, detail: detail(key), remove: { removing = key })
                     }
                     RowDivider()
-                    PageRow(label: String(localized: "Add key"), symbol: "plus") { adding = true }
+                    PageRow(label: String(localized: "Add key"), symbol: .plus) { adding = true }
                 } else if problem == nil {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 52)
                 }

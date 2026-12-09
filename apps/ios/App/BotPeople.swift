@@ -61,7 +61,7 @@ struct AccountsSection: View {
                             Button(choice.name) { backups.append(choice.id) }
                         }
                     } label: {
-                        PageRow(label: String(localized: "Add a backup account"), symbol: "plus")
+                        PageRow(label: String(localized: "Add a backup account"), symbol: .plus)
                     }
                 }
             }
@@ -137,7 +137,7 @@ struct SharesSection: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(levels.first { $0.1 == now }?.0 ?? levels[0].0).font(.system(size: 16)).foregroundStyle(Palette.mutedText)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                    Glyph.chevronsUpDown.image(14).foregroundStyle(Palette.mutedText)
                 }
             }
             .accessibilityLabel(Text("What \(name) may do"))

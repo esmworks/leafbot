@@ -23,7 +23,7 @@ struct AppsView: View {
                     let shown = shownApps(apps)
                     if apps.isEmpty {
                         VStack(spacing: 10) {
-                            Image(systemName: "square.grid.2x2").font(.system(size: 28)).foregroundStyle(Palette.mutedText)
+                            Glyph.layoutGrid.image(34).foregroundStyle(Palette.mutedText)
                             Text("No saved apps yet").font(.system(size: 16)).foregroundStyle(Palette.mutedText)
                         }
                         .frame(maxWidth: .infinity)
@@ -85,7 +85,7 @@ struct AppsView: View {
             if let bot {
                 Text("By \(bot.name)")
             }
-            Button(String(localized: "Delete for good"), systemImage: "trash", role: .destructive) { deleting = app }
+            Button(String(localized: "Delete for good"), glyph: .trash, role: .destructive) { deleting = app }
         }
     }
 

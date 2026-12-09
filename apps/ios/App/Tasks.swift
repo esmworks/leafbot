@@ -111,7 +111,7 @@ struct TasksView: View {
         .pageBar(String(localized: "Tasks"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                IconButton(symbol: "plus", label: "New task") { sheet = .new }
+                IconButton(symbol: .plus, label: "New task") { sheet = .new }
             }
         }
         .sheet(item: $sheet) { which in
@@ -191,7 +191,7 @@ struct TaskCard: View {
             }
             HStack(spacing: 8) {
                 if task.priority != .normal {
-                    Label(task.priority.title, systemImage: "flag.fill")
+                    Label(task.priority.title, glyph: .flag, size: 16)
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(task.priority.tint)
                 }
                 ForEach(task.labels ?? [], id: \.self) { label in
@@ -201,7 +201,7 @@ struct TaskCard: View {
                 }
                 Spacer(minLength: 0)
                 if let n = task.comments?.count, n > 0 {
-                    Label("\(n)", systemImage: "bubble.left").font(.system(size: 13)).foregroundStyle(Palette.mutedText)
+                    Label("\(n)", glyph: .messageCircle, size: 16).font(.system(size: 13)).foregroundStyle(Palette.mutedText)
                 }
             }
         }

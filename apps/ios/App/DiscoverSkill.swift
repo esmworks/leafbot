@@ -50,9 +50,9 @@ struct SkillSheet: View {
                                     if busy == bot.id {
                                         ProgressView()
                                     } else if has(bot) {
-                                        Image(systemName: "checkmark.circle.fill").font(.system(size: 22)).foregroundStyle(Palette.success)
+                                        Glyph.circleCheck.image(26).foregroundStyle(Palette.success)
                                     } else {
-                                        Image(systemName: "plus.circle").font(.system(size: 22)).foregroundStyle(Palette.mutedText)
+                                        Glyph.plus.image(26).foregroundStyle(Palette.mutedText)
                                     }
                                 }
                                 .padding(.horizontal, 16)
@@ -192,7 +192,7 @@ struct NewSkillSheet: View {
                                     }
                                 }
                                 Spacer()
-                                if chosen.contains(bot.id) { Image(systemName: "checkmark").foregroundStyle(Palette.foreground) }
+                                if chosen.contains(bot.id) { Glyph.check.image().foregroundStyle(Palette.foreground) }
                             }
                         }
                     }

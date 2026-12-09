@@ -64,7 +64,7 @@ struct MenuRow<Choices: View>: View {
                 Text(label).font(.system(size: 17)).foregroundStyle(Palette.foreground)
                 Spacer(minLength: 8)
                 Text(value).font(.system(size: 17)).foregroundStyle(Palette.mutedText).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                Glyph.chevronsUpDown.image(16).foregroundStyle(Palette.mutedText)
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 52)
@@ -82,7 +82,7 @@ struct MenuChoice: View {
 
     var body: some View {
         Button(action: action) {
-            if picked { Label(title, systemImage: "checkmark") } else { Text(title) }
+            if picked { Label(title, glyph: .check) } else { Text(title) }
         }
     }
 }

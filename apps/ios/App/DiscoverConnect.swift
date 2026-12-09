@@ -194,7 +194,7 @@ struct ManageConnection: View {
                 }
                 if service.entry != nil {
                     Section {
-                        Button(String(localized: "Add another account"), systemImage: "plus") { adding = true }
+                        Button(String(localized: "Add another account"), glyph: .plus) { adding = true }
                     }
                 }
             }
@@ -261,7 +261,7 @@ struct ManageConnection: View {
                             BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: 28)
                             Text(bot.name).foregroundStyle(Palette.foreground)
                             Spacer()
-                            if on { Image(systemName: "checkmark").foregroundStyle(Palette.foreground) }
+                            if on { Glyph.check.image().foregroundStyle(Palette.foreground) }
                         }
                     }
                 }

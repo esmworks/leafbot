@@ -37,7 +37,7 @@ struct TaskEditor: View {
                     work(task)
                     comments(task)
                     PageSection {
-                        PageRow(label: String(localized: "Delete"), symbol: "trash", destructive: true) { asking = true }
+                        PageRow(label: String(localized: "Delete"), symbol: .trash, destructive: true) { asking = true }
                     }
                 } else {
                     Text("If you give it to a bot, the bot starts working on it right away; its reply comes back as a comment on the task.")
@@ -123,7 +123,7 @@ struct TaskEditor: View {
         Menu {
             ForEach(Array(options.enumerated()), id: \.offset) { _, o in
                 Button { o.pick() } label: {
-                    if o.on { Label(o.title, systemImage: "checkmark") } else { Text(o.title) }
+                    if o.on { Label(o.title, glyph: .check) } else { Text(o.title) }
                 }
             }
         } label: {
@@ -131,7 +131,7 @@ struct TaskEditor: View {
                 Text(label).font(.system(size: 17)).foregroundStyle(Palette.foreground)
                 Spacer(minLength: 8)
                 Text(value).font(.system(size: 17)).foregroundStyle(Palette.mutedText).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                Glyph.chevronsUpDown.image(16).foregroundStyle(Palette.mutedText)
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 52)
@@ -146,7 +146,7 @@ struct TaskEditor: View {
                     Text(label).font(.system(size: 17)).foregroundStyle(Palette.foreground)
                     Spacer()
                     Button { labels.removeAll { $0 == label } } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.mutedText).frame(width: 44, height: 44)
+                        Glyph.x.image().foregroundStyle(Palette.mutedText).frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(Text("Remove the label \(label)"))
                 }
@@ -174,7 +174,7 @@ struct TaskEditor: View {
         if let chat = task.chat {
             let running = store.chats.first { $0.id == chat }?.runningTurn != nil
             PageSection(footer: String(localized: "Moving it to In progress, or writing a comment, starts the bot on it again.")) {
-                PageRow(label: running ? String(localized: "Bot is working · open the chat") : String(localized: "Open chat"), symbol: "bubble.left.and.bubble.right") {
+                PageRow(label: running ? String(localized: "Bot is working · open the chat") : String(localized: "Open chat"), symbol: .messageCircle) {
                     openChat(chat)
                 }
             }
@@ -201,7 +201,7 @@ struct TaskEditor: View {
                 TextField(task.bot == nil ? String(localized: "Write a comment") : String(localized: "Write a comment; the bot goes back to the task"), text: $comment, axis: .vertical)
                     .lineLimit(1...6).font(.system(size: 17))
                 Button { Task { await send() } } label: {
-                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
+                    Glyph.arrowUp.image(36)
                         .foregroundStyle(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Palette.outline : Palette.primary)
                 }
                 .disabled(busy || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

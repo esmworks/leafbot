@@ -102,7 +102,7 @@ struct PartsView: View {
                 Button {
                     if open { opened.remove(turn) } else { opened.insert(turn) }
                 } label: {
-                    Label(title, systemImage: open ? "chevron.up" : "chevron.down")
+                    Label(title, glyph: open ? .chevronUp : .chevronDown, size: 16)
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.mutedText)
                         .padding(.horizontal, 8)
@@ -117,7 +117,7 @@ struct PartsView: View {
                     }
                 case .tool(let t):
                     if open {
-                        Label(t.title.flatMap { $0.isEmpty ? nil : $0 } ?? t.name, systemImage: icon(t.status))
+                        Label(t.title.flatMap { $0.isEmpty ? nil : $0 } ?? t.name, glyph: icon(t.status), size: 16)
                             .font(.system(size: 13))
                             .foregroundStyle(t.status == .failed ? Palette.destructive : Palette.mutedText)
                             .lineLimit(2)
@@ -134,7 +134,7 @@ struct PartsView: View {
                     }
                 case .file(let f):
                     HStack(spacing: 8) {
-                        Image(systemName: "doc")
+                        Glyph.file.image()
                             .frame(width: 32, height: 32)
                             .background(Palette.muted, in: RoundedRectangle(cornerRadius: 9))
                         VStack(alignment: .leading, spacing: 0) {
@@ -172,12 +172,12 @@ struct PartsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    func icon(_ status: ToolStatus) -> String {
+    func icon(_ status: ToolStatus) -> Glyph {
         switch status {
-        case .running: "terminal"
-        case .completed: "checkmark"
-        case .failed: "xmark"
-        case .unknown: "questionmark"
+        case .running: .terminal
+        case .completed: .check
+        case .failed: .x
+        case .unknown: .circleQuestionMark
         }
     }
 }
@@ -204,16 +204,16 @@ struct CardView: View {
                         .font(.system(size: 15, weight: .semibold))
                 }
             case .status(let s):
-                Label(s.title, systemImage: s.progress == .done ? "checkmark.circle" : s.progress == .failed ? "xmark.circle" : "hourglass")
+                Label(s.title, glyph: s.progress == .done ? .circleCheck : s.progress == .failed ? .circleX : .clock)
                     .font(.system(size: 17, weight: .semibold))
                 if let text = s.text { Text(text).font(.system(size: 15)).foregroundStyle(Palette.mutedText) }
             case .page(let p):
                 // The page opens in the browser; its link opens that page and its data only.
                 if let url = URL(string: p.link, relativeTo: api.endpoint.base) {
-                    Link(destination: url) { Label(p.title, systemImage: "macwindow") }
+                    Link(destination: url) { Label(p.title, glyph: .externalLink) }
                         .font(.system(size: 17, weight: .semibold))
                 } else {
-                    Label(p.title, systemImage: "macwindow").font(.system(size: 17, weight: .semibold))
+                    Label(p.title, glyph: .layoutGrid).font(.system(size: 17, weight: .semibold))
                 }
             case .stats(let st):
                 if let title = st.title { Text(title).font(.system(size: 17, weight: .semibold)) }
@@ -260,7 +260,7 @@ struct CardView: View {
             Text(stat.value).font(.system(size: 22, weight: .semibold).monospacedDigit())
             if let delta = stat.delta {
                 let tint = stat.trend == .up ? Palette.success : stat.trend == .down ? Palette.destructive : Palette.mutedText
-                Label(delta, systemImage: stat.trend == .up ? "arrow.up.right" : stat.trend == .down ? "arrow.down.right" : "minus")
+                Label(delta, glyph: stat.trend == .up ? .trendingUp : stat.trend == .down ? .trendingDown : .moveRight, size: 16)
                     .font(.system(size: 13, weight: .medium)).foregroundStyle(tint)
             }
             if let caption = stat.caption { Text(caption).font(.system(size: 13)).foregroundStyle(Palette.mutedText) }
@@ -331,7 +331,7 @@ struct CardView: View {
                     }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Label(o.label, systemImage: on ? "checkmark.circle.fill" : "circle")
+                        Label(o.label, glyph: on ? .circleCheck : .circle)
                         if let d = o.description { Text(d).font(.system(size: 14)).foregroundStyle(Palette.mutedText) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

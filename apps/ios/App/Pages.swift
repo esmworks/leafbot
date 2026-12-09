@@ -77,10 +77,10 @@ struct SettingsView: View {
                     PageRow(label: String(localized: "Person"), value: me.name)
                 }
                 RowDivider()
-                PageRow(label: String(localized: "Server settings"), symbol: "slider.horizontal.3") { open(.serverSettings) }
+                PageRow(label: String(localized: "Server settings"), symbol: .slidersHorizontal) { open(.serverSettings) }
             }
             PageSection(title: String(localized: "Yours")) {
-                PageRow(label: String(localized: "Vault"), symbol: "key") { open(.vault) }
+                PageRow(label: String(localized: "Vault"), symbol: .keyRound) { open(.vault) }
             }
             PageSection(
                 title: String(localized: "Servers"),
@@ -88,14 +88,14 @@ struct SettingsView: View {
             ) {
                 ForEach(phone.list.servers) { s in
                     PageRow(label: s.name, value: s.id == server.id ? String(localized: "Current") : nil, detail: s.place == s.name ? nil : s.place,
-                            symbol: s.relayed == nil ? "server.rack" : "cloud") {
+                            symbol: s.relayed == nil ? .server : .globe) {
                         phone.open(s.id)
                     }
                     RowDivider()
                 }
-                PageRow(label: String(localized: "Add a server"), symbol: "plus") { adding = true }
+                PageRow(label: String(localized: "Add a server"), symbol: .plus) { adding = true }
                 RowDivider()
-                PageRow(label: "leafbot.app", symbol: "person.crop.circle") { open(.account) }
+                PageRow(label: "leafbot.app", symbol: .userRound) { open(.account) }
             }
             if Notices.shared.refused {
                 PageSection(
@@ -110,7 +110,7 @@ struct SettingsView: View {
             PageSection(footer: server.relayed == nil
                 ? String(localized: "To connect again, show a new QR code on the desktop.")
                 : String(localized: "The server stays on your leafbot.app account; you can open it here again.")) {
-                PageRow(label: String(localized: "Remove this server from the phone"), symbol: "rectangle.portrait.and.arrow.right", destructive: true) {
+                PageRow(label: String(localized: "Remove this server from the phone"), symbol: .logOut, destructive: true) {
                     asking = true
                 }
             }
@@ -179,7 +179,7 @@ struct BotPanel: View {
                 }
                 if bot.manager == true {
                     RowDivider()
-                    PageRow(label: String(localized: "Manager bot: reads the chats of its other bots"), symbol: "checkmark.shield")
+                    PageRow(label: String(localized: "Manager bot: reads the chats of its other bots"), symbol: .shieldCheck)
                 }
             }
             if let instructions = bot.instructions, !instructions.isEmpty {
@@ -209,7 +209,7 @@ struct BotPanel: View {
                     }
                     if ownsBot, let openRoutine {
                         if !routines.isEmpty { RowDivider() }
-                        PageRow(label: String(localized: "New routine"), symbol: "plus") { openRoutine(nil) }
+                        PageRow(label: String(localized: "New routine"), symbol: .plus) { openRoutine(nil) }
                     }
                 }
             }
@@ -222,7 +222,7 @@ struct BotPanel: View {
                 }
                 ForEach(Array(notes.enumerated()), id: \.element.id) { i, note in
                     if i > 0 { RowDivider() }
-                    PageRow(label: note.text, symbol: note.essential ? "pin" : "note.text")
+                    PageRow(label: note.text, symbol: note.essential ? .pin : .stickyNote)
                         .swipeToDelete(String(localized: "Forget")) { forget(note) }
                 }
                 if let forgetProblem {

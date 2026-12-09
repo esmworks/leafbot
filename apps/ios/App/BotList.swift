@@ -53,8 +53,7 @@ struct BotList: View {
         let shut = folded.contains(id) && query.isEmpty
         Button { withAnimation(.easeInOut(duration: 0.2)) { fold(id) } } label: {
             HStack(spacing: 6) {
-                Image(systemName: shut ? "chevron.right" : "chevron.down")
-                    .font(.system(size: 13, weight: .semibold))
+                (shut ? Glyph.chevronRight : .chevronDown).image(16)
                     .frame(width: 16)
                 ListHeading(text: title).padding(.horizontal, -12)
             }
@@ -79,26 +78,26 @@ struct BotList: View {
     /// What a long press on a bot offers: pinning it, muting it, its settings.
     @ViewBuilder func menu(_ bot: Bot) -> some View {
         let pinnedNow = store.isPinned(bot.id)
-        Button(pinnedNow ? String(localized: "Unpin") : String(localized: "Pin"), systemImage: pinnedNow ? "pin.slash" : "pin") {
+        Button(pinnedNow ? String(localized: "Unpin") : String(localized: "Pin"), glyph: pinnedNow ? .pinOff : .pin) {
             let top = store.places.values.filter { $0.pinned == true }.compactMap(\.position).max() ?? -1
             let place = BotPlace(bot: bot.id, pinned: !pinnedNow, position: pinnedNow ? store.places[bot.id]?.position : top + 1)
             Task { _ = try? await api.setPlaces([place]) }
         }
         if muted.contains(bot.id) {
-            Button(String(localized: "Unmute"), systemImage: "bell") {
+            Button(String(localized: "Unmute"), glyph: .bell) {
                 Task {
                     if (try? await api.unmute(bot: bot.id)) != nil { muted.remove(bot.id) }
                 }
             }
         } else {
-            Menu(String(localized: "Mute"), systemImage: "bell.slash") {
+            Menu(String(localized: "Mute"), glyph: .bellOff) {
                 Button(String(localized: "For an hour")) { mute(bot, for: 3600) }
                 Button(String(localized: "Until tomorrow morning")) { mute(bot, until: tomorrowMorning()) }
                 Button(String(localized: "Always")) { mute(bot, until: nil) }
             }
         }
         // Open to everyone the bot is shown to, as on the desktop: someone who may not change it reads it there.
-        Button(String(localized: "Bot settings"), systemImage: "gearshape") { show(.editBot(bot.id)) }
+        Button(String(localized: "Bot settings"), glyph: .settings2) { show(.editBot(bot.id)) }
     }
 
     func mute(_ bot: Bot, for seconds: TimeInterval) { mute(bot, until: Date().addingTimeInterval(seconds)) }
@@ -123,12 +122,12 @@ struct BotList: View {
                 .foregroundStyle(Palette.foreground)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            IconButton(symbol: "magnifyingglass", label: "Search", filled: true) {
+            IconButton(symbol: .search, label: "Search", filled: true) {
                 searching.toggle()
                 if searching { searchFocused = true } else { query = "" }
             }
             let discover: LocalizedStringKey = suggestions == 0 ? "Discover" : "Discover, \(suggestions) skill suggestions waiting"
-            IconButton(symbol: "safari", label: discover, filled: true) {
+            IconButton(symbol: .compass, label: discover, filled: true) {
                 show(.discover(suggestions > 0 ? .skills : .connections))
             }
             .overlay(alignment: .topTrailing) {
@@ -144,7 +143,7 @@ struct BotList: View {
                 }
             }
             .disabled(!ready)
-            IconButton(symbol: "plus", label: "New bot", filled: true) { show(.editBot(nil)) }
+            IconButton(symbol: .plus, label: "New bot", filled: true) { show(.editBot(nil)) }
                 .disabled(!ready)
         }
         .padding(.leading, 16)
@@ -154,14 +153,14 @@ struct BotList: View {
 
     var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Palette.mutedText)
+            Glyph.search.image().foregroundStyle(Palette.mutedText)
             TextField("Search bots", text: $query)
                 .font(.system(size: 17))
                 .focused($searchFocused)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
             if !query.isEmpty {
-                Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
+                Button("Clear", glyph: .x) { query = "" }
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Palette.mutedText)
             }
@@ -195,7 +194,7 @@ struct BotList: View {
                 }
                 if !store.connected, let trouble = store.problem {
                     // The list kept on the phone shows while the server cannot be reached.
-                    Label(String(localized: "Offline: \(trouble)"), systemImage: "wifi.slash")
+                    Label(String(localized: "Offline: \(trouble)"), glyph: .wifiOff, size: 16)
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.mutedText)
                         .lineLimit(2)
@@ -205,7 +204,7 @@ struct BotList: View {
                 let typed = query.trimmingCharacters(in: .whitespaces)
                 if !typed.isEmpty {
                     Button { show(.search(typed)) } label: {
-                        Label(String(localized: "Search the messages for “\(typed)”"), systemImage: "text.magnifyingglass")
+                        Label(String(localized: "Search the messages for “\(typed)”"), glyph: .search, size: 19)
                             .font(.system(size: 16))
                             .foregroundStyle(Palette.foreground)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -328,8 +327,7 @@ struct BotRow: View {
                 BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: 48)
                     .overlay(alignment: .topTrailing) {
                         if bot.manager == true {
-                            Image(systemName: "checkmark.shield.fill")
-                                .font(.system(size: 10, weight: .semibold))
+                            Glyph.shieldCheck.image(12)
                                 .foregroundStyle(Palette.foreground)
                                 .frame(width: 18, height: 18)
                                 .background(Palette.sidebar, in: Circle())
@@ -383,8 +381,7 @@ struct PinnedTile: View {
                     }
                     .overlay(alignment: .topTrailing) {
                         if bot.manager == true {
-                            Image(systemName: "checkmark.shield.fill")
-                                .font(.system(size: 12, weight: .semibold))
+                            Glyph.shieldCheck.image(14)
                                 .foregroundStyle(Palette.foreground)
                                 .frame(width: 22, height: 22)
                                 .background(Palette.sidebar, in: Circle())
@@ -400,8 +397,7 @@ struct PinnedTile: View {
                     }
                     .overlay(alignment: .bottomLeading) {
                         if bot.paused == true {
-                            Image(systemName: "pause.circle.fill")
-                                .font(.system(size: 18))
+                            Glyph.pause.image(22)
                                 .foregroundStyle(Palette.mutedText)
                                 .background(Palette.sidebar, in: Circle())
                                 .offset(x: -2, y: 2)
@@ -433,8 +429,7 @@ struct GroupChatRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                Image(systemName: "person.3.fill")
-                    .font(.system(size: 18))
+                Glyph.users.image(22)
                     .foregroundStyle(Palette.foreground)
                     .frame(width: 48, height: 48)
                     .background(Palette.muted, in: Circle())
@@ -481,12 +476,12 @@ struct RowText: View {
                     .foregroundStyle(Palette.foreground)
                     .lineLimit(1)
                 if paused {
-                    Image(systemName: "pause.circle").font(.system(size: 14)).foregroundStyle(Palette.mutedText)
+                    Glyph.pause.image(17).foregroundStyle(Palette.mutedText)
                         .accessibilityLabel(Text("Paused"))
                 }
                 Spacer(minLength: 4)
                 if muted {
-                    Image(systemName: "bell.slash").font(.system(size: 14)).foregroundStyle(Palette.mutedText)
+                    Glyph.bellOff.image(17).foregroundStyle(Palette.mutedText)
                         .accessibilityLabel(Text("Muted"))
                 }
                 if let time {
@@ -547,10 +542,10 @@ struct BottomBar: View {
             }
             .buttonStyle(Pressed(shape: RoundedRectangle(cornerRadius: 16)))
             .accessibilityLabel(Text(name ?? server))
-            IconButton(symbol: "calendar.badge.checkmark", label: "Today") { show(.today) }
-            IconButton(symbol: "checklist", label: "Tasks") { show(.tasks) }
-            IconButton(symbol: "square.grid.2x2", label: "Apps") { show(.apps) }
-            IconButton(symbol: "slider.horizontal.3", label: "Settings", filled: true, action: open)
+            IconButton(symbol: .sun, label: "Today") { show(.today) }
+            IconButton(symbol: .listTodo, label: "Tasks") { show(.tasks) }
+            IconButton(symbol: .layoutGrid, label: "Apps") { show(.apps) }
+            IconButton(symbol: .settings, label: "Settings", filled: true, action: open)
         }
         .padding(8)
         .overlay(alignment: .top) {

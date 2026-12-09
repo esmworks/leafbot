@@ -173,12 +173,12 @@ struct SkillsPart: View {
                                 EmptyView()
                             } trailing: {
                                 if added {
-                                    Label(String(localized: "Added"), systemImage: "checkmark")
+                                    Label(String(localized: "Added"), glyph: .check, size: 17)
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(Palette.success)
                                         .labelStyle(.titleAndIcon)
                                 } else {
-                                    Label(String(localized: "Add"), systemImage: "plus")
+                                    Label(String(localized: "Add"), glyph: .plus, size: 17)
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(Palette.foreground)
                                         .padding(.horizontal, 12)
@@ -263,12 +263,8 @@ enum SkillLook {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .own: "sparkles"
-        case .group(let i): ["person.3", "magnifyingglass", "doc.text", "chart.bar", "megaphone", "chevron.left.forwardslash.chevron.right", "calendar", "briefcase"][i % 8]
-        }
-    }
+    /// Every skill wears the same mark, as on the desktop.
+    var symbol: Glyph { .sparkles }
 }
 
 /// A skill as a card: its mark, its name and when it is used, and a line or a badge of its own.
@@ -284,8 +280,7 @@ struct SkillCard<Under: View, Trailing: View>: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                Image(systemName: look.symbol)
-                    .font(.system(size: 20))
+                look.symbol.image(24)
                     .foregroundStyle(look.color)
                     .frame(width: 40, height: 40)
                     .background(look.color.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))

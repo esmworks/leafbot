@@ -85,7 +85,7 @@ struct FaceCard: View {
                 ForEach(botColors, id: \.self) { hex in
                     Button { color = hex } label: {
                         Circle().fill(Color(hex: hex)).frame(width: 36, height: 36)
-                            .overlay { if hex.lowercased() == chosen.lowercased() { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white) } }
+                            .overlay { if hex.lowercased() == chosen.lowercased() { Glyph.check.image(18).foregroundStyle(.white) } }
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)

@@ -10,7 +10,12 @@ link-2, info, archive, pin, trash, file-code, volume-2, square, face-slightly-sm
 rotate-ccw-clock, bot, bell, scroll-text, ellipsis, list, workflow, minus, scan, chart-column, copy, braces, webhook, terminal,
 flask-conical, maximize-2, minimize-2, sticky-note, map, network, message-circle) are Lucide's; search, plus, chevron-down, chevron-left, clock, info, trash,
 square, list, minus, copy, terminal, maximize-2, minimize-2 and map are among those Lucide derives
-from Feather. Lucide's license, as it ships with lucide-react 1.72.0:
+from Feather.
+
+The phone app draws the same outlines, written into `apps/ios/App/Glyphs.swift` by `apps/ios/glyphs.py` from the
+desktop's sources. The few the desktop does not draw yet (arrow-left-right, chevron-up, circle, circle-alert,
+circle-check, circle-minus, circle-question-mark, circle-x, flag, log-out, table, wifi-off) are copied from
+lucide-react 0.542.0 under the same license. Lucide's license, as it ships with lucide-react 1.72.0:
 
 ```text
 ISC License

@@ -92,7 +92,7 @@ struct LeafbotAccountView: View {
 
     @ViewBuilder func signedIn(_ signIn: AccountSignIn) -> some View {
         PageSection(title: String(localized: "Account")) {
-            PageRow(label: signIn.user.email, symbol: "person.crop.circle")
+            PageRow(label: signIn.user.email, symbol: .userRound)
         }
         if let problem { ProblemText(text: problem) }
         PageSection(
@@ -110,7 +110,7 @@ struct LeafbotAccountView: View {
                         label: server.name,
                         value: kept != nil && kept?.id == phone.current?.id ? String(localized: "Current") : nil,
                         detail: server.desktop == true ? String(localized: "A computer's desktop app") : nil,
-                        symbol: "server.rack"
+                        symbol: .server
                     ) {
                         phone.add(SavedServer(name: server.name, relayed: server.id))
                         dismiss()
@@ -125,7 +125,7 @@ struct LeafbotAccountView: View {
             }
         }
         PageSection {
-            PageRow(label: String(localized: "Sign out of leafbot.app"), symbol: "rectangle.portrait.and.arrow.right", destructive: true) {
+            PageRow(label: String(localized: "Sign out of leafbot.app"), symbol: .logOut, destructive: true) {
                 signOut()
             }
         }

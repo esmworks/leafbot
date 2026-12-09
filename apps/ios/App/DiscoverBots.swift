@@ -125,7 +125,7 @@ struct StartersPart: View {
     /// The plus that adds it, or the chat button for one the person has.
     @ViewBuilder func action(_ s: Starter) -> some View {
         if let bot = had(s) {
-            IconButton(symbol: "message", label: "Open chat") { open(bot.id) }
+            IconButton(symbol: .messageCircle, label: "Open chat") { open(bot.id) }
         } else {
             AddDisc(label: String(localized: "Add"), busy: adding == s.id) { add(s) }
         }
@@ -189,17 +189,17 @@ struct StarterSheet: View {
                     }
                     Text(starter.description).font(.system(size: 17)).foregroundStyle(Palette.foreground)
                     if starter.manager == true {
-                        note("checkmark.shield", String(localized: "It is made as a manager: it can read your other bots' chats and hand them work."))
+                        note(.shieldCheck, String(localized: "It is made as a manager: it can read your other bots' chats and hand them work."))
                     }
                     if starter.browser == true {
-                        note("safari", String(localized: "It comes with a browser of its own, for work done on websites."))
+                        note(.compass, String(localized: "It comes with a browser of its own, for work done on websites."))
                     }
                     if let skills = starter.skills, !skills.isEmpty {
                         PageSection(title: String(localized: "Skills")) {
                             ForEach(Array(skills.enumerated()), id: \.offset) { i, name in
                                 if i > 0 { RowDivider() }
                                 let skill = catalog?.skills?.first { $0.name == name }
-                                PageRow(label: skill?.title ?? name, detail: skill?.description, symbol: "sparkles")
+                                PageRow(label: skill?.title ?? name, detail: skill?.description, symbol: .sparkles)
                             }
                         }
                     }
@@ -207,7 +207,7 @@ struct StarterSheet: View {
                         PageSection(title: String(localized: "Routines")) {
                             ForEach(Array(routines.enumerated()), id: \.offset) { i, r in
                                 if i > 0 { RowDivider() }
-                                PageRow(label: r.name, detail: String(localized: "Starts switched off"), symbol: "clock")
+                                PageRow(label: r.name, detail: String(localized: "Starts switched off"), symbol: .clock)
                             }
                         }
                     }
@@ -251,8 +251,8 @@ struct StarterSheet: View {
         }
     }
 
-    func note(_ symbol: String, _ text: String) -> some View {
-        Label(text, systemImage: symbol)
+    func note(_ symbol: Glyph, _ text: String) -> some View {
+        Label(text, glyph: symbol, size: 18)
             .font(.system(size: 15))
             .foregroundStyle(Palette.mutedText)
     }

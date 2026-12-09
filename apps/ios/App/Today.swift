@@ -90,7 +90,7 @@ struct TodayView: View {
                                 }
                             }
                             Spacer(minLength: 8)
-                            Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                            Glyph.chevronRight.image(18).foregroundStyle(Palette.mutedText)
                         }
                         .contentShape(Rectangle())
                     }
@@ -102,7 +102,7 @@ struct TodayView: View {
             }
             ForEach(Array(failing.enumerated()), id: \.element.id) { i, routine in
                 if i > 0 || !cards.isEmpty { RowDivider() }
-                PageRow(label: String(localized: "\(routine.name) failed on its last run"), detail: botName(routine.bot), symbol: "exclamationmark.triangle", destructive: true) {
+                PageRow(label: String(localized: "\(routine.name) failed on its last run"), detail: botName(routine.bot), symbol: .triangleAlert, destructive: true) {
                     openRoutine(routine.id)
                 }
             }
@@ -175,7 +175,7 @@ struct TodayView: View {
                 if i > 0 { RowDivider() }
                 let (run, routine) = pair
                 let detail = "\(shortTime(run.startedAt)) · \(botName(routine.bot)) · \(statusWords(run.status))"
-                PageRow(label: routine.name, detail: detail, symbol: run.status == .failed ? "exclamationmark.triangle" : nil, destructive: run.status == .failed) {
+                PageRow(label: routine.name, detail: detail, symbol: run.status == .failed ? .triangleAlert : nil, destructive: run.status == .failed) {
                     // The run's own chat when it has one, else the chat the routine writes to.
                     openChat(run.chat ?? routine.chat)
                 }

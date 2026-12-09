@@ -38,7 +38,7 @@ struct LimitsSection: View {
                         RowDivider()
                         field(String(localized: "Per turn ($)"), $turn)
                         RowDivider()
-                        PageRow(label: saved ? String(localized: "Saved.") : String(localized: "Save"), symbol: "checkmark") { save() }
+                        PageRow(label: saved ? String(localized: "Saved.") : String(localized: "Save"), symbol: .check) { save() }
                     }
                     Text("A turn that spends past its limit stops, and Continue carries it on. Only Claude tells what a turn spends as it goes, so on the other engines a turn is not stopped midway.")
                         .font(.system(size: 15)).foregroundStyle(Palette.mutedText).padding(.horizontal, 16)
@@ -163,7 +163,7 @@ struct TablesSection: View {
                     if list.isEmpty { PageRow(label: String(localized: "No tables yet.")) }
                     ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
                         if i > 0 { RowDivider() }
-                        PageRow(label: t.name, detail: String(localized: "\(t.rows) rows · \(t.columns.map(\.name).joined(separator: ", "))"), symbol: "tablecells") {
+                        PageRow(label: t.name, detail: String(localized: "\(t.rows) rows · \(t.columns.map(\.name).joined(separator: ", "))"), symbol: .table) {
                             opened = t
                         }
                     }

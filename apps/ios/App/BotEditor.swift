@@ -188,7 +188,7 @@ struct BotEditor: View {
                         problem = nil
                         said = nil
                     } label: {
-                        Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                        Glyph.x.image(17).foregroundStyle(Palette.mutedText)
                     }
                     .accessibilityLabel(String(localized: "Close"))
                 }
@@ -346,7 +346,7 @@ struct BotEditor: View {
                 RowDivider()
                 let archived = bot.archived == true
                 PageRow(label: archived ? String(localized: "Restore") : String(localized: "Archive"),
-                        symbol: archived ? "tray.and.arrow.up" : "archivebox") { archive(!archived) }
+                        symbol: archived ? .archive : .archive) { archive(!archived) }
             }
         }
     }

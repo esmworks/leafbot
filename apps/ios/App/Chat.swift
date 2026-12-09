@@ -108,7 +108,7 @@ struct ChatView: View {
             }
             if let bot, pair == nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("About the bot", systemImage: "sidebar.right") { openPanel(bot.id) }
+                    Button("About the bot", glyph: .panelRight) { openPanel(bot.id) }
                 }
             }
         }
@@ -133,7 +133,7 @@ struct ChatView: View {
                         empty
                     }
                     if all.count > shown {
-                        Button("Earlier messages", systemImage: "arrow.up") { shown += Self.page }
+                        Button("Earlier messages", glyph: .arrowUp) { shown += Self.page }
                             .buttonStyle(SoftButton())
                             .frame(maxWidth: .infinity)
                     }
@@ -231,7 +231,7 @@ struct ChatView: View {
     var pill: some View {
         Menu {
             if let bot {
-                Button("New chat", systemImage: "square.and.pencil") { newChat(bot.id) }
+                Button("New chat", glyph: .squarePen) { newChat(bot.id) }
                     .disabled(bot.archived == true)
                 // Every other chat, the latest word first, archived ones after them.
                 let listed = listedChats(store, bot: bot.id)
@@ -246,22 +246,22 @@ struct ChatView: View {
                         }
                     }
                 }
-                Button("About the bot", systemImage: "info.circle") { openPanel(bot.id) }
+                Button("About the bot", glyph: .info) { openPanel(bot.id) }
             }
-            Toggle(isOn: $showAll) { Label("Show everything", systemImage: "list.bullet.rectangle") }
+            Toggle(isOn: $showAll) { Label("Show everything", glyph: .scrollText) }
         } label: {
             HStack(spacing: 8) {
                 if let bot {
                     BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: 28)
                 } else {
-                    Image(systemName: "person.3.fill").font(.system(size: 13)).frame(width: 28, height: 28)
+                    Glyph.users.image(16).frame(width: 28, height: 28)
                         .background(Palette.muted, in: Circle())
                 }
                 Text(bot?.name ?? chat?.title ?? "")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Palette.foreground)
                     .lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                Glyph.chevronDown.image(16).foregroundStyle(Palette.mutedText)
             }
             .padding(.leading, 6)
             .padding(.trailing, 12)
@@ -310,14 +310,14 @@ struct ChatView: View {
                     ForEach(threads, id: \.id) { t in
                         HStack(spacing: 8) {
                             Button { openChat(t.id) } label: {
-                                Label("Thread: \(t.title) — \(threadState(t))", systemImage: "arrow.triangle.branch")
+                                Label("Thread: \(t.title) — \(threadState(t))", glyph: .gitBranch, size: 18)
                                     .font(.system(size: 15))
                                     .foregroundStyle(Palette.foreground)
                                     .lineLimit(1)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             if t.runningTurn != nil {
-                                Button("Stop", systemImage: "stop.fill") { run { try await api.stop(chat: t.id) } }
+                                Button("Stop", glyph: .square) { run { try await api.stop(chat: t.id) } }
                                     .labelStyle(.iconOnly)
                                     .foregroundStyle(Palette.foreground)
                             }
@@ -385,11 +385,11 @@ struct ChatView: View {
                     HStack(spacing: 8) {
                         ForEach(files) { f in
                             HStack(spacing: 8) {
-                                Image(systemName: f.mime.hasPrefix("image/") ? "photo" : "doc")
+                                (f.mime.hasPrefix("image/") ? Glyph.image : .file).image()
                                     .frame(width: 32, height: 32)
                                     .background(Palette.muted, in: RoundedRectangle(cornerRadius: 9))
                                 Text(f.name).font(.system(size: 16)).lineLimit(1)
-                                Button("Remove", systemImage: "xmark") { files.removeAll { $0.id == f.id } }
+                                Button("Remove", glyph: .x) { files.removeAll { $0.id == f.id } }
                                     .labelStyle(.iconOnly)
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(Palette.mutedText)
@@ -441,12 +441,11 @@ struct ChatView: View {
             // The server takes no files in a group chat, where a bot's tools are not the owner's.
             if store.openGroup == nil {
                 Menu {
-                    Button("File", systemImage: "doc") { importing = true }
+                    Button("File", glyph: .file) { importing = true }
                     // A picker inside a menu does not open; the menu's button opens it from the composer.
-                    Button("Photo", systemImage: "photo") { choosingPhotos = true }
+                    Button("Photo", glyph: .image) { choosingPhotos = true }
                 } label: {
-                    Image(systemName: "paperclip")
-                        .font(.system(size: 20))
+                    Glyph.plus.image(24)
                         .foregroundStyle(Palette.mutedText)
                         .frame(width: 36, height: 36)
                 }
@@ -478,8 +477,7 @@ struct ChatView: View {
                 .accessibilityLabel(Text("Stop"))
             } else {
                 Button { send() } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 18, weight: .semibold))
+                    Glyph.arrowUp.image(22)
                         .foregroundStyle(tintHex == nil ? Palette.onPrimary : .white)
                         .frame(width: 36, height: 36)
                         .background(tintHex.map { Color(hex: $0) } ?? Palette.primary, in: Circle())

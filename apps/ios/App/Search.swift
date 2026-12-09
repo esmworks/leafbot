@@ -39,14 +39,14 @@ struct SearchView: View {
 
     var field: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Palette.mutedText)
+            Glyph.search.image().foregroundStyle(Palette.mutedText)
             TextField("Search messages", text: $query)
                 .font(.system(size: 17))
                 .focused($focused)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
             if !query.isEmpty {
-                Button("Clear", systemImage: "xmark.circle.fill") { query = "" }
+                Button("Clear", glyph: .x) { query = "" }
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Palette.mutedText)
             }
@@ -62,13 +62,13 @@ struct SearchView: View {
     @ViewBuilder var results: some View {
         switch state {
         case .idle:
-            message("Search what you or your bots wrote.", symbol: "magnifyingglass")
+            message("Search what you or your bots wrote.", symbol: .search)
         case .searching:
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let problem):
-            message("Could not search: \(problem)", symbol: "exclamationmark.triangle")
+            message("Could not search: \(problem)", symbol: .triangleAlert)
         case .found(let hits) where hits.isEmpty:
-            message("No messages found.", symbol: "text.magnifyingglass")
+            message("No messages found.", symbol: .search)
         case .found(let hits):
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -84,9 +84,9 @@ struct SearchView: View {
         }
     }
 
-    func message(_ text: LocalizedStringKey, symbol: String) -> some View {
+    func message(_ text: LocalizedStringKey, symbol: Glyph) -> some View {
         VStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(Palette.mutedText)
+            symbol.image(34).foregroundStyle(Palette.mutedText)
             Text(text).font(.system(size: 16)).foregroundStyle(Palette.mutedText).multilineTextAlignment(.center)
         }
         .padding(24)
@@ -130,7 +130,7 @@ struct SearchRow: View {
             if let bot, chat?.group == nil {
                 BotAvatar(id: bot.id, name: bot.name, avatar: bot.avatar, color: bot.color, size: 40)
             } else {
-                Image(systemName: "person.3.fill").font(.system(size: 16)).frame(width: 40, height: 40)
+                Glyph.users.image(19).frame(width: 40, height: 40)
                     .background(Palette.muted, in: Circle())
                     .foregroundStyle(Palette.foreground)
             }

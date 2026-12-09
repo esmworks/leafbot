@@ -41,7 +41,7 @@ struct DiscoverView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if part != .bots {
-                    Button(addLabel, systemImage: "plus") { adding = true }
+                    Button(addLabel, glyph: .plus) { adding = true }
                 }
             }
         }
@@ -62,7 +62,7 @@ struct DiscoverView: View {
                 let chosen = p == part
                 Button { part = p } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: symbol(p)).font(.system(size: 16))
+                        symbol(p).image(19)
                         Text(title(p)).font(.system(size: 15, weight: chosen ? .semibold : .regular))
                     }
                     .foregroundStyle(chosen ? Palette.foreground : Palette.mutedText)
@@ -86,11 +86,11 @@ struct DiscoverView: View {
         }
     }
 
-    func symbol(_ p: Part) -> String {
+    func symbol(_ p: Part) -> Glyph {
         switch p {
-        case .connections: "powerplug"
-        case .bots: "face.smiling"
-        case .skills: "sparkles"
+        case .connections: .plug
+        case .bots: .bot
+        case .skills: .sparkles
         }
     }
 }
@@ -117,14 +117,14 @@ struct SearchBox: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(Palette.mutedText)
+            Glyph.search.image(22).foregroundStyle(Palette.mutedText)
             TextField(prompt, text: $text)
                 .font(.system(size: 17))
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .submitLabel(.search)
             if !text.isEmpty {
-                Button(String(localized: "Clear"), systemImage: "xmark.circle.fill") { text = "" }
+                Button(String(localized: "Clear"), glyph: .x) { text = "" }
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Palette.mutedText)
             }
@@ -185,7 +185,7 @@ struct AddDisc: View {
     var body: some View {
         Button(action: action) {
             Group {
-                if busy { ProgressView() } else { Image(systemName: "plus").font(.system(size: 20, weight: .medium)) }
+                if busy { ProgressView() } else { Glyph.plus.image(24) }
             }
             .foregroundStyle(Palette.foreground)
             .frame(width: 44, height: 44)

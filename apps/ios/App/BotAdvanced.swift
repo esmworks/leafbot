@@ -37,7 +37,7 @@ struct AdvancedSection: View {
                             Text("Permissions and the manager bot").font(.system(size: 15)).foregroundStyle(Palette.mutedText)
                         }
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.mutedText)
+                        Glyph.chevronDown.image(18).foregroundStyle(Palette.mutedText)
                             .rotationEffect(.degrees(open ? 180 : 0))
                     }
                     .padding(.horizontal, 16)
@@ -71,7 +71,7 @@ struct AdvancedSection: View {
                 }
                 if bot != nil {
                     PageSection {
-                        PageRow(label: String(localized: "Reset the computer"), symbol: "arrow.counterclockwise", destructive: true) { resetting = true }
+                        PageRow(label: String(localized: "Reset the computer"), symbol: .history, destructive: true) { resetting = true }
                     }
                 }
                 PageSection(footer: String(localized: "It can read your chats with your other bots, and is pinned at the top of your list.")) {
@@ -247,7 +247,7 @@ struct InstructionsDocSection: View {
                         footer: String(localized: "The bot's instructions come from the document at this https:// address. The server reads it once a day; when it changes you are asked before the bot follows it.")) {
                 TextRow(title: "https://…", text: $url, keyboard: .URL, capitalization: .never)
                 RowDivider()
-                PageRow(label: String(localized: "Read now"), detail: status, symbol: "arrow.clockwise") { act { try await api.checkInstructions(bot: bot.id) } }
+                PageRow(label: String(localized: "Read now"), detail: status, symbol: .rotateCw) { act { try await api.checkInstructions(bot: bot.id) } }
             }
             if let pending = doc.pending {
                 PageSection(title: String(localized: "The document changed"),
@@ -255,9 +255,9 @@ struct InstructionsDocSection: View {
                     Text(pending).font(.system(size: 15)).foregroundStyle(Palette.foreground)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                     RowDivider()
-                    PageRow(label: String(localized: "Take the change"), symbol: "checkmark") { act { try await api.acceptInstructions(bot: bot.id, expected: pending) } }
+                    PageRow(label: String(localized: "Take the change"), symbol: .check) { act { try await api.acceptInstructions(bot: bot.id, expected: pending) } }
                     RowDivider()
-                    PageRow(label: String(localized: "Turn it down"), symbol: "xmark") { act { try await api.declineInstructions(bot: bot.id) } }
+                    PageRow(label: String(localized: "Turn it down"), symbol: .x) { act { try await api.declineInstructions(bot: bot.id) } }
                 }
             }
             if let problem { ProblemLine(text: problem) }
@@ -315,9 +315,9 @@ struct BrowserProfileSection: View {
                 }
                 if let named {
                     RowDivider()
-                    PageRow(label: String(localized: "Rename"), symbol: "pencil") { written = named.name; naming = .rename(named) }
+                    PageRow(label: String(localized: "Rename"), symbol: .pencil) { written = named.name; naming = .rename(named) }
                     RowDivider()
-                    PageRow(label: String(localized: "Delete"), symbol: "trash", destructive: true) { deleting = named }
+                    PageRow(label: String(localized: "Delete"), symbol: .trash, destructive: true) { deleting = named }
                 }
             }
             if let problem { ProblemLine(text: problem) }
