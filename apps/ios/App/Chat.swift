@@ -163,6 +163,7 @@ struct ChatView: View {
             }
             // Opened at the end; earlier messages shown above keep the person's place.
             .defaultScrollAnchor(.bottom)
+            .softTopEdge()
             .scrollDismissesKeyboard(.interactively)
             // The chat always shows its last message when it opens and when the person starts to write.
             .onAppear {
