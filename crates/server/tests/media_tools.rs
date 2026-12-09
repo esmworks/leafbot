@@ -214,3 +214,36 @@ async fn a_file_sent_in_the_chat_is_found_by_a_word_inside_it_and_handed_to_the_
     let (failed, said) = call(&s, &key, "files_search", json!({ "query": "ankara" })).await;
     assert!(!failed && said.starts_with("No file matches"), "{said}");
 }
+
+#[tokio::test]
+async fn a_deck_is_made_from_the_bots_words_and_a_picture_in_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, chat, bot) = caller(&s).await;
+    let folder = dir.path().join("workspaces").join(&bot);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("leaf.png"), PNG).unwrap();
+    let slides = json!([
+        { "title": "Çeyrek Özeti", "subtitle": "Ekim – Aralık", "notes": "Merhaba & hoş geldiniz" },
+        { "title": "Öne çıkanlar", "text": "Üç başlık:", "bullets": ["Satışlar %12 arttı", "İki yeni şube", "Müşteri <memnuniyeti> yükseldi"], "image": "leaf.png" },
+        { "layout": "section", "title": "Sırada ne var" },
+        { "title": "Görsel", "image": "leaf.png" }
+    ]);
+    let (failed, said) = call(&s, &key, "slides_create", json!({ "title": "Çeyrek / Özet", "slides": slides, "theme": "dark" })).await;
+    assert!(!failed && said.contains("4 slides") && said.contains("Çeyrek Özet.pptx"), "{said}");
+    let files = bot_files(&s, &chat, &bot).await;
+    assert_eq!(files[0]["mime"], "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    let deck = std::fs::read(folder.join("made/Çeyrek Özet.pptx")).unwrap();
+    assert!(deck.starts_with(b"PK\x03\x04"));
+    // Set to keep the deck for a look in an app that opens it.
+    if let Ok(to) = std::env::var("ORB_KEEP_DECK") {
+        std::fs::write(to, &deck).unwrap();
+    }
+
+    // A picture outside the bot's folders is refused, and nothing is made.
+    let outside = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(outside.path(), PNG).unwrap();
+    let bad = json!([{ "title": "x", "image": outside.path() }]);
+    let (failed, said) = call(&s, &key, "slides_create", json!({ "title": "x", "slides": bad })).await;
+    assert!(failed && said.contains("outside your folders"), "{said}");
+}

@@ -9,6 +9,9 @@ start.
 
 ### Added
 
+- Bots make decks of slides with `slides_create`: a PowerPoint file (which Keynote and Google Slides open too) in a
+  light or dark theme with one accent colour, from title, section, content and picture slides, with speaker notes,
+  shown in the chat.
 - Bots find a file shared before with `files_search`: by its name, or by words inside text files and PDFs, among the
   files sent in their chats with the person, their pages and their folder. A file found in a chat is put where the bot
   can open it.

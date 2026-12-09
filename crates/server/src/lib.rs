@@ -56,6 +56,7 @@ mod made_files;
 mod image_create;
 mod video_create;
 mod files_search;
+mod slides;
 pub mod plan;
 pub mod project_dir;
 pub mod push;

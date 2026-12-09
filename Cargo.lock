@@ -3558,6 +3558,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "client",
+ "crc32fast",
  "ctr",
  "ed25519-dalek",
  "engine",
