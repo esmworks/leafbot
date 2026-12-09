@@ -123,6 +123,10 @@ pub fn read_spec(spec: &Value) -> (String, Option<String>, Vec<Operation>) {
     };
     let mut ops = vec![];
     for (path, raw) in obj(spec.get("paths").unwrap_or(&Value::Null)) {
+        // A path that does not start at the API's root could name another host or port once joined to its address.
+        if !path.starts_with('/') {
+            continue;
+        }
         let item = deref(spec, &raw, 0).clone();
         let shared: Vec<Value> = item.get("parameters").and_then(Value::as_array).cloned().unwrap_or_default();
         for method in METHODS {
@@ -479,7 +483,8 @@ fn build(base: &str, op: &Operation, params: &Map<String, Value>, body: Option<&
         }
     }
     let mut url: reqwest::Url = format!("{base}{path}").parse().context("the operation's address is not one")?;
-    if !url.as_str().starts_with(base) {
+    let home: reqwest::Url = base.parse().context("the API's address is not one")?;
+    if !path.starts_with('/') || url.origin() != home.origin() || !url.as_str().starts_with(&format!("{base}/")) {
         bail!("the operation's address leaves the API's");
     }
     if !query.is_empty() {
@@ -557,6 +562,12 @@ mod tests {
         assert_eq!(out.url.as_str(), "https://api.pets.test/v1/pets/7?fields=name+age");
         assert_eq!(build(base, get, &p(json!({ "id": "../../admin" })), None).unwrap().url.as_str(), "https://api.pets.test/v1/pets/..%2F..%2Fadmin");
         assert!(build(base, get, &p(json!({ "id": ".." })), None).is_err());
+        for (home, path) in [("https://api.pets.test", "@evil.test/x"), ("https://api.pets.test", ".evil.test/x"), ("https://api.pets.test", ":8443/x"), (base, "/../x")] {
+            let away = Operation { path: path.into(), method: "GET".into(), ..Default::default() };
+            assert!(build(home, &away, &Map::new(), None).is_err(), "{path}");
+        }
+        let doc = json!({ "paths": { "@evil.test/x": { "get": {} }, "/ok": { "get": {} } } });
+        assert_eq!(read_spec(&doc).2.iter().map(|o| o.path.as_str()).collect::<Vec<_>>(), ["/ok"]);
         assert!(build(base, get, &p(json!({})), None).err().unwrap().to_string().contains("needs: id"));
         assert!(build(base, get, &p(json!({ "id": 1, "x": 2 })), None).err().unwrap().to_string().contains("no parameter x"));
         assert_eq!(base_of("https://api.pets.test/v1/?a=1", None, false).as_deref(), Some("https://api.pets.test/v1"));
