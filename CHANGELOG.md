@@ -11,6 +11,8 @@ start.
 
 - Bots make pictures with `image_create`, through the OpenAI or xAI key the bot's owner saved, and show them in the
   chat; a copy stays in the bot's folder under `made/`. A turn makes at most four, as each is paid for.
+- Bots make short videos (1 to 15 seconds, 720p) with `video_create`, through the owner's xAI key, one a turn. A video
+  too large for a chat is still kept in the bot's folder, and the bot says so.
 - Bots read PDFs page by page with `pdf_read`: each page's text, and the page as a picture where it has little or no
   text, so a scanned invoice, a photo or a form filled in by hand is read as a person would read it. A long PDF is
   read up to 10 pages at a time. The server image carries poppler for it, and the bots' computers carry LibreOffice

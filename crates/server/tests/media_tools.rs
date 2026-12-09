@@ -153,3 +153,31 @@ async fn a_picture_is_made_with_the_owners_key_shown_in_the_chat_and_capped_per_
     assert!(failed && said.contains("already made 4"), "{said}");
     assert_eq!(fake.lock().unwrap().asked.len(), 4, "the fifth never reaches the provider");
 }
+
+#[tokio::test]
+async fn a_video_is_made_as_a_job_with_an_xai_key_and_one_a_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, chat, bot) = caller(&s).await;
+    let (base, fake) = fake_provider().await;
+    give_key(&s, "openai", &base).await;
+    assert!(!tool_names(&s, &key).await.contains(&"video_create".to_owned()), "only xAI makes videos");
+    give_key(&s, "xai", &base).await;
+    assert!(tool_names(&s, &key).await.contains(&"video_create".to_owned()));
+
+    let (failed, said) = call(&s, &key, "video_create", json!({ "prompt": "waves at dusk", "seconds": 40, "shape": "portrait" })).await;
+    assert!(!failed && said.contains("15-second video") && said.contains("video-"), "{said}");
+    {
+        let f = fake.lock().unwrap();
+        let (auth, body) = &f.asked[0];
+        assert_eq!(auth, "Bearer a-key");
+        assert_eq!((body["duration"].as_u64(), body["aspect_ratio"].as_str()), (Some(15), Some("9:16")), "the length is held to what xAI makes");
+        assert_eq!(f.polls, 2, "asked about until done");
+    }
+    let files = bot_files(&s, &chat, &bot).await;
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["mime"], "video/mp4");
+
+    let (failed, said) = call(&s, &key, "video_create", json!({ "prompt": "again" })).await;
+    assert!(failed && said.contains("already made 1"), "{said}");
+}

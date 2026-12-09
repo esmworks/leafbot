@@ -53,6 +53,7 @@ pub mod outbound;
 mod pdf_read;
 mod paid_media;
 mod image_create;
+mod video_create;
 pub mod plan;
 pub mod project_dir;
 pub mod push;

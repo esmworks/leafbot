@@ -97,8 +97,8 @@ pub async fn call(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
         bail!("The picture {} sent is too large.", key.provider);
     }
     let (ext, mime) = picture_type(&data).context("What the provider sent is not a picture.")?;
-    let (name, path) = paid_media::hand_over(app, caller, &format!("picture-{}.{ext}", paid_media::stamp()), mime, data).await?;
-    Ok(format!("Made the picture with {} and showed it in the chat as {name}; a copy is at {path} in your folder.", key.provider))
+    let (shown, path) = paid_media::hand_over(app, caller, &format!("picture-{}.{ext}", paid_media::stamp()), mime, data.into()).await?;
+    Ok(paid_media::handed("picture", key.provider, shown, &path))
 }
 
 /// A picture behind the provider's temporary address, fetched without the key.
