@@ -53,7 +53,7 @@
   "whatsapp_chat_back": "Undo",
   "whatsapp_chat_start": "Read",
   "whatsapp_drafts_title": "Messages waiting to be sent",
-  "whatsapp_drafts_hint": "What bots wrote while nobody read their chat. It goes out from your account, as written here, only when you press Send.",
+  "whatsapp_drafts_hint": "What bots wrote while nobody read their chat. It goes out from your account, as written here, only when you press Send. Once sent, the chat is read, so bots see the answer, unless you set it aside.",
   "whatsapp_drafts_none": "Nothing waits.",
   "whatsapp_draft_to": "To {{to}}",
   "whatsapp_draft_from": "From {{account}}, written by {{bot}}",

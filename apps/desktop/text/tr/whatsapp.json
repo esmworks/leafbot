@@ -53,7 +53,7 @@
   "whatsapp_chat_back": "Geri al",
   "whatsapp_chat_start": "Oku",
   "whatsapp_drafts_title": "Gönderilmeyi bekleyen mesajlar",
-  "whatsapp_drafts_hint": "Botların, sohbetlerini kimse okumazken yazdıkları. Gönder'e basmadıkça hesabınızdan gitmez; basınca burada yazdığı haliyle gider.",
+  "whatsapp_drafts_hint": "Botların, sohbetlerini kimse okumazken yazdıkları. Gönder'e basmadıkça hesabınızdan gitmez; basınca burada yazdığı haliyle gider. Gönderilince o sohbet okunur hale gelir, böylece botlar cevabı görür; ayırdığınız sohbetler hariç.",
   "whatsapp_drafts_none": "Bekleyen mesaj yok.",
   "whatsapp_draft_to": "Kime: {{to}}",
   "whatsapp_draft_from": "{{account}} hesabından, yazan {{bot}}",

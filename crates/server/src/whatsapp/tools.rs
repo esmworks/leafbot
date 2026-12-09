@@ -87,7 +87,7 @@ fn tools() -> Vec<Tool> {
             description: "Write a WhatsApp message from the person's account, in their name. It goes out only once the person allows it: on a \
                           card while they read this chat, or else it waits as a draft they send from Settings › WhatsApp. A routine the \
                           person let answer the chat that started its run sends its answer there by itself. Never to a group unless \
-                          the person asked; plain text only.",
+                          the person asked; plain text only. Once a message went, its chat is read, so whatsapp_read shows the answer.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
