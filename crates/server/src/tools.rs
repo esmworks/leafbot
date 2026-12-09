@@ -26,6 +26,9 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     if crate::advisor::offered(app, caller).await {
         tools.push(crate::advisor::tool());
     }
+    if crate::pdf_read::offered() {
+        tools.push(crate::pdf_read::tool());
+    }
     tools.extend(crate::tables::tools(crate::tables::count(app, &caller.person, &caller.bot).await > 0));
     tools.extend(crate::apps::tools());
     if crate::self_setup::offered(app, caller).await {
@@ -379,15 +382,28 @@ fn always() -> Vec<Tool> {
 
 /// Runs a tool and gives its MCP content: text, and for the computer's screen tools a picture of the screen beside it.
 pub async fn call_content(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow::Result<Value> {
+    let (text, pictures) = call_with_pictures(app, caller, name, args).await?;
+    use base64::Engine;
+    let mut content = vec![json!({ "type": "text", "text": text })];
+    content.extend(pictures.into_iter().map(|p| {
+        json!({ "type": "image", "data": base64::engine::general_purpose::STANDARD.encode(p.data), "mimeType": p.mime })
+    }));
+    Ok(json!({ "content": content }))
+}
+
+/// A tool's answer with the pictures that come with it: the screen after a step on the computer, a PDF's pages. The
+/// others answer in words alone, through [`call`], which holds them back the same way.
+async fn call_with_pictures(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow::Result<(String, Vec<crate::pdf_read::Picture>)> {
     if crate::computer::screen_tools::shows_screen(name) {
         guard(app, caller, name, &args).await?;
         let (text, png) = crate::computer::screen_tools::call(app, caller, name, &args).await?;
-        use base64::Engine;
-        let data = base64::engine::general_purpose::STANDARD.encode(png);
-        return Ok(json!({ "content": [{ "type": "text", "text": text }, { "type": "image", "data": data, "mimeType": "image/png" }] }));
+        return Ok((text, vec![crate::pdf_read::Picture { mime: "image/png", data: png }]));
     }
-    let text = call(app, caller, name, args).await?;
-    Ok(json!({ "content": [{ "type": "text", "text": text }] }))
+    if name == crate::pdf_read::NAME && crate::pdf_read::offered() {
+        guard(app, caller, name, &args).await?;
+        return crate::pdf_read::call(app, caller, &args).await;
+    }
+    Ok((call(app, caller, name, args).await?, vec![]))
 }
 
 /// What holds every tool call back, whichever way it is answered.

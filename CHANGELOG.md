@@ -9,6 +9,10 @@ start.
 
 ### Added
 
+- Bots read PDFs page by page with `pdf_read`: each page's text, and the page as a picture where it has little or no
+  text, so a scanned invoice, a photo or a form filled in by hand is read as a person would read it. A long PDF is
+  read up to 10 pages at a time. The server image carries poppler for it, and the bots' computers carry LibreOffice
+  (Calc, Writer, Impress), so a bot turns a document, a spreadsheet or slides into a PDF.
 - Team spaces take bots from the person's own side of the list: a space's heading and an empty space show "Add
   bots", which lists the bots that may go there, says who will be able to talk with them, and moves the ones chosen.
   The owner and the admins can also turn a folder of their own into a team space, its bots with it; it starts secret,

@@ -50,6 +50,7 @@ pub mod models;
 pub mod notes;
 pub mod oauth;
 pub mod outbound;
+mod pdf_read;
 pub mod plan;
 pub mod project_dir;
 pub mod push;
