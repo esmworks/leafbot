@@ -7,7 +7,10 @@ struct EngineChoice {
     let name: String
 }
 
-/// Makes a bot, or changes one: its words, colour, folder, engine and model, and whether it is paused or archived.
+/// The figure a new bot starts as, the desktop's first.
+private let firstFigure = "mascot-mint"
+
+/// Makes a bot, or changes one: its words, face, colour, folder, engine and model, and whether it is paused or archived.
 /// Only what the person changed is sent, so a field someone else changed meanwhile is not written back over.
 struct BotEditor: View {
     let store: ChatStore
@@ -22,6 +25,9 @@ struct BotEditor: View {
     @State private var name: String
     @State private var about: String
     @State private var instructions: String
+    @State private var avatar: String
+    /// Whether the drawn shapes are shown to pick from, rather than the figures.
+    @State private var shapesShown: Bool
     @State private var color: String
     @State private var group: String
     @State private var engine: String
@@ -45,7 +51,10 @@ struct BotEditor: View {
         _name = State(initialValue: bot?.name ?? "")
         _about = State(initialValue: bot?.description ?? "")
         _instructions = State(initialValue: bot?.instructions ?? "")
-        _color = State(initialValue: bot?.color ?? (bot == nil ? botColors[0] : ""))
+        // A new bot starts as the first figure, in its colour, as on the desktop.
+        _avatar = State(initialValue: bot?.avatar ?? (bot == nil ? "object:\(firstFigure)" : ""))
+        _shapesShown = State(initialValue: bot?.avatar.map { $0.hasPrefix("object:") && mascot(String($0.dropFirst("object:".count))) == nil } ?? false)
+        _color = State(initialValue: bot?.color ?? (bot == nil ? mascot(firstFigure)?.color ?? botColors[0] : ""))
         _group = State(initialValue: bot?.group ?? "")
         // A new bot starts on the server's default engine, which is written as none.
         _engine = State(initialValue: bot.map { $0.engine ?? "claude" } ?? "")
@@ -99,8 +108,20 @@ struct BotEditor: View {
             ) {
                 TextBlock(title: String(localized: "Write how the bot should behave and what to pay attention to."), text: $instructions, disabled: linked)
             }
-            PageSection(title: String(localized: "Colour")) {
-                swatches
+            PageSection {
+                Picker(String(localized: "Avatar"), selection: $shapesShown) {
+                    Text("Avatar").tag(false)
+                    Text("Shape").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(12)
+                faceGrid(shapesShown ? faces.map(\.id) : mascots.map(\.id))
+                // A figure keeps its own colour, so the colours are offered with the shapes only.
+                if shapesShown {
+                    RowDivider()
+                    swatches.padding(.vertical, 6)
+                }
             }
             if isOwner, !folders.isEmpty || inSpace != nil {
                 PageSection {
@@ -152,6 +173,52 @@ struct BotEditor: View {
             }
         }
         .task { agents = (try? await api.agents()) ?? [] }
+    }
+
+    /// The face picked now: a retired figure shows as the one that took its place.
+    var picked: String? {
+        let own = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard own.hasPrefix("object:") else { return nil }
+        let id = String(own.dropFirst("object:".count))
+        return mascot(id)?.id ?? id
+    }
+
+    /// The colour the drawn shapes are shown in.
+    var shapeColor: String { color.isEmpty ? botHex(id: current?.id ?? "", color: nil) : color }
+
+    /// Faces to pick from: a figure shows its picture, a drawn shape its outline in the bot's colour.
+    func faceGrid(_ ids: [String]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 50, maximum: 64), spacing: 6)], spacing: 6) {
+            ForEach(ids, id: \.self) { id in
+                let on = picked == id
+                Button { choose(id) } label: {
+                    Group {
+                        if let figure = mascotPicture(id) {
+                            Image(uiImage: figure).resizable().scaledToFit()
+                        } else if let face = faces.first(where: { $0.id == id }) {
+                            FaceView(face: face, color: Color(hex: shapeColor))
+                        }
+                    }
+                    .frame(width: 42, height: 42)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(on ? Palette.accent : .clear, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? Palette.outline : .clear, lineWidth: 2))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Shape: \(id)"))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+    }
+
+    /// A figure brings its colour, saved with the bot for an app that draws its colour without knowing the figure; a
+    /// drawn shape keeps the colour the bot has.
+    func choose(_ id: String) {
+        avatar = "object:\(id)"
+        if let figure = mascot(id) { color = figure.color }
     }
 
     var swatches: some View {
@@ -229,6 +296,7 @@ struct BotEditor: View {
         if trimmedName != was.name { c.name = trimmedName }
         if about != (was.description ?? "") { c.description = about }
         if !linked, instructions != (was.instructions ?? "") { c.instructions = instructions }
+        if avatar != (was.avatar ?? ""), !avatar.isEmpty { c.avatar = avatar }
         if color.lowercased() != (was.color ?? "").lowercased(), !color.isEmpty { c.color = color }
         if isOwner, group != (was.group ?? "") { c.group = group }
         let engineChanged = engine != (was.engine ?? "claude")
@@ -270,6 +338,7 @@ struct BotEditor: View {
         let new = CreateBot(
             name: trimmedName,
             group: group.isEmpty ? nil : group,
+            avatar: avatar.isEmpty ? nil : avatar,
             color: color.isEmpty ? nil : color,
             description: about.isEmpty ? nil : about,
             instructions: text.isEmpty ? nil : instructions,

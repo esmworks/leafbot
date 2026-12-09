@@ -24,6 +24,10 @@ targets:
       - path: ../../assets/icon/AppIcon.icon
         type: file
         buildPhase: resources
+      # The figures a bot can be, the desktop's own pictures, kept as a folder so each is found by its id.
+      - path: ../../assets/mascots
+        type: folder
+        buildPhase: resources
       # The mark over the sign-in screens.
       - path: ../../assets/icon/logo.png
         type: file

@@ -65,8 +65,11 @@ func rgb(hex: String) -> (Double, Double, Double)? {
 /// the app's own green, the colour a new bot starts with.
 let botColors = ["#2b8152", "#4f6bed", "#7c5cff", "#c026d3", "#e11d74", "#e5484d", "#f97316", "#d4a017", "#0d9488", "#0891b2", "#64748b"]
 
-/// A bot's colour as `#rrggbb`: its own, else one from its id, the same one the desktop picks.
-func botHex(id: String, color: String?) -> String {
+/// A bot's colour as `#rrggbb`: its figure's, whatever it was given before it had one, else its own, else one from its
+/// id, the same one the desktop picks.
+func botHex(id: String, color: String?, avatar: String? = nil) -> String {
+    if let avatar = avatar?.trimmingCharacters(in: .whitespacesAndNewlines), avatar.hasPrefix("object:"),
+       let figure = mascot(String(avatar.dropFirst("object:".count))) { return figure.color }
     if let color, rgb(hex: color) != nil { return color }
     let sum = id.utf8.reduce(UInt32(0)) { $0 &* 31 &+ UInt32($1) }
     return botColors[Int(sum % UInt32(botColors.count))]
