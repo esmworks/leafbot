@@ -189,6 +189,8 @@ pub(crate) struct Session {
     pub(crate) chooser: Option<i64>,
     /// Where the browser the server started listens; none for the one on the bot's computer.
     port: Option<u16>,
+    /// The proxy the browser a server elsewhere started goes out through (`browser_exit`); it closes with the session.
+    exit: Option<egress::socks::Door>,
     /// Values typed in this step that the bot must not read back, and for how long (`browser_login`).
     pub(crate) hide: Vec<(String, Duration)>,
     /// The tab driven, by its DevTools id, and the tabs in the order the bot was shown them (`browser_tabs`).
@@ -227,6 +229,7 @@ impl Session {
             chooser: None,
             hide: vec![],
             port,
+            exit: None,
             tabs: vec![target.clone()],
             target,
             identity: None,
@@ -580,6 +583,18 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
         command.arg(format!("--user-agent={}", crate::browser_identity::user_agent(version)));
     }
     command.arg(format!("--user-data-dir={}", profile.display()));
+    let exit = match app.hub.bot_owner(bot) {
+        Some(owner) if !app.config.local => {
+            // The clock of the place its connections leave from, as a computer's (`computer::zone_for`): a page that
+            // compares the address's country with the browser's time zone would otherwise see two places.
+            command.env("TZ", crate::computer::zone_for(app, &owner).await);
+            crate::browser_exit::door(app.exits.clone(), owner).await
+        }
+        _ => None,
+    };
+    if let Some(exit) = &exit {
+        command.args(crate::browser_exit::args(exit));
+    }
     if !sandboxed(running_as_root(), std::env::var(SANDBOX_ENV).ok().as_deref()) {
         command.args(["--no-sandbox", "--disable-dev-shm-usage"]);
     }
@@ -597,6 +612,7 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
     };
     let strays = app.config.local.then(|| crate::browser_upkeep::Strays::new(port, &page));
     let mut session = Session::new(Some((child, pid)), ws, strays, Some(port), &page);
+    session.exit = exit;
     let version = match version {
         Some(v) => Some(v),
         None => session.call("Browser.getVersion", json!({})).await.ok().and_then(|v| v.get("product").and_then(Value::as_str).and_then(crate::browser_identity::version_of_product)),

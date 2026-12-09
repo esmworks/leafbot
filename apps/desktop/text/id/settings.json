@@ -152,7 +152,5 @@
   "settings_words_usage": "pengeluaran biaya harga dolar batas token model tagihan zona waktu",
   "settings_words_vault": "kunci api rahasia kata sandi pribadi",
   "settings_you_tag": "Anda",
-  "settings_zoom": "Ukuran antarmuka",
-  "settings_zoom_hint": "Mengubah skala seluruh aplikasi di perangkat ini.",
   "settings_zoom_percent": "{{value}}%"
 }

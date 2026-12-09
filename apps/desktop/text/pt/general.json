@@ -1,0 +1,14 @@
+{
+  "general_advanced": "Avançado",
+  "general_advanced_hint": "Como as conversas e a lista são dispostas. A maioria das pessoas não precisa mudar isso.",
+  "general_clock": "Hora",
+  "general_login": "Iniciar com o computador",
+  "general_login_failed": "Não foi possível mudar a configuração: {{error}}",
+  "general_login_hint": "O Leaf Bot inicia sozinho quando você entra neste computador, para que rotinas e notificações funcionem sem abri-lo.",
+  "general_size": "Tamanho do texto",
+  "general_size_hint": "Aumenta ou diminui os textos e os botões neste dispositivo.",
+  "general_start": "Este computador",
+  "general_zone": "Fuso horário",
+  "general_zone_here": "{{zone}} (este computador)",
+  "general_zone_hint": "Rotinas e bots seguem este horário. É o mesmo para todos no servidor."
+}

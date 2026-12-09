@@ -1,0 +1,14 @@
+{
+  "general_advanced": "Erweitert",
+  "general_advanced_hint": "Wie Chats und die Liste angeordnet sind. Die meisten müssen hier nichts ändern.",
+  "general_clock": "Uhrzeit",
+  "general_login": "Mit dem Computer starten",
+  "general_login_failed": "Die Einstellung konnte nicht geändert werden: {{error}}",
+  "general_login_hint": "Leaf Bot startet von selbst, wenn du dich an diesem Computer anmeldest, damit Routinen und Mitteilungen laufen, ohne dass du es öffnest.",
+  "general_size": "Textgröße",
+  "general_size_hint": "Macht Wörter und Schaltflächen auf diesem Gerät größer oder kleiner.",
+  "general_start": "Dieser Computer",
+  "general_zone": "Zeitzone",
+  "general_zone_here": "{{zone}} (dieser Computer)",
+  "general_zone_hint": "Routinen und Bots richten sich nach dieser Zeit. Sie gilt für alle auf dem Server."
+}

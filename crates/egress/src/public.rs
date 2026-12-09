@@ -103,6 +103,13 @@ pub async fn dial(host: &str, port: u16) -> Result<TcpStream, (Code, String)> {
     if !WEB_PORTS.contains(&port) {
         return Err((Code::Refused, format!("port {port}")));
     }
+    dial_any_port(host, port).await
+}
+
+/// Connects to `host:port` only if it is on the public web, on any port: for a server that carries a bot's computer's
+/// connections itself, where the server's own services and network must stay out of the bot's reach as they are from
+/// its container.
+pub async fn dial_any_port(host: &str, port: u16) -> Result<TcpStream, (Code, String)> {
     let name = host.trim_start_matches('[').trim_end_matches(']').to_lowercase();
     let addresses = if let Ok(ip) = name.parse::<IpAddr>() {
         if blocked(ip) {

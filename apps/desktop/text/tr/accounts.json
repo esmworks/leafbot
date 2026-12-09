@@ -1,11 +1,10 @@
 {
-  "accounts_title": "Claude hesapları",
-  "accounts_hint": "Sunucunun kendi oturumundan başka hesaplar. Hesabı sınıra ulaşan bot sıradaki hesaba geçer ve yanıtı kaybolmaz. Bir belirteç (claude setup-token ile alınır) ya da API anahtarı ekleyin; sunucuda mühürlü saklanır ve bir daha gösterilmez.",
+  "accounts_title": "Ek hesaplar",
+  "accounts_hint": "Sunucunun oturumundan başka Claude hesapları. Bir botun sayfasında bunlardan birini hesabı ya da yedeği olarak seçin; hesabı sınıra ulaşan bot sıradaki hesaba geçer ve yanıtı kaybolmaz. Bir belirteç (claude setup-token ile alınır) ya da API anahtarı ekleyin; sunucuda mühürlü saklanır ve bir daha gösterilmez.",
   "accounts_default": "Varsayılan oturum",
   "accounts_none": "Henüz başka hesap yok.",
   "accounts_credential_token": "Belirteç",
   "accounts_credential_key": "API anahtarı",
-  "accounts_credential_sign_in": "Sunucunun oturumu, Abonelikler altında",
   "accounts_add_title": "Hesap ekle",
   "accounts_label": "Ad",
   "accounts_secret_token": "Belirteç",
@@ -21,5 +20,8 @@
   "bot_accounts_backups": "Yedek hesaplar",
   "bot_accounts_backups_hint": "Hesap sınıra ulaşınca bot bu sırayla bir sonrakine geçer ve yanıtı oradan verir.",
   "bot_accounts_add": "Yedek hesap ekle",
-  "bot_accounts_remove": "Kaldır"
+  "bot_accounts_remove": "Kaldır",
+  "accounts_page_title": "Claude",
+  "accounts_sign_in_title": "Sunucunun oturumu",
+  "accounts_sign_in_hint": "Botlar sayfalarında başka bir hesap seçilmedikçe bu oturumla çalışır."
 }

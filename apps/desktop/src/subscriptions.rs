@@ -16,6 +16,9 @@ use session_view::palette::Pal;
 
 /// How often a sign-in under way is read again.
 const POLL_MS: u64 = 2000;
+/// The subscription whose bots may also run on accounts added besides the server's sign-in; those are managed on a
+/// page of their own, opened from its row.
+pub const CLAUDE: &str = "claude";
 
 #[derive(Default)]
 pub struct Subs {
@@ -34,12 +37,20 @@ pub fn section(s: &Host, p: &Pal) -> Vec<El> {
     let Some(list) = &s.settings.subs.list else {
         return if s.manages() { vec![panels::faint(p, t!("settings_loading"))] } else { vec![] };
     };
-    let rows: Vec<El> = list.iter().map(|x| subscription(s, p, x)).collect();
+    let rows: Vec<El> = list.iter().map(|x| subscription(s, p, x, false)).collect();
     let rows = if rows.is_empty() { vec![empty(p, "subs-none", t!("subs_none"))] } else { rows };
     vec![card(p, "subs", Some(t!("settings_section_subscriptions")), Some(t!("subs_hint").into()), rows)]
 }
 
-fn subscription(s: &Host, p: &Pal, x: &Subscription) -> El {
+/// The Claude subscription's row on its own page, where it is the server's sign-in among the accounts; none while the
+/// list is read or when the server has no Claude.
+pub fn claude_row(s: &Host, p: &Pal) -> Option<El> {
+    let x = s.settings.subs.list.as_ref()?.iter().find(|x| x.id == CLAUDE)?;
+    Some(subscription(s, p, x, true))
+}
+
+/// One subscription's row; `on_its_page` is the Claude row on the page that manages its accounts.
+fn subscription(s: &Host, p: &Pal, x: &Subscription, on_its_page: bool) -> El {
     let f = &s.settings.subs;
     let letter = x.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
     let mark = el()
@@ -58,16 +69,39 @@ fn subscription(s: &Host, p: &Pal, x: &Subscription) -> El {
     let busy = f.busy.as_deref() == Some(x.id.as_str());
     let running = x.sign_in.as_ref().is_some_and(|i| matches!(i.state, SignInState::Waiting | SignInState::Checking));
     let mut controls = vec![];
-    if x.installed && x.sign_in.is_none() {
-        let id = x.id.clone();
-        // Signed in, the button only offers another account, quietly, so a working login does not read as one that
-        // asks to be renewed.
-        let (label, variant) =
-            if x.signed_in { (t!("subs_use_other"), Variant::Ghost) } else { (t!("subs_sign_in"), Variant::Neutral) };
+    // Claude's accounts live on a page of their own, for whoever may see them. Signed in, the row only leads there,
+    // and another sign-in is offered on that page; signed out, it leads there too, quietly beside the sign-in, since
+    // bots can run on a token or an API key added there without the server's sign-in.
+    let manages = x.id == CLAUDE && !on_its_page && s.settings.accounts.list.is_some();
+    if manages && !x.installed {
         controls.push(
-            button(p, &format!("subs-start-{}", x.id), label, variant, None, !busy)
-                .on_press(move |s: &mut Host| s.start_sign_in(id.clone())),
+            button(p, &format!("subs-manage-{}", x.id), t!("subs_manage"), Variant::Ghost, None, true)
+                .on_press(|s: &mut Host| s.manage_claude()),
         );
+    }
+    if x.installed && x.sign_in.is_none() {
+        if manages && x.signed_in {
+            controls.push(
+                button(p, &format!("subs-manage-{}", x.id), t!("subs_manage"), Variant::Neutral, None, true)
+                    .on_press(|s: &mut Host| s.manage_claude()),
+            );
+        } else {
+            let id = x.id.clone();
+            // Signed in, the button only offers another account, quietly, so a working login does not read as one
+            // that asks to be renewed.
+            let (label, variant) =
+                if x.signed_in { (t!("subs_use_other"), Variant::Ghost) } else { (t!("subs_sign_in"), Variant::Neutral) };
+            if manages {
+                controls.push(
+                    button(p, &format!("subs-manage-{}", x.id), t!("subs_manage"), Variant::Ghost, None, true)
+                        .on_press(|s: &mut Host| s.manage_claude()),
+                );
+            }
+            controls.push(
+                button(p, &format!("subs-start-{}", x.id), label, variant, None, !busy)
+                    .on_press(move |s: &mut Host| s.start_sign_in(id.clone())),
+            );
+        }
     }
     if x.sign_in.is_some() {
         let id = x.id.clone();

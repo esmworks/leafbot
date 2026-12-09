@@ -1,0 +1,14 @@
+{
+  "general_advanced": "Zaawansowane",
+  "general_advanced_hint": "Układ czatów i listy. Większość osób nie musi tego zmieniać.",
+  "general_clock": "Czas",
+  "general_login": "Uruchamiaj razem z komputerem",
+  "general_login_failed": "Nie udało się zmienić ustawienia: {{error}}",
+  "general_login_hint": "Leaf Bot uruchamia się sam po zalogowaniu do tego komputera, więc rutyny i powiadomienia działają bez otwierania go.",
+  "general_size": "Rozmiar tekstu",
+  "general_size_hint": "Powiększa lub pomniejsza napisy i przyciski na tym urządzeniu.",
+  "general_start": "Ten komputer",
+  "general_zone": "Strefa czasowa",
+  "general_zone_here": "{{zone}} (ten komputer)",
+  "general_zone_hint": "Rutyny i boty działają według tego czasu. Jest taki sam dla wszystkich na serwerze."
+}

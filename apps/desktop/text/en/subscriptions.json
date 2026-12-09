@@ -19,5 +19,6 @@
   "subs_enter_code": "The code to enter",
   "subs_waiting": "Waiting for the page; this updates on its own when you are done.",
   "subs_paste_label": "The code the page showed",
-  "subs_send": "Send"
+  "subs_send": "Send",
+  "subs_manage": "Manage"
 }

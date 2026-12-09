@@ -68,6 +68,13 @@ impl Exits {
         id
     }
 
+    /// Offers `mux` as `person`'s computer, as a desktop app's link does.
+    #[cfg(test)]
+    pub(crate) fn attach_for_tests(&self, person: &str, mux: Mux) {
+        let (stop, _) = oneshot::channel();
+        self.attach(person, mux, stop, None);
+    }
+
     fn detach(&self, person: &str, id: u64) {
         let mut links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
         if links.get(person).is_some_and(|l| l.id == id) {
@@ -174,8 +181,11 @@ struct Ask {
 }
 
 /// Where the computer service asks, when this server's computers run in one: beside the service's own socket.
+/// Names the computer service's socket where this server's computers run in one (`orb-docker`).
+pub(crate) const COMPUTER_SOCKET_ENV: &str = "OPENRUSTBOT_COMPUTER_SOCKET";
+
 fn door_path() -> Option<PathBuf> {
-    let socket = std::env::var_os("OPENRUSTBOT_COMPUTER_SOCKET")?;
+    let socket = std::env::var_os(COMPUTER_SOCKET_ENV)?;
     Some(PathBuf::from(socket).parent()?.join(DOOR))
 }
 

@@ -155,7 +155,5 @@
   "settings_words_usage": "wydatki koszt cena dolar limit token model rachunek strefa czasowa",
   "settings_words_vault": "klucz api sekret hasło prywatne",
   "settings_you_tag": "Ty",
-  "settings_zoom": "Rozmiar interfejsu",
-  "settings_zoom_hint": "Skaluje całą aplikację na tym urządzeniu.",
   "settings_zoom_percent": "{{value}}%"
 }

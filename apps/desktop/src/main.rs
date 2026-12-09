@@ -18,7 +18,7 @@
 //!
 //! Headless check: `--snap out.png --settle --send "text"` sends one message and captures once the answer
 //! is saved; `--chat <title>` shows that chat first, `--attach <file>` sends that file with the message, `--finder`
-//! presses ⌘K (`--finder-text <words>` writes them in it and waits for the messages found), `--open settings`, `--open settings:<section>` or `--open bot:<name>` shows that screen (`bot-advanced:<name>` with its advanced settings unfolded), `--open chats`
+//! presses ⌘K (`--finder-text <words>` writes them in it and waits for the messages found), `--open settings`, `--open settings:<section>` (`settings:claude` the Claude page under Providers) or `--open bot:<name>` shows that screen (`bot-advanced:<name>` with its advanced settings unfolded), `--open chats`
 //! the menu of the open bot's chats (`chats:icon` and `chats:snooze` with that part open), `--open log` the open chat's action log, `--open side:<title>` that chat beside the one on screen, `--open models` (or `models:<provider>`) the model menu, `--open plan` the plan's usage under its button, `models:effort` with
 //! its effort's choices open. `--servers <file>` gives the list of servers (a headless run has none without it);
 //! `--open group-new`, `group-edit` and `group-members` show the page that makes a group chat, the one that changes
@@ -39,6 +39,8 @@ mod computer;
 mod plan_meter;
 mod key_ceremony;
 mod keys;
+mod general;
+mod login_item;
 mod home_exit;
 mod connect;
 mod vault_import;
@@ -824,6 +826,11 @@ impl Host {
                     self.load_push();
                     match arg("--open").as_deref() {
                         Some("settings") => self.open_settings(),
+                        Some("settings:claude") => {
+                            self.open_settings();
+                            self.open_tab(panels::Tab::Providers);
+                            self.manage_claude();
+                        }
                         Some(tab) if tab.starts_with("settings:") => {
                             self.open_settings();
                             self.open_tab(settings::tab_named(&tab["settings:".len()..]).unwrap_or_default());
@@ -2139,6 +2146,9 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
         s.leave_page();
     } else if matches!(s.screen, panels::Screen::Group(_)) && ev.key == Key::Escape {
         s.leave_group_form();
+    } else if s.screen == panels::Screen::Settings && s.settings.accounts.managing && ev.key == Key::Escape {
+        // Claude's page sits inside Providers, so Escape goes back to the list before it leaves the settings.
+        s.leave_claude();
     } else if s.screen != panels::Screen::Chat && ev.key == Key::Escape {
         s.screen = panels::Screen::Chat;
     } else {
@@ -2471,6 +2481,13 @@ fn main() {
                 shell::follow_pointer(None);
             }
         });
+    // Started at sign-in, the app waits in the menu bar without its window, as it does after the window is closed.
+    if !headless {
+        if login_item::started_at_login() {
+            app = app.window_options(rune::WindowOptions { visible: false, ..Default::default() });
+        }
+        login_item::refresh();
+    }
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
     let mut _tray = None;
     if !headless {

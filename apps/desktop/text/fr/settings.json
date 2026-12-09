@@ -153,7 +153,5 @@
   "settings_words_usage": "dépenses coût prix dollar limite jeton modèle facture fuseau horaire",
   "settings_words_vault": "clé api secret mot de passe privé",
   "settings_you_tag": "vous",
-  "settings_zoom": "Taille de l’interface",
-  "settings_zoom_hint": "Met toute l’application à l’échelle sur cet appareil.",
   "settings_zoom_percent": "{{value}} %"
 }

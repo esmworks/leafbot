@@ -1,0 +1,14 @@
+{
+  "general_advanced": "Nâng cao",
+  "general_advanced_hint": "Cách sắp xếp các cuộc trò chuyện và danh sách. Hầu hết mọi người không cần thay đổi.",
+  "general_clock": "Thời gian",
+  "general_login": "Khởi động cùng máy tính",
+  "general_login_failed": "Không thể thay đổi cài đặt: {{error}}",
+  "general_login_hint": "Leaf Bot tự khởi động khi bạn đăng nhập vào máy tính này, để các thói quen và thông báo chạy mà không cần mở nó.",
+  "general_size": "Cỡ chữ",
+  "general_size_hint": "Phóng to hoặc thu nhỏ chữ và nút trên thiết bị này.",
+  "general_start": "Máy tính này",
+  "general_zone": "Múi giờ",
+  "general_zone_here": "{{zone}} (máy tính này)",
+  "general_zone_hint": "Các thói quen và bot chạy theo giờ này. Giờ này giống nhau cho mọi người trên máy chủ."
+}

@@ -1,0 +1,14 @@
+{
+  "general_advanced": "Avancé",
+  "general_advanced_hint": "La disposition des conversations et de la liste. La plupart des gens n’ont pas besoin d’y toucher.",
+  "general_clock": "Heure",
+  "general_login": "Démarrer avec l’ordinateur",
+  "general_login_failed": "Le réglage n’a pas pu être modifié : {{error}}",
+  "general_login_hint": "Leaf Bot démarre tout seul quand vous ouvrez votre session sur cet ordinateur, pour que les routines et les notifications fonctionnent sans l’ouvrir.",
+  "general_size": "Taille du texte",
+  "general_size_hint": "Agrandit ou réduit les mots et les boutons sur cet appareil.",
+  "general_start": "Cet ordinateur",
+  "general_zone": "Fuseau horaire",
+  "general_zone_here": "{{zone}} (cet ordinateur)",
+  "general_zone_hint": "Les routines et les bots suivent cette heure. Elle est la même pour tout le monde sur le serveur."
+}

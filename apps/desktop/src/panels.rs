@@ -186,6 +186,8 @@ pub struct Settings {
     pub push: Option<protocol::PushDevices>,
     /// Which of the General tab's lists is open, by its key.
     pub select_open: Option<&'static str>,
+    /// Whether Genel's Gelişmiş part is unfolded.
+    pub general_advanced: bool,
     /// The form adding a server, while open: its address or pairing link, its key, and whether it is being
     /// checked.
     pub server_form: bool,
@@ -731,6 +733,8 @@ impl Host {
         self.settings.find = TextEdit::new("");
         self.said = None;
         self.settings.provider = None;
+        // Providers opens on its list, not on the Claude page left open last time.
+        self.settings.accounts.managing = false;
         self.load_notes(None);
         self.load_memory_settings();
         self.load_voice_settings();

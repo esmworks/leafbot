@@ -367,6 +367,8 @@ pub struct Computers {
     pub image: image::Image,
     /// Whether docker answered, and when it was asked (see `usable`).
     usable: StdMutex<Option<(Instant, bool)>>,
+    /// Each computer's way out through its owner's computer, open while the server runs (`browser_exit`).
+    exit_doors: StdMutex<HashMap<String, egress::socks::Door>>,
 }
 
 /// How long `usable` trusts docker's last answer.
@@ -384,6 +386,7 @@ impl Default for Computers {
             key_links: Default::default(),
             image: Default::default(),
             usable: Default::default(),
+            exit_doors: Default::default(),
         }
     }
 }
@@ -511,6 +514,8 @@ impl Computers {
             };
             self.image.ready(&bin, wait).await?;
         }
+        let exit = self.exit_folder(app, &bin, bot, &owner);
+        let exit = exit.as_deref();
         let seen = Run::new(&bin, &["inspect", "--type", "container", "--format", "{{.State.Running}} {{.Config.Image}}", name], QUICK).go().await?;
         let stderr = seen.stderr.text();
         if seen.ok() {
@@ -519,12 +524,12 @@ impl Computers {
             if current != image {
                 // Another image (the owner chose one, or the server's desktop changed); the files are in the volume and stay.
                 self.docker_ok(&bin, &["rm", "-f", name], QUICK, "The old computer could not be removed").await?;
-                self.create(app, &bin, bot, &owner, name, &image).await?;
+                self.create(app, &bin, bot, &owner, name, &image, exit).await?;
             } else if running != "true" {
                 self.docker_ok(&bin, &["start", name], QUICK, "The computer could not be started again").await?;
             }
         } else if !seen.timed_out && stderr.contains("No such") {
-            self.create(app, &bin, bot, &owner, name, &image).await?;
+            self.create(app, &bin, bot, &owner, name, &image, exit).await?;
         } else if seen.timed_out {
             bail!("{}", Unavailable::Down("no answer in 60 seconds".into()).text().render(Locale::En));
         } else {
@@ -535,6 +540,27 @@ impl Computers {
             screen_up(&bin, name).await?;
         }
         Ok(desktop)
+    }
+
+    /// The folder of the bot's computer's way out through its owner's computer, its socket opened once a server run:
+    /// on a server elsewhere that drives Docker itself. The desktop app's own server leaves from the person's computer
+    /// already, the computer service gives its computers their own (`apps/computer`), and kulube's virtual machines
+    /// cannot reach a socket of this machine's. None there, or when the socket could not be made.
+    fn exit_folder(&self, app: &App, bin: &Path, bot: &str, owner: &str) -> Option<PathBuf> {
+        let service = bin.file_stem().is_some_and(|n| n == "orb-docker") || std::env::var_os(crate::exit_link::COMPUTER_SOCKET_ENV).is_some();
+        if app.config.local || is_kulube(bin) || service {
+            return None;
+        }
+        let folder = app.config.data_dir.join("computer-exits").join(bot);
+        let mut doors = self.exit_doors.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !doors.contains_key(bot) {
+            let Some(door) = crate::browser_exit::computer_door(app.exits.clone(), owner.to_owned(), &folder) else {
+                tracing::warn!(bot, path = %folder.display(), "the computer's browser cannot be offered the way out through its owner's computer");
+                return None;
+            };
+            doors.insert(bot.to_owned(), door);
+        }
+        Some(folder)
     }
 
     async fn docker_ok(&self, bin: &Path, args: &[&str], limit: Duration, said: &str) -> anyhow::Result<Out> {
@@ -548,11 +574,14 @@ impl Computers {
         Ok(out)
     }
 
-    /// A new container with the limits and nothing of the host in it: no mounts but the bot's own volume, no
-    /// privileges, and not the Docker socket. A desktop gets room for its browser (its shared memory, more processes)
+    /// A new container with the limits and nothing of the host in it: no mounts but the bot's own volume and, for a
+    /// desktop, the read-only folder of its way out (`exit`), no privileges, and not the Docker socket. A desktop gets room for its browser (its shared memory, more processes)
     /// and the owner's language and the server's time zone for its menus and clock; another image only sleeps until a
     /// command comes.
-    async fn create(&self, app: &App, bin: &Path, bot: &str, owner: &str, name: &str, image: &str) -> anyhow::Result<()> {
+    ///
+    /// `exit` is the folder of the computer's way out through its owner's computer, given to a desktop alone.
+    #[allow(clippy::too_many_arguments)]
+    async fn create(&self, app: &App, bin: &Path, bot: &str, owner: &str, name: &str, image: &str, exit: Option<&Path>) -> anyhow::Result<()> {
         let desktop = has_desktop(bin, image).await;
         let label = format!("openrustbot.bot={bot}");
         let volume = format!("{}:/root", volume_name(bot));
@@ -562,6 +591,10 @@ impl Computers {
         });
         let zone = format!("TZ={}", zone_for(app, owner).await);
         let mut args: Vec<&str> = vec!["run", "-d", "--name", name, "--label", &label, "--init", "--network", "bridge", "-v", &volume];
+        let exit_args = exit.filter(|_| desktop).map(crate::browser_exit::computer_args);
+        if let Some(exit_args) = &exit_args {
+            args.extend(exit_args.iter().map(String::as_str));
+        }
         if desktop {
             // A fixed host name: the browser's profile lock names the host, and a computer made again must still open it.
             args.extend(["--hostname", "computer", "--memory", desktop_memory(bin), "--cpus", "2", "--pids-limit", "4096", "--shm-size", "1g", "-e", &lang, "-e", &zone, image]);

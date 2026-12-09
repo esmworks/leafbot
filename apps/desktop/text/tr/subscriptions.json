@@ -19,5 +19,6 @@
   "subs_enter_code": "Girilecek kod",
   "subs_waiting": "Sayfa bekleniyor; işiniz bitince burası kendiliğinden güncellenir.",
   "subs_paste_label": "Sayfanın gösterdiği kod",
-  "subs_send": "Gönder"
+  "subs_send": "Gönder",
+  "subs_manage": "Yönet"
 }

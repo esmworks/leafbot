@@ -157,7 +157,5 @@
   "settings_words_usage": "إنفاق تكلفة سعر دولار حد رمز نموذج فاتورة منطقة زمنية",
   "settings_words_vault": "مفتاح api سر كلمة مرور خاص",
   "settings_you_tag": "أنت",
-  "settings_zoom": "حجم الواجهة",
-  "settings_zoom_hint": "يغيّر حجم التطبيق كله على هذا الجهاز.",
   "settings_zoom_percent": "{{value}}%"
 }

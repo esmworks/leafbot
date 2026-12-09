@@ -152,7 +152,5 @@
   "settings_words_usage": "支出 费用 价格 美元 上限 token 模型 账单 时区 spending cost price dollar limit model bill time zone",
   "settings_words_vault": "密钥 api 机密 密码 私密 保险库 key secret password private",
   "settings_you_tag": "你",
-  "settings_zoom": "界面大小",
-  "settings_zoom_hint": "缩放此设备上的整个应用。",
   "settings_zoom_percent": "{{value}}%"
 }

@@ -43,6 +43,5 @@
   "usage_unpriced.one": "{{count}} senza costo",
   "usage_unpriced.other": "{{count}} senza costo",
   "usage_unpriced_of.one": "{{count}} di essi ha un costo sconosciuto",
-  "usage_unpriced_of.other": "{{count}} di essi hanno un costo sconosciuto",
-  "usage_zone": "Fuso orario (es. Europe/Istanbul)"
+  "usage_unpriced_of.other": "{{count}} di essi hanno un costo sconosciuto"
 }
