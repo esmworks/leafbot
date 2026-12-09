@@ -197,6 +197,8 @@ pub(crate) struct Session {
     /// What every tab of the browser the server started is told to say of itself (`browser_identity`); none for the
     /// Chrome on the bot's computer, which already is Chrome with a window.
     identity: Option<Value>,
+    /// What was spent on the bot check of the document in front of the bot (`browser_check`).
+    pub(crate) wall: crate::browser_check::Spent,
 }
 
 impl Session {
@@ -219,6 +221,7 @@ impl Session {
             tabs: vec![target.clone()],
             target,
             identity: None,
+            wall: crate::browser_check::Spent::default(),
         }
     }
 
@@ -789,26 +792,18 @@ const READ: &str = r#"(() => {
 })()"#;
 
 pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String> {
-    let mut read = read_page(s).await?;
-    let mut checked = s.eval(crate::browser_check::DETECT).await? == "true";
-    // A check that clears by itself is given a few seconds before anyone is asked.
-    if checked && crate::browser_check::clears_by_itself(read.get("title").and_then(Value::as_str).unwrap_or("")) {
-        let end = Instant::now() + crate::browser_check::SELF_CLEARING;
-        while checked && Instant::now() < end {
-            s.pump(Duration::from_secs(1)).await?;
-            checked = s.eval(crate::browser_check::DETECT).await? == "true";
-        }
-        read = read_page(s).await?;
-    }
+    // A bot check is waited out, and passed where a hand would pass it, before the page is read.
+    let wall = crate::browser_check::wait_out(s).await?;
+    let read = read_page(s).await?;
     let mut out = render(&read);
+    if let Some(note) = crate::browser_check::note(&wall, s.desktop()) {
+        out = format!("{note}\n\n{out}");
+    }
     if !s.dialogs.is_empty() {
         out = format!("{}\n\n{out}", std::mem::take(&mut s.dialogs).join("\n"));
     }
     if !loaded {
         out.push_str(&format!("\n(The page was still loading after {} seconds; this is what it had by then.)", LOAD.as_secs()));
-    }
-    if checked {
-        out.push_str(crate::browser_check::note(s.desktop()));
     }
     Ok(out)
 }
