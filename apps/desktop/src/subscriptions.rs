@@ -1,4 +1,4 @@
-//! Settings > Subscriptions: signs the server's agent CLIs in to the person's own Claude, ChatGPT and Google
+//! Settings > Providers, its subscriptions card: signs the server's agent CLIs in to the person's own Claude, ChatGPT and Google
 //! subscriptions. The server may be elsewhere and have no browser, so the sign-in runs there and only its page comes
 //! here: the person opens it (here or on another device), and either enters the code shown here on it (ChatGPT) or
 //! pastes back the code it shows (Claude, Google). While a sign-in is under way the page reads it again every few
@@ -30,10 +30,13 @@ pub struct Subs {
 }
 
 pub fn section(s: &Host, p: &Pal) -> Vec<El> {
-    let Some(list) = &s.settings.subs.list else { return vec![panels::faint(p, t!("settings_loading"))] };
+    // Only the owner and the admins get the list; anyone else sees the providers without it.
+    let Some(list) = &s.settings.subs.list else {
+        return if s.manages() { vec![panels::faint(p, t!("settings_loading"))] } else { vec![] };
+    };
     let rows: Vec<El> = list.iter().map(|x| subscription(s, p, x)).collect();
     let rows = if rows.is_empty() { vec![empty(p, "subs-none", t!("subs_none"))] } else { rows };
-    vec![card(p, "subs", None, Some(t!("subs_hint").into()), rows)]
+    vec![card(p, "subs", Some(t!("settings_section_subscriptions")), Some(t!("subs_hint").into()), rows)]
 }
 
 fn subscription(s: &Host, p: &Pal, x: &Subscription) -> El {
@@ -148,6 +151,19 @@ impl Host {
         self.job(async move { Ok(Loaded::Subscriptions(api.subscriptions().await?)) });
     }
 
+    /// Reads the list for the Providers page, where someone the server does not show it to sees the providers alone,
+    /// without a word of failure.
+    pub(crate) fn load_subscriptions_quietly(&self) {
+        let (api, manages) = (self.api.clone(), self.manages());
+        self.spawn(async move {
+            match api.subscriptions().await {
+                Ok(list) => Some(crate::Incoming::Panel(Loaded::Subscriptions(list))),
+                Err(e) if manages => Some(crate::Incoming::Panel(Loaded::Said(t!("panels_failed", error = format!("{e:#}"))))),
+                Err(_) => None,
+            }
+        });
+    }
+
     pub(crate) fn subscriptions_loaded(&mut self, list: Vec<Subscription>) {
         let f = &mut self.settings.subs;
         f.busy = None;
@@ -162,7 +178,7 @@ impl Host {
     }
 
     fn on_subscriptions(&self) -> bool {
-        self.screen == Screen::Settings && self.settings.tab == Tab::Subscriptions
+        self.screen == Screen::Settings && self.settings.tab == Tab::Providers
     }
 
     fn poll_subscriptions(&mut self) {

@@ -148,7 +148,7 @@
   "settings_words_notices": "notification phone iphone mute live activity push",
   "settings_words_people": "invite member role",
   "settings_words_profile": "name role account",
-  "settings_words_providers": "codezal model key api openai anthropic openrouter",
+  "settings_words_providers": "codezal model key api openai anthropic openrouter claude chatgpt codex gemini google antigravity sign in login subscription default fallback advisor new bots",
   "settings_words_routines": "schedule time every day",
   "settings_words_usage": "spending cost price dollar limit token model bill time zone",
   "settings_words_vault": "key api secret password private",

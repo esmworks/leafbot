@@ -35,6 +35,10 @@ pub struct Actions {
     whole: HashSet<String>,
     /// The reply being read aloud, and the process reading it.
     speaking: Option<(String, Child)>,
+    /// The reply whose audio is being made by the person's text-to-speech model, before it plays.
+    pub(crate) fetching: Option<String>,
+    /// The audio file being played, removed once it is done.
+    pub(crate) played: Option<std::path::PathBuf>,
     /// The reply, as the timeline names it, whose emoji are offered in place of its own.
     picker: Option<String>,
     pub replying: Option<Replying>,
@@ -83,8 +87,25 @@ impl Actions {
         self.speaking.is_some()
     }
 
-    fn speaking(&self, id: &str) -> bool {
-        self.speaking.as_ref().is_some_and(|(at, _)| at == id)
+    pub(crate) fn speaking(&self, id: &str) -> bool {
+        self.speaking.as_ref().is_some_and(|(at, _)| at == id) || self.fetching.as_deref() == Some(id)
+    }
+
+    /// Plays an audio file for reply `id`; the file is removed once it is done or stopped.
+    pub(crate) fn play(&mut self, id: &str, file: std::path::PathBuf) -> std::io::Result<()> {
+        self.stop_speech();
+        let child = Command::new("/usr/bin/afplay").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        let child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = std::fs::remove_file(&file);
+                return Err(e);
+            }
+        };
+        self.speaking = Some((id.to_owned(), child));
+        self.played = Some(file);
+        self.version += 1;
+        Ok(())
     }
 
     /// Reads `words` aloud for reply `id` in `voice` (the bot's), or stops when that reply is the one being read.
@@ -101,11 +122,17 @@ impl Actions {
         Ok(())
     }
 
-    fn stop_speech(&mut self) {
+    pub(crate) fn stop_speech(&mut self) {
         if let Some((_, mut child)) = self.speaking.take() {
             let _ = child.kill();
             let _ = child.wait();
             self.version += 1;
+        }
+        if self.fetching.take().is_some() {
+            self.version += 1;
+        }
+        if let Some(file) = self.played.take() {
+            let _ = std::fs::remove_file(file);
         }
     }
 
@@ -114,6 +141,9 @@ impl Actions {
         let done = self.speaking.as_mut().is_some_and(|(_, c)| !matches!(c.try_wait(), Ok(None)));
         if done {
             self.speaking = None;
+            if let Some(file) = self.played.take() {
+                let _ = std::fs::remove_file(file);
+            }
             self.version += 1;
         }
         done
@@ -186,16 +216,14 @@ pub fn reply_buttons(s: &Host, p: &Pal, _session: &str, id: &str) -> Vec<El> {
         out.push(
             button(p, format!("raw-{id}"), if raw { t!("actions_show_formatted") } else { t!("actions_show_markdown") }, &shell::FILE_CODE).on_press(move |s: &mut Host| s.actions.toggle_raw(&key)),
         );
-        if speech_available() {
+        if speech_available() || crate::read_aloud::through_server(s) {
             let speaking = s.actions.speaking(id);
             let (key, words) = (id.to_owned(), words.clone());
             let voice = reply_bot(s, id).and_then(|b| s.store.bots().iter().find(|x| x.id == b)).and_then(|b| b.voice.clone());
             out.push(
                 button(p, format!("speak-{id}"), if speaking { t!("actions_stop_reading") } else { t!("actions_read_aloud") }, if speaking { &shell::SQUARE } else { &shell::VOLUME }).on_press_tx(
                     move |s: &mut Host, tx: &mut Tx| {
-                        if let Err(e) = s.actions.toggle_speech(&key, &words, voice.as_deref()) {
-                            s.say(e, None);
-                        }
+                        s.read_aloud(&key, &words, voice.as_deref());
                         tx.instant();
                     },
                 ),
@@ -531,7 +559,7 @@ fn reply_words(s: &Host, id: &str) -> Option<String> {
 
 /// What is read aloud of a reply's markdown: its words without the marks that format them, and without code, which
 /// reads as noise.
-fn spoken(markdown: &str) -> String {
+pub(crate) fn spoken(markdown: &str) -> String {
     let mut out = String::new();
     let mut in_code = false;
     for line in markdown.lines() {

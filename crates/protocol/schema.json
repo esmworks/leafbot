@@ -4643,6 +4643,16 @@
         "transcription": {
           "type": "string",
           "description": "`provider/model` of the speech-to-text model; empty is off. The recording is sent to that provider, with the\nperson's key for it."
+        },
+        "speech": {
+          "type": "string",
+          "description": "`provider/model` of the text-to-speech model that reads replies aloud; empty leaves that to the device's own\nvoice. The words read are sent to that provider, with the person's key for it.",
+          "default": ""
+        },
+        "speechVoice": {
+          "type": "string",
+          "description": "The voice that model speaks in (`alloy`, `tr-TR-Chirp3-HD-Kore`); empty is the provider's own.",
+          "default": ""
         }
       },
       "required": [
@@ -4659,9 +4669,35 @@
             "null"
           ],
           "default": null
+        },
+        "speech": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "speechVoice": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "description": "`PATCH /api/voice`: only what is given changes."
+    },
+    "Speak": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "description": "`POST /api/speech`: words to read aloud with the person's text-to-speech model. The answer is the audio itself."
     },
     "TranscribeAvailable": {
       "type": "object",
@@ -6167,6 +6203,16 @@
           "type": "string",
           "description": "`provider/model` that codezal bots may ask through the `advisor` tool, on the bot owner's key for that\nprovider; empty for none. Its use is billed at its own rates.",
           "default": ""
+        },
+        "newBotEngine": {
+          "type": "string",
+          "description": "The engine a bot made without one starts on (`claude`, `codex`, `codezal` or another coding agent); empty\nis the server's own default.",
+          "default": ""
+        },
+        "newBotModel": {
+          "type": "string",
+          "description": "The model such a bot starts with, written as a bot's model is for that engine; empty is the engine's default.",
+          "default": ""
         }
       },
       "required": [
@@ -6222,6 +6268,21 @@
             "null"
           ],
           "description": "Empty removes the codezal advisor.",
+          "default": null
+        },
+        "newBotEngine": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Empty goes back to the server's own default engine, and its model to that engine's default.",
+          "default": null
+        },
+        "newBotModel": {
+          "type": [
+            "string",
+            "null"
+          ],
           "default": null
         }
       },

@@ -1,0 +1,16 @@
+{
+  "defaults_title": "Varsayılanlar",
+  "defaults_server_default": "Sunucunun varsayılanı",
+  "defaults_off": "Kapalı",
+  "defaults_loading": "Modeller okunuyor…",
+  "defaults_pick_model": "Model seçin",
+  "defaults_new_bots": "Yeni botlar",
+  "defaults_new_bots_hint": "Kendi seçimi olmadan oluşturulan botların başladığı yapay zekâ. Var olan botlar kendiliğinden değişmez; her botun modeli ayrıca değiştirilebilir.",
+  "defaults_fallback": "Yedek model",
+  "defaults_fallback_hint": "Bir botun hesabı ya da modeli yanıt veremeyince (kullanım sınırı, kesinti) o tur beklemek yerine botun sahibinin o sağlayıcı için anahtarıyla bu modelde sürer. Kapalıyken tur bekler.",
+  "defaults_claude_advisor": "Danışman model (Claude botları)",
+  "defaults_claude_advisor_hint": "Başka bir model ailesindeki Claude botu çalışırken bu modele danışabilir. Kendi ücretiyle faturalanır.",
+  "defaults_advisor": "Danışman model (diğer sağlayıcılar)",
+  "defaults_advisor_hint": "Diğer sağlayıcılardaki botlar takıldıklarında bu modele danışabilecekleri bir araç alır; bir turda en fazla üç kez, botun sahibinin anahtarıyla. Tokenleri kendi modelinin fiyatından ücretlendirilir.",
+  "defaults_not_kept": "Sunucu bu seçimi saklamadı; bu uygulamadan eski olabilir. Sunucuyu güncelleyip yeniden deneyin."
+}

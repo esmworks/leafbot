@@ -3174,18 +3174,38 @@ public struct VoiceSettings: Codable, Sendable, Equatable {
     /// `provider/model` of the speech-to-text model; empty is off. The recording is sent to that provider, with the
     /// person's key for it.
     public var transcription: String
+    /// `provider/model` of the text-to-speech model that reads replies aloud; empty leaves that to the device's own
+    /// voice. The words read are sent to that provider, with the person's key for it.
+    public var speech: String?
+    /// The voice that model speaks in (`alloy`, `tr-TR-Chirp3-HD-Kore`); empty is the provider's own.
+    public var speechVoice: String?
 
-    public init(transcription: String) {
+    public init(transcription: String, speech: String? = nil, speechVoice: String? = nil) {
         self.transcription = transcription
+        self.speech = speech
+        self.speechVoice = speechVoice
     }
 }
 
 /// `PATCH /api/voice`: only what is given changes.
 public struct EditVoiceSettings: Codable, Sendable, Equatable {
     public var transcription: String?
+    public var speech: String?
+    public var speechVoice: String?
 
-    public init(transcription: String? = nil) {
+    public init(transcription: String? = nil, speech: String? = nil, speechVoice: String? = nil) {
         self.transcription = transcription
+        self.speech = speech
+        self.speechVoice = speechVoice
+    }
+}
+
+/// `POST /api/speech`: words to read aloud with the person's text-to-speech model. The answer is the audio itself.
+public struct Speak: Codable, Sendable, Equatable {
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
     }
 }
 
@@ -4064,14 +4084,21 @@ public struct ServerSettings: Codable, Sendable, Equatable {
     /// `provider/model` that codezal bots may ask through the `advisor` tool, on the bot owner's key for that
     /// provider; empty for none. Its use is billed at its own rates.
     public var codezalAdvisorModel: String?
+    /// The engine a bot made without one starts on (`claude`, `codex`, `codezal` or another coding agent); empty
+    /// is the server's own default.
+    public var newBotEngine: String?
+    /// The model such a bot starts with, written as a bot's model is for that engine; empty is the engine's default.
+    public var newBotModel: String?
 
-    public init(timezone: String, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil, claudeAdvisorModel: String? = nil, codezalAdvisorModel: String? = nil) {
+    public init(timezone: String, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil, claudeAdvisorModel: String? = nil, codezalAdvisorModel: String? = nil, newBotEngine: String? = nil, newBotModel: String? = nil) {
         self.timezone = timezone
         self.dailyLimitUsd = dailyLimitUsd
         self.monthlyLimitUsd = monthlyLimitUsd
         self.fallbackModel = fallbackModel
         self.claudeAdvisorModel = claudeAdvisorModel
         self.codezalAdvisorModel = codezalAdvisorModel
+        self.newBotEngine = newBotEngine
+        self.newBotModel = newBotModel
     }
 }
 
@@ -4087,14 +4114,19 @@ public struct EditServerSettings: Codable, Sendable, Equatable {
     public var claudeAdvisorModel: String?
     /// Empty removes the codezal advisor.
     public var codezalAdvisorModel: String?
+    /// Empty goes back to the server's own default engine, and its model to that engine's default.
+    public var newBotEngine: String?
+    public var newBotModel: String?
 
-    public init(timezone: String? = nil, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil, claudeAdvisorModel: String? = nil, codezalAdvisorModel: String? = nil) {
+    public init(timezone: String? = nil, dailyLimitUsd: Double? = nil, monthlyLimitUsd: Double? = nil, fallbackModel: String? = nil, claudeAdvisorModel: String? = nil, codezalAdvisorModel: String? = nil, newBotEngine: String? = nil, newBotModel: String? = nil) {
         self.timezone = timezone
         self.dailyLimitUsd = dailyLimitUsd
         self.monthlyLimitUsd = monthlyLimitUsd
         self.fallbackModel = fallbackModel
         self.claudeAdvisorModel = claudeAdvisorModel
         self.codezalAdvisorModel = codezalAdvisorModel
+        self.newBotEngine = newBotEngine
+        self.newBotModel = newBotModel
     }
 }
 

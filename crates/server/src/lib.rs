@@ -113,6 +113,7 @@ pub mod instructions_doc;
 pub mod library;
 pub mod team;
 pub mod tools;
+mod speech;
 mod transcribe;
 pub mod totp;
 pub mod turn_limit;

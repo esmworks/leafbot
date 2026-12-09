@@ -188,3 +188,54 @@ async fn a_voice_note_goes_through_unchanged_when_transcription_is_off_or_fails(
     assert!(!fake.lock().unwrap().asked.is_empty());
     s.shutdown().await;
 }
+
+/// What the speech provider was asked: the authorization header and the JSON body.
+type Spoken = Arc<Mutex<Vec<(String, Value)>>>;
+
+async fn speech(State(asked): State<Spoken>, headers: HeaderMap, Json(body): Json<Value>) -> Vec<u8> {
+    let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+    asked.lock().unwrap().push((auth, body));
+    b"ID3-mp3-bytes".to_vec()
+}
+
+#[tokio::test]
+async fn words_are_read_aloud_by_the_chosen_model_and_voice_only_once_one_is_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let asked: Spoken = Arc::default();
+    let router = Router::new().route("/v1/audio/speech", post(speech)).with_state(asked.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let speak = |text: &str| {
+        let body = json!({ "text": text }).to_string();
+        let s = &s;
+        async move { s.http("POST", "/api/speech", Some(&body), &[]).await }
+    };
+
+    assert_eq!(speak("hello").await.0, 400, "no model is chosen yet");
+    let (status, body) = s.http("PUT", "/api/providers/custom", Some(&json!({ "key": "own-key", "baseUrl": format!("http://{addr}/v1") }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = s.http("PATCH", "/api/voice", Some(&json!({ "speech": "anthropic/claude" }).to_string()), &[]).await;
+    assert_eq!(status, 400, "Anthropic has no speech: {body}");
+    let (status, body) = s.http("PATCH", "/api/voice", Some(&json!({ "speech": "custom/kokoro", "speechVoice": " af_heart " }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let saved: protocol::VoiceSettings = serde_json::from_str(&body).unwrap();
+    assert_eq!((saved.speech.as_str(), saved.speech_voice.as_str()), ("custom/kokoro", "af_heart"));
+
+    let res = reqwest::Client::new()
+        .post(format!("http://127.0.0.1:{}/api/speech", s.addr.port()))
+        .bearer_auth(KEY)
+        .json(&json!({ "text": "  Merhaba, nasılsın?  " }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["content-type"], "audio/mpeg");
+    assert_eq!(res.bytes().await.unwrap().as_ref(), b"ID3-mp3-bytes");
+    let (auth, body) = asked.lock().unwrap()[0].clone();
+    assert_eq!(auth, "Bearer own-key");
+    assert_eq!(body, json!({ "model": "kokoro", "input": "Merhaba, nasılsın?", "voice": "af_heart", "response_format": "mp3" }));
+    assert_eq!(speak("   ").await.0, 400, "nothing to read");
+    s.shutdown().await;
+}

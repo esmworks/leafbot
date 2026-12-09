@@ -9,6 +9,11 @@ start.
 
 ### Added
 
+- Replies are read aloud by the person's own text-to-speech model when they choose one under Settings → AI services:
+  any OpenAI-shaped `/audio/speech` (OpenAI, an own endpoint such as Kokoro), or Google Cloud Text-to-Speech added as
+  an own endpoint at its address, with a voice of the person's choosing. Without one, the computer's voice reads.
+- The owner and the admins choose what bots made without a choice of their own start on: Claude, Codex, another coding
+  agent or a provider's model (Settings → Providers → Defaults).
 - Bots make decks of slides with `slides_create`: a PowerPoint file (.pptx) in a light or dark theme with one accent
   colour, from title, section, content and picture slides, with speaker notes, shown in the chat. Long text is set
   smaller so it stays on its slide.
@@ -94,6 +99,12 @@ start.
 
 ### Changed
 
+- Settings → Providers holds everything bots reach their models through: the defaults (new bots, the fallback model,
+  the advisors, picked from lists rather than written as `provider/model`), the subscriptions' sign-ins and the Claude
+  accounts, which had a page of their own, and the providers' keys.
+- Search by meaning and speech to text moved from the Memory page to the new Settings → AI services, each with a
+  provider list and a model field.
+- An answer from the server with no words of its own (a bare "404 Not Found") names the path that failed.
 - A new bot is made from a name and a face in a small box, and then sets itself up: its chat opens, it greets the
   person, asks what it is for with choices drawn from what it knows of them (several may be picked where more than
   one can be true), and writes its own description and instructions from the answers. It may write them only while
@@ -119,6 +130,8 @@ start.
 
 ### Fixed
 
+- The chat header named a Claude bot's model by its saved id ("opus") until its model menu had been opened; it now
+  names it as the model list does ("Opus 5.5").
 - A message that did not reach the server (the server restarting, the network dropping) is noted under its own chat
   only, not under every chat for as long as the app stays open, and its words go back to the message box. A failed
   command, attachment or voice note is likewise noted where it happened, and the note goes once the person writes in
