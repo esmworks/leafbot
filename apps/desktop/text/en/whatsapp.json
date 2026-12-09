@@ -1,7 +1,7 @@
 {
   "whatsapp_title": "WhatsApp",
   "whatsapp_words": "whatsapp phone number linked device messages",
-  "whatsapp_intro": "Link a WhatsApp account to this server as a linked device, the way WhatsApp Web is linked: your own number, a firm's line, up to five. Bots read only the chats you let them read below, and nothing goes out from the account unless you send it, except the answers of a routine you let answer the chat that started it.",
+  "whatsapp_intro": "Link a WhatsApp account to this server as a linked device, as WhatsApp Web is: your own number, the firm's line; at most five accounts. Open an account with its arrow to choose what bots read and to see what waits to go from it. Nothing goes from an account unless you send it; the one exception is the answers of a routine you let answer the chat that started it.",
   "whatsapp_risk": "WhatsApp is linked as an unofficial linked device. There is a small risk of the account being restricted; a separate number keeps your own chats out of it.",
   "whatsapp_state_off": "Not linked",
   "whatsapp_state_linking": "Waiting for the QR code to be scanned",
@@ -27,8 +27,6 @@
   "whatsapp_error_other": "The link stopped: {{reason}}",
   "whatsapp_account_new": "New account",
   "whatsapp_add_label": "Link another account",
-  "whatsapp_show": "Show chats",
-  "whatsapp_shown": "Shown below",
   "whatsapp_drafts_count": "Drafts: {{count}}",
   "whatsapp_reads_label": "What bots read",
   "whatsapp_reads_none": "Nothing",
@@ -59,5 +57,9 @@
   "whatsapp_draft_from": "From {{account}}, written by {{bot}}",
   "whatsapp_draft_failed": "It did not go last time: {{why}}",
   "whatsapp_send": "Send",
-  "whatsapp_drop": "Delete"
+  "whatsapp_drop": "Delete",
+  "whatsapp_refresh": "Refresh",
+  "whatsapp_open": "Show this account's chats",
+  "whatsapp_close": "Hide this account's chats",
+  "whatsapp_group_unnamed": "Unnamed group"
 }

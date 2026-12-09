@@ -1,7 +1,7 @@
 {
   "whatsapp_title": "WhatsApp",
   "whatsapp_words": "whatsapp telefon numara bağlı cihaz mesaj",
-  "whatsapp_intro": "Bir WhatsApp hesabını bu sunucuya WhatsApp Web gibi bağlı cihaz olarak bağlayın: kendi numaranız, firmanın hattı; en fazla beş hesap. Botlar yalnızca aşağıda izin verdiğiniz sohbetleri okur. Hesaptan siz göndermedikçe hiçbir şey gitmez; tek istisna, kendisini başlatan sohbete cevap vermesine izin verdiğiniz bir rutinin cevaplarıdır.",
+  "whatsapp_intro": "Bir WhatsApp hesabını bu sunucuya WhatsApp Web gibi bağlı cihaz olarak bağlayın: kendi numaranız, firmanın hattı; en fazla beş hesap. Botların neyi okuyacağını seçmek ve o hesaptan gitmeyi bekleyenleri görmek için hesabı yanındaki okla açın. Hesaptan siz göndermedikçe hiçbir şey gitmez; tek istisna, kendisini başlatan sohbete cevap vermesine izin verdiğiniz bir rutinin cevaplarıdır.",
   "whatsapp_risk": "WhatsApp, resmi olmayan bir bağlı cihaz yoluyla bağlanır. Hesabın kısıtlanma riski küçük de olsa vardır; ayrı bir numara kendi sohbetlerinizi bunun dışında tutar.",
   "whatsapp_state_off": "Bağlı değil",
   "whatsapp_state_linking": "QR kodunun okutulması bekleniyor",
@@ -27,8 +27,6 @@
   "whatsapp_error_other": "Bağlantı durdu: {{reason}}",
   "whatsapp_account_new": "Yeni hesap",
   "whatsapp_add_label": "Başka bir hesap bağla",
-  "whatsapp_show": "Sohbetleri göster",
-  "whatsapp_shown": "Aşağıda gösteriliyor",
   "whatsapp_drafts_count": "Taslak: {{count}}",
   "whatsapp_reads_label": "Botlar neyi okusun",
   "whatsapp_reads_none": "Hiçbir şeyi",
@@ -59,5 +57,9 @@
   "whatsapp_draft_from": "{{account}} hesabından, yazan {{bot}}",
   "whatsapp_draft_failed": "Son denemede gitmedi: {{why}}",
   "whatsapp_send": "Gönder",
-  "whatsapp_drop": "Sil"
+  "whatsapp_drop": "Sil",
+  "whatsapp_refresh": "Yenile",
+  "whatsapp_open": "Bu hesabın sohbetlerini göster",
+  "whatsapp_close": "Bu hesabın sohbetlerini gizle",
+  "whatsapp_group_unnamed": "Adsız grup"
 }
