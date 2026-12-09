@@ -18,6 +18,8 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 const GROUP: &str = "120363000000000001@g.us";
+/// How long a WhatsApp trigger that names no wait waits, in milliseconds.
+const QUIET: i64 = protocol::WHATSAPP_WAIT_DEFAULT as i64 * 1000;
 
 /// A device started: its keys' file, the number given for a pairing code, how to tell its events and how to give it
 /// messages.
@@ -807,7 +809,7 @@ async fn a_quiet_chat_starts_one_run_and_the_routine_answers_it_a_few_times_an_h
     server::routine_whatsapp::poll(&s.app, now + 30).await;
     assert!(runs(&s, &routine.id).await.is_empty());
     // Quiet: one run with both messages; a group the trigger does not name starts nothing.
-    let later = now + server::routine_whatsapp::QUIET + 100;
+    let later = now + QUIET + 100;
     server::routine_whatsapp::poll(&s.app, later).await;
     let all = settled(&s, &routine.id).await;
     assert_eq!(all.len(), 1);
@@ -840,7 +842,7 @@ async fn a_quiet_chat_starts_one_run_and_the_routine_answers_it_a_few_times_an_h
     assert_eq!(fake.sent().len(), cap);
     assert_eq!(drafts(&s).await.drafts.len(), 3);
     // The routine's own answers start no run.
-    server::routine_whatsapp::poll(&s.app, server::now_ms() + server::routine_whatsapp::QUIET + 100).await;
+    server::routine_whatsapp::poll(&s.app, server::now_ms() + QUIET + 100).await;
     assert_eq!(settled(&s, &routine.id).await.len(), 1);
 
     // What came while the routine was off is never answered once it is back on; what comes after is.
@@ -853,11 +855,11 @@ async fn a_quiet_chat_starts_one_run_and_the_routine_answers_it_a_few_times_an_h
     take(&s, &link, incoming(veli, "V1", "Veli", "Kapalıyken yazdım", off_at)).await;
     tokio::time::sleep(Duration::from_millis(5)).await;
     enable(true).await;
-    server::routine_whatsapp::poll(&s.app, off_at + server::routine_whatsapp::QUIET + 100).await;
+    server::routine_whatsapp::poll(&s.app, off_at + QUIET + 100).await;
     assert_eq!(settled(&s, &routine.id).await.len(), 1);
     let on_at = server::now_ms() + 10;
     take(&s, &link, incoming(veli, "V2", "Veli", "Açıkken yazdım", on_at)).await;
-    server::routine_whatsapp::poll(&s.app, on_at + server::routine_whatsapp::QUIET + 100).await;
+    server::routine_whatsapp::poll(&s.app, on_at + QUIET + 100).await;
     let all = settled(&s, &routine.id).await;
     assert_eq!(all.len(), 2);
     let said = given_to(&s, &all.iter().find(|r| r.id != first_run).unwrap().id).await;
@@ -905,5 +907,56 @@ async fn the_account_linked_before_stays_linked() {
     // Nothing is read until the person chooses.
     assert_eq!(back.reads, protocol::WhatsAppReads::None);
     assert_eq!(links(&s).await.len(), 1);
+    s.shutdown().await;
+}
+
+/// Waits until the routine has `n` runs, all ended.
+async fn runs_when(s: &Server, routine: &str, n: usize) -> Vec<protocol::RoutineRun> {
+    for _ in 0..500 {
+        let all = settled(s, routine).await;
+        if all.len() >= n {
+            return all;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the routine has {} runs, not {n}", runs(s, routine).await.len());
+}
+
+#[tokio::test]
+async fn with_no_wait_each_message_starts_a_run_as_it_comes() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    let link = connected(&s, &fake).await;
+    set_reads(&s, &link, "all").await;
+    let chat = s.chat().await;
+    let (_, bot) = key_of(&s, &chat).await;
+    let body = json!({ "name": "Teklif", "prompt": "Gelen teklif isteğine fiyat hazırla.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+        "settings": { "whatsapp": { "link": link, "wait": 0 } } });
+    let (code, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(code, 200, "{body}");
+    let routine: protocol::Routine = serde_json::from_str(&body).unwrap();
+    assert_eq!(routine.settings.whatsapp.as_ref().unwrap().wait, 0);
+
+    // What the device gets starts a run by itself, with no look from the scheduler.
+    let ali = "905551112233";
+    fake.message(incoming(ali, "A1", "Ali", "20 adet evaporatör fiyatı?", server::now_ms() + 1000));
+    let all = runs_when(&s, &routine.id, 1).await;
+    assert!(given_to(&s, &all[0].id).await.contains("20 adet evaporatör fiyatı?"));
+    fake.message(incoming(ali, "A2", "Ali", "Bir de 5 adet fan", server::now_ms() + 2000));
+    let all = runs_when(&s, &routine.id, 2).await;
+    let first = all.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    let mut said = String::new();
+    for id in &first {
+        said.push_str(&given_to(&s, id).await);
+    }
+    assert!(said.contains("Bir de 5 adet fan"), "{said}");
+
+    // A wait too long is cut to the longest there is.
+    let body = json!({ "name": "Uzun", "prompt": "x", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+        "settings": { "whatsapp": { "link": link, "wait": 99999 } } });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    let long: protocol::Routine = serde_json::from_str(&body).unwrap();
+    assert_eq!(long.settings.whatsapp.unwrap().wait, protocol::WHATSAPP_WAIT_MAX);
     s.shutdown().await;
 }

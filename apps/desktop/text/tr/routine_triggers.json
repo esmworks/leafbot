@@ -35,7 +35,7 @@
   "routine_triggers_problem_email": "E-posta tetikleyicisi Gmail'ini okuyamıyor. Ayarlar'da Bağlantılar bölümünden bağla.",
   "routine_triggers_problem_calendar": "Takvim tetikleyicisi Google Takvim'ini okuyamıyor. Ayarlar'da Bağlantılar bölümünden bağla.",
   "routine_triggers_whatsapp": "Bir WhatsApp sohbetine yeni mesaj gelince",
-  "routine_triggers_whatsapp_hint": "Bağlı bir WhatsApp hesabının okuduğu sohbetler için (Ayarlar › WhatsApp). Sohbet bir dakika sessiz kalınca, içindeki bütün yeni mesajlar tek çalıştırmaya verilir; sizin mesajlarınız çalıştırma başlatmaz.",
+  "routine_triggers_whatsapp_hint": "Bağlı bir WhatsApp hesabının okuduğu sohbetler için (Ayarlar › WhatsApp). Yeni mesajlar çalıştırma başlatır: aşağıdaki bekleme süresine göre her mesaj ayrı ayrı ya da sohbette art arda yazılanlar birlikte. Sizin mesajlarınız çalıştırma başlatmaz.",
   "routine_triggers_whatsapp_label": "Hesap",
   "routine_triggers_whatsapp_none": "Bağlı WhatsApp hesabı yok. Ayarlar › WhatsApp'tan bağlayın.",
   "routine_triggers_whatsapp_pick_first": "Önce WhatsApp hesabını seçin.",
@@ -45,5 +45,8 @@
   "routine_triggers_whatsapp_filter_hint": "E-postadaki gibi her satırda bir koşul. Alanlar: from, chat, text.",
   "routine_triggers_whatsapp_filter_example": "text~=teklif",
   "routine_triggers_whatsapp_answer": "Sohbete kendisi cevap versin",
-  "routine_triggers_whatsapp_answer_hint": "Çalıştırmanın, kendisini başlatan sohbete yazdığı cevap sizi beklemeden gider; saatte en fazla birkaç tane, gruplara asla. Yazdığı başka her şey taslak olarak bekler."
+  "routine_triggers_whatsapp_answer_hint": "Çalıştırmanın, kendisini başlatan sohbete yazdığı cevap sizi beklemeden gider; saatte en fazla birkaç tane, gruplara asla. Yazdığı başka her şey taslak olarak bekler.",
+  "routine_triggers_whatsapp_wait": "Bekleme (saniye)",
+  "routine_triggers_whatsapp_wait_hint": "Çalıştırma başlamadan önce sohbetin ne kadar sessiz kalacağı; böylece art arda yazılanlar tek çalıştırmaya gider. 0 yazarsanız her mesaj gelir gelmez ayrı bir çalıştırma başlar. En fazla 600.",
+  "routine_triggers_whatsapp_wait_format": "Beklemeyi 0 ile 600 arasında saniye olarak yazın."
 }

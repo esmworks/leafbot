@@ -35,7 +35,7 @@
   "routine_triggers_problem_email": "The email trigger cannot read your Gmail. Connect it in Settings, under Connections.",
   "routine_triggers_problem_calendar": "The calendar trigger cannot read your Google Calendar. Connect it in Settings, under Connections.",
   "routine_triggers_whatsapp": "When a WhatsApp chat gets new messages",
-  "routine_triggers_whatsapp_hint": "For chats a linked WhatsApp account reads (Settings › WhatsApp). Once a chat has been quiet for a minute, one run is given everything new in it; your own messages start nothing.",
+  "routine_triggers_whatsapp_hint": "For chats a linked WhatsApp account reads (Settings › WhatsApp). New messages start a run, each one or a chat's burst together as the wait below says; your own messages start nothing.",
   "routine_triggers_whatsapp_label": "Account",
   "routine_triggers_whatsapp_none": "No WhatsApp account is linked. Link one in Settings › WhatsApp.",
   "routine_triggers_whatsapp_pick_first": "Choose the WhatsApp account first.",
@@ -45,5 +45,8 @@
   "routine_triggers_whatsapp_filter_hint": "One condition a line, as for email. Fields: from, chat, text.",
   "routine_triggers_whatsapp_filter_example": "text~=teklif",
   "routine_triggers_whatsapp_answer": "Answer the chat by itself",
-  "routine_triggers_whatsapp_answer_hint": "The run's answer to the chat that started it goes out without waiting for you, a few an hour at most, never to a group. Anything else it writes waits as a draft."
+  "routine_triggers_whatsapp_answer_hint": "The run's answer to the chat that started it goes out without waiting for you, a few an hour at most, never to a group. Anything else it writes waits as a draft.",
+  "routine_triggers_whatsapp_wait": "Wait (seconds)",
+  "routine_triggers_whatsapp_wait_hint": "How long a chat stays quiet before a run starts, so one run gets all that was just written. 0 starts a run for every message as it comes. At most 600.",
+  "routine_triggers_whatsapp_wait_format": "Write the wait as seconds, from 0 to 600."
 }

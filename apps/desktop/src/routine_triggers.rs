@@ -43,6 +43,8 @@ pub struct Draft {
     wa_chat: TextEdit,
     wa_filter: TextEdit,
     wa_answer: bool,
+    /// Seconds a chat stays quiet before a run; 0 runs for each message.
+    wa_wait: TextEdit,
     /// The person's WhatsApp accounts, to choose from; none until they are read.
     pub whatsapp_links: Option<Vec<WhatsAppStatus>>,
 }
@@ -80,6 +82,7 @@ impl Draft {
             wa_chat: TextEdit::new(wa.chat.as_deref().map(|c| if c.contains('@') { c.to_owned() } else { format!("+{c}") }).as_deref().unwrap_or_default()),
             wa_filter: TextEdit::new(&wa.filter),
             wa_answer: wa.answer,
+            wa_wait: TextEdit::new(wa.wait.to_string()),
             whatsapp_links: None,
         }
     }
@@ -115,7 +118,8 @@ impl Draft {
                 return Err(t!("routine_triggers_whatsapp_pick_first").into());
             }
             let chat = Some(chat_as_kept(&self.wa_chat.text)).filter(|c| !c.is_empty());
-            out.whatsapp = Some(WhatsAppTrigger { link: self.wa_link.clone(), chat, filter: filter(&self.wa_filter), answer: self.wa_answer });
+            let wait = self.wa_wait.text.trim().parse::<u32>().ok().filter(|w| *w <= protocol::WHATSAPP_WAIT_MAX).ok_or_else(|| t!("routine_triggers_whatsapp_wait_format").to_owned())?;
+            out.whatsapp = Some(WhatsAppTrigger { link: self.wa_link.clone(), chat, filter: filter(&self.wa_filter), answer: self.wa_answer, wait });
         }
         Ok(())
     }
@@ -263,6 +267,11 @@ pub fn section(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
             labelled(p, "trg-wa-chat", t!("routine_triggers_whatsapp_chat"), Some(t!("routine_triggers_whatsapp_chat_hint")))
                 .w(320.0)
                 .child(input(p, "trg-wa-chat", t!("routine_triggers_whatsapp_chat"), "+90 532 123 45 67", &d.wa_chat, false, |s| &mut s.routine_page.set.triggers.wa_chat)),
+        );
+        out = out.child(
+            labelled(p, "trg-wa-wait", t!("routine_triggers_whatsapp_wait"), Some(t!("routine_triggers_whatsapp_wait_hint")))
+                .w(320.0)
+                .child(input(p, "trg-wa-wait", t!("routine_triggers_whatsapp_wait"), "60", &d.wa_wait, false, |s| &mut s.routine_page.set.triggers.wa_wait)),
         );
         out = out.child(filter_field(
             p,

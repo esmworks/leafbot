@@ -1,7 +1,10 @@
 //! The WhatsApp trigger: new messages in a chat one of the routine owner's links reads. People write in bursts, so a
-//! run does not start for each message: once a chat has been quiet for [`QUIET`] after new messages, one run is given
-//! all that came since the routine's last run for that chat. The routine's own messages and the account's own never
-//! start a run.
+//! routine may wait: once a chat has been quiet for the trigger's `wait` after new messages, one run is given all that
+//! came since the routine's last run for that chat. With no wait each message starts a run as it comes; those that
+//! come while a run goes follow in the next. The routine's own messages and the account's own never start a run.
+//!
+//! A message kept looks at once ([`nudge`]), and again once the waits of the link's routines are over; the scheduler's
+//! loop looks too, for anything those missed.
 //!
 //! Messages count from when the trigger began to watch what it watches (`since:wa:<link>:<chat or *>`): turned on,
 //! the routine turned back on, or another account or chat chosen. So what was kept before never starts a run, and a
@@ -18,8 +21,11 @@ use crate::whatsapp::{chats, inbox};
 use i18n::Key;
 use protocol::{Routine, WhatsAppTrigger};
 
-/// How long a chat stays quiet before its new messages start a run.
-pub const QUIET: i64 = 60_000;
+/// How often the scheduler's loop looks, besides the looks a kept message starts.
+pub const LOOK_EVERY: i64 = 30_000;
+
+/// One look at a time, so two never start runs for the same messages.
+static LOOKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// The most messages one run is given.
 const BATCH: i64 = 50;
 /// The most chats one look starts runs for, per routine.
@@ -76,11 +82,43 @@ pub async fn saved(app: &App, routine: &Routine) {
 
 /// Looks for chats gone quiet after new messages, for every routine that watches WhatsApp.
 pub async fn poll(app: &App, now: i64) {
+    look(app, now, None).await;
+}
+
+/// A new message of someone else was kept for `link`: its routines look now, and again once each one's wait is over.
+pub fn nudge(app: &std::sync::Arc<App>, link: &str) {
+    let (app, link) = (app.clone(), link.to_owned());
+    tokio::spawn(async move {
+        let waits = look(&app, crate::now_ms(), Some(&link)).await;
+        for wait in waits {
+            // A second more, so the chat is quiet for the whole wait when the look comes.
+            tokio::time::sleep(std::time::Duration::from_secs(u64::from(wait) + 1)).await;
+            look(&app, crate::now_ms(), Some(&link)).await;
+        }
+    });
+}
+
+/// Looks for the routines watching `link` (every link with none); gives the waits, shortest first, of those that wait.
+async fn look(app: &App, now: i64, link: Option<&str>) -> Vec<u32> {
+    let _one = LOOKING.lock().await;
+    let mut waits = Vec::new();
     for (owner, routine) in triggers::with(app, "whatsapp", None).await {
+        let Some(t) = routine.settings.whatsapp.as_ref() else { continue };
+        if link.is_some_and(|l| l != t.link) {
+            continue;
+        }
+        if t.wait > 0 {
+            waits.push(t.wait);
+        }
         if let Err(e) = poll_one(app, &owner, &routine, now).await {
             tracing::debug!(routine = routine.id, "cannot look at WhatsApp: {e:#}");
         }
     }
+    waits.sort_unstable();
+    waits.dedup();
+    // Each later look comes after the one before, so the sleeps are what is left after the shorter waits.
+    let mut slept = 0;
+    waits.into_iter().map(|w| { let d = w - slept; slept = w; d }).collect()
 }
 
 async fn poll_one(app: &App, owner: &str, routine: &Routine, now: i64) -> anyhow::Result<()> {
@@ -94,7 +132,8 @@ async fn poll_one(app: &App, owner: &str, routine: &Routine, now: i64) -> anyhow
         triggers::note(app, &routine.id, &since_key(trigger), now).await;
         return Ok(());
     };
-    let quiet_since = now - QUIET;
+    // With no wait a message starts a run as soon as it is kept, whatever the sender's clock said of it.
+    let quiet_since = if trigger.wait == 0 { i64::MAX } else { now - i64::from(trigger.wait) * 1000 };
     // Only chats the link reads and the routine has not caught up with, so those it is done with never crowd out the
     // rest.
     let chats: Vec<(String, Option<String>, bool, i64)> = sqlx::query_as(
