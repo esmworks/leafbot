@@ -85,7 +85,9 @@ struct ChatView: View {
         .background {
             ZStack(alignment: .top) {
                 Palette.background
-                if let tintHex, isEmpty { BotGlow(hex: tintHex, full: true, barBottom: barBottom) }
+                // The colour runs well down the chat whether or not anything has been said, so a chat looks the same
+                // before and after its first message. Bubbles are opaque and lie over it.
+                if let tintHex { BotGlow(hex: tintHex, full: true, barBottom: barBottom) }
             }
             .ignoresSafeArea()
         }
