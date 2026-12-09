@@ -1200,7 +1200,7 @@ impl Host {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
-                    panels::Tab::WhatsApp => f.whatsapp.links.is_some(),
+                    panels::Tab::WhatsApp => f.whatsapp.links.is_some() && f.whatsapp.chats.drafts.is_some() && (f.whatsapp.shown().is_none() || f.whatsapp.chats.list.is_some()),
                     panels::Tab::Memory => f.memory.is_some(),
                     panels::Tab::Services => f.memory.is_some() && self.voice.settings.is_some(),
                     // The model choices and the subscriptions are shown to whoever manages the server.

@@ -209,6 +209,11 @@ impl Session for Running {
         Ok(groups.into_iter().map(|g| (g.id.to_non_ad_string(), g.subject)).collect())
     }
 
+    async fn group_subject(&self, chat: &str) -> anyhow::Result<Option<String>> {
+        let metadata = self.client.groups().fetch_metadata(&jid_of(chat)?).await.map_err(|e| anyhow::anyhow!("cannot ask the group: {e}"))?;
+        Ok(metadata.subject)
+    }
+
     async fn send_text(&self, chat: &str, text: &str) -> anyhow::Result<String> {
         let sent = self.client.send_text(jid_of(chat)?, text).await.map_err(|e| anyhow::anyhow!("WhatsApp did not take the message: {e}"))?;
         Ok(sent.message_id.to_string())
