@@ -166,7 +166,7 @@ struct MainView: View {
         case .account:
             LeafbotAccountView()
         case .editBot(let id):
-            BotEditor(store: store, api: api, bot: id.flatMap { b in store.bots.first { $0.id == b } }, me: me) { _ in }
+            BotEditor(store: store, api: api, bot: id.flatMap { b in store.bots.first { $0.id == b } }, me: me, people: people) { _ in }
         case .discover(let part):
             if let me {
                 DiscoverView(store: store, api: api, me: me, suggestions: suggestions, reload: { await refreshSuggestions() },

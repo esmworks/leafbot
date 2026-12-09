@@ -10,43 +10,69 @@ struct EngineChoice {
 /// The figure a new bot starts as, the desktop's first.
 private let firstFigure = "mascot-mint"
 
-/// Makes a bot, or changes one: its words, face, colour, folder, engine and model, and whether it is paused or archived.
-/// Only what the person changed is sent, so a field someone else changed meanwhile is not written back over.
+/// Whether a bot on `engine` can ask before a step: Claude, the server's default (written as none), and Codex can.
+func canAsk(_ engine: String) -> Bool { ["", "claude", "codex"].contains(engine) }
+
+/// A bot's settings, as the desktop's bot page has them and in its order: its face, name and place, description,
+/// instructions, engine and model, account, who it is shared with and its advanced settings, then its spending limit,
+/// chat apps, follow-ups and tables. The same page with nothing written makes a bot. What is typed waits for Save, so
+/// a half-written instruction never reaches the bot, and only what changed is sent, so a field someone else changed
+/// meanwhile is not written back over. The permission mode, the rules, sharing and archiving apply at once, as there.
 struct BotEditor: View {
     let store: ChatStore
     let api: Api
     /// None makes a new bot.
     let bot: Bot?
-    let done: (Bot) -> Void
     /// Who is editing; without it the person is taken to own the bot, and the server refuses what is not theirs.
     var me: Person?
+    /// The people of the server, to share the bot with.
+    var people: [PersonInfo] = []
+    let done: (Bot) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var about: String
     @State private var instructions: String
     @State private var avatar: String
-    /// Whether the drawn shapes are shown to pick from, rather than the figures.
     @State private var shapesShown: Bool
     @State private var color: String
     @State private var group: String
+    /// A folder named for the bot, made when it is saved.
+    @State private var newFolder = ""
+    @State private var namingFolder = false
+    @State private var folderName = ""
     @State private var engine: String
     @State private var model: String
     @State private var effort: String
     @State private var paused: Bool
-    @State private var archived: Bool
+    @State private var account: String
+    @State private var backups: [String]
+    @State private var advancedOpen = false
+    /// A bot still to be made asks first once it is; one that exists changes at once.
+    @State private var askFirst = false
+    @State private var reviewer: String
+    @State private var manager: Bool
+    @State private var reportsTo: String
+    @State private var projectDir: String
+    @State private var instructionsUrl: String
+    @State private var browserProfile: String?
+    @State private var accounts: [AiAccountInfo] = []
+    @State private var profiles: [BrowserProfileInfo]?
     @State private var agents: [AgentInfo] = []
-    /// The bot once it is made: when what follows making it fails, the next Save changes this bot instead of making a
-    /// second one.
+    /// The bot as the server last gave it back: once made, and after each change that applies at once, so the next
+    /// Save compares with what the server keeps.
     @State private var made: Bot?
     @State private var busy = false
     @State private var problem: String?
+    @State private var said: String?
+    @State private var leaving = false
 
-    init(store: ChatStore, api: Api, bot: Bot?, me: Person? = nil, done: @escaping (Bot) -> Void) {
+    init(store: ChatStore, api: Api, bot: Bot?, me: Person? = nil, people: [PersonInfo] = [], done: @escaping (Bot) -> Void) {
         self.store = store
         self.api = api
         self.bot = bot
         self.me = me
+        self.people = people
         self.done = done
         _name = State(initialValue: bot?.name ?? "")
         _about = State(initialValue: bot?.description ?? "")
@@ -61,15 +87,28 @@ struct BotEditor: View {
         _model = State(initialValue: bot?.model ?? "")
         _effort = State(initialValue: bot?.effort ?? "")
         _paused = State(initialValue: bot?.paused ?? false)
-        _archived = State(initialValue: bot?.archived ?? false)
+        _account = State(initialValue: bot?.account ?? "")
+        _backups = State(initialValue: bot?.backupAccounts ?? [])
+        _reviewer = State(initialValue: bot?.reviewer ?? "")
+        _manager = State(initialValue: bot?.manager ?? false)
+        _reportsTo = State(initialValue: bot?.reportsTo ?? "")
+        _projectDir = State(initialValue: bot?.projectDir ?? "")
+        _instructionsUrl = State(initialValue: bot?.instructionsDoc?.url ?? "")
+        _browserProfile = State(initialValue: bot?.browserProfile)
     }
 
     /// The bot as the server has it now, once it exists.
     var current: Bot? { made ?? bot }
 
-    var isOwner: Bool {
-        guard let current, let owner = current.owner, let me else { return true }
+    /// The place, the manager mark and the advanced settings are the owner's alone.
+    var mine: Bool {
+        guard let owner = current?.owner, let me else { return true }
         return owner == me.id
+    }
+
+    /// The owner, or a person the bot is shared with at the edit level, may change it.
+    var editable: Bool {
+        mine || (current?.shares?.contains { ($0.person == nil || $0.person == me?.id) && $0.level == .edit } ?? false)
     }
 
     /// A folder or a team space the bot is in; only a person's own folders can be chosen here.
@@ -78,6 +117,147 @@ struct BotEditor: View {
 
     /// A bot whose instructions come from a document is changed there, not here.
     var linked: Bool { current?.instructionsDoc != nil }
+
+    /// The owner's manager bots this one can report to.
+    var managers: [Bot] {
+        let owner = current?.owner ?? me?.id
+        return store.bots.filter { $0.manager == true && $0.archived != true && $0.id != current?.id && ($0.owner ?? me?.id) == owner }
+    }
+
+    var title: String {
+        if let current { return String(localized: "\(current.name) settings") }
+        return trimmedName.isEmpty ? String(localized: "New bot") : trimmedName
+    }
+
+    var body: some View {
+        Page(title: title) {
+            if !editable {
+                Text("You can talk to this bot but not change its settings. To change it, ask the bot's owner or whoever manages the server.")
+                    .font(.system(size: 15)).foregroundStyle(Palette.mutedText).padding(.horizontal, 16)
+            }
+            Group {
+                FaceCard(bot: current?.id ?? "", name: trimmedName, avatar: $avatar, color: $color, shapesShown: $shapesShown)
+                PageSection {
+                    TextRow(title: String(localized: "Name"), text: $name)
+                    if mine {
+                        RowDivider()
+                        place
+                    }
+                }
+                PageSection(title: String(localized: "Short description")) {
+                    TextBlock(title: String(localized: "What does it do?"), text: $about)
+                }
+                PageSection(title: String(localized: "Instructions"), footer: instructionsFooter) {
+                    TextBlock(title: String(localized: "Write how the bot should behave and what to pay attention to."), text: $instructions, disabled: linked)
+                }
+                connection
+                if mine, current != nil, engine == "claude" || engine.isEmpty, accounts.count >= 2 {
+                    AccountsSection(list: accounts, account: $account, backups: $backups)
+                }
+            }
+            .disabled(!editable)
+            if mine, let current {
+                SharesSection(api: api, bot: current, me: me, people: people) { made = $0 }
+            }
+            if mine {
+                AdvancedSection(
+                    api: api, bot: current, engine: engine, managers: managers, open: $advancedOpen, askFirst: $askFirst,
+                    reviewer: $reviewer, manager: $manager, reportsTo: $reportsTo, projectDir: $projectDir,
+                    instructionsUrl: $instructionsUrl, browserProfile: $browserProfile, profiles: $profiles,
+                    updated: { made = $0 }, tell: tell
+                )
+            }
+            if let current {
+                LimitsSection(api: api, bot: current.id)
+                if mine { ChatAppsSection(api: api, bot: current.id) }
+                FollowUpsSection(api: api, bot: current.id)
+                TablesSection(api: api, bot: current.id)
+                if editable { pauseAndArchive(current) }
+            }
+            if let said { Text(said).font(.system(size: 15)).foregroundStyle(Palette.mutedText).padding(.horizontal, 16) }
+            if let problem { ProblemLine(text: problem) }
+        }
+        .navigationBarBackButtonHidden(true)
+        .interactiveDismissDisabled(changed)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { if changed { leaving = true } else { dismiss() } }
+            }
+            if editable {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(current == nil ? String(localized: "Create") : String(localized: "Save")) { save() }.disabled(!ready || busy)
+                }
+            }
+        }
+        .confirmationDialog(String(localized: "Changes not saved"), isPresented: $leaving, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { dismiss() }
+        } message: {
+            Text("Discard the unsaved changes?")
+        }
+        .alert(String(localized: "New folder"), isPresented: $namingFolder) {
+            TextField(String(localized: "Name"), text: $folderName)
+            Button("Cancel", role: .cancel) {}
+            Button("OK") { newFolder = folderName.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        .task {
+            agents = (try? await api.agents()) ?? []
+            guard mine else { return }
+            // Someone the server does not let see the accounts or the profiles has none to pick from; no failure.
+            accounts = (try? await api.aiAccounts()) ?? []
+            if current != nil { profiles = try? await api.browserProfiles() }
+        }
+    }
+
+    // MARK: Place
+
+    /// Where the bot sits in the list: no folder, one of the person's folders, or a new one named here and made when
+    /// the page is saved. A team space is left as it is: moving into or out of one opens the bot to people or closes
+    /// it, which the desktop asks about.
+    @ViewBuilder var place: some View {
+        if let space = inSpace {
+            PageRow(label: String(localized: "Place"), value: space.name)
+        } else {
+            let value = !newFolder.isEmpty ? newFolder : folders.first { $0.id == group }?.name ?? String(localized: "Private")
+            MenuRow(label: String(localized: "Place"), value: value) {
+                MenuChoice(title: String(localized: "Private"), picked: group.isEmpty && newFolder.isEmpty) { group = ""; newFolder = "" }
+                ForEach(folders, id: \.id) { folder in
+                    MenuChoice(title: folder.name, picked: group == folder.id && newFolder.isEmpty) { group = folder.id; newFolder = "" }
+                }
+                if !newFolder.isEmpty { MenuChoice(title: newFolder, picked: true) {} }
+                Button(String(localized: "New folder…")) {
+                    folderName = newFolder
+                    namingFolder = true
+                }
+            }
+        }
+    }
+
+    var instructionsFooter: String? {
+        if linked { return String(localized: "They come from the instructions document under Advanced settings; remove it there to write them here.") }
+        if current == nil { return String(localized: "After you create it, the bot introduces itself and asks what you want it for, then sets itself up from your answers.") }
+        return nil
+    }
+
+    // MARK: Engines
+
+    var connection: some View {
+        PageSection(title: String(localized: "Connection"), footer: hint) {
+            MenuRow(label: String(localized: "Connection"), value: engineName(engine)) {
+                ForEach(engines, id: \.id) { choice in
+                    MenuChoice(title: choice.name, picked: engine == choice.id) { pick(choice.id) }
+                }
+            }
+            if let listed {
+                RowDivider()
+                ModelPicker(api: api, engine: listed, model: $model, effort: $effort)
+            } else if engine == "codezal" {
+                RowDivider()
+                TextRow(title: String(localized: "Model"), text: $model, capitalization: .never)
+                RowDivider()
+                PageRow(label: String(localized: "With its provider: openrouter/moonshotai/kimi-k2"))
+            }
+        }
+    }
 
     /// The engine whose models the picker lists: none for codezal, whose model is written with its provider, and
     /// none for a script.
@@ -89,159 +269,6 @@ struct BotEditor: View {
         }
     }
 
-    var instructionsFooter: String? {
-        if linked { return String(localized: "They come from the instructions document under Advanced settings; remove it there to write them here.") }
-        if current == nil { return String(localized: "After you create it, the bot introduces itself and asks what you want it for, then sets itself up from your answers.") }
-        return nil
-    }
-
-    var body: some View {
-        Page(title: current == nil ? String(localized: "New bot") : String(localized: "Edit bot")) {
-            PageSection {
-                TextRow(title: String(localized: "Name"), text: $name)
-                RowDivider()
-                TextRow(title: String(localized: "Short description"), text: $about)
-            }
-            PageSection(
-                title: String(localized: "Instructions"),
-                footer: instructionsFooter
-            ) {
-                TextBlock(title: String(localized: "Write how the bot should behave and what to pay attention to."), text: $instructions, disabled: linked)
-            }
-            PageSection {
-                Picker(String(localized: "Avatar"), selection: $shapesShown) {
-                    Text("Avatar").tag(false)
-                    Text("Shape").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(12)
-                faceGrid(shapesShown ? faces.map(\.id) : mascots.map(\.id))
-                // A figure keeps its own colour, so the colours are offered with the shapes only.
-                if shapesShown {
-                    RowDivider()
-                    swatches.padding(.vertical, 6)
-                }
-            }
-            if isOwner, !folders.isEmpty || inSpace != nil {
-                PageSection {
-                    if let space = inSpace {
-                        PageRow(label: String(localized: "Folder"), value: space.name)
-                    } else {
-                        MenuRow(label: String(localized: "Folder"), value: folders.first { $0.id == group }?.name ?? String(localized: "None")) {
-                            MenuChoice(title: String(localized: "None"), picked: group.isEmpty) { group = "" }
-                            ForEach(folders, id: \.id) { folder in
-                                MenuChoice(title: folder.name, picked: group == folder.id) { group = folder.id }
-                            }
-                        }
-                    }
-                }
-            }
-            PageSection(title: String(localized: "Connection"), footer: hint) {
-                MenuRow(label: String(localized: "Connection"), value: engineName(engine)) {
-                    ForEach(engines, id: \.id) { choice in
-                        MenuChoice(title: choice.name, picked: engine == choice.id) { pick(choice.id) }
-                    }
-                }
-                if let listed {
-                    RowDivider()
-                    ModelPicker(api: api, engine: listed, model: $model, effort: $effort)
-                } else if engine == "codezal" {
-                    RowDivider()
-                    TextRow(title: String(localized: "Model"), text: $model, capitalization: .never)
-                    RowDivider()
-                    PageRow(label: String(localized: "With its provider: openrouter/moonshotai/kimi-k2"))
-                }
-            }
-            if current != nil {
-                PageSection(footer: String(localized: "Its current work stopped and its routines are skipped; what you write starts again when you resume it.")) {
-                    ToggleRow(label: String(localized: "Paused"), isOn: $paused)
-                    if isOwner {
-                        RowDivider()
-                        ToggleRow(label: String(localized: "Archived"), isOn: $archived)
-                    }
-                }
-            }
-            if let problem { ProblemLine(text: problem) }
-        }
-        .navigationBarBackButtonHidden(true)
-        .interactiveDismissDisabled(changed)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }.disabled(!ready || busy)
-            }
-        }
-        .task { agents = (try? await api.agents()) ?? [] }
-    }
-
-    /// The face picked now: a retired figure shows as the one that took its place.
-    var picked: String? {
-        let own = avatar.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard own.hasPrefix("object:") else { return nil }
-        let id = String(own.dropFirst("object:".count))
-        return mascot(id)?.id ?? id
-    }
-
-    /// The colour the drawn shapes are shown in.
-    var shapeColor: String { color.isEmpty ? botHex(id: current?.id ?? "", color: nil) : color }
-
-    /// Faces to pick from: a figure shows its picture, a drawn shape its outline in the bot's colour.
-    func faceGrid(_ ids: [String]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 50, maximum: 64), spacing: 6)], spacing: 6) {
-            ForEach(ids, id: \.self) { id in
-                let on = picked == id
-                Button { choose(id) } label: {
-                    Group {
-                        if let figure = mascotPicture(id) {
-                            Image(uiImage: figure).resizable().scaledToFit()
-                        } else if let face = faces.first(where: { $0.id == id }) {
-                            FaceView(face: face, color: Color(hex: shapeColor))
-                        }
-                    }
-                    .frame(width: 42, height: 42)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(on ? Palette.accent : .clear, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(on ? Palette.outline : .clear, lineWidth: 2))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Shape: \(id)"))
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
-    }
-
-    /// A figure brings its colour, saved with the bot for an app that draws its colour without knowing the figure; a
-    /// drawn shape keeps the colour the bot has.
-    func choose(_ id: String) {
-        avatar = "object:\(id)"
-        if let figure = mascot(id) { color = figure.color }
-    }
-
-    var swatches: some View {
-        let chosen = color.isEmpty ? botHex(id: current?.id ?? "", color: nil) : color
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                ForEach(botColors, id: \.self) { hex in
-                    Button { color = hex } label: {
-                        Circle().fill(Color(hex: hex)).frame(width: 36, height: 36)
-                            .overlay { if hex.lowercased() == chosen.lowercased() { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white) } }
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: hex))
-                    .accessibilityAddTraits(hex.lowercased() == chosen.lowercased() ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 12)
-        }
-    }
-
-    // MARK: Engines
-
     /// What the server offers: Claude and Codex always, the other coding agents when they are installed, the server's
     /// default for a new bot, and the engine the bot has already when it is none of these.
     var engines: [EngineChoice] {
@@ -250,7 +277,7 @@ struct BotEditor: View {
         list.append(EngineChoice(id: "claude", name: "Claude"))
         list.append(EngineChoice(id: "codex", name: "Codex"))
         // Another agent runs commands as the server's user, so only the bot's owner puts a bot on one.
-        if isOwner { list += agents.filter(\.installed).map { EngineChoice(id: $0.id, name: $0.name) } }
+        if mine { list += agents.filter(\.installed).map { EngineChoice(id: $0.id, name: $0.name) } }
         if !engine.isEmpty, !list.contains(where: { $0.id == engine }) { list.append(EngineChoice(id: engine, name: engineName(engine))) }
         return list
     }
@@ -277,12 +304,53 @@ struct BotEditor: View {
         }
     }
 
-    /// Another engine lists other models, so the model and effort written for the old one go.
+    /// Another engine lists other models, so the model and effort written for the old one go; one that cannot ask
+    /// takes the bot still to be made back to full access.
     func pick(_ id: String) {
         guard id != engine else { return }
         engine = id
         model = ""
         effort = ""
+        if !canAsk(id) { askFirst = false }
+    }
+
+    // MARK: Pause and archive
+
+    /// Pausing is the phone's here, where the desktop pauses from its list; archiving goes at once, as there.
+    func pauseAndArchive(_ bot: Bot) -> some View {
+        PageSection(footer: String(localized: "Its current work stopped and its routines are skipped; what you write starts again when you resume it.")) {
+            ToggleRow(label: String(localized: "Paused"), isOn: $paused)
+            if mine {
+                RowDivider()
+                let archived = bot.archived == true
+                PageRow(label: archived ? String(localized: "Restore") : String(localized: "Archive"),
+                        symbol: archived ? "tray.and.arrow.up" : "archivebox") { archive(!archived) }
+            }
+        }
+    }
+
+    func archive(_ on: Bool) {
+        guard let id = current?.id else { return }
+        Task {
+            do {
+                let saved = try await api.updateBot(id, UpdateBot(archived: on))
+                made = saved
+                if on {
+                    // An archived bot leaves the list, so its page goes too.
+                    done(saved)
+                    dismiss()
+                } else {
+                    said = String(localized: "\(saved.name) was restored.")
+                }
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+
+    func tell(_ words: String) {
+        problem = nil
+        said = words
     }
 
     // MARK: Saving
@@ -293,43 +361,70 @@ struct BotEditor: View {
     var change: UpdateBot {
         var c = UpdateBot()
         guard let was = current else { return c }
+        let url = instructionsUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedName != was.name { c.name = trimmedName }
         if about != (was.description ?? "") { c.description = about }
-        if !linked, instructions != (was.instructions ?? "") { c.instructions = instructions }
+        // Instructions a document gives change only by taking its text.
+        if !linked, url.isEmpty, instructions != (was.instructions ?? "") { c.instructions = instructions }
+        if url != (was.instructionsDoc?.url ?? "") { c.instructionsUrl = url }
         if avatar != (was.avatar ?? ""), !avatar.isEmpty { c.avatar = avatar }
         if color.lowercased() != (was.color ?? "").lowercased(), !color.isEmpty { c.color = color }
-        if isOwner, group != (was.group ?? "") { c.group = group }
         let engineChanged = engine != (was.engine ?? "claude")
         if engineChanged { c.engine = engine.isEmpty ? "claude" : engine }
         // The server wants the model along with a new engine, even an empty one.
         if engineChanged || model != (was.model ?? "") { c.model = model }
         if effort != (was.effort ?? "") { c.effort = effort }
         if paused != (was.paused ?? false) { c.paused = paused }
-        if isOwner, archived != (was.archived ?? false) { c.archived = archived }
+        if mine {
+            if group != (was.group ?? "") { c.group = group }
+            if manager != (was.manager ?? false) { c.manager = manager }
+            // A manager reports to no one; the server clears it when the bot becomes one.
+            if !manager, reportsTo != (was.reportsTo ?? "") { c.reportsTo = reportsTo }
+            if reviewer != (was.reviewer ?? "") { c.reviewer = reviewer }
+            let dir = projectDir.trimmingCharacters(in: .whitespacesAndNewlines)
+            if dir != (was.projectDir ?? "") { c.projectDir = dir }
+            if account != (was.account ?? "") { c.account = account }
+            if backups != (was.backupAccounts ?? []) { c.backupAccounts = backups }
+            if browserProfile != was.browserProfile { c.browserProfile = browserProfile ?? "" }
+        }
         return c
     }
 
     var changed: Bool {
-        current == nil ? !(trimmedName.isEmpty && about.isEmpty && instructions.isEmpty) : change != UpdateBot()
+        if !newFolder.isEmpty { return true }
+        return current == nil ? !(trimmedName.isEmpty && about.isEmpty && instructions.isEmpty) : change != UpdateBot()
     }
 
-    var ready: Bool { !trimmedName.isEmpty && (current == nil || change != UpdateBot()) }
+    var ready: Bool { !trimmedName.isEmpty && (current == nil || change != UpdateBot() || !newFolder.isEmpty) }
 
     func save() {
         busy = true
         problem = nil
+        said = nil
         Task {
             defer { busy = false }
             do {
+                try await makeFolder()
                 if let existing = current {
-                    let saved = try await api.updateBot(existing.id, change)
-                    finish(saved)
+                    finish(try await api.updateBot(existing.id, change))
                 } else {
                     try await create()
                 }
             } catch {
                 problem = error.localizedDescription
             }
+        }
+    }
+
+    /// The folder named for the bot is made first; once made it is the one picked, so trying again after a failure
+    /// does not make a second.
+    func makeFolder() async throws {
+        guard mine, !newFolder.isEmpty else { return }
+        do {
+            group = try await api.newGroup(newFolder).id
+            newFolder = ""
+        } catch {
+            throw ServerError(message: String(localized: "Could not create the folder: \(error.localizedDescription)"))
         }
     }
 
@@ -351,14 +446,38 @@ struct BotEditor: View {
         made = created.bot
         // The server's default engine now has its name, so a later Save does not read it as a change.
         engine = created.bot.engine ?? "claude"
-        // A new bot takes neither an effort nor a pause, so these go right after.
-        let after = UpdateBot(effort: effort.isEmpty ? nil : effort, paused: paused ? true : nil)
-        guard after != UpdateBot() else { return finish(created.bot) }
-        do {
-            finish(try await api.updateBot(created.bot.id, after))
-        } catch {
-            problem = String(localized: "The bot was made, but some of its settings could not be saved: \(error.localizedDescription)")
+        var warning: String?
+        for after in afterMaking {
+            do {
+                made = try await api.updateBot(created.bot.id, after)
+            } catch {
+                if warning == nil {
+                    warning = after.approval != nil
+                        ? String(localized: "The bot was made with full access: asking first could not be set. Set it on the bot's page before using it. \(error.localizedDescription)")
+                        : String(localized: "The bot was made, but its advanced settings could not be saved: \(error.localizedDescription)")
+                }
+            }
         }
+        if let warning {
+            // The page stays, on the bot now made, so the person sees what did not take.
+            problem = warning
+        } else {
+            finish(made ?? created.bot)
+        }
+    }
+
+    /// What a new bot is given right after it is made, as the desktop sends it: the server makes a bot without these.
+    /// Asking first goes alone and first, so a setting the server turns down cannot leave a bot meant to ask with full
+    /// access.
+    var afterMaking: [UpdateBot] {
+        let asking = UpdateBot(approval: askFirst && canAsk(engine) ? "ask" : nil)
+        let rest = UpdateBot(
+            effort: effort.isEmpty ? nil : effort,
+            manager: manager ? true : nil,
+            reportsTo: manager || reportsTo.isEmpty ? nil : reportsTo,
+            reviewer: reviewer.isEmpty ? nil : reviewer
+        )
+        return [asking, rest].filter { $0 != UpdateBot() }
     }
 
     func finish(_ saved: Bot) {
