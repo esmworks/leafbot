@@ -1,7 +1,8 @@
-//! More Claude accounts than the server's own sign-in, for bots to move to when their account hits a limit. Settings
-//! lists them under the subscription sign-ins (the owner and the admins add, rename and delete them; the secret is
-//! only ever typed here, never shown again), and a Claude bot's page picks the account it runs on and the backups it
-//! moves to, once the server has two or more.
+//! More Claude accounts than the server's own sign-in, for bots to move to when their account hits a limit. They are
+//! managed on Claude's own page, opened from its subscription row under Settings > Providers, beside the server's
+//! sign-in they add to (the owner and the admins add, rename and delete them; the secret is only ever typed here,
+//! never shown again), and a Claude bot's page picks the account it runs on and the backups it moves to, once the
+//! server has two or more.
 
 use crate::bot_form::mounted;
 use crate::panels::{self, BotPanel, Loaded};
@@ -32,6 +33,8 @@ pub struct Accounts {
     pub busy: bool,
     /// The account being renamed, and the name being written.
     pub renaming: Option<(String, TextEdit)>,
+    /// Claude's page is open in place of the Providers list.
+    pub managing: bool,
 }
 
 /// A Claude bot page's choices: the account it runs on (none for the server's own sign-in) and its backups.
@@ -63,22 +66,27 @@ fn name_of(a: &AiAccount) -> String {
 
 fn credential_words(a: &AiAccount) -> &'static str {
     match a.credential.as_str() {
-        "token" => t!("accounts_credential_token"),
         "api_key" => t!("accounts_credential_key"),
-        _ => t!("accounts_credential_sign_in"),
+        _ => t!("accounts_credential_token"),
     }
 }
 
-/// The card under the subscriptions: nothing for someone who may not see the accounts.
-pub fn section(s: &Host, p: &Pal) -> Vec<El> {
-    let f = &s.settings.accounts;
-    let Some(list) = &f.list else { return vec![] };
-    let mut rows: Vec<El> = list.iter().map(|a| account_row(s, p, a)).collect();
+/// Claude's page: the server's own sign-in, then the accounts added besides it.
+pub fn manage_page(s: &Host, p: &Pal) -> Vec<El> {
+    let sign_in = match crate::subscriptions::claude_row(s, p) {
+        Some(row) => row,
+        None => panels::faint(p, t!("settings_loading")),
+    };
+    let mut out = vec![card(p, "accounts-sign-in", Some(t!("accounts_sign_in_title")), Some(t!("accounts_sign_in_hint").into()), vec![sign_in])];
+    let Some(list) = &s.settings.accounts.list else { return out };
+    // The server's own sign-in is the card above, so it is not listed again here.
+    let mut rows: Vec<El> = list.iter().filter(|a| a.id != DEFAULT_ACCOUNT).map(|a| account_row(s, p, a)).collect();
     if rows.is_empty() {
         rows.push(empty(p, "accounts-none", t!("accounts_none")));
     }
     rows.push(add_form(s, p));
-    vec![card(p, "accounts", Some(t!("accounts_title")), Some(t!("accounts_hint").into()), rows)]
+    out.push(card(p, "accounts", Some(t!("accounts_title")), Some(t!("accounts_hint").into()), rows));
+    out
 }
 
 fn account_row(s: &Host, p: &Pal, a: &AiAccount) -> El {
@@ -100,19 +108,13 @@ fn account_row(s: &Host, p: &Pal, a: &AiAccount) -> El {
             .child(button(p, &format!("{key}-save"), t!("accounts_save"), Variant::Submit, None, !f.busy).on_press(|s: &mut Host| s.rename_account()))
             .child(button(p, &format!("{key}-cancel"), t!("settings_cancel"), Variant::GhostMuted, None, true).on_press(|s: &mut Host| s.settings.accounts.renaming = None));
     }
-    let mut controls = vec![];
-    // The server's own sign-in is changed under Subscriptions, not here.
-    if a.id != DEFAULT_ACCOUNT {
-        let (rename, delete) = (a.clone(), a.clone());
-        controls.push(
-            button(p, &format!("{key}-rename-button"), t!("accounts_rename"), Variant::Ghost, None, true)
-                .on_press(move |s: &mut Host| s.settings.accounts.renaming = Some((rename.id.clone(), TextEdit::new(&rename.label)))),
-        );
-        controls.push(
-            button(p, &format!("{key}-delete"), t!("accounts_delete"), Variant::GhostMuted, None, true)
-                .on_press(move |s: &mut Host| s.ask_delete_account(&delete)),
-        );
-    }
+    let (rename, delete) = (a.clone(), a.clone());
+    let controls = vec![
+        button(p, &format!("{key}-rename-button"), t!("accounts_rename"), Variant::Ghost, None, true)
+            .on_press(move |s: &mut Host| s.settings.accounts.renaming = Some((rename.id.clone(), TextEdit::new(&rename.label)))),
+        button(p, &format!("{key}-delete"), t!("accounts_delete"), Variant::GhostMuted, None, true)
+            .on_press(move |s: &mut Host| s.ask_delete_account(&delete)),
+    ];
     item(p, &key, None, name_of(a), Some(credential_words(a).to_owned()), controls)
 }
 
@@ -231,6 +233,21 @@ impl Host {
         // Someone the server does not let see them has none to show; that is no failure.
         let api = self.api.clone();
         self.spawn(async move { api.ai_accounts().await.ok().map(|list| crate::Incoming::Panel(Loaded::Accounts(list))) });
+    }
+
+    /// Opens Claude's page in place of the Providers list, with the accounts read again.
+    pub(crate) fn manage_claude(&mut self) {
+        let f = &mut self.settings.accounts;
+        f.managing = true;
+        f.renaming = None;
+        self.said = None;
+        self.load_accounts();
+    }
+
+    pub(crate) fn leave_claude(&mut self) {
+        self.settings.accounts.managing = false;
+        self.settings.accounts.renaming = None;
+        self.said = None;
     }
 
     pub(crate) fn accounts_loaded(&mut self, list: Vec<AiAccount>) {

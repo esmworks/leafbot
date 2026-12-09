@@ -1,11 +1,10 @@
 {
-  "accounts_title": "Claude accounts",
-  "accounts_hint": "More accounts than the server's own sign-in. A bot whose account hits a limit moves to its next account, and its answer is not lost. Add a token (from claude setup-token) or an API key; it is kept sealed on the server and never shown again.",
+  "accounts_title": "More accounts",
+  "accounts_hint": "Claude accounts besides the server's sign-in. Pick one on a bot's page as its account or a backup; a bot whose account hits a limit moves to its next account, and its answer is not lost. Add a token (from claude setup-token) or an API key; it is kept sealed on the server and never shown again.",
   "accounts_default": "Default sign-in",
   "accounts_none": "No other accounts yet.",
   "accounts_credential_token": "Token",
   "accounts_credential_key": "API key",
-  "accounts_credential_sign_in": "The server's sign-in, under Subscriptions",
   "accounts_add_title": "Add an account",
   "accounts_label": "Name",
   "accounts_secret_token": "Token",
@@ -21,5 +20,8 @@
   "bot_accounts_backups": "Backup accounts",
   "bot_accounts_backups_hint": "When the account hits a limit, the bot moves to the next one in this order and answers from there.",
   "bot_accounts_add": "Add a backup account",
-  "bot_accounts_remove": "Remove"
+  "bot_accounts_remove": "Remove",
+  "accounts_page_title": "Claude",
+  "accounts_sign_in_title": "The server's sign-in",
+  "accounts_sign_in_hint": "Bots run on this sign-in unless their page picks another account."
 }

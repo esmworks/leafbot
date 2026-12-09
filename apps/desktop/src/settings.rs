@@ -198,8 +198,15 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         .px(32.0)
         .pt(8.0)
         .pb(48.0)
-        .gap(32.0)
-        .child(el().key("settings-heading").child(text(name).font(TextStyle::new(24.0, 600.0)).color(p.text)));
+        .gap(32.0);
+    // Claude's page opens inside Providers, so its heading is Claude's with the way back above it.
+    let claude = f.tab == Tab::Providers && f.accounts.managing;
+    let heading = el().key("settings-heading").child(text(if claude { t!("accounts_page_title") } else { name }).font(TextStyle::new(24.0, 600.0)).color(p.text));
+    body = if claude {
+        body.child(col().key("settings-heading-back").gap(8.0).child(crate::discover::back(p, "settings-back-providers", name, |s| s.leave_claude())).child(heading))
+    } else {
+        body.child(heading)
+    };
     if let Some(said) = &s.said {
         body = body.child(
             el().key("said")
@@ -214,12 +221,12 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
     let sections = match f.tab {
         Tab::Profile => profile(s, p),
         Tab::General => general(s, p),
-        // The subscriptions and the Claude accounts are how bots reach their models too, so they sit with the
-        // providers, under the model choices that use them.
+        // The subscriptions are how bots reach their models too, so they sit with the providers, under the model
+        // choices that use them; Claude's added accounts are on its own page, opened from its row.
+        Tab::Providers if f.accounts.managing => crate::accounts::manage_page(s, p),
         Tab::Providers => crate::defaults::cards(s, p)
             .into_iter()
             .chain(crate::subscriptions::section(s, p))
-            .chain(crate::accounts::section(s, p))
             .chain(providers(s, p))
             .collect(),
         Tab::Services => crate::ai_services::view(s, p),
@@ -1218,6 +1225,7 @@ impl Host {
 
     pub(crate) fn open_tab(&mut self, tab: Tab) {
         self.settings.tab = tab;
+        self.settings.accounts.managing = false;
         self.said = None;
         match tab {
             Tab::Usage => self.load_usage(),

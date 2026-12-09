@@ -731,6 +731,8 @@ impl Host {
         self.settings.find = TextEdit::new("");
         self.said = None;
         self.settings.provider = None;
+        // Providers opens on its list, not on the Claude page left open last time.
+        self.settings.accounts.managing = false;
         self.load_notes(None);
         self.load_memory_settings();
         self.load_voice_settings();
