@@ -1,0 +1,19 @@
+{
+  "island_asks": "pyta",
+  "island_later": "Później",
+  "island_next": "Następne",
+  "island_open": "Otwórz w Leaf Bot",
+  "island_previous": "Poprzednie",
+  "island_send": "Wyślij",
+  "island_sent": "Wysłano",
+  "island_summary.few": "Czekają na ciebie {{count}} rzeczy",
+  "island_summary.many": "Czeka na ciebie {{count}} rzeczy",
+  "island_summary.one": "Czeka na ciebie {{count}} rzecz",
+  "island_summary.other": "Czeka na ciebie {{count}} rzeczy",
+  "island_working": "Pracuje",
+  "island_working_summary.few": "Pracują {{count}} boty",
+  "island_working_summary.many": "Pracuje {{count}} botów",
+  "island_working_summary.one": "Pracuje {{count}} bot",
+  "island_working_summary.other": "Pracuje {{count}} bota",
+  "island_write_placeholder": "Albo napisz własną odpowiedź"
+}

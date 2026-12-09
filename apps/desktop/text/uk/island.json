@@ -1,0 +1,19 @@
+{
+  "island_asks": "питає",
+  "island_later": "Пізніше",
+  "island_next": "Далі",
+  "island_open": "Відкрити в Leaf Bot",
+  "island_previous": "Назад",
+  "island_send": "Надіслати",
+  "island_sent": "Надіслано",
+  "island_summary.few": "На вас чекають {{count}} справи",
+  "island_summary.many": "На вас чекають {{count}} справ",
+  "island_summary.one": "На вас чекає {{count}} справа",
+  "island_summary.other": "На вас чекають {{count}} справи",
+  "island_working": "Працює",
+  "island_working_summary.few": "Працюють {{count}} боти",
+  "island_working_summary.many": "Працюють {{count}} ботів",
+  "island_working_summary.one": "Працює {{count}} бот",
+  "island_working_summary.other": "Працюють {{count}} бота",
+  "island_write_placeholder": "Або напишіть свою відповідь"
+}
