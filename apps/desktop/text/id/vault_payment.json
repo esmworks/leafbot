@@ -1,6 +1,6 @@
 {
   "pay_title": "Kartu pembayaran",
-  "pay_hint": "Bot dapat mengisi kartu ke formulir pembayaran di situs yang kamu izinkan, dengan bertanya kepadamu pertama kali di tiap situs. Bot tidak pernah melihat nomor maupun kode keamanan: server yang mengetiknya dan menyembunyikannya dari yang dibaca bot. Bot bertanya sebelum membayar.",
+  "pay_hint": "Bot dapat mengisi kartu ke formulir pembayaran di situs yang kamu izinkan, dengan bertanya kepadamu pertama kali di tiap situs. Bot tidak pernah melihat nomor maupun kode keamanan: server yang mengetiknya dan menyembunyikannya dari yang dibaca bot.",
   "pay_none": "Tidak ada kartu pembayaran di brankas.",
   "pay_add": "Tambah kartu",
   "pay_edit": "Ubah",

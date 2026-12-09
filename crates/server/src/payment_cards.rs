@@ -96,7 +96,7 @@ pub fn number_of(given: &str) -> Option<String> {
             }
         })
         .sum();
-    (sum % 10 == 0).then_some(digits)
+    sum.is_multiple_of(10).then_some(digits)
 }
 
 /// The card's network, by the start of its number.

@@ -157,6 +157,16 @@ async fn a_bot_fills_the_persons_card_only_where_they_allowed_it_and_never_reads
     assert_eq!((got("cc"), got("exp"), got("month"), got("year")), ("4242424242424242".into(), "12/30".into(), "12".into(), "2030".into()));
     assert_eq!((got("cvc"), got("holder"), got("memo")), ("737".into(), "Ada Lovelace".into(), String::new()));
 
+    // A card the person types by hand (here, typed into the page without the vault) is not read back from its fields,
+    // nor pictured: the fields say what they are. What the page writes of it elsewhere, grouped, still shows when the
+    // card is not one in the vault.
+    let (_, page) = call(&s, &key, "browser_open", json!({ "url": base })).await.unwrap();
+    call(&s, &key, "browser_type", json!({ "n": number_of(&page, "Card number"), "text": "5105105105105100" })).await.unwrap();
+    let (_, typed) = call(&s, &key, "browser_type", json!({ "n": number_of(&page, "CVC"), "text": "123" })).await.unwrap();
+    assert!(!typed.contains("5105105105105100") && !typed.contains("value=\"123\"") && typed.contains("Paying with 5105"), "{typed}");
+    let (failed, said) = call(&s, &key, "browser_screenshot", json!({})).await.unwrap();
+    assert!(failed && said.contains("in plain view"), "{said}");
+
     // The next time on the agreed site nobody is asked.
     call(&s, &key, "browser_open", json!({ "url": base })).await.unwrap();
     let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": f["Card number"] })).await.unwrap();

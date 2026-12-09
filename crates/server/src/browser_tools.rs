@@ -97,12 +97,23 @@ pub async fn enabled(app: &App, bot: &str) -> bool {
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
     let done = run(app, caller, name, args).await;
-    let hidden = app.browsers.hidden(&caller.bot).await;
+    let hidden = hidden_for(app, caller).await;
     match done {
         Ok(text) => Ok(mask(text, &hidden)),
         Err(e) if hidden.is_empty() => Err(e),
         Err(e) => Err(anyhow::anyhow!("{}", mask(format!("{e:#}"), &hidden))),
     }
+}
+
+/// What the bot must not read back now: what the vault typed lately, and the person's card numbers always, since a
+/// checkout page may stay open long after (or the person typed the card themselves).
+async fn hidden_for(app: &App, caller: &Caller) -> Vec<String> {
+    let mut hidden = app.browsers.hidden(&caller.bot).await;
+    match crate::payment_cards::of(app, &caller.person).await {
+        Ok(cards) => hidden.extend(cards.into_iter().map(|c| c.secret.number).filter(|n| !n.is_empty())),
+        Err(e) => tracing::warn!("cannot read the person's cards to hide them: {e:#}"),
+    }
+    hidden
 }
 
 /// `text` with every value the bot must not read put out of sight, written as it is or as an address carries it (a
@@ -205,7 +216,7 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
             .await
         }
         "browser_screenshot" => {
-            let hidden = app.browsers.hidden(bot).await;
+            let hidden = hidden_for(app, caller).await;
             let png = with_page(app, bot, async |s| {
                 if shows_hidden(s, &hidden).await? {
                     bail!("The page shows something typed from the vault in plain view, so no picture is taken of it; read the page instead.");
@@ -272,6 +283,11 @@ pub(crate) fn gone(n: u64) -> String {
 /// Whether the page shows a hidden value where a picture would catch it: in its text or in a field that does not
 /// cover what it holds. The values are compared here, so they never go into the page.
 async fn shows_hidden(s: &mut Session, hidden: &[String]) -> anyhow::Result<bool> {
+    // A card's number or security code in a field that does not cover it, whoever typed it.
+    let card = s.eval(&format!("[...document.querySelectorAll('input')].some(e => e.type !== 'password' && e.value && {}(e))", crate::browser::CARD_FIELD)).await?;
+    if card == "true" {
+        return Ok(true);
+    }
     if hidden.is_empty() {
         return Ok(false);
     }
@@ -300,7 +316,7 @@ fn hide_digits(text: &str, number: &str) -> String {
     let (b, want) = (text.as_bytes(), number.as_bytes());
     let (mut out, mut i, mut last) = (String::with_capacity(text.len()), 0, 0);
     while i < b.len() {
-        if Some(&b[i]) == want.first()
+        if b.get(i) == want.first()
             && let Some(end) = digits_at(b, i, want)
         {
             out.push_str(&text[last..i]);

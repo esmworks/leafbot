@@ -821,6 +821,10 @@ pub(crate) fn script(body: &str) -> String {
     format!("(() => {{ const find = n => (globalThis.orbNumbered || [])[n] || null; {body} }})()")
 }
 
+/// Whether a field is for a card's number or security code, by its autofill name or its words: its value is never
+/// read back to the bot, nor pictured, whoever typed it (the vault, or the person by hand).
+pub(crate) const CARD_FIELD: &str = r#"(e => { if (!e || e.tagName !== 'INPUT') return false; const a = (e.getAttribute('autocomplete') || '').toLowerCase(); if (/\bcc-(number|csc)\b/.test(a)) return true; const w = [e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] ? e.labels[0].innerText : ''].join(' ').toLowerCase(); return /card.?num|cc.?num|\bpan\b|\bcvc|\bcvv|\bcsc\b|\bcv2\b|security.?code|kart.?num|g[üu]venlik.?kod/.test(w); })"#;
+
 /// Numbers what can be clicked or typed into and gives the title, address and visible text with them as JSON. The
 /// numbers are kept in the server's own world (`globalThis.orbNumbered`), not marked on the elements, where the page
 /// would see them, until the next read.
@@ -846,7 +850,7 @@ const READ: &str = r#"(() => {
     const label = clean(e.getAttribute('aria-label')) || labelled || (tag === 'input' || tag === 'textarea' || tag === 'select' ? '' : clean(e.innerText)) || (textual ? clean(e.value) : '') || clean(e.title) || (image ? clean(image.alt) : '');
     const item = { n: elements.length + 1, tag, type, label };
     if (e.placeholder) item.placeholder = clean(e.placeholder);
-    if (tag === 'input' && !textual && type !== 'password' && type !== 'checkbox' && type !== 'radio' && e.value) item.value = clean(e.value, 200);
+    if (tag === 'input' && !textual && type !== 'password' && type !== 'checkbox' && type !== 'radio' && e.value) item.value = CARD_FIELD_JS(e) ? '••••••' : clean(e.value, 200);
     if (tag === 'textarea' && e.value) item.value = clean(e.value, 200);
     if (type === 'checkbox' || type === 'radio') item.checked = e.checked;
     if (tag === 'a') item.href = e.href;
@@ -877,7 +881,7 @@ pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String
 }
 
 async fn read_page(s: &mut Session) -> anyhow::Result<Value> {
-    let raw = s.eval(&READ.replace("MAX", &ELEMENTS_MAX.to_string())).await?;
+    let raw = s.eval(&READ.replace("MAX", &ELEMENTS_MAX.to_string()).replace("CARD_FIELD_JS", CARD_FIELD)).await?;
     serde_json::from_str(&raw).context("The page could not be read.")
 }
 

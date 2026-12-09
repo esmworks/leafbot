@@ -1,6 +1,6 @@
 {
   "pay_title": "Tarjetas de pago",
-  "pay_hint": "Un bot puede rellenar una tarjeta en un formulario de pago de un sitio que permitas, preguntándote la primera vez en cada sitio. Nunca ve el número ni el código de seguridad: el servidor los escribe y los oculta de lo que lee el bot. Te pregunta antes de pagar.",
+  "pay_hint": "Un bot puede rellenar una tarjeta en un formulario de pago de un sitio que permitas, preguntándote la primera vez en cada sitio. Nunca ve el número ni el código de seguridad: el servidor los escribe y los oculta de lo que lee el bot.",
   "pay_none": "No hay tarjetas de pago en la caja fuerte.",
   "pay_add": "Añadir tarjeta",
   "pay_edit": "Cambiar",

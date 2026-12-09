@@ -199,7 +199,7 @@ async fn field(s: &mut Session, n: u64, part: &str) -> anyhow::Result<(String, F
         )
         .await?;
     let v = r.pointer("/result/value").cloned().unwrap_or_default();
-    let get = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+    let get = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
     let info = FieldInfo {
         tag: get("tag"),
         kind: get("kind"),
@@ -207,7 +207,7 @@ async fn field(s: &mut Session, n: u64, part: &str) -> anyhow::Result<(String, F
         autocomplete: get("autocomplete"),
         words: fold(&get("words")),
         placeholder: fold(&get("placeholder")),
-        max_length: v["maxLength"].as_i64().unwrap_or(0),
+        max_length: v.get("maxLength").and_then(Value::as_i64).unwrap_or(0),
         action: get("action"),
     };
     if !names_part(part, &info) {

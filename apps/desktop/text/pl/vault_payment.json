@@ -1,6 +1,6 @@
 {
   "pay_title": "Karty płatnicze",
-  "pay_hint": "Bot może wpisać kartę do formularza płatności na stronie, na którą pozwolisz, pytając Cię za pierwszym razem na każdej stronie. Nigdy nie widzi numeru ani kodu bezpieczeństwa: serwer je wpisuje i ukrywa przed tym, co czyta bot. Pyta Cię przed zapłatą.",
+  "pay_hint": "Bot może wpisać kartę do formularza płatności na stronie, na którą pozwolisz, pytając Cię za pierwszym razem na każdej stronie. Nigdy nie widzi numeru ani kodu bezpieczeństwa: serwer je wpisuje i ukrywa przed tym, co czyta bot.",
   "pay_none": "Brak kart płatniczych w sejfie.",
   "pay_add": "Dodaj kartę",
   "pay_edit": "Zmień",

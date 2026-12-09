@@ -1,6 +1,6 @@
 {
   "pay_title": "Zahlungskarten",
-  "pay_hint": "Ein Bot kann eine Karte auf einer Website, die du erlaubst, in ein Bezahlformular eintragen und fragt dich auf jeder Website beim ersten Mal. Nummer und Prüfnummer sieht er nie: Der Server trägt sie ein und verbirgt sie vor dem, was der Bot liest. Vor dem Bezahlen fragt er dich.",
+  "pay_hint": "Ein Bot kann eine Karte auf einer Website, die du erlaubst, in ein Bezahlformular eintragen und fragt dich auf jeder Website beim ersten Mal. Nummer und Prüfnummer sieht er nie: Der Server trägt sie ein und verbirgt sie vor dem, was der Bot liest.",
   "pay_none": "Keine Zahlungskarten im Tresor.",
   "pay_add": "Karte hinzufügen",
   "pay_edit": "Ändern",

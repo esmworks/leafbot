@@ -1,6 +1,6 @@
 {
   "pay_title": "Payment cards",
-  "pay_hint": "A bot can fill a card into a checkout form on a site you allow, asking you the first time on each site. It never sees the number or the security code: the server types them and hides them from what the bot reads. It asks you before it pays.",
+  "pay_hint": "A bot can fill a card into a checkout form on a site you allow, asking you the first time on each site. It never sees the number or the security code: the server types them and hides them from what the bot reads.",
   "pay_none": "No payment cards in the vault.",
   "pay_add": "Add card",
   "pay_edit": "Change",

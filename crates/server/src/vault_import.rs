@@ -90,7 +90,7 @@ fn read(text: &str) -> File {
     // Some exports keep both: the username, and the address it was made with.
     let email = head.iter().position(|h| h == "email");
     let (Some(url), Some(password)) = (url, password) else { return File::Unknown };
-    let body = &rows[1..];
+    let body = rows.get(1..).unwrap_or_default();
     if body.len() > ROWS_MAX {
         return File::TooMany;
     }

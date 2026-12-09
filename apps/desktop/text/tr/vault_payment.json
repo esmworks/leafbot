@@ -1,6 +1,6 @@
 {
   "pay_title": "Ödeme kartları",
-  "pay_hint": "Bir bot, izin verdiğin bir sitede kartı ödeme formuna doldurabilir; her sitede ilk seferde sana sorar. Numarayı ve güvenlik kodunu hiç görmez: sunucu onları yazar ve botun okuduğundan gizler. Ödemeden önce sana sorar.",
+  "pay_hint": "Bir bot, izin verdiğin bir sitede kartı ödeme formuna doldurabilir; her sitede ilk seferde sana sorar. Numarayı ve güvenlik kodunu hiç görmez: sunucu onları yazar ve botun okuduğundan gizler.",
   "pay_none": "Kasada ödeme kartı yok.",
   "pay_add": "Kart ekle",
   "pay_edit": "Değiştir",

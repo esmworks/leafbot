@@ -1,6 +1,6 @@
 {
   "pay_title": "Cartes de paiement",
-  "pay_hint": "Un bot peut saisir une carte dans un formulaire de paiement sur un site que tu autorises, en te demandant la première fois sur chaque site. Il ne voit jamais le numéro ni le code de sécurité : le serveur les saisit et les cache de ce que lit le bot. Il te demande avant de payer.",
+  "pay_hint": "Un bot peut saisir une carte dans un formulaire de paiement sur un site que tu autorises, en te demandant la première fois sur chaque site. Il ne voit jamais le numéro ni le code de sécurité : le serveur les saisit et les cache de ce que lit le bot.",
   "pay_none": "Aucune carte de paiement dans le coffre.",
   "pay_add": "Ajouter une carte",
   "pay_edit": "Modifier",

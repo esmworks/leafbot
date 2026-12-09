@@ -1,6 +1,6 @@
 {
   "pay_title": "Cartões de pagamento",
-  "pay_hint": "Um bot pode preencher um cartão em um formulário de pagamento de um site que você permitir, perguntando a você na primeira vez em cada site. Ele nunca vê o número nem o código de segurança: o servidor os digita e os esconde do que o bot lê. Ele pergunta antes de pagar.",
+  "pay_hint": "Um bot pode preencher um cartão em um formulário de pagamento de um site que você permitir, perguntando a você na primeira vez em cada site. Ele nunca vê o número nem o código de segurança: o servidor os digita e os esconde do que o bot lê.",
   "pay_none": "Nenhum cartão de pagamento no cofre.",
   "pay_add": "Adicionar cartão",
   "pay_edit": "Alterar",

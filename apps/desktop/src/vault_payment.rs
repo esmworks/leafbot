@@ -213,7 +213,7 @@ pub(crate) fn open_form(s: &mut Host, editing: Option<PaymentCard>) {
     f.number = TextEdit::new("");
     f.cvc = TextEdit::new("").secure();
     f.label = TextEdit::new(editing.as_ref().map(|c| c.label.as_str()).unwrap_or_default());
-    f.expiry = TextEdit::new(&editing.as_ref().map(|c| format!("{:02}/{:02}", c.exp_month, c.exp_year % 100)).unwrap_or_default());
+    f.expiry = TextEdit::new(editing.as_ref().map(|c| format!("{:02}/{:02}", c.exp_month, c.exp_year % 100)).unwrap_or_default());
     f.holder = TextEdit::new(editing.as_ref().and_then(|c| c.holder.as_deref()).unwrap_or_default());
     f.note = TextEdit::new(editing.as_ref().and_then(|c| c.note.as_deref()).unwrap_or_default());
     f.editing = editing;

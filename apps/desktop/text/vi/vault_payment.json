@@ -1,6 +1,6 @@
 {
   "pay_title": "Thẻ thanh toán",
-  "pay_hint": "Bot có thể điền thẻ vào biểu mẫu thanh toán trên trang bạn cho phép, hỏi bạn lần đầu trên mỗi trang. Bot không bao giờ thấy số thẻ hay mã bảo mật: máy chủ điền chúng và ẩn khỏi những gì bot đọc. Bot hỏi bạn trước khi thanh toán.",
+  "pay_hint": "Bot có thể điền thẻ vào biểu mẫu thanh toán trên trang bạn cho phép, hỏi bạn lần đầu trên mỗi trang. Bot không bao giờ thấy số thẻ hay mã bảo mật: máy chủ điền chúng và ẩn khỏi những gì bot đọc.",
   "pay_none": "Không có thẻ thanh toán trong kho.",
   "pay_add": "Thêm thẻ",
   "pay_edit": "Thay đổi",

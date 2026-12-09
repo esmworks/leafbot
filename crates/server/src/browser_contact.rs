@@ -120,7 +120,7 @@ async fn field(s: &mut Session, n: u64, part: &str) -> anyhow::Result<(String, b
         )
         .await?;
     let info = r.pointer("/result/value").cloned().unwrap_or_default();
-    let get = |k: &str| info[k].as_str().unwrap_or_default().to_owned();
+    let get = |k: &str| info.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
     if !fits(part, &get("tag"), &get("kind"), &get("role"), &get("autocomplete")) {
         bail!("Field {n} is not one the {} can go in, so nothing was filled; give the number of the right field.", part.replace('_', " "));
     }

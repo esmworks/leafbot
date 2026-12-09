@@ -217,8 +217,8 @@ pub(crate) fn open_form(s: &mut Host, editing: Option<ContactDetails>) {
     f.label = TextEdit::new(&c.label);
     f.given_name = TextEdit::new(&parts.given_name);
     f.family_name = TextEdit::new(&parts.family_name);
-    f.emails = TextEdit::new(&parts.emails.join(", "));
-    f.phones = TextEdit::new(&parts.phones.join(", "));
+    f.emails = TextEdit::new(parts.emails.join(", "));
+    f.phones = TextEdit::new(parts.phones.join(", "));
     f.organization = TextEdit::new(&parts.organization);
     f.address1 = TextEdit::new(&parts.address1);
     f.address2 = TextEdit::new(&parts.address2);
