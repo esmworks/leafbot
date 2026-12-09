@@ -264,3 +264,30 @@ extension View {
             .toolbarBackground(Palette.background, for: .navigationBar)
     }
 }
+
+/// A bot's colour washing down from the top of its chat and fading into the page, so whose chat it is shows at a
+/// glance. It stays above the messages, where it does not sit behind words being read; an empty chat shows it fuller.
+/// The dark page takes less of it, where a strong colour glares.
+struct BotGlow: View {
+    let hex: String
+    let full: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let color = Color(hex: hex)
+        let strength = (scheme == .dark ? 0.28 : 0.42) * (full ? 1.35 : 1)
+        GeometryReader { g in
+            LinearGradient(
+                stops: [
+                    .init(color: color.opacity(strength), location: 0),
+                    .init(color: color.opacity(strength * 0.45), location: 0.45),
+                    .init(color: color.opacity(0), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: g.size.height * (full ? 0.6 : 0.32))
+        }
+        .allowsHitTesting(false)
+        .animation(.easeInOut(duration: 0.4), value: full)
+    }
+}

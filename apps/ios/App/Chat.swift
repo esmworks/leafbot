@@ -76,8 +76,17 @@ struct ChatView: View {
             threadLines
             if pair != nil { closeBar } else { composer }
         }
-        .background(Palette.background)
+        .background {
+            ZStack(alignment: .top) {
+                Palette.background
+                if let tintHex { BotGlow(hex: tintHex, full: isEmpty) }
+            }
+            .ignoresSafeArea()
+        }
         .pageBar("")
+        // The bot's colour runs on behind the bar instead of stopping under it; the system still softens the messages
+        // that scroll beneath it.
+        .toolbarBackgroundVisibility(tintHex == nil ? .automatic : .hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 if let pair { PairPill(from: pair.from, to: pair.to) } else { pill }
@@ -93,6 +102,9 @@ struct ChatView: View {
     /// The saved messages are still coming after the app started. A feed that never says it has caught up, or one that
     /// cannot connect, does not keep the chat hidden.
     var loading: Bool { !store.caughtUp && store.problem == nil && !waitedEnough }
+
+    /// Nothing has been said in the chat yet, so the bot's colour can fill more of it without being read through.
+    var isEmpty: Bool { !loading && store.messages.isEmpty && store.pending.isEmpty && store.live == nil }
 
     var messageList: some View {
         ScrollViewReader { proxy in
