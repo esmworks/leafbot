@@ -5,7 +5,7 @@
   "subs_signed_in": "{{cli}} ile giriş yapıldı",
   "subs_signed_out": "Giriş yapılmadı ({{cli}})",
   "subs_sign_in": "Giriş yap",
-  "subs_sign_in_again": "Yeniden giriş yap",
+  "subs_use_other": "Başka bir hesap kullan",
   "subs_close": "Kapat",
   "subs_done": "Giriş yapıldı. {{name}} botları artık bunu kullanıyor.",
   "subs_failed": "Giriş tamamlanmadı: {{error}}",

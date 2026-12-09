@@ -5,7 +5,7 @@
   "subs_signed_in": "Signed in through {{cli}}",
   "subs_signed_out": "Not signed in ({{cli}})",
   "subs_sign_in": "Sign in",
-  "subs_sign_in_again": "Sign in again",
+  "subs_use_other": "Use another account",
   "subs_close": "Close",
   "subs_done": "Signed in. Bots on {{name}} use it from now on.",
   "subs_failed": "The sign-in did not finish: {{error}}",

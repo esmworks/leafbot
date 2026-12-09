@@ -57,9 +57,12 @@ fn subscription(s: &Host, p: &Pal, x: &Subscription) -> El {
     let mut controls = vec![];
     if x.installed && x.sign_in.is_none() {
         let id = x.id.clone();
-        let label = if x.signed_in { t!("subs_sign_in_again") } else { t!("subs_sign_in") };
+        // Signed in, the button only offers another account, quietly, so a working login does not read as one that
+        // asks to be renewed.
+        let (label, variant) =
+            if x.signed_in { (t!("subs_use_other"), Variant::Ghost) } else { (t!("subs_sign_in"), Variant::Neutral) };
         controls.push(
-            button(p, &format!("subs-start-{}", x.id), label, Variant::Neutral, None, !busy)
+            button(p, &format!("subs-start-{}", x.id), label, variant, None, !busy)
                 .on_press(move |s: &mut Host| s.start_sign_in(id.clone())),
         );
     }
