@@ -28,10 +28,15 @@ esac
 # --no-sandbox: Chrome refuses to run as root otherwise, and this computer runs as root; the container is the bot's
 # sandbox. --enable-unsafe-swiftshader: there is no GPU, and without it pages (maps) get no WebGL at all. The crash
 # bubble flags keep the offer to restore pages away after the computer was stopped mid-browse.
+# --disable-blink-features=AutomationControlled: with the DevTools port in use Chrome reports navigator.webdriver = true,
+# which bot guards (Akamai, Cloudflare and the like) read as a program and answer by refusing the page.
+# --disable-features=TLSTrustAnchorIDs: keeps the TLS handshake Google Chrome's own should the browser here ever be a
+# Chromium build, which adds an extension no Chrome sends and the same guards refuse.
 # shellcheck disable=SC2086
 setsid google-chrome-stable --user-data-dir="$profile" --no-first-run --no-default-browser-check \
   --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
   --no-sandbox --disable-dev-shm-usage --enable-unsafe-swiftshader \
+  --disable-blink-features=AutomationControlled --disable-features=TLSTrustAnchorIDs \
   --hide-crash-restore-bubble --disable-session-crashed-bubble --start-maximized $lang \
   ${url:+"$url"} >>/run/orb/chrome.log 2>&1 </dev/null &
 

@@ -41,6 +41,7 @@ pub(crate) fn top(s: &Host, p: &Pal) -> Vec<El> {
     crate::chat_menu::log_dialog(s, p);
     crate::keys::dialog(s, p);
     crate::new_bot::dialog(s, p);
+    crate::space_pick::dialog(s, p);
     // Last, so a box that asks over another box is the one in front.
     asking(s, p);
     let mut out = LAYER.with(|l| std::mem::take(&mut *l.borrow_mut()));
@@ -100,6 +101,8 @@ pub(crate) enum YesFor {
     MoveBot(String, Option<String>),
     /// Leave a team space.
     LeaveSpace(String),
+    /// Make one's own folder a team space.
+    FolderToSpace(String),
     DeleteRoutine(String),
     /// A routine's outside address, made anew so the old one stops working.
     RenewWebhook(String),
@@ -365,6 +368,7 @@ impl Host {
         match then {
             YesFor::MoveBot(bot, to) => self.move_to(bot, to),
             YesFor::LeaveSpace(id) => self.leave_space(id),
+            YesFor::FolderToSpace(id) => self.folder_to_space(id),
             YesFor::DeleteGroup(id) => self.act(async move {
                 api.delete_group(&id).await?;
                 Ok(Loaded::GroupGone(id))
@@ -563,6 +567,10 @@ fn group_menu(s: &Host, m: Menu, at: usize) -> Menu {
             .disabled(!unread)
             .on_select(move |s: &mut Host| s.mark_read(&bots)),
     );
+    if s.manages() {
+        let i = id.clone();
+        m = m.item(item(t!("spaces_convert"), &shell::USERS).on_select(move |s: &mut Host| s.ask_folder_to_space(i.clone())));
+    }
     let (up, down) = (id.clone(), id.clone());
     m = m
         .item(
@@ -711,7 +719,7 @@ fn toast(s: &Host, p: &Pal) -> Option<El> {
 }
 
 /// `--open menu:bot:<name>`, `menu:bot-move:<name>`, `menu:group:<name>`, `menu:list`, `search:<words>`,
-/// `unread`, `name:<bot>`, `delete:<folder>` and `toast:<bot>`: a surface opened at start, for headless checks.
+/// `unread`, `name:<bot>`, `delete:<folder>`, `space-pick:<space>` and `toast:<bot>`: a surface opened at start, for headless checks.
 pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
     let bot = |s: &Host, name: &str| s.store.bots().iter().find(|b| b.name == name).map(|b| b.id.clone());
     let group = |s: &Host, name: &str| s.store.groups().iter().find(|g| g.name == name).map(|g| g.id.clone());
@@ -807,6 +815,11 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
                     yes: t!("ui_delete"),
                     then: YesFor::DeleteGroup(id),
                 });
+            }
+        }
+        "space-pick" => {
+            if let Some(id) = group(s, arg) {
+                s.open_space_pick(id);
             }
         }
         "toast" => {
