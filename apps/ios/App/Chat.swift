@@ -81,9 +81,14 @@ struct ChatView: View {
         .background {
             ZStack(alignment: .top) {
                 Palette.background
-                if let tintHex { BotGlow(hex: tintHex, full: isEmpty, barBottom: barBottom) }
+                if let tintHex, isEmpty { BotGlow(hex: tintHex, full: true, barBottom: barBottom) }
             }
             .ignoresSafeArea()
+        }
+        // Among messages the colour lies over them under the bar. Behind them, a long answer under the bar hid it
+        // while the chat slid in, and it showed only once the system's soft edge came on at the end of the slide.
+        .overlay(alignment: .top) {
+            if let tintHex, !isEmpty { BotGlow(hex: tintHex, full: false, barBottom: barBottom).ignoresSafeArea() }
         }
         // The chat's content starts where the bar ends, which is where the bot's colour fades out.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barBottom = $0 }
