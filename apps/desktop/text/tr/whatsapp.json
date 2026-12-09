@@ -41,7 +41,7 @@
   "whatsapp_search_label": "Ara",
   "whatsapp_search_placeholder": "Ad ya da numara",
   "whatsapp_chats_title": "Sohbetler",
-  "whatsapp_chats_hint": "Burada okunan bir sohbetten rutin başlatılabilir; botlar onu WhatsApp araçlarıyla okuyabilir.",
+  "whatsapp_chats_hint": "Burada okunan bir sohbetten rutin başlatılabilir; botlar onu WhatsApp araçlarıyla okuyabilir. Grup adları hesap WhatsApp'a bağlanırken gelir; Yenile onları değiştirmez.",
   "whatsapp_chats_none": "Henüz sohbet yok. Sohbetler insanlar yazdıkça, hesabın grupları ise bağlanınca görünür.",
   "whatsapp_group": "Grup",
   "whatsapp_chat_read": "Okunuyor",

@@ -32,6 +32,12 @@ struct Fake {
     stopped: usize,
     /// Every message sent: the chat and the words.
     sent: Vec<(String, String)>,
+    /// The groups the list gives, when not the one group every test has.
+    groups: Vec<(String, Option<String>)>,
+    /// What a group says its subject is when asked; a group not here refuses.
+    subjects: std::collections::HashMap<String, String>,
+    /// The groups asked their subject, in order.
+    asked: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -62,7 +68,14 @@ impl Session for FakeSession {
     }
 
     async fn groups(&self) -> anyhow::Result<Vec<(String, Option<String>)>> {
-        Ok(vec![(GROUP.into(), Some("Tahsilat".into()))])
+        let f = self.0.lock().unwrap();
+        Ok(if f.groups.is_empty() { vec![(GROUP.into(), Some("Tahsilat".into()))] } else { f.groups.clone() })
+    }
+
+    async fn group_subject(&self, chat: &str) -> anyhow::Result<Option<String>> {
+        let mut f = self.0.lock().unwrap();
+        f.asked.push(chat.to_owned());
+        f.subjects.get(chat).map(|s| Some(s.clone())).ok_or_else(|| anyhow::anyhow!("rate-overlimit"))
     }
 
     async fn send_text(&self, chat: &str, text: &str) -> anyhow::Result<String> {
@@ -995,5 +1008,53 @@ async fn the_answer_to_a_message_sent_is_read() {
     assert!(kept(&s, &link, aside).await.is_empty());
     take(&s, &link, incoming("905550001122", "O1", "Başka", "Merhaba", server::now_ms())).await;
     assert!(kept(&s, &link, "905550001122").await.is_empty());
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_group_the_list_leaves_unnamed_is_asked_its_name_a_few_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    let link = connected(&s, &fake).await;
+    for _ in 0..200 {
+        if chats(&s, &link).await.chats.iter().any(|c| c.chat == GROUP) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (blank, named, refuses, after) = ("120363000000000002@g.us", "120363000000000003@g.us", "120363000000000004@g.us", "120363000000000005@g.us");
+    // A name kept empty before is no name.
+    let db = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("openrustbot.sqlite")).busy_timeout(Duration::from_secs(5)))
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO whatsapp_chats (link, chat, group_chat, name) VALUES (?, ?, 1, '')").bind(&link).bind(blank).execute(&db).await.unwrap();
+    db.close().await;
+    {
+        let mut f = fake.0.lock().unwrap();
+        f.groups = vec![(GROUP.into(), Some("Tahsilat".into())), (blank.into(), Some("  ".into())), (named.into(), None), (refuses.into(), None), (after.into(), None)];
+        f.subjects.insert(blank.into(), " Satış ".into());
+        f.subjects.insert(named.into(), "Depo".into());
+    }
+    let session = FakeSession(fake.0.clone());
+    server::whatsapp::chats::learn_groups(&s.app, &link, &session).await;
+    let name = |list: &WhatsAppChats, chat: &str| list.chats.iter().find(|c| c.chat == chat).unwrap().name.clone();
+    let list = chats(&s, &link).await;
+    assert_eq!(name(&list, blank).as_deref(), Some("Satış"));
+    assert_eq!(name(&list, named).as_deref(), Some("Depo"));
+    assert_eq!(name(&list, refuses), None);
+    assert_eq!(name(&list, after), None);
+    // The first refusal ends the asking.
+    assert_eq!(fake.0.lock().unwrap().asked, vec![blank.to_owned(), named.to_owned(), refuses.to_owned()]);
+
+    // Next time only the groups still without a name are asked.
+    fake.0.lock().unwrap().asked.clear();
+    server::whatsapp::chats::learn_groups(&s.app, &link, &session).await;
+    assert_eq!(fake.0.lock().unwrap().asked, vec![refuses.to_owned()]);
+
+    // A search finds what was written, `_` and `%` too.
+    let found: WhatsAppChats = serde_json::from_str(&s.http("GET", &format!("/api/whatsapp/links/{link}/chats?q=Sat%25"), None, &[]).await.1).unwrap();
+    assert!(found.chats.is_empty(), "{:?}", found.chats);
     s.shutdown().await;
 }

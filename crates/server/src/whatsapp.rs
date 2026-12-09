@@ -106,8 +106,11 @@ pub type Fetch = Box<dyn FnOnce() -> futures_util::future::BoxFuture<'static, an
 pub trait Session: Send + Sync {
     /// The linked account's number and the name it goes by, once known.
     fn me(&self) -> (Option<String>, Option<String>);
-    /// The groups the account is in: each one's address and subject.
+    /// The groups the account is in: each one's address and subject, as one list gives them (it may leave a subject
+    /// out).
     async fn groups(&self) -> anyhow::Result<Vec<(String, Option<String>)>>;
+    /// A group's subject, asked of the group itself: one query to WhatsApp, which limits how fast a device asks.
+    async fn group_subject(&self, chat: &str) -> anyhow::Result<Option<String>>;
     /// Sends words to a chat (a number's digits or an address), giving back WhatsApp's id of the message.
     async fn send_text(&self, chat: &str, text: &str) -> anyhow::Result<String>;
     /// Asks WhatsApp to take the device off the account, then stops.
