@@ -35,6 +35,7 @@ pub mod contact_details;
 pub mod apps;
 pub mod db;
 pub mod db_seal;
+mod browser_exit;
 mod browser_profiles;
 mod browser_sync;
 mod exit_link;
@@ -226,7 +227,7 @@ pub struct App {
     /// The computers bots have been given, as far as this server knows them.
     pub computers: computer::Computers,
     /// The computers people offer as the way out for their bots' browsers.
-    pub exits: exit_link::Exits,
+    pub exits: Arc<exit_link::Exits>,
     /// The sign-ins the bots on one browser profile share (see `browser_sync`).
     pub jars: browser_sync::Jars,
     /// How much of the Claude subscription's usage limits is used, as last heard.

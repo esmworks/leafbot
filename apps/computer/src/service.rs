@@ -3,7 +3,7 @@
 //! volume and environment), so it is started again after this service restarts; its files are its volume's folder.
 
 use crate::args::{self, Command, ExecArgs, RunArgs};
-use crate::exit::{self, Door};
+use crate::exit;
 use crate::sandbox::{self, Sandbox};
 use crate::wire;
 use serde::{Deserialize, Serialize};
@@ -125,7 +125,7 @@ impl Service {
             env.retain(|(k, _)| k != "TZ");
             env.push(("TZ".to_owned(), zone));
         }
-        let door = Door::open(name, self.server_door.clone()).await;
+        let door = exit::door(name, self.server_door.clone()).await;
         if let Some(door) = &door {
             env.push((exit::PROXY_ENV.to_owned(), door.address()));
         }

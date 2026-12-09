@@ -8,6 +8,7 @@
 //! from instead of filling memory with frames waiting to go out.
 
 pub mod public;
+pub mod socks;
 
 use std::collections::HashMap;
 use std::future::Future;

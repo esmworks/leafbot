@@ -11,6 +11,7 @@ name = "openrustbot-computer"
 path = "src/main.rs"
 
 [dependencies]
+egress.workspace = true
 tokio = { workspace = true, features = ["io-std"] }
 anyhow.workspace = true
 serde.workspace = true

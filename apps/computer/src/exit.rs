@@ -6,133 +6,35 @@
 //! did before.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use egress::socks::{Ask, REFUSED, TIMED_OUT, Way};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream, UnixStream};
-use tokio::task::JoinHandle;
+use tokio::net::UnixStream;
+
+pub use egress::socks::Door;
 
 /// The variable that tells a computer's browser where its proxy is.
 pub const PROXY_ENV: &str = "ORB_BROWSER_PROXY";
 
-const HANDSHAKE: Duration = Duration::from_secs(10);
 /// The server waits up to half a minute for the owner's computer to connect.
 const ASK: Duration = Duration::from_secs(35);
-const CONNECT: Duration = Duration::from_secs(20);
 
-/// SOCKS5 replies.
-const OK: u8 = 0;
-const UNREACHABLE: u8 = 4;
-const REFUSED: u8 = 5;
-const TIMED_OUT: u8 = 6;
-const BAD_COMMAND: u8 = 7;
-const BAD_ADDRESS: u8 = 8;
-
-/// A computer's proxy, open while the computer runs.
-pub struct Door {
-    pub port: u16,
-    task: JoinHandle<()>,
-}
-
-impl Drop for Door {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-impl Door {
-    /// Opens the proxy of the computer `name`, asking the server through `server`. None when no port could be had:
-    /// the computer's browser then goes out from here directly.
-    pub async fn open(name: &str, server: Option<PathBuf>) -> Option<Door> {
-        let listener = TcpListener::bind("127.0.0.1:0").await.ok()?;
-        let port = listener.local_addr().ok()?.port();
-        let name = name.to_owned();
-        let task = tokio::spawn(async move {
-            loop {
-                let Ok((client, _)) = listener.accept().await else {
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                    continue;
-                };
-                let (name, server) = (name.clone(), server.clone());
-                tokio::spawn(async move { carry(client, &name, server.as_deref()).await });
+/// Opens the proxy of the computer `name`, asking the server through `server`. None when no port could be had: the
+/// computer's browser then goes out from here directly.
+pub async fn door(name: &str, server: Option<PathBuf>) -> Option<Door> {
+    let name = name.to_owned();
+    let ask: Ask = Arc::new(move |host, port| {
+        let (name, server) = (name.clone(), server.clone());
+        Box::pin(async move {
+            match server {
+                Some(server) => ask_server(&server, &name, &host, port).await,
+                None => Way::Here,
             }
-        });
-        Some(Door { port, task })
-    }
-
-    pub fn address(&self) -> String {
-        format!("socks5://127.0.0.1:{}", self.port)
-    }
-}
-
-fn reply(code: u8) -> [u8; 10] {
-    [5, code, 0, 1, 0, 0, 0, 0, 0, 0]
-}
-
-/// Greets a SOCKS5 client without sign-in and reads where it wants to connect; only CONNECT is served. None when the
-/// client was refused and told so.
-async fn greet<S: AsyncReadExt + AsyncWriteExt + Unpin>(s: &mut S) -> std::io::Result<Option<(String, u16)>> {
-    let mut head = [0u8; 2];
-    s.read_exact(&mut head).await?;
-    let [version, count] = head;
-    if version != 5 {
-        return Err(std::io::Error::other("not SOCKS5"));
-    }
-    let mut methods = vec![0u8; count as usize];
-    s.read_exact(&mut methods).await?;
-    if !methods.contains(&0) {
-        s.write_all(&[5, 0xff]).await?;
-        return Ok(None);
-    }
-    s.write_all(&[5, 0]).await?;
-    let mut request = [0u8; 4];
-    s.read_exact(&mut request).await?;
-    let [version, command, _, kind] = request;
-    if version != 5 {
-        return Err(std::io::Error::other("not SOCKS5"));
-    }
-    let host = match kind {
-        1 => {
-            let mut a = [0u8; 4];
-            s.read_exact(&mut a).await?;
-            std::net::Ipv4Addr::from(a).to_string()
-        }
-        3 => {
-            let len = s.read_u8().await?;
-            let mut name = vec![0u8; len as usize];
-            s.read_exact(&mut name).await?;
-            String::from_utf8_lossy(&name).into_owned()
-        }
-        4 => {
-            let mut a = [0u8; 16];
-            s.read_exact(&mut a).await?;
-            std::net::Ipv6Addr::from(a).to_string()
-        }
-        _ => {
-            s.write_all(&reply(BAD_ADDRESS)).await?;
-            return Ok(None);
-        }
-    };
-    let port = s.read_u16().await?;
-    if command != 1 {
-        s.write_all(&reply(BAD_COMMAND)).await?;
-        return Ok(None);
-    }
-    if host.is_empty() || port == 0 {
-        s.write_all(&reply(BAD_ADDRESS)).await?;
-        return Ok(None);
-    }
-    Ok(Some((host, port)))
-}
-
-/// What the server said about one connection.
-enum Through {
-    /// It carries the connection through the owner's computer.
-    Owner(UnixStream),
-    /// The owner's computer will not carry it, or there is none: it leaves from here.
-    Here,
-    /// The owner's computer tried and could not connect; that answer is the browser's.
-    Failed(u8),
+        })
+    });
+    Door::open(ask).await
 }
 
 /// The time zone the server gives computer `name` as it starts (that of its owner's computer while that is the way out);
@@ -153,7 +55,9 @@ pub async fn zone(server: &Path, name: &str) -> Option<String> {
     tokio::time::timeout(Duration::from_secs(3), asked).await.ok().flatten()
 }
 
-async fn ask_server(server: &Path, name: &str, host: &str, port: u16) -> Through {
+/// Asks the server where one connection goes: through the owner's computer (`ok`, the bytes after it), failed there
+/// (`timeout`, `failed`), or from here (any other answer, or none).
+async fn ask_server(server: &Path, name: &str, host: &str, port: u16) -> Way {
     let asked = async {
         let mut s = UnixStream::connect(server).await.ok()?;
         let line = serde_json::json!({ "computer": name, "host": host, "port": port }).to_string() + "\n";
@@ -168,51 +72,20 @@ async fn ask_server(server: &Path, name: &str, host: &str, port: u16) -> Through
             answer.push(b);
         }
         Some(match answer.as_slice() {
-            b"ok" => Through::Owner(s),
-            b"timeout" => Through::Failed(TIMED_OUT),
-            b"failed" => Through::Failed(REFUSED),
-            _ => Through::Here,
+            b"ok" => Way::Through(Box::new(s)),
+            b"timeout" => Way::Failed(TIMED_OUT),
+            b"failed" => Way::Failed(REFUSED),
+            _ => Way::Here,
         })
     };
-    tokio::time::timeout(ASK, asked).await.ok().flatten().unwrap_or(Through::Here)
-}
-
-async fn carry(mut client: TcpStream, name: &str, server: Option<&Path>) {
-    let Ok(Ok(Some((host, port)))) = tokio::time::timeout(HANDSHAKE, greet(&mut client)).await else { return };
-    let through = match server {
-        Some(server) => ask_server(server, name, &host, port).await,
-        None => Through::Here,
-    };
-    match through {
-        Through::Owner(mut up) => {
-            if client.write_all(&reply(OK)).await.is_ok() {
-                let _ = tokio::io::copy_bidirectional(&mut client, &mut up).await;
-            }
-        }
-        Through::Failed(code) => {
-            let _ = client.write_all(&reply(code)).await;
-        }
-        Through::Here => match tokio::time::timeout(CONNECT, TcpStream::connect((host.as_str(), port))).await {
-            Ok(Ok(mut up)) => {
-                if client.write_all(&reply(OK)).await.is_ok() {
-                    let _ = tokio::io::copy_bidirectional(&mut client, &mut up).await;
-                }
-            }
-            Ok(Err(e)) => {
-                let code = if e.kind() == std::io::ErrorKind::ConnectionRefused { REFUSED } else if e.kind() == std::io::ErrorKind::TimedOut { TIMED_OUT } else { UNREACHABLE };
-                let _ = client.write_all(&reply(code)).await;
-            }
-            Err(_) => {
-                let _ = client.write_all(&reply(TIMED_OUT)).await;
-            }
-        },
-    }
+    tokio::time::timeout(ASK, asked).await.ok().flatten().unwrap_or(Way::Here)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::net::UnixListener;
+    use egress::socks::OK;
+    use tokio::net::{TcpListener, TcpStream, UnixListener};
 
     async fn echo_upper() -> u16 {
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -253,7 +126,7 @@ mod tests {
     #[tokio::test]
     async fn without_the_server_a_connection_leaves_from_here() {
         let port = echo_upper().await;
-        let door = Door::open("openrustbot-b", Some(PathBuf::from("/nonexistent/egress"))).await.unwrap();
+        let door = door("openrustbot-b", Some(PathBuf::from("/nonexistent/egress"))).await.unwrap();
         assert_eq!(through(&door, port).await, b"HELLO");
     }
 
@@ -280,7 +153,7 @@ mod tests {
             s.read_exact(&mut buf).await.unwrap();
             s.write_all(b"OWNER").await.unwrap();
         });
-        let door = Door::open("openrustbot-b", Some(path)).await.unwrap();
+        let door = door("openrustbot-b", Some(path)).await.unwrap();
         assert_eq!(through(&door, 9).await, b"OWNER");
     }
 
@@ -295,7 +168,7 @@ mod tests {
                 let _ = s.write_all(b"unavailable\n").await;
             }
         });
-        let door = Door::open("openrustbot-b", Some(path)).await.unwrap();
+        let door = door("openrustbot-b", Some(path)).await.unwrap();
         assert_eq!(through(&door, port).await, b"HELLO");
     }
 

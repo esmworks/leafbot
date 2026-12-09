@@ -2521,6 +2521,7 @@ name = "openrustbot-computer"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "egress",
  "serde",
  "serde_json",
  "tempfile",

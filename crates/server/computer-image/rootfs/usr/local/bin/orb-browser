@@ -50,12 +50,24 @@ esac
 # when they offer it (some sites refuse a data centre's address outright) and from the server otherwise. Used only when
 # it answers, so a proxy that is not there never leaves the browser without the web. WebRTC is kept to the proxy too,
 # or a page would still see the server's address over UDP.
+answers() { curl -s -m 1 -o /dev/null "telnet://127.0.0.1:$1" </dev/null 2>/dev/null || [ $? -eq 28 ]; }
+# ORB_EXIT_SOCKET: the same way out where the server drives Docker itself. The server gives this computer alone a
+# socket of its own, reached here from a port socat keeps open, and only while the server answers on it.
+if [ -z "${ORB_BROWSER_PROXY:-}" ] && [ -S "${ORB_EXIT_SOCKET:-}" ] && socat -u OPEN:/dev/null "UNIX-CONNECT:$ORB_EXIT_SOCKET" 2>/dev/null; then
+  if ! answers 1080; then
+    setsid socat TCP-LISTEN:1080,bind=127.0.0.1,fork,reuseaddr "UNIX-CONNECT:$ORB_EXIT_SOCKET" >/dev/null 2>&1 </dev/null &
+    for _ in 1 2 3 4 5 6 7 8 9 10; do answers 1080 && break; sleep 0.1; done
+  fi
+  ORB_BROWSER_PROXY=socks5://127.0.0.1:1080
+  # The server carries only the public web this way; addresses on the network, given as such, go from here as before.
+  bypass="--proxy-bypass-list=10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;169.254.0.0/16;fc00::/7;fe80::/10"
+fi
 proxy=
 case "${ORB_BROWSER_PROXY:-}" in
   socks5://127.0.0.1:*)
     port=${ORB_BROWSER_PROXY##*:}
-    if curl -s -m 1 -o /dev/null "telnet://127.0.0.1:$port" </dev/null 2>/dev/null || [ $? -eq 28 ]; then
-      proxy="--proxy-server=$ORB_BROWSER_PROXY --force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+    if answers "$port"; then
+      proxy="--proxy-server=$ORB_BROWSER_PROXY --force-webrtc-ip-handling-policy=disable_non_proxied_udp ${bypass:-}"
     fi ;;
 esac
 # --no-sandbox: Chrome refuses to run as root otherwise, and this computer runs as root; the container is the bot's
