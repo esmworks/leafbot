@@ -97,9 +97,8 @@ struct BotList: View {
                 Button(String(localized: "Always")) { mute(bot, until: nil) }
             }
         }
-        if isMine(bot) {
-            Button(String(localized: "Bot settings"), systemImage: "gearshape") { show(.editBot(bot.id)) }
-        }
+        // Open to everyone the bot is shown to, as on the desktop: someone who may not change it reads it there.
+        Button(String(localized: "Bot settings"), systemImage: "gearshape") { show(.editBot(bot.id)) }
     }
 
     func mute(_ bot: Bot, for seconds: TimeInterval) { mute(bot, until: Date().addingTimeInterval(seconds)) }

@@ -130,8 +130,9 @@ struct FollowUpsSection: View {
                 }
             }
         }
-        // Read quietly: a bot that is someone else's has none to show.
-        .task(id: bot) { list = (try? await api.followUps(bot: bot)) ?? [] }
+        // Read quietly: the server shows a bot's follow-ups to its owner alone, and for anyone else the section stays
+        // away rather than saying there are none.
+        .task(id: bot) { list = try? await api.followUps(bot: bot) }
     }
 
     func drop(_ id: String) {
@@ -169,7 +170,8 @@ struct TablesSection: View {
                 }
             }
         }
-        .task(id: bot) { list = (try? await api.tables(bot: bot)) ?? [] }
+        // Read quietly, as the follow-ups are: someone the server shows no tables to has no section.
+        .task(id: bot) { list = try? await api.tables(bot: bot) }
         .sheet(item: $opened) { t in
             TableSheet(api: api, table: t) { list = list?.filter { $0.id != t.id } }
         }
