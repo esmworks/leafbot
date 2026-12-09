@@ -155,7 +155,5 @@
   "settings_words_usage": "расходы стоимость цена доллар лимит токен модель счёт часовой пояс",
   "settings_words_vault": "ключ api секрет пароль личное",
   "settings_you_tag": "вы",
-  "settings_zoom": "Размер интерфейса",
-  "settings_zoom_hint": "Масштабирует всё приложение на этом устройстве.",
   "settings_zoom_percent": "{{value}}%"
 }

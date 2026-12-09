@@ -39,6 +39,8 @@ mod computer;
 mod plan_meter;
 mod key_ceremony;
 mod keys;
+mod general;
+mod login_item;
 mod home_exit;
 mod connect;
 mod vault_import;
@@ -2465,6 +2467,13 @@ fn main() {
                 shell::follow_pointer(None);
             }
         });
+    // Started at sign-in, the app waits in the menu bar without its window, as it does after the window is closed.
+    if !headless {
+        if login_item::started_at_login() {
+            app = app.window_options(rune::WindowOptions { visible: false, ..Default::default() });
+        }
+        login_item::refresh();
+    }
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
     let mut _tray = None;
     if !headless {

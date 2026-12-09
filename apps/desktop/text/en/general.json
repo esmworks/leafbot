@@ -1,0 +1,14 @@
+{
+  "general_advanced": "Advanced",
+  "general_advanced_hint": "How chats and the list are laid out. Most people never need to change these.",
+  "general_clock": "Time",
+  "general_login": "Start with the computer",
+  "general_login_failed": "The setting could not be changed: {{error}}",
+  "general_login_hint": "Leaf Bot starts by itself when you sign in to this computer, so routines and notifications work without opening it.",
+  "general_size": "Text size",
+  "general_size_hint": "Makes the words and buttons bigger or smaller on this device.",
+  "general_start": "This computer",
+  "general_zone": "Time zone",
+  "general_zone_here": "{{zone}} (this computer)",
+  "general_zone_hint": "Routines and bots keep this time. It is the same for everyone on the server."
+}

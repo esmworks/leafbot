@@ -75,6 +75,5 @@
   "usage_unpriced_of.one": "{{count}} منه تكلفته غير معروفة",
   "usage_unpriced_of.other": "{{count}} منها تكلفتها غير معروفة",
   "usage_unpriced_of.two": "{{count}} منهما تكلفتهما غير معروفة",
-  "usage_unpriced_of.zero": "{{count}} منها تكلفتها غير معروفة",
-  "usage_zone": "المنطقة الزمنية (مثل Europe/Istanbul)"
+  "usage_unpriced_of.zero": "{{count}} منها تكلفتها غير معروفة"
 }

@@ -153,7 +153,5 @@
   "settings_words_usage": "gasto coste precio dólar límite token modelo factura zona horaria",
   "settings_words_vault": "clave api secreto contraseña privado",
   "settings_you_tag": "tú",
-  "settings_zoom": "Tamaño de la interfaz",
-  "settings_zoom_hint": "Escala toda la aplicación en este dispositivo.",
   "settings_zoom_percent": "{{value}} %"
 }

@@ -59,6 +59,5 @@
   "usage_unpriced_of.few": "{{count}} z nich ma nieznany koszt",
   "usage_unpriced_of.many": "{{count}} z nich ma nieznany koszt",
   "usage_unpriced_of.one": "{{count}} z nich ma nieznany koszt",
-  "usage_unpriced_of.other": "{{count}} z nich ma nieznany koszt",
-  "usage_zone": "Strefa czasowa (np. Europe/Istanbul)"
+  "usage_unpriced_of.other": "{{count}} z nich ma nieznany koszt"
 }

@@ -213,7 +213,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
     }
     let sections = match f.tab {
         Tab::Profile => profile(s, p),
-        Tab::General => general(s, p),
+        Tab::General => crate::general::view(s, p),
         // The subscriptions and the Claude accounts are how bots reach their models too, so they sit with the
         // providers, under the model choices that use them.
         Tab::Providers => crate::defaults::cards(s, p)
@@ -390,133 +390,6 @@ fn profile(s: &Host, p: &Pal) -> Vec<El> {
             item(p, "profile-bots", None, t!("settings_profile_bots"), None, vec![value(p, plural!("settings_bots_count", mine))]),
         ],
     )]
-}
-
-fn general(s: &Host, p: &Pal) -> Vec<El> {
-    use crate::prefs::{ChatWidth, Density, SendKey, ZOOMS};
-    let themes = [t!("settings_theme_system"), t!("settings_theme_light"), t!("settings_theme_dark")];
-    let widths = [t!("settings_width_reading"), t!("settings_width_wide"), t!("settings_width_full")];
-    let densities = [t!("settings_density_last"), t!("settings_density_compact")];
-    let send_keys = [t!("settings_send_enter"), t!("settings_send_mod")];
-    let theme = if s.follow_system {
-        0
-    } else if s.dark {
-        2
-    } else {
-        1
-    };
-    let prefs = s.prefs;
-    let zooms: Vec<String> = ZOOMS.iter().map(|z| t!("settings_zoom_percent", value = (z * 100.0).round())).collect();
-    let zoom = ZOOMS.iter().position(|z| (z - prefs.zoom).abs() < 0.001).unwrap_or(3);
-    let theme = choose(s, p, "theme", t!("settings_theme"), &themes, label_at(&themes, theme), |s, chosen| {
-        if chosen == t!("settings_theme_system") {
-            s.follow_system_theme()
-        } else if chosen == t!("settings_theme_light") {
-            s.set_theme(false)
-        } else {
-            s.set_theme(true)
-        }
-    });
-    let width = choose(s, p, "chat-width", t!("settings_chat_width"), &widths, label_at(&widths, prefs.width as usize), |s, chosen| {
-        s.prefs.width = if chosen == t!("settings_width_wide") {
-            ChatWidth::Wide
-        } else if chosen == t!("settings_width_full") {
-            ChatWidth::Full
-        } else {
-            ChatWidth::Normal
-        };
-        s.save_prefs();
-    });
-    let density =
-        choose(s, p, "density", t!("settings_sidebar"), &densities, label_at(&densities, prefs.density as usize), |s, chosen| {
-            s.prefs.density = if chosen == t!("settings_density_compact") { Density::Compact } else { Density::Comfortable };
-            s.save_prefs();
-        });
-    let zoom = choose(s, p, "zoom", t!("settings_zoom"), &zooms, zooms.get(zoom).map_or("", String::as_str), |s, chosen| {
-        let percent = chosen.trim_matches(|c: char| !c.is_ascii_digit()).parse::<f32>().unwrap_or(100.0);
-        s.prefs.zoom = ZOOMS.iter().copied().find(|z| (z * 100.0).round() == percent).unwrap_or(1.0);
-        s.save_prefs();
-    });
-    let send = choose(s, p, "send-key", t!("settings_send"), &send_keys, label_at(&send_keys, prefs.send as usize), |s, chosen| {
-        s.prefs.send = if chosen == t!("settings_send_mod") { SendKey::Mod } else { SendKey::Enter };
-        s.save_prefs();
-    });
-    // The first choice follows the computer; the others are each language in its own name, so a person who cannot read
-    // the language now shown still finds theirs.
-    let mut languages: Vec<&str> = vec![t!("settings_language_system")];
-    languages.extend(crate::text::languages().iter().map(|l| l.label()));
-    let shown = match prefs.language {
-        None => label_at(&languages, 0),
-        Some(_) => crate::text::current().label(),
-    };
-    let language = choose(s, p, "language", t!("settings_language"), &languages, shown, |s, chosen| {
-        let picked = crate::text::languages().iter().find(|l| l.label() == chosen).map(|l| l.id());
-        s.set_language(picked);
-    });
-    let turn_views = [t!("settings_turns_answer"), t!("settings_turns_all")];
-    let turns = choose(s, p, "turns", t!("settings_turns_while"), &turn_views, label_at(&turn_views, prefs.all as usize), |s, chosen| {
-        s.prefs.all = chosen == t!("settings_turns_all");
-        s.save_prefs();
-        s.rebuild();
-    });
-    vec![
-        card(
-            p,
-            "general-look",
-            Some(t!("settings_look")),
-            None,
-            vec![
-                item(p, "language", None, t!("settings_language"), Some(t!("settings_language_hint").into()), vec![language]),
-                item(p, "theme", None, t!("settings_theme"), None, vec![theme]),
-                item(
-                    p,
-                    "chat-width",
-                    None,
-                    t!("settings_chat_width"),
-                    Some(t!("settings_chat_width_hint").into()),
-                    vec![width],
-                ),
-                item(
-                    p,
-                    "density",
-                    None,
-                    t!("settings_sidebar"),
-                    Some(t!("settings_sidebar_hint").into()),
-                    vec![density],
-                ),
-                item(
-                    p,
-                    "zoom",
-                    None,
-                    t!("settings_zoom"),
-                    Some(t!("settings_zoom_hint").into()),
-                    vec![zoom],
-                ),
-                item(
-                    p,
-                    "turns",
-                    None,
-                    t!("settings_turns"),
-                    Some(t!("settings_turns_hint").into()),
-                    vec![turns],
-                ),
-            ],
-        ),
-        card(
-            p,
-            "general-typing",
-            Some(t!("settings_typing")),
-            None,
-            vec![item(
-                p,
-                "send-key",
-                None,
-                t!("settings_send"),
-                Some(t!("settings_send_hint").into()),
-                vec![send],
-            )],
-        ),
-    ]
 }
 
 /// A list of choices in a field, open while `key` is the open one; picking one closes it and runs `pick`.
@@ -1185,7 +1058,7 @@ impl Host {
     }
 
     /// The look follows the computer's own light or dark setting from now on.
-    fn follow_system_theme(&mut self) {
+    pub(crate) fn follow_system_theme(&mut self) {
         self.follow_system = true;
         self.save_theme("system");
     }

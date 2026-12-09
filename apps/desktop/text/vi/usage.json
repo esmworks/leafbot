@@ -35,6 +35,5 @@
   "usage_tokens_thousand": "{{n}} N",
   "usage_turns.other": "{{count}} lượt",
   "usage_unpriced.other": "{{count}} chưa có chi phí",
-  "usage_unpriced_of.other": "{{count}} trong số đó chưa rõ chi phí",
-  "usage_zone": "Múi giờ (ví dụ Europe/Istanbul)"
+  "usage_unpriced_of.other": "{{count}} trong số đó chưa rõ chi phí"
 }

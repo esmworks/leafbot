@@ -35,6 +35,5 @@
   "usage_tokens_thousand": "{{n}} rb",
   "usage_turns.other": "{{count}} giliran",
   "usage_unpriced.other": "{{count}} tanpa biaya",
-  "usage_unpriced_of.other": "{{count}} di antaranya memiliki biaya yang tidak diketahui",
-  "usage_zone": "Zona waktu (mis. Europe/Istanbul)"
+  "usage_unpriced_of.other": "{{count}} di antaranya memiliki biaya yang tidak diketahui"
 }

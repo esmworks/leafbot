@@ -1,0 +1,14 @@
+{
+  "general_advanced": "Lanjutan",
+  "general_advanced_hint": "Tata letak obrolan dan daftar. Kebanyakan orang tidak perlu mengubahnya.",
+  "general_clock": "Waktu",
+  "general_login": "Mulai bersama komputer",
+  "general_login_failed": "Pengaturan tidak dapat diubah: {{error}}",
+  "general_login_hint": "Leaf Bot mulai sendiri saat Anda masuk ke komputer ini, sehingga rutinitas dan notifikasi berjalan tanpa perlu membukanya.",
+  "general_size": "Ukuran teks",
+  "general_size_hint": "Memperbesar atau memperkecil tulisan dan tombol di perangkat ini.",
+  "general_start": "Komputer ini",
+  "general_zone": "Zona waktu",
+  "general_zone_here": "{{zone}} (komputer ini)",
+  "general_zone_hint": "Rutinitas dan bot mengikuti waktu ini. Sama untuk semua orang di server."
+}
