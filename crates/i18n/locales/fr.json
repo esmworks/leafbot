@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "Seul le propriétaire change la façon dont la base de données est stockée.",
   "account_service_address": "Le service de comptes est une adresse http ou https.",
   "account_service_answer": "La réponse du service de comptes est illisible : {why}",
   "account_service_keys": "Les clés du service de comptes sont illisibles : {why}",

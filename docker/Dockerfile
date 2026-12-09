@@ -23,10 +23,11 @@ FROM debian:trixie-slim
 ARG DEBIAN_FRONTEND=noninteractive
 # The agents' shell tools: git, ripgrep and the usual commands a bot runs. Chromium is the bots' own browser (the
 # `browser_*` tools), with fonts that draw Turkish, other scripts and emoji on the pages it reads and shows. poppler
-# draws a PDF's pages for `pdf_read`, so a scanned page is read as a picture.
+# draws a PDF's pages for `pdf_read`, so a scanned page is read as a picture. libssl3t64 holds the libcrypto the
+# server's SQLCipher encrypts the database file with; named so it stays when curl no longer brings it.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
-       bash ca-certificates curl git less procps ripgrep tini unzip xz-utils poppler-utils \
+       bash ca-certificates curl git less procps ripgrep tini unzip xz-utils poppler-utils libssl3t64 \
        chromium fonts-liberation fonts-noto-color-emoji fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 # The server and the agents run as one user; the container is the boundary.

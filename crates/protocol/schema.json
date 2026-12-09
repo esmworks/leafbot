@@ -8035,6 +8035,34 @@
       ],
       "description": "`POST /api/vault/managers`: connects a manager. It is read once first; nothing is kept when that fails."
     },
+    "DatabaseEncryption": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean",
+          "description": "What the person wants; the server applies it when it next starts."
+        },
+        "encrypted": {
+          "type": "boolean",
+          "description": "How the file is stored now."
+        }
+      },
+      "required": [
+        "on",
+        "encrypted"
+      ]
+    },
+    "SetDatabaseEncryption": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ]
+    },
     "LeafbotUpload": {
       "type": "object",
       "properties": {

@@ -1761,6 +1761,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<NewApiDocument>();
     generator.subschema_for::<PasswordManagerList>();
     generator.subschema_for::<NewPasswordManager>();
+    generator.subschema_for::<DatabaseEncryption>();
+    generator.subschema_for::<SetDatabaseEncryption>();
     generator.subschema_for::<LeafbotUpload>();
     generator.subschema_for::<StartLeafbotImport>();
     generator.subschema_for::<LeafbotImport>();
@@ -1811,6 +1813,7 @@ pub mod contacts;
 pub mod payment;
 pub mod api_docs;
 pub mod password_managers;
+pub mod database;
 pub mod library;
 pub mod plan;
 pub mod spaces;
@@ -1821,6 +1824,7 @@ pub mod whatsapp;
 
 pub use ai_account::{AiAccount, DEFAULT_ACCOUNT, EditAiAccount, NewAiAccount};
 pub use contacts::{ContactDetails, ContactList, ContactParts, NewContactDetails};
+pub use database::{DatabaseEncryption, SetDatabaseEncryption};
 pub use password_managers::{NewPasswordManager, PasswordManager, PasswordManagerKind, PasswordManagerList, PasswordManagerProblem};
 pub use api_docs::{ApiDocument, ApiDocumentList, NewApiDocument};
 pub use payment::{CardBrand, CardProblem, CardProblemReason, NewPaymentCard, PaymentCard, PaymentCardList};

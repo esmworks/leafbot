@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "Только владелец меняет способ хранения базы данных.",
   "account_service_address": "Адрес сервиса аккаунтов — http или https.",
   "account_service_answer": "Не удалось прочитать ответ сервиса аккаунтов: {why}",
   "account_service_keys": "Не удалось прочитать ключи сервиса аккаунтов: {why}",

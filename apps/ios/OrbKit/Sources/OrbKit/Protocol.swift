@@ -5247,6 +5247,26 @@ public struct NewPasswordManager: Codable, Sendable, Equatable {
     }
 }
 
+public struct DatabaseEncryption: Codable, Sendable, Equatable {
+    /// What the person wants; the server applies it when it next starts.
+    public var on: Bool
+    /// How the file is stored now.
+    public var encrypted: Bool
+
+    public init(on: Bool, encrypted: Bool) {
+        self.on = on
+        self.encrypted = encrypted
+    }
+}
+
+public struct SetDatabaseEncryption: Codable, Sendable, Equatable {
+    public var on: Bool
+
+    public init(on: Bool) {
+        self.on = on
+    }
+}
+
 /// `PUT /api/import/leafbot/file`: a backup of the earlier Leaf Bot app, kept for the import that names it.
 public struct LeafbotUpload: Codable, Sendable, Equatable {
     public var upload: String

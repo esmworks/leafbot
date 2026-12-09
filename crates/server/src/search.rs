@@ -218,7 +218,7 @@ mod tests {
     #[tokio::test]
     async fn turkish_words_find_each_other_through_fts5() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut writer, read) = crate::db::open(dir.path()).await.unwrap();
+        let (mut writer, read) = crate::db::open(dir.path(), &[7; 32]).await.unwrap();
         for (id, text) in [("m1", "IŞIK açık mı?"), ("m2", "İstanbul'da güzel bir gün"), ("m3", "nothing here")] {
             sqlx::query("INSERT INTO messages_fts (folded, message) VALUES (?, ?)")
                 .bind(fold(text))

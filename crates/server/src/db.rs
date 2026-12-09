@@ -4,22 +4,18 @@
 //! writers and SQLite never answers `SQLITE_BUSY`. Reads use a small pool; WAL lets them run beside the writer.
 
 use rand::RngCore;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::{ConnectOptions, SqliteConnection, SqlitePool};
 use std::path::Path;
-use std::time::Duration;
 
 /// The database migrations this server knows; a backup from a server with more is refused.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
-pub async fn open(data_dir: &Path) -> anyhow::Result<(SqliteConnection, SqlitePool)> {
-    let options = SqliteConnectOptions::new()
-        .filename(data_dir.join("openrustbot.sqlite"))
-        .create_if_missing(true)
-        .journal_mode(SqliteJournalMode::Wal)
-        .synchronous(SqliteSynchronous::Normal)
-        .foreign_keys(true)
-        .busy_timeout(Duration::from_secs(5));
+/// Opens the database, encrypting or decrypting it first when the person changed that (see `db_seal`); `key` is
+/// the one the file is encrypted with.
+pub async fn open(data_dir: &Path, key: &[u8; 32]) -> anyhow::Result<(SqliteConnection, SqlitePool)> {
+    let key = crate::db_seal::prepare(data_dir, key).await?;
+    let options = crate::db_seal::server_options(data_dir, key.as_ref());
     let mut writer = options.clone().connect().await?;
     MIGRATOR.run(&mut writer).await?;
     let read = SqlitePoolOptions::new().max_connections(4).connect_with(options.read_only(true)).await?;

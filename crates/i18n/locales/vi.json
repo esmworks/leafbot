@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "Chỉ chủ sở hữu mới thay đổi cách lưu cơ sở dữ liệu.",
   "account_service_address": "Dịch vụ tài khoản là một địa chỉ http hoặc https.",
   "account_service_answer": "Không đọc được phản hồi của dịch vụ tài khoản: {why}",
   "account_service_keys": "Không đọc được khóa của dịch vụ tài khoản: {why}",

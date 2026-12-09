@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "Solo il proprietario cambia il modo in cui il database è memorizzato.",
   "account_service_address": "Il servizio account è un indirizzo http o https.",
   "account_service_answer": "La risposta del servizio account non può essere letta: {why}",
   "account_service_keys": "Le chiavi del servizio account non possono essere lette: {why}",

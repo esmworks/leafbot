@@ -34,6 +34,7 @@ pub mod connections;
 pub mod contact_details;
 pub mod apps;
 pub mod db;
+pub mod db_seal;
 mod browser_profiles;
 mod browser_sync;
 mod exit_link;
@@ -260,7 +261,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         None => db::access_key(&config.data_dir)?,
     };
     let secrets = secrets::Sealer::load(&config.data_dir, config.secret_key.as_deref())?;
-    let (writer, read) = db::open(&config.data_dir).await?;
+    let (writer, read) = db::open(&config.data_dir, secrets.database_key()).await?;
     let hub = hub::Hub::new(writer, read);
     let owner = hub.ensure_owner(matches!(config.engine, EngineChoice::Script)).await?;
     hub.load_owners().await?;

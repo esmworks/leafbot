@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "Nur der Eigentümer ändert, wie die Datenbank gespeichert wird.",
   "account_service_address": "Der Kontodienst ist eine http- oder https-Adresse.",
   "account_service_answer": "Die Antwort des Kontodiensts kann nicht gelesen werden: {why}",
   "account_service_keys": "Die Schlüssel des Kontodiensts können nicht gelesen werden: {why}",

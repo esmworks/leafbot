@@ -19,33 +19,57 @@ const FILE: &str = "secret-key";
 /// The first bytes of every sealed value: the format, so a later one can be told apart.
 const VERSION: &[u8] = b"s1";
 
-pub struct Sealer(Aes256Gcm);
+pub struct Sealer {
+    aead: Aes256Gcm,
+    /// The key the database file is encrypted with when the person turns that on, derived from the secret key.
+    database: [u8; 32],
+}
 
 impl Sealer {
     /// The key given, or the key file of the data folder, made when missing.
     pub fn load(data_dir: &Path, given: Option<&str>) -> anyhow::Result<Sealer> {
-        let b64 = base64::engine::general_purpose::STANDARD;
-        let text = match given {
-            Some(k) => k.trim().to_owned(),
+        match Self::read(data_dir, given)? {
+            Some(s) => Ok(s),
             None => {
-                let path = data_dir.join(FILE);
-                match std::fs::read_to_string(&path) {
-                    Ok(t) => t.trim().to_owned(),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        let mut bytes = [0u8; 32];
-                        rand::rng().fill_bytes(&mut bytes);
-                        let text = b64.encode(bytes);
-                        let mut f = engine::platform::create_private(&path)?;
-                        std::io::Write::write_all(&mut f, text.as_bytes())?;
-                        text
-                    }
-                    Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
-                }
+                let mut bytes = [0u8; 32];
+                rand::rng().fill_bytes(&mut bytes);
+                let text = base64::engine::general_purpose::STANDARD.encode(bytes);
+                let mut f = engine::platform::create_private(&data_dir.join(FILE))?;
+                std::io::Write::write_all(&mut f, text.as_bytes())?;
+                Self::from_text(&text)
             }
-        };
-        let bytes = b64.decode(&text).context("the secret key is not base64")?;
+        }
+    }
+
+    /// The key given, or the key file of the data folder; none when there is neither. Makes nothing, for the
+    /// commands that read a data folder (a backup, a restore) and must not leave a new key in it.
+    pub fn read(data_dir: &Path, given: Option<&str>) -> anyhow::Result<Option<Sealer>> {
+        if let Some(k) = given {
+            return Self::from_text(k).map(Some);
+        }
+        let path = data_dir.join(FILE);
+        match std::fs::read_to_string(&path) {
+            Ok(t) => Self::from_text(&t).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("read {}", path.display())),
+        }
+    }
+
+    fn from_text(text: &str) -> anyhow::Result<Sealer> {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(text.trim()).context("the secret key is not base64")?;
         anyhow::ensure!(bytes.len() == 32, "the secret key must be 32 bytes, not {}", bytes.len());
-        Ok(Sealer(Aes256Gcm::new_from_slice(&bytes).map_err(|_| anyhow::anyhow!("the secret key must be 32 bytes"))?))
+        let aead = Aes256Gcm::new_from_slice(&bytes).map_err(|_| anyhow::anyhow!("the secret key must be 32 bytes"))?;
+        // A key of its own, so the database's encryption and the sealed values never share one.
+        let mut database = [0u8; 32];
+        hkdf::Hkdf::<sha2::Sha256>::new(None, &bytes)
+            .expand(b"openrustbot database file", &mut database)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        Ok(Sealer { aead, database })
+    }
+
+    /// The key the database file is encrypted with (see `db_seal`).
+    pub fn database_key(&self) -> &[u8; 32] {
+        &self.database
     }
 
     /// `plain` sealed under a fresh nonce; `bound` names what it belongs to, and opening checks it.
@@ -54,7 +78,7 @@ impl Sealer {
         rand::rng().fill_bytes(&mut nonce);
         // AES-GCM refuses only a message beyond 2^36 bytes, which no stored value approaches.
         #[expect(clippy::expect_used, reason = "encryption fails only for a message beyond 2^36 bytes")]
-        let sealed = self.0.encrypt(&Nonce::from(nonce), Payload { msg: plain.as_bytes(), aad: bound }).expect("seal");
+        let sealed = self.aead.encrypt(&Nonce::from(nonce), Payload { msg: plain.as_bytes(), aad: bound }).expect("seal");
         [VERSION, &nonce, &sealed].concat()
     }
 
@@ -66,7 +90,7 @@ impl Sealer {
         }
         let (nonce, body) = rest.split_at(12);
         let nonce = Nonce::from(<[u8; 12]>::try_from(nonce).ok()?);
-        let plain = self.0.decrypt(&nonce, Payload { msg: body, aad: bound }).ok()?;
+        let plain = self.aead.decrypt(&nonce, Payload { msg: body, aad: bound }).ok()?;
         String::from_utf8(plain).ok()
     }
 }

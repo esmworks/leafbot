@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "Hanya pemilik yang mengubah cara basis data disimpan.",
   "account_service_address": "Layanan akun berupa alamat http atau https.",
   "account_service_answer": "Jawaban layanan akun tidak bisa dibaca: {why}",
   "account_service_keys": "Kunci layanan akun tidak bisa dibaca: {why}",

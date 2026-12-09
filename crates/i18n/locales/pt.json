@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "Só o proprietário muda a forma como a base de dados é guardada.",
   "account_service_address": "O serviço de contas tem um endereço http ou https.",
   "account_service_answer": "Não foi possível ler a resposta do serviço de contas: {why}",
   "account_service_keys": "Não foi possível ler as chaves do serviço de contas: {why}",

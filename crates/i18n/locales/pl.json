@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "Tylko właściciel zmienia sposób przechowywania bazy danych.",
   "account_service_address": "Usługa kont ma adres http lub https.",
   "account_service_answer": "Nie można odczytać odpowiedzi usługi kont: {why}",
   "account_service_keys": "Nie można odczytać kluczy usługi kont: {why}",

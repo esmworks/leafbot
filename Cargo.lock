@@ -3987,6 +3987,7 @@ dependencies = [
  "i18n",
  "jiff",
  "lettre",
+ "libsqlite3-sys",
  "openrustbot-account",
  "p256",
  "png",

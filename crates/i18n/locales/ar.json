@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "المالك وحده يغيّر طريقة حفظ قاعدة البيانات.",
   "account_service_address": "خدمة الحساب عنوان http أو https.",
   "account_service_answer": "تعذّرت قراءة رد خدمة الحساب: {why}",
   "account_service_keys": "تعذّرت قراءة مفاتيح خدمة الحساب: {why}",

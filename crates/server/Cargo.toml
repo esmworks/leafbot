@@ -55,6 +55,10 @@ rsa = "0.9"
 # Knows the public suffixes (co.uk, github.io) a site may not claim credentials for.
 psl = "2.1.273"
 # Links a person's WhatsApp as a linked device; its own SQLite store keeps the device's keys, one file per device.
+# SQLCipher in place of plain SQLite (the same library sqlx and the WhatsApp store already use, one copy for both): it
+# encrypts the whole database file when the person turns that on (`db_seal`). A file opened without a key works as
+# before. It encrypts with the system's crypto: CommonCrypto on Apple, libcrypto elsewhere.
+libsqlite3-sys = { version = "0.30", features = ["bundled-sqlcipher"] }
 whatsapp-rust = { version = "0.8", default-features = false, features = ["tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "sqlite-storage"] }
 
 [dev-dependencies]

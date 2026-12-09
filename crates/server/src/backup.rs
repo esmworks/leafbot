@@ -91,7 +91,8 @@ pub async fn backup(data_dir: &Path, out: &Path, seal: Seal) -> anyhow::Result<S
     // The snapshot sits beside the archive until it is packed, never in the data folder.
     let snapshot = tempfile::Builder::new().prefix(".openrustbot-snapshot").tempdir_in(&out_parent)?;
     let db_copy = snapshot.path().join(DB);
-    snapshot_db(&data_dir.join(DB), &db_copy).await?;
+    let key = crate::db_seal::folder_key(&data_dir)?;
+    snapshot_db(&data_dir.join(DB), &db_copy, key.as_ref()).await?;
 
     let out = out.to_owned();
     tokio::task::spawn_blocking(move || {
@@ -125,7 +126,7 @@ pub async fn verify(archive: &Path, password: Option<String>) -> anyhow::Result<
     let work = tempfile::Builder::new().prefix("openrustbot-verify").tempdir()?;
     let target = work.path().join("data");
     let manifest = unpack_checked(archive, password, &target).await?;
-    integrity_check(&target.join(DB)).await?;
+    integrity_check(&target).await?;
     Ok(manifest)
 }
 
@@ -151,7 +152,7 @@ pub async fn restore(archive: &Path, password: Option<String>, data_dir: &Path, 
         manifest.migrations,
         known_migrations
     );
-    integrity_check(&target.join(DB)).await?;
+    integrity_check(&target).await?;
     if in_place {
         for entry in std::fs::read_dir(&target)? {
             let entry = entry?;
@@ -183,10 +184,10 @@ pub fn check_password(p: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn snapshot_db(db: &Path, copy: &Path) -> anyhow::Result<()> {
+/// An encrypted database's copy is encrypted with the same key, so the archive holds no plain conversation either.
+async fn snapshot_db(db: &Path, copy: &Path, key: Option<&[u8; 32]>) -> anyhow::Result<()> {
     use sqlx::{ConnectOptions, Connection};
-    let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
-        .filename(db)
+    let mut conn = crate::db_seal::options(db, key)
         .create_if_missing(false)
         .busy_timeout(std::time::Duration::from_secs(30))
         .connect()
@@ -198,9 +199,11 @@ async fn snapshot_db(db: &Path, copy: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn integrity_check(db: &Path) -> anyhow::Result<()> {
+/// Checks the database of an unpacked data folder, with the folder's own secret key when it is encrypted.
+async fn integrity_check(data_dir: &Path) -> anyhow::Result<()> {
     use sqlx::{ConnectOptions, Connection};
-    let mut conn = sqlx::sqlite::SqliteConnectOptions::new().filename(db).read_only(true).connect().await?;
+    let key = crate::db_seal::folder_key(data_dir)?;
+    let mut conn = crate::db_seal::options(&data_dir.join(DB), key.as_ref()).read_only(true).connect().await?;
     let result: String = sqlx::query_scalar("PRAGMA integrity_check").fetch_one(&mut conn).await?;
     conn.close().await?;
     ensure!(result == "ok", "the database in the backup is damaged: {result}");

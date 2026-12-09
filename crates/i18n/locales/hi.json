@@ -1,4 +1,5 @@
 {
+  "database_owner_only": "डेटाबेस कैसे सहेजा जाता है, यह केवल स्वामी बदलता है।",
   "account_service_address": "अकाउंट सेवा का पता http या https होना चाहिए।",
   "account_service_answer": "अकाउंट सेवा का जवाब पढ़ा नहीं जा सकता: {why}",
   "account_service_keys": "अकाउंट सेवा की कुंजियाँ पढ़ी नहीं जा सकतीं: {why}",
