@@ -90,6 +90,7 @@ pub mod voice_settings;
 pub mod web_fetch;
 pub mod prices;
 pub mod telegram;
+pub mod whatsapp;
 pub mod chatapp;
 mod chatapp_in;
 mod chatapp_out;
@@ -189,6 +190,8 @@ pub struct App {
     pub prices: prices::Prices,
     /// The Telegram pollers and "typing" signs running now.
     pub telegram: telegram::Telegram,
+    /// The people's linked WhatsApp devices running now.
+    pub whatsapp: whatsapp::WhatsApp,
     /// The Slack, Discord and Teams links' listeners and "typing" signs running now.
     pub chatapps: chatapp::ChatApps,
     /// The remote MCP connections' sessions and sign-ins under way.
@@ -279,6 +282,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         models: Default::default(),
         prices,
         telegram: Default::default(),
+        whatsapp: Default::default(),
         chatapps: Default::default(),
         connections,
         locales: Default::default(),
@@ -320,6 +324,7 @@ pub async fn serve_on(
     let poller = access::spawn_poller(app.clone());
     let relay = relay_host::spawn(app.clone());
     let telegram = telegram::spawn(app.clone());
+    let whatsapp = whatsapp::spawn(app.clone());
     let chatapps = chatapp::spawn(app.clone());
     let notices = push::spawn(app.clone());
     let reaper = browser::spawn_reaper(app.clone());
@@ -343,6 +348,7 @@ pub async fn serve_on(
     let _ = poller.await;
     let _ = relay.await;
     let _ = telegram.await;
+    let _ = whatsapp.await;
     let _ = chatapps.await;
     let _ = notices.await;
     let _ = reaper.await;

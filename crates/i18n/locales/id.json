@@ -260,5 +260,6 @@
   "approval_remembered": "Diingat sebagai {rule}",
   "no_such_skill_suggestion": "Saran keterampilan tidak ditemukan.",
   "skill_exists": "Bot sudah punya keterampilan bernama {name}; beri nama lain untuk yang ini.",
-  "row_cell_count": "Satu baris tabel ini punya {count} sel, satu untuk tiap kolom."
+  "row_cell_count": "Satu baris tabel ini punya {count} sel, satu untuk tiap kolom.",
+  "whatsapp_phone": "Tulis nomor dengan kode negaranya, misalnya +90 532 123 45 67."
 }

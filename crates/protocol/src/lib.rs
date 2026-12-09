@@ -1751,6 +1751,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<LinkAccount>();
     generator.subschema_for::<LinkStatus>();
     generator.subschema_for::<BotShares>();
+    generator.subschema_for::<WhatsAppStatus>();
+    generator.subschema_for::<LinkWhatsApp>();
     let defs = generator.take_definitions(true);
     serde_json::json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs })
 }
@@ -1763,10 +1765,12 @@ pub mod plan;
 pub mod spaces;
 pub mod subscription;
 pub mod swift;
+pub mod whatsapp;
 
 pub use ai_account::{AiAccount, DEFAULT_ACCOUNT, EditAiAccount, NewAiAccount};
 pub use computer::{ComputerControl, ComputerPhase, ComputerState};
 pub use library::{Library, LibraryItem, LibraryKind};
+pub use whatsapp::{LinkWhatsApp, WhatsAppState, WhatsAppStatus};
 pub use spaces::{AnswerSpaceRequest, JoinState, Joined, SetSpaceMembers, SpaceKind};
 
 #[cfg(test)]

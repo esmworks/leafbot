@@ -9,6 +9,13 @@ start.
 
 ### Added
 
+- WhatsApp can be linked under Settings → WhatsApp, the way WhatsApp Web is: the server becomes one of the account's
+  linked devices once the phone scans the QR code shown, or once the pairing code shown for the number given is typed
+  on the phone. The link survives a restart, says when WhatsApp removed the device or the code was not used in time,
+  and a new link leaves the working device alone until the phone accepts the new one; unlinking takes the device off
+  the phone's list and deletes its keys. For now only the link is made: nothing is read, kept or sent, and the
+  device never shows the account online, which would keep the phone from notifying. It is an unofficial linked
+  device, so the account carries a small risk of being restricted.
 - Team spaces take bots from the person's own side of the list: a space's heading and an empty space show "Add
   bots", which lists the bots that may go there, says who will be able to talk with them, and moves the ones chosen.
   The owner and the admins can also turn a folder of their own into a team space, its bots with it; it starts secret,

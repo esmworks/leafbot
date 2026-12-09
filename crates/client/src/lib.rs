@@ -216,6 +216,21 @@ impl Api {
         self.call(self.http.patch(self.url("/api/memory")).json(change)).await
     }
 
+    /// The person's WhatsApp link.
+    pub async fn whatsapp(&self) -> anyhow::Result<protocol::WhatsAppStatus> {
+        self.call(self.http.get(self.url("/api/whatsapp"))).await
+    }
+
+    /// Starts linking a WhatsApp account; with a number a pairing code is shown too.
+    pub async fn link_whatsapp(&self, link: &protocol::LinkWhatsApp) -> anyhow::Result<protocol::WhatsAppStatus> {
+        self.call(self.http.post(self.url("/api/whatsapp/link")).json(link)).await
+    }
+
+    /// Takes the device off the person's WhatsApp.
+    pub async fn unlink_whatsapp(&self) -> anyhow::Result<protocol::WhatsAppStatus> {
+        self.call(self.http.delete(self.url("/api/whatsapp"))).await
+    }
+
     /// How the person's voice is turned into words.
     pub async fn voice_settings(&self) -> anyhow::Result<protocol::VoiceSettings> {
         self.call(self.http.get(self.url("/api/voice"))).await

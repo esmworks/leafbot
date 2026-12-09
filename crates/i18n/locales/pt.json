@@ -260,5 +260,6 @@
   "approval_remembered": "Lembrado como {rule}",
   "no_such_skill_suggestion": "Essa sugestão de habilidade não existe.",
   "skill_exists": "O bot já tem uma habilidade chamada {name}; dê outro nome a esta.",
-  "row_cell_count": "Uma linha desta tabela tem {count} células, uma por coluna."
+  "row_cell_count": "Uma linha desta tabela tem {count} células, uma por coluna.",
+  "whatsapp_phone": "Escreva o número com o código do país, por exemplo +90 532 123 45 67."
 }

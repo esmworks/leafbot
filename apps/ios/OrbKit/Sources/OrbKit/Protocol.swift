@@ -5307,3 +5307,77 @@ public struct BotShares: Codable, Sendable, Equatable {
         self.shares = shares
     }
 }
+
+/// `GET /api/whatsapp`: the person's link.
+public struct WhatsAppStatus: Codable, Sendable, Equatable {
+    public var state: WhatsAppState
+    /// What the QR code holds while `linking`; it changes every minute or so, so a client reads the status again.
+    public var qr: String?
+    /// The code to type on the phone (Linked devices, Link with phone number instead), when a number was given.
+    public var pairCode: String?
+    /// Until when the link in progress waits, in Unix milliseconds.
+    public var linkUntil: Int64?
+    /// The linked account's number, digits only with the country code.
+    public var number: String?
+    /// The name the linked account goes by on WhatsApp.
+    public var name: String?
+    /// Why the link stopped or did not finish: `expired`, `loggedOut`, `unreachable`, `banned`, `outdated`,
+    /// `replaced` or `failed`; none while it works.
+    public var error: String?
+
+    public init(state: WhatsAppState, qr: String? = nil, pairCode: String? = nil, linkUntil: Int64? = nil, number: String? = nil, name: String? = nil, error: String? = nil) {
+        self.state = state
+        self.qr = qr
+        self.pairCode = pairCode
+        self.linkUntil = linkUntil
+        self.number = number
+        self.name = name
+        self.error = error
+    }
+}
+
+/// Where the link stands.
+public enum WhatsAppState: Codable, Sendable, Equatable {
+    case connected
+    case off
+    case linking
+    case connecting
+    case error
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "connected": self = .connected
+        case "off": self = .off
+        case "linking": self = .linking
+        case "connecting": self = .connecting
+        case "error": self = .error
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .connected: try c.encode("connected")
+        case .off: try c.encode("off")
+        case .linking: try c.encode("linking")
+        case .connecting: try c.encode("connecting")
+        case .error: try c.encode("error")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `POST /api/whatsapp/link`: starts linking a device, in place of the one linked now once the new one is used.
+public struct LinkWhatsApp: Codable, Sendable, Equatable {
+    /// The number of the account to link, with the country code: then a pairing code is shown too, for a phone that
+    /// cannot scan the screen the QR code is on.
+    public var phone: String?
+
+    public init(phone: String? = nil) {
+        self.phone = phone
+    }
+}

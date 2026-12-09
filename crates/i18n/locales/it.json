@@ -260,5 +260,6 @@
   "approval_remembered": "Ricordato come {rule}",
   "no_such_skill_suggestion": "Suggerimento di competenza inesistente.",
   "skill_exists": "Il bot ha già una competenza chiamata {name}; dai a questa un altro nome.",
-  "row_cell_count": "Una riga di questa tabella ha {count} celle, una per colonna."
+  "row_cell_count": "Una riga di questa tabella ha {count} celle, una per colonna.",
+  "whatsapp_phone": "Scrivi il numero con il prefisso internazionale, ad esempio +90 532 123 45 67."
 }
