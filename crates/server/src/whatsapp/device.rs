@@ -65,8 +65,10 @@ fn told(event: &WaEvent) -> Option<Event> {
         WaEvent::ClientOutdated(_) => Event::Stopped("outdated"),
         WaEvent::StreamReplaced(_) => Event::Stopped("replaced"),
         WaEvent::PairError(_) | WaEvent::QrScannedWithoutMultidevice(_) => Event::Stopped("failed"),
-        // The library gave out every QR code it had for this connection: as good as a link not finished in time.
-        WaEvent::PairingQrCodesExhausted(_) => Event::Stopped("expired"),
+        WaEvent::PairingQrCodesExhausted(e) => Event::QrsUsedUp { closed: e.disconnected },
+        // The code typed on the phone will not work any more; the QR code still does.
+        WaEvent::PairingCodeError(_) => Event::PairCodeGone,
+        WaEvent::PairingCodeRefresh(r) if r.force_manual => Event::PairCodeGone,
         _ => return None,
     })
 }

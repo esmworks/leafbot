@@ -175,6 +175,7 @@ async fn a_link_that_does_not_finish_leaves_the_working_device_as_it_was() {
 
     // The phone never came: the new file goes and the working device starts again.
     fake.tell(Event::Stopped("expired"));
+    started(&fake, 3).await;
     status_when(&s, |st| st.state == WhatsAppState::Connecting).await;
     let started = fake.started();
     assert_eq!(started.len(), 3);
@@ -203,8 +204,121 @@ async fn a_new_device_that_comes_in_replaces_the_one_before() {
     fake.tell(Event::Connected);
     status_when(&s, |st| st.state == WhatsAppState::Connected).await;
     let second = fake.started()[1].0.clone();
+    // The device before is started once more, only to take it off the phone's list.
+    started(&fake, 3).await;
+    assert_eq!(fake.started()[2], (first.clone(), None));
+    fake.tell(Event::Connected);
+    for _ in 0..100 {
+        if !first.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(fake.0.lock().unwrap().logged_out, 1);
     assert_eq!(files(second.parent().unwrap()), files_of(&second));
-    assert!(!first.exists());
+    assert_eq!(status(&s).await.state, WhatsAppState::Connected);
+    s.shutdown().await;
+}
+
+/// Waits until the fake has started `n` devices.
+async fn started(fake: &FakeLibrary, n: usize) {
+    for _ in 0..100 {
+        if fake.started().len() >= n {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("{} devices started, not {n}: {:?}", fake.started().len(), fake.started());
+}
+
+/// An unlink while the working device is not running starts it only to log it out.
+async fn unlink_logging_out(s: &Server, fake: &FakeLibrary, n: usize) {
+    let answer = s.http("DELETE", "/api/whatsapp", None, &[]);
+    let connect = async {
+        started(fake, n).await;
+        fake.tell(Event::Connected);
+    };
+    let ((code, body), ()) = tokio::join!(answer, connect);
+    assert_eq!(code, 200, "{body}");
+}
+
+#[tokio::test]
+async fn an_unlink_during_a_new_link_logs_the_working_device_out_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    link(&s, None).await;
+    fake.tell(Event::Connected);
+    status_when(&s, |st| st.state == WhatsAppState::Connected).await;
+    let working = fake.started()[0].0.clone();
+    link(&s, None).await;
+    unlink_logging_out(&s, &fake, 3).await;
+    assert_eq!(fake.started()[2], (working.clone(), None));
+    assert_eq!(fake.0.lock().unwrap().logged_out, 1);
+    assert!(!working.parent().unwrap().exists());
+    assert_eq!(status(&s).await, WhatsAppStatus::default());
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_unlink_after_the_device_stopped_logs_it_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    link(&s, None).await;
+    fake.tell(Event::Connected);
+    status_when(&s, |st| st.state == WhatsAppState::Connected).await;
+    let working = fake.started()[0].0.clone();
+    fake.tell(Event::Stopped("replaced"));
+    let stopped = status_when(&s, |st| st.state == WhatsAppState::Error).await;
+    assert_eq!(stopped.error.as_deref(), Some("replaced"));
+    // Its keys are kept, for a link that could still be used.
+    assert!(working.exists());
+    unlink_logging_out(&s, &fake, 2).await;
+    assert_eq!(fake.0.lock().unwrap().logged_out, 1);
+    assert!(!working.exists());
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn qr_codes_that_run_out_come_again_until_the_wait_is_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    let (_, body) = link(&s, None).await;
+    let until = serde_json::from_str::<WhatsAppStatus>(&body).unwrap().link_until.unwrap();
+    fake.tell(Event::Qr("2@first".into()));
+    status_when(&s, |st| st.qr.is_some()).await;
+    fake.tell(Event::QrsUsedUp { closed: true });
+    started(&fake, 2).await;
+    // The same keys, a new connection, the same end of the wait.
+    let started_now = fake.started();
+    assert_eq!(started_now[1].0, started_now[0].0);
+    let again = status_when(&s, |st| st.qr.is_none()).await;
+    assert_eq!(again.state, WhatsAppState::Linking);
+    assert!((again.link_until.unwrap() - until).abs() < 2000, "{again:?}");
+    fake.tell(Event::Qr("2@again".into()));
+    status_when(&s, |st| st.qr.as_deref() == Some("2@again")).await;
+    fake.tell(Event::Connected);
+    status_when(&s, |st| st.state == WhatsAppState::Connected).await;
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_pairing_code_outlives_the_qr_codes_on_its_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    link(&s, Some("905321234567")).await;
+    fake.tell(Event::Qr("2@first".into()));
+    fake.tell(Event::PairCode("ABCD1234".into()));
+    status_when(&s, |st| st.pair_code.is_some() && st.qr.is_some()).await;
+    fake.tell(Event::QrsUsedUp { closed: false });
+    let left = status_when(&s, |st| st.qr.is_none()).await;
+    assert_eq!(left.pair_code.as_deref(), Some("ABCD1234"));
+    assert_eq!(fake.started().len(), 1);
+    fake.tell(Event::PairCodeGone);
+    status_when(&s, |st| st.pair_code.is_none()).await;
     s.shutdown().await;
 }
 

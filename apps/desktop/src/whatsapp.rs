@@ -9,7 +9,7 @@ use crate::text::t;
 use crate::ui::{Ask, YesFor};
 use protocol::{LinkWhatsApp, WhatsAppState, WhatsAppStatus};
 use rune::tok::type_;
-use rune::{El, TextEdit, Tx, col, text};
+use rune::{El, TextEdit, Tx, col, row, text};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -76,7 +76,8 @@ pub(crate) fn section(s: &Host, p: &Pal) -> Vec<El> {
     if status.state == WhatsAppState::Linking {
         let mut waiting = col().key("whatsapp-linking").w_full().px(16.0).py(12.0).gap(12.0);
         match &f.qr {
-            Some((_, width, dark)) => waiting = waiting.child(crate::panels::qr(*width, dark)),
+            // In a row, so the code keeps its own width instead of stretching across the card.
+            Some((_, width, dark)) => waiting = waiting.child(row().key("whatsapp-qr").child(crate::panels::qr(*width, dark))),
             None => waiting = waiting.child(text(t!("whatsapp_qr_waiting")).color(p.muted)),
         }
         waiting = waiting.child(text(t!("whatsapp_scan")).color(p.muted).wrap());

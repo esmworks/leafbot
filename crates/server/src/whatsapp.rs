@@ -28,7 +28,8 @@ use tokio::task::AbortHandle;
 
 /// How long a link waits for the phone: the QR code changes every minute or so within it.
 const LINK_FOR: Duration = Duration::from_secs(5 * 60);
-/// How long an unlink waits for WhatsApp to take the device off the phone's list before it goes on without.
+/// How long an unlink waits for a device to connect, and then for WhatsApp to take it off the phone's list, before it
+/// goes on without.
 const LOGOUT_WAIT: Duration = Duration::from_secs(10);
 /// How long the server waits for each device to close when it stops.
 const STOP_WAIT: Duration = Duration::from_secs(5);
@@ -40,6 +41,11 @@ pub enum Event {
     Qr(String),
     /// A pairing code to type on the phone.
     PairCode(String),
+    /// The pairing code will not work any more.
+    PairCodeGone,
+    /// This connection gave out every QR code it had (about two and a half minutes of them); `closed` when the library
+    /// closed the connection for it, which it does unless a pairing code is still good on it.
+    QrsUsedUp { closed: bool },
     /// The device is in and can be used.
     Connected,
     /// The connection dropped; the library tries again on its own.
@@ -203,13 +209,16 @@ async fn row(app: &App, person: &str) -> anyhow::Result<Option<Row>> {
 
 /// Where the person's link stands.
 pub async fn status(app: &App, person: &str) -> anyhow::Result<WhatsAppStatus> {
+    // The running device first: the row is written before the device is said to be connected, so read in this order a
+    // connected device always comes with its account.
+    let live = app.whatsapp.live().get(person).map(|l| (l.state, l.qr.clone(), l.pair_code.clone(), l.link_until));
     let Some(r) = row(app, person).await? else { return Ok(WhatsAppStatus::default()) };
     let mut s = WhatsAppStatus { number: r.number, name: r.name, ..Default::default() };
-    if let Some(live) = app.whatsapp.live().get(person) {
-        s.state = live.state;
-        s.qr = live.qr.clone();
-        s.pair_code = live.pair_code.clone();
-        s.link_until = live.link_until;
+    if let Some((state, qr, pair_code, link_until)) = live {
+        s.state = state;
+        s.qr = qr;
+        s.pair_code = pair_code;
+        s.link_until = link_until;
         return Ok(s);
     }
     s.state = match (&r.error, &r.device) {
@@ -259,7 +268,7 @@ pub async fn link(app: &Arc<App>, person: &str, phone: Option<String>) -> anyhow
         }
         make_folder(app, person)?;
         let device = crate::new_id();
-        if let Err(e) = run(app, person, &device, true, phone).await {
+        if let Err(e) = run(app, person, &device, Some(LINK_FOR), phone).await {
             tracing::warn!("cannot start linking WhatsApp: {e:#}");
             remove_device(app, person, &device);
             set_error(app, person, Some("unreachable")).await;
@@ -272,13 +281,23 @@ pub async fn link(app: &Arc<App>, person: &str, phone: Option<String>) -> anyhow
 /// Takes the device off the person's WhatsApp and forgets it.
 pub async fn unlink(app: &Arc<App>, person: &str) -> anyhow::Result<WhatsAppStatus> {
     let _turn = app.whatsapp.turns.lock().await;
+    let working = row(app, person).await?.and_then(|r| r.device);
+    let mut working_out = false;
     if let Some(live) = app.whatsapp.take(person) {
         if live.linking {
             live.session.stop().await;
-        } else if tokio::time::timeout(LOGOUT_WAIT, live.session.logout()).await.is_err() {
-            tracing::warn!("WhatsApp did not answer the logout; the device is forgotten here all the same");
-            live.session.stop().await;
+        } else {
+            working_out = true;
+            if tokio::time::timeout(LOGOUT_WAIT, live.session.logout()).await.is_err() {
+                tracing::warn!("WhatsApp did not answer the logout; the device is forgotten here all the same");
+                live.session.stop().await;
+            }
         }
+    }
+    // A working device that is not running (a link waits in its place, or it stopped on an error) is started only to
+    // log it out, so it does not stay on the phone's list.
+    if let Some(device) = working.filter(|_| !working_out) {
+        log_out_stored(app, person, &device).await;
     }
     remove_others(app, person, None);
     let _ = std::fs::remove_dir(folder(app, person));
@@ -289,15 +308,17 @@ pub async fn unlink(app: &Arc<App>, person: &str) -> anyhow::Result<WhatsAppStat
 }
 
 /// Runs `device` for the person and follows what it tells.
-async fn run(app: &Arc<App>, person: &str, device: &str, linking: bool, phone: Option<String>) -> anyhow::Result<()> {
+/// With `link_for` the device is a new one being linked, waiting that long for the phone.
+async fn run(app: &Arc<App>, person: &str, device: &str, link_for: Option<Duration>, phone: Option<String>) -> anyhow::Result<()> {
     let (tx, rx) = mpsc::unbounded_channel();
     let session = app.whatsapp.library().start(&store_of(app, person, device), phone, tx).await?;
     let generation = app.whatsapp.generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    let link_until = linking.then(|| crate::now_ms() + i64::try_from(LINK_FOR.as_millis()).unwrap_or(i64::MAX));
+    let linking = link_for.is_some();
+    let link_until = link_for.map(|w| crate::now_ms() + i64::try_from(w.as_millis()).unwrap_or(i64::MAX));
     let state = if linking { WhatsAppState::Linking } else { WhatsAppState::Connecting };
     let live = Live { generation, device: device.to_owned(), linking, state, qr: None, pair_code: None, link_until, session, driver: None };
     app.whatsapp.live().insert(person.to_owned(), live);
-    let driver = tokio::spawn(follow(app.clone(), person.to_owned(), generation, rx, linking.then_some(LINK_FOR)));
+    let driver = tokio::spawn(follow(app.clone(), person.to_owned(), generation, rx, link_for));
     if let Some(live) = app.whatsapp.live().get_mut(person).filter(|l| l.generation == generation) {
         live.driver = Some(driver.abort_handle());
     }
@@ -317,7 +338,7 @@ async fn resume(app: &Arc<App>, person: &str) {
             return;
         }
     };
-    if let Err(e) = run(app, person, &device, false, None).await {
+    if let Err(e) = run(app, person, &device, None, None).await {
         tracing::warn!("cannot start WhatsApp: {e:#}");
         set_error(app, person, Some("unreachable")).await;
     }
@@ -357,6 +378,19 @@ async fn following(app: Arc<App>, person: String, generation: u64, mut events: m
                 return;
             }
             Event::PairCode(code) => edit(&app, &person, generation, |l| l.pair_code = Some(code)),
+            Event::PairCodeGone => edit(&app, &person, generation, |l| l.pair_code = None),
+            // The pairing code shown is still good on this connection; only the QR code is not.
+            Event::QrsUsedUp { closed: false } => edit(&app, &person, generation, |l| l.qr = None),
+            Event::QrsUsedUp { closed: true } if linking => {
+                let left = deadline.map(|at| at.saturating_duration_since(tokio::time::Instant::now())).unwrap_or_default();
+                if left < Duration::from_secs(5) {
+                    end(&app, &person, generation, &device, Some("expired"), true).await;
+                } else {
+                    reconnect(&app, &person, generation, &device, left).await;
+                }
+                return;
+            }
+            Event::QrsUsedUp { closed: true } => {}
             Event::Connected if linking => {
                 if let Err(e) = promote(&app, &person, generation, &device).await {
                     tracing::warn!("cannot keep the new WhatsApp device: {e:#}");
@@ -405,7 +439,7 @@ async fn connected(app: &App, person: &str, generation: u64) {
 }
 
 /// A new device is in: it becomes the working one and the one before it is forgotten.
-async fn promote(app: &App, person: &str, generation: u64, device: &str) -> anyhow::Result<()> {
+async fn promote(app: &Arc<App>, person: &str, generation: u64, device: &str) -> anyhow::Result<()> {
     let before = row(app, person).await?.and_then(|r| r.device);
     {
         let mut w = app.hub.writer().await;
@@ -418,10 +452,59 @@ async fn promote(app: &App, person: &str, generation: u64, device: &str) -> anyh
         l.link_until = None;
     });
     if let Some(old) = before.filter(|d| d != device) {
-        remove_device(app, person, &old);
+        let (app, person) = (app.clone(), person.to_owned());
+        tokio::spawn(async move { log_out_stored(&app, &person, &old).await });
     }
     connected(app, person, generation).await;
     Ok(())
+}
+
+/// A new device whose QR codes ran out while there is time left: a new connection on the same keys brings new codes,
+/// so the person has the whole wait to scan one.
+async fn reconnect(app: &Arc<App>, person: &str, generation: u64, device: &str, left: Duration) {
+    let Some(live) = app.whatsapp.take_from_driver(person, generation) else { return };
+    live.session.stop().await;
+    if let Err(e) = run(app, person, device, Some(left), None).await {
+        tracing::warn!("cannot get new WhatsApp codes: {e:#}");
+        remove_device(app, person, device);
+        resume(app, person).await;
+        if !app.whatsapp.live().contains_key(person) {
+            set_error(app, person, Some("unreachable")).await;
+        }
+    }
+}
+
+/// Runs a stored device only to take it off the account, then removes its keys. WhatsApp keeps a device on the phone's
+/// Linked devices until it logs out or stays away for weeks, and a phone has room for only a few.
+async fn log_out_stored(app: &App, person: &str, device: &str) {
+    let store = store_of(app, person, device);
+    if store.exists() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        match app.whatsapp.library().start(&store, None, tx).await {
+            Ok(session) => {
+                let came = async {
+                    while let Some(e) = rx.recv().await {
+                        match e {
+                            Event::Connected => return true,
+                            Event::LoggedOut | Event::Stopped(_) | Event::Qr(_) => return false,
+                            _ => {}
+                        }
+                    }
+                    false
+                };
+                if tokio::time::timeout(LOGOUT_WAIT, came).await.unwrap_or(false) {
+                    if tokio::time::timeout(LOGOUT_WAIT, session.logout()).await.is_err() {
+                        session.stop().await;
+                    }
+                } else {
+                    tracing::warn!("a WhatsApp device could not be reached to log it out; its keys are removed all the same");
+                    session.stop().await;
+                }
+            }
+            Err(e) => tracing::warn!("cannot start a WhatsApp device to log it out: {e:#}"),
+        }
+    }
+    remove_device(app, person, device);
 }
 
 /// The device stopped for good. A link that did not finish leaves the working device to run again; a device WhatsApp
@@ -451,20 +534,27 @@ async fn end(app: &Arc<App>, person: &str, generation: u64, device: &str, why: O
 /// Starts every person's working device, and closes them all when the server stops.
 pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let links: Vec<(String, Option<String>)> = match sqlx::query_as("SELECT person, device FROM whatsapp_links").fetch_all(&app.hub.read).await {
-            Ok(links) => links,
-            Err(e) => {
-                tracing::error!("cannot read the WhatsApp links: {e:#}");
-                return;
-            }
-        };
         let mut stopping = app.stopping.subscribe();
-        for (person, device) in links {
-            // A link the server stopped during left a file no row names.
-            remove_others(&app, &person, device.as_deref());
-            if device.is_some() {
-                let _turn = app.whatsapp.turns.lock().await;
-                resume(&app, &person).await;
+        {
+            // Requests may come before this runs: one at a time with them, and a person whose device already runs
+            // (a link begun since the server started) is left as it is.
+            let _turn = app.whatsapp.turns.lock().await;
+            let links: Vec<(String, Option<String>)> = match sqlx::query_as("SELECT person, device FROM whatsapp_links").fetch_all(&app.hub.read).await {
+                Ok(links) => links,
+                Err(e) => {
+                    tracing::error!("cannot read the WhatsApp links: {e:#}");
+                    return;
+                }
+            };
+            for (person, device) in links {
+                if app.whatsapp.live().contains_key(&person) {
+                    continue;
+                }
+                // A link the server stopped during left a file no row names.
+                remove_others(&app, &person, device.as_deref());
+                if device.is_some() {
+                    resume(&app, &person).await;
+                }
             }
         }
         let _ = stopping.wait_for(|stop| *stop).await;
