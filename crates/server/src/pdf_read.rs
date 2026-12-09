@@ -10,7 +10,7 @@ use crate::App;
 use crate::mcp::{Caller, Tool};
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -78,10 +78,7 @@ pub async fn call(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<(S
         Some("none") => Pictures::None,
         Some(other) => bail!("pictures is \"auto\", \"all\" or \"none\", not \"{other}\""),
     };
-    let chat = app.hub.chat(&caller.chat).await?.context("this chat is gone")?;
-    let place = crate::project_dir::place(&app.config.data_dir, &chat);
-    let roots: Vec<PathBuf> = std::iter::once(place.workdir).chain(place.extra).collect();
-    let path = resolve(written, &roots)?;
+    let path = crate::project_dir::agent_file(app, caller, written).await?;
     let info = run("pdfinfo", &[path.as_os_str()]).await?;
     let count = page_count(&String::from_utf8_lossy(&info)).context("This file is not a PDF that can be read, or it is damaged.")?;
     let (from, to) = page_range(args.get("pages").and_then(Value::as_str), count)?;
@@ -153,25 +150,6 @@ fn drawn(pictures: Pictures, text: &str) -> bool {
         Pictures::None => false,
         Pictures::Auto => text.chars().filter(|c| !c.is_whitespace()).count() < SCANNED_BELOW,
     }
-}
-
-/// The file `written` names, which must be a file inside one of `roots` once links are followed. A relative path is
-/// looked for in each root in turn, so a file named as the prompt names it is found from a project folder too.
-fn resolve(written: &str, roots: &[PathBuf]) -> anyhow::Result<PathBuf> {
-    let given = Path::new(written);
-    let candidates: Vec<PathBuf> = if given.is_absolute() { vec![given.to_path_buf()] } else { roots.iter().map(|r| r.join(given)).collect() };
-    let inside: Vec<PathBuf> = roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
-    for c in candidates {
-        let Ok(real) = c.canonicalize() else { continue };
-        if !inside.iter().any(|r| real.starts_with(r)) {
-            bail!("{written} is outside your folders; only a PDF in your working folder or the folders beside it can be read.");
-        }
-        if !real.is_file() {
-            bail!("{written} is not a file.");
-        }
-        return Ok(real);
-    }
-    bail!("There is no file {written} in your folders.")
 }
 
 /// The text of the first `pages` pages of the PDF at `path`, for searching; none when it cannot be read.
@@ -277,18 +255,4 @@ mod tests {
         assert_eq!(page_count("Pages: 0"), None);
     }
 
-    #[test]
-    fn a_file_outside_the_folders_is_refused() {
-        let root = tempfile::tempdir().unwrap();
-        let other = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(root.path().join("attachments")).unwrap();
-        std::fs::write(root.path().join("attachments/a.pdf"), b"%PDF").unwrap();
-        std::fs::write(other.path().join("b.pdf"), b"%PDF").unwrap();
-        let roots = vec![root.path().to_path_buf()];
-        assert!(resolve("attachments/a.pdf", &roots).is_ok());
-        assert!(resolve(other.path().join("b.pdf").to_str().unwrap(), &roots).is_err());
-        assert!(resolve("../b.pdf", &roots).is_err());
-        assert!(resolve("attachments", &roots).is_err());
-        assert!(resolve("missing.pdf", &roots).is_err());
-    }
 }

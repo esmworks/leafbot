@@ -4,6 +4,7 @@
 
 use crate::App;
 use crate::mcp::{Caller, Tool};
+use crate::made_files;
 use crate::paid_media;
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
@@ -97,8 +98,8 @@ pub async fn call(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
         bail!("The picture {} sent is too large.", key.provider);
     }
     let (ext, mime) = picture_type(&data).context("What the provider sent is not a picture.")?;
-    let (shown, path) = paid_media::hand_over(app, caller, &format!("picture-{}.{ext}", paid_media::stamp()), mime, data.into()).await?;
-    Ok(paid_media::handed("picture", key.provider, shown, &path))
+    let (shown, path) = made_files::hand_over(app, caller, &format!("picture-{}.{ext}", made_files::stamp()), mime, data.into()).await?;
+    Ok(made_files::handed(&format!("the picture with {}", key.provider), shown, &path))
 }
 
 /// A picture behind the provider's temporary address, fetched without the key.

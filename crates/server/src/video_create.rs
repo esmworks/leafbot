@@ -4,6 +4,7 @@
 
 use crate::App;
 use crate::mcp::{Caller, Tool};
+use crate::made_files;
 use crate::paid_media::{self, Key};
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
@@ -84,8 +85,8 @@ pub async fn call(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
     if !is_mp4(&data) {
         bail!("What xAI sent is not a video.");
     }
-    let (shown, path) = paid_media::hand_over(app, caller, &format!("video-{}.mp4", paid_media::stamp()), "video/mp4", data).await?;
-    Ok(paid_media::handed(&format!("{seconds}-second video"), "xai", shown, &path))
+    let (shown, path) = made_files::hand_over(app, caller, &format!("video-{}.mp4", made_files::stamp()), "video/mp4", data).await?;
+    Ok(made_files::handed(&format!("the {seconds}-second video with xai"), shown, &path))
 }
 
 /// Asks about the job until it is done, and gives the address of the finished video.

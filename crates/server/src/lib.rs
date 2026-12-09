@@ -52,6 +52,7 @@ pub mod oauth;
 pub mod outbound;
 mod pdf_read;
 mod paid_media;
+mod made_files;
 mod image_create;
 mod video_create;
 mod files_search;
