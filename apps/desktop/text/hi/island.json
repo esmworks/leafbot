@@ -1,0 +1,15 @@
+{
+  "island_asks": "पूछ रहा है",
+  "island_later": "बाद में",
+  "island_next": "अगला",
+  "island_open": "Leaf Bot में खोलें",
+  "island_previous": "पिछला",
+  "island_send": "भेजें",
+  "island_sent": "भेज दिया",
+  "island_summary.one": "{{count}} चीज़ आपका इंतज़ार कर रही है",
+  "island_summary.other": "{{count}} चीज़ें आपका इंतज़ार कर रही हैं",
+  "island_working": "काम कर रहा है",
+  "island_working_summary.one": "{{count}} बॉट काम कर रहा है",
+  "island_working_summary.other": "{{count}} बॉट काम कर रहे हैं",
+  "island_write_placeholder": "या अपना जवाब लिखें"
+}

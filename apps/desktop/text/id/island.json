@@ -1,0 +1,13 @@
+{
+  "island_asks": "bertanya",
+  "island_later": "Nanti",
+  "island_next": "Berikutnya",
+  "island_open": "Buka di Leaf Bot",
+  "island_previous": "Sebelumnya",
+  "island_send": "Kirim",
+  "island_sent": "Terkirim",
+  "island_summary.other": "{{count}} hal menunggu Anda",
+  "island_working": "Bekerja",
+  "island_working_summary.other": "{{count}} bot sedang bekerja",
+  "island_write_placeholder": "Atau tulis jawaban Anda sendiri"
+}

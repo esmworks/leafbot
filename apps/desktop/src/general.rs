@@ -9,7 +9,9 @@ use crate::text::t;
 use crate::{Host, shell};
 use protocol::EditServerSettings;
 use rune::tok::type_;
-use rune::{El, TextStyle, col, icon, row, text};
+use crate::wallpaper::{DIM_DEFAULT, DIMS};
+use rune::{El, TextStyle, Tx, col, icon, row, text};
+use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 use crate::panels::Loaded;
@@ -76,7 +78,7 @@ fn zone_of(chosen: &str, here: &str) -> String {
 }
 
 pub(crate) fn view(s: &Host, p: &Pal) -> Vec<El> {
-    let mut out = vec![look(s, p), typing(s, p), start(p)];
+    let mut out = vec![look(s, p), background(s, p), typing(s, p), start(s, p)];
     out.extend(clock(s, p));
     out.push(advanced(s, p));
     out
@@ -132,6 +134,39 @@ fn look(s: &Host, p: &Pal) -> El {
     )
 }
 
+/// The person's own picture behind the window, and, once there is one, how much it is dimmed and whether the side
+/// panes frost it.
+fn background(s: &Host, p: &Pal) -> El {
+    let w = &s.wallpaper;
+    let pick = button(p, "wallpaper-choose", if w.on { t!("general_wallpaper_change") } else { t!("general_wallpaper_choose") }, Variant::Neutral, None, !w.busy)
+        .on_press_tx(|s: &mut Host, tx: &mut Tx| s.choose_wallpaper(tx));
+    let mut controls = vec![pick];
+    if w.on {
+        controls.push(
+            crate::botpage::round(p, "wallpaper-remove", &shell::TRASH, t!("general_wallpaper_remove")).on_press(|s: &mut Host| s.remove_wallpaper()),
+        );
+    }
+    let mut rows = vec![item(p, "wallpaper", None, t!("general_wallpaper"), Some(t!("general_wallpaper_hint").into()), vec![row().key("wallpaper-controls").gap(8.0).center_y().children(controls)])];
+    if w.on {
+        let dims: Vec<String> = DIMS.iter().map(|d| t!("settings_zoom_percent", value = d)).collect();
+        let at = DIMS.iter().position(|d| *d == s.prefs.wallpaper_dim).unwrap_or(0);
+        let dim = choose(s, p, "wallpaper-dim", t!("general_wallpaper_dim"), &dims, dims.get(at).map_or("", String::as_str), |s, chosen| {
+            let percent = chosen.trim_matches(|c: char| !c.is_ascii_digit()).parse::<u8>().unwrap_or(DIM_DEFAULT);
+            s.prefs.wallpaper_dim = DIMS.iter().copied().find(|d| *d == percent).unwrap_or(DIM_DEFAULT);
+            s.save_prefs();
+        });
+        let blur = s.prefs.wallpaper_blur;
+        rows.push(item(p, "wallpaper-dim", None, t!("general_wallpaper_dim"), Some(t!("general_wallpaper_dim_hint").into()), vec![dim]));
+        rows.push(item(p, "wallpaper-blur", None, t!("general_wallpaper_blur"), Some(t!("general_wallpaper_blur_hint").into()), vec![
+            shell::switch(p, "wallpaper-blur-switch", blur).on_press(move |s: &mut Host| {
+                s.prefs.wallpaper_blur = !blur;
+                s.save_prefs();
+            }),
+        ]));
+    }
+    card(p, "general-background", Some(t!("general_wallpaper")), None, rows)
+}
+
 fn typing(s: &Host, p: &Pal) -> El {
     let send_keys = [t!("settings_send_enter"), t!("settings_send_mod")];
     let send = choose(s, p, "send-key", t!("settings_send"), &send_keys, label_at(&send_keys, s.prefs.send as usize), |s, chosen| {
@@ -147,17 +182,28 @@ fn typing(s: &Host, p: &Pal) -> El {
     )
 }
 
-/// Whether Leaf Bot starts with the computer: what the system's list says, changed there or here.
-fn start(p: &Pal) -> El {
+/// Whether Leaf Bot starts with the computer, what the system's list says, changed there or here; and whether the
+/// strip at the top of the screen shows what the bots wait for.
+fn start(s: &Host, p: &Pal) -> El {
     let on = crate::login_item::is_on();
+    let island = s.prefs.island;
     card(
         p,
         "general-start",
         Some(t!("general_start")),
         None,
-        vec![item(p, "login", None, t!("general_login"), Some(t!("general_login_hint").into()), vec![
-            shell::switch(p, "login-switch", on).on_press(move |s: &mut Host| s.set_login_item(!on)),
-        ])],
+        vec![
+            item(p, "login", None, t!("general_login"), Some(t!("general_login_hint").into()), vec![
+                shell::switch(p, "login-switch", on).on_press(move |s: &mut Host| s.set_login_item(!on)),
+            ]),
+            item(p, "island", None, t!("general_island"), Some(t!("general_island_hint").into()), vec![
+                shell::switch(p, "island-switch", island).on_press(move |s: &mut Host| {
+                    s.prefs.island = !island;
+                    s.save_prefs();
+                    crate::island::feed(s);
+                }),
+            ]),
+        ],
     )
 }
 

@@ -1,0 +1,15 @@
+{
+  "island_asks": "pregunta",
+  "island_later": "Más tarde",
+  "island_next": "Siguiente",
+  "island_open": "Abrir en Leaf Bot",
+  "island_previous": "Anterior",
+  "island_send": "Enviar",
+  "island_sent": "Enviado",
+  "island_summary.one": "{{count}} cosa te espera",
+  "island_summary.other": "{{count}} cosas te esperan",
+  "island_working": "Trabajando",
+  "island_working_summary.one": "{{count}} bot está trabajando",
+  "island_working_summary.other": "{{count}} bots están trabajando",
+  "island_write_placeholder": "O escribe tu propia respuesta"
+}

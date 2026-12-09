@@ -175,6 +175,11 @@ impl ChatStore {
     }
 
     /// The card that waits for an answer in the chat; what is written there answers it.
+    /// Every card that waits on the person for an answer, in no order.
+    pub fn waiting_cards(&self) -> impl Iterator<Item = &Card> {
+        self.cards.values().filter(|c| c.state == CardState::Pending)
+    }
+
     pub fn waiting_card(&self, chat: &str) -> Option<&Card> {
         self.cards.values().find(|c| c.chat == chat && c.state == CardState::Pending)
     }
