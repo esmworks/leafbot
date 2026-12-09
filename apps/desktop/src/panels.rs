@@ -143,7 +143,7 @@ pub enum Tab {
     #[default]
     General,
     Providers,
-    Subscriptions,
+    Services,
     Memory,
     Connections,
     Vault,
@@ -177,9 +177,8 @@ pub struct Settings {
     pub base_url: TextEdit,
     pub notes: Option<protocol::Notes>,
     pub note: TextEdit,
-    /// How the person's bots keep notes, and the embeddings model as it is being written.
+    /// How the person's bots keep notes.
     pub memory: Option<protocol::MemorySettings>,
-    pub embeddings: TextEdit,
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
@@ -203,6 +202,11 @@ pub struct Settings {
     pub subs: crate::subscriptions::Subs,
     /// The Claude accounts besides the server's own sign-in.
     pub accounts: crate::accounts::Accounts,
+    /// The server's own settings, for the model choices at the top of Providers; read by whoever manages it.
+    pub server: Option<protocol::ServerSettings>,
+    pub defaults: crate::defaults::Defaults,
+    /// The models the person's AI services use, as being written.
+    pub services: crate::ai_services::Services,
     /// The person's WhatsApp accounts.
     pub whatsapp: crate::whatsapp::Form,
 }
@@ -338,6 +342,10 @@ pub enum Loaded {
     ChatApp(String, crate::chatapps::App, Option<protocol::ChatAppLink>),
     /// The usage report and the server's settings, for Settings › Kullanım.
     Usage(protocol::UsageReport, protocol::ServerSettings),
+    /// The server's own settings, read or just saved.
+    ServerSettings(protocol::ServerSettings),
+    /// The audio of a reply to read aloud, by the reply, or why there is none.
+    Spoken(String, Result<std::path::PathBuf, String>),
     Catalog(protocol::Catalog),
     StarterAdded(protocol::Created),
     /// A connection made from Keşfet, the list after it, and what to tell the person.
@@ -432,10 +440,13 @@ impl Host {
             }
             Loaded::Providers(list) => self.settings.providers = Some(list),
             Loaded::Memory(m) => {
-                self.settings.embeddings = TextEdit::new(&m.embeddings);
+                self.services_from_memory(&m);
                 self.settings.memory = Some(m);
             }
-            Loaded::Voice(v) => self.voice_loaded(v),
+            Loaded::Voice(v) => {
+                self.services_from_voice(&v);
+                self.voice_loaded(v);
+            }
             Loaded::WhatsApp(links) => self.whatsapp_loaded(links),
             Loaded::WhatsAppLink(status) => self.whatsapp_link_loaded(status),
             Loaded::WhatsAppChats(link, chats) => self.whatsapp_chats_loaded(link, chats),
@@ -552,6 +563,8 @@ impl Host {
             Loaded::Today(day) => self.today = Some(day),
             Loaded::MessageHits(query, hits) => self.message_hits_loaded(query, hits),
             Loaded::Usage(report, settings) => self.usage_loaded(report, settings),
+            Loaded::ServerSettings(settings) => self.server_settings_loaded(settings),
+            Loaded::Spoken(id, made) => self.spoken(id, made),
             Loaded::BotLimits(bot, limits) => {
                 if self.bot_panel.bot == bot {
                     let text = |v: Option<f64>| edit(&v.map(|v| format!("{v:.2}")).unwrap_or_default());

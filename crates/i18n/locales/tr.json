@@ -510,5 +510,11 @@
   "routine_trigger_whatsapp": "Bağlı WhatsApp hesaplarınızdan birini seçin.",
   "routine_trigger_whatsapp_chat": "Sohbeti ülke koduyla bir numara ya da @g.us ile biten bir grup adresi olarak yazın.",
   "browser_profile_unknown": "Böyle bir tarayıcı profili yok.",
-  "browser_profile_name": "Tarayıcı profilinin adı 1 ile 60 karakter arasında olur."
+  "browser_profile_name": "Tarayıcı profilinin adı 1 ile 60 karakter arasında olur.",
+  "voice_speech_model": "Seslendirme modeli bir sağlayıcı ve model olmalı (openai/gpt-4o-mini-tts gibi) ve sağlayıcı ses üretimi sunmalı.",
+  "voice_speech_voice": "Ses adı en çok 100 karakter olur ve tek satırdır.",
+  "speech_off": "Önce Yapay zekâ servisleri ayarlarından bir seslendirme modeli seçin.",
+  "speech_empty": "Sesli okunacak bir şey yok.",
+  "speech_failed": "Sesli okunamadı: {why}",
+  "new_bot_engine": "Yeni botlar Claude, Codex, bir sağlayıcının modeli ya da bu sunucudaki başka bir kodlama ajanıyla başlar."
 }

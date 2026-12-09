@@ -63,6 +63,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/memory", get(crate::memory_settings::get).patch(crate::memory_settings::edit))
         .route("/api/voice", get(crate::voice_settings::get).patch(crate::voice_settings::edit))
         .route("/api/transcribe", get(crate::transcribe::available).post(crate::transcribe::post))
+        .route("/api/speech", post(crate::speech::post))
         .route("/api/routines", get(list_routines))
         .route("/api/bots/{bot}/routines", post(new_routine))
         .route("/api/routines/{routine}", axum::routing::patch(edit_routine).delete(delete_routine))
@@ -398,6 +399,16 @@ pub(crate) async fn make_bot(app: &App, me: &Person, mut new: CreateBot) -> Resu
         crate::EngineChoice::Script => "script",
         crate::EngineChoice::Claude(_) => "claude",
     };
+    // A bot that names neither engine nor model starts on what the server's settings choose for new bots.
+    let chosen = if new.engine.as_deref().is_none_or(str::is_empty) && new.model.is_none() {
+        crate::usage::new_bot_default(app).await?
+    } else {
+        None
+    };
+    if let Some((engine, model)) = &chosen {
+        new.engine = Some(engine.clone());
+        new.model = model.clone();
+    }
     let engine = match new.engine.as_deref() {
         None | Some("") => default_engine,
         Some(e @ ("claude" | "codezal" | "codex" | "script")) => e,

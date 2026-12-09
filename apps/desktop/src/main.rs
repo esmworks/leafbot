@@ -85,6 +85,9 @@ mod panels;
 mod places;
 mod settings;
 mod memory_settings;
+mod ai_services;
+mod defaults;
+mod read_aloud;
 mod voice;
 mod tables;
 mod palette;
@@ -680,6 +683,7 @@ impl Host {
         if !self.track_entry() {
             self.mark_seen();
         }
+        self.read_open_bot_models();
         self.ask_panel();
         self.rebuild();
     }
@@ -811,6 +815,8 @@ impl Host {
                         self.chat_chosen = true;
                     }
                     self.me = Some(state.me);
+                    // The chat shown on arriving is not opened through `select`, so its bot's list is read here.
+                    self.read_open_bot_models();
                     self.arrived();
                     self.load_push();
                     match arg("--open").as_deref() {
@@ -998,7 +1004,12 @@ impl Host {
                         _ => None,
                     };
                     let notice = self.notice_for(&event);
+                    // A bot's model may be one whose list was not read yet: on connecting, or once it changed.
+                    let models_moved = matches!(event, ServerMsg::Hello { .. } | ServerMsg::Bot { .. });
                     self.store.apply(event);
+                    if models_moved {
+                        self.read_open_bot_models();
+                    }
                     if let Some(notice) = notice {
                         self.show_notice(notice);
                     }
@@ -1175,6 +1186,13 @@ impl Host {
         if !self.connected || self.switching || self.settings.server_busy {
             return false;
         }
+        // The header waits for the open bot's model list, to name its model as the list does.
+        if let Some(bot) = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id))
+            && bot.model.as_deref().is_some_and(|m| !m.is_empty())
+            && !self.model_lists.get(&models::connection_of(bot)).is_some_and(|l| l.is_some())
+        {
+            return false;
+        }
         // The model menu waits for its providers and the list it shows.
         if let Some(m) = &self.model_menu
             && !(self.settings.providers.is_some() && self.model_lists.get(&m.viewed).is_some_and(|l| l.is_some()))
@@ -1198,9 +1216,11 @@ impl Host {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some() && f.connect.contacts.list.is_some() && f.connect.payment.list.is_some() && f.connect.apis.list.is_some() && f.connect.managers.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
-                    panels::Tab::WhatsApp => f.whatsapp.links.is_some(),
-                    panels::Tab::Memory => f.memory.is_some() && self.voice.settings.is_some(),
-                    panels::Tab::Subscriptions => f.subs.list.is_some(),
+                    panels::Tab::WhatsApp => f.whatsapp.links.is_some() && f.whatsapp.chats.drafts.is_some() && (f.whatsapp.shown().is_none() || f.whatsapp.chats.list.is_some()),
+                    panels::Tab::Memory => f.memory.is_some(),
+                    panels::Tab::Services => f.memory.is_some() && self.voice.settings.is_some(),
+                    // The model choices and the subscriptions are shown to whoever manages the server.
+                    panels::Tab::Providers => !self.manages() || (f.subs.list.is_some() && f.server.is_some()),
                     panels::Tab::Connection => f.here_running.is_some(),
                     _ => true,
                 };

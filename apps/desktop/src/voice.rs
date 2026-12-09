@@ -7,13 +7,11 @@
 //! the person's voice stays on the disk.
 
 use crate::panels::Loaded;
-use crate::settings::{card, inline_field, item};
 use crate::text::t;
 use crate::{Host, Incoming};
 use opencode_kit::model::Attachment;
 use rune::{El, MicPermission, Recorder, RecorderState, TextEdit, Tx, icon, row, text};
 use rune_theme_opencode::icons as ic;
-use session_view::dock::{Variant, button};
 use session_view::focus::FocusExt;
 use session_view::palette::Pal;
 use std::path::PathBuf;
@@ -24,7 +22,7 @@ const SHORTEST: f64 = 0.6;
 /// A Lucide icon, drawn with Lucide's stroke like the ones in `shell`.
 macro_rules! lucide_icon {
     ($name:ident, $id:literal, $body:literal) => {
-        static $name: rune::Icon = rune::Icon {
+        pub(crate) static $name: rune::Icon = rune::Icon {
             name: $id,
             view: 24.0,
             body: concat!(
@@ -60,8 +58,6 @@ pub(crate) struct Voice {
     transcribing: bool,
     /// The person's settings, once loaded; dictation needs a chosen model.
     pub(crate) settings: Option<protocol::VoiceSettings>,
-    /// The model as it is being written in Settings.
-    pub(crate) model: TextEdit,
 }
 
 /// Whether this computer can record: Rune has a microphone backend for a Mac window only.
@@ -276,36 +272,9 @@ impl Host {
         self.job(async move { Ok(Loaded::Voice(api.voice_settings().await?)) });
     }
 
-    pub(crate) fn save_voice_model(&mut self) {
-        let model = self.voice.model.text.trim().to_owned();
-        self.voice.model = TextEdit::new(&model);
-        let api = self.api.clone();
-        self.job(async move { Ok(Loaded::Voice(api.edit_voice_settings(&protocol::EditVoiceSettings { transcription: Some(model) }).await?)) });
-    }
-
     pub(crate) fn voice_loaded(&mut self, settings: protocol::VoiceSettings) {
-        self.voice.model = TextEdit::new(&settings.transcription);
         self.voice.settings = Some(settings);
     }
-}
-
-/// The settings card for the speech-to-text model, under the Memory page's cards.
-pub(crate) fn cards(s: &Host, p: &Pal) -> Vec<El> {
-    if s.voice.settings.is_none() {
-        return vec![];
-    }
-    let row = item(
-        p,
-        "voice-model-row",
-        None,
-        t!("settings_voice_model"),
-        Some(t!("settings_voice_model_hint").into()),
-        vec![
-            inline_field(p, "voice-model", t!("settings_voice_model_placeholder"), &s.voice.model, |s| &mut s.voice.model, |s| s.save_voice_model()),
-            button(p, "voice-model-save", t!("settings_save"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.save_voice_model()),
-        ],
-    );
-    vec![card(p, "voice-card", Some(t!("settings_voice_title")), None, vec![row])]
 }
 
 #[cfg(test)]

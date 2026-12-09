@@ -195,3 +195,38 @@ async fn a_turn_that_spends_past_its_bots_turn_limit_is_stopped_and_says_why() {
     assert_eq!(serde_json::from_str::<Limits>(&body).unwrap().turn_limit_usd, None, "the limits are set together");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_bot_made_without_an_engine_starts_on_the_one_the_settings_choose_for_new_bots() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (status, body) = call(&s, "PATCH", "/api/settings", Some(json!({ "newBotEngine": "codezal", "newBotModel": "openai/gpt-5" })), None).await;
+    assert_eq!(status, 200, "{body}");
+    let saved: ServerSettings = serde_json::from_str(&body).unwrap();
+    assert_eq!((saved.new_bot_engine.as_str(), saved.new_bot_model.as_str()), ("codezal", "openai/gpt-5"));
+
+    let made = |body: serde_json::Value| {
+        let s = &s;
+        async move {
+            let (status, body) = call(s, "POST", "/api/bots", Some(body), None).await;
+            assert_eq!(status, 200, "{body}");
+            serde_json::from_str::<protocol::Created>(&body).unwrap().bot
+        }
+    };
+    let plain = made(json!({ "name": "Plain" })).await;
+    assert_eq!((plain.engine.as_deref(), plain.model.as_deref()), (Some("codezal"), Some("openai/gpt-5")));
+    // A bot that names its own engine or model keeps them.
+    let own = made(json!({ "name": "Own", "engine": "script" })).await;
+    assert_eq!(own.engine.as_deref(), Some("script"));
+
+    // A model the engine cannot run, an unknown engine, and a model without an engine are refused.
+    assert_eq!(call(&s, "PATCH", "/api/settings", Some(json!({ "newBotEngine": "codezal", "newBotModel": "nowhere/x" })), None).await.0, 400);
+    assert_eq!(call(&s, "PATCH", "/api/settings", Some(json!({ "newBotEngine": "steam" })), None).await.0, 400);
+    // Back to the server's own default: the model goes with the engine.
+    assert_eq!(call(&s, "PATCH", "/api/settings", Some(json!({ "newBotEngine": "", "newBotModel": "opus" })), None).await.0, 200);
+    let back: ServerSettings = get(&s, "/api/settings", None).await;
+    assert_eq!((back.new_bot_engine.as_str(), back.new_bot_model.as_str()), ("", ""));
+    let plain = made(json!({ "name": "Plain again" })).await;
+    assert_eq!(plain.engine.as_deref(), Some("script"));
+    s.shutdown().await;
+}

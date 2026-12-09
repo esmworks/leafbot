@@ -80,11 +80,16 @@ pub async fn learn_groups(app: &App, link: &str, session: &dyn super::Session) {
         Ok(groups) => groups,
         Err(e) => return tracing::debug!("cannot learn the WhatsApp groups: {e:#}"),
     };
+    let mut nameless = Vec::new();
     let mut w = app.hub.writer().await;
     for (chat, name) in groups {
         let Some(chat) = address(&chat).filter(|c| is_group(c)) else { continue };
+        let name = name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty());
+        if name.is_none() {
+            nameless.push(chat.clone());
+        }
         let done = sqlx::query(
-            "INSERT INTO whatsapp_chats (link, chat, group_chat, name) VALUES (?, ?, 1, ?) ON CONFLICT (link, chat) DO UPDATE SET name = COALESCE(excluded.name, name)",
+            "INSERT INTO whatsapp_chats (link, chat, group_chat, name) VALUES (?, ?, 1, ?) ON CONFLICT (link, chat) DO UPDATE SET name = COALESCE(excluded.name, NULLIF(name, ''))",
         )
         .bind(link)
         .bind(&chat)
@@ -96,7 +101,37 @@ pub async fn learn_groups(app: &App, link: &str, session: &dyn super::Session) {
             return tracing::debug!("cannot keep a WhatsApp group: {e}");
         }
     }
+    drop(w);
+    // The list left these subjects out: each is asked of its group, only while no name is kept for it, a few a
+    // connect and slowly, since WhatsApp limits how fast a device asks. The first refusal ends the asking.
+    let mut asked = 0;
+    for chat in nameless {
+        if asked == SUBJECTS_PER_CONNECT {
+            break;
+        }
+        if name_of(app, link, &chat).await.is_some_and(|n| !n.trim().is_empty()) {
+            continue;
+        }
+        if asked > 0 {
+            tokio::time::sleep(SUBJECT_PAUSE).await;
+        }
+        asked += 1;
+        let subject = match session.group_subject(&chat).await {
+            Ok(s) => s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+            Err(e) => return tracing::warn!("cannot ask a WhatsApp group its subject: {e:#}"),
+        };
+        let Some(subject) = subject else { continue };
+        let mut w = app.hub.writer().await;
+        if let Err(e) = sqlx::query("UPDATE whatsapp_chats SET name = ? WHERE link = ? AND chat = ? AND name IS NULL").bind(subject).bind(link).bind(&chat).execute(&mut *w).await {
+            return tracing::debug!("cannot keep a WhatsApp group's subject: {e}");
+        }
+    }
 }
+
+/// The most groups asked their subject each time an account connects.
+const SUBJECTS_PER_CONNECT: usize = 10;
+/// The wait between two groups asked.
+const SUBJECT_PAUSE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The name a chat goes by, if known.
 pub async fn name_of(app: &App, link: &str, chat: &str) -> Option<String> {
@@ -107,9 +142,9 @@ type ChatColumns = (String, i64, Option<String>, Option<String>, Option<i64>);
 
 /// The link's chats, newest first, narrowed by `q` (a part of a name or number).
 pub async fn list(app: &App, link: &str, reads: WhatsAppReads, q: Option<&str>) -> anyhow::Result<Vec<WhatsAppChat>> {
-    let like = q.map(str::trim).filter(|q| !q.is_empty()).map(|q| format!("%{}%", q.replace(['%', '_'], "")));
+    let like = q.map(str::trim).filter(|q| !q.is_empty()).map(|q| format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
     let rows: Vec<ChatColumns> = sqlx::query_as(
-        "SELECT chat, group_chat, name, rule, last_at FROM whatsapp_chats WHERE link = ?1 AND (?2 IS NULL OR chat LIKE ?2 OR name LIKE ?2)
+        "SELECT chat, group_chat, name, rule, last_at FROM whatsapp_chats WHERE link = ?1 AND (?2 IS NULL OR chat LIKE ?2 ESCAPE '\\' OR name LIKE ?2 ESCAPE '\\')
          ORDER BY last_at IS NULL, last_at DESC, group_chat, name LIMIT ?3",
     )
     .bind(link)
@@ -121,6 +156,7 @@ pub async fn list(app: &App, link: &str, reads: WhatsAppReads, q: Option<&str>) 
         .into_iter()
         .map(|(chat, group, name, rule, last_at)| {
             let rule = rule_of(rule.as_deref());
+            let name = name.filter(|n| !n.trim().is_empty());
             WhatsAppChat { read: decide(reads, rule, group != 0), chat, group: group != 0, name, rule, last_at }
         })
         .collect())

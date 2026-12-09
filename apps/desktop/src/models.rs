@@ -89,8 +89,11 @@ impl Host {
     pub(crate) fn open_model_menu(&mut self, bot: &Bot) {
         self.chats_menu = false;
         self.model_query = TextEdit::new("");
-        self.model_lists.clear();
         let viewed = connection_of(bot);
+        // The lists are read again on each opening, as a sign-in or a key may have changed them. The open bot's own
+        // stays shown until its new one comes, so the header keeps the model's name rather than its bare id.
+        let kept = self.model_lists.remove(&viewed).flatten();
+        self.model_lists.clear();
         self.model_menu = Some(ModelMenu { bot: bot.id.clone(), viewed: viewed.clone(), effort_open: false });
         self.read_agents();
         // Which subscriptions are signed in, asked each time since a sign-in can change it; a server without the
@@ -101,7 +104,23 @@ impl Host {
             let api = self.api.clone();
             self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         }
-        self.read_models(&viewed);
+        match kept {
+            Some(list) => {
+                self.model_lists.insert(viewed.clone(), Some(list));
+                self.fetch_models(&viewed);
+            }
+            None => self.read_models(&viewed),
+        }
+    }
+
+    /// Reads the model list of the open chat's bot when it is not known yet, so the header names its model as the
+    /// list does ("Opus 5.5") rather than by the id it is saved under ("opus").
+    pub(crate) fn read_open_bot_models(&mut self) {
+        let Some(bot) = self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id)) else { return };
+        if bot.model.as_deref().is_some_and(|m| !m.is_empty()) {
+            let source = connection_of(bot);
+            self.read_models(&source);
+        }
     }
 
     /// Reads which of the other coding agents the server has, once.
@@ -125,6 +144,11 @@ impl Host {
             return;
         }
         self.model_lists.insert(source.to_owned(), None);
+        self.fetch_models(source);
+    }
+
+    /// Asks the server for a source's models; what comes replaces the list kept for it.
+    fn fetch_models(&self, source: &str) {
         let api = self.api.clone();
         let source = source.to_owned();
         self.spawn(async move {

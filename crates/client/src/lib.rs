@@ -272,7 +272,7 @@ impl Api {
         self.call(self.http.delete(self.url(&format!("/api/whatsapp/drafts/{draft}")))).await
     }
 
-    /// How the person's voice is turned into words.
+    /// How the person's voice is turned into words, and words into a voice.
     pub async fn voice_settings(&self) -> anyhow::Result<protocol::VoiceSettings> {
         self.call(self.http.get(self.url("/api/voice"))).await
     }
@@ -284,6 +284,12 @@ impl Api {
     /// Whether the person chose a speech-to-text model.
     pub async fn transcribe_available(&self) -> anyhow::Result<bool> {
         Ok(self.call::<protocol::TranscribeAvailable>(self.http.get(self.url("/api/transcribe"))).await?.available)
+    }
+
+    /// `text` read aloud by the person's text-to-speech model, as MP3.
+    pub async fn speak(&self, text: &str) -> anyhow::Result<Vec<u8>> {
+        let res = self.checked(self.http.post(self.url("/api/speech")).json(&protocol::Speak { text: text.to_owned() })).await?;
+        Ok(res.bytes().await?.to_vec())
     }
 
     /// The words of a recording (`mime` is its `audio/*` type), in `lang` (two letters) when the person's app knows it.
@@ -1168,9 +1174,12 @@ impl Api {
             return Ok(res);
         }
         let status = res.status();
+        // Which call it was, without its query: an answer with no words of the server's own (a route this server does
+        // not have, a proxy in between) says nothing else that tells one failing call from another.
+        let path = res.url().path().to_owned();
         match res.json::<protocol::ApiError>().await {
             Ok(e) => anyhow::bail!("{} ({status})", e.message),
-            Err(_) => anyhow::bail!("the server answered {status}"),
+            Err(_) => anyhow::bail!("the server answered {status} for {path}"),
         }
     }
 }
