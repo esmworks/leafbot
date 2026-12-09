@@ -3,9 +3,11 @@
 //! all that came since the routine's last run for that chat. The routine's own messages and the account's own never
 //! start a run.
 //!
-//! Messages count from when the trigger was turned on (`since:whatsapp`), so what was kept before never starts a run.
-//! Each chat keeps where the routine got to (`cursor:wa:<chat>`); a run that cannot start now (the routine is still
-//! busy) leaves the cursor where it was, so the messages come again with the next look. The words people write are
+//! Messages count from when the trigger began to watch what it watches (`since:wa:<link>:<chat or *>`): turned on,
+//! the routine turned back on, or another account or chat chosen. So what was kept before never starts a run, and a
+//! routine allowed to answer never answers old messages. Each chat keeps where the routine got to
+//! (`cursor:wa:<link>:<chat>`); a run that cannot start now (the routine is still busy) leaves the cursor where it was,
+//! so the messages come again with the next look. The words people write are
 //! given to the run as data, as a webhook's body is: they are never the person's message.
 
 use crate::App;
@@ -28,8 +30,13 @@ pub fn key_prefix(link: &str, chat: &str) -> String {
     format!("wa:{link}:{chat}:")
 }
 
-fn cursor_key(chat: &str) -> String {
-    format!("cursor:wa:{chat}")
+fn cursor_key(link: &str, chat: &str) -> String {
+    format!("cursor:wa:{link}:{chat}")
+}
+
+/// What the trigger watches, as the key of when it began to.
+fn since_key(trigger: &WhatsAppTrigger) -> String {
+    format!("since:wa:{}:{}", trigger.link, trigger.chat.as_deref().unwrap_or("*"))
 }
 
 /// The trigger's link is one of the owner's.
@@ -40,21 +47,30 @@ pub async fn check(app: &App, owner: &str, trigger: &WhatsAppTrigger) -> Result<
     }
 }
 
-/// After a routine was saved: messages count from now on when the trigger just came on; a trigger that is gone has
-/// nothing more to remember.
+/// After a routine was saved: messages count from now on when the trigger began to watch something else (or the
+/// routine came back on); what it watched before, and a trigger that is gone, leave nothing to remember.
 pub async fn saved(app: &App, routine: &Routine) {
-    if routine.settings.whatsapp.is_some() {
-        if triggers::noted(app, &routine.id, "since:whatsapp").await.is_none() {
-            triggers::note(app, &routine.id, "since:whatsapp", crate::now_ms()).await;
-        }
-        return;
-    }
-    let done = sqlx::query("DELETE FROM routine_events WHERE routine = ? AND (key = 'since:whatsapp' OR key LIKE 'cursor:wa:%')")
-        .bind(&routine.id)
-        .execute(&mut *app.hub.writer().await)
-        .await;
+    let watching = routine.settings.whatsapp.as_ref().filter(|_| routine.enabled);
+    let (since, cursors) = match watching {
+        Some(t) => (since_key(t), format!("cursor:wa:{}:", t.link)),
+        // Matches no key: every one goes.
+        None => (String::new(), "\n".to_owned()),
+    };
+    let done = sqlx::query(
+        "DELETE FROM routine_events WHERE routine = ?1 AND (
+            key LIKE 'since:wa:%' AND key != ?2
+            OR key LIKE 'cursor:wa:%' AND substr(key, 1, length(?3)) != ?3)",
+    )
+    .bind(&routine.id)
+    .bind(&since)
+    .bind(&cursors)
+    .execute(&mut *app.hub.writer().await)
+    .await;
     if let Err(e) = done {
         tracing::error!(routine = routine.id, "cannot forget a WhatsApp trigger's place: {e:#}");
+    }
+    if watching.is_some() && triggers::noted(app, &routine.id, &since).await.is_none() {
+        triggers::note(app, &routine.id, &since, crate::now_ms()).await;
     }
 }
 
@@ -74,8 +90,8 @@ async fn poll_one(app: &App, owner: &str, routine: &Routine, now: i64) -> anyhow
         Some(r) if r.person == owner => {}
         _ => return Ok(()),
     }
-    let Some(since) = triggers::noted(app, &routine.id, "since:whatsapp").await else {
-        triggers::note(app, &routine.id, "since:whatsapp", now).await;
+    let Some(since) = triggers::noted(app, &routine.id, &since_key(trigger)).await else {
+        triggers::note(app, &routine.id, &since_key(trigger), now).await;
         return Ok(());
     };
     let quiet_since = now - QUIET;
@@ -85,8 +101,8 @@ async fn poll_one(app: &App, owner: &str, routine: &Routine, now: i64) -> anyhow
         "SELECT c.chat, c.name, c.group_chat, c.last_at FROM whatsapp_chats c JOIN whatsapp_links l ON l.id = c.link
          WHERE c.link = ?1 AND c.last_at > ?2 AND c.last_at <= ?3
          AND (?4 IS NULL AND c.group_chat = 0 OR c.chat = ?4)
-         AND l.reads != 'none' AND (c.rule = 'read' OR c.rule IS NULL AND l.reads = 'all' AND c.group_chat = 0)
-         AND c.last_at > COALESCE((SELECT e.at FROM routine_events e WHERE e.routine = ?6 AND e.key = 'cursor:wa:' || c.chat), 0)
+         AND l.reads != 'none' AND (COALESCE(c.rule, '') = 'read' OR c.rule IS NULL AND l.reads = 'all' AND c.group_chat = 0)
+         AND c.last_at > COALESCE((SELECT e.at FROM routine_events e WHERE e.routine = ?6 AND e.key = 'cursor:wa:' || ?1 || ':' || c.chat), 0)
          ORDER BY c.last_at LIMIT ?5",
     )
     .bind(&trigger.link)
@@ -98,7 +114,7 @@ async fn poll_one(app: &App, owner: &str, routine: &Routine, now: i64) -> anyhow
     .fetch_all(&app.hub.read)
     .await?;
     for (chat, name, group, last_at) in chats {
-        let cursor = triggers::noted(app, &routine.id, &cursor_key(&chat)).await.unwrap_or(since).max(since);
+        let cursor = triggers::noted(app, &routine.id, &cursor_key(&trigger.link, &chat)).await.unwrap_or(since).max(since);
         if last_at <= cursor || !chats::reads(app, &trigger.link, &chat).await? {
             continue;
         }
@@ -106,18 +122,18 @@ async fn poll_one(app: &App, owner: &str, routine: &Routine, now: i64) -> anyhow
         let theirs: Vec<&inbox::Kept> = messages.iter().filter(|m| !m.from_me).collect();
         // Only the account's own messages came: nothing for the routine, and the place moves on.
         let Some(newest) = messages.last().map(|m| m.at) else {
-            triggers::note(app, &routine.id, &cursor_key(&chat), last_at).await;
+            triggers::note(app, &routine.id, &cursor_key(&trigger.link, &chat), last_at).await;
             continue;
         };
         if theirs.is_empty() || !passes(&trigger.filter, &chat, name.as_deref(), &theirs) {
-            triggers::note(app, &routine.id, &cursor_key(&chat), newest).await;
+            triggers::note(app, &routine.id, &cursor_key(&trigger.link, &chat), newest).await;
             continue;
         }
         let given = triggers::cut(&words(app, trigger, &chat, name.as_deref(), group, &messages).await);
         match triggers::fire(app, owner, routine, &format!("{}{newest}", key_prefix(&trigger.link, &chat)), given).await {
             // Busy: the same messages come again with the next look, and no other chat starts a run meanwhile.
             Fired::Later => break,
-            Fired::Started | Fired::Passed => triggers::note(app, &routine.id, &cursor_key(&chat), newest).await,
+            Fired::Started | Fired::Passed => triggers::note(app, &routine.id, &cursor_key(&trigger.link, &chat), newest).await,
         }
     }
     Ok(())

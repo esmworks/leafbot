@@ -811,8 +811,11 @@ pub async fn patch(
     let change = body(b)?;
     owned(&app, &me.id, &id).await?;
     if let Some(reads) = change.reads {
-        let mut w = app.hub.writer().await;
-        sqlx::query("UPDATE whatsapp_links SET reads = ? WHERE id = ?").bind(reads_word(reads)).bind(&id).execute(&mut *w).await.map_err(anyhow::Error::from)?;
+        {
+            let mut w = app.hub.writer().await;
+            sqlx::query("UPDATE whatsapp_links SET reads = ? WHERE id = ?").bind(reads_word(reads)).bind(&id).execute(&mut *w).await.map_err(anyhow::Error::from)?;
+        }
+        chats::forget_unread(&app, &id).await?;
     }
     Ok(Json(status(&app, &id).await?))
 }

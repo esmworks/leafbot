@@ -527,12 +527,23 @@ async fn two_numbers_keep_their_own_keys_and_one_goes_alone() {
     }
     assert!(both_connected(&s).await, "{:?}", links(&s).await);
 
-    // Unlinking one logs only it out; the other's keys stay and it keeps working.
+    // Unlinking one logs only it out, with all that was kept of it; the other's keys stay and it keeps working.
+    set_reads(&s, &second.id, "all").await;
+    take(&s, &second.id, incoming("905551112233", "M1", "Ali", "Merhaba", 1_800_000_000_000)).await;
+    s.http("PUT", &format!("/api/whatsapp/links/{}/chats", second.id), Some(&json!({ "chat": GROUP, "rule": "read" }).to_string()), &[]).await;
+    let chat = s.chat().await;
+    let (key, _) = key_of(&s, &chat).await;
+    tool(&s, &key, "whatsapp_send", json!({ "link": second.id, "chat": "905551112233", "text": "Taslak" })).await.unwrap();
+    assert_eq!(drafts(&s).await.drafts.len(), 1);
     let (code, body) = unlink(&s, &second.id).await;
     assert_eq!(code, 200, "{body}");
     assert_eq!(fake.0.lock().unwrap().logged_out, 1);
     assert!(!stores[1].exists());
     assert!(stores[0].exists());
+    for table in ["whatsapp_chats", "whatsapp_messages", "whatsapp_drafts"] {
+        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table} WHERE link = ?")).bind(&second.id).fetch_one(&s.app.hub.read).await.unwrap();
+        assert_eq!(n, 0, "{table} keeps nothing of an unlinked account");
+    }
     let left = links(&s).await;
     assert_eq!(left.len(), 1);
     assert_eq!((left[0].id.as_str(), left[0].state), (first.id.as_str(), WhatsAppState::Connected));
@@ -657,6 +668,13 @@ async fn only_the_chats_the_person_chose_are_kept() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(kept(&s, &link, batuhan).await.len(), 2);
+
+    // A chat no longer chosen, then the whole account read no more: what was kept goes.
+    assert_eq!(set_rule(&s, &link, batuhan, None).await.0, 200);
+    assert!(kept(&s, &link, batuhan).await.is_empty());
+    assert_eq!(kept(&s, &link, GROUP).await.len(), 1);
+    set_reads(&s, &link, "none").await;
+    assert!(kept(&s, &link, GROUP).await.is_empty());
     s.shutdown().await;
 }
 
@@ -793,6 +811,7 @@ async fn a_quiet_chat_starts_one_run_and_the_routine_answers_it_a_few_times_an_h
     server::routine_whatsapp::poll(&s.app, later).await;
     let all = settled(&s, &routine.id).await;
     assert_eq!(all.len(), 1);
+    let first_run = all[0].id.clone();
     let said = given_to(&s, &all[0].id).await;
     assert!(said.contains("Merhaba") && said.contains("5 adet fan motoru lazım") && !said.contains("Grupta"), "{said}");
     assert!(said.contains("goes out by itself"), "{said}");
@@ -823,5 +842,68 @@ async fn a_quiet_chat_starts_one_run_and_the_routine_answers_it_a_few_times_an_h
     // The routine's own answers start no run.
     server::routine_whatsapp::poll(&s.app, server::now_ms() + server::routine_whatsapp::QUIET + 100).await;
     assert_eq!(settled(&s, &routine.id).await.len(), 1);
+
+    // What came while the routine was off is never answered once it is back on; what comes after is.
+    let enable = |on: bool| {
+        let (s, path) = (&s, format!("/api/routines/{}", routine.id));
+        async move { assert_eq!(s.http("PATCH", &path, Some(&json!({ "enabled": on }).to_string()), &[]).await.0, 200) }
+    };
+    enable(false).await;
+    let off_at = server::now_ms();
+    take(&s, &link, incoming(veli, "V1", "Veli", "Kapalıyken yazdım", off_at)).await;
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    enable(true).await;
+    server::routine_whatsapp::poll(&s.app, off_at + server::routine_whatsapp::QUIET + 100).await;
+    assert_eq!(settled(&s, &routine.id).await.len(), 1);
+    let on_at = server::now_ms() + 10;
+    take(&s, &link, incoming(veli, "V2", "Veli", "Açıkken yazdım", on_at)).await;
+    server::routine_whatsapp::poll(&s.app, on_at + server::routine_whatsapp::QUIET + 100).await;
+    let all = settled(&s, &routine.id).await;
+    assert_eq!(all.len(), 2);
+    let said = given_to(&s, &all.iter().find(|r| r.id != first_run).unwrap().id).await;
+    assert!(said.contains("Açıkken yazdım") && !said.contains("Kapalıyken"), "{said}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_account_linked_before_stays_linked() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    // A server as it was: its database before more than one account could be linked, with an account linked.
+    let s = Server::start(dir.path()).await;
+    let person: String = sqlx::query_scalar("SELECT id FROM people LIMIT 1").fetch_one(&s.app.hub.read).await.unwrap();
+    s.shutdown().await;
+    let db = sqlx::sqlite::SqlitePoolOptions::new()
+        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("openrustbot.sqlite")))
+        .await
+        .unwrap();
+    for step in [
+        "DROP TABLE whatsapp_drafts",
+        "DROP TABLE whatsapp_messages",
+        "DROP TABLE whatsapp_chats",
+        "DROP TABLE whatsapp_links",
+        "CREATE TABLE whatsapp_links (person TEXT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE, device TEXT, number TEXT, name TEXT, error TEXT, created_at INTEGER NOT NULL)",
+        "DELETE FROM _sqlx_migrations WHERE version = 60",
+    ] {
+        sqlx::query(step).execute(&db).await.unwrap();
+    }
+    sqlx::query("INSERT INTO whatsapp_links (person, device, number, name, created_at) VALUES (?, 'working', '905321234567', 'Ada', 1)").bind(&person).execute(&db).await.unwrap();
+    db.close().await;
+    let folder = dir.path().join("whatsapp").join(&person);
+    std::fs::create_dir_all(&folder).unwrap();
+    let store = folder.join("working.sqlite");
+    std::fs::write(&store, b"keys").unwrap();
+
+    let s = start(dir.path(), &fake).await;
+    started(&fake, 1).await;
+    assert_eq!(fake.started()[0], (store.clone(), None));
+    fake.tell(Event::Connected);
+    let back = status_when(&s, |st| st.state == WhatsAppState::Connected).await;
+    assert!(store.exists());
+    assert!(!back.id.is_empty());
+    assert_eq!((back.number.as_deref(), back.name.as_deref()), (Some("905321234567"), Some("Ada")));
+    // Nothing is read until the person chooses.
+    assert_eq!(back.reads, protocol::WhatsAppReads::None);
+    assert_eq!(links(&s).await.len(), 1);
     s.shutdown().await;
 }

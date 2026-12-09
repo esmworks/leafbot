@@ -126,13 +126,8 @@ pub async fn list(app: &App, link: &str, reads: WhatsAppReads, q: Option<&str>) 
         .collect())
 }
 
-/// Sets what one chat does. A chat set aside loses what was kept of it.
+/// Sets what one chat does. A chat no longer read loses what was kept of it.
 pub async fn set_rule(app: &App, link: &str, chat: &str, rule: Option<WhatsAppRule>) -> anyhow::Result<()> {
-    let files: Vec<String> = if rule == Some(WhatsAppRule::Skip) {
-        sqlx::query_scalar("SELECT file FROM whatsapp_messages WHERE link = ? AND chat = ? AND file IS NOT NULL").bind(link).bind(chat).fetch_all(&app.hub.read).await?
-    } else {
-        Vec::new()
-    };
     {
         let mut w = app.hub.writer().await;
         sqlx::query("INSERT INTO whatsapp_chats (link, chat, group_chat, rule) VALUES (?, ?, ?, ?) ON CONFLICT (link, chat) DO UPDATE SET rule = excluded.rule")
@@ -142,10 +137,24 @@ pub async fn set_rule(app: &App, link: &str, chat: &str, rule: Option<WhatsAppRu
             .bind(rule_word(rule))
             .execute(&mut *w)
             .await?;
-        if rule == Some(WhatsAppRule::Skip) {
-            sqlx::query("DELETE FROM whatsapp_messages WHERE link = ? AND chat = ?").bind(link).bind(chat).execute(&mut *w).await?;
-            sqlx::query("UPDATE whatsapp_chats SET last_at = NULL WHERE link = ? AND chat = ?").bind(link).bind(chat).execute(&mut *w).await?;
-        }
+    }
+    forget_unread(app, link).await
+}
+
+/// The chats of link `?1` it does not read now, as SQL; [`decide`] says the same.
+const UNREAD: &str = "SELECT c.chat FROM whatsapp_chats c JOIN whatsapp_links l ON l.id = c.link WHERE c.link = ?1
+    AND NOT (l.reads != 'none' AND (COALESCE(c.rule, '') = 'read' OR c.rule IS NULL AND c.group_chat = 0 AND l.reads = 'all'))";
+
+/// Drops what was kept of the chats a link no longer reads, with their files: the person was told only the chats
+/// they let bots read are kept.
+pub async fn forget_unread(app: &App, link: &str) -> anyhow::Result<()> {
+    let files: Vec<String> = sqlx::query_scalar(&format!("SELECT file FROM whatsapp_messages WHERE link = ?1 AND file IS NOT NULL AND chat IN ({UNREAD})"))
+        .bind(link)
+        .fetch_all(&app.hub.read)
+        .await?;
+    {
+        let mut w = app.hub.writer().await;
+        sqlx::query(&format!("DELETE FROM whatsapp_messages WHERE link = ?1 AND chat IN ({UNREAD})")).bind(link).execute(&mut *w).await?;
     }
     for file in files {
         super::inbox::remove_file(app, link, &file);
