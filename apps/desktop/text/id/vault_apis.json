@@ -1,0 +1,23 @@
+{
+  "apis_title": "Dokumen API (OpenAPI)",
+  "apis_hint": "Bot melihat daftar operasi API dan memanggilnya dengan nama. Panggilan hanya ke alamat API, kunci yang kamu pilih ditambahkan oleh server; membaca langsung jalan, apa pun yang mengubah sesuatu bertanya dulu.",
+  "apis_none": "Tidak ada dokumen API di brankas.",
+  "apis_add": "Tambah API",
+  "apis_summary": "{{count}} operasi · {{url}}",
+  "apis_with_key": "kunci {{key}}",
+  "apis_no_key": "tanpa kunci",
+  "apis_read": "dibaca {{when}}",
+  "apis_refresh": "Baca ulang dokumen",
+  "apis_remove": "Hapus",
+  "apis_remove_title": "Hapus API",
+  "apis_remove_words": "Hapus API {{name}}? Bot tidak bisa memanggilnya lagi.",
+  "apis_name": "Nama untuk bot (mis. cuaca)",
+  "apis_spec_url": "Alamat dokumen OpenAPI JSON",
+  "apis_paste": "Tempel dokumen OpenAPI JSON",
+  "apis_use_paste": "Tempel dokumennya",
+  "apis_use_url": "Baca dari alamat",
+  "apis_base_url": "Alamat API (opsional; jika tidak, server dari dokumen)",
+  "apis_key": "Kunci API",
+  "apis_key_none": "Tanpa kunci: API tidak memerlukannya",
+  "apis_form_hint": "Kunci harus disimpan untuk alamat API itu sendiri. Jika belum ada, tambahkan dulu di Kunci API."
+}

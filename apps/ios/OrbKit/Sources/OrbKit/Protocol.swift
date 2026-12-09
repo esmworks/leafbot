@@ -5077,6 +5077,63 @@ public struct NewPaymentCard: Codable, Sendable, Equatable {
     }
 }
 
+public struct ApiDocumentList: Codable, Sendable, Equatable {
+    public var apis: [ApiDocument]
+
+    public init(apis: [ApiDocument]) {
+        self.apis = apis
+    }
+}
+
+/// `GET /api/vault/apis`: an API as its owner sees it.
+public struct ApiDocument: Codable, Sendable, Equatable {
+    public var id: String
+    /// The name bots call it by.
+    public var name: String
+    /// The document's own title.
+    public var title: String
+    /// Where the document is read from; none when it was pasted.
+    public var specUrl: String?
+    /// Where its requests go.
+    public var baseUrl: String
+    /// The vault key sent with its requests; none for an API that needs none.
+    public var key: String?
+    public var operations: UInt32
+    public var createdAt: Int64
+    public var readAt: Int64?
+
+    public init(id: String, name: String, title: String, specUrl: String? = nil, baseUrl: String, key: String? = nil, operations: UInt32, createdAt: Int64, readAt: Int64? = nil) {
+        self.id = id
+        self.name = name
+        self.title = title
+        self.specUrl = specUrl
+        self.baseUrl = baseUrl
+        self.key = key
+        self.operations = operations
+        self.createdAt = createdAt
+        self.readAt = readAt
+    }
+}
+
+/// `POST /api/vault/apis`: a new API, from a document read at `spec_url` or pasted as `spec`.
+public struct NewApiDocument: Codable, Sendable, Equatable {
+    public var name: String
+    public var specUrl: String?
+    public var spec: String?
+    /// The API's address when the document names none, or another one.
+    public var baseUrl: String?
+    /// The vault key's name.
+    public var key: String?
+
+    public init(name: String, specUrl: String? = nil, spec: String? = nil, baseUrl: String? = nil, key: String? = nil) {
+        self.name = name
+        self.specUrl = specUrl
+        self.spec = spec
+        self.baseUrl = baseUrl
+        self.key = key
+    }
+}
+
 /// `PUT /api/import/leafbot/file`: a backup of the earlier Leaf Bot app, kept for the import that names it.
 public struct LeafbotUpload: Codable, Sendable, Equatable {
     public var upload: String

@@ -4,6 +4,7 @@ pub mod access;
 mod advisor;
 pub mod ai_accounts;
 pub mod api;
+pub mod api_documents;
 pub mod approvals;
 pub mod background_work;
 pub mod backup;

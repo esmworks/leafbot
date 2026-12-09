@@ -46,6 +46,7 @@ mod vault_keys;
 mod vault_contacts;
 mod vault_logins;
 mod vault_payment;
+mod vault_apis;
 mod leafbot_import;
 mod links;
 mod updates;
@@ -1193,7 +1194,7 @@ impl Host {
                 let f = &self.settings;
                 let tab = match f.tab {
                     panels::Tab::Connections => f.connect.list.is_some(),
-                    panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some() && f.connect.contacts.list.is_some() && f.connect.payment.list.is_some(),
+                    panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some() && f.connect.contacts.list.is_some() && f.connect.payment.list.is_some() && f.connect.apis.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
                     panels::Tab::WhatsApp => f.whatsapp.links.is_some(),
                     panels::Tab::Memory => f.memory.is_some() && self.voice.settings.is_some(),

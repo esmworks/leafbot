@@ -1,0 +1,23 @@
+{
+  "apis_title": "Dokumenty API (OpenAPI)",
+  "apis_hint": "Boty wyświetlają operacje API i wywołują je po nazwie. Wywołania trafiają tylko na adres API, a wybrany klucz dodaje serwer; odczyty idą od razu, wszystko, co coś zmienia, najpierw pyta.",
+  "apis_none": "Brak dokumentów API w sejfie.",
+  "apis_add": "Dodaj API",
+  "apis_summary": "{{count}} operacji · {{url}}",
+  "apis_with_key": "klucz {{key}}",
+  "apis_no_key": "bez klucza",
+  "apis_read": "odczytano {{when}}",
+  "apis_refresh": "Odczytaj dokument ponownie",
+  "apis_remove": "Usuń",
+  "apis_remove_title": "Usuń API",
+  "apis_remove_words": "Usunąć API {{name}}? Boty nie będą mogły go wywołać.",
+  "apis_name": "Nazwa dla botów (np. pogoda)",
+  "apis_spec_url": "Adres dokumentu OpenAPI w JSON",
+  "apis_paste": "Wklej dokument OpenAPI w JSON",
+  "apis_use_paste": "Wklej dokument",
+  "apis_use_url": "Odczytaj z adresu",
+  "apis_base_url": "Adres API (opcjonalnie; inaczej serwer z dokumentu)",
+  "apis_key": "Klucz API",
+  "apis_key_none": "Bez klucza: API go nie wymaga",
+  "apis_form_hint": "Klucz musi być zapisany dla adresu API. Jeśli go nie ma, dodaj go najpierw w Kluczach API."
+}

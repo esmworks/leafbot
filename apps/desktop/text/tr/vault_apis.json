@@ -1,0 +1,23 @@
+{
+  "apis_title": "API belgeleri (OpenAPI)",
+  "apis_hint": "Botlar bir API'nin işlemlerini listeler ve adıyla çağırır. Çağrılar yalnızca API'nin adresine gider, seçtiğin anahtarı sunucu ekler; okumalar hemen gider, bir şeyi değiştiren her istek önce sana sorar.",
+  "apis_none": "Kasada API belgesi yok.",
+  "apis_add": "API ekle",
+  "apis_summary": "{{count}} işlem · {{url}}",
+  "apis_with_key": "anahtar {{key}}",
+  "apis_no_key": "anahtarsız",
+  "apis_read": "okundu {{when}}",
+  "apis_refresh": "Belgeyi yeniden oku",
+  "apis_remove": "Kaldır",
+  "apis_remove_title": "API'yi kaldır",
+  "apis_remove_words": "{{name}} API'si kaldırılsın mı? Botlar artık onu çağıramaz.",
+  "apis_name": "Botların kullanacağı ad (ör. hava)",
+  "apis_spec_url": "OpenAPI JSON belgesinin adresi",
+  "apis_paste": "OpenAPI JSON belgesini yapıştır",
+  "apis_use_paste": "Belgeyi yapıştır",
+  "apis_use_url": "Bir adresten oku",
+  "apis_base_url": "API adresi (isteğe bağlı; yoksa belgedeki sunucu)",
+  "apis_key": "API anahtarı",
+  "apis_key_none": "Anahtarsız: API anahtar istemiyor",
+  "apis_form_hint": "Anahtar, API'nin kendi adresi için saklanmış olmalı. Yoksa önce API anahtarları altına ekle."
+}

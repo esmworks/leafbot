@@ -125,6 +125,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/vault/contacts/{contact}", axum::routing::delete(delete_vault_contact))
         .route("/api/vault/cards", get(vault_cards).post(save_vault_card))
         .route("/api/vault/cards/{card}", axum::routing::delete(delete_vault_card))
+        .route("/api/vault/apis", get(vault_apis).post(save_vault_api))
+        .route("/api/vault/apis/{api}", axum::routing::delete(delete_vault_api))
+        .route("/api/vault/apis/{api}/refresh", axum::routing::post(refresh_vault_api))
         .route("/api/vault/logins/{login}", axum::routing::delete(delete_vault_login))
         .route("/api/import/leafbot/file", axum::routing::put(crate::leafbot_import::upload))
         .route("/api/import/leafbot", get(crate::leafbot_import::status).post(crate::leafbot_import::start))
@@ -2437,6 +2440,23 @@ async fn vault_contacts(State(app): State<AppState>, axum::Extension(me): axum::
 
 async fn save_vault_contact(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewContactDetails>) -> Result<Json<protocol::ContactDetails>, Failure> {
     Ok(Json(crate::contact_details::save(&app, &me, body(b)?).await?))
+}
+
+async fn vault_apis(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::ApiDocumentList>, Failure> {
+    Ok(Json(crate::api_documents::list(&app, &me).await?))
+}
+
+async fn save_vault_api(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, b: Body<protocol::NewApiDocument>) -> Result<Json<protocol::ApiDocument>, Failure> {
+    Ok(Json(crate::api_documents::save(&app, &me, body(b)?).await?))
+}
+
+async fn refresh_vault_api(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<Json<protocol::ApiDocument>, Failure> {
+    Ok(Json(crate::api_documents::refresh(&app, &me, &id).await?))
+}
+
+async fn delete_vault_api(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    crate::api_documents::delete(&app, &me, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn vault_cards(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::PaymentCardList>, Failure> {

@@ -1,0 +1,23 @@
+{
+  "apis_title": "API दस्तावेज़ (OpenAPI)",
+  "apis_hint": "बॉट किसी API के ऑपरेशन देखते हैं और उन्हें नाम से बुलाते हैं। कॉल सिर्फ़ API के पते पर जाती हैं, आपकी चुनी कुंजी सर्वर जोड़ता है; पढ़ना तुरंत होता है, कुछ भी बदलने वाला अनुरोध पहले आपसे पूछता है।",
+  "apis_none": "वॉल्ट में कोई API दस्तावेज़ नहीं है।",
+  "apis_add": "API जोड़ें",
+  "apis_summary": "{{count}} ऑपरेशन · {{url}}",
+  "apis_with_key": "कुंजी {{key}}",
+  "apis_no_key": "बिना कुंजी",
+  "apis_read": "पढ़ा गया {{when}}",
+  "apis_refresh": "दस्तावेज़ फिर से पढ़ें",
+  "apis_remove": "हटाएँ",
+  "apis_remove_title": "API हटाएँ",
+  "apis_remove_words": "{{name}} API हटाएँ? बॉट फिर इसे नहीं बुला पाएँगे।",
+  "apis_name": "बॉट के लिए नाम (जैसे weather)",
+  "apis_spec_url": "OpenAPI JSON दस्तावेज़ का पता",
+  "apis_paste": "OpenAPI JSON दस्तावेज़ चिपकाएँ",
+  "apis_use_paste": "दस्तावेज़ चिपकाएँ",
+  "apis_use_url": "किसी पते से पढ़ें",
+  "apis_base_url": "API का पता (वैकल्पिक; नहीं तो दस्तावेज़ का सर्वर)",
+  "apis_key": "API कुंजी",
+  "apis_key_none": "कोई कुंजी नहीं: API को नहीं चाहिए",
+  "apis_form_hint": "कुंजी API के अपने पते के लिए रखी होनी चाहिए। न हो तो पहले API कुंजियाँ में जोड़ें।"
+}

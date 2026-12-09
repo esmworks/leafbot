@@ -1,0 +1,23 @@
+{
+  "apis_title": "API 文档（OpenAPI）",
+  "apis_hint": "机器人可以列出 API 的操作并按名称调用。调用只发往 API 自己的地址，你选的密钥由服务器添加；读取立即发出，任何会改变内容的请求都会先问你。",
+  "apis_none": "保险库中没有 API 文档。",
+  "apis_add": "添加 API",
+  "apis_summary": "{{count}} 个操作 · {{url}}",
+  "apis_with_key": "密钥 {{key}}",
+  "apis_no_key": "无密钥",
+  "apis_read": "读取于 {{when}}",
+  "apis_refresh": "重新读取文档",
+  "apis_remove": "移除",
+  "apis_remove_title": "移除 API",
+  "apis_remove_words": "移除 API {{name}}？机器人将无法再调用它。",
+  "apis_name": "机器人使用的名称（如 weather）",
+  "apis_spec_url": "OpenAPI JSON 文档地址",
+  "apis_paste": "粘贴 OpenAPI JSON 文档",
+  "apis_use_paste": "改为粘贴文档",
+  "apis_use_url": "改为从地址读取",
+  "apis_base_url": "API 地址（可选；否则用文档中的服务器）",
+  "apis_key": "API 密钥",
+  "apis_key_none": "无密钥：此 API 不需要",
+  "apis_form_hint": "密钥必须保存为 API 自身地址所用。如果还没有，请先在 API 密钥中添加。"
+}

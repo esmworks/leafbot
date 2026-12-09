@@ -1,0 +1,23 @@
+{
+  "apis_title": "Documents d’API (OpenAPI)",
+  "apis_hint": "Les bots listent les opérations d’une API et les appellent par leur nom. Les appels ne vont qu’à l’adresse de l’API, avec la clé choisie ajoutée par le serveur ; les lectures partent tout de suite, ce qui change quelque chose te demande d’abord.",
+  "apis_none": "Aucun document d’API dans le coffre.",
+  "apis_add": "Ajouter une API",
+  "apis_summary": "{{count}} opérations · {{url}}",
+  "apis_with_key": "clé {{key}}",
+  "apis_no_key": "sans clé",
+  "apis_read": "lu {{when}}",
+  "apis_refresh": "Relire le document",
+  "apis_remove": "Retirer",
+  "apis_remove_title": "Retirer l’API",
+  "apis_remove_words": "Retirer l’API {{name}} ? Les bots ne pourront plus l’appeler.",
+  "apis_name": "Nom pour les bots (ex. meteo)",
+  "apis_spec_url": "Adresse du document OpenAPI en JSON",
+  "apis_paste": "Colle le document OpenAPI en JSON",
+  "apis_use_paste": "Coller le document",
+  "apis_use_url": "Le lire depuis une adresse",
+  "apis_base_url": "Adresse de l’API (facultatif ; sinon le serveur du document)",
+  "apis_key": "Clé d’API",
+  "apis_key_none": "Sans clé : l’API n’en demande pas",
+  "apis_form_hint": "La clé doit être gardée pour l’adresse de l’API. Ajoute-la d’abord sous Clés d’API si elle n’y est pas."
+}

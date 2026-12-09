@@ -1,0 +1,23 @@
+{
+  "apis_title": "API-Dokumente (OpenAPI)",
+  "apis_hint": "Bots listen die Operationen einer API auf und rufen sie mit Namen auf. Aufrufe gehen nur an die Adresse der API, den gewählten Schlüssel fügt der Server hinzu; Lesezugriffe gehen sofort, alles, was etwas ändert, fragt dich zuerst.",
+  "apis_none": "Keine API-Dokumente im Tresor.",
+  "apis_add": "API hinzufügen",
+  "apis_summary": "{{count}} Operationen · {{url}}",
+  "apis_with_key": "Schlüssel {{key}}",
+  "apis_no_key": "ohne Schlüssel",
+  "apis_read": "gelesen {{when}}",
+  "apis_refresh": "Dokument neu lesen",
+  "apis_remove": "Entfernen",
+  "apis_remove_title": "API entfernen",
+  "apis_remove_words": "Die API {{name}} entfernen? Bots können sie dann nicht mehr aufrufen.",
+  "apis_name": "Name für Bots (z. B. wetter)",
+  "apis_spec_url": "Adresse des OpenAPI-JSON-Dokuments",
+  "apis_paste": "OpenAPI-JSON-Dokument einfügen",
+  "apis_use_paste": "Stattdessen das Dokument einfügen",
+  "apis_use_url": "Stattdessen von einer Adresse lesen",
+  "apis_base_url": "API-Adresse (optional; sonst der Server aus dem Dokument)",
+  "apis_key": "API-Schlüssel",
+  "apis_key_none": "Kein Schlüssel: die API braucht keinen",
+  "apis_form_hint": "Der Schlüssel muss für die Adresse der API gespeichert sein. Lege ihn sonst zuerst unter API-Schlüssel an."
+}

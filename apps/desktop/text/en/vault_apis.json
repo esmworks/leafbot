@@ -1,0 +1,23 @@
+{
+  "apis_title": "API documents (OpenAPI)",
+  "apis_hint": "Bots list an API's operations and call them by name. Calls go only to the API's address, with the key you choose added by the server; reads go at once, anything that changes something asks you first.",
+  "apis_none": "No API documents in the vault.",
+  "apis_add": "Add API",
+  "apis_summary": "{{count}} operations · {{url}}",
+  "apis_with_key": "key {{key}}",
+  "apis_no_key": "no key",
+  "apis_read": "read {{when}}",
+  "apis_refresh": "Read the document again",
+  "apis_remove": "Remove",
+  "apis_remove_title": "Remove API",
+  "apis_remove_words": "Remove the API {{name}}? Bots can no longer call it.",
+  "apis_name": "Name bots use (e.g. weather)",
+  "apis_spec_url": "Address of the OpenAPI JSON document",
+  "apis_paste": "Paste the OpenAPI JSON document",
+  "apis_use_paste": "Paste the document instead",
+  "apis_use_url": "Read it from an address instead",
+  "apis_base_url": "API address (optional; the document's server otherwise)",
+  "apis_key": "API key",
+  "apis_key_none": "No key: the API needs none",
+  "apis_form_hint": "The key must be kept for the API's own address. Add it under API keys first if it is not there."
+}

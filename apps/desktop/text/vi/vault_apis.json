@@ -1,0 +1,23 @@
+{
+  "apis_title": "Tài liệu API (OpenAPI)",
+  "apis_hint": "Bot liệt kê các thao tác của một API và gọi chúng theo tên. Lệnh gọi chỉ đến địa chỉ của API, khóa bạn chọn do máy chủ thêm vào; đọc thì đi ngay, việc gì thay đổi dữ liệu sẽ hỏi bạn trước.",
+  "apis_none": "Không có tài liệu API nào trong kho.",
+  "apis_add": "Thêm API",
+  "apis_summary": "{{count}} thao tác · {{url}}",
+  "apis_with_key": "khóa {{key}}",
+  "apis_no_key": "không khóa",
+  "apis_read": "đã đọc {{when}}",
+  "apis_refresh": "Đọc lại tài liệu",
+  "apis_remove": "Xóa",
+  "apis_remove_title": "Xóa API",
+  "apis_remove_words": "Xóa API {{name}}? Bot sẽ không gọi được nữa.",
+  "apis_name": "Tên cho bot (vd. weather)",
+  "apis_spec_url": "Địa chỉ tài liệu OpenAPI JSON",
+  "apis_paste": "Dán tài liệu OpenAPI JSON",
+  "apis_use_paste": "Dán tài liệu",
+  "apis_use_url": "Đọc từ một địa chỉ",
+  "apis_base_url": "Địa chỉ API (tùy chọn; nếu không thì máy chủ trong tài liệu)",
+  "apis_key": "Khóa API",
+  "apis_key_none": "Không khóa: API không cần",
+  "apis_form_hint": "Khóa phải được lưu cho chính địa chỉ của API. Nếu chưa có, hãy thêm trong Khóa API trước."
+}

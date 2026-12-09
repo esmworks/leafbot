@@ -7766,6 +7766,117 @@
       ],
       "description": "`POST /api/vault/cards`: a new card, or with `id` a change to one kept. A kept card's number does not change (a\nnew card is a new record); a security code left out keeps the one kept, and `remove_cvc` drops it; a name on the\ncard left out keeps the one kept, and an empty one drops it."
     },
+    "ApiDocumentList": {
+      "type": "object",
+      "properties": {
+        "apis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApiDocument"
+          }
+        }
+      },
+      "required": [
+        "apis"
+      ]
+    },
+    "ApiDocument": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "The name bots call it by."
+        },
+        "title": {
+          "type": "string",
+          "description": "The document's own title."
+        },
+        "specUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the document is read from; none when it was pasted."
+        },
+        "baseUrl": {
+          "type": "string",
+          "description": "Where its requests go."
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The vault key sent with its requests; none for an API that needs none."
+        },
+        "operations": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "readAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "title",
+        "baseUrl",
+        "operations",
+        "createdAt"
+      ],
+      "description": "`GET /api/vault/apis`: an API as its owner sees it."
+    },
+    "NewApiDocument": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "specUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spec": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "baseUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The API's address when the document names none, or another one."
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The vault key's name."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`POST /api/vault/apis`: a new API, from a document read at `spec_url` or pasted as `spec`."
+    },
     "LeafbotUpload": {
       "type": "object",
       "properties": {

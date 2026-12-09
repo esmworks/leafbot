@@ -50,6 +50,8 @@ pub struct Connect {
     pub contacts: crate::vault_contacts::Contacts,
     /// The payment cards a bot fills into checkout forms (`vault_payment`).
     pub payment: crate::vault_payment::Payment,
+    /// The OpenAPI documents bots call by name (`vault_apis`).
+    pub apis: crate::vault_apis::Apis,
 }
 
 fn status_words(c: &protocol::Connection) -> String {
@@ -247,6 +249,7 @@ impl Host {
         self.load_vault_logins();
         self.load_vault_contacts();
         self.load_vault_cards();
+        self.load_vault_apis();
     }
 
     fn add_connection(&mut self) {

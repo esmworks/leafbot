@@ -123,6 +123,7 @@ pub(crate) enum YesFor {
     DeleteVaultLogin(String),
     DeleteVaultContact(String),
     DeleteVaultCard(String),
+    DeleteVaultApi(String),
     RemovePhone(String),
     DeleteSkill(String, String),
     /// A bot's chats but the one written in last.
@@ -404,6 +405,7 @@ impl Host {
             YesFor::DeleteVaultLogin(id) => self.delete_vault_login(id),
             YesFor::DeleteVaultContact(id) => self.delete_vault_contact(id),
             YesFor::DeleteVaultCard(id) => self.delete_vault_card(id),
+            YesFor::DeleteVaultApi(id) => self.delete_vault_api(id),
             YesFor::RemovePhone(id) => self.remove_phone(id),
             YesFor::DeleteSkill(bot, name) => self.delete_skill(bot, name),
             YesFor::DeleteOtherChats(bot) => self.act(async move {
@@ -801,6 +803,11 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
             if !arg.is_empty() {
                 s.read_vault_import(arg.into());
             }
+        }
+        "api-add" => {
+            s.open_settings();
+            s.open_tab(crate::panels::Tab::Vault);
+            crate::vault_apis::open_form(s);
         }
         "card-add" => {
             s.open_settings();

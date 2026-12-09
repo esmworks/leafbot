@@ -956,6 +956,23 @@ impl Api {
         self.call_empty(self.http.delete(self.url(&format!("/api/vault/cards/{id}")))).await
     }
 
+    pub async fn vault_apis(&self) -> anyhow::Result<protocol::ApiDocumentList> {
+        self.call(self.http.get(self.url("/api/vault/apis"))).await
+    }
+
+    pub async fn save_vault_api(&self, new: &protocol::NewApiDocument) -> anyhow::Result<protocol::ApiDocument> {
+        self.call(self.http.post(self.url("/api/vault/apis")).json(new)).await
+    }
+
+    /// Reads an API's document again from its address.
+    pub async fn refresh_vault_api(&self, id: &str) -> anyhow::Result<protocol::ApiDocument> {
+        self.call(self.http.post(self.url(&format!("/api/vault/apis/{id}/refresh")))).await
+    }
+
+    pub async fn delete_vault_api(&self, id: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/vault/apis/{id}")))).await
+    }
+
     /// Reads a passwords file (CSV) for the vault: what would come in and what not, kept only with `apply`.
     pub async fn import_vault_logins(&self, input: &protocol::VaultImport) -> anyhow::Result<protocol::VaultImportResult> {
         self.call(self.http.post(self.url("/api/vault/logins/import")).json(input)).await
