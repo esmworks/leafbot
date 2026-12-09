@@ -106,6 +106,7 @@ mod ui;
 mod chatapps;
 mod telegram;
 mod whatsapp;
+mod whatsapp_chats;
 mod usage;
 mod os_notice;
 mod web_pane;
@@ -1187,7 +1188,7 @@ impl Host {
                     panels::Tab::Connections => f.connect.list.is_some(),
                     panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
-                    panels::Tab::WhatsApp => f.whatsapp.status.is_some(),
+                    panels::Tab::WhatsApp => f.whatsapp.links.is_some(),
                     panels::Tab::Memory => f.memory.is_some() && self.voice.settings.is_some(),
                     panels::Tab::Subscriptions => f.subs.list.is_some(),
                     panels::Tab::Connection => f.here_running.is_some(),

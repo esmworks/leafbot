@@ -216,19 +216,60 @@ impl Api {
         self.call(self.http.patch(self.url("/api/memory")).json(change)).await
     }
 
-    /// The person's WhatsApp link.
-    pub async fn whatsapp(&self) -> anyhow::Result<protocol::WhatsAppStatus> {
+    /// The person's linked WhatsApp accounts.
+    pub async fn whatsapp(&self) -> anyhow::Result<protocol::WhatsAppLinks> {
         self.call(self.http.get(self.url("/api/whatsapp"))).await
     }
 
-    /// Starts linking a WhatsApp account; with a number a pairing code is shown too.
-    pub async fn link_whatsapp(&self, link: &protocol::LinkWhatsApp) -> anyhow::Result<protocol::WhatsAppStatus> {
-        self.call(self.http.post(self.url("/api/whatsapp/link")).json(link)).await
+    /// Starts linking a WhatsApp account: a new one when `link` is none, else the link's account again. With a number
+    /// a pairing code is shown too.
+    pub async fn link_whatsapp(&self, link: Option<&str>, given: &protocol::LinkWhatsApp) -> anyhow::Result<protocol::WhatsAppStatus> {
+        let path = match link {
+            Some(id) => format!("/api/whatsapp/links/{id}/link"),
+            None => "/api/whatsapp/links".to_owned(),
+        };
+        self.call(self.http.post(self.url(&path)).json(given)).await
     }
 
-    /// Takes the device off the person's WhatsApp.
-    pub async fn unlink_whatsapp(&self) -> anyhow::Result<protocol::WhatsAppStatus> {
-        self.call(self.http.delete(self.url("/api/whatsapp"))).await
+    /// Sets what a link reads.
+    pub async fn update_whatsapp(&self, link: &str, change: &protocol::UpdateWhatsApp) -> anyhow::Result<protocol::WhatsAppStatus> {
+        self.call(self.http.patch(self.url(&format!("/api/whatsapp/links/{link}"))).json(change)).await
+    }
+
+    /// Takes a link's device off its WhatsApp and forgets the link.
+    pub async fn unlink_whatsapp(&self, link: &str) -> anyhow::Result<protocol::WhatsAppLinks> {
+        self.call(self.http.delete(self.url(&format!("/api/whatsapp/links/{link}")))).await
+    }
+
+    /// A link's chats, narrowed by `q`.
+    pub async fn whatsapp_chats(&self, link: &str, q: Option<&str>) -> anyhow::Result<protocol::WhatsAppChats> {
+        let mut path = format!("/api/whatsapp/links/{link}/chats");
+        if let Some(q) = q.filter(|q| !q.trim().is_empty()) {
+            // Every byte but letters and digits is escaped, so the words reach the server as written.
+            let escaped: String = q.bytes().map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
+            path.push_str(&format!("?q={escaped}"));
+        }
+        self.call(self.http.get(self.url(&path))).await
+    }
+
+    /// Sets what one chat of a link does.
+    pub async fn set_whatsapp_chat(&self, link: &str, given: &protocol::SetWhatsAppChat) -> anyhow::Result<protocol::WhatsAppChats> {
+        self.call(self.http.put(self.url(&format!("/api/whatsapp/links/{link}/chats"))).json(given)).await
+    }
+
+    /// The drafts waiting for the person.
+    pub async fn whatsapp_drafts(&self) -> anyhow::Result<protocol::WhatsAppDrafts> {
+        self.call(self.http.get(self.url("/api/whatsapp/drafts"))).await
+    }
+
+    /// Sends a draft as it is.
+    pub async fn send_whatsapp_draft(&self, draft: &str) -> anyhow::Result<protocol::WhatsAppDrafts> {
+        self.call(self.http.post(self.url(&format!("/api/whatsapp/drafts/{draft}/send")))).await
+    }
+
+    /// Drops a draft.
+    pub async fn drop_whatsapp_draft(&self, draft: &str) -> anyhow::Result<protocol::WhatsAppDrafts> {
+        self.call(self.http.delete(self.url(&format!("/api/whatsapp/drafts/{draft}")))).await
     }
 
     /// How the person's voice is turned into words.

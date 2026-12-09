@@ -460,6 +460,7 @@ impl Host {
             self.ask_runs(id);
         }
         self.load_routine_tables();
+        self.load_routine_whatsapp();
     }
 
     /// Reads the routine's latest runs and health again.
@@ -684,6 +685,7 @@ impl Host {
             self.ask_runs(&r.id);
         }
         self.load_routine_tables();
+        self.load_routine_whatsapp();
         self.said = Some(t!("routine_saved").into());
     }
 

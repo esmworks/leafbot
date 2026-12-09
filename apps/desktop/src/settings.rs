@@ -1222,7 +1222,7 @@ impl Host {
             Tab::Connections => self.load_connections(),
             Tab::Vault => self.load_vault(),
             Tab::Notices => self.load_push(),
-            Tab::WhatsApp => self.load_whatsapp(),
+            Tab::WhatsApp => self.open_whatsapp_page(),
             Tab::Import => self.load_leafbot_import(),
             Tab::Connection => {
                 self.leafbot_open();

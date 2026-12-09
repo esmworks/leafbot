@@ -65,6 +65,7 @@ pub mod routine_filter;
 pub mod routine_mail;
 pub mod routine_model;
 pub mod routine_triggers;
+pub mod routine_whatsapp;
 pub mod routines;
 pub mod run_place;
 pub mod runner;

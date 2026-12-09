@@ -1753,6 +1753,11 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<BotShares>();
     generator.subschema_for::<WhatsAppStatus>();
     generator.subschema_for::<LinkWhatsApp>();
+    generator.subschema_for::<WhatsAppLinks>();
+    generator.subschema_for::<UpdateWhatsApp>();
+    generator.subschema_for::<WhatsAppChats>();
+    generator.subschema_for::<SetWhatsAppChat>();
+    generator.subschema_for::<WhatsAppDrafts>();
     let defs = generator.take_definitions(true);
     serde_json::json!({ "$schema": "https://json-schema.org/draft/2020-12/schema", "$defs": defs })
 }
@@ -1770,7 +1775,10 @@ pub mod whatsapp;
 pub use ai_account::{AiAccount, DEFAULT_ACCOUNT, EditAiAccount, NewAiAccount};
 pub use computer::{ComputerControl, ComputerPhase, ComputerState};
 pub use library::{Library, LibraryItem, LibraryKind};
-pub use whatsapp::{LinkWhatsApp, WhatsAppState, WhatsAppStatus};
+pub use whatsapp::{
+    LinkWhatsApp, SetWhatsAppChat, UpdateWhatsApp, WhatsAppChat, WhatsAppChats, WhatsAppDraft, WhatsAppDraftState, WhatsAppDrafts, WhatsAppLinks, WhatsAppReads,
+    WhatsAppRule, WhatsAppState, WhatsAppStatus,
+};
 pub use spaces::{AnswerSpaceRequest, JoinState, Joined, SetSpaceMembers, SpaceKind};
 
 #[cfg(test)]
@@ -2021,6 +2029,9 @@ pub struct RoutineSettings {
     /// It also runs shortly before or after an event of the person's primary Google Calendar.
     #[serde(default)]
     pub calendar: Option<CalendarTrigger>,
+    /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
+    #[serde(default)]
+    pub whatsapp: Option<WhatsAppTrigger>,
 }
 
 /// A filter is one condition a line, all of which must hold: `field=value` (the same, without regard to case),
@@ -2051,6 +2062,26 @@ pub struct SlackTrigger {
     pub channel: String,
     #[serde(default)]
     pub filter: String,
+}
+
+/// New WhatsApp messages as the trigger: a run starts once a chat the link reads has been quiet a little while after
+/// them, and is given the messages that came since its last run for that chat. The filter's fields are `from` (the
+/// sender's number or name), `chat` (the chat's number, address or name) and `text`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsAppTrigger {
+    /// The link's id.
+    pub link: String,
+    /// One chat (a number, or a group's address ending `@g.us`); none for every direct chat the link reads. A group
+    /// starts a run only when it is named here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    #[serde(default)]
+    pub filter: String,
+    /// The run may answer the direct chat that started it without the person pressing Send, at most a few messages an
+    /// hour; anything else it writes waits as a draft. Never a group.
+    #[serde(default)]
+    pub answer: bool,
 }
 
 /// Whether a calendar trigger runs before an event starts or after it ends.
