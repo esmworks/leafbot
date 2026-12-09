@@ -1,0 +1,15 @@
+{
+  "defaults_title": "Defaults",
+  "defaults_server_default": "Server's default",
+  "defaults_off": "Off",
+  "defaults_loading": "Loading models…",
+  "defaults_pick_model": "Pick a model",
+  "defaults_new_bots": "New bots",
+  "defaults_new_bots_hint": "The AI a bot made without one of its own starts on. Bots that exist keep theirs; each bot's model can still be changed on its own.",
+  "defaults_fallback": "Fallback model",
+  "defaults_fallback_hint": "When a bot's account or model cannot answer (a usage limit, an outage), that one turn runs on this model instead of waiting, with the bot owner's key for the provider. Off, the turn waits.",
+  "defaults_claude_advisor": "Advisor model (Claude bots)",
+  "defaults_claude_advisor_hint": "A Claude bot on another model family can consult this model while it works. It is billed at its own rates.",
+  "defaults_advisor": "Advisor model (other providers)",
+  "defaults_advisor_hint": "Bots on other providers get a tool that asks this model when they are stuck, at most three times a turn, with the bot owner's key. Its tokens are billed at its own rates."
+}

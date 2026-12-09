@@ -78,6 +78,9 @@ mod panels;
 mod places;
 mod settings;
 mod memory_settings;
+mod ai_services;
+mod defaults;
+mod read_aloud;
 mod voice;
 mod tables;
 mod palette;
@@ -673,6 +676,7 @@ impl Host {
         if !self.track_entry() {
             self.mark_seen();
         }
+        self.read_open_bot_models();
         self.ask_panel();
         self.rebuild();
     }
@@ -991,7 +995,12 @@ impl Host {
                         _ => None,
                     };
                     let notice = self.notice_for(&event);
+                    // A bot's model may be one whose list was not read yet: on connecting, or once it changed.
+                    let models_moved = matches!(event, ServerMsg::Hello { .. } | ServerMsg::Bot { .. });
                     self.store.apply(event);
+                    if models_moved {
+                        self.read_open_bot_models();
+                    }
                     if let Some(notice) = notice {
                         self.show_notice(notice);
                     }
@@ -1192,8 +1201,10 @@ impl Host {
                     panels::Tab::Vault => f.connect.keys.is_some() && f.connect.logins.list.is_some(),
                     panels::Tab::Notices => f.push.is_some(),
                     panels::Tab::WhatsApp => f.whatsapp.links.is_some(),
-                    panels::Tab::Memory => f.memory.is_some() && self.voice.settings.is_some(),
-                    panels::Tab::Subscriptions => f.subs.list.is_some(),
+                    panels::Tab::Memory => f.memory.is_some(),
+                    panels::Tab::Services => f.memory.is_some() && self.voice.settings.is_some(),
+                    // The model choices and the subscriptions are shown to whoever manages the server.
+                    panels::Tab::Providers => !self.manages() || (f.subs.list.is_some() && f.server.is_some()),
                     panels::Tab::Connection => f.here_running.is_some(),
                     _ => true,
                 };

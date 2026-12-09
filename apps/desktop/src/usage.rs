@@ -25,11 +25,6 @@ pub struct Usage {
     pub monthly: TextEdit,
     pub daily: TextEdit,
     pub zone: TextEdit,
-    /// The model that answers a turn when a bot's own account or model cannot, as it is being written.
-    pub fallback: TextEdit,
-    /// The Claude model Claude bots may consult, and the `provider/model` codezal bots may ask, as being written.
-    pub claude_advisor: TextEdit,
-    pub codezal_advisor: TextEdit,
     /// The person whose monthly limit is being written, and what is written.
     pub person: Option<(String, TextEdit)>,
 }
@@ -70,11 +65,10 @@ impl Host {
         u.monthly = limit_text(report.month.limit_usd);
         u.daily = limit_text(report.today.limit_usd);
         u.zone = TextEdit::new(&settings.timezone);
-        u.fallback = TextEdit::new(&settings.fallback_model);
-        u.claude_advisor = TextEdit::new(&settings.claude_advisor_model);
-        u.codezal_advisor = TextEdit::new(&settings.codezal_advisor_model);
         u.report = Some(report);
-        u.settings = Some(settings);
+        u.settings = Some(settings.clone());
+        // The model choices on the Providers page read the same settings.
+        self.settings.server = Some(settings);
     }
 
     fn usage_days(&mut self, days: u32) {
@@ -96,9 +90,8 @@ impl Host {
             timezone: Some(zone),
             monthly_limit_usd: Some(monthly),
             daily_limit_usd: Some(daily),
-            fallback_model: Some(u.fallback.text.trim().to_owned()),
-            claude_advisor_model: Some(u.claude_advisor.text.trim().to_owned()),
-            codezal_advisor_model: Some(u.codezal_advisor.text.trim().to_owned()),
+            // The model choices are saved on the Providers page, each as it is picked.
+            ..Default::default()
         };
         let api = self.api.clone();
         let days = u.days();
@@ -250,12 +243,6 @@ fn limits(s: &Host, p: &Pal, r: &UsageReport) -> El {
                     .child(el().key("usage-daily").grow(1.0).child(panels::field(p, "usage-daily", t!("usage_daily_limit"), &u.daily, false, |s| &mut s.settings.usage.daily))),
             )
             .child(panels::field(p, "usage-zone", t!("usage_zone"), &u.zone, false, |s| &mut s.settings.usage.zone))
-            .child(panels::field(p, "usage-fallback", t!("usage_fallback_model"), &u.fallback, false, |s| &mut s.settings.usage.fallback))
-            .child(text(t!("usage_fallback_hint")).font(type_::LABEL).color(p.muted).wrap())
-            .child(panels::field(p, "usage-claude-advisor", t!("usage_claude_advisor"), &u.claude_advisor, false, |s| &mut s.settings.usage.claude_advisor))
-            .child(text(t!("usage_claude_advisor_hint")).font(type_::LABEL).color(p.muted).wrap())
-            .child(panels::field(p, "usage-codezal-advisor", t!("usage_codezal_advisor"), &u.codezal_advisor, false, |s| &mut s.settings.usage.codezal_advisor))
-            .child(text(t!("usage_codezal_advisor_hint")).font(type_::LABEL).color(p.muted).wrap())
             .child(row().key("usage-limit-actions").w_full().child(spacer()).child(button(p, "usage-limit-save", t!("usage_save"), Variant::Submit, None, true).on_press(|s: &mut Host| s.save_server_limits())));
         rows.push(form);
     }

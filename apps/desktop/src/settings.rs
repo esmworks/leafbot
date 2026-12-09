@@ -40,7 +40,7 @@ impl Sections {
             Section { tab: Tab::Profile, name: t!("settings_section_profile"), group: "", icon: &shell::USER_ROUND, words: t!("settings_words_profile") },
             Section { tab: Tab::General, name: t!("settings_section_general"), group: "", icon: &shell::SLIDERS, words: t!("settings_words_general") },
             Section { tab: Tab::Providers, name: t!("settings_section_providers"), group: ai, icon: &shell::CPU, words: t!("settings_words_providers") },
-            Section { tab: Tab::Subscriptions, name: t!("settings_section_subscriptions"), group: ai, icon: &shell::LOG_IN, words: t!("settings_words_subscriptions") },
+            Section { tab: Tab::Services, name: t!("settings_section_services"), group: ai, icon: &crate::voice::AUDIO_LINES, words: t!("settings_words_services") },
             Section { tab: Tab::Memory, name: t!("settings_section_memory"), group: ai, icon: &shell::BRAIN, words: t!("settings_words_memory") },
             Section { tab: Tab::Connections, name: t!("settings_section_connections"), group: ai, icon: &shell::PLUG, words: t!("settings_words_connections") },
             Section { tab: Tab::Vault, name: t!("settings_section_vault"), group: ai, icon: &shell::KEY_ROUND, words: t!("settings_words_vault") },
@@ -214,8 +214,15 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
     let sections = match f.tab {
         Tab::Profile => profile(s, p),
         Tab::General => general(s, p),
-        Tab::Providers => providers(s, p),
-        Tab::Subscriptions => crate::subscriptions::section(s, p).into_iter().chain(crate::accounts::section(s, p)).collect(),
+        // The subscriptions and the Claude accounts are how bots reach their models too, so they sit with the
+        // providers, under the model choices that use them.
+        Tab::Providers => crate::defaults::cards(s, p)
+            .into_iter()
+            .chain(crate::subscriptions::section(s, p))
+            .chain(crate::accounts::section(s, p))
+            .chain(providers(s, p))
+            .collect(),
+        Tab::Services => crate::ai_services::view(s, p),
         Tab::Memory => memory(s, p),
         Tab::Connections => crate::connect::connections(s, p),
         Tab::Vault => crate::vault_logins::view(s, p).into_iter().chain(crate::connect::vault(s, p)).collect(),
@@ -724,7 +731,6 @@ fn memory(s: &Host, p: &Pal) -> Vec<El> {
     );
     let mut out = vec![card(p, "notes-you", Some(t!("settings_notes_you")), Some(hint), rows)];
     out.extend(crate::memory_settings::cards(s, p));
-    out.extend(crate::voice::cards(s, p));
     let bots: Vec<&protocol::Bot> = s.store.bots().iter().filter(|b| b.archived != Some(true)).collect();
     if !bots.is_empty() {
         let rows = bots
@@ -1215,9 +1221,10 @@ impl Host {
         self.said = None;
         match tab {
             Tab::Usage => self.load_usage(),
-            Tab::Subscriptions => {
-                self.load_subscriptions();
+            Tab::Providers => {
+                self.load_subscriptions_quietly();
                 self.load_accounts();
+                self.load_defaults();
             }
             Tab::Connections => self.load_connections(),
             Tab::Vault => self.load_vault(),
