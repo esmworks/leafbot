@@ -355,7 +355,9 @@ impl Agent {
                     let exit = link.exited().await;
                     self.phase = Phase::Ready { prompt: None };
                     tracing::warn!(agent = self.spec.id, status = %exit.status, stderr = %exit.stderr.join("\n"), "agent exited during a turn");
-                    self.queue.push_back(Event::Ended(End::Failed(exit.reason())));
+                    // A process that ends after it was told to stop has stopped as asked.
+                    let end = if self.stop_requested { End::Stopped } else { End::Failed(exit.reason()) };
+                    self.queue.push_back(Event::Ended(end));
                 }
             }
         }

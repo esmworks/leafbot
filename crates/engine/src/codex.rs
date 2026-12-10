@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -296,10 +296,7 @@ impl Codex {
                     let status = tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await;
                     let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
                     tracing::warn!(?status, stderr = %tail.join("\n"), "codex exited during a turn");
-                    let reason = match tail.iter().rev().find(|l| !l.trim().is_empty()) {
-                        Some(last) => format!("The agent stopped unexpectedly: {last}"),
-                        None => "The agent stopped unexpectedly.".into(),
-                    };
+                    let reason = crate::output::stopped_unexpectedly(&tail);
                     self.queue.push_back(Event::Ended(if self.stop_requested { End::Stopped } else { End::Failed(reason) }));
                 }
             }
@@ -940,8 +937,9 @@ fn spawn_process(config: &CodexConfig, home: &Path, workdir: &Path, key: Option<
     let (line_tx, lines) = mpsc::channel(1024);
     let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("the Codex process has no piped stdout"))?;
     tokio::spawn(async move {
-        let mut reader = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
+        let mut reader = BufReader::new(stdout);
+        let mut buf = Vec::new();
+        while let Some(line) = crate::output::next_line(&mut reader, &mut buf).await {
             record.write("out", &line);
             if line_tx.send(line).await.is_err() {
                 break;
@@ -952,8 +950,9 @@ fn spawn_process(config: &CodexConfig, home: &Path, workdir: &Path, key: Option<
     let tail = stderr.clone();
     let err = child.stderr.take().ok_or_else(|| anyhow::anyhow!("the Codex process has no piped stderr"))?;
     tokio::spawn(async move {
-        let mut reader = BufReader::new(err).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
+        let mut reader = BufReader::new(err);
+        let mut buf = Vec::new();
+        while let Some(line) = crate::output::next_line(&mut reader, &mut buf).await {
             let mut t = tail.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if t.len() == 20 {
                 t.pop_front();

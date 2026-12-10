@@ -8,6 +8,7 @@ pub mod claude;
 pub mod codex;
 pub mod codezal;
 pub mod complete;
+pub mod output;
 pub mod plan;
 pub mod platform;
 pub mod safety;

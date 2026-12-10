@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -56,10 +56,7 @@ pub struct Exit {
 impl Exit {
     /// What the person is told: the agent's own last words when it had any.
     pub fn reason(&self) -> String {
-        match self.stderr.iter().rev().find(|l| !l.trim().is_empty()) {
-            Some(last) => format!("The agent stopped unexpectedly: {last}"),
-            None => "The agent stopped unexpectedly.".into(),
-        }
+        crate::output::stopped_unexpectedly(&self.stderr)
     }
 }
 
@@ -104,8 +101,9 @@ impl Link {
         let (line_tx, lines) = mpsc::channel(1024);
         let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("the agent process has no piped stdout"))?;
         tokio::spawn(async move {
-            let mut reader = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            while let Some(line) = crate::output::next_line(&mut reader, &mut buf).await {
                 record.write("out", &line);
                 if line_tx.send(line).await.is_err() {
                     break;
@@ -116,8 +114,9 @@ impl Link {
         let tail = stderr.clone();
         let err = child.stderr.take().ok_or_else(|| anyhow::anyhow!("the agent process has no piped stderr"))?;
         tokio::spawn(async move {
-            let mut reader = BufReader::new(err).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
+            let mut reader = BufReader::new(err);
+            let mut buf = Vec::new();
+            while let Some(line) = crate::output::next_line(&mut reader, &mut buf).await {
                 let mut t = tail.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if t.len() == 20 {
                     t.pop_front();

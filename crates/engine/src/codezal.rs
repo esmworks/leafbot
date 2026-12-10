@@ -114,6 +114,8 @@ impl std::fmt::Debug for Provider {
 
 /// How long a new process may take to start, connect the server's tools and open its session.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a turn told to stop has to end before its process is ended with it.
+const STOP_GRACE: Duration = Duration::from_secs(15);
 
 /// The JSON-RPC error code codezal answers a session it does not have with.
 const NOT_FOUND: i64 = -32002;
@@ -222,13 +224,20 @@ impl Codezal {
             };
             match link.recv(self.deadline).await {
                 Recv::Line(line) => self.feed(&line).await,
+                Recv::Timeout if self.stop_requested && matches!(self.phase, Phase::Ready { prompt: Some(_) }) => {
+                    tracing::warn!("codezal did not stop when asked; ending its process");
+                    self.close_process().await;
+                    self.queue.push_back(Event::Ended(End::Stopped));
+                }
                 Recv::Timeout => self.fail_setup("Codezal did not get ready in time.").await,
                 Recv::Closed => {
                     let Some(link) = self.link.take() else { continue };
                     let exit = link.exited().await;
                     self.phase = Phase::Ready { prompt: None };
                     tracing::warn!(status = %exit.status, stderr = %exit.stderr.join("\n"), "codezal exited during a turn");
-                    self.queue.push_back(Event::Ended(End::Failed(exit.reason())));
+                    // A process that ends after it was told to stop has stopped as asked.
+                    let end = if self.stop_requested { End::Stopped } else { End::Failed(exit.reason()) };
+                    self.queue.push_back(Event::Ended(end));
                 }
             }
         }
@@ -334,6 +343,7 @@ impl Codezal {
             }
             Phase::Ready { prompt: Some(want) } if want == id => {
                 self.phase = Phase::Ready { prompt: None };
+                self.deadline = None;
                 let end = acp::end_of(error, v.pointer("/result/stopReason").and_then(Value::as_str), self.stop_requested);
                 if let Some(usage) = self.usage(v.pointer("/result/usage").unwrap_or(&Value::Null)) {
                     self.queue.push_back(Event::Usage(usage));
@@ -467,6 +477,7 @@ impl Codezal {
                 if let Some(session) = self.session.clone() {
                     self.send(json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": session } }));
                 }
+                self.deadline.get_or_insert(Instant::now() + STOP_GRACE);
             }
             Phase::Ready { prompt: None } => {}
             _ => {

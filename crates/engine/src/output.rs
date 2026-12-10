@@ -1,0 +1,163 @@
+//! Reading what an agent process writes, and the words of it a person is shown when the process ends.
+
+use tokio::io::{AsyncBufRead, AsyncBufReadExt};
+
+/// The next line `reader` gives, without its line ending, or `None` at its end. A line that is not valid UTF-8 is
+/// read with its bad bytes replaced, rather than ending the reading: a reader that stopped would make a live
+/// process look gone, or leave its error output undrained until the pipe fills and the process blocks.
+pub async fn next_line<R: AsyncBufRead + Unpin>(reader: &mut R, buf: &mut Vec<u8>) -> Option<String> {
+    buf.clear();
+    match reader.read_until(b'\n', buf).await {
+        Ok(0) | Err(_) => None,
+        Ok(_) => {
+            while matches!(buf.last(), Some(b'\n' | b'\r')) {
+                buf.pop();
+            }
+            Some(String::from_utf8_lossy(buf).into_owned())
+        }
+    }
+}
+
+/// The most a person is shown of what an agent wrote last.
+const MOST: usize = 300;
+
+/// What a person is told of an agent's last error output: its last line that says something, with colour codes
+/// taken out, keys and tokens hidden, and cut short. Log lines below an error, runtime warnings and stack frames
+/// are passed over, since they rarely say why the agent stopped.
+pub fn last_words(tail: &[String]) -> Option<String> {
+    tail.iter().rev().map(|l| plain(l)).find(|l| says_something(l)).map(|l| short(&hide_secrets(&l)))
+}
+
+/// Why an agent that ended in the middle of a turn did, in words for the person.
+pub fn stopped_unexpectedly(tail: &[String]) -> String {
+    match last_words(tail) {
+        Some(last) => format!("The agent stopped unexpectedly: {last}"),
+        None => "The agent stopped unexpectedly.".into(),
+    }
+}
+
+/// `line` without terminal colour and cursor codes.
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                // A control sequence ends at its first letter.
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() || c == '~' {
+                        break;
+                    }
+                }
+            } else {
+                chars.next();
+            }
+            continue;
+        }
+        if !c.is_control() || c == '\t' {
+            out.push(c);
+        }
+    }
+    out.trim().to_owned()
+}
+
+fn says_something(line: &str) -> bool {
+    if line.is_empty() || line.starts_with("at ") || line.starts_with("(node:") || line.starts_with("(Use `node --trace") {
+        return false;
+    }
+    let upper = line.to_ascii_uppercase();
+    let quiet = ["DEBUG", "TRACE", "INFO", "WARN"];
+    !quiet.iter().any(|level| {
+        upper.starts_with(level) || upper.starts_with(&format!("[{level}")) || upper.contains(&format!(" {level} ")) && upper.find(level).is_some_and(|i| i < 40)
+    })
+}
+
+/// `line` with what looks like an API key, a bearer token or a `key=` value replaced by stars.
+fn hide_secrets(line: &str) -> String {
+    let mut words: Vec<String> = vec![];
+    let mut hide_next = false;
+    for word in line.split(' ') {
+        if hide_next {
+            hide_next = false;
+            words.push("***".into());
+            continue;
+        }
+        let lower = word.to_ascii_lowercase();
+        if lower == "bearer" || lower == "authorization:" {
+            hide_next = true;
+            words.push(word.to_owned());
+        } else if let Some(at) = secret_value_at(&lower) {
+            words.push(format!("{}***", &word[..at]));
+        } else if looks_like_key(word) {
+            words.push("***".into());
+        } else {
+            words.push(word.to_owned());
+        }
+    }
+    words.join(" ")
+}
+
+/// Where the value starts in `key=…`, `token=…`, `password:…` and the like.
+fn secret_value_at(lower: &str) -> Option<usize> {
+    ["api_key=", "apikey=", "key=", "token=", "secret=", "password=", "api_key:", "token:", "password:"]
+        .iter()
+        .find_map(|name| lower.find(name).map(|i| i + name.len()))
+        .filter(|&at| at < lower.len())
+}
+
+fn looks_like_key(word: &str) -> bool {
+    let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');
+    let prefixed = ["sk-", "sk_", "ghp_", "gho_", "github_pat_", "xox", "AIza", "glpat-"].iter().any(|p| word.starts_with(p));
+    prefixed && word.len() >= 16
+}
+
+fn short(line: &str) -> String {
+    if line.chars().count() <= MOST {
+        return line.to_owned();
+    }
+    let mut cut: String = line.chars().take(MOST - 1).collect();
+    cut.push('…');
+    cut
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(all: &[&str]) -> Vec<String> {
+        all.iter().map(|l| (*l).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_last_line_that_says_why_is_kept_and_the_noise_after_it_passed_over() {
+        let tail = lines(&[
+            "\u{1b}[31mError: could not reach the API\u{1b}[0m",
+            "    at Object.<anonymous> (/x/cli.js:1:2)",
+            "(node:123) Warning: something deprecated",
+            "  ",
+        ]);
+        assert_eq!(last_words(&tail).as_deref(), Some("Error: could not reach the API"));
+        assert_eq!(last_words(&lines(&["INFO starting", "WARN slow"])), None);
+        assert_eq!(stopped_unexpectedly(&[]), "The agent stopped unexpectedly.");
+    }
+
+    #[test]
+    fn keys_and_tokens_are_hidden_and_a_long_line_cut() {
+        let said = last_words(&lines(&["refused sk-ant-api03-abcdefghijklmnop with Bearer abc.def and token=xyz123"])).unwrap();
+        assert_eq!(said, "refused *** with Bearer *** and token=***");
+        let long = "e".repeat(1000);
+        assert_eq!(last_words(&[long]).unwrap().chars().count(), MOST);
+    }
+
+    #[tokio::test]
+    async fn a_line_that_is_not_utf8_is_read_and_the_reading_goes_on() {
+        let bytes: &[u8] = b"one\r\n\xff\xfebad\nthree";
+        let mut reader = tokio::io::BufReader::new(bytes);
+        let mut buf = vec![];
+        assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("one"));
+        assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("\u{fffd}\u{fffd}bad"));
+        assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("three"));
+        assert_eq!(next_line(&mut reader, &mut buf).await, None);
+    }
+}

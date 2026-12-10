@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Child;
 use tokio::sync::mpsc;
 
@@ -67,7 +67,12 @@ pub struct Claude {
     turn_text: String,
     /// Whether the running turn was already sent again once.
     resent: bool,
+    /// When a turn told to stop has had time enough to end; after it, its process is ended.
+    stop_by: Option<tokio::time::Instant>,
 }
+
+/// How long a turn told to stop has to end before its process is ended with it.
+const STOP_GRACE: Duration = Duration::from_secs(15);
 
 struct Process {
     child: Child,
@@ -96,6 +101,7 @@ impl Claude {
             running: false,
             turn_text: String::new(),
             resent: false,
+            stop_by: None,
         }
     }
 
@@ -121,8 +127,16 @@ impl Claude {
             self.process = Some(self.spawn()?);
             self.parser.new_process();
         }
+        if let Some(process) = self.process.as_mut() {
+            // Output written while no turn ran, such as the end of work the agent did on its own, would otherwise
+            // be read as this turn's and could end it at once with words that are not its answer.
+            while let Ok(line) = process.lines.try_recv() {
+                tracing::info!(line = %line.chars().take(200).collect::<String>(), "dropped claude output from between turns");
+            }
+        }
         self.parser.begin_turn();
         self.running = true;
+        self.stop_by = None;
         self.turn_text = text.to_owned();
         self.resent = false;
         self.send(user_line(text));
@@ -134,6 +148,7 @@ impl Claude {
             if let Some(event) = self.queue.pop_front() {
                 if matches!(event, Event::Ended(_)) {
                     self.running = false;
+                    self.stop_by = None;
                 }
                 return Some(event);
             }
@@ -144,7 +159,17 @@ impl Claude {
                 self.queue.push_back(Event::Ended(End::Failed("The agent is not running.".into())));
                 continue;
             };
-            match process.lines.recv().await {
+            let got = match self.stop_by {
+                Some(at) => tokio::time::timeout_at(at, process.lines.recv()).await.ok(),
+                None => Some(process.lines.recv().await),
+            };
+            let Some(got) = got else {
+                tracing::warn!("claude did not stop when asked; ending its process");
+                self.close().await;
+                self.queue.push_back(Event::Ended(End::Stopped));
+                continue;
+            };
+            match got {
                 Some(line) => {
                     let outputs = self.parser.feed(&line);
                     if self.parser.session_reported {
@@ -182,11 +207,9 @@ impl Claude {
                         continue;
                     }
                     tracing::warn!(?status, stderr = %tail.join("\n"), "claude exited during a turn");
-                    let reason = match tail.last() {
-                        Some(last) => format!("The agent stopped unexpectedly: {last}"),
-                        None => "The agent stopped unexpectedly.".into(),
-                    };
-                    self.queue.push_back(Event::Ended(End::Failed(reason)));
+                    // A process that ends after it was told to stop has stopped as asked.
+                    let end = if self.parser.stop_requested { End::Stopped } else { End::Failed(crate::output::stopped_unexpectedly(&tail)) };
+                    self.queue.push_back(Event::Ended(end));
                 }
             }
         }
@@ -206,6 +229,7 @@ impl Claude {
     pub async fn stop(&mut self) -> anyhow::Result<()> {
         if self.running && self.process.is_some() {
             self.parser.stop_requested = true;
+            self.stop_by.get_or_insert(tokio::time::Instant::now() + STOP_GRACE);
             self.send(json!({
                 "type": "control_request", "request_id": format!("stop-{}", self.parser.turns),
                 "request": { "subtype": "interrupt" }
@@ -419,8 +443,9 @@ impl Claude {
         let (line_tx, lines) = mpsc::channel(1024);
         let stdout = child.stdout.take().ok_or_else(|| anyhow::anyhow!("the Claude process has no piped stdout"))?;
         tokio::spawn(async move {
-            let mut reader = BufReader::new(stdout).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
+            let mut reader = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            while let Some(line) = crate::output::next_line(&mut reader, &mut buf).await {
                 record.write("out", &line);
                 if line_tx.send(line).await.is_err() {
                     break;
@@ -431,8 +456,9 @@ impl Claude {
         let tail = stderr.clone();
         let err = child.stderr.take().ok_or_else(|| anyhow::anyhow!("the Claude process has no piped stderr"))?;
         tokio::spawn(async move {
-            let mut reader = BufReader::new(err).lines();
-            while let Ok(Some(line)) = reader.next_line().await {
+            let mut reader = BufReader::new(err);
+            let mut buf = Vec::new();
+            while let Some(line) = crate::output::next_line(&mut reader, &mut buf).await {
                 let mut t = tail.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 if t.len() == 20 {
                     t.pop_front();
