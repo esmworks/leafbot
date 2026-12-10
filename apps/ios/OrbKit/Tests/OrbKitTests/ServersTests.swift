@@ -44,6 +44,18 @@ struct ServersTests {
         #expect(connectCode("ABCD") == nil)
     }
 
+    @Test func aKeptKeyOfAnotherLengthIsMadeAgainAndTheSignInStays() throws {
+        let signIn = AccountSignIn(user: AccountUser(id: "u", email: "a@example.com"), sessionId: "s", token: "t")
+        let short = try JSONEncoder().encode(AccountKeys(signIn: signIn, deviceKey: Data(count: 16)))
+        let keys = AccountKeys.kept(short)
+        #expect(keys.deviceKey.count == AccountKeys.seedLength)
+        #expect(keys.signIn == signIn)
+
+        let good = AccountKeys(signIn: nil, deviceKey: Data(repeating: 7, count: AccountKeys.seedLength))
+        #expect(AccountKeys.kept(try JSONEncoder().encode(good)) == good, "a seed of the right length is kept")
+        #expect(AccountKeys.kept(nil).deviceKey.count == AccountKeys.seedLength)
+    }
+
     @Test func theWebsiteIsGivenTheChallengeOfTheVerifier() {
         let pkce = Pkce()
         #expect(pkce.verifier.count == 43)

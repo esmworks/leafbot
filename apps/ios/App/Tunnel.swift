@@ -37,19 +37,28 @@ final class Tunnels: @unchecked Sendable {
         if let gone { lb_tunnel_close(gone) }
     }
 
+    /// Held from the look at the kept tunnel to keeping the new one: requests sent together on a server's first screen
+    /// would otherwise each open a tunnel, and every one but the last kept would never be closed.
     private func open(_ server: String, device: String) throws -> UInt64 {
-        if let handle = lock.withLock({ kept?.server == server ? kept?.handle : nil }) { return handle }
-        close()
-        let keys = AccountKeys.load()
-        guard let token = keys.signIn?.token else { throw ServerError(message: Self.signedOutWords, status: 401) }
-        // The key is made once and kept, so the servers keep knowing this phone.
-        try keys.save()
-        let handle = keys.deviceKey.withUnsafeBytes { key in
-            lb_tunnel_open(nil, nil, token, server, key.bindMemory(to: UInt8.self).baseAddress, device)
+        try lock.withLock {
+            if let kept, kept.server == server { return kept.handle }
+            if let gone = kept?.handle {
+                kept = nil
+                lb_tunnel_close(gone)
+            }
+            let keys = AccountKeys.load()
+            guard let token = keys.signIn?.token else { throw ServerError(message: Self.signedOutWords, status: 401) }
+            // The key is made once and kept, so the servers keep knowing this phone.
+            try keys.save()
+            let handle = keys.deviceKey.withUnsafeBytes { key -> UInt64 in
+                // The library reads a whole seed from the pointer, so it is never handed a shorter one.
+                guard key.count == AccountKeys.seedLength else { return 0 }
+                return lb_tunnel_open(nil, nil, token, server, key.bindMemory(to: UInt8.self).baseAddress, device)
+            }
+            guard handle != 0 else { throw ServerError(message: String(localized: "The connection through leafbot.app could not start.")) }
+            kept = (server, handle)
+            return handle
         }
-        guard handle != 0 else { throw ServerError(message: String(localized: "The connection through leafbot.app could not start.")) }
-        lock.withLock { kept = (server, handle) }
-        return handle
     }
 
     enum State {
