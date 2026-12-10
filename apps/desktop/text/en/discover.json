@@ -25,7 +25,6 @@
   "discover_auth_none": "No sign-in needed",
   "discover_auth_oauth": "Sign in with OAuth",
   "discover_auth_token": "API key (token)",
-  "discover_back": "Back to the chats",
   "discover_back_to_apps": "Connections",
   "discover_back_to_bots": "Ready-made bots",
   "discover_back_to_skills": "Skills",

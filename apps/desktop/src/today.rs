@@ -126,11 +126,12 @@ pub fn view(s: &Host, p: &Pal, tool: Tool) -> El {
     if tool == Tool::Apps {
         return crate::apps::view(s, p, header);
     }
+    if tool == Tool::Discover {
+        return crate::discover::view(s, p, header);
+    }
     let sections = match tool {
         Tool::Today => day(s, p),
-        Tool::Tasks | Tool::Meetings | Tool::Apps => vec![],
-        // Keşfet is drawn over the whole window (`discover::window`).
-        Tool::Discover => vec![],
+        Tool::Tasks | Tool::Meetings | Tool::Apps | Tool::Discover => vec![],
     };
     page(s, p, header, sections)
 }

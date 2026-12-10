@@ -25,7 +25,6 @@
   "discover_auth_none": "Giriş gerekmiyor",
   "discover_auth_oauth": "OAuth ile oturum aç",
   "discover_auth_token": "API anahtarı (token)",
-  "discover_back": "Sohbetlere dön",
   "discover_back_to_apps": "Bağlantılar",
   "discover_back_to_bots": "Hazır botlar",
   "discover_back_to_skills": "Beceriler",

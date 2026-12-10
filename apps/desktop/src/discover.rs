@@ -1,19 +1,20 @@
-//! Keşfet over the whole window: what is set up once and looked after now and then, all of it giving bots more to
-//! work with. On the left its three parts, on the right the part picked: the services to connect
-//! (`discover_apps`), the ready-made bots (`discover_bots`) and the skills (`discover_skills`).
+//! Keşfet: what is set up once and looked after now and then, all of it giving bots more to work with. It opens
+//! beside the list like the other pages of the bottom bar, so the chats stay in reach; tabs in its bar pick one of
+//! its three parts: the services to connect (`discover_apps`), the ready-made bots (`discover_bots`) and the skills
+//! (`discover_skills`).
 
 use std::collections::HashMap;
 
 use protocol::{Catalog, Skill};
-use rune::{Color, El, Icon, ScrollSpec, TextEdit, TextStyle, col, el, icon, row, text, text_input};
+use rune::{El, Icon, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text, text_input};
 use rune::tok::type_;
 use session_view::palette::Pal;
 
-use crate::panels::{self, Loaded, Screen};
+use crate::panels::{self, Loaded};
 use crate::text::t;
-use crate::{Host, shell};
+use crate::{Host, shell, ui};
+use rune_kit::SegmentedControl;
 
-const NAV_W: f32 = 240.0;
 const PAGE_W: f32 = 1120.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -122,61 +123,6 @@ pub(crate) fn found(find: &str, hay: &[&str]) -> bool {
     fold(find).split_whitespace().all(|w| all.contains(w))
 }
 
-pub fn window(s: &Host, p: &Pal, leading: f32) -> El {
-    row().key("discover").w_full().h_full().fill(p.bg_base).child(nav(s, p, leading)).child(page(s, p, leading))
-}
-
-fn drag_h(leading: f32) -> f32 {
-    if leading > 0.0 { 48.0 } else { 12.0 }
-}
-
-fn nav(s: &Host, p: &Pal, leading: f32) -> El {
-    let back = row()
-        .key("discover-close")
-        .role("button")
-        .label(t!("discover_back"))
-        .h(36.0)
-        .pl(8.0)
-        .pr(12.0)
-        .gap(4.0)
-        .radius(10.0)
-        .center_y()
-        .hover(p.layer2)
-        .child(icon(&shell::CHEVRON_LEFT, 20.0).color(p.text))
-        .child(text(t!("discover_title")).font(TextStyle::new(20.0, 600.0)).color(p.text))
-        .on_press(|s: &mut Host| s.leave_tool());
-    let mut list = col().key("discover-parts").w_full().px(12.0).gap(4.0);
-    for part in Part::ALL {
-        let on = s.discover.part == part;
-        list = list.child(
-            row()
-                .key(format!("discover-part-{}", part.key()))
-                .role("button")
-                .label(part.name())
-                .w_full()
-                .px(12.0)
-                .py(9.0)
-                .gap(12.0)
-                .radius(12.0)
-                .center_y()
-                .fill(if on { p.layer3 } else { Color::TRANSPARENT })
-                .hover(if on { p.layer3 } else { p.layer2 })
-                .child(icon(part.icon(), 16.0).color(if on { p.text } else { p.muted }))
-                .child(text(part.name()).font(TextStyle::new(14.0, if on { 500.0 } else { 400.0 })).color(p.text))
-                .on_press(move |s: &mut Host| s.open_discover(part)),
-        );
-    }
-    col()
-        .key("discover-nav")
-        .w(NAV_W)
-        .h_full()
-        .fill(p.bg_deep)
-        .border_sides([0.0, 1.0, 0.0, 0.0], p.border_muted)
-        .child(el().key("discover-drag").w_full().h(drag_h(leading)).window_drag())
-        .child(row().key("discover-title").px(12.0).pb(16.0).child(back))
-        .child(list)
-}
-
 /// A page's heading: its title and words under it, and what sits at its end (a count, a button).
 pub(crate) fn heading(p: &Pal, title: &str, sub: &str, end: Vec<El>) -> El {
     row()
@@ -279,8 +225,23 @@ pub(crate) fn face_of(id: &str, avatar: Option<&str>, color: Option<&str>) -> pr
     protocol::Bot { id: id.to_owned(), avatar: avatar.map(str::to_owned), color: color.map(str::to_owned), ..Default::default() }
 }
 
-fn page(s: &Host, p: &Pal, leading: f32) -> El {
-    let mut body = col().key(format!("discover-page-{}", s.discover.part.key())).w_full().max_w(PAGE_W).px(32.0).pt(8.0).pb(48.0).gap(28.0);
+/// The tabs that pick a part, for the page's bar.
+fn tabs(s: &Host, p: &Pal) -> El {
+    let names: Vec<&str> = Part::ALL.iter().map(|part| part.name()).collect();
+    let icons: Vec<Option<&'static Icon>> = Part::ALL.iter().map(|part| Some(part.icon())).collect();
+    let on = Part::ALL.iter().position(|&part| part == s.discover.part);
+    SegmentedControl::new(&names, on)
+        .label(t!("discover_title"))
+        .icons(&icons)
+        .as_tabs()
+        .fit()
+        .on_pick(|s: &mut Host, i, _: &mut Tx| s.open_discover(Part::ALL[i.min(Part::ALL.len() - 1)]))
+        .build(ui::kit(p))
+}
+
+/// Keşfet beside the list: the bottom bar's page bar with the tabs at its end, and under it the part picked.
+pub fn view(s: &Host, p: &Pal, header: El) -> El {
+    let mut body = col().key(format!("discover-page-{}", s.discover.part.key())).w_full().max_w(PAGE_W).px(32.0).pt(24.0).pb(48.0).gap(28.0);
     if let Some(said) = &s.said {
         body = body.child(crate::botpage::note(p, "said", said));
     }
@@ -294,7 +255,8 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .child(el().key("discover-page-drag").w_full().h(drag_h(leading)).window_drag())
+        .fill(p.bg_base)
+        .child(header.child(tabs(s, p)))
         .child(
             col()
                 .key(format!("discover-scroll-{}", s.discover.part.key()))
@@ -304,11 +266,6 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
                 .scroll(ScrollSpec { stick_bottom: false })
                 .child(col().key("discover-center").w_full().items_center().child(body.children(parts))),
         )
-}
-
-/// Whether Keşfet is on screen, for the window to give it the whole of itself.
-pub fn shown(s: &Host) -> bool {
-    s.screen == Screen::Tool(crate::today::Tool::Discover)
 }
 
 /// Words that fill a part until what it shows is read.

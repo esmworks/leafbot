@@ -2297,17 +2297,6 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
             .children(session_view::overlays(s, p, cx))
             .children(ui::top(s, p));
     }
-    if discover::shown(s) {
-        // Keşfet takes the whole window too, with its parts on the left.
-        return el()
-            .key("root")
-            .w_full()
-            .h_full()
-            .child(discover::window(s, p, leading))
-            .children(palette::view(s, p, cx.window_size().1))
-            .children(session_view::overlays(s, p, cx))
-            .children(ui::top(s, p));
-    }
     if s.screen == panels::Screen::Routine && s.routine_page.full && s.routine_page.view == routine::View::Flow {
         // The flow canvas over the whole window, until its button or Escape puts it back on the page.
         let (w, h) = (cx.window_size().0 / s.prefs.zoom.max(0.5), cx.window_size().1 / s.prefs.zoom.max(0.5));
