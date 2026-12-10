@@ -516,5 +516,9 @@
   "speech_off": "Choose a text-to-speech model in the AI services settings first.",
   "speech_empty": "There is nothing to read aloud.",
   "speech_failed": "The words could not be read aloud: {why}",
-  "new_bot_engine": "New bots start on Claude, Codex, a provider's model or another coding agent this server has."
+  "new_bot_engine": "New bots start on Claude, Codex, a provider's model or another coding agent this server has.",
+  "profile_name_needed": "Give a name.",
+  "profile_too_long": "Too long: a name takes up to 80 characters, how to address you 60, what you do 200, and what you write about yourself 2000.",
+  "profile_photo_bad": "The picture must be a PNG, JPEG, WebP or GIF image.",
+  "profile_photo_large": "The picture is too large; choose one under 400 KB."
 }

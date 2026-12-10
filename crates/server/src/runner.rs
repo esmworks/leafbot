@@ -698,8 +698,23 @@ async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
         }
     };
     let language = app.known_locale_of(&chat.owner);
-    let parts: Vec<String> = [Some(preamble(&chat.bot, language)), own, notes].into_iter().flatten().collect();
+    // The profile of the person in this chat, who may not be the bot's owner on a shared bot.
+    let about = match person_profile(app, &chat.owner).await {
+        Ok(about) => about,
+        Err(e) => {
+            tracing::error!(chat = chat.id, "cannot read the person's profile: {e:#}");
+            None
+        }
+    };
+    let parts: Vec<String> = [Some(preamble(&chat.bot, language)), own, about, notes].into_iter().flatten().collect();
     Some(parts.join("\n\n"))
+}
+
+/// What the person wrote about themselves, as the bot reads it.
+async fn person_profile(app: &App, person: &str) -> anyhow::Result<Option<String>> {
+    let name: Option<(String,)> = sqlx::query_as("SELECT name FROM people WHERE id = ?").bind(person).fetch_optional(&app.hub.read).await?;
+    let profile = crate::profile::profile(app, person).await?;
+    Ok(crate::profile::prompt(name.map(|(n,)| n).as_deref().unwrap_or_default(), &profile))
 }
 
 /// The agents are made for coding: without this, a greeting starts a look around the working folder, and a bot

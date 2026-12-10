@@ -13,6 +13,7 @@ mod bot_managing;
 mod memory_meaning;
 mod memory_review;
 pub mod memory_settings;
+pub mod profile;
 mod memory_work;
 mod one_shot;
 pub mod browser;
