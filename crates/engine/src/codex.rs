@@ -176,6 +176,8 @@ pub struct Codex {
     before: Option<Totals>,
     carried: Option<Totals>,
     failure: Option<String>,
+    /// The kind of trouble Codex named on the turn's error, which says it more surely than its words.
+    named: Option<crate::trouble::Kind>,
     /// The files a file change item names, by item, so its approval request can say which.
     edits: std::collections::HashMap<String, Vec<String>>,
 }
@@ -211,6 +213,7 @@ impl Codex {
             before: None,
             carried: None,
             failure: None,
+            named: None,
             edits: Default::default(),
         }
     }
@@ -233,6 +236,7 @@ impl Codex {
         self.separate_next = false;
         self.ours = None;
         self.failure = None;
+        self.named = None;
         self.forget_exited();
         self.before = self.carried;
         if self.process.is_none() {
@@ -453,6 +457,7 @@ impl Codex {
         if method == "error" {
             if p["turnId"].as_str() == self.turn.as_deref() && p["willRetry"].as_bool() == Some(false) {
                 self.failure = Some(error_text(&p["error"]));
+                self.named = named_trouble(&p["error"]["codexErrorInfo"]);
             }
             return;
         }
@@ -529,10 +534,17 @@ impl Codex {
     fn completed(&mut self, turn: &Value) {
         let end = match turn["status"].as_str() {
             Some("interrupted") => End::Stopped,
-            Some("failed") => End::Failed(match turn["error"].as_object() {
-                Some(_) => error_text(&turn["error"]),
-                None => self.failure.take().unwrap_or_else(|| "The turn failed.".into()),
-            }),
+            Some("failed") => {
+                let named = named_trouble(&turn["error"]["codexErrorInfo"]).or(self.named.take());
+                let why = match turn["error"].as_object() {
+                    Some(_) => error_text(&turn["error"]),
+                    None => self.failure.take().unwrap_or_else(|| "The turn failed.".into()),
+                };
+                if let Some(kind) = named {
+                    self.queue.push_back(Event::Trouble(crate::trouble::Trouble { kind, ..crate::trouble::classify(&why) }));
+                }
+                End::Failed(why)
+            }
             _ if self.stop_requested => End::Stopped,
             _ => End::Done,
         };
@@ -1042,6 +1054,18 @@ pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<
     read.map_err(|_| anyhow::anyhow!("Codex did not list its models in time"))?
 }
 
+/// The kind of trouble a turn error's `codexErrorInfo` names: a name, or an object holding one with its details.
+fn named_trouble(info: &Value) -> Option<crate::trouble::Kind> {
+    use crate::trouble::Kind;
+    let name = info.as_str().or_else(|| info.as_object().and_then(|o| o.keys().next()).map(String::as_str))?;
+    Some(match name {
+        "usageLimitExceeded" => Kind::Limit,
+        "unauthorized" => Kind::Auth,
+        "serverOverloaded" | "internalServerError" => Kind::Overloaded,
+        _ => return None,
+    })
+}
+
 /// A JSON-RPC error or a turn's error in words: its details when Codex gives them.
 fn error_text(e: &Value) -> String {
     let message = e["message"].as_str().unwrap_or("error");
@@ -1148,6 +1172,18 @@ mod tests {
         assert_eq!(text, "ok");
         let m = &usage.models[0];
         assert_eq!((m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens), (3_378, 5, 10_368, 0));
+    }
+
+    #[test]
+    fn the_kind_codex_names_on_a_failed_turn_decides_its_trouble() {
+        assert_eq!(named_trouble(&json!("usageLimitExceeded")), Some(crate::trouble::Kind::Limit));
+        assert_eq!(named_trouble(&json!({ "httpConnectionFailed": { "httpStatusCode": 502 } })), None);
+        assert_eq!(named_trouble(&json!({ "unauthorized": null })), Some(crate::trouble::Kind::Auth));
+        let mut c = Codex::new(CodexConfig::default(), ChatSetup::default());
+        c.completed(&json!({ "status": "failed", "error": { "message": "Something odd", "codexErrorInfo": "usageLimitExceeded" } }));
+        let events: Vec<_> = c.queue.drain(..).collect();
+        let [Event::Trouble(t), Event::Ended(End::Failed(why))] = events.as_slice() else { panic!("{events:?}") };
+        assert_eq!((t.kind, why.as_str()), (crate::trouble::Kind::Limit, "Something odd"));
     }
 
     #[test]
