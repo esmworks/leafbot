@@ -240,6 +240,8 @@ pub enum Loaded {
     /// The invite for this person went out.
     PersonInvited(String),
     PersonInviteFailed(String),
+    /// Someone taken off the server, by id.
+    PersonRemoved(String),
     /// The person's WhatsApp accounts.
     WhatsApp(Vec<protocol::WhatsAppStatus>),
     /// One WhatsApp account, linking or changed.
@@ -465,6 +467,7 @@ impl Host {
             Loaded::ProfileFailed(why) => self.profile_failed(why),
             Loaded::PersonInvited(person) => self.person_invited(person),
             Loaded::PersonInviteFailed(why) => self.person_invite_failed(why),
+            Loaded::PersonRemoved(person) => self.person_removed(&person),
             Loaded::Memory(m) => {
                 self.services_from_memory(&m);
                 self.settings.memory = Some(m);

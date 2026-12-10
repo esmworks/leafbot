@@ -139,6 +139,8 @@ pub(crate) enum YesFor {
     ForgetServer(String),
     /// This computer's server, while the window is on another one.
     StopHere,
+    /// Take someone off the server, by their id.
+    RemovePerson(String),
     /// Quit and open the downloaded version of the app.
     RestartForUpdate,
     /// Starts this computer's server again, so it encrypts or decrypts its database.
@@ -430,6 +432,7 @@ impl Host {
             }
             YesFor::ForgetServer(id) => self.forget_server(&id),
             YesFor::StopHere => self.stop_here(),
+            YesFor::RemovePerson(person) => self.remove_person(person),
             YesFor::RestartForUpdate => self.restart_for_update(),
             YesFor::RestartForSeal => self.restart_for_seal(),
             YesFor::DeleteMessage(id) => self.act(async move {

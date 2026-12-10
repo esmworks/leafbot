@@ -396,6 +396,13 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     // An imported Pi bot with no model says what it needs instead of failing obscurely.
     let why = answer.error.unwrap();
     assert!(why.contains("provider/model"), "{why}");
+
+    // Someone with no account is only on this server: taking them off needs no account to be linked.
+    let ada = people.iter().find(|x| x.name == "Ada").map(|x| x.id.clone()).unwrap();
+    let (status, body) = s.http("DELETE", &format!("/api/account/members/{ada}"), None, &[]).await;
+    assert_eq!(status, 204, "{body}");
+    let (_, body) = s.http("GET", "/api/people", None, &[]).await;
+    assert!(!body.contains("\"Ada\""), "{body}");
     s.shutdown().await;
 }
 

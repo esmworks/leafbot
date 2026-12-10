@@ -241,6 +241,11 @@ impl Api {
         self.call(self.http.put(self.url("/api/profile/photo")).json(&protocol::ProfilePhoto { photo })).await
     }
 
+    /// Takes someone off the server; what is theirs stays.
+    pub async fn remove_person(&self, person: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.delete(self.url(&format!("/api/account/members/{person}")))).await
+    }
+
     /// Invites someone to the server through its account: with `person`, the invite is for someone the server has
     /// already, who keeps their bots and chats when they accept it.
     pub async fn invite(&self, invite: &protocol::account::NewInvite) -> anyhow::Result<protocol::account::HostInviteMade> {

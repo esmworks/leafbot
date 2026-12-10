@@ -493,6 +493,15 @@ pub async fn revoke_invite(app: &App, caller: &Caller, id: &str) -> Result<(), F
 
 /// The account of someone the owner or an admin may change: not the owner, and not an admin unless the owner asks.
 async fn changeable(app: &App, caller: &Caller, person: &str) -> Result<String, Failure> {
+    managed(app, caller, person).await?.ok_or_else(|| bad(Key::PersonHasNoAccount))
+}
+
+/// The account of someone the caller may change, or none for someone with no account, such as a person brought from
+/// a backup of the earlier app.
+async fn managed(app: &App, caller: &Caller, person: &str) -> Result<Option<String>, Failure> {
+    if !matches!(caller.role, Role::Owner | Role::Admin) {
+        return Err(forbidden(Key::ManagersOnlyPeople));
+    }
     let row = sqlx::query("SELECT role, account FROM people WHERE id = ? AND removed_at IS NULL")
         .bind(person)
         .fetch_optional(&app.hub.read)
@@ -506,7 +515,7 @@ async fn changeable(app: &App, caller: &Caller, person: &str) -> Result<String, 
     if role == "admin" && caller.role != Role::Owner {
         return Err(forbidden(Key::OwnerManagesAdmins));
     }
-    account.ok_or_else(|| bad(Key::PersonHasNoAccount))
+    Ok(account)
 }
 
 /// Changes someone's role on the account first, as their next ticket brings it, then here.
@@ -539,13 +548,15 @@ pub async fn set_role(app: &App, caller: &Caller, person: &str, given: &EditMemb
     Ok(())
 }
 
-/// Takes someone off the server on the account, then signs them out here; what is theirs stays.
+/// Takes someone off the server on the account, then signs them out here; what is theirs stays. Someone with no
+/// account is only on this server, so the account is not asked.
 pub async fn remove(app: &App, caller: &Caller, person: &str) -> Result<(), Failure> {
-    let (service, token) = host_call(app, caller).await?;
-    let account = changeable(app, caller, person).await?;
-    let response = app.http.delete(format!("{service}/v1/host/members/{account}")).bearer_auth(&token).send().await.map_err(unreachable)?;
-    if !response.status().is_success() && response.status() != StatusCode::NOT_FOUND {
-        return Err(refused(response).await);
+    if let Some(account) = managed(app, caller, person).await? {
+        let (service, token) = host_call(app, caller).await?;
+        let response = app.http.delete(format!("{service}/v1/host/members/{account}")).bearer_auth(&token).send().await.map_err(unreachable)?;
+        if !response.status().is_success() && response.status() != StatusCode::NOT_FOUND {
+            return Err(refused(response).await);
+        }
     }
     {
         let now = now_ms();

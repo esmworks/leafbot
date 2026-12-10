@@ -1,6 +1,7 @@
-//! Settings › Kişiler: an invite for someone the server has but who has no account, such as a person brought from a
-//! backup of the earlier app. An invite from the account's own page would make a new, empty person when accepted; this
-//! one names the person, so they keep their bots and chats and show among the account's people.
+//! Settings › Kişiler: what the owner does with someone on the server. An invite for someone without an account, such
+//! as a person brought from a backup of the earlier app: one from the account's own page would make a new, empty
+//! person when accepted, while this one names the person, so they keep their bots and chats. And taking someone off
+//! the server, after asking, with what is theirs kept.
 
 use crate::Host;
 use crate::panels::{self, Loaded};
@@ -22,13 +23,33 @@ pub struct Form {
     pub error: Option<String>,
 }
 
-/// Whether the person may be invited to the account, and by whoever looks: someone without an account who is not
-/// the owner, by the owner or an admin.
-pub fn invitable(s: &Host, x: &PersonInfo) -> bool {
+/// Whether whoever looks may change the person: the owner anyone else but the owner, an admin the members.
+pub fn manageable(s: &Host, x: &PersonInfo) -> bool {
     let me = s.me.as_ref().map(|m| m.id.as_str());
     let my_role = s.people.iter().find(|p| Some(p.id.as_str()) == me).map(|p| p.role);
     let may = matches!(my_role, Some(Role::Owner | Role::Admin)) && (x.role != Role::Admin || my_role == Some(Role::Owner));
-    may && Some(x.id.as_str()) != me && x.role != Role::Owner && x.linked != Some(true)
+    may && Some(x.id.as_str()) != me && x.role != Role::Owner
+}
+
+/// Whether the person may be invited to the account: someone without an account whom the viewer may change.
+pub fn invitable(s: &Host, x: &PersonInfo) -> bool {
+    manageable(s, x) && x.linked != Some(true)
+}
+
+/// The control that takes the person off the server, after asking.
+pub fn remove(s: &Host, p: &Pal, x: &PersonInfo) -> Option<El> {
+    if !manageable(s, x) || s.settings.invite.open.as_deref() == Some(x.id.as_str()) {
+        return None;
+    }
+    let (id, name) = (x.id.clone(), x.name.clone());
+    Some(button(p, &format!("person-remove-{}", x.id), t!("settings_people_remove"), Variant::GhostMuted, None, true).on_press(move |s: &mut Host| {
+        s.asking = Some(crate::ui::Ask::Yes {
+            title: t!("settings_people_remove_title", name = name.clone()),
+            words: t!("settings_people_remove_words", name = name.clone()),
+            yes: t!("settings_people_remove"),
+            then: crate::ui::YesFor::RemovePerson(id.clone()),
+        });
+    }))
 }
 
 /// The control on the person's row.
@@ -112,6 +133,18 @@ impl Host {
         f.busy = false;
         f.open = None;
         f.sent.push(person);
+    }
+
+    pub(crate) fn remove_person(&self, person: String) {
+        let api = self.api.clone();
+        self.act(async move {
+            api.remove_person(&person).await?;
+            Ok(Loaded::PersonRemoved(person))
+        });
+    }
+
+    pub(crate) fn person_removed(&mut self, person: &str) {
+        self.people.retain(|x| x.id != person);
     }
 
     pub(crate) fn person_invite_failed(&mut self, why: String) {
