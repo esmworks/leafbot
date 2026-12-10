@@ -168,7 +168,12 @@ async fn a_turn_streams_text_tools_and_usage_with_the_bots_model_effort_instruct
     // Only the passed variables and the agent's own reach it, and the key is on the wire, not in its arguments.
     let env = log.lines().find(|l| l.starts_with("ENV ")).unwrap();
     for name in env.trim_start_matches("ENV ").split_whitespace() {
-        assert!(["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_CONFIG_CONTENT", "PWD", "SHLVL", "_", "OLDPWD"].contains(&name), "{name} reached the agent: {env}");
+        // The network's proxy and the certificates it trusts go along too, when the server has them.
+        let network = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"];
+        assert!(
+            network.contains(&name) || ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_CONFIG_CONTENT", "PWD", "SHLVL", "_", "OLDPWD"].contains(&name),
+            "{name} reached the agent: {env}"
+        );
     }
     assert!(env.contains("OPENCODE_DISABLE_AUTOUPDATE") && env.contains("OPENCODE_CONFIG_CONTENT"), "{env}");
     assert!(!log.lines().filter(|l| l.starts_with("ARGS")).any(|l| l.contains("the-secret-key")));

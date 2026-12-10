@@ -276,16 +276,9 @@ impl Claude {
     pub async fn close(&mut self) {
         let Some(mut process) = self.process.take() else { return };
         drop(process.to_cli);
-        if tokio::time::timeout(Duration::from_secs(3), process.child.wait()).await.is_err() {
-            if let Some(pid) = process.child.id() {
-                // The CLI leads its own process group; this ends it and the helpers it shares the group with.
-                // Shell commands it starts lead groups of their own and are not reached (an open item).
-                crate::platform::end_group(pid);
-            }
-            if tokio::time::timeout(Duration::from_secs(2), process.child.wait()).await.is_err() {
-                let _ = process.child.kill().await;
-            }
-        }
+        // The CLI leads its own process group; this also ends the helpers it shares the group with. Shell commands
+        // it starts lead groups of their own and are not reached (an open item).
+        crate::platform::close_led(&mut process.child).await;
         if self.running {
             self.running = false;
             self.queue.clear();

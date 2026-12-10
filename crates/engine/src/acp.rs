@@ -183,14 +183,7 @@ impl Link {
     /// it started too), then the process itself.
     pub async fn close(mut self) {
         drop(self.to_cli);
-        if tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await.is_err() {
-            if let Some(pid) = self.child.id() {
-                crate::platform::end_group(pid);
-            }
-            if tokio::time::timeout(Duration::from_secs(2), self.child.wait()).await.is_err() {
-                let _ = self.child.kill().await;
-            }
-        }
+        crate::platform::close_led(&mut self.child).await;
     }
 }
 

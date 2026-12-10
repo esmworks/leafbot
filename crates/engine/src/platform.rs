@@ -159,6 +159,22 @@ pub fn kill_group(pid: u32) {
     end_tree(pid);
 }
 
+/// Closes a process that leads a process group of its own, once its input is closed: waits a moment for it to end,
+/// then ends what it left running in its group (a tool server, a command in the background), which would outlive it
+/// otherwise. One that does not end is ended outright.
+pub async fn close_led(child: &mut tokio::process::Child) {
+    use std::time::Duration;
+    // Taken first: a process that has ended no longer gives its id.
+    let pid = child.id();
+    let ended = tokio::time::timeout(Duration::from_secs(3), child.wait()).await.is_ok();
+    if let Some(pid) = pid {
+        end_group(pid);
+    }
+    if !ended && tokio::time::timeout(Duration::from_secs(2), child.wait()).await.is_err() {
+        let _ = child.kill().await;
+    }
+}
+
 /// Asks a process and the processes it started to end: their process group on Unix, its process tree on Windows
 /// (where nothing asks gently, so the tree is ended outright).
 pub fn end_group(pid: u32) {
@@ -182,6 +198,30 @@ fn end_tree(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_a_process_left_running_in_its_group_ends_with_it() {
+        use tokio::io::AsyncBufReadExt;
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.args(["-c", "sleep 30 & echo $!; exec cat"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+        own_group(&mut cmd);
+        let mut child = cmd.spawn().unwrap();
+        let mut out = tokio::io::BufReader::new(child.stdout.take().unwrap()).lines();
+        let helper: i32 = out.next_line().await.unwrap().unwrap().trim().parse().unwrap();
+        let alive = |pid: i32| unsafe { libc::kill(pid, 0) == 0 };
+        assert!(alive(helper));
+        // The process ends on its own when its input closes; what it started in the background is ended after it.
+        drop(child.stdin.take());
+        close_led(&mut child).await;
+        for _ in 0..100 {
+            if !alive(helper) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("the helper outlived its process");
+    }
 
     #[test]
     fn a_bare_name_is_also_looked_for_with_the_extensions_of_windows_programs() {

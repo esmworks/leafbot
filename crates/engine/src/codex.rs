@@ -970,14 +970,7 @@ fn spawn_process(config: &CodexConfig, home: &Path, workdir: &Path, key: Option<
 /// Closes a process: its input first, then its process group, which also ends the commands it started.
 async fn end_process(process: &mut Process) {
     process.to_cli = mpsc::unbounded_channel().0;
-    if tokio::time::timeout(Duration::from_secs(3), process.child.wait()).await.is_err() {
-        if let Some(pid) = process.child.id() {
-            crate::platform::end_group(pid);
-        }
-        if tokio::time::timeout(Duration::from_secs(2), process.child.wait()).await.is_err() {
-            let _ = process.child.kill().await;
-        }
-    }
+    crate::platform::close_led(&mut process.child).await;
 }
 
 /// A model Codex offers.
