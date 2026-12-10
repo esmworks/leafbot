@@ -275,6 +275,9 @@ struct Host {
     form_open: Option<String>,
     /// Files to go with the next message.
     files: Vec<Attachment>,
+    /// What was written, and the files put with it, in chats left before sending, by chat: each comes back when its
+    /// chat is opened again.
+    drafts: std::collections::HashMap<String, (String, Vec<Attachment>)>,
     /// The ⌘K chat finder: open or not, what is typed in it and the highlighted row.
     finder_open: bool,
     finder: TextEdit,
@@ -497,6 +500,7 @@ impl Host {
             form_open: None,
             follow_system: arg("--theme").is_none() && settings::saved_theme().as_deref() == Some("system"),
             files: Vec::new(),
+            drafts: Default::default(),
             finder_open: false,
             finder: TextEdit::new(""),
             picked: 0,
@@ -666,7 +670,8 @@ impl Host {
         self.rebuild();
     }
 
-    /// Shows `chat`; a draft and its files belong to the chat they were written in, so they go.
+    /// Shows `chat`; a draft and its files belong to the chat they were written in, so they are kept with it and come
+    /// back when it is opened again.
     pub(crate) fn select(&mut self, chat: &str) {
         self.follow_chat_side(chat);
         self.chat_chosen = true;
@@ -686,11 +691,15 @@ impl Host {
             self.close_preview();
         }
         if self.chat.as_deref() != Some(chat) {
-            self.chat = Some(chat.to_owned());
+            // A secret being typed (a password a card asks for) is not kept.
+            let written = if self.edit.is_secure() { String::new() } else { self.edit.text.clone() };
+            let files = std::mem::take(&mut self.files);
+            let left = self.chat.replace(chat.to_owned());
             let focused = self.edit.focused;
-            self.edit = TextEdit::new("");
+            let (words, files) = swap_draft(&mut self.drafts, left, chat, written, files);
+            self.edit = TextEdit::new(&words);
             self.edit.focused = focused;
-            self.files.clear();
+            self.files = files;
         }
         if !self.track_entry() {
             self.mark_seen();
@@ -2556,9 +2565,29 @@ fn latest_chat(store: &ChatStore) -> Option<String> {
     pool.iter().copied().min_by_key(|c| std::cmp::Reverse(last(c))).map(|c| c.id.clone())
 }
 
+/// Keeps what was written in the chat `left` (when anything was) and gives back what was kept for `to`.
+fn swap_draft<A>(drafts: &mut std::collections::HashMap<String, (String, Vec<A>)>, left: Option<String>, to: &str, written: String, files: Vec<A>) -> (String, Vec<A>) {
+    if let Some(left) = left
+        && (!written.trim().is_empty() || !files.is_empty())
+    {
+        drafts.insert(left, (written, files));
+    }
+    drafts.remove(to).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_draft_stays_with_its_chat_and_comes_back_when_it_is_opened_again() {
+        let mut drafts = std::collections::HashMap::new();
+        assert_eq!(swap_draft(&mut drafts, Some("a".into()), "b", "half a thought".into(), vec![1]), (String::new(), vec![]));
+        // Nothing written is nothing kept.
+        assert_eq!(swap_draft(&mut drafts, Some("b".into()), "c", "  ".into(), vec![]), (String::new(), vec![]));
+        assert_eq!(swap_draft(&mut drafts, Some("c".into()), "a", String::new(), vec![]), ("half a thought".to_owned(), vec![1]));
+        assert!(drafts.is_empty());
+    }
 
     #[test]
     fn what_the_model_thinks_never_shows_and_only_a_running_thought_says_it_is_thinking() {
