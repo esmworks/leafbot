@@ -549,6 +549,15 @@ async fn on_message(app: &App, m: &ChatMessage) {
     }
 }
 
+/// Tells `chat`'s owner that one of its routines turned itself off, since no message of a bot's carries the news.
+pub(crate) async fn routine_stopped(app: &App, chat: &str, routine: &str, count: i64) {
+    let Ok(Some(found)) = app.hub.chat(chat).await else { return };
+    let body = Text::with(Key::PushRoutineStoppedBody, [("name", routine.to_owned()), ("count", count.to_string())]).render(app.locale_of(&found.owner));
+    if let Err(e) = notify(app, &found.owner, PushKind::Error, Some(chat), Some(&found.bot.id), &found.bot.name, &body).await {
+        tracing::debug!("a routine's notice did not go: {e}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

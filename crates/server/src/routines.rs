@@ -60,6 +60,10 @@ const HEALTH_DAYS: i64 = 30;
 /// Runs in a row that failed, after which a routine turns itself off: one that keeps failing spends its bot's turns and
 /// fills its chat while its person may not be looking.
 pub const STOP_AFTER_FAILURES: i64 = 10;
+
+/// Why a run the server's restart cut off failed. Such a run says nothing of the routine, so it is not counted
+/// towards [`STOP_AFTER_FAILURES`].
+const SERVER_STOPPED: &str = "The server stopped during the run.";
 /// A routine's inputs, and what one may hold.
 const INPUTS_MAX: usize = 20;
 pub(crate) const INPUT_VALUE_MAX: usize = 500;
@@ -1658,9 +1662,10 @@ async fn stop_if_failing(app: &App, run: &str) -> anyhow::Result<()> {
     let Some(routine) = routine else { return Ok(()) };
     let outcomes: Vec<Option<String>> = sqlx::query_scalar(
         "SELECT outcome FROM routine_runs WHERE routine = ? AND status != 'skipped' AND ended_at IS NOT NULL
-         ORDER BY started_at DESC, rowid DESC LIMIT ?",
+         AND COALESCE(reason, '') != ? ORDER BY started_at DESC, rowid DESC LIMIT ?",
     )
     .bind(&routine)
+    .bind(SERVER_STOPPED)
     .bind(STOP_AFTER_FAILURES)
     .fetch_all(&app.hub.read)
     .await?;
@@ -1677,6 +1682,7 @@ async fn stop_if_failing(app: &App, run: &str) -> anyhow::Result<()> {
     let text = format!("Routine turned off after {STOP_AFTER_FAILURES} failed runs in a row: {}", stopped.name);
     let event = protocol::ChatEvent::Routine { routine: stopped.id.clone(), name: stopped.name.clone(), change: protocol::RoutineChange::Stopped };
     app.hub.add_mark(&stopped.chat, &text, event).await?;
+    crate::push::routine_stopped(app, &stopped.chat, &stopped.name, STOP_AFTER_FAILURES).await;
     Ok(())
 }
 
@@ -1852,13 +1858,26 @@ pub async fn close_leftover_runs(hub: &crate::hub::Hub) -> anyhow::Result<u64> {
         .execute(&mut *conn)
         .await?;
     let done = sqlx::query(
-        "UPDATE routine_runs SET status = 'failed', outcome = 'failed', reason = 'The server stopped during the run.', ended_at = ?
+        "UPDATE routine_runs SET status = 'failed', outcome = 'failed', reason = ?, ended_at = ?
          WHERE status = 'running'",
     )
+    .bind(SERVER_STOPPED)
     .bind(now)
     .execute(&mut *conn)
     .await?;
     Ok(done.rows_affected())
+}
+
+/// The spending limit `routine`'s chat has reached, if one is.
+async fn spending_limit(app: &App, routine: &Routine) -> Option<String> {
+    let chat = app.hub.chat(&routine.chat).await.ok().flatten()?;
+    match crate::usage::reached(app, &chat).await {
+        Ok(why) => why.map(|w| w.render(i18n::Locale::En)),
+        Err(e) => {
+            tracing::error!(routine = routine.id, "cannot check the spending limits: {e:#}");
+            None
+        }
+    }
 }
 
 async fn record_skip(app: &App, routine: &str, slot: i64, reason: &str) -> anyhow::Result<()> {
@@ -1895,6 +1914,10 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
             record_skip(app, &routine.id, slot, "The bot is paused.").await.map(|_| false)
         } else if now - slot > LATE_GRACE && routine.settings.missed != Missed::Run {
             record_skip(app, &routine.id, slot, "The server was off at that time.").await.map(|_| false)
+        } else if let Some(why) = spending_limit(app, &routine).await {
+            // A run would fail at once on the limit; skipping the slot says why without counting against the
+            // routine as a failure.
+            record_skip(app, &routine.id, slot, &format!("A spending limit was reached: {why}")).await.map(|_| false)
         } else {
             let mut with = Start::at(&routine, Some(slot));
             let watched = match watched_pages.remove(&routine.id) {
@@ -1957,7 +1980,7 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
             .execute(&mut *tx)
             .await?;
         sqlx::query(
-            "DELETE FROM routine_runs WHERE routine = ? AND id NOT IN
+            "DELETE FROM routine_runs WHERE routine = ? AND status NOT IN ('running', 'waiting') AND id NOT IN
              (SELECT id FROM routine_runs WHERE routine = ? ORDER BY started_at DESC LIMIT ?)",
         )
         .bind(&routine.id)

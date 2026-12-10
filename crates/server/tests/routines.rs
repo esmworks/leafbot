@@ -17,7 +17,8 @@ async fn runs(s: &Server, routine: &str) -> Vec<RoutineRun> {
 }
 
 async fn until_ended(s: &Server, routine: &str, run: &str) -> RoutineRun {
-    for _ in 0..1000 {
+    // A loaded test machine can take a while.
+    for _ in 0..3000 {
         if let Some(r) = runs(s, routine).await.into_iter().find(|r| r.id == run && r.status != RunStatus::Running) {
             return r;
         }
@@ -1065,20 +1066,33 @@ async fn a_routine_that_fails_ten_times_in_a_row_turns_itself_off_and_says_so_in
     // Each run asks the paused bot, so each fails.
     let (r, run) = run_with(&s, &bot, "başla", json!([{ "id": "ask", "kind": "agent", "prompt": "yardım et", "bot": helper.id }])).await;
     assert_eq!(run.status, RunStatus::Failed, "{run:?}");
-    for n in 2..=server::routines::STOP_AFTER_FAILURES {
-        assert!(routine(&s, &r.id).await.enabled, "still on after {} failures", n - 1);
+    // The first is made one the server's restart cut off, as the restart marks it: that says nothing of the
+    // routine and does not count, so it takes one more failure.
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(s.app.config.data_dir.join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("UPDATE routine_runs SET reason = 'The server stopped during the run.' WHERE id = ?").bind(&run.id).execute(&mut conn).await.unwrap();
+    for n in 2..=server::routines::STOP_AFTER_FAILURES + 1 {
+        assert!(routine(&s, &r.id).await.enabled, "still on after {} failures", n - 2);
         let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
         assert_eq!(status, 200, "{body}");
         let run: RoutineRun = serde_json::from_str(&body).unwrap();
         assert_eq!(until_ended(&s, &r.id, &run.id).await.status, RunStatus::Failed);
     }
+    // The run reads as ended a moment before the routine is turned off.
+    let mut marks: Vec<String> = vec![];
+    for _ in 0..500 {
+        marks = sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? AND text LIKE 'Routine turned off%'")
+            .bind(&r.chat)
+            .fetch_all(&s.app.hub.read)
+            .await
+            .unwrap();
+        if !marks.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let off = routine(&s, &r.id).await;
     assert!(!off.enabled && off.next_run_at.is_none(), "{off:?}");
-    let marks: Vec<String> = sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? AND text LIKE 'Routine turned off%'")
-        .bind(&r.chat)
-        .fetch_all(&s.app.hub.read)
-        .await
-        .unwrap();
     assert_eq!(marks.len(), 1, "{marks:?}");
     s.shutdown().await;
 }

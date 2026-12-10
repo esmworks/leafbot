@@ -283,6 +283,7 @@
   "push_test_body": "Bildirimler çalışıyor.",
   "push_needs_you_title": "{bot} seni bekliyor",
   "push_failed_body": "Bitiremedi: {why}",
+  "push_routine_stopped_body": "“{name}” rutini art arda {count} kez başarısız olduğu için kapatıldı",
   "browser_inside_app": "{path} bir uygulama paketinin içinde; Dock'ta simge gösterir. LEAFBOT_CHROMIUM'u başsız bir sürüme (chrome-headless-shell) yöneltin.",
   "browser_missing": "LEAFBOT_CHROMIUM {path} yolunu gösteriyor, ama orada dosya yok.",
   "browser_not_found": "Tarayıcı bulunamadı. chrome-headless-shell ya da Chromium kurun veya LEAFBOT_CHROMIUM'u yoluna yöneltin.",

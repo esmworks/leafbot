@@ -283,6 +283,7 @@
   "push_test_body": "Notifications work.",
   "push_needs_you_title": "{bot} is waiting for you",
   "push_failed_body": "Could not finish: {why}",
+  "push_routine_stopped_body": "Routine “{name}” turned off after failing {count} times in a row",
   "browser_inside_app": "{path} is inside an app bundle, which would show an icon in the Dock; point LEAFBOT_CHROMIUM at a headless build (chrome-headless-shell) instead.",
   "browser_missing": "LEAFBOT_CHROMIUM points at {path}, which is not a file.",
   "browser_not_found": "No browser was found. Install chrome-headless-shell or Chromium, or set LEAFBOT_CHROMIUM to its path.",
