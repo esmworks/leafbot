@@ -679,7 +679,7 @@ async fn hand_held_words(app: &App, chat: &crate::hub::ChatRow, since: i64) -> a
                 _ => {}
             }
         }
-        let handed = crate::files::hand_to_agent(app, &chat.bot.id, &author, &files).await?;
+        let handed = crate::files::hand_to_agent(app, chat, &author, &files).await?;
         app.runners.send(chat, Command::Message(format!("{}{handed}", words.join("\n")).trim_start().to_owned())).await;
     }
     Ok(())
@@ -1058,7 +1058,7 @@ pub(crate) async fn deliver_with(
         text
     };
     // The copies are made before the message is saved: once it is, a retry with the same nonce starts no turn.
-    let handed = crate::files::hand_to_agent(app, &chat.bot.id, &me.id, &files).await?;
+    let handed = crate::files::hand_to_agent(app, chat, &me.id, &files).await?;
     // While a card waits, the turn waits on it: words written without files answer the card, not a new turn.
     let waiting = app.hub.waiting_card(&chat.id).await?;
     // A secret written here would be saved as a message; it goes to its card.

@@ -28,6 +28,24 @@ pub fn bot_dir(data_dir: &Path, bot: &str) -> PathBuf {
     data_dir.join("workspaces").join(bot)
 }
 
+/// The folder a group chat's agents work in, the only one they reach: the bot's own and the owner's are not theirs to
+/// open to the other people in the chat.
+pub fn group_dir(data_dir: &Path, chat: &str) -> PathBuf {
+    data_dir.join("group-workspaces").join(chat)
+}
+
+/// Where the files sent in `chat` are handed to its agent, which must reach them: a group chat's own folder, otherwise
+/// the bot's, beside the files sent to it before. And whether that is the agent's working folder, which a path in the
+/// prompt may be relative to; in a project it is not.
+pub fn attachments_home(data_dir: &Path, chat: &ChatRow) -> (PathBuf, bool) {
+    if chat.group {
+        return (group_dir(data_dir, &chat.id), true);
+    }
+    let own = bot_dir(data_dir, &chat.bot.id);
+    let working = place(data_dir, chat).workdir == own;
+    (own, working)
+}
+
 /// The folder all of `person`'s own bots share.
 pub fn shared_dir(data_dir: &Path, person: &str) -> PathBuf {
     data_dir.join("shared").join(person)
@@ -195,6 +213,16 @@ mod tests {
             handoff: false,
             group: false,
         }
+    }
+
+    #[test]
+    fn files_sent_in_a_chat_go_where_its_agent_reaches_them() {
+        let (_root, home, data) = dirs();
+        assert_eq!(attachments_home(&data, &chat("me", "me", None)), (bot_dir(&data, "b"), true));
+        let project = chat("me", "me", Some(&home.join("code/app")));
+        assert_eq!(attachments_home(&data, &project), (bot_dir(&data, "b"), false), "not into the person's project");
+        let group = ChatRow { group: true, ..chat("me", "me", Some(&home.join("code/app"))) };
+        assert_eq!(attachments_home(&data, &group), (group_dir(&data, "c"), true), "the bot's folder is not the group's");
     }
 
     #[test]
