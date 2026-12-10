@@ -67,12 +67,12 @@ while IFS= read -r line; do
             esac
           done ;;
         *approve*)
-          out '{"method":"item/started","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"rm -rf /","status":"inProgress"}}}'
-          out '{"id":900,"method":"item/commandExecution/requestApproval","params":{"threadId":"th-1","turnId":"'$t'","itemId":"c1","command":"rm -rf /"}}'
+          out '{"method":"item/started","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"rm -rf build","status":"inProgress"}}}'
+          out '{"id":900,"method":"item/commandExecution/requestApproval","params":{"threadId":"th-1","turnId":"'$t'","itemId":"c1","command":"rm -rf build"}}'
           IFS= read -r answer
           printf '%s\n' "$answer" >> "$LOG"
           case "$answer" in *'"decision":"decline"'*) said=declined ;; *'"decision":"accept"'*) said=accepted ;; *) said=other ;; esac
-          out '{"method":"item/completed","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"rm -rf /","status":"declined"}}}'
+          out '{"method":"item/completed","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"rm -rf build","status":"declined"}}}'
           out '{"method":"item/agentMessage/delta","params":{"threadId":"th-1","turnId":"'$t'","itemId":"m1","delta":"'$said'"}}'
           out '{"method":"turn/completed","params":{"threadId":"th-1","turn":{"id":"'$t'","status":"completed","items":[]}}}' ;;
         *)
@@ -340,7 +340,7 @@ async fn with_a_gate_codex_asks_and_what_the_gate_decides_is_answered() {
         assert_eq!(said(&events), want);
         let asked = gate.asked.lock().unwrap().clone();
         assert_eq!(asked.len(), 1);
-        assert_eq!((asked[0].tool.as_str(), asked[0].command.as_deref()), ("Bash", Some("rm -rf /")));
+        assert_eq!((asked[0].tool.as_str(), asked[0].command.as_deref()), ("Bash", Some("rm -rf build")));
         let answer = rig.log().lines().find(|l| l.contains(r#""id":900"#)).expect("the request was answered").to_owned();
         assert!(answer.contains(&format!(r#""decision":"{wire}""#)), "{answer}");
         // Codex is told to ask about everything that is not known to be harmless, and to ask for the person's

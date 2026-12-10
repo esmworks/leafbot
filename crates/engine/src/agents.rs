@@ -386,7 +386,10 @@ impl Agent {
     /// A request of the agent's. A permission request is decided here; nothing else is implemented.
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
         let reply = if method == "session/request_permission" {
-            let allow = allowed(&self.setup.workdir, &self.setup.extra_dirs, params);
+            // Inside the folders, and not a command no access lets run (one that names no path, `sh -c "rm -rf /"`, is
+            // not caught by the folders alone).
+            let never = acp::permission_request(params).command.as_deref().is_some_and(crate::safety::catastrophic);
+            let allow = !never && allowed(&self.setup.workdir, &self.setup.extra_dirs, params);
             let title = params.pointer("/toolCall/title").unwrap_or(&Value::Null);
             tracing::info!(agent = self.spec.id, title = %title, allow, "asked for permission");
             // Outside the folder stays refused. What is inside is the gate's to decide when the chat has one.

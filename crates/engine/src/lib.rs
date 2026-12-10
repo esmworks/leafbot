@@ -128,6 +128,12 @@ pub(crate) fn answer_later(
     to_cli: tokio::sync::mpsc::UnboundedSender<String>,
     reply: impl FnOnce(Decision) -> serde_json::Value + Send + 'static,
 ) {
+    // A command no access lets run is refused before anyone is asked about it, whatever the engine.
+    if let Some(command) = request.command.as_deref().filter(|c| request.tool == "Bash" && safety::catastrophic(c)) {
+        tracing::warn!(command, "refused a command that is never run");
+        let _ = to_cli.send(reply(Decision::Deny(safety::REFUSED.to_owned())).to_string() + "\n");
+        return;
+    }
     let decide = gate.0.decide(request);
     tokio::spawn(async move {
         let decision = decide.await;
@@ -347,5 +353,37 @@ pub(crate) fn cannot_start(bin: &std::path::Path, e: std::io::Error) -> anyhow::
         anyhow::anyhow!("{} is not there; if the server installs it, it is still downloading (see the server log)", bin.display())
     } else {
         anyhow::anyhow!("cannot start {}: {e}", bin.display())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Counts what it is asked and allows it.
+    struct Counting(std::sync::atomic::AtomicUsize);
+    impl PermissionGate for Counting {
+        fn decide(&self, _: PermissionRequest) -> DecisionFuture {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { Decision::Allow })
+        }
+    }
+
+    fn bash(command: &str) -> PermissionRequest {
+        PermissionRequest { tool: "Bash".into(), command: Some(command.into()), input: serde_json::Value::Null, summary: None }
+    }
+
+    #[tokio::test]
+    async fn a_command_that_is_never_run_is_refused_before_the_gate_is_asked() {
+        let counting = std::sync::Arc::new(Counting(Default::default()));
+        let gate = Gate(counting.clone());
+        let (to_cli, mut from) = tokio::sync::mpsc::unbounded_channel();
+        let reply = |d: Decision| serde_json::json!({ "allowed": d == Decision::Allow });
+        answer_later(&gate, bash("sh -c 'rm -rf /'"), to_cli.clone(), reply);
+        assert_eq!(from.recv().await.unwrap().trim(), r#"{"allowed":false}"#);
+        assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 0, "no card for it");
+        answer_later(&gate, bash("rm -rf ./build"), to_cli, reply);
+        assert_eq!(from.recv().await.unwrap().trim(), r#"{"allowed":true}"#);
+        assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }
