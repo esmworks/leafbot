@@ -379,3 +379,44 @@ async fn a_telegram_voice_note_reaches_the_bot_as_the_words_said() {
     assert!(answer.contains("🎤 meet at noon") && answer.contains("voice-12.ogg"), "{answer}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_step_waiting_for_approval_is_asked_with_buttons_and_a_press_answers_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    s.app.hub.update_bot(&bot, &protocol::UpdateBot { approval: Some("ask".into()), ..Default::default() }).await.unwrap();
+    fake.lock().unwrap().updates.push(message(60, 60, ME, MY_CHAT, "run permit Bash \"git status -s\""));
+    let mut asked = None;
+    for _ in 0..300 {
+        asked = fake.lock().unwrap().calls.iter().find(|(m, b)| m == "sendMessage" && b.get("reply_markup").is_some()).map(|(_, b)| b.clone());
+        if asked.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let asked = asked.expect("the question with buttons");
+    assert!(asked["text"].as_str().unwrap().contains("git status -s"), "{asked}");
+    let rows = asked["reply_markup"]["inline_keyboard"].as_array().unwrap();
+    let allow = rows.iter().map(|r| &r[0]).find(|b| b["text"] == "İzin ver" || b["text"] == "Allow").unwrap_or_else(|| panic!("{rows:?}"));
+    let data = allow["callback_data"].as_str().unwrap().to_owned();
+    // Someone else's press does nothing; the paired account's answers the card.
+    let press = |update: i64, from: i64| json!({ "update_id": update, "callback_query": { "id": format!("q{update}"), "from": { "id": from }, "data": data, "message": { "message_id": 9, "chat": { "id": MY_CHAT }, "text": "asked" } } });
+    fake.lock().unwrap().updates.push(press(61, 999));
+    fake.lock().unwrap().updates.push(press(62, ME));
+    until_said(&fake, MY_CHAT, "permit: allowed").await;
+    let calls = fake.lock().unwrap().calls.clone();
+    assert!(calls.iter().any(|(m, b)| m == "answerCallbackQuery" && b["callback_query_id"] == "q61" && b.get("text").is_none()), "{calls:?}");
+    assert!(calls.iter().any(|(m, b)| m == "editMessageText" && b["message_id"] == 9), "{calls:?}");
+    // A second press finds it answered.
+    fake.lock().unwrap().updates.push(press(63, ME));
+    for _ in 0..200 {
+        if fake.lock().unwrap().calls.iter().any(|(m, b)| m == "answerCallbackQuery" && b["callback_query_id"] == "q63") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let last = fake.lock().unwrap().calls.iter().rev().find(|(m, b)| m == "answerCallbackQuery" && b["callback_query_id"] == "q63").map(|(_, b)| b.clone()).unwrap();
+    assert!(last["text"].as_str().unwrap().contains("cevaplandı") || last["text"].as_str().unwrap().contains("answered"), "{last}");
+    s.shutdown().await;
+}

@@ -168,6 +168,18 @@ impl Client {
         }
     }
 
+    /// A question with a button for each choice, one under another: each is the label shown and the data it sends.
+    async fn ask(&self, chat: i64, text: &str, choices: Vec<(String, String)>) -> Result<(), CallError> {
+        let keyboard: Vec<Value> = choices.into_iter().map(|(label, data)| json!([{ "text": label, "callback_data": data }])).collect();
+        let markup = json!({ "inline_keyboard": keyboard });
+        let piece: String = text.chars().take(CHUNK).collect();
+        let shown = json!({ "chat_id": chat, "text": crate::telegram_html::html(&piece), "parse_mode": "HTML", "reply_markup": markup });
+        match self.send("sendMessage", shown).await {
+            Err(CallError::Other(why)) if why.contains("parse") => self.send("sendMessage", json!({ "chat_id": chat, "text": piece, "reply_markup": markup })).await.map(|_| ()),
+            other => other.map(|_| ()),
+        }
+    }
+
     /// Words to a chat, in pieces Telegram takes.
     async fn say(&self, chat: i64, text: &str) -> Result<(), CallError> {
         // Telegram counts a message's length in UTF-16 units, so an emoji weighs two.
@@ -500,7 +512,7 @@ async fn poll(app: Arc<App>, bot: String) {
             }
         };
         let client = Client::new(&app, &link.token);
-        let asked = json!({ "offset": link.cursor, "timeout": POLL_SECS, "allowed_updates": ["message"] });
+        let asked = json!({ "offset": link.cursor, "timeout": POLL_SECS, "allowed_updates": ["message", "callback_query"] });
         let got = tokio::select! {
             got = client.call("getUpdates", asked, Duration::from_secs(POLL_SECS + 15)) => got,
             _ = crate::stopped(&mut stopping) => return,
@@ -549,6 +561,9 @@ async fn poll(app: Arc<App>, bot: String) {
 /// One update: a pairing, a command, or words for the bot. Only private chats are read, and after pairing only
 /// the paired account's.
 async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> anyhow::Result<()> {
+    if let Some(pressed) = update.get("callback_query") {
+        return chosen(app, bot, client, pressed).await;
+    }
     let m = update.get("message").unwrap_or(&Value::Null);
     if m.pointer("/chat/type").and_then(Value::as_str) != Some("private") {
         return Ok(());
@@ -739,6 +754,20 @@ async fn on_event(app: &App, msg: &ServerMsg) {
                 tracing::warn!(bot = link.bot, "cannot show Telegram a card: {e}");
             }
         }
+        ServerMsg::Card { card, .. } if card.state == CardState::Pending && buttons(card).is_some() => {
+            if let Some(link) = link_of(app, &card.chat).await {
+                let bot = app.hub.bot(&card.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default();
+                let Some((question, detail, rows)) = buttons(card) else { return };
+                let mut words = Text::with(Key::TelegramCardChoose, [("bot", bot), ("question", question)]).render(link.locale());
+                if let Some(detail) = detail {
+                    words = format!("{words}\n\n```\n{detail}\n```");
+                }
+                let client = Client::new(app, &link.token);
+                if let Err(e) = client.ask(link.tg_chat.unwrap_or_default(), &words, rows).await {
+                    tracing::warn!(bot = link.bot, "cannot ask on Telegram: {e}");
+                }
+            }
+        }
         ServerMsg::Card { card, .. } if card.state == CardState::Pending => {
             let question = match &card.spec {
                 CardSpec::Question { questions } => questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>().join(" "),
@@ -756,6 +785,62 @@ async fn on_event(app: &App, msg: &ServerMsg) {
         }
         _ => {}
     }
+}
+
+/// A card's question as Telegram asks it: its words, its detail, and each choice's label and button data.
+type Asked = (String, Option<String>, Vec<(String, String)>);
+
+/// A card Telegram can ask with buttons: one question with options to choose one of, nothing secret. Its question,
+/// its detail and a button for each option, whose data names the card and the option (Telegram takes 64 bytes).
+fn buttons(card: &protocol::Card) -> Option<Asked> {
+    let CardSpec::Question { questions } = &card.spec else { return None };
+    let [q] = questions.as_slice() else { return None };
+    if q.options.is_empty() || q.multiple || q.secret {
+        return None;
+    }
+    let rows: Vec<(String, String)> = q.options.iter().map(|o| (o.label.clone(), format!("c:{}:{}", card.id, o.id))).collect();
+    rows.iter().all(|(_, data)| data.len() <= 64).then(|| (q.question.clone(), q.detail.clone(), rows))
+}
+
+/// A button of a card pressed on Telegram: the card is answered with its option, when the paired account pressed it
+/// and the card still waits, and the message says what was chosen.
+async fn chosen(app: &Arc<App>, bot: &str, client: &Client, pressed: &Value) -> anyhow::Result<()> {
+    let id = pressed.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let Some(link) = load(app, bot).await? else { return Ok(()) };
+    let from = pressed.pointer("/from/id").and_then(Value::as_i64);
+    let data = pressed.get("data").and_then(Value::as_str).unwrap_or_default();
+    let toast = |text: Option<String>| {
+        match text {
+            Some(text) => json!({ "callback_query_id": id, "text": text }),
+            None => json!({ "callback_query_id": id }),
+        }
+    };
+    let Some((card_id, option)) = data.strip_prefix("c:").and_then(|d| d.rsplit_once(':')).filter(|_| from.is_some() && from == link.paired_user) else {
+        let _ = client.send("answerCallbackQuery", toast(None)).await;
+        return Ok(());
+    };
+    let locale = link.locale();
+    let card = app.hub.card(card_id).await?;
+    let question = card.as_ref().and_then(|c| match &c.spec {
+        CardSpec::Question { questions } => questions.first().cloned(),
+        _ => None,
+    });
+    let label = question.as_ref().and_then(|q| q.options.iter().find(|o| o.id == option)).map(|o| o.label.clone());
+    let settled = match (&question, &label) {
+        (Some(q), Some(_)) => crate::cards::settle(app, &link.person, card_id, Some(&[protocol::CardValue { id: q.id.clone(), values: vec![option.to_owned()] }])).await?.is_ok(),
+        _ => false,
+    };
+    let said = match (settled, label) {
+        (true, Some(label)) => Text::with(Key::TelegramCardChosen, [("choice", label)]).render(locale),
+        _ => Text::from(Key::TelegramCardClosed).render(locale),
+    };
+    let _ = client.send("answerCallbackQuery", toast(Some(said.clone()))).await;
+    // The buttons go, and the message keeps what was chosen under its question.
+    if let (Some(chat), Some(message)) = (pressed.pointer("/message/chat/id").and_then(Value::as_i64), pressed.pointer("/message/message_id").and_then(Value::as_i64)) {
+        let asked = pressed.pointer("/message/text").and_then(Value::as_str).unwrap_or_default();
+        let _ = client.send("editMessageText", json!({ "chat_id": chat, "message_id": message, "text": format!("{asked}\n\n{said}") })).await;
+    }
+    Ok(())
 }
 
 /// Sends the "typing" sign to the link's chat until the turn's answer comes (or a while passes).
