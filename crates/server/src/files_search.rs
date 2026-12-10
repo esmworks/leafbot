@@ -87,7 +87,7 @@ pub async fn call(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
         out.push_str(&format!("\n\n- {} ({when}, {by})", item.name));
         match item.kind {
             LibraryKind::Page => out.push_str(&format!("\n  page: {}", item.link.as_deref().unwrap_or_default())),
-            _ => match readable_path(app, &caller.person, &caller.bot, &bot_dir, item).await {
+            _ => match readable_path(app, &caller.person, &bot_dir, item).await {
                 Some(p) => out.push_str(&format!("\n  path: {}", p.display())),
                 None => out.push_str("\n  (the file is no longer kept)"),
             },
@@ -127,14 +127,14 @@ async fn source(app: &App, person: &str, bot_dir: &Path, item: &LibraryItem) -> 
 
 /// A path the bot's agent can open: a folder file where it is, a chat file copied into the bot's folder as files sent
 /// with a message are.
-async fn readable_path(app: &App, person: &str, bot: &str, bot_dir: &Path, item: &LibraryItem) -> Option<PathBuf> {
+async fn readable_path(app: &App, person: &str, bot_dir: &Path, item: &LibraryItem) -> Option<PathBuf> {
     let file = item.file.as_ref()?;
     if item.chat.is_none() {
         return Some(bot_dir.join(&file.id));
     }
     let (info, path) = crate::files::get(app, person, &file.id).await.ok().flatten()?;
-    crate::files::hand_to_agent(app, bot, person, &[(info.clone(), path)]).await.ok()?;
-    Some(bot_dir.join("attachments").join(person).join(&info.id).join(&info.name))
+    let rel = crate::files::copy_for_agent(bot_dir, person, &[(info, path)]).await.ok()?.pop()?;
+    Some(bot_dir.join(rel))
 }
 
 async fn text(path: &Path, mime: &str) -> Option<String> {

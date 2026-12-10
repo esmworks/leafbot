@@ -106,9 +106,11 @@ start.
   answer since that would let every command reach every host, and one that only looks is refused. Programs installed in the home folder and sign-ins kept there are out of reach of the commands. A Linux
   host without Docker needs bubblewrap and socat; the Docker image keeps the container as the boundary
   (`LEAFBOT_CLAUDE_SANDBOX=false`).
-- A Claude bot's file tools stay in the chat's folders, its commands that wipe a disk or a home folder or stop the
-  machine are refused whatever it may do, and the hooks of a working folder's own Claude settings no longer run, since
-  a bot could write one into its own folder.
+- A Claude bot's file tools stay in the chat's folders, and the hooks of a working folder's own Claude settings no
+  longer run, since a bot could write one into its own folder.
+- Commands that wipe a disk or a home folder, or stop the machine, are refused whatever a bot may do: on Claude and on
+  the other coding agents with full access, and on every engine that asks first, without a card. A Codex bot with full
+  access runs its commands unasked in its own sandbox, so there they are not seen.
 - The report of an import from the earlier Leaf Bot app counts what the backup holds and does not come over, so it is
   set up again rather than missed: AI accounts, keys for web services, connected apps, chat app links, the vault,
   meeting minutes, follow-ups, the bots' own mail addresses, paired phones, usage history and uploaded bot pictures.
@@ -143,6 +145,9 @@ start.
 
 ### Fixed
 
+- A file sent in a group chat reaches the bots: it was copied into the bot's own folder, which a group chat's agent
+  does not reach, and is now copied into the chat's folder. In a project the bot is told the file's full path, since a
+  path relative to its working folder pointed into the project.
 - The chat header named a Claude bot's model by its saved id ("opus") until its model menu had been opened; it now
   names it as the model list does ("Opus 5.5").
 - A message that did not reach the server (the server restarting, the network dropping) is noted under its own chat

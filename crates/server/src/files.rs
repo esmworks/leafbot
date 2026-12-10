@@ -1,5 +1,5 @@
 //! Files people send with their messages. Each is kept once under `<data>/files/<sha256>`, and the database holds
-//! only who sent it, under what name and type. An agent gets a copy in its bot's folder and the path in its prompt.
+//! only who sent it, under what name and type. An agent gets a copy in a folder it reaches and the path in its prompt.
 
 use crate::{App, new_id, now_ms};
 use futures_util::StreamExt;
@@ -147,23 +147,36 @@ pub async fn get(app: &App, owner: &str, id: &str) -> anyhow::Result<Option<(Fil
     }))
 }
 
-/// Copies the files into the bot's folder for the agent to read, and says where they are, as a line to add to the
-/// prompt. A bot's folder is shared by everyone who uses the bot, so each person's files go in a folder of their own.
-pub async fn hand_to_agent(app: &App, bot: &str, owner: &str, files: &[(FileInfo, PathBuf)]) -> anyhow::Result<String> {
+/// Copies the files where `chat`'s agent reads them (see [`crate::project_dir::attachments_home`]), and says where they
+/// are, as a line to add to the prompt: by a path in its working folder, or the full path when they are beside it.
+pub async fn hand_to_agent(app: &App, chat: &crate::hub::ChatRow, owner: &str, files: &[(FileInfo, PathBuf)]) -> anyhow::Result<String> {
     if files.is_empty() {
         return Ok(String::new());
     }
+    let (home, working) = crate::project_dir::attachments_home(&app.config.data_dir, chat);
     let mut lines = vec![];
+    for (rel, info) in copy_for_agent(&home, owner, files).await?.iter().zip(files.iter().map(|f| &f.0)) {
+        let shown = if working { rel.clone() } else { home.join(rel) };
+        lines.push(format!("- {} ({}, {} bytes)", shown.display(), info.mime, info.size));
+    }
+    let where_ = if working { ", in your working folder" } else { "" };
+    Ok(format!("\n\nFiles sent with this message{where_}:\n{}", lines.join("\n")))
+}
+
+/// Copies the files into `home`, each under `attachments/<owner>/<id>/<name>`, and gives those paths: a folder may be
+/// shared by everyone who uses the bot, so each person's files go in a folder of their own.
+pub async fn copy_for_agent(home: &Path, owner: &str, files: &[(FileInfo, PathBuf)]) -> anyhow::Result<Vec<PathBuf>> {
+    let mut paths = vec![];
     for (info, path) in files {
         let rel = Path::new("attachments").join(owner).join(&info.id).join(&info.name);
-        let to = app.config.data_dir.join("workspaces").join(bot).join(&rel);
+        let to = home.join(&rel);
         tokio::fs::create_dir_all(anyhow::Context::context(to.parent(), "a file has no folder")?).await?;
         if !tokio::fs::try_exists(&to).await? {
             tokio::fs::copy(path, &to).await?;
         }
-        lines.push(format!("- {} ({}, {} bytes)", rel.display(), info.mime, info.size));
+        paths.push(rel);
     }
-    Ok(format!("\n\nFiles sent with this message, in your working folder:\n{}", lines.join("\n")))
+    Ok(paths)
 }
 
 #[cfg(test)]
