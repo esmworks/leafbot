@@ -325,3 +325,37 @@ async fn a_turn_that_sends_nothing_for_long_is_stopped_and_says_why() {
     }
     panic!("the next message got no answer");
 }
+
+#[tokio::test]
+async fn a_turn_whose_session_is_lost_runs_again_in_a_new_one_told_the_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot_said = async || -> Vec<(String, String)> {
+        sqlx::query_as("SELECT author_kind, text FROM messages WHERE chat = ? AND author_kind <> 'person' ORDER BY created_at, id").bind(&chat).fetch_all(&s.app.hub.read).await.unwrap()
+    };
+    s.send(&chat, "1", "say \"first answer\"").await;
+    for _ in 0..300 {
+        if bot_said().await.iter().any(|(_, t)| t == "first answer") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let session: String = sqlx::query_scalar("SELECT session_id FROM chats WHERE id = ?").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+    s.send(&chat, "2", "lose-session say \"back again\"").await;
+    for _ in 0..300 {
+        if bot_said().await.iter().any(|(_, t)| t == "back again") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let said = bot_said().await;
+    assert!(said.iter().any(|(k, t)| k == "bot" && t == "back again"), "{said:?}");
+    assert!(said.iter().any(|(k, t)| k == "system" && t.contains("could not be found")), "{said:?}");
+    // Nothing of the failed run is left, and the chat is on a new session that was told it.
+    let failed: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE chat = ? AND status = 'failed'").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(failed, 0);
+    let (now, handoff): (String, i64) = sqlx::query_as("SELECT session_id, handoff FROM chats WHERE id = ?").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(now != session && handoff == 0);
+    s.shutdown().await;
+}

@@ -472,6 +472,53 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     Some(Event::Ended(End::Failed(why))) => Some(why.clone()),
                     _ => None,
                 };
+                // A session that is gone or full fails every turn after it: the turn runs again once, in a new session
+                // told the recent conversation, when it had done nothing yet.
+                let renew = failed.as_deref().and_then(crate::turn_trouble::session_cannot_go_on).filter(|_| {
+                    !attempt.acted && !attempt.renewed && !attempt.stopped && !watch.was_cut() && parked.is_none() && matches!(chat.engine.as_str(), "claude" | "script")
+                });
+                let failed = if renew.is_some() { None } else { failed };
+                if let Some(trouble) = renew {
+                    attempt.renewed = true;
+                    event = match app.hub.renew_session(&chat.id).await {
+                        Err(e) => {
+                            tracing::error!(chat = chat.id, "cannot give the chat a new session: {e:#}");
+                            event
+                        }
+                        Ok(id) => {
+                            tracing::info!(chat = chat.id, ?trouble, "the agent's session cannot go on; a new one is told the chat");
+                            driver.close().await;
+                            chat.session_id = id;
+                            chat.session_started = false;
+                            session_saved = false;
+                            (driver, _key) = make_driver_with(&app, &chat, &Plan { account: on.clone(), ..Plan::default() }).await;
+                            let text = with_handoff(&app, &chat.id, attempt.person, &attempt.plain).await;
+                            let key = match trouble {
+                                crate::turn_trouble::SessionTrouble::Lost => i18n::Key::SessionRenewedLost,
+                                crate::turn_trouble::SessionTrouble::Full => i18n::Key::SessionRenewedFull,
+                            };
+                            let line = i18n::Text::with(key, [("bot", chat.bot.name.trim().to_owned())]).render(app.locale_of(&chat.owner));
+                            if let Err(e) = app.hub.reset_turn(&chat.id).await {
+                                tracing::error!(chat = chat.id, "cannot drop what the failed run wrote: {e:#}");
+                            }
+                            match driver.start_turn(&text).await {
+                                Ok(()) => {
+                                    crate::turn_trouble::say(&app, &chat, &line).await;
+                                    if let Err(e) = app.hub.handed_off(&chat.id).await {
+                                        tracing::error!(chat = chat.id, "cannot save that the new session was told the chat: {e:#}");
+                                    }
+                                    attempt.sent = text;
+                                    None
+                                }
+                                Err(e) => {
+                                    // The next turn tells the new session the chat.
+                                    chat.handoff = true;
+                                    Some(Event::Ended(End::Failed(format!("{e:#}"))))
+                                }
+                            }
+                        }
+                    };
+                }
                 if let Some(why) = failed {
                     let model = failed_model(&app, &chat).await;
                     event = match crate::turn_trouble::recover(&app, &chat, &mut attempt, &why, watch.was_cut(), &model).await {

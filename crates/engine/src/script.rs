@@ -151,6 +151,8 @@ impl Script {
         let limited = self.account.as_ref().is_some_and(|(key, _)| text.contains(&format!("limit-on:{key}")));
         let end = if limited {
             End::Failed("You've hit your limit · resets 3pm".into())
+        } else if text.contains("lose-session") && !text.contains("continues in a new session") {
+            End::Failed("No conversation found with session ID: script".into())
         } else if text.contains("fail") {
             End::Failed("The script was asked to fail.".into())
         } else {

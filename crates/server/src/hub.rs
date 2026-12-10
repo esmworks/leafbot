@@ -1227,6 +1227,15 @@ impl Hub {
         Ok(())
     }
 
+    /// Gives the chat's agent a new session, to be told the recent conversation by the turn that starts it; the id
+    /// of the new session.
+    pub async fn renew_session(&self, chat: &str) -> anyhow::Result<String> {
+        let mut inner = self.inner.lock().await;
+        let id = uuid::Uuid::new_v4().to_string();
+        sqlx::query("UPDATE chats SET session_id = ?, session_started = 0, handoff = 1 WHERE id = ?").bind(&id).bind(chat).execute(&mut inner.conn).await?;
+        Ok(id)
+    }
+
     /// Takes back the person's message `id` and everything after it, and starts the chat's agent session again,
     /// since the session would otherwise still remember what was taken back. Its next turn is told what is left.
     pub async fn rewind(&self, chat: &str, id: &str) -> anyhow::Result<()> {

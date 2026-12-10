@@ -88,6 +88,8 @@ pub struct Attempt {
     pub current: Option<String>,
     /// The turn runs on the fallback model; its failure is the last.
     pub fell_back: bool,
+    /// The turn runs again in a new session, its own one lost or full; that is done once.
+    pub renewed: bool,
     first_failure: Option<String>,
 }
 
@@ -228,6 +230,25 @@ pub async fn recover(app: &App, chat: &ChatRow, a: &mut Attempt, why: &str, cut:
     }
 }
 
+/// Whether `why` says the agent cannot go on in the chat's session: the session is gone, or holds more than the
+/// model can take in. A new session told the recent conversation can.
+pub fn session_cannot_go_on(why: &str) -> Option<SessionTrouble> {
+    let lower = why.to_lowercase();
+    if lower.contains("no conversation found") {
+        Some(SessionTrouble::Lost)
+    } else if ["prompt is too long", "context length", "context window", "context_length_exceeded", "too many tokens"].iter().any(|n| lower.contains(n)) {
+        Some(SessionTrouble::Full)
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionTrouble {
+    Lost,
+    Full,
+}
+
 /// Whether `why` says a secure connection failed on a certificate this computer does not trust, as a network that
 /// looks inside secure connections causes.
 fn untrusted_certificate(why: &str) -> bool {
@@ -267,6 +288,13 @@ pub async fn say(app: &App, chat: &ChatRow, line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_or_full_session_is_told_apart() {
+        assert_eq!(session_cannot_go_on("No conversation found with session ID: 1f3"), Some(SessionTrouble::Lost));
+        assert_eq!(session_cannot_go_on("Prompt is too long"), Some(SessionTrouble::Full));
+        assert_eq!(session_cannot_go_on("The script was asked to fail."), None);
+    }
 
     #[test]
     fn a_certificate_this_computer_does_not_trust_is_told_apart() {

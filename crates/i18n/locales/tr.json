@@ -511,6 +511,8 @@
   "trouble_model_gone": "model kullanılamıyor",
   "fallback_unavailable": "Yedek model {model} kullanılamadı: {why}",
   "certificate_untrusted": "Yapay zekâ sağlayıcısına bağlantı reddedildi, çünkü sertifikasına bu bilgisayarda güvenilmiyor. Güvenli bağlantıların içine bakan bir ağın (şirket vekil sunucusu ya da güvenlik yazılımı) sertifikası belirtilmeli: sunucunun çalıştığı yerde NODE_EXTRA_CA_CERTS ve SSL_CERT_FILE değişkenlerini o sertifika dosyasına ayarlayıp sunucuyu yeniden başlatın.",
+  "session_renewed_lost": "{bot} önceki oturumunu bulamadı; yeni bir oturumda devam etti ve son konuşma ona anlatıldı.",
+  "session_renewed_full": "{bot} oturumu model için fazla uzamıştı; yeni bir oturumda devam etti ve son konuşma ona anlatıldı.",
   "fallback_also_failed": "{why}\n\nYedek model {model} de denendi ve o da başarısız oldu: {fallback}",
   "voice_transcription_model": "Konuşmayı yazıya çeviren model bir sağlayıcı ve model olmalı (openai/gpt-4o-mini-transcribe gibi) ve sağlayıcı ses çözümleme sunmalı.",
   "transcribe_off": "Önce ses ayarlarından konuşmayı yazıya çeviren bir model seçin.",
