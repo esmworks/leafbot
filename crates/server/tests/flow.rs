@@ -290,3 +290,38 @@ async fn what_the_person_writes_while_the_bot_works_is_answered_in_one_turn() {
     assert_eq!(turns, 2);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_turn_that_sends_nothing_for_long_is_stopped_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    s.app.runners.stall_secs.store(1, std::sync::atomic::Ordering::Relaxed);
+    let chat = s.chat().await;
+    s.send(&chat, "1", "slowest words that take minutes").await;
+    let mut error = None;
+    for _ in 0..300 {
+        error = sqlx::query_scalar::<_, Option<String>>("SELECT error FROM messages WHERE chat = ? AND author_kind = 'bot' AND status = 'failed'")
+            .bind(&chat)
+            .fetch_optional(&s.app.hub.read)
+            .await
+            .unwrap()
+            .flatten();
+        if error.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let error = error.expect("the turn was stopped");
+    assert!(error.contains("sent nothing for 1 seconds"), "{error}");
+    // The chat takes the next message.
+    s.send(&chat, "2", "say \"devam\"").await;
+    for _ in 0..300 {
+        let said: Vec<String> = sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? AND author_kind = 'bot'").bind(&chat).fetch_all(&s.app.hub.read).await.unwrap();
+        if said.iter().any(|t| t == "devam") {
+            s.shutdown().await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the next message got no answer");
+}

@@ -5,6 +5,7 @@
 use crate::turn_trouble::Recovery;
 use crate::{App, EngineChoice, hub::ChatRow};
 use engine::{ChatSetup, Driver, End, Event};
+use std::time::Duration;
 use protocol::ToolStatus;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Weak};
@@ -145,7 +146,14 @@ pub struct Runners {
     waits: std::sync::Mutex<HashMap<String, String>>,
     /// The AI accounts that hit a limit lately.
     pub resting: crate::turn_trouble::Resting,
+    /// How long a turn may send nothing before it is taken as hung and stopped, in seconds; four times as long while
+    /// a tool call is open. Tests make it short.
+    pub stall_secs: std::sync::atomic::AtomicU64,
 }
+
+/// How long a turn may send nothing before it is stopped: long past a slow answer, short of a turn left hung all
+/// night.
+const STALL: Duration = Duration::from_secs(15 * 60);
 
 /// Marks a chat's turn as waiting for another chat until dropped.
 pub struct Waiting<'a> {
@@ -166,7 +174,14 @@ impl Runners {
     }
 
     pub fn new(app: Weak<App>) -> Self {
-        Runners { app, map: Mutex::new(HashMap::new()), turns: Default::default(), waits: Default::default(), resting: Default::default() }
+        Runners {
+            app,
+            map: Mutex::new(HashMap::new()),
+            turns: Default::default(),
+            waits: Default::default(),
+            resting: Default::default(),
+            stall_secs: STALL.as_secs().into(),
+        }
     }
 
     /// Marks `chat` as waiting for `on`, unless `on` already waits, directly or through others, for `chat`: then
@@ -318,6 +333,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     let mut watch = crate::turn_limit::Watch::default();
     let mut reload: Option<Box<ChatRow>> = None;
     let idle = app.config.idle_close;
+    // When the running turn last sent anything, and its tool calls still open: a turn silent for long is hung.
+    let mut heard = tokio::time::Instant::now();
+    let mut open_tools: std::collections::HashSet<String> = Default::default();
     loop {
         if !running && let Some(mut changed) = reload.take() {
             driver.close().await;
@@ -369,6 +387,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             match start(&app, &chat, &mut driver, &text).await {
                 Ok(()) => {
                     running = true;
+                    heard = tokio::time::Instant::now();
+                    open_tools.clear();
                     // What a routine's run costs is read from the turns it took.
                     if let Origin::Routine(run) = &answering
                         && let Some(turn) = app.hub.running_turn(&chat.id).await
@@ -429,6 +449,16 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
             },
             event = driver.next_event(), if running => {
+                heard = tokio::time::Instant::now();
+                match &event {
+                    Some(Event::ToolStarted { id, .. }) => {
+                        open_tools.insert(id.clone());
+                    }
+                    Some(Event::ToolEnded { id, .. }) => {
+                        open_tools.remove(id);
+                    }
+                    _ => {}
+                }
                 let event = match event {
                     Some(event) => watch.pass(&app, fallback_row.as_ref().unwrap_or(&chat), &mut driver, event).await,
                     None => None,
@@ -499,12 +529,60 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     }
                 }
             }
+            _ = tokio::time::sleep_until(heard + stall_limit(&app, !open_tools.is_empty())), if running => {
+                // Waiting on the person or on another bot is no hang.
+                if waits_on_someone(&app, &chat.id).await {
+                    heard = tokio::time::Instant::now();
+                    continue;
+                }
+                let limit = stall_limit(&app, !open_tools.is_empty());
+                tracing::warn!(chat = chat.id, "the agent sent nothing for {}s; stopping its turn", limit.as_secs());
+                let why = format!("The agent sent nothing for {}, so the turn was stopped. Send a message to carry on.", how_long(limit));
+                running = false;
+                app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat.id);
+                let message = apply(&app, fallback_row.as_ref().unwrap_or(&chat), Event::Ended(End::Failed(why))).await.flatten();
+                // The hung agent is let go of; the next turn starts one anew on the same session.
+                let started = session_saved || (parked.is_none() && driver.session_started());
+                driver.close().await;
+                if let Some(own) = parked.take() {
+                    driver = own;
+                    fallback_row = None;
+                    _fallback_key = None;
+                } else {
+                    (driver, _key) = make_driver_with(&app, &with_session(&chat, started), &Plan { account: on.clone(), ..Plan::default() }).await;
+                }
+                ended(&app, &chat, std::mem::take(&mut answering), message).await;
+            }
             _ = tokio::time::sleep(idle), if !running && driver.is_open() => {
                 tracing::info!(chat = chat.id, "closing idle agent");
                 driver.close().await;
             }
         }
     }
+}
+
+/// How long a turn may send nothing: longer while a tool call is open, since a command or a page may take a while.
+fn stall_limit(app: &App, tool_open: bool) -> Duration {
+    let base = Duration::from_secs(app.runners.stall_secs.load(std::sync::atomic::Ordering::Relaxed));
+    if tool_open { base * 4 } else { base }
+}
+
+/// `limit` in words for the person.
+fn how_long(limit: Duration) -> String {
+    match limit.as_secs() {
+        s if s >= 120 => format!("{} minutes", s / 60),
+        s => format!("{s} seconds"),
+    }
+}
+
+/// Whether the chat's turn waits on the person (a card to answer) or on another bot's answer.
+async fn waits_on_someone(app: &App, chat: &str) -> bool {
+    if app.runners.waits.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(chat) {
+        return true;
+    }
+    let pending: Result<Option<i64>, _> = sqlx::query_scalar("SELECT 1 FROM cards WHERE chat = ? AND state = 'pending' LIMIT 1").bind(chat).fetch_optional(&app.hub.read).await;
+    // When it cannot be told, the turn is given the benefit of the doubt.
+    pending.map_or(true, |p| p.is_some())
 }
 
 /// The account a chat's Claude agent should run on now: the first of the bot's accounts that does not rest.
