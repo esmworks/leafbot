@@ -95,12 +95,17 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
                 if waiting {
                     field = field.child(form_input(s, p, card, f));
                 } else {
-                    let value = given
-                        .iter()
-                        .find(|v| v.id == f.id)
-                        .and_then(|v| v.values.first().cloned())
-                        .or_else(|| f.value.clone())
-                        .map(|v| if f.kind == FieldKind::Date { shown_date(&v) } else { v });
+                    // A password is never shown back, nor kept to be: only that one was given.
+                    let value = if f.secret && card.state == CardState::Answered {
+                        Some("••••••••".to_owned())
+                    } else {
+                        given
+                            .iter()
+                            .find(|v| v.id == f.id)
+                            .and_then(|v| v.values.first().cloned())
+                            .or_else(|| f.value.clone().filter(|_| !f.secret))
+                            .map(|v| if f.kind == FieldKind::Date { shown_date(&v) } else { v })
+                    };
                     field = field
                         .child(text(value.unwrap_or_else(|| "—".into())).font(style(15.0, 400.0)).color(p.text).wrap());
                 }
@@ -480,11 +485,17 @@ fn form_input(s: &Host, p: &Pal, card: &Card, f: &FormField) -> El {
         .placeholder
         .clone()
         .unwrap_or_else(|| if f.kind == FieldKind::Date { t!("cards_date_placeholder").into() } else { String::new() });
+    // A password field is masked from its first key: its box is made secure before anything is written in it.
+    let secret = f.secret;
+    let box_for = move |seed: &str| {
+        let edit = TextEdit::new(seed);
+        if secret { edit.secure() } else { edit }
+    };
     let fresh;
     let value = match s.form_edits.get(&at) {
         Some(edit) => edit,
         None => {
-            fresh = TextEdit::new(f.value.as_deref().map(shown_date).unwrap_or_default());
+            fresh = box_for(&f.value.as_deref().map(shown_date).unwrap_or_default());
             &fresh
         }
     };
@@ -497,7 +508,7 @@ fn form_input(s: &Host, p: &Pal, card: &Card, f: &FormField) -> El {
         // The card's row is drawn again only when the version moves, so the words and the Send button follow each key.
         .on_edit(move |s: &mut Host| {
             s.version += 1;
-            s.form_edits.entry(at.clone()).or_insert_with(|| TextEdit::new(&seed))
+            s.form_edits.entry(at.clone()).or_insert_with(|| box_for(&seed))
         });
     if !lines {
         input = input.single_line();

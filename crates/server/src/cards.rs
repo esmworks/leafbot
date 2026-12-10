@@ -211,6 +211,8 @@ pub fn form_spec(args: &Value) -> anyhow::Result<CardSpec> {
             placeholder,
             options,
             value: text_arg(f, "value", "A field's value", ANSWER_MAX, false)?,
+            // A bot never asks a password on a form of its own: the server does, for a site's sign-in.
+            secret: false,
         };
         if let Some(v) = &field.value
             && let Err(why) = check_field(&field, v)
@@ -352,15 +354,27 @@ pub fn is_approval(card: &protocol::Card) -> bool {
 /// The id of an approval card's one question.
 pub const APPROVAL: &str = "approval";
 
-/// A card asking a secret: one question, answered on the card only.
+/// A card asking a secret (a question or a form's password field), answered on the card only.
 pub fn is_secret(card: &protocol::Card) -> bool {
-    matches!(&card.spec, CardSpec::Question { questions } if questions.iter().any(|q| q.secret))
+    has_secret(&card.spec)
+}
+
+fn has_secret(spec: &CardSpec) -> bool {
+    match spec {
+        CardSpec::Question { questions } => questions.iter().any(|q| q.secret),
+        CardSpec::Form { fields, .. } => fields.iter().any(|f| f.secret),
+        _ => false,
+    }
 }
 
 /// What of an answer is kept and shown: all but the secret values.
 pub fn kept(spec: &CardSpec, answer: &CardAnswer) -> CardAnswer {
-    let secret = |id: &str| matches!(spec, CardSpec::Question { questions } if questions.iter().any(|q| q.id == id && q.secret));
-    let has_secret = matches!(spec, CardSpec::Question { questions } if questions.iter().any(|q| q.secret));
+    let secret = |id: &str| match spec {
+        CardSpec::Question { questions } => questions.iter().any(|q| q.id == id && q.secret),
+        CardSpec::Form { fields, .. } => fields.iter().any(|f| f.id == id && f.secret),
+        _ => false,
+    };
+    let has_secret = has_secret(spec);
     CardAnswer {
         values: answer.values.iter().filter(|v| !secret(&v.id)).cloned().collect(),
         // Words written in the chat for a card with a secret might be the secret.
@@ -591,34 +605,56 @@ pub async fn allow_on_site(app: &App, caller: &Caller, question: &str, detail: &
 
 /// Asks the person for a secret on a masked card; the secret comes back here only. `None` when they did not give it.
 pub async fn ask_secret(app: &App, caller: &Caller, question: &str, detail: &str) -> anyhow::Result<Option<String>> {
-    ask_words(app, caller, "secret", question, detail, true).await
-}
-
-/// Asks the person to write a short answer on a card; it comes back here only, trimmed. `None` when they did not
-/// give one.
-pub async fn ask_text(app: &App, caller: &Caller, question: &str, detail: &str) -> anyhow::Result<Option<String>> {
-    Ok(ask_words(app, caller, "answer", question, detail, false).await?.map(|a| a.trim().to_owned()))
-}
-
-async fn ask_words(app: &App, caller: &Caller, id: &str, question: &str, detail: &str, secret: bool) -> anyhow::Result<Option<String>> {
     let spec = CardSpec::Question {
         questions: vec![CardQuestion {
-            id: id.into(),
+            id: "secret".into(),
             question: question.chars().take(QUESTION_MAX).collect(),
             detail: Some(detail.chars().take(DETAIL_MAX).collect::<String>()).filter(|d| !d.is_empty()),
             options: vec![],
             multiple: false,
-            secret,
+            secret: true,
         }],
     };
     Ok(match ask_here(app, caller, spec).await? {
-        Outcome::Answered(a) => {
-            let on_card = a.values.into_iter().find(|v| v.id == id).and_then(|v| v.values.into_iter().next());
-            // Words written in the chat answer a plain question; a secret sent as a message is not taken.
-            on_card.or(a.text.filter(|_| !secret)).filter(|s| !s.trim().is_empty())
-        }
+        Outcome::Answered(a) => a.values.into_iter().find(|v| v.id == "secret").and_then(|v| v.values.into_iter().next()).filter(|s| !s.trim().is_empty()),
         _ => None,
     })
+}
+
+/// What a sign-in card shows: its title, the labels of its two fields and its button.
+pub struct LoginCard {
+    pub title: String,
+    pub username: String,
+    pub password: String,
+    pub submit: String,
+}
+
+/// Asks the person for a username and its password on one card, the password in a masked field; both come back
+/// here only. `account` fills the username in beforehand. `None` when they did not give both on the card: words
+/// written in the chat are not taken, since they might be the password.
+pub async fn ask_login(app: &App, caller: &Caller, card: LoginCard, account: Option<&str>) -> anyhow::Result<Option<(String, String)>> {
+    let field = |id: &str, label: String, secret: bool, value: Option<String>| FormField {
+        id: id.into(),
+        kind: FieldKind::Text,
+        label: label.chars().take(LABEL_MAX).collect(),
+        required: true,
+        placeholder: None,
+        options: vec![],
+        value,
+        secret,
+    };
+    let spec = CardSpec::Form {
+        title: card.title.chars().take(TITLE_MAX).collect(),
+        fields: vec![
+            field("username", card.username, false, account.map(|a| a.chars().take(ANSWER_MAX).collect())),
+            field("password", card.password, true, None),
+        ],
+        submit: Some(card.submit.chars().take(LABEL_MAX).collect()),
+        total: None,
+    };
+    let Outcome::Answered(a) = ask_here(app, caller, spec).await? else { return Ok(None) };
+    let value = |id: &str| a.values.iter().find(|v| v.id == id).and_then(|v| v.values.first().cloned()).filter(|v| !v.trim().is_empty());
+    Ok(value("username").zip(value("password")))
 }
 
 /// Waits for an approval card to be answered, at most [`Waits::approval`]; a card not answered by then is closed as
@@ -756,6 +792,21 @@ mod tests {
         assert!(why(&[value("city", &["Paris"])]).contains("no such option"));
         assert!(why(&[value("city", &["Ankara"]), value("on", &["31.12.2026"])]).contains("2026-12-31"));
         assert!(why(&[value("on", &["2026-12-31"])]).contains("needs an answer"));
+
+        // A bot's form never has a password field; the server's sign-in form has one, which is never kept.
+        let asked = form_spec(&json!({ "title": "Sign in", "fields": [{ "id": "pw", "kind": "text", "label": "Password", "secret": true }] })).unwrap();
+        assert!(matches!(&asked, CardSpec::Form { fields, .. } if !fields[0].secret));
+        let CardSpec::Form { title, mut fields, submit, total } = form_spec(&json!({ "title": "Sign in", "fields": [
+            { "id": "username", "kind": "text", "label": "Username" },
+            { "id": "password", "kind": "text", "label": "Password" },
+        ]}))
+        .unwrap() else { unreachable!() };
+        fields[1].secret = true;
+        let sign_in = CardSpec::Form { title, fields, submit, total };
+        let given = check(&sign_in, &[value("username", &["ada"]), value("password", &["S3cret"])]).unwrap();
+        assert_eq!(kept(&sign_in, &given).values, [value("username", &["ada"])], "the password is not kept");
+        assert_eq!(kept(&sign_in, &CardAnswer { values: vec![], text: Some("S3cret".into()) }).text, None);
+        assert!(has_secret(&sign_in) && !has_secret(&form));
     }
 
     #[test]

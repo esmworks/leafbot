@@ -80,6 +80,21 @@ async fn press(s: &Server, card: &Card, question: &str, value: &str) {
     assert_eq!(status, 200, "{text}");
 }
 
+/// The sign-in card: one form with the username, filled in when the bot named one, and a masked password field.
+fn sign_in_card(card: &Card, site: &str, username: Option<&str>) {
+    let protocol::CardSpec::Form { title, fields, .. } = &card.spec else { panic!("{:?}", card.spec) };
+    assert!(title.contains(site), "{title}");
+    let [user, pass] = fields.as_slice() else { panic!("{fields:?}") };
+    assert!(user.id == "username" && !user.secret && user.value.as_deref() == username, "{user:?}");
+    assert!(pass.id == "password" && pass.secret && pass.value.is_none(), "{pass:?}");
+}
+
+async fn sign_in(s: &Server, card: &Card, username: &str, password: &str) {
+    let body = json!({ "values": [{ "id": "username", "values": [username] }, { "id": "password", "values": [password] }] }).to_string();
+    let (status, text) = s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+}
+
 fn number_of(page: &str, what: &str) -> u64 {
     let line = page.lines().find(|l| l.starts_with('[') && l.contains(what)).unwrap_or_else(|| panic!("no element {what:?} in\n{page}"));
     line[1..line.find(']').unwrap()].parse().unwrap()
@@ -149,13 +164,13 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
     assert!(failed && said.contains("sends to https://elsewhere.example/steal"), "{said}");
     assert_eq!(seen.lock().unwrap().len(), 3);
 
-    // A login not kept yet is asked for on a masked card, kept, and typed; the bot hears none of it.
+    // A login not kept yet is asked for on the sign-in card, the username the bot named filled in; it is kept and
+    // typed, and the bot hears none of it.
     call(&s, &key, "browser_open", json!({ "url": base })).await.unwrap();
     let asked = call(&s, &key, "browser_login", json!({ "account": "bob@example.com" }));
     let card = asked_card(&mut feed).await;
-    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
-    assert!(questions[0].secret && questions[0].question.contains("bob@example.com") && questions[0].question.contains("127.0.0.1"), "{questions:?}");
-    press(&s, &card, "secret", "Bob-Pass-1").await;
+    sign_in_card(&card, "127.0.0.1", Some("bob@example.com"));
+    sign_in(&s, &card, "bob@example.com", "Bob-Pass-1").await;
     let (failed, said) = asked.await.unwrap();
     assert!(!failed && said.contains("The username bob@example.com and its password were typed"), "{said}");
     assert!(!said.contains("Bob-Pass"), "{said}");
@@ -181,24 +196,24 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
     let (_, listed) = s.http("GET", "/api/vault/logins", None, &[]).await;
     assert!(listed.contains("\"note\":\"Work account\""), "a new password keeps the person's note: {listed}");
 
-    // On a site with no login kept and no account named, the person is asked for the username on a card and then
-    // for the password on a masked one, without the bot asking in the chat first.
+    // On a site with no login kept and no account named, one card asks for both, without the bot asking in the chat
+    // first. Words written in the chat while it waits are refused: they might be the password.
     let other = base.replace("127.0.0.1", "localhost");
     call(&s, &key, "browser_open", json!({ "url": other })).await.unwrap();
     let asked = call(&s, &key, "browser_login", json!({}));
     let card = asked_card(&mut feed).await;
-    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
-    assert!(!questions[0].secret && questions[0].question.contains("localhost"), "{questions:?}");
-    press(&s, &card, "answer", "carol@example.com").await;
-    let card = asked_card(&mut feed).await;
-    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
-    assert!(questions[0].secret && questions[0].question.contains("carol@example.com"), "{questions:?}");
-    press(&s, &card, "secret", "Carol-Pass-2").await;
+    sign_in_card(&card, "localhost", None);
+    let typed = json!({ "clientNonce": "typed-password", "text": "Carol-Pass-2" }).to_string();
+    let (status, text) = s.http("POST", &format!("/api/chats/{chat}/messages"), Some(&typed), &[]).await;
+    assert_eq!(status, 400, "{text}");
+    sign_in(&s, &card, "carol@example.com", "Carol-Pass-2").await;
     let (failed, said) = asked.await.unwrap();
     assert!(!failed && said.contains("The username carol@example.com and its password were typed"), "{said}");
     assert!(!said.contains("Carol-Pass"), "{said}");
     assert_eq!(seen.lock().unwrap()[5]["pw"], "Carol-Pass-2");
     assert_eq!(seen.lock().unwrap()[5]["email"], "carol@example.com");
+    let messages: String = sqlx::query_scalar("SELECT group_concat(parts, ' ') FROM messages").fetch_one(&s.app.hub.read).await.unwrap_or_default();
+    assert!(!messages.contains("Carol-Pass"), "{messages}");
 
     // Nothing typed is kept in plain anywhere in the database.
     let cards: String = sqlx::query_scalar("SELECT group_concat(coalesce(answer, ''), ' ') FROM cards").fetch_one(&s.app.hub.read).await.unwrap();

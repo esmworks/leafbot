@@ -353,11 +353,25 @@ struct CardView: View {
         }
     }
 
+    /// A form with a password field: a site's sign-in.
+    var signIn: Bool {
+        if case .form(let f) = card.spec { return f.fields.contains { $0.secret == true } }
+        return false
+    }
+
     @ViewBuilder func field(_ f: FormField) -> some View {
         let label = f.label + (f.required == true ? " *" : "")
         let given = card.answer?.values?.first { $0.id == f.id }?.values.first
         if !waiting {
-            LabeledContent(label, value: given ?? "—")
+            // A password is never shown back: only that one was given.
+            LabeledContent(label, value: f.secret == true ? (card.state == .answered ? "••••••••" : "—") : (given ?? "—"))
+        } else if f.secret == true {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.mutedText)
+                SecureField(f.placeholder ?? "", text: binding(f.id))
+                    .textContentType(.password)
+                    .modifier(CardField())
+            }
         } else if f.kind == .select {
             Picker(label, selection: binding(f.id)) {
                 Text("Choose").tag("")
@@ -369,6 +383,9 @@ struct CardView: View {
                 TextField(f.kind == .date ? "2026-12-31" : (f.placeholder ?? ""), text: binding(f.id), axis: f.kind == .textarea ? .vertical : .horizontal)
                     .lineLimit(f.kind == .textarea ? 3...8 : 1...1)
                     .keyboardType(f.kind == .number ? .decimalPad : .default)
+                    // Beside a password the field is a username: written as it is, not capitalised or corrected.
+                    .textInputAutocapitalization(signIn ? .never : .sentences)
+                    .autocorrectionDisabled(signIn)
                     .modifier(CardField())
             }
         }
