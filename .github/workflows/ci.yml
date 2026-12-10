@@ -14,9 +14,11 @@ on:
 
 permissions: {}
 
+# A newer push to a pull request makes its earlier run moot. On main each run is let finish: pushes come close together
+# there, and cancelling left no run to tell whether main passed.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   server:
