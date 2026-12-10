@@ -693,7 +693,7 @@ async fn on_event(app: &App, msg: &ServerMsg) {
             };
             if let Some(link) = link_of(app, &card.chat).await {
                 let bot = app.hub.bot(&card.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default();
-                let words = Text::with(if crate::cards::is_secret(&card) { Key::ChatAppCardSecret } else { Key::TelegramCardWaiting }, [("bot", bot), ("question", question)]).render(link.locale());
+                let words = Text::with(if crate::cards::is_secret(card) { Key::ChatAppCardSecret } else { Key::TelegramCardWaiting }, [("bot", bot), ("question", question)]).render(link.locale());
                 let client = Client::new(app, &link.token);
                 if let Err(e) = client.say(link.tg_chat.unwrap_or_default(), &words).await {
                     tracing::warn!(bot = link.bot, "cannot tell Telegram of a card: {e}");

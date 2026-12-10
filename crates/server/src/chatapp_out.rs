@@ -117,7 +117,7 @@ pub(crate) async fn on_event(app: &Arc<App>, msg: &ServerMsg) {
             };
             if let Some(route) = route_of(app, &card.chat).await {
                 let bot = app.hub.bot(&card.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default();
-                let words = Text::with(if crate::cards::is_secret(&card) { Key::ChatAppCardSecret } else { Key::ChatAppCardWaiting }, [("bot", bot), ("question", question)]).render(route.locale(app));
+                let words = Text::with(if crate::cards::is_secret(card) { Key::ChatAppCardSecret } else { Key::ChatAppCardWaiting }, [("bot", bot), ("question", question)]).render(route.locale(app));
                 if let Err(e) = say(app, &route, &words).await {
                     tracing::warn!(bot = route.link.bot, "cannot tell {} of a card: {e}", route.link.kind.label());
                 }
