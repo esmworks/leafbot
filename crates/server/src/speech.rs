@@ -72,12 +72,13 @@ fn google_language(voice: &str, person: Option<&str>) -> String {
 
 /// The body Google takes: a Chirp voice names its model in its name, a Gemini voice is given the model beside it.
 fn google_body(text: &str, model: &str, voice: &str, language: &str) -> Value {
-    let mut v = json!({ "languageCode": language });
+    let mut v = serde_json::Map::new();
+    v.insert("languageCode".into(), json!(language));
     if !voice.is_empty() {
-        v["name"] = json!(voice);
+        v.insert("name".into(), json!(voice));
     }
     if model.starts_with("gemini") {
-        v["modelName"] = json!(model);
+        v.insert("modelName".into(), json!(model));
     }
     json!({ "input": { "text": text }, "voice": v, "audioConfig": { "audioEncoding": "MP3" } })
 }

@@ -100,6 +100,14 @@ impl Unpacked {
             .with_context(|| format!("read table {name}"))?;
         Ok(rows.into_iter().filter_map(|v| if let Value::Object(m) = v { Some(m) } else { None }).collect())
     }
+
+    /// How many rows a table has, without keeping them: a large one, such as every turn, is only counted.
+    fn count(&self, name: &str) -> anyhow::Result<usize> {
+        let Some(path) = self.tables.get(name) else { return Ok(0) };
+        let rows: Vec<serde::de::IgnoredAny> = serde_json::from_reader(BufReader::new(std::fs::File::open(path)?))
+            .with_context(|| format!("read table {name}"))?;
+        Ok(rows.len())
+    }
 }
 
 /// What an import did.
@@ -153,6 +161,46 @@ pub struct Report {
     /// The backup's database version, when it is newer than the one this importer was written for: what it added
     /// is not read.
     pub newer_schema: Option<u64>,
+    /// What the backup holds that this importer does not bring, with how many: the person sets it up again, and
+    /// would otherwise only find out when it is missed.
+    pub left_behind: Vec<(i18n::Key, usize)>,
+}
+
+/// The backup's tables this importer does not read, by what the person calls them.
+const LEFT_BEHIND: &[(i18n::Key, &[&str])] = &[
+    (i18n::Key::ImportBehindAiAccounts, &["ai_accounts"]),
+    (i18n::Key::ImportBehindApiKeys, &["api_credentials", "api_sources"]),
+    (i18n::Key::ImportBehindConnections, &["connections"]),
+    (i18n::Key::ImportBehindChannels, &["channels"]),
+    (i18n::Key::ImportBehindVault, &["vault_logins", "payment_cards", "contact_details", "password_managers"]),
+    (i18n::Key::ImportBehindMeetings, &["meetings"]),
+    (i18n::Key::ImportBehindFollowUps, &["follow_ups", "promises"]),
+    (i18n::Key::ImportBehindMailAddresses, &["email_addresses"]),
+    (i18n::Key::ImportBehindPhones, &["push_devices"]),
+    (i18n::Key::ImportBehindUsage, &["turns"]),
+];
+
+/// Counts what [`LEFT_BEHIND`] names, and the bots whose uploaded picture stays behind; an area the backup has
+/// nothing of is not mentioned.
+fn left_behind(unpacked: &Unpacked, all_bots: &[serde_json::Map<String, Value>]) -> anyhow::Result<Vec<(i18n::Key, usize)>> {
+    let mut out = vec![];
+    for (key, tables) in LEFT_BEHIND {
+        let mut count = 0;
+        for t in *tables {
+            count += unpacked.count(t)?;
+        }
+        if count > 0 {
+            out.push((*key, count));
+        }
+    }
+    let pictures = all_bots
+        .iter()
+        .filter(|b| str_of(b, "avatar").is_some_and(|a| !a.trim().is_empty()) && avatar(str_of(b, "avatar")).is_none())
+        .count();
+    if pictures > 0 {
+        out.push((i18n::Key::ImportBehindBotPictures, pictures));
+    }
+    Ok(out)
 }
 
 /// A skill as a folder in a bot's workspace.
@@ -537,6 +585,7 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
 
     // Bots, by whose they are.
     let all_bots = unpacked.rows("bots")?;
+    report.left_behind = left_behind(unpacked, &all_bots)?;
     let bot_names: HashMap<String, String> =
         all_bots.iter().filter_map(|b| Some((str_of(b, "id")?, str_of(b, "name").unwrap_or_default()))).collect();
     let mut bot_owner: HashMap<String, String> = HashMap::new();

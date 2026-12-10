@@ -81,6 +81,9 @@ impl Report {
                 out.push(say(key, vec![("title", t.title.clone()), ("dashboard", t.dashboard.clone()), ("why", Text::from(t.why).render(locale))]));
             }
         }
+        for (what, count) in &self.left_behind {
+            out.push(say(Key::ImportLeftBehind, vec![("what", Text::from(*what).render(locale)), ("count", n(*count))]));
+        }
         if self.people > 0 {
             out.push(say(Key::ImportPeopleAdded, vec![("count", n(self.people))]));
         }
@@ -106,14 +109,17 @@ mod tests {
             routines_changed: vec![("Sabah".into(), vec![Key::ImportLostSchedule, Key::ImportLostStepsCommand])],
             skipped_notes: vec![("expired".into(), 3), ("strange".into(), 1)],
             newer_schema: Some(162),
+            left_behind: vec![(Key::ImportBehindMeetings, 4)],
             ..Default::default()
         };
         let en = report.lines(Locale::En);
         assert!(en[0].contains("162"), "{en:?}");
         assert!(en.contains(&"Routine “Sabah” comes without: its schedule, its steps (a command step this server does not take).".to_owned()), "{en:?}");
         assert!(en.contains(&"Notes left out (strange): 1".to_owned()), "a reason the catalog lacks is shown as it is");
+        assert!(en.contains(&"Not brought over: meeting minutes (4).".to_owned()), "{en:?}");
         let tr = report.lines(Locale::Tr);
         assert!(tr.contains(&"Dışarıda kalan notlar (süresi dolmuş): 3".to_owned()), "{tr:?}");
+        assert!(tr.contains(&"Getirilmedi: toplantı tutanakları (4).".to_owned()), "{tr:?}");
         // Another language lacks these texts for now; English stands in.
         assert_eq!(report.lines(Locale::De), en);
     }

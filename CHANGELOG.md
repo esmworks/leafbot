@@ -99,6 +99,9 @@ start.
 
 ### Changed
 
+- The report of an import from the earlier Leaf Bot app counts what the backup holds and does not come over, so it is
+  set up again rather than missed: AI accounts, keys for web services, connected apps, chat app links, the vault,
+  meeting minutes, follow-ups, the bots' own mail addresses, paired phones, usage history and uploaded bot pictures.
 - Settings → Providers holds everything bots reach their models through: the defaults (new bots, the fallback model,
   the advisors, picked from lists rather than written as `provider/model`), the subscriptions' sign-ins and the Claude
   accounts, which had a page of their own, and the providers' keys.
@@ -154,6 +157,19 @@ start.
 The first release of the Rust Leaf Bot: a server, a Mac app and an iPhone app in place of the earlier Leaf Bot's
 Node server and Electron apps. A backup of the earlier app is brought over from Settings › İçe aktar; what does not
 come over is listed when the import ends.
+
+### For people moving from the earlier Leaf Bot app
+
+- The apps are a Mac app and an iPhone app. There is no Windows or Linux desktop app, no Android app, no Chrome
+  extension and no web app; www.leafbot.app/bots and the earlier phone app do not open this server.
+- The iPhone app is a new app, not an update of the earlier one: it is installed and paired again.
+- `docker/install.sh` installs into `/opt/openrustbot` on port 7420 and its `leafbot` command replaces the earlier
+  one. It does not read an earlier installation in `/opt/leafbot`; the data comes over with a backup.
+- An import brings bots, chats, notes, skills, routines (turned off), tasks, apps, tables and dashboards. AI
+  accounts, keys, connected apps, chat app links, the vault, meeting minutes and follow-ups are set up again.
+- Features of the earlier app this release does not have yet include using the person's own computer, conversation
+  reviews, joining calls, signed app events as routine starts, and other people writing to a bot in Slack, Discord
+  or Teams. README.md, "Moving from the earlier Leaf Bot app", says how to move.
 
 ### Added
 

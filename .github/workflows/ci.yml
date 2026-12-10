@@ -1,0 +1,47 @@
+name: CI
+
+# Lints and tests the server's workspace (the server, engine, protocol, relay, account service and the other crates)
+# on Linux, where servers run, for every push and pull request: until now nothing ran the tests before a change
+# reached main, and main is what a new installation pulls as `latest`.
+#
+# The desktop app is its own workspace with another toolchain and is not built here. Tests against real accounts,
+# relays and agents stay skipped, as they do without their environment variables.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: server (lint and test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      # The same Rust the server image is built with (docker/Dockerfile).
+      RUST_VERSION: '1.96'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: System libraries
+        # OpenSSL's libcrypto for SQLCipher, which seals the server's database file.
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libssl-dev pkg-config
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
+          rustup default "$RUST_VERSION"
+      - name: Clippy
+        # The panic lints are `deny` in Cargo.toml, so one of them fails the job; other warnings are shown.
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Tests
+        run: cargo test --workspace --locked
