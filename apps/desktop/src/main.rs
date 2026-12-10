@@ -2148,6 +2148,11 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if ev.is_command('k') {
         s.toggle_finder();
+    } else if ev.is_command('.') && s.screen == panels::Screen::Chat {
+        // Stops the turn the open chat runs, as the stop button does; a chat that runs none is left as it is.
+        s.command("stop");
+    } else if matches!(ev.key, Key::Command('n' | 'N')) && ev.mods.cmd && ev.mods.shift {
+        s.open_new_bot_box(tx);
     } else if ev.is_command('/') {
         s.shortcuts_open = !s.shortcuts_open;
     } else if let Some(d) = digit {

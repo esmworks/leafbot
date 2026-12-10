@@ -17,5 +17,7 @@
   "palette_settings": "Settings: {{name}}",
   "palette_shortcuts": "Keyboard shortcuts",
   "palette_theme_dark": "Theme: Dark",
-  "palette_theme_light": "Theme: Light"
+  "palette_theme_light": "Theme: Light",
+  "palette_key_stop": "Stop the bot's work in this chat",
+  "palette_key_new_bot": "Make a new bot"
 }

@@ -17,5 +17,7 @@
   "palette_settings": "Ayarlar: {{name}}",
   "palette_shortcuts": "Klavye kısayolları",
   "palette_theme_dark": "Tema: Koyu",
-  "palette_theme_light": "Tema: Açık"
+  "palette_theme_light": "Tema: Açık",
+  "palette_key_stop": "Bu sohbette botun işini durdur",
+  "palette_key_new_bot": "Yeni bot oluştur"
 }
