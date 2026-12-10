@@ -176,6 +176,24 @@ async fn site() -> String {
                 )
             }),
         )
+        // A page that puts things over its buttons: a chat box over one for good, a thin strip across the middle of
+        // another, and a tip that shows over the third once the pointer comes near.
+        .route(
+            "/covered",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Group admin</title></head><body style="margin:0">
+                       <p id="out">Nothing yet</p>
+                       <button style="position:absolute;top:60px;left:20px;width:120px;height:40px" onclick="said('Approved')">Approve</button>
+                       <div style="position:fixed;top:50px;left:10px;width:200px;height:70px;background:white" onclick="said('Chat pressed')">New message</div>
+                       <button style="position:absolute;top:160px;left:20px;width:300px;height:40px" onclick="said('Wide pressed')">Wide</button>
+                       <div style="position:absolute;top:175px;left:20px;width:300px;height:10px;background:red" onclick="said('Strip pressed')"></div>
+                       <button style="position:absolute;top:260px;left:20px;width:120px;height:40px" onclick="said('Shy pressed')" onmousemove="document.getElementById('tip').style.display = 'block'">Shy</button>
+                       <div id="tip" style="display:none;position:absolute;top:250px;left:10px;width:200px;height:60px;background:yellow" onclick="said('Tip pressed')">Tooltip</div>
+                       <script>function said(t) { document.getElementById('out').textContent = t; }</script></body></html>"#,
+                )
+            }),
+        )
         .route(
             "/puzzle",
             get(|| async {
@@ -574,6 +592,44 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
 
 /// Well under the 8 seconds the slow picture takes and the 30 the open request is kept, with room for a slow machine.
 const PICTURE_HELD: std::time::Duration = std::time::Duration::from_secs(6);
+
+#[tokio::test]
+async fn a_click_lands_on_its_element_or_says_what_is_over_it_and_presses_nothing_else() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/covered") })).await;
+    assert!(!failed, "{page}");
+    let said = async || {
+        let (_, page) = call(&s, &key, "browser_read", json!({})).await;
+        ["Nothing yet", "Approved", "Chat pressed", "Wide pressed", "Strip pressed", "Shy pressed", "Tip pressed"]
+            .into_iter()
+            .find(|t| page.contains(t))
+            .unwrap_or_default()
+    };
+
+    // A chat box over the button: the bot is told so, and neither the button nor the box is pressed.
+    let (failed, reply) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Approve") })).await;
+    assert!(failed && reply.contains("Nothing was clicked") && reply.contains("New message"), "{reply}");
+    assert_eq!(said().await, "Nothing yet");
+
+    // A thin strip across the middle: the press goes beside it, onto the button.
+    let (failed, reply) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Wide") })).await;
+    assert!(!failed, "{reply}");
+    assert_eq!(said().await, "Wide pressed");
+
+    // A tip that comes over the button as the pointer arrives takes no press: it is stopped, and the bot told.
+    let (failed, reply) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Shy") })).await;
+    assert!(failed && reply.contains("Nothing was clicked") && reply.contains("Tooltip"), "{reply}");
+    assert_eq!(said().await, "Wide pressed");
+    s.shutdown().await;
+}
 
 #[tokio::test]
 async fn a_step_reads_what_the_page_fetches_after_it_and_waits_neither_for_pictures_nor_for_a_request_kept_open() {

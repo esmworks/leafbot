@@ -172,9 +172,9 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
         "browser_click" => {
             let n = args["n"].as_u64().context("n is needed")?;
             with_page(app, bot, async |s| {
-                let at = locate(s, n).await?;
+                let at = crate::browser_press::aim(s, n).await?;
                 s.quiet().await?;
-                click(s, n, at).await?;
+                crate::browser_press::click(s, n, at).await?;
                 let loaded = s.settle(REACT).await?;
                 page(s, loaded).await
             })
@@ -234,8 +234,8 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
     }
 }
 
-/// Brings element `n` into view and gives the middle of it, where a press lands; none for one drawn without a size,
-/// which is pressed by its script instead. A link is kept to this tab.
+/// Brings element `n` into view and gives the middle of it, where the pointer is put; none for one drawn without a
+/// size. A press aims with `browser_press::aim` instead, which also makes sure nothing lies over the point.
 pub(crate) async fn locate(s: &mut Session, n: u64) -> anyhow::Result<Option<(f64, f64)>> {
     let found = s.eval(&script(&format!("const e = find({n}); if (!e) return ''; e.scrollIntoView({{ block: 'center', inline: 'center' }}); if (e.tagName === 'A') e.removeAttribute('target'); const r = e.getBoundingClientRect(); return JSON.stringify({{ x: r.left + r.width / 2, y: r.top + r.height / 2, empty: r.width === 0 || r.height === 0 }});"))).await?;
     if found.is_empty() {
@@ -244,18 +244,6 @@ pub(crate) async fn locate(s: &mut Session, n: u64) -> anyhow::Result<Option<(f6
     let at: Value = serde_json::from_str(&found)?;
     let coordinate = |key: &str| at.get(key).and_then(Value::as_f64).unwrap_or(0.0);
     Ok((at.get("empty") != Some(&Value::Bool(true))).then(|| (coordinate("x"), coordinate("y"))))
-}
-
-/// Presses element `n` where [`locate`] found it, as a person's mouse would.
-pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>) -> anyhow::Result<()> {
-    let Some((x, y)) = at else {
-        s.eval(&script(&format!("find({n}).click();"))).await?;
-        return Ok(());
-    };
-    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y })).await?;
-    s.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
-    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
-    Ok(())
 }
 
 /// Gets field `n` ready to be written in: in view, focused, what it holds selected. A select is set to the option

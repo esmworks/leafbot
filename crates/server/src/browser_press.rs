@@ -1,0 +1,146 @@
+//! Pressing an element of the page as a person's mouse would, and knowing that the press reached it. A press goes to
+//! whatever is on top at its point: a chat box, a banner or a menu the page opened over the element takes it, the
+//! element is not pressed, and nothing tells the bot so; it would go on as though it had clicked. So the press is
+//! aimed at a point of the element nothing covers, and the page is watched while it lands: one that reaches something
+//! else is stopped there, so that nothing is pressed by mistake, and is tried again, and the bot is told what is in
+//! the way when it does not get through.
+
+use crate::browser::{Session, gone, script};
+use anyhow::bail;
+use serde_json::{Value, json};
+
+/// How many times a press that something else took is aimed and tried again: a page that moves its element away from
+/// an approaching pointer, or shows something over it for a moment, has settled by then.
+const TRIES: usize = 3;
+
+/// Brings element `n` into view, waits until it stops moving (a page scrolling smoothly, a box still opening) and
+/// gives a point of it where a press lands on the element itself: its middle, or else an inner corner, as a person
+/// would press beside a thin strip or an arrow laid over the middle. None for an element drawn without a size, or one
+/// a press would pass through to what holds it, which is pressed by its script instead. A link is kept to this tab.
+/// Fails, naming it, when something else covers every such point.
+pub(crate) async fn aim(s: &mut Session, n: u64) -> anyhow::Result<Option<(f64, f64)>> {
+    let found = s.eval(&script(&AIM.replace("find(N)", &format!("find({n})")))).await?;
+    if found == "gone" || found.is_empty() {
+        bail!("{}", gone(n));
+    }
+    let at: Value = serde_json::from_str(&found)?;
+    if let Some(cover) = at.get("cover").and_then(Value::as_str) {
+        bail!("{}", covered(n, cover));
+    }
+    let coordinate = |key: &str| at.get(key).and_then(Value::as_f64);
+    Ok(coordinate("x").zip(coordinate("y")))
+}
+
+/// Presses element `n` at `at`, where [`aim`] found it. A press that reached something else did nothing; it is aimed
+/// and tried again, and fails, saying what took it, when it does not get through.
+pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>) -> anyhow::Result<()> {
+    let mut at = at;
+    let mut took = String::new();
+    for attempt in 0..TRIES {
+        if attempt > 0 {
+            at = aim(s, n).await?;
+        }
+        let Some((x, y)) = at else {
+            s.eval(&script(&format!("const e = find({n}); if (e) e.click();"))).await?;
+            return Ok(());
+        };
+        let watching = s.eval(&script(&WATCH.replace("find(N)", &format!("find({n})")))).await?;
+        if watching == "gone" {
+            bail!("{}", gone(n));
+        }
+        let pressed = press(s, x, y).await;
+        // The press may have taken the page elsewhere, with what watched it: a page left was reached.
+        let missed = s.eval("globalThis.orbPressed ? globalThis.orbPressed() : ''").await.unwrap_or_default();
+        pressed?;
+        if missed.is_empty() {
+            return Ok(());
+        }
+        took = missed;
+    }
+    bail!("Nothing was clicked: each press on element {n} went to {took} instead, which the page put over it. Call browser_read and close or move what is in the way first.")
+}
+
+async fn press(s: &mut Session, x: f64, y: f64) -> anyhow::Result<()> {
+    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y })).await?;
+    s.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
+    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
+    Ok(())
+}
+
+fn covered(n: u64, cover: &str) -> String {
+    format!(
+        "Nothing was clicked: element {n} is covered by {cover}, which would get the click. Close or move what covers \
+         it (a chat box, a banner, a menu), or scroll, then call browser_read for the current numbers."
+    )
+}
+
+/// Run in the page with `find` at hand (see `script`): the element's point, `{ cover }` naming what lies over it, or
+/// `{}` for a press by its script. What it names is the outermost layer over the element, with its words, as the bot
+/// would find it in a read: the chat box rather than the line of text in it that was hit.
+const AIM: &str = r#"const e = find(N); if (!e) return 'gone';
+e.scrollIntoView({ block: 'center', inline: 'center' });
+if (e.tagName === 'A') e.removeAttribute('target');
+const frame = () => new Promise(done => { requestAnimationFrame(() => done()); setTimeout(done, 50); });
+const box = () => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+return (async () => {
+  let last = box();
+  for (let i = 0; i < 30; i++) {
+    await frame();
+    const now = box();
+    const still = now.every((v, j) => Math.abs(v - last[j]) < 0.5);
+    last = now;
+    if (still) break;
+  }
+  if (!e.isConnected) return 'gone';
+  const [left, top, width, height] = last;
+  const l = Math.max(left, 0), t = Math.max(top, 0), r = Math.min(left + width, innerWidth), b = Math.min(top + height, innerHeight);
+  if (width === 0 || height === 0 || r <= l || b <= t) return '{}';
+  const dx = Math.min(4, (r - l) / 4), dy = Math.min(4, (b - t) / 4);
+  const points = [[(l + r) / 2, (t + b) / 2], [l + dx, t + dy], [r - dx, t + dy], [l + dx, b - dy], [r - dx, b - dy]];
+  const reaches = hit => {
+    for (let x = hit; x; x = x.parentNode || x.host) if (x === e) return true;
+    return [...(e.labels || [])].some(label => label.contains(hit));
+  };
+  let cover = null, holder = false;
+  for (const [x, y] of points) {
+    let hit = document.elementFromPoint(x, y);
+    while (hit && hit.shadowRoot) { const inner = hit.shadowRoot.elementFromPoint(x, y); if (!inner || inner === hit) break; hit = inner; }
+    if (!hit) continue;
+    if (reaches(hit)) return JSON.stringify({ x, y });
+    if (hit.contains(e)) holder = true; else cover = cover || hit;
+  }
+  if (holder || !cover) return '{}';
+  let outer = cover;
+  while (outer.parentElement && !outer.parentElement.contains(e)) outer = outer.parentElement;
+  const words = (outer.getAttribute('aria-label') || outer.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return JSON.stringify({ cover: outer.tagName.toLowerCase() + (words ? ' "' + words + '"' : '') });
+})();"#;
+
+/// Run in the page with `find` at hand, just before a press: watches the press land. The first event of it tells
+/// whether it reached the element (or the element's label); one that reached something else is stopped there and
+/// then, with the rest of the press, so that it does nothing. `orbPressed()` stops watching and names what took it,
+/// empty when nothing did. The watching is in the server's own world, so the page never sees it.
+const WATCH: &str = r#"const e = find(N); if (!e) return 'gone';
+if (globalThis.orbPressed) globalThis.orbPressed();
+const kinds = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick', 'contextmenu'];
+let looked = false, missed = '';
+const name = x => {
+  if (!x || !x.tagName) return 'another part of the page';
+  let outer = x;
+  while (outer.parentElement && !outer.parentElement.contains(e)) outer = outer.parentElement;
+  const words = (outer.getAttribute('aria-label') || outer.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return outer.tagName.toLowerCase() + (words ? ' "' + words + '"' : '');
+};
+const watch = event => {
+  if (!event.isTrusted) return;
+  if (!looked) {
+    looked = true;
+    const path = event.composedPath();
+    const reached = !e.isConnected || path.includes(e) || path.some(x => x && x.localName === 'label' && x.control === e);
+    if (!reached) missed = name(path[0]);
+  }
+  if (missed) { event.preventDefault(); event.stopImmediatePropagation(); }
+};
+for (const kind of kinds) addEventListener(kind, watch, true);
+globalThis.orbPressed = () => { for (const kind of kinds) removeEventListener(kind, watch, true); globalThis.orbPressed = null; return missed; };
+return 'watching';"#;

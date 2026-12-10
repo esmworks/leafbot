@@ -4,7 +4,7 @@
 //! the page back as it is afterwards.
 
 use crate::App;
-use crate::browser::{Session, click, gone, locate, page, prepare_field, script, with_page};
+use crate::browser::{Session, aim, click, gone, locate, page, prepare_field, script, with_page};
 use crate::browser_requests::REACT;
 use crate::mcp::{Caller, Tool};
 use anyhow::{Context, bail};
@@ -360,7 +360,7 @@ async fn upload(s: &mut Session, n: u64, files: &[String]) -> anyhow::Result<Str
         s.chooser = None;
         s.call("Page.setInterceptFileChooserDialog", json!({ "enabled": true })).await?;
         let caught = async {
-            let at = locate(s, n).await?;
+            let at = aim(s, n).await?;
             click(s, n, at).await?;
             let end = Instant::now() + PICKER;
             while s.chooser.is_none() && Instant::now() < end {

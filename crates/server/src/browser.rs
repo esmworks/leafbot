@@ -824,7 +824,8 @@ pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&m
 // ---- The tools ----------------------------------------------------------------------------------------------------
 
 pub use crate::browser_tools::{call, enabled, is_tool, tools};
-pub(crate) use crate::browser_tools::{click, gone, locate, prepare_field};
+pub(crate) use crate::browser_press::{aim, click};
+pub(crate) use crate::browser_tools::{gone, locate, prepare_field};
 
 // ---- Reading the page ---------------------------------------------------------------------------------------------
 
