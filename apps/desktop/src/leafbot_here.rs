@@ -10,7 +10,7 @@
 use std::sync::Mutex;
 
 use client::Api;
-use relay::account::Account;
+use relay::account::{Account, DEFAULT_ACCOUNT};
 
 use crate::leafbot::{self, Event};
 use crate::panels::Loaded;
@@ -48,6 +48,11 @@ impl Host {
     /// is linked to none.
     pub(crate) fn leafbot_link_here(&mut self) {
         if self.open != Open::Here || rune::is_headless() {
+            return;
+        }
+        // A run on a scratch data folder keeps the sign-in of the person's own app (`leafbot::file`): it would put a
+        // new server on their real account each time. It links only to an account service of its own.
+        if crate::local_data_dir() != client::local::default_data_dir() && leafbot::account_url() == DEFAULT_ACCOUNT {
             return;
         }
         let saved = leafbot::saved();
