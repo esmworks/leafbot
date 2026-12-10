@@ -32,6 +32,7 @@ sudo leafbot status        # the containers and whether the server answers
 sudo leafbot logs          # logs (openrustbot, caddy)
 sudo leafbot update        # the newest script and server; settings and data stay
 sudo leafbot access-key    # the key the desktop app asks for
+sudo leafbot login         # link to your leafbot.app account with your email and the code sent to it
 sudo leafbot link          # link to a leafbot.app account with an install code
 sudo leafbot claude-login  # Claude Code's login; type /login in it
 sudo leafbot compose ...   # docker compose with this installation's files
@@ -78,8 +79,11 @@ The image carries Chromium for the bots' own browser, which runs without its own
    server.
 4. Deploy. The image is built on the server, so the first deploy takes a while; then the server downloads the agent
    CLIs, which needs the internet.
-5. In the service's container terminal, `cat /data/access-key` gives the key the desktop app asks for (Settings ›
-   Bağlantı). Then sign the CLIs in from the app's Settings › Subscriptions.
+5. Put the server on your leafbot.app account: in the service's container terminal, `leafbot-server login` asks for
+   your email and the code sent to it. The account's server list then shows it, and the desktop app opens it from
+   there. Alternatively, `cat /data/access-key` gives the key to add it in the desktop app by its address (Settings ›
+   Bağlantı); signed in to leafbot.app there, the app's Link to account button puts it on the account too. Then sign
+   the CLIs in from the app's Settings › Subscriptions.
 
 Everything the server keeps is in the `openrustbot-data` volume; back it up with Dokploy's volume backups or with
 `leafbot-server backup` (below).
@@ -255,12 +259,18 @@ The iPhone app is in `apps/ios`: run `xcodegen` there and open `OrbPhone.xcodepr
 the same `leafbot://pair?...` link opened or pasted (an older `openrustbot://pair?...` one works too), and keeps its
 session in the Keychain. Typing the address and the access key is the fallback.
 
-To let other people in, link the server to a Leaf Bot account on leafbot.app. On the site's "Add a server" page the
-owner gets an install code, which the running server redeems:
+To let other people in, link the server to a Leaf Bot account on leafbot.app. On the machine it runs on (in a
+container, `docker exec -it <container> leafbot-server login`):
 
 ```sh
-LEAFBOT_LINK_TOKEN=XXXXX-XXXXX-XXXXX-XXXXX leafbot-server link
+leafbot-server login
 ```
+
+It asks for the owner's email and the code leafbot.app sends to it, signs in once to make an install code for the
+server, links the server with it and signs out again. A desktop app signed in to leafbot.app does the same for a
+server it has open by its address (Link to account on Settings › Bağlantı), and for its own server without being
+asked. An install code from the site's "Add a server" page works too: `leafbot-server link` redeems it, read from
+`LEAFBOT_LINK_TOKEN` so it stays out of the command line.
 
 The server gives itself an id, makes an Ed25519 key and signs the code with it; leafbot.app keeps the key and gives
 the server a token for its own calls. The id outlives an unlink, so a server linked again by the same owner comes

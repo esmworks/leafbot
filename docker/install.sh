@@ -70,6 +70,7 @@ Komutlar:
   logs [servis]  Kayıtlar (openrustbot, caddy)
   restart        Sunucuyu yeniden başlatır
   access-key     Masaüstü uygulamasının istediği erişim anahtarı
+  login          Sunucuyu leafbot.app hesabınıza bağlar: e-postanızı ve ona gelen kodu sorar
   link           leafbot.app'teki "Sunucu ekle" sayfasından alınan kurulum koduyla sunucuyu hesaba bağlar
   claude-login   Claude Code girişini açar; içinde /login yazın
   compose ...    Bu kurulumun dosyalarıyla docker compose
@@ -96,6 +97,7 @@ Commands:
   logs [service] Logs (openrustbot, caddy)
   restart        Restarts the server
   access-key     The access key the desktop app asks for
+  login          Links the server to your leafbot.app account: asks for your email and the code sent to it
   link           Links the server to your account with an install code from leafbot.app's "Add a server" page
   claude-login   Opens Claude Code's login; type /login in it
   compose ...    docker compose with this installation's files
@@ -123,7 +125,7 @@ parse_args() {
   while [ $# -gt 0 ]; do
     if [ -z "$given" ]; then
       case $1 in
-        install | update | status | logs | restart | access-key | link | claude-login | compose)
+        install | update | status | logs | restart | access-key | login | link | claude-login | compose)
           COMMAND=$1
           given=1
           shift
@@ -611,6 +613,21 @@ link_interactive() {
   redeem_code "$code" || exit 1
 }
 
+# `leafbot login`: the server asks for the person's email and the code the account sends, and links itself.
+login_interactive() {
+  local container status=0
+  [ -r /dev/tty ] || die "E-posta ve kod sorulacak terminal yok; komutu bir terminalden çalıştırın." "No terminal to ask for the email and code on; run the command from a terminal."
+  container=$(server_container)
+  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo leafbot restart" "The server is not running: sudo leafbot restart"
+  docker exec -it "$container" leafbot-server login </dev/tty || status=$?
+  case $status in
+    0) ;;
+    # An image from before `login` was there: the newest one has it.
+    126 | 127) die "Bu sunucu sürümünde login yok; önce güncelleyin: sudo leafbot update" "This server version has no login; update it first: sudo leafbot update" ;;
+    *) exit "$status" ;;
+  esac
+}
+
 access_key() {
   local container
   container=$(server_container)
@@ -733,6 +750,7 @@ main() {
       ;;
     restart) require_installed; compose restart ;;
     access-key) require_installed; access_key ;;
+    login) require_installed; login_interactive ;;
     link) require_installed; link_interactive ;;
     claude-login) require_installed; claude_login ;;
     compose) require_installed; compose "${REST[@]}" ;;

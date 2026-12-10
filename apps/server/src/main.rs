@@ -2,6 +2,8 @@
 //!
 //! `backup`, `verify` and `restore` handle the server's own backup of the whole data folder.
 
+mod login;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -69,6 +71,23 @@ enum Command {
         /// The install code or link token. Kept out of the command line when given as `LEAFBOT_LINK_TOKEN`.
         #[arg(long, env = "LEAFBOT_LINK_TOKEN", hide_env_values = true)]
         token: String,
+    },
+    /// Link the running server to your leafbot.app account: it asks for your email and the code sent to it, and the
+    /// server then shows in the account's server list. In a container: `docker exec -it <container> leafbot-server login`.
+    Login {
+        #[arg(long, env = "LEAFBOT_DATA_DIR", default_value = "data")]
+        data_dir: PathBuf,
+        /// The running server, as this machine reaches it.
+        #[arg(long, default_value = "http://127.0.0.1:7420")]
+        server: String,
+        /// The account service.
+        #[arg(long, env = "LEAFBOT_ACCOUNT_URL", default_value = relay::account::DEFAULT_ACCOUNT)]
+        account: String,
+        /// The name the account lists the server by; the host of its public address when left out.
+        #[arg(long)]
+        name: Option<String>,
+        /// The account's email; asked when left out.
+        email: Option<String>,
     },
     /// Restore an archive into an empty or missing data folder. Stop the server first.
     Restore {
@@ -258,25 +277,10 @@ async fn run() -> anyhow::Result<()> {
             Ok(())
         }
         Some(Command::Link { data_dir, server, account, token }) => {
-            let key = std::fs::read_to_string(data_dir.join("access-key"))?;
-            let response = reqwest::Client::new()
-                .post(format!("{}/api/link", server.trim_end_matches('/')))
-                .bearer_auth(key.trim())
-                .json(&protocol::LinkAccount { service: account.unwrap_or_default(), token })
-                .send()
-                .await?;
-            if !response.status().is_success() {
-                let why = response.json::<protocol::ApiError>().await.map(|e| e.message).unwrap_or_else(|_| "the server refused".into());
-                anyhow::bail!("{why}");
-            }
-            let status: protocol::LinkStatus = response.json().await?;
-            println!("linked as server {}", status.server.unwrap_or_default());
-            match status.url {
-                Some(url) => println!("phones reach it at {url}"),
-                None => println!("start the server with --public-url so phones can reach it"),
-            }
+            login::print_linked(&login::link(&data_dir, &server, account.unwrap_or_default(), token).await?);
             Ok(())
         }
+        Some(Command::Login { data_dir, server, account, name, email }) => login::login(&data_dir, &server, &account, email, name).await,
         Some(Command::Restore { archive, data_dir, password }) => {
             let known = server::db::MIGRATOR.migrations.len();
             let m = server::backup::restore(&archive, password.get()?, &data_dir, known).await?;

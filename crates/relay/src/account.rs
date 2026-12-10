@@ -121,6 +121,12 @@ impl Account {
         response.json().await.map_err(|e| Failed::Unreachable(format!("an answer this app cannot read: {e}")))
     }
 
+    /// Ends this sign-in at the account, so a token used once, as a server's `login` uses one, is not left valid.
+    pub async fn sign_out(&self) -> Result<(), Failed> {
+        self.call(reqwest::Method::POST, "/v1/auth/signout", None).await?;
+        Ok(())
+    }
+
     /// Has the account email a six-digit code to `email`.
     pub async fn start_sign_in(&self, email: &str) -> Result<(), Failed> {
         self.call(reqwest::Method::POST, "/v1/auth/email/start", Some(json!({ "email": email.trim() }))).await?;
