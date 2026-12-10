@@ -241,6 +241,12 @@ impl Api {
         self.call(self.http.put(self.url("/api/profile/photo")).json(&protocol::ProfilePhoto { photo })).await
     }
 
+    /// Invites someone to the server through its account: with `person`, the invite is for someone the server has
+    /// already, who keeps their bots and chats when they accept it.
+    pub async fn invite(&self, invite: &protocol::account::NewInvite) -> anyhow::Result<protocol::account::HostInviteMade> {
+        self.call(self.http.post(self.url("/api/account/invites")).json(invite)).await
+    }
+
     /// The person's linked WhatsApp accounts.
     pub async fn whatsapp(&self) -> anyhow::Result<protocol::WhatsAppLinks> {
         self.call(self.http.get(self.url("/api/whatsapp"))).await

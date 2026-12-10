@@ -89,6 +89,7 @@ mod panels;
 mod places;
 mod settings;
 mod memory_settings;
+mod person_invite;
 mod profile_page;
 mod ai_services;
 mod defaults;

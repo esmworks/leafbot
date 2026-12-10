@@ -2445,11 +2445,15 @@ public struct PersonInfo: Codable, Sendable, Equatable {
     public var id: String
     public var name: String
     public var role: Role
+    /// Whether the person signs in with an account. Someone brought from a backup of the earlier app has none until
+    /// they accept an invite made for them; none from a server too old to say.
+    public var linked: Bool?
 
-    public init(id: String, name: String, role: Role) {
+    public init(id: String, name: String, role: Role, linked: Bool? = nil) {
         self.id = id
         self.name = name
         self.role = role
+        self.linked = linked
     }
 }
 

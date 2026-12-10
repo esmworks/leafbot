@@ -345,6 +345,10 @@ pub struct PersonInfo {
     pub id: String,
     pub name: String,
     pub role: account::Role,
+    /// Whether the person signs in with an account. Someone brought from a backup of the earlier app has none until
+    /// they accept an invite made for them; none from a server too old to say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<bool>,
 }
 
 /// `POST /api/sessions/pair`: a device trades the code from the QR code for a session of its own.

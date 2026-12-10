@@ -749,7 +749,7 @@ fn people(s: &Host, p: &Pal) -> Vec<El> {
     let rows = s
         .people
         .iter()
-        .map(|x| {
+        .flat_map(|x| {
             let tile = el()
                 .key("person-tile")
                 .w(36.0)
@@ -762,7 +762,15 @@ fn people(s: &Host, p: &Pal) -> Vec<El> {
             if Some(x.id.as_str()) == me {
                 controls.push(tag(p, "you", t!("settings_you_tag")));
             }
-            item(p, &format!("person-{}", x.id), Some(tile), x.name.clone(), Some(role_words(&x.role).into()), controls)
+            controls.extend(crate::person_invite::control(s, p, x));
+            // Someone brought from a backup signs in with no account until they accept an invite.
+            let words = match x.linked {
+                Some(false) if x.role != protocol::account::Role::Owner => t!("settings_people_no_account", role = role_words(&x.role)),
+                _ => role_words(&x.role).to_owned(),
+            };
+            [Some(item(p, &format!("person-{}", x.id), Some(tile), x.name.clone(), Some(words), controls)), crate::person_invite::form(s, p, x)]
+                .into_iter()
+                .flatten()
         })
         .collect();
     vec![

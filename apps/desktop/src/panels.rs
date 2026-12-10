@@ -166,6 +166,8 @@ pub struct Settings {
     pub import: crate::leafbot_import::Import,
     /// The person's name, picture and what they tell their bots.
     pub profile: crate::profile_page::Form,
+    /// An invite to the account for someone the server has without one.
+    pub invite: crate::person_invite::Form,
     /// What is typed in the search over the sections.
     pub find: TextEdit,
     /// The name of a group being added.
@@ -235,6 +237,9 @@ pub enum Loaded {
     ProfilePhoto(Option<String>),
     /// Why a change to the profile failed.
     ProfileFailed(String),
+    /// The invite for this person went out.
+    PersonInvited(String),
+    PersonInviteFailed(String),
     /// The person's WhatsApp accounts.
     WhatsApp(Vec<protocol::WhatsAppStatus>),
     /// One WhatsApp account, linking or changed.
@@ -458,6 +463,8 @@ impl Host {
             Loaded::ProfileSaved(mine) => self.profile_saved(mine),
             Loaded::ProfilePhoto(url) => self.profile_photo_loaded(url),
             Loaded::ProfileFailed(why) => self.profile_failed(why),
+            Loaded::PersonInvited(person) => self.person_invited(person),
+            Loaded::PersonInviteFailed(why) => self.person_invite_failed(why),
             Loaded::Memory(m) => {
                 self.services_from_memory(&m);
                 self.settings.memory = Some(m);

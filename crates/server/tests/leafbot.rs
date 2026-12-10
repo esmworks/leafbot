@@ -354,6 +354,11 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     }
     assert!(saw_message);
 
+    // Someone brought from the backup has no account until they accept an invite made for them.
+    let (_, body) = s.http("GET", "/api/people", None, &[]).await;
+    let people: Vec<protocol::PersonInfo> = serde_json::from_str(&body).unwrap();
+    assert_eq!(people.iter().find(|x| x.name == "Ada").map(|x| x.linked), Some(Some(false)), "{body}");
+
     // What the owner told the earlier app about themselves, and their picture.
     let (status, body) = s.http("GET", "/api/profile", None, &[]).await;
     assert_eq!(status, 200, "{body}");

@@ -225,8 +225,8 @@ pub async fn end_session(app: &App, caller: &Caller, id: &str) -> Result<(), Fai
 
 /// Everyone on the server who has not been removed.
 pub async fn people(app: &App) -> anyhow::Result<Vec<PersonInfo>> {
-    let rows = sqlx::query("SELECT id, name, role FROM people WHERE removed_at IS NULL ORDER BY created_at").fetch_all(&app.hub.read).await?;
-    Ok(rows.iter().map(|r| PersonInfo { id: r.get(0), name: r.get(1), role: role_of(r.get(2)) }).collect())
+    let rows = sqlx::query("SELECT id, name, role, account IS NOT NULL FROM people WHERE removed_at IS NULL ORDER BY created_at").fetch_all(&app.hub.read).await?;
+    Ok(rows.iter().map(|r| PersonInfo { id: r.get(0), name: r.get(1), role: role_of(r.get(2)), linked: Some(r.get(3)) }).collect())
 }
 
 /// The address a phone is given: `--public-url`, else the first extra host name on the port the server listens on.
