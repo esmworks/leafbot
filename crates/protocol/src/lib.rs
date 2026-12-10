@@ -399,7 +399,7 @@ pub struct ServerSessions {
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkAccount {
-    /// The account service, like `https://account.openrustbot.com`. Empty with an install code: leafbot.app's.
+    /// The account service, like `https://account.example.com`. Empty with an install code: leafbot.app's.
     #[serde(default)]
     pub service: String,
     /// A link token from the server's own account service, or an install code from leafbot.app.

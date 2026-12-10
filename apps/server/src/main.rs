@@ -398,7 +398,7 @@ mod tests {
     #[test]
     fn claude_strips_its_commands_environment_unless_told_the_place_cannot() {
         let scrub = |args: &[&str]| Cli::try_parse_from(args).unwrap().serve.claude_env_scrub;
-        assert!(scrub(&["openrustbot-server"]));
-        assert!(!scrub(&["openrustbot-server", "--claude-env-scrub", "false"]));
+        assert!(scrub(&["leafbot-server"]));
+        assert!(!scrub(&["leafbot-server", "--claude-env-scrub", "false"]));
     }
 }

@@ -25,16 +25,16 @@ script, and the server joins that account at the end of the install:
 The code is not an argument or a sudo variable, because sudo's log and `ps` show both. It lasts 15 minutes; one that
 no longer works leaves the server installed and unlinked.
 
-Afterwards the `openrustbot` command manages the installation:
+Afterwards the `leafbot` command manages the installation (`openrustbot` still works on installations from before):
 
 ```sh
-sudo openrustbot status        # the containers and whether the server answers
-sudo openrustbot logs          # logs (openrustbot, caddy)
-sudo openrustbot update        # the newest script and server; settings and data stay
-sudo openrustbot access-key    # the key the desktop app asks for
-sudo openrustbot link          # link to a leafbot.app account with an install code
-sudo openrustbot claude-login  # Claude Code's login; type /login in it
-sudo openrustbot compose ...   # docker compose with this installation's files
+sudo leafbot status        # the containers and whether the server answers
+sudo leafbot logs          # logs (openrustbot, caddy)
+sudo leafbot update        # the newest script and server; settings and data stay
+sudo leafbot access-key    # the key the desktop app asks for
+sudo leafbot link          # link to a leafbot.app account with an install code
+sudo leafbot claude-login  # Claude Code's login; type /login in it
+sudo leafbot compose ...   # docker compose with this installation's files
 ```
 
 ## Running the server in Docker
@@ -82,7 +82,7 @@ The image carries Chromium for the bots' own browser, which runs without its own
    Bağlantı). Then sign the CLIs in from the app's Settings › Subscriptions.
 
 Everything the server keeps is in the `openrustbot-data` volume; back it up with Dokploy's volume backups or with
-`openrustbot-server backup` (below).
+`leafbot-server backup` (below).
 
 #### The bots' computers on a Dokploy server
 
@@ -109,7 +109,7 @@ minutes. Where the service cannot start sandboxes, it says why in its log, and b
 
 Started without `LEAFBOT_URL`, the desktop app runs the server on this computer: it joins the server already
 running on its data folder (`~/Library/Application Support/openrustbot` on macOS, or `LEAFBOT_DATA_DIR`), or
-starts `openrustbot-server` from next to itself (or `LEAFBOT_SERVER_BIN`) as a process of its own, writing to
+starts `leafbot-server` from next to itself (or `LEAFBOT_SERVER_BIN`) as a process of its own, writing to
 `server.log` in that folder. Closing the window, or the app failing, leaves the server and its bots running.
 "Quit" in the menu bar stops a server the desktop app started, also one it started before it was reopened; a
 server started by hand goes on. Only one server works on a data folder: a second one, or an import, refuses to
@@ -259,7 +259,7 @@ To let other people in, link the server to a Leaf Bot account on leafbot.app. On
 owner gets an install code, which the running server redeems:
 
 ```sh
-LEAFBOT_LINK_TOKEN=XXXXX-XXXXX-XXXXX-XXXXX openrustbot-server link
+LEAFBOT_LINK_TOKEN=XXXXX-XXXXX-XXXXX-XXXXX leafbot-server link
 ```
 
 The server gives itself an id, makes an Ed25519 key and signs the code with it; leafbot.app keeps the key and gives
@@ -274,7 +274,7 @@ ticket lasts at most ten minutes, so a signed-out device loses the server within
 linked this way is not settled yet; for now they reach it at its own address.
 
 The server's own account service (below) still works the same way, with the token from its server list:
-`openrustbot-server link --account https://account.example.com --token "$LINK_TOKEN"`. The owner then invites people
+`leafbot-server link --account https://account.example.com --token "$LINK_TOKEN"`. The owner then invites people
 by email there. Each person signs in with their account, has their own bots, chats, notes and routines, and sees
 nobody else's. Removing someone there, or signing out one of their devices, signs them out of the server within a
 minute.
@@ -292,7 +292,7 @@ link their servers, invite others by address and get short tickets a server chec
 the service publishes at `/.well-known/jwks.json`.
 
 ```sh
-cargo run -p openrustbot-account -- --data-dir ./account-data --issuer https://account.example.com \
+cargo run -p leafbot-account -- --data-dir ./account-data --issuer https://account.example.com \
   --smtp-url 'smtps://user:password@smtp.example.com:465' --mail-from 'Leaf Bot <hello@example.com>'
 ```
 
@@ -305,9 +305,9 @@ The server binary writes the whole data folder (the access key and CLI logins in
 password of at least 12 characters. It can run while the server runs.
 
 ```sh
-LEAFBOT_BACKUP_PASSWORD=… openrustbot-server backup --data-dir data --out ~/backups/openrustbot.orb
-LEAFBOT_BACKUP_PASSWORD=… openrustbot-server verify ~/backups/openrustbot.orb
-LEAFBOT_BACKUP_PASSWORD=… openrustbot-server restore ~/backups/openrustbot.orb --data-dir new-data
+LEAFBOT_BACKUP_PASSWORD=… leafbot-server backup --data-dir data --out ~/backups/leafbot.orb
+LEAFBOT_BACKUP_PASSWORD=… leafbot-server verify ~/backups/leafbot.orb
+LEAFBOT_BACKUP_PASSWORD=… leafbot-server restore ~/backups/leafbot.orb --data-dir new-data
 ```
 
 The archive must be written outside the data folder; keep it somewhere else too. When the secret key is given with
@@ -320,7 +320,7 @@ copy it out with `docker cp`, and restore it into a new volume with a one-off co
 Make a backup in the earlier Leaf Bot app's settings, stop the server, then:
 
 ```sh
-LEAFBOT_IMPORT_PASSWORD=… openrustbot-server import-leafbot ~/Downloads/leafbot.ybk --data-dir data
+LEAFBOT_IMPORT_PASSWORD=… leafbot-server import-leafbot ~/Downloads/leafbot.ybk --data-dir data
 ```
 
 This brings everyone's bots (with their faces, colours and descriptions; an uploaded picture stays behind), groups, conversations with their own bots and the messages in them, the bots' folders,

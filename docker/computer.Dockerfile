@@ -18,9 +18,9 @@ ARG JOBS=4
 # A build folder of its own: the server image's is built on trixie, whose build scripts do not run on bookworm's C
 # library, and a cache shared by path would hand them over.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,id=openrustbot-computer-bookworm-target,target=/src/target \
-    cargo build --release --locked -j ${JOBS} -p openrustbot-computer \
-    && install -m 0755 target/release/openrustbot-computer /usr/local/bin/openrustbot-computer
+    --mount=type=cache,id=leafbot-computer-bookworm-target,target=/src/target \
+    cargo build --release --locked -j ${JOBS} -p leafbot-computer \
+    && install -m 0755 target/release/leafbot-computer /usr/local/bin/leafbot-computer
 
 FROM debian:bookworm-slim
 ARG DEBIAN_FRONTEND=noninteractive
@@ -55,7 +55,7 @@ RUN sh /opt/orb/pack-extensions.sh \
  && update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/local/bin/orb-browser 300 \
  && update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser /usr/local/bin/orb-browser 300
 
-COPY --from=build /usr/local/bin/openrustbot-computer /usr/local/bin/openrustbot-computer
+COPY --from=build /usr/local/bin/leafbot-computer /usr/local/bin/leafbot-computer
 # The service runs as the same user id as the server, so the socket in their shared folder is theirs alone. Its own
 # folders start owned by it, and so do the volumes made from them.
 RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /usr/sbin/nologin orb \
@@ -66,4 +66,4 @@ USER orb
 VOLUME ["/data"]
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=5s CMD ["/bin/sh", "-c", "test -S /run/orb-computer/sock"]
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/openrustbot-computer", "serve"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/leafbot-computer", "serve"]

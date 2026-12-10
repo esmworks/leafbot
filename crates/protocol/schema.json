@@ -8737,7 +8737,7 @@
         "token",
         "expiresAt"
       ],
-      "description": "A one-time token the server uses to link itself (`openrustbot-server link <token>`)."
+      "description": "A one-time token the server uses to link itself (`leafbot-server link <token>`)."
     },
     "Members": {
       "type": "object",
@@ -9115,7 +9115,7 @@
       "properties": {
         "service": {
           "type": "string",
-          "description": "The account service, like `https://account.openrustbot.com`. Empty with an install code: leafbot.app's.",
+          "description": "The account service, like `https://account.example.com`. Empty with an install code: leafbot.app's.",
           "default": ""
         },
         "token": {

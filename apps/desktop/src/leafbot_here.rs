@@ -74,7 +74,7 @@ impl Host {
             Ok(Some(id)) => Here::Linked(id),
             Ok(None) => Here::Unknown,
             Err(why) => {
-                eprintln!("openrustbot-desktop: this computer's server was not linked to leafbot.app: {why}");
+                eprintln!("leafbot-desktop: this computer's server was not linked to leafbot.app: {why}");
                 Here::Failed(why)
             }
         };

@@ -41,17 +41,17 @@ export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=false
 echo "building the server and the desktop app $version (release)"
 # Each workspace builds in its own folder: a build folder shared between checkouts can link one checkout's crate into
 # another's program.
-(cd "$root" && CARGO_BUILD_BUILD_DIR="$root/target" cargo build --release --bin openrustbot-server)
+(cd "$root" && CARGO_BUILD_BUILD_DIR="$root/target" cargo build --release --bin leafbot-server)
 (cd "$here" && CARGO_BUILD_BUILD_DIR="$here/target" cargo build --release)
-server_bin="$root/target/release/openrustbot-server"
-desktop_bin="$here/target/release/openrustbot-desktop"
+server_bin="$root/target/release/leafbot-server"
+desktop_bin="$here/target/release/leafbot-desktop"
 
 out="$here/target/bundle"
 app="$out/Leaf Bot.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$desktop_bin" "$app/Contents/MacOS/openrustbot-desktop"
-cp "$server_bin" "$app/Contents/MacOS/openrustbot-server"
+cp "$desktop_bin" "$app/Contents/MacOS/leafbot-desktop"
+cp "$server_bin" "$app/Contents/MacOS/leafbot-server"
 sed "s/@VERSION@/$version/g" "$here/macos/Info.plist" > "$app/Contents/Info.plist"
 
 # The icon, every size macOS asks for, from the 1024 px one.
@@ -69,13 +69,13 @@ rm -rf "$iconset"
 if [ -n "$sign" ]; then
   echo "signing as $sign"
   # Inside out: the server first, then the app that holds it.
-  codesign --force --timestamp --options runtime --entitlements "$here/macos/entitlements.plist" --sign "$sign" "$app/Contents/MacOS/openrustbot-server"
+  codesign --force --timestamp --options runtime --entitlements "$here/macos/entitlements.plist" --sign "$sign" "$app/Contents/MacOS/leafbot-server"
   codesign --force --timestamp --options runtime --entitlements "$here/macos/entitlements.plist" --sign "$sign" "$app"
   codesign --verify --strict --deep "$app"
 else
   # The linker's own signature names the binary, not the bundle; macOS keys notification permission and the URL
   # scheme to the bundle id, so seal the app ad hoc to bind its Info.plist even when it is only for this Mac.
-  codesign --force --sign - "$app/Contents/MacOS/openrustbot-server"
+  codesign --force --sign - "$app/Contents/MacOS/leafbot-server"
   codesign --force --sign - "$app"
 fi
 

@@ -726,7 +726,7 @@ fn file(p: &Pal, id: &str, name: &str, size: u64) -> El {
 pub fn file_place(id: &str, name: &str, save: bool) -> Option<std::path::PathBuf> {
     let base = std::path::Path::new(name).file_name()?.to_str()?.to_owned();
     if !save {
-        return Some(std::env::temp_dir().join("openrustbot-files").join(id).join(base));
+        return Some(std::env::temp_dir().join("leafbot-files").join(id).join(base));
     }
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE").filter(|_| cfg!(windows)))?;
     let dir = std::path::PathBuf::from(home).join("Downloads");
@@ -820,7 +820,7 @@ mod tests {
     #[test]
     fn a_fetched_file_stays_in_its_folder() {
         let at = file_place("f1", "../../etc/passwd", false).unwrap();
-        assert!(at.ends_with("openrustbot-files/f1/passwd"));
+        assert!(at.ends_with("leafbot-files/f1/passwd"));
         assert!(file_place("f1", "..", false).is_none());
     }
 

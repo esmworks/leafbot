@@ -370,7 +370,7 @@ fn relaunch(app: &Path) {
 pub fn install_on_quit() {
     let Some((app, staged)) = STAGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() else { return };
     if let Err(e) = install(&app, &staged, &work_dir()) {
-        eprintln!("openrustbot-desktop: the update was not installed: {e}");
+        eprintln!("leafbot-desktop: the update was not installed: {e}");
     }
 }
 
@@ -639,9 +639,9 @@ mod tests {
     fn adhoc_zip(dir: &Path) -> PathBuf {
         let app = dir.join("build/Leaf Bot.app");
         std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
-        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/openrustbot-desktop")).unwrap();
+        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/leafbot-desktop")).unwrap();
         let plist = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string><key>CFBundleExecutable</key><string>openrustbot-desktop</string><key>CFBundleShortVersionString</key><string>9.9.9</string></dict></plist>"#
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string><key>CFBundleExecutable</key><string>leafbot-desktop</string><key>CFBundleShortVersionString</key><string>9.9.9</string></dict></plist>"#
         );
         std::fs::write(app.join("Contents/Info.plist"), plist).unwrap();
         run(Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(&app)).unwrap();

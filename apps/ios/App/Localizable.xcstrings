@@ -38915,91 +38915,91 @@
         }
       }
     },
-    "Write the server's address and the owner's access key. On the server, `openrustbot access-key` shows the key; it is also in the access-key file in the server's data folder." : {
+    "Write the server's address and the owner's access key. On the server, `leafbot access-key` shows the key; it is also in the access-key file in the server's data folder." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اكتب عنوان الخادم ومفتاح وصول المالك. على الخادم، يعرض الأمر `openrustbot access-key` المفتاح؛ وهو موجود أيضًا في ملف access-key داخل مجلد بيانات الخادم."
+            "value" : "اكتب عنوان الخادم ومفتاح وصول المالك. على الخادم، يعرض الأمر `leafbot access-key` المفتاح؛ وهو موجود أيضًا في ملف access-key داخل مجلد بيانات الخادم."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gib die Adresse des Servers und den Zugangsschlüssel des Eigentümers ein. Auf dem Server zeigt `openrustbot access-key` den Schlüssel; er steht auch in der Datei access-key im Datenordner des Servers."
+            "value" : "Gib die Adresse des Servers und den Zugangsschlüssel des Eigentümers ein. Auf dem Server zeigt `leafbot access-key` den Schlüssel; er steht auch in der Datei access-key im Datenordner des Servers."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escribe la dirección del servidor y la clave de acceso del propietario. En el servidor, `openrustbot access-key` muestra la clave; también está en el archivo access-key de la carpeta de datos del servidor."
+            "value" : "Escribe la dirección del servidor y la clave de acceso del propietario. En el servidor, `leafbot access-key` muestra la clave; también está en el archivo access-key de la carpeta de datos del servidor."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saisissez l’adresse du serveur et la clé d’accès du propriétaire. Sur le serveur, `openrustbot access-key` affiche la clé ; elle se trouve aussi dans le fichier access-key du dossier de données du serveur."
+            "value" : "Saisissez l’adresse du serveur et la clé d’accès du propriétaire. Sur le serveur, `leafbot access-key` affiche la clé ; elle se trouve aussi dans le fichier access-key du dossier de données du serveur."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "सर्वर का पता और मालिक की एक्सेस कुंजी लिखें। सर्वर पर `openrustbot access-key` कुंजी दिखाता है; यह सर्वर के डेटा फ़ोल्डर की access-key फ़ाइल में भी है।"
+            "value" : "सर्वर का पता और मालिक की एक्सेस कुंजी लिखें। सर्वर पर `leafbot access-key` कुंजी दिखाता है; यह सर्वर के डेटा फ़ोल्डर की access-key फ़ाइल में भी है।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tulis alamat server dan kunci akses pemilik. Di server, `openrustbot access-key` menampilkan kuncinya; kunci itu juga ada di file access-key dalam folder data server."
+            "value" : "Tulis alamat server dan kunci akses pemilik. Di server, `leafbot access-key` menampilkan kuncinya; kunci itu juga ada di file access-key dalam folder data server."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scrivi l’indirizzo del server e la chiave di accesso del proprietario. Sul server, `openrustbot access-key` mostra la chiave; si trova anche nel file access-key nella cartella dei dati del server."
+            "value" : "Scrivi l’indirizzo del server e la chiave di accesso del proprietario. Sul server, `leafbot access-key` mostra la chiave; si trova anche nel file access-key nella cartella dei dati del server."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wpisz adres serwera i klucz dostępu właściciela. Na serwerze polecenie `openrustbot access-key` pokazuje klucz; jest on też w pliku access-key w folderze danych serwera."
+            "value" : "Wpisz adres serwera i klucz dostępu właściciela. Na serwerze polecenie `leafbot access-key` pokazuje klucz; jest on też w pliku access-key w folderze danych serwera."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escreva o endereço do servidor e a chave de acesso do proprietário. No servidor, `openrustbot access-key` mostra a chave; ela também está no arquivo access-key da pasta de dados do servidor."
+            "value" : "Escreva o endereço do servidor e a chave de acesso do proprietário. No servidor, `leafbot access-key` mostra a chave; ela também está no arquivo access-key da pasta de dados do servidor."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Введите адрес сервера и ключ доступа владельца. На сервере `openrustbot access-key` показывает ключ; он также лежит в файле access-key в папке данных сервера."
+            "value" : "Введите адрес сервера и ключ доступа владельца. На сервере `leafbot access-key` показывает ключ; он также лежит в файле access-key в папке данных сервера."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sunucunun adresini ve sahibinin erişim anahtarını yazın. Sunucuda `openrustbot access-key` anahtarı gösterir; anahtar sunucunun veri klasöründeki access-key dosyasında da bulunur."
+            "value" : "Sunucunun adresini ve sahibinin erişim anahtarını yazın. Sunucuda `leafbot access-key` anahtarı gösterir; anahtar sunucunun veri klasöründeki access-key dosyasında da bulunur."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Введіть адресу сервера та ключ доступу власника. На сервері `openrustbot access-key` показує ключ; він також є у файлі access-key у теці даних сервера."
+            "value" : "Введіть адресу сервера та ключ доступу власника. На сервері `leafbot access-key` показує ключ; він також є у файлі access-key у теці даних сервера."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nhập địa chỉ máy chủ và khóa truy cập của chủ sở hữu. Trên máy chủ, `openrustbot access-key` hiển thị khóa; khóa cũng nằm trong tệp access-key ở thư mục dữ liệu của máy chủ."
+            "value" : "Nhập địa chỉ máy chủ và khóa truy cập của chủ sở hữu. Trên máy chủ, `leafbot access-key` hiển thị khóa; khóa cũng nằm trong tệp access-key ở thư mục dữ liệu của máy chủ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "填写服务器地址和所有者的访问密钥。在服务器上运行 `openrustbot access-key` 可显示密钥；它也位于服务器数据文件夹中的 access-key 文件里。"
+            "value" : "填写服务器地址和所有者的访问密钥。在服务器上运行 `leafbot access-key` 可显示密钥；它也位于服务器数据文件夹中的 access-key 文件里。"
           }
         }
       }

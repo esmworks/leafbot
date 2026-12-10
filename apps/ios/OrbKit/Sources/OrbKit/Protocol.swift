@@ -5645,7 +5645,7 @@ public struct AccountServer: Codable, Sendable, Equatable {
     }
 }
 
-/// A one-time token the server uses to link itself (`openrustbot-server link <token>`).
+/// A one-time token the server uses to link itself (`leafbot-server link <token>`).
 public struct LinkToken: Codable, Sendable, Equatable {
     public var server: String
     public var token: String
@@ -5875,7 +5875,7 @@ public struct ServerSession: Codable, Sendable, Equatable {
 
 /// `POST /api/link`: the owner links the server to an account service with the token it gave.
 public struct LinkAccount: Codable, Sendable, Equatable {
-    /// The account service, like `https://account.openrustbot.com`. Empty with an install code: leafbot.app's.
+    /// The account service, like `https://account.example.com`. Empty with an install code: leafbot.app's.
     public var service: String?
     /// A link token from the server's own account service, or an install code from leafbot.app.
     public var token: String

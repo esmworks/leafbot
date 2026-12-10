@@ -96,9 +96,10 @@ pub async fn health(data_dir: &Path, within: Duration) -> Health {
     }
 }
 
-/// Whether `pid` runs the server program.
+/// Whether `pid` runs the server program, under its name or the one it had before the product was named Leaf Bot,
+/// which a server an earlier app started still runs under.
 fn is_server(pid: u32) -> bool {
-    crate::process::program_name(pid).is_some_and(|n| n == "openrustbot-server")
+    crate::process::program_name(pid).is_some_and(|n| n == "leafbot-server" || n == "openrustbot-server")
 }
 
 /// Ends the server `pid` that stopped answering and starts `server_bin` in its place. It is asked to stop first,
@@ -249,11 +250,11 @@ pub fn default_data_dir() -> PathBuf {
     }
 }
 
-/// The server executable: `LEAFBOT_SERVER_BIN`, else `openrustbot-server` next to this program.
+/// The server executable: `LEAFBOT_SERVER_BIN`, else `leafbot-server` next to this program.
 pub fn server_bin() -> PathBuf {
     if let Some(bin) = std::env::var_os("LEAFBOT_SERVER_BIN") {
         return bin.into();
     }
     let me = std::env::current_exe().unwrap_or_default();
-    me.with_file_name(format!("openrustbot-server{}", std::env::consts::EXE_SUFFIX))
+    me.with_file_name(format!("leafbot-server{}", std::env::consts::EXE_SUFFIX))
 }

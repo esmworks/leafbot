@@ -7,7 +7,7 @@
 mod common;
 
 use common::*;
-use openrustbot_account::mail::Memory;
+use leafbot_account::mail::Memory;
 use protocol::account::*;
 use protocol::{DeviceToken, ServerMsg};
 use serde_json::{Value, json};
@@ -25,18 +25,18 @@ impl Accounts {
     async fn start() -> Accounts {
         let dir = tempfile::tempdir().unwrap();
         let mail = Arc::new(Memory::default());
-        let app = openrustbot_account::open(openrustbot_account::Config {
+        let app = leafbot_account::open(leafbot_account::Config {
             data_dir: dir.path().to_owned(),
             issuer: "https://account.example.com".into(),
             mailer: mail.clone(),
-            clock: openrustbot_account::system_clock(),
+            clock: leafbot_account::system_clock(),
             apns: None,
         })
         .await
         .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(openrustbot_account::serve(app, listener, std::future::pending()));
+        tokio::spawn(leafbot_account::serve(app, listener, std::future::pending()));
         Accounts { addr, mail, _dir: dir }
     }
 

@@ -14,9 +14,9 @@ COPY apps/computer apps/computer
 ARG JOBS=4
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -j ${JOBS} -p openrustbot-server -p openrustbot-computer \
-    && install -m 0755 target/release/openrustbot-server /usr/local/bin/openrustbot-server \
-    && install -m 0755 target/release/openrustbot-computer /usr/local/bin/orb-docker
+    cargo build --release --locked -j ${JOBS} -p leafbot-server -p leafbot-computer \
+    && install -m 0755 target/release/leafbot-server /usr/local/bin/leafbot-server \
+    && install -m 0755 target/release/leafbot-computer /usr/local/bin/orb-docker
 
 # Trixie for its C library: the pinned codezal build needs glibc 2.39 or newer.
 FROM debian:trixie-slim
@@ -32,9 +32,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 # The server and the agents run as one user; the container is the boundary.
 # /data starts empty (no shell profile files), so `restore` can fill a new volume.
-RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /bin/bash openrustbot \
-    && install -d -o openrustbot -g openrustbot -m 0700 /data /run/orb-computer
-COPY --from=build /usr/local/bin/openrustbot-server /usr/local/bin/openrustbot-server
+RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /bin/bash leafbot \
+    && install -d -o leafbot -g leafbot -m 0700 /data /run/orb-computer
+COPY --from=build /usr/local/bin/leafbot-server /usr/local/bin/leafbot-server
+# The server's name from before the product was named Leaf Bot, which an installer from then runs to link the server.
+RUN ln -s leafbot-server /usr/local/bin/openrustbot-server
 # The bots' computers: `orb-docker` takes the docker commands the server gives and hands them to the computer service
 # (docker/computer.Dockerfile) through the socket in /run/orb-computer, a volume the two share. Without that service
 # it answers that there is none, and bots browse with the Chromium above.
@@ -53,10 +55,10 @@ ENV LANG=C.UTF-8 \
     LEAFBOT_COMPUTER_SOCKET=/run/orb-computer/sock \
     LEAFBOT_LISTEN=0.0.0.0:7420 \
     PATH=/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-USER openrustbot
+USER leafbot
 WORKDIR /data
 VOLUME /data
 EXPOSE 7420
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=5s CMD curl -fsS http://127.0.0.1:7420/api/health || exit 1
-ENTRYPOINT ["/usr/bin/tini", "--", "openrustbot-server"]
+ENTRYPOINT ["/usr/bin/tini", "--", "leafbot-server"]

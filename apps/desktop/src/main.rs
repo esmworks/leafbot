@@ -7,7 +7,7 @@
 //! Server: with `LEAFBOT_URL`, that server, its key from `LEAFBOT_ACCESS_KEY` or the `access-key` file in
 //! `LEAFBOT_DATA_DIR`. Without it, the server last opened from the list of servers (`servers`), or local mode:
 //! the server running on the data folder (`LEAFBOT_DATA_DIR`, else the platform's app data folder) is joined,
-//! or `openrustbot-server` next to this program (`LEAFBOT_SERVER_BIN`) is started there as a process of its
+//! or `leafbot-server` next to this program (`LEAFBOT_SERVER_BIN`) is started there as a process of its
 //! own; quitting the app stops a server the desktop app started (also before it was reopened), never one started
 //! by hand. Moving to another server from the list makes the window anew on it.
 //!
@@ -2043,7 +2043,7 @@ fn stop_started_server() {
 }
 
 fn tracing_note(msg: &str) {
-    eprintln!("openrustbot-desktop: {msg}");
+    eprintln!("leafbot-desktop: {msg}");
 }
 
 impl Host {

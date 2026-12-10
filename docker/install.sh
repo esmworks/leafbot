@@ -18,7 +18,7 @@
 # The line sets a variable in the shell that runs the script. The code is not an argument or a sudo variable
 # because sudo's log and `ps` show both.
 #
-# Afterwards the `openrustbot` command runs the saved copy of this script: openrustbot update | status | logs |
+# Afterwards the `leafbot` command runs the saved copy of this script: leafbot update | status | logs |
 # restart | access-key | link | claude-login | compose.
 #
 # Everything below is in functions and the last line calls main: piped into bash, the whole script is read before
@@ -118,7 +118,7 @@ need_value() { [ "$2" -ge 2 ] || die "$1 bir değer ister" "$1 needs a value"; }
 REST=()
 
 parse_args() {
-  # The command is the first bare word, wherever it stands: the `openrustbot` command puts --dir before it.
+  # The command is the first bare word, wherever it stands: the `leafbot` command puts --dir before it.
   local given=
   while [ $# -gt 0 ]; do
     if [ -z "$given" ]; then
@@ -415,7 +415,7 @@ server_port() {
   printf '%s' "$port"
 }
 
-# Keeps this script in the installation folder, for the `openrustbot` command and later updates. A run from a
+# Keeps this script in the installation folder, for the `leafbot` command and later updates. A run from a
 # file copies that file; a run piped from the internet fetches the script again from where it came.
 save_script() {
   local tmp
@@ -431,12 +431,14 @@ save_script() {
   chmod 755 "$tmp"
   # A new file put in place, not the old one written over: a bash already running the old one keeps reading it.
   mv "$tmp" "$DIR/install.sh"
-  cat >/usr/local/bin/openrustbot <<EOF
+  cat >/usr/local/bin/leafbot <<EOF
 #!/bin/sh
 # Manages the Leaf Bot installation in $DIR; see $DIR/install.sh --help.
 exec bash "$DIR/install.sh" --dir "$DIR" "\$@"
 EOF
-  chmod 755 /usr/local/bin/openrustbot
+  chmod 755 /usr/local/bin/leafbot
+  # The command's name before the product was named Leaf Bot, which people and their notes from then still type.
+  ln -sf leafbot /usr/local/bin/openrustbot
 }
 
 write_files() {
@@ -542,7 +544,7 @@ wait_healthy() {
     fi
     sleep 2
   done
-  die "Sunucu yanıt vermedi; kayıtlar için: sudo openrustbot logs" "The server did not answer; see the logs: sudo openrustbot logs"
+  die "Sunucu yanıt vermedi; kayıtlar için: sudo leafbot logs" "The server did not answer; see the logs: sudo leafbot logs"
 }
 
 # Waits up to two minutes for the certificate; DNS that does not point here yet only warns, Caddy keeps trying.
@@ -577,7 +579,7 @@ redeem_code() {
 }
 
 # Redeems the install code the command came with. A code lasts 15 minutes and the install may take longer, so a
-# code that no longer works never fails the install: the summary then points at `openrustbot link`.
+# code that no longer works never fails the install: the summary then points at `leafbot link`.
 link_account() {
   [ -n "$INSTALL_CODE" ] || return 0
   step "Sunucu leafbot.app hesabınıza bağlanıyor" "Linking the server to your leafbot.app account"
@@ -588,12 +590,12 @@ link_account() {
   if redeem_code "$INSTALL_CODE"; then
     LINKED=1
   else
-    warn "Sunucu hesabınıza bağlanamadı. Kurulum tamam; bağlamak için: sudo openrustbot link" \
-      "The server could not be linked to your account. The install is complete; to link it: sudo openrustbot link"
+    warn "Sunucu hesabınıza bağlanamadı. Kurulum tamam; bağlamak için: sudo leafbot link" \
+      "The server could not be linked to your account. The install is complete; to link it: sudo leafbot link"
   fi
 }
 
-# `openrustbot link`: asks for a code from the account's "Add a server" page, at the terminal.
+# `leafbot link`: asks for a code from the account's "Add a server" page, at the terminal.
 link_interactive() {
   local code=${INSTALL_CODE:-}
   if [ -z "$code" ]; then
@@ -605,24 +607,24 @@ link_interactive() {
   fi
   code=$(printf '%s' "$code" | tr -d '[:space:]')
   valid_code "$code" || die "Bu bir kurulum kodu değil (XXXXX-XXXXX-XXXXX-XXXXX)." "That is not an install code (XXXXX-XXXXX-XXXXX-XXXXX)."
-  [ -n "$(server_container)" ] || die "Sunucu çalışmıyor: sudo openrustbot restart" "The server is not running: sudo openrustbot restart"
+  [ -n "$(server_container)" ] || die "Sunucu çalışmıyor: sudo leafbot restart" "The server is not running: sudo leafbot restart"
   redeem_code "$code" || exit 1
 }
 
 access_key() {
   local container
   container=$(server_container)
-  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo openrustbot restart" "The server is not running: sudo openrustbot restart"
+  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo leafbot restart" "The server is not running: sudo leafbot restart"
   docker exec "$container" cat /data/access-key
 }
 
 claude_login() {
   local container
   container=$(server_container)
-  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo openrustbot restart" "The server is not running: sudo openrustbot restart"
+  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo leafbot restart" "The server is not running: sudo leafbot restart"
   docker exec "$container" sh -c 'ls -d /data/runtimes/claude/*/package/claude' >/dev/null 2>&1 ||
-    die "Claude Code henüz kurulmadı; sunucu ilk açılışta indirir. Birkaç dakika sonra yeniden deneyin (kayıtlar: sudo openrustbot logs)." \
-      "Claude Code is not installed yet; the server downloads it on its first start. Try again in a few minutes (logs: sudo openrustbot logs)."
+    die "Claude Code henüz kurulmadı; sunucu ilk açılışta indirir. Birkaç dakika sonra yeniden deneyin (kayıtlar: sudo leafbot logs)." \
+      "Claude Code is not installed yet; the server downloads it on its first start. Try again in a few minutes (logs: sudo leafbot logs)."
   say "Claude Code açılıyor; içinde /login yazın, bitince /exit." "Opening Claude Code; type /login in it, then /exit."
   # Claude Code strips login secrets from a bot's commands only through bubblewrap, which cannot run in the
   # container; the container is the boundary instead (see the image's Dockerfile).
@@ -637,11 +639,11 @@ status() {
   if curl -fsS -o /dev/null "http://127.0.0.1:${port:-7420}/api/health"; then
     say "Sunucu yanıt veriyor." "The server answers."
   else
-    say "Sunucu yanıt vermiyor; kayıtlar için: sudo openrustbot logs" "The server does not answer; see the logs: sudo openrustbot logs"
+    say "Sunucu yanıt vermiyor; kayıtlar için: sudo leafbot logs" "The server does not answer; see the logs: sudo leafbot logs"
   fi
 }
 
-# `openrustbot update`: fetches the newest script and hands over to it, so the new compose file and steps go with
+# `leafbot update`: fetches the newest script and hands over to it, so the new compose file and steps go with
 # the new server.
 update() {
   local tmp
@@ -672,20 +674,20 @@ summary() {
   if [ -t 1 ]; then
     say "  Erişim anahtarı: $(access_key)" "  Access key:  $(access_key)"
   else
-    say "  Erişim anahtarı: sudo openrustbot access-key ile görün" "  Access key:  see it with sudo openrustbot access-key"
+    say "  Erişim anahtarı: sudo leafbot access-key ile görün" "  Access key:  see it with sudo leafbot access-key"
   fi
   printf '\n'
   if [ -n "$LINKED" ]; then
     say "Sunucu leafbot.app hesabınıza bağlandı; davet ettiğiniz kişiler hesaplarıyla girebilir." \
       "The server is linked to your leafbot.app account; people you invite sign in with their accounts."
   else
-    say "leafbot.app hesabınıza bağlamak için: sudo openrustbot link" \
-      "To link it to your leafbot.app account: sudo openrustbot link"
+    say "leafbot.app hesabınıza bağlamak için: sudo leafbot link" \
+      "To link it to your leafbot.app account: sudo leafbot link"
   fi
-  say "Claude Code girişi için (sunucu ilk açılışta indirdikten sonra): sudo openrustbot claude-login" \
-    "For Claude Code's login (once the server has downloaded it on its first start): sudo openrustbot claude-login"
-  say "Komutlar: openrustbot status | logs | update | restart | access-key | link | claude-login | compose" \
-    "Commands: openrustbot status | logs | update | restart | access-key | link | claude-login | compose"
+  say "Claude Code girişi için (sunucu ilk açılışta indirdikten sonra): sudo leafbot claude-login" \
+    "For Claude Code's login (once the server has downloaded it on its first start): sudo leafbot claude-login"
+  say "Komutlar: leafbot status | logs | update | restart | access-key | link | claude-login | compose" \
+    "Commands: leafbot status | logs | update | restart | access-key | link | claude-login | compose"
   say "Yedek: $DIR/.env ile openrustbot_openrustbot-data Docker birimi, ya da uygulamadaki şifreli yedek." \
     "Backups: $DIR/.env together with the openrustbot_openrustbot-data Docker volume, or the sealed backup in the app."
 }

@@ -2115,6 +2115,64 @@ dependencies = [
 ]
 
 [[package]]
+name = "leafbot-account"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "clap",
+ "lettre",
+ "mimalloc",
+ "p256",
+ "protocol",
+ "rand 0.9.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "ticket",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "leafbot-computer"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "egress",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "leafbot-server"
+version = "0.18.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "client",
+ "engine",
+ "mimalloc",
+ "protocol",
+ "reqwest",
+ "runtimes",
+ "server",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "lettre"
 version = "0.11.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2488,64 +2546,6 @@ name = "opaque-debug"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
-
-[[package]]
-name = "openrustbot-account"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "clap",
- "lettre",
- "mimalloc",
- "p256",
- "protocol",
- "rand 0.9.5",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "tempfile",
- "ticket",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "openrustbot-computer"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "egress",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "openrustbot-server"
-version = "0.18.0"
-dependencies = [
- "anyhow",
- "clap",
- "client",
- "engine",
- "mimalloc",
- "protocol",
- "reqwest",
- "runtimes",
- "server",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
 
 [[package]]
 name = "openssl-probe"
@@ -3987,9 +3987,9 @@ dependencies = [
  "hmac 0.12.1",
  "i18n",
  "jiff",
+ "leafbot-account",
  "lettre",
  "libsqlite3-sys",
- "openrustbot-account",
  "p256",
  "png",
  "protocol",

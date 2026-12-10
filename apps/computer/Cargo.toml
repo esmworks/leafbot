@@ -1,5 +1,5 @@
 [package]
-name = "openrustbot-computer"
+name = "leafbot-computer"
 description = "The bots' computers on a server without Docker: one bubblewrap sandbox per bot, driven by the docker commands the Leaf Bot server already gives."
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "openrustbot-computer"
+name = "leafbot-computer"
 path = "src/main.rs"
 
 [dependencies]

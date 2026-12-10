@@ -63,7 +63,7 @@ whatsapp-rust = { version = "0.8", default-features = false, features = ["tokio-
 
 [dev-dependencies]
 client = { path = "../client" }
-openrustbot-account = { path = "../../apps/account" }
+leafbot-account = { path = "../../apps/account" }
 # The fake APNs in the notice tests speaks HTTP/2 without TLS, as the relay does to it.
 axum = { workspace = true, features = ["http2"] }
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }

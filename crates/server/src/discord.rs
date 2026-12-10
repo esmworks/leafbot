@@ -21,7 +21,7 @@ async fn rest(http: &reqwest::Client, base: &str, token: &str, method: reqwest::
     let mut request = http
         .request(method, format!("{base}{path}"))
         .header("Authorization", format!("Bot {token}"))
-        .header("User-Agent", "DiscordBot (https://openrustbot.app, 0.1)")
+        .header("User-Agent", "DiscordBot (https://leafbot.app, 0.1)")
         .timeout(Duration::from_secs(20));
     request = match body {
         Some(b) => request.json(&b),
@@ -81,7 +81,7 @@ pub(crate) async fn upload(app: &App, token: &str, channel: &str, reply_to: Opti
         .http
         .post(format!("{}/channels/{channel}/messages", app.chatapps.base(Kind::Discord)))
         .header("Authorization", format!("Bot {token}"))
-        .header("User-Agent", "DiscordBot (https://openrustbot.app, 0.1)")
+        .header("User-Agent", "DiscordBot (https://leafbot.app, 0.1)")
         .timeout(Duration::from_secs(120))
         .multipart(form)
         .send()
@@ -207,7 +207,7 @@ async fn session(app: &Arc<App>, link: &Link, resume: &mut Resume, stopping: &mu
         _ => json!({ "op": 2, "d": {
             "token": link.token,
             "intents": INTENTS,
-            "properties": { "os": std::env::consts::OS, "browser": "openrustbot", "device": "openrustbot" },
+            "properties": { "os": std::env::consts::OS, "browser": "leafbot", "device": "leafbot" },
         } }),
     };
     if ws.send(send(hand)).await.is_err() {
