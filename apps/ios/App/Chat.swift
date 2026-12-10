@@ -200,6 +200,14 @@ struct ChatView: View {
             }
             .onChange(of: store.live) { if lit == nil { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: store.jumpTo) { jump(proxy) }
+            // A draft belongs to the chat it was written in: kept when another chat takes this one's place, and back
+            // when it returns.
+            .onChange(of: store.chat) { left, now in
+                if let left { store.keepDraft(draft, in: left) }
+                draft = now.map(store.takeDraft) ?? ""
+            }
+            .onAppear { if draft.isEmpty, let chat = store.chat { draft = store.takeDraft(of: chat) } }
+            .onDisappear { if let chat = store.chat { store.keepDraft(draft, in: chat) } }
             // A message that never shows up, such as one of a chat that did not open, does not wait for ever.
             .task(id: store.jumpTo) {
                 guard let target = store.jumpTo else { return }
@@ -575,6 +583,11 @@ struct ChatView: View {
                 TurnActivity.start(chat: chat, bot: open?.group != nil ? open?.title ?? String(localized: "Group") : bot?.name ?? String(localized: "Bot"), api: api)
             } catch {
                 store.dropPending(nonce: nonce)
+                // What was written comes back to be sent again, unless something new has been written since.
+                if store.chat == chat && draft.isEmpty && files.isEmpty {
+                    draft = text
+                    files = sending
+                }
                 self.error = String(localized: "Could not send the message: \(error.localizedDescription)")
             }
         }

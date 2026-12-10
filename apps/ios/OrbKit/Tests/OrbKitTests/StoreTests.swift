@@ -185,4 +185,14 @@ struct StoreTests {
         store.apply(.bot(ServerMsgBot(rev: 6, bot: Bot(id: "b1", name: "Kahya", avatar: "object:mascot-bell"))))
         #expect(store.bots.first?.avatar == "object:mascot-bell")
     }
+
+    @Test func aDraftStaysWithItsChatUntilItIsOpenedAgain() {
+        let store = ChatStore()
+        store.keepDraft("half a thought", in: "a")
+        store.keepDraft("   ", in: "b")
+        #expect(store.takeDraft(of: "b") == "")
+        #expect(store.takeDraft(of: "a") == "half a thought")
+        // Taken once: the field holds it now.
+        #expect(store.takeDraft(of: "a") == "")
+    }
 }
