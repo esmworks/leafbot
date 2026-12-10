@@ -57,18 +57,15 @@ pub(crate) async fn probe(app: &App, token: &str, app_token: &str) -> Result<Acc
     Ok(Account { id: format!("{team}/{user}"), name })
 }
 
-/// Slack reads `&`, `<` and `>` in a text as markup (`<!channel>` calls everyone); they are sent as their entities.
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
 fn unescaped(text: &str) -> String {
     text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 }
 
 /// Words to a channel; in a thread when `thread` names one.
 pub(crate) async fn say(app: &App, token: &str, channel: &str, thread: Option<&str>, text: &str) -> Result<(), CallError> {
-    let text = escaped(text);
+    // Slack reads `&`, `<` and `>` in a text as markup (`<!channel>` calls everyone); the bot's Markdown goes as
+    // Slack's own marks, with those sent as their entities.
+    let text = crate::slack_text::mrkdwn(text);
     let mut form = vec![("channel", channel), ("text", text.as_str()), ("unfurl_links", "false"), ("unfurl_media", "false")];
     if let Some(ts) = thread {
         form.push(("thread_ts", ts));
@@ -421,7 +418,7 @@ mod tests {
         assert!(heard(&json!({ "type": "message", "subtype": "message_changed", "channel_type": "im", "channel": "D1", "ts": "1" }), "UB").is_none());
         assert!(heard(&json!({ "type": "message", "channel_type": "im", "user": "UB", "channel": "D1", "ts": "1", "text": "x" }), "UB").is_none(), "the app's own");
         assert!(heard(&json!({ "type": "reaction_added", "user": "U1" }), "UB").is_none());
-        assert_eq!(escaped("<!channel> & co"), "&lt;!channel&gt; &amp; co");
+        assert_eq!(crate::slack_text::mrkdwn("<!channel> & co"), "&lt;!channel&gt; &amp; co");
     }
 
     #[test]

@@ -122,6 +122,7 @@ mod chatapp_out;
 pub mod chats;
 mod discord;
 mod slack;
+mod slack_text;
 mod teams;
 pub mod instructions_doc;
 pub mod library;
