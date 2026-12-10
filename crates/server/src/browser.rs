@@ -207,6 +207,10 @@ pub(crate) struct Session {
     /// The server's own world in the document in front of the bot, where every script of the server runs (see
     /// [`Session::evaluate`]); none until one is needed, and again once the page moves on.
     world: Option<i64>,
+    /// The number the next element new to a page read is given. An element keeps its number while it stays, and a
+    /// new one never takes a number given before, even on another page, so a number from an earlier read finds its
+    /// own element or is told as gone, never pressing another one.
+    next_n: u64,
 }
 
 /// The sessions made so far, to number the next.
@@ -236,6 +240,7 @@ impl Session {
             wall: crate::browser_check::Spent::default(),
             id: SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             world: None,
+            next_n: 1,
         }
     }
 
@@ -875,6 +880,9 @@ const READ: &str = r#"(() => {
     const near = new Set(found.map(e => [e, away(e)]).sort((a, b) => a[1] - b[1]).slice(0, MAX).map(p => p[0]));
     found = found.filter(e => near.has(e));
   }
+  // An element keeps its number while it stays on the page; one new to the page takes a number never given before.
+  const ids = globalThis.orbIds = globalThis.orbIds || new WeakMap();
+  let next = BASE;
   const elements = [];
   for (const e of found) {
     const tag = e.tagName.toLowerCase();
@@ -883,7 +891,9 @@ const READ: &str = r#"(() => {
     const image = e.querySelector && e.querySelector('img[alt]');
     const textual = ['button', 'submit', 'reset'].includes(type);
     const label = clean(e.getAttribute('aria-label')) || named(e) || labelled || (tag === 'input' || tag === 'textarea' || tag === 'select' ? '' : clean(e.innerText)) || (textual ? clean(e.value) : '') || clean(e.title) || (image ? clean(image.alt) : '');
-    const item = { n: elements.length + 1, tag, type, label };
+    let n = ids.get(e);
+    if (!n) { n = next++; ids.set(e, n); }
+    const item = { n, tag, type, label };
     const role = e.getAttribute('role');
     if (role) item.role = clean(role, 30);
     const states = [];
@@ -937,7 +947,7 @@ const READ: &str = r#"(() => {
   }
   if (line.trim()) lines.push(line.trim());
   const text = lines.join('\n');
-  return JSON.stringify({ title: document.title, url: location.href, text, elements });
+  return JSON.stringify({ title: document.title, url: location.href, text, elements, next });
 })()"#;
 
 pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String> {
@@ -963,8 +973,13 @@ pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String
 }
 
 async fn read_page(s: &mut Session) -> anyhow::Result<Value> {
-    let raw = s.eval(&READ.replace("MAX", &ELEMENTS_MAX.to_string()).replace("CARD_FIELD_JS", CARD_FIELD)).await?;
-    serde_json::from_str(&raw).context("The page could not be read.")
+    let script = READ.replace("MAX", &ELEMENTS_MAX.to_string()).replace("CARD_FIELD_JS", CARD_FIELD).replace("BASE", &s.next_n.to_string());
+    let raw = s.eval(&script).await?;
+    let read: Value = serde_json::from_str(&raw).context("The page could not be read.")?;
+    if let Some(next) = read["next"].as_u64() {
+        s.next_n = s.next_n.max(next);
+    }
+    Ok(read)
 }
 
 fn render(read: &Value) -> String {

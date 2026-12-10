@@ -167,9 +167,10 @@ async fn a_bot_fills_the_persons_card_only_where_they_allowed_it_and_never_reads
     let (failed, said) = call(&s, &key, "browser_screenshot", json!({})).await.unwrap();
     assert!(failed && said.contains("in plain view"), "{said}");
 
-    // The next time on the agreed site nobody is asked.
-    call(&s, &key, "browser_open", json!({ "url": base })).await.unwrap();
-    let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": f["Card number"] })).await.unwrap();
+    // The next time on the agreed site nobody is asked. The page is a new one, with numbers of its own.
+    let (_, page) = call(&s, &key, "browser_open", json!({ "url": base })).await.unwrap();
+    let number = number_of(&page, "Card number");
+    let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": number })).await.unwrap();
     assert!(!failed && said.contains("Filled"), "{said}");
     clean(&said);
 
@@ -188,7 +189,7 @@ async fn a_bot_fills_the_persons_card_only_where_they_allowed_it_and_never_reads
 
     // With nobody reading the chat, nothing is filled, even on an agreed site.
     s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap();
-    let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": f["Card number"] })).await.unwrap();
+    let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": number })).await.unwrap();
     assert!(failed && said.contains("only while the person reads"), "{said}");
 
     // Removed, it is gone with its sealed values.

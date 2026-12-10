@@ -573,7 +573,7 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     let (failed, _) = call(&s, &key, "browser_open", json!({ "url": base })).await;
     assert!(!failed);
     // The marks are dropped at a read: an old number that no longer exists is told, not clicked.
-    let (failed, gone) = call(&s, &key, "browser_click", json!({ "n": 99 })).await;
+    let (failed, gone) = call(&s, &key, "browser_click", json!({ "n": 99_999 })).await;
     assert!(failed && gone.contains("not on the page"), "{gone}");
     let (failed, read) = call(&s, &key, "browser_read", json!({})).await;
     assert!(!failed && read.contains("Welcome home"), "{read}");
@@ -742,5 +742,15 @@ async fn the_page_read_leaves_out_words_no_one_sees_and_numbers_a_lists_options(
     }
     assert!(page.contains("combobox \"Size\" expanded"), "{page}");
     assert!(page.contains("option \"M\" selected") && page.contains("option \"L\""), "{page}");
+
+    // An element keeps its number from read to read; on another page, the old numbers are gone, not taken by its
+    // elements.
+    let old = number_of(&page, "option \"L\"");
+    let (_, again) = call(&s, &key, "browser_read", json!({})).await;
+    assert_eq!(number_of(&again, "option \"L\""), old, "{again}");
+    let (failed, home) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/") })).await;
+    assert!(!failed && number_of(&home, "Send it") > old, "{home}");
+    let (failed, said) = call(&s, &key, "browser_click", json!({ "n": old })).await;
+    assert!(failed && said.contains("not on the page"), "{said}");
     s.shutdown().await;
 }
