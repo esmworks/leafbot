@@ -164,6 +164,8 @@ pub struct Settings {
     pub tab: Tab,
     /// Bringing a backup of the earlier Leaf Bot app over.
     pub import: crate::leafbot_import::Import,
+    /// The person's name, picture and what they tell their bots.
+    pub profile: crate::profile_page::Form,
     /// What is typed in the search over the sections.
     pub find: TextEdit,
     /// The name of a group being added.
@@ -226,6 +228,13 @@ pub enum Loaded {
     /// The named browser profiles, with the one just made, for the page to pick.
     BrowserProfiles(Vec<protocol::BrowserProfile>, Option<String>),
     Memory(protocol::MemorySettings),
+    /// The person's profile; none from a server too old to keep one.
+    Profile(Option<protocol::MyProfile>),
+    ProfileSaved(protocol::MyProfile),
+    /// The person's picture as a data URL.
+    ProfilePhoto(Option<String>),
+    /// Why a change to the profile failed.
+    ProfileFailed(String),
     /// The person's WhatsApp accounts.
     WhatsApp(Vec<protocol::WhatsAppStatus>),
     /// One WhatsApp account, linking or changed.
@@ -445,6 +454,10 @@ impl Host {
                 }
             }
             Loaded::Providers(list) => self.settings.providers = Some(list),
+            Loaded::Profile(mine) => self.profile_loaded(mine),
+            Loaded::ProfileSaved(mine) => self.profile_saved(mine),
+            Loaded::ProfilePhoto(url) => self.profile_photo_loaded(url),
+            Loaded::ProfileFailed(why) => self.profile_failed(why),
             Loaded::Memory(m) => {
                 self.services_from_memory(&m);
                 self.settings.memory = Some(m);
@@ -742,6 +755,7 @@ impl Host {
         // Providers opens on its list, not on the Claude page left open last time.
         self.settings.accounts.managing = false;
         self.load_notes(None);
+        self.load_profile();
         self.load_memory_settings();
         self.load_voice_settings();
         let api = self.api.clone();

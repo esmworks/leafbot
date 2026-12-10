@@ -89,6 +89,7 @@ mod panels;
 mod places;
 mod settings;
 mod memory_settings;
+mod profile_page;
 mod ai_services;
 mod defaults;
 mod read_aloud;

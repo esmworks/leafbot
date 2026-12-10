@@ -363,40 +363,7 @@ fn profile(s: &Host, p: &Pal) -> Vec<El> {
     let Some(me) = &s.me else { return vec![panels::faint(p, t!("settings_connecting"))] };
     let role = s.people.iter().find(|x| x.id == me.id).map_or("", |x| role_words(&x.role));
     let mine = s.store.bots().iter().filter(|b| b.owner.as_deref().is_none_or(|o| o == me.id)).count();
-    let photo = el()
-        .key("profile-initials")
-        .w(56.0)
-        .h(56.0)
-        .radius(28.0)
-        .fill(p.layer3)
-        .center()
-        .child(text(initials(&me.name)).font(TextStyle::new(20.0, 600.0)).color(p.text));
-    vec![card(
-        p,
-        "profile-you",
-        Some(t!("settings_profile_you")),
-        None,
-        vec![
-            item(
-                p,
-                "profile-photo",
-                None,
-                t!("settings_profile_photo"),
-                Some(t!("settings_profile_photo_hint").into()),
-                vec![photo],
-            ),
-            item(
-                p,
-                "profile-name",
-                None,
-                t!("settings_profile_name"),
-                Some(t!("settings_profile_name_hint").into()),
-                vec![value(p, me.name.clone())],
-            ),
-            item(p, "profile-role", None, t!("settings_profile_role"), None, vec![value(p, role)]),
-            item(p, "profile-bots", None, t!("settings_profile_bots"), None, vec![value(p, plural!("settings_bots_count", mine))]),
-        ],
-    )]
+    crate::profile_page::view(s, p, role, plural!("settings_bots_count", mine))
 }
 
 /// A list of choices in a field, open while `key` is the open one; picking one closes it and runs `pick`.
