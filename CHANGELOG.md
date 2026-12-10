@@ -113,7 +113,7 @@ start.
   longer run, since a bot could write one into its own folder.
 - Commands that wipe a disk or a home folder, or stop the machine, are refused whatever a bot may do: on Claude and on
   the other coding agents with full access, and on every engine that asks first, without a card. A Codex bot with full
-  access runs its commands unasked in its own sandbox, so there they are not seen.
+  access on a server, where the container is its only sandbox, now has each command looked at too.
 - The report of an import from the earlier Leaf Bot app counts what the backup holds and does not come over, so it is
   set up again rather than missed: AI accounts, keys for web services, connected apps, chat app links, the vault,
   meeting minutes, follow-ups, the bots' own mail addresses, paired phones, usage history and uploaded bot pictures.

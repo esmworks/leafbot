@@ -67,12 +67,14 @@ while IFS= read -r line; do
             esac
           done ;;
         *approve*)
-          out '{"method":"item/started","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"rm -rf build","status":"inProgress"}}}'
-          out '{"id":900,"method":"item/commandExecution/requestApproval","params":{"threadId":"th-1","turnId":"'$t'","itemId":"c1","command":"rm -rf build"}}'
+          cmd="rm -rf build"
+          case "$line" in *wipe*) cmd="rm -rf /" ;; esac
+          out '{"method":"item/started","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"'"$cmd"'","status":"inProgress"}}}'
+          out '{"id":900,"method":"item/commandExecution/requestApproval","params":{"threadId":"th-1","turnId":"'$t'","itemId":"c1","command":"'"$cmd"'"}}'
           IFS= read -r answer
           printf '%s\n' "$answer" >> "$LOG"
           case "$answer" in *'"decision":"decline"'*) said=declined ;; *'"decision":"accept"'*) said=accepted ;; *) said=other ;; esac
-          out '{"method":"item/completed","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"rm -rf build","status":"declined"}}}'
+          out '{"method":"item/completed","params":{"threadId":"th-1","turnId":"'$t'","item":{"type":"commandExecution","id":"c1","command":"'"$cmd"'","status":"declined"}}}'
           out '{"method":"item/agentMessage/delta","params":{"threadId":"th-1","turnId":"'$t'","itemId":"m1","delta":"'$said'"}}'
           out '{"method":"turn/completed","params":{"threadId":"th-1","turn":{"id":"'$t'","status":"completed","items":[]}}}' ;;
         *)
@@ -376,7 +378,8 @@ async fn where_something_else_is_the_sandbox_a_turn_says_so_and_a_looking_bot_is
     let mut codex = rig.driver();
     turn(&mut codex, "hello").await;
     let line = turn_line(&rig);
-    assert!(line.contains(r#""sandboxPolicy":{"type":"externalSandbox","networkAccess":"enabled"}"#) && !line.contains("approvalPolicy"), "{line}");
+    // A bot with full access is asked about too, so a command never run can be refused.
+    assert!(line.contains(r#""sandboxPolicy":{"type":"externalSandbox","networkAccess":"enabled"}"#) && line.contains(r#""approvalPolicy":"untrusted""#), "{line}");
     codex.close().await;
 
     rig.setup.read_only = true;
@@ -397,5 +400,21 @@ async fn a_looking_bot_without_codexs_own_sandbox_never_lets_a_person_allow_a_co
     let events = turn(&mut codex, "approve please").await;
     assert_eq!(said(&events), "declined");
     assert!(gate.asked.lock().unwrap().is_empty(), "the gate was not asked");
+    codex.close().await;
+}
+
+#[tokio::test]
+async fn with_only_the_container_around_it_a_bots_commands_run_unasked_but_one_never_run_is_refused() {
+    let mut rig = rig();
+    rig.config.own_sandbox = false;
+    let mut codex = rig.driver();
+    let events = turn(&mut codex, "approve please").await;
+    assert_eq!(said(&events), "accepted");
+    codex.close().await;
+
+    let _ = std::fs::remove_file(rig.setup.private_dir.join("codex-home/fake.log"));
+    let mut codex = rig.driver();
+    let events = turn(&mut codex, "approve please, wipe it").await;
+    assert_eq!(said(&events), "declined");
     codex.close().await;
 }

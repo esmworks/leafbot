@@ -20,6 +20,10 @@
 //! out of the sandbox, a patch outside the folder, a permission grant, a question) is answered with a refusal,
 //! since nobody is there to answer; the turn then goes on without it and never waits on a request.
 //!
+//! **Commands never run.** Where the container rather than Codex is the sandbox, a bot with full access would run
+//! whatever it is told unseen, beside the server's own data. Its turns ask before every command Codex does not know to
+//! be harmless, and the driver answers at once: yes, except to a command no access lets run (`safety::catastrophic`).
+//!
 //! **MCP and its key.** The server's tools (and the person's connections) are given in the thread's `config` as
 //! HTTP servers whose bearer token Codex reads from the `ORB_MCP_KEY` environment variable of the process: the
 //! key is neither on a command line nor in a file.
@@ -327,6 +331,16 @@ impl Codex {
             return;
         }
         let result = match method {
+            "item/commandExecution/requestApproval" if self.floor_only() => {
+                let command = params["command"].as_str().unwrap_or_default();
+                if crate::safety::catastrophic(command) {
+                    tracing::warn!(command, "refused a command that is never run");
+                    Ok(json!({ "decision": "decline" }))
+                } else {
+                    Ok(json!({ "decision": "accept" }))
+                }
+            }
+            "item/fileChange/requestApproval" if self.floor_only() => Ok(json!({ "decision": "accept" })),
             "item/commandExecution/requestApproval" => {
                 tracing::info!(command = %params["command"], "codex asked to run a command outside its sandbox; refused");
                 Ok(json!({ "decision": "decline" }))
@@ -361,6 +375,12 @@ impl Codex {
 
     /// With a gate, the requests that ask whether a step may run are its to decide, whenever it decides; the rest
     /// are answered below as without one. Whether this was one of them.
+    /// Whether this bot's commands have nothing around them but the container and nobody to ask: full access, no
+    /// sandbox of Codex's own. Its commands are asked about so the ones never run can be refused (see the module).
+    fn floor_only(&self) -> bool {
+        !self.config.own_sandbox && !self.setup.read_only && self.setup.permissions.is_none()
+    }
+
     fn ask_gate(&mut self, method: &str, id: &Value, params: &Value) -> bool {
         let (Some(gate), Some(process)) = (&self.setup.permissions, &self.process) else { return false };
         // A bot that may only look, with no sandbox of Codex's own, is held only by these being refused: a person
@@ -797,7 +817,7 @@ impl Codex {
         // Only a turn can be told the sandbox is outside Codex; the thread starts in its own.
         if !self.config.own_sandbox {
             put(&mut params, "sandboxPolicy", json!({ "type": "externalSandbox", "networkAccess": "enabled" }));
-            if self.setup.read_only {
+            if self.setup.read_only || self.floor_only() {
                 put(&mut params, "approvalPolicy", json!("untrusted"));
             }
         }
