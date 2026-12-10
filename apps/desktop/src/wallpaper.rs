@@ -180,6 +180,13 @@ pub fn backdrop(s: &Host, p: &Pal) -> Option<El> {
 }
 
 /// The chat's own fill: clear over a picture, which shows through it.
+/// `top` laid over `base` as one opaque colour: a tint that keeps its look over the theme's background without
+/// letting the picture through.
+pub fn over(top: Color, base: Color) -> Color {
+    let a = top.a;
+    Color { r: top.r * a + base.r * (1.0 - a), g: top.g * a + base.g * (1.0 - a), b: top.b * a + base.b * (1.0 - a), a: 1.0 }
+}
+
 pub fn stage_fill(s: &Host, p: &Pal) -> Color {
     if s.wallpaper.on { Color::TRANSPARENT } else { p.bg_base }
 }
