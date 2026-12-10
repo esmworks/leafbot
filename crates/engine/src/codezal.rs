@@ -370,7 +370,7 @@ impl Codezal {
                 })
             })
             .collect();
-        let meta = json!({ "codezal": { "instructions": self.setup.instructions.clone().filter(|t| !t.trim().is_empty()) } });
+        let meta = session_meta(self.setup.instructions.clone());
         let kept = self.session.clone().or_else(|| self.kept_session());
         match kept {
             Some(session) => {
@@ -535,6 +535,17 @@ impl Codezal {
     }
 }
 
+/// What codezal gets with a session besides its folder and servers: the bot's instructions, and the tools it declares
+/// in every request. The server's own are used in most turns; the person's connections can bring hundreds more, whose
+/// definitions together took more than half of the context and left room for little else, so codezal holds those
+/// back until the model searches for them. A codezal that does not know `directTools` ignores it.
+fn session_meta(instructions: Option<String>) -> Value {
+    json!({ "codezal": {
+        "instructions": instructions.filter(|t| !t.trim().is_empty()),
+        "directTools": [format!("mcp__{}__*", crate::MCP_SERVER_NAME)],
+    } })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -595,6 +606,14 @@ mod tests {
                 Event::Text("!".into()),
             ]
         );
+    }
+
+    #[test]
+    fn the_servers_own_tools_are_always_declared_and_connections_are_searched_for() {
+        let meta = session_meta(Some("Be brief.".into()));
+        assert_eq!(meta["codezal"]["instructions"], "Be brief.");
+        assert_eq!(meta["codezal"]["directTools"], json!(["mcp__openrustbot__*"]));
+        assert!(session_meta(Some("  ".into()))["codezal"]["instructions"].is_null());
     }
 
     #[test]
