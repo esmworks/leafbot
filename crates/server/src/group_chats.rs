@@ -442,7 +442,7 @@ async fn hold(app: &App, row: &ChatRow, r: &mut Running, event: engine::Event) -
             Some(Event::Text(std::mem::take(&mut r.held)))
         }
         Event::Ended(end) => {
-            if !r.held.is_empty() && !(is_quiet(&r.held) && matches!(end, engine::End::Done)) {
+            if !(r.held.is_empty() || is_quiet(&r.held) && matches!(end, engine::End::Done)) {
                 r.shown = true;
                 let _ = crate::runner::apply(app, row, Event::Text(std::mem::take(&mut r.held))).await;
             }

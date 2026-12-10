@@ -65,6 +65,16 @@ async fn site() -> String {
             }),
         )
         .route("/second", get(|| async { Html("<html><head><title>Second page</title></head><body><p>This is the second page.</p></body></html>") }))
+        // A list drawn a moment after the page has loaded, with nothing fetched for it.
+        .route(
+            "/late",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Late</title></head><body><ul id="l" aria-busy="true"></ul>
+                       <script>setTimeout(() => { const l = document.getElementById('l'); l.innerHTML = '<li>Drawn late</li>'; l.removeAttribute('aria-busy'); }, 700);</script></body></html>"#,
+                )
+            }),
+        )
         .route(
             "/sizes",
             get(|| async {
@@ -592,6 +602,10 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     // A number written as text is the number it names.
     let (failed, gone) = call(&s, &key, "browser_click", json!({ "n": "99999" })).await;
     assert!(failed && gone.contains("Element 99999 is not on the page"), "{gone}");
+
+    // What the page draws after it has loaded is read too, once nothing is busy any more.
+    let (failed, late) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/late") })).await;
+    assert!(!failed && late.contains("Drawn late"), "{late}");
 
     // An option is chosen by its whole text, or by part of it when only one is like it; one the page turned off is not.
     let (failed, sizes) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/sizes") })).await;

@@ -34,6 +34,21 @@ const START: Duration = Duration::from_secs(20);
 const LOAD: Duration = Duration::from_secs(20);
 /// How often a step that waits looks again at the time when the page sends nothing.
 const LOOK: Duration = Duration::from_millis(25);
+/// Waits until the page's content has not changed for a moment and nothing on it is marked busy, for at most a
+/// second and a half. Attributes are left out: a page that animates them would never be still.
+const DOM_QUIET: &str = r#"new Promise(done => {
+  const end = Date.now() + 1500;
+  let last = Date.now();
+  const o = new MutationObserver(() => { last = Date.now(); });
+  if (document.documentElement) o.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  const busy = () => document.querySelector('[aria-busy="true"]') !== null;
+  const look = () => {
+    const now = Date.now();
+    if (now >= end || (now - last >= 200 && !busy())) { o.disconnect(); done(String(now < end)); return; }
+    setTimeout(look, 50);
+  };
+  setTimeout(look, 50);
+})"#;
 const TEXT_MAX: usize = 15_000;
 const ELEMENTS_MAX: usize = 200;
 
@@ -484,6 +499,11 @@ impl Session {
             self.recv((now + LOOK).min(start + limit)).await?;
         };
         self.unwatch().await;
+        // A page that draws what it fetched after the requests ended (a list filled in, a spinner taken away) is
+        // read once it has done so. A page that cannot be asked is read as it is.
+        if shown {
+            let _ = self.eval(DOM_QUIET).await;
+        }
         Ok(shown)
     }
 
