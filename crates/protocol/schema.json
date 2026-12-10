@@ -2794,6 +2794,10 @@
             "null"
           ],
           "description": "Filled in when the form shows."
+        },
+        "secret": {
+          "type": "boolean",
+          "description": "A password: written masked, never shown back, and kept by the server only. Only forms the server asks\nitself have one (a site's sign-in); an app that does not know it shows a plain field."
         }
       },
       "required": [

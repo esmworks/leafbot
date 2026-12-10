@@ -248,7 +248,6 @@
   "password_manager_folder": "Sebutkan folder Bitwarden yang boleh dibaca bot.",
   "password_manager_server": "Alamat server harus https dan tidak di jaringan pribadi.",
   "password_manager_exists": "Pengelola kata sandi ini sudah terhubung dengan folder atau brankas itu.",
-  "vault_login_ask": "{bot} meminta kata sandi {username} di {site}. Kata sandi disimpan di brankas Anda dan diketik ke halaman login situs; bot tidak pernah melihatnya.",
   "vault_login_save": "{bot} ingin menyimpan kata sandi baru {username} di {site} ke brankas Anda, sesuai isi kolom kata sandi di halaman saat ini.",
   "push_not_linked": "Notifikasi memerlukan server yang ditautkan ke layanan akunnya sendiri.",
   "push_needs_own_service": "Notifikasi berjalan lewat layanan akun milik server sendiri; server ini ditautkan ke leafbot.app, yang tidak bisa menjangkau aplikasi ini.",

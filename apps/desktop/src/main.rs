@@ -999,6 +999,13 @@ impl Host {
                         ServerMsg::Card { card, .. } => self.first_catch_up.is_none() && matches!(card.spec, protocol::CardSpec::Page { .. }),
                         _ => false,
                     };
+                    // A card no longer waiting lets go of what was written in its form, a password above all.
+                    if let ServerMsg::Card { card, .. } = &event
+                        && card.state != protocol::CardState::Pending
+                    {
+                        let mine = format!("{}/", card.id);
+                        self.form_edits.retain(|at, _| !at.starts_with(&mine));
+                    }
                     // A routine's run moved on: the page open on it shows where.
                     if let ServerMsg::Routine { routine, .. } = &event {
                         self.routine_moved(&routine.id);

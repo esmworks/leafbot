@@ -1604,6 +1604,10 @@ pub struct FormField {
     /// Filled in when the form shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// A password: written masked, never shown back, and kept by the server only. Only forms the server asks
+    /// itself have one (a site's sign-in); an app that does not know it shows a plain field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]

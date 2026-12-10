@@ -248,7 +248,6 @@
   "password_manager_folder": "Indica la cartella Bitwarden che i bot possono leggere.",
   "password_manager_server": "L’indirizzo del server deve essere https e non in una rete privata.",
   "password_manager_exists": "Questo gestore di password è già collegato con quella cartella o cassaforte.",
-  "vault_login_ask": "{bot} chiede la password di {username} su {site}. Resta nella tua cassaforte e viene scritta nella pagina di accesso del sito; il bot non la vede mai.",
   "vault_login_save": "{bot} vuole salvare nella tua cassaforte la nuova password di {username} su {site}, così com'è ora nel campo password della pagina.",
   "push_not_linked": "Le notifiche richiedono che il server sia collegato al proprio servizio account.",
   "push_needs_own_service": "Le notifiche passano dal servizio account proprio del server; questo server è collegato a leafbot.app, che non può raggiungere questa app.",

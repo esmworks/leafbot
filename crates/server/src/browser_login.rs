@@ -38,9 +38,9 @@ pub fn tools() -> Vec<Tool> {
             description: "Sign in on the page you are on with a login the person keeps in their vault: the server types the \
                           username and password and presses Enter (submit false to leave that to you). You never see the \
                           password. Only on the login's own site over https. With no login kept for the site, just call it: \
-                          the person is asked on cards for the username (unless you give account) and the password, and the \
-                          login is kept in their vault. Do not ask for them in the chat. On a sign-in that asks for the \
-                          username first, the password is typed when its field comes.",
+                          the person is asked on one card for the username and the password (give account to fill the \
+                          username in), and the login is kept in their vault. Do not ask for them in the chat. On a sign-in \
+                          that asks for the username first, the password is typed when its field comes.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -226,29 +226,22 @@ fn choose<'a>(logins: &'a [VaultLogin], account: Option<&str>, tool: &str) -> an
     }
 }
 
-/// With no login kept: the person is asked on a card for the username, when the bot did not name `account`, then
-/// for its password on a masked card, and the login is kept. Both cards come at once, so the person is not first
-/// asked in the chat and left waiting for a card that comes only after the bot's next call.
+/// With no login kept: the person is asked for the username and its password on one card, the password masked,
+/// and the login is kept. `account`, when the bot names one, fills the username in beforehand; the person may change
+/// it. One card rather than a question in the chat first: the person sees at once what is asked and where it goes.
 async fn ask(app: &App, caller: &Caller, host: &str, account: Option<&str>) -> anyhow::Result<Result<VaultLogin, String>> {
     let site = vault_logins::site_of(host, crate::connections::private_allowed(app, &caller.person)).map_err(|e| anyhow::anyhow!("No login can be kept for {host}: {e}"))?;
     let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
-    let bot = bot_name(app, caller).await;
-    let account = match account {
-        Some(a) => a.to_owned(),
-        None => {
-            let question = Text::with(Key::VaultLoginWho, [("bot", bot.clone()), ("site", site.clone())]).render(locale);
-            match cards::ask_text(app, caller, &question, "").await? {
-                Some(a) => a,
-                None => return Ok(Err(format!("No login for {site} is kept in the person's vault and the person gave no username; nothing was typed."))),
-            }
-        }
+    let card = cards::LoginCard {
+        title: Text::with(Key::VaultLoginCard, [("bot", bot_name(app, caller).await), ("site", site.clone())]).render(locale),
+        username: Text::from(Key::VaultLoginCardUsername).render(locale),
+        password: Text::from(Key::VaultLoginCardPassword).render(locale),
+        submit: Text::from(Key::VaultLoginCardSubmit).render(locale),
     };
-    let account = account.as_str();
-    let question = Text::with(Key::VaultLoginAsk, [("bot", bot), ("username", account.to_owned()), ("site", site.clone())]).render(locale);
-    let Some(password) = cards::ask_secret(app, caller, &question, "").await? else {
-        return Ok(Err("The person did not give the password; nothing was typed.".into()));
+    let Some((username, password)) = cards::ask_login(app, caller, card, account).await? else {
+        return Ok(Err(format!("No login for {site} is kept in the person's vault and the person did not fill in the sign-in card; nothing was typed.")));
     };
-    let new = NewVaultLogin { site, username: account.to_owned(), password: Some(password), ..Default::default() };
+    let new = NewVaultLogin { site, username, password: Some(password), ..Default::default() };
     match vault_logins::put(app, &caller.person, &new, false).await {
         Ok(l) => Ok(Ok(l)),
         Err(why) => bail!("The password was not kept: {}", why.render(i18n::Locale::En)),

@@ -248,7 +248,6 @@
   "password_manager_folder": "Podaj folder Bitwarden, który boty mogą czytać.",
   "password_manager_server": "Adres serwera musi być https i nie może być w sieci prywatnej.",
   "password_manager_exists": "Ten menedżer haseł jest już połączony z tym folderem lub sejfem.",
-  "vault_login_ask": "{bot} prosi o hasło użytkownika {username} na {site}. Jest przechowywane w Twoim sejfie i wpisywane na stronie logowania witryny; bot nigdy go nie widzi.",
   "vault_login_save": "{bot} chce zapisać w Twoim sejfie nowe hasło użytkownika {username} na {site}, takie jak teraz w polu hasła na stronie.",
   "push_not_linked": "Powiadomienia wymagają, aby serwer był połączony z własną usługą kont.",
   "push_needs_own_service": "Powiadomienia idą przez własną usługę kont serwera; ten serwer jest połączony z leafbot.app, które nie może dotrzeć do tej aplikacji.",

@@ -248,7 +248,6 @@
   "password_manager_folder": "Hãy nêu thư mục Bitwarden mà bot được đọc.",
   "password_manager_server": "Địa chỉ máy chủ phải là https và không nằm trong mạng riêng.",
   "password_manager_exists": "Trình quản lý mật khẩu này đã được kết nối với thư mục hoặc kho đó.",
-  "vault_login_ask": "{bot} xin mật khẩu của {username} trên {site}. Mật khẩu được giữ trong kho của bạn và nhập vào trang đăng nhập của trang web; bot không bao giờ thấy nó.",
   "vault_login_save": "{bot} muốn lưu vào kho của bạn mật khẩu mới của {username} trên {site}, đúng như đang có trong ô mật khẩu của trang.",
   "push_not_linked": "Thông báo cần máy chủ được liên kết với dịch vụ tài khoản riêng của nó.",
   "push_needs_own_service": "Thông báo đi qua dịch vụ tài khoản riêng của máy chủ; máy chủ này được liên kết với leafbot.app, nơi không thể kết nối tới ứng dụng này.",

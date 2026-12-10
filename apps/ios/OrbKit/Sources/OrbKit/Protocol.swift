@@ -1901,8 +1901,11 @@ public struct FormField: Codable, Sendable, Equatable {
     public var options: [String]?
     /// Filled in when the form shows.
     public var value: String?
+    /// A password: written masked, never shown back, and kept by the server only. Only forms the server asks
+    /// itself have one (a site's sign-in); an app that does not know it shows a plain field.
+    public var secret: Bool?
 
-    public init(id: String, kind: FieldKind, label: String, required: Bool? = nil, placeholder: String? = nil, options: [String]? = nil, value: String? = nil) {
+    public init(id: String, kind: FieldKind, label: String, required: Bool? = nil, placeholder: String? = nil, options: [String]? = nil, value: String? = nil, secret: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.label = label
@@ -1910,6 +1913,7 @@ public struct FormField: Codable, Sendable, Equatable {
         self.placeholder = placeholder
         self.options = options
         self.value = value
+        self.secret = secret
     }
 }
 
