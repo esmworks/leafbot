@@ -268,6 +268,7 @@
   "password_manager_server": "The server address must be https, and not on a private network.",
   "password_manager_exists": "This password manager is already connected with that folder or vault.",
   "vault_login_ask": "{bot} asks for the password of {username} on {site}. It is kept in your vault and typed into the site's sign-in page; the bot never sees it.",
+  "vault_login_who": "{bot} wants to sign in on {site}, and no login for it is kept in your vault. Which username or email should it use? The password is asked next, on a masked card.",
   "vault_login_save": "{bot} wants to keep the new password of {username} on {site} in your vault, as it is in the page's password field now.",
   "push_not_linked": "Notifications need the server to be linked to its own account service.",
   "push_needs_own_service": "Notifications go through the server's own account service; this server is linked to leafbot.app, which cannot reach this app.",

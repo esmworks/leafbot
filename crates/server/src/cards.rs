@@ -591,18 +591,32 @@ pub async fn allow_on_site(app: &App, caller: &Caller, question: &str, detail: &
 
 /// Asks the person for a secret on a masked card; the secret comes back here only. `None` when they did not give it.
 pub async fn ask_secret(app: &App, caller: &Caller, question: &str, detail: &str) -> anyhow::Result<Option<String>> {
+    ask_words(app, caller, "secret", question, detail, true).await
+}
+
+/// Asks the person to write a short answer on a card; it comes back here only, trimmed. `None` when they did not
+/// give one.
+pub async fn ask_text(app: &App, caller: &Caller, question: &str, detail: &str) -> anyhow::Result<Option<String>> {
+    Ok(ask_words(app, caller, "answer", question, detail, false).await?.map(|a| a.trim().to_owned()))
+}
+
+async fn ask_words(app: &App, caller: &Caller, id: &str, question: &str, detail: &str, secret: bool) -> anyhow::Result<Option<String>> {
     let spec = CardSpec::Question {
         questions: vec![CardQuestion {
-            id: "secret".into(),
+            id: id.into(),
             question: question.chars().take(QUESTION_MAX).collect(),
             detail: Some(detail.chars().take(DETAIL_MAX).collect::<String>()).filter(|d| !d.is_empty()),
             options: vec![],
             multiple: false,
-            secret: true,
+            secret,
         }],
     };
     Ok(match ask_here(app, caller, spec).await? {
-        Outcome::Answered(a) => a.values.into_iter().find(|v| v.id == "secret").and_then(|v| v.values.into_iter().next()).filter(|s| !s.trim().is_empty()),
+        Outcome::Answered(a) => {
+            let on_card = a.values.into_iter().find(|v| v.id == id).and_then(|v| v.values.into_iter().next());
+            // Words written in the chat answer a plain question; a secret sent as a message is not taken.
+            on_card.or(a.text.filter(|_| !secret)).filter(|s| !s.trim().is_empty())
+        }
         _ => None,
     })
 }

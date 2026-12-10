@@ -268,6 +268,7 @@
   "password_manager_server": "Sunucu adresi https olmalı ve özel bir ağda olmamalı.",
   "password_manager_exists": "Bu parola yöneticisi o klasör ya da kasayla zaten bağlı.",
   "vault_login_ask": "{bot}, {site} sitesindeki {username} hesabının parolasını istiyor. Parola kasanda saklanır ve sitenin giriş sayfasına yazılır; bot onu hiç görmez.",
+  "vault_login_who": "{bot}, {site} sitesine giriş yapmak istiyor ama kasanda bu site için kayıtlı giriş yok. Hangi kullanıcı adı ya da e-postayla girsin? Parola ardından gizli bir kartta sorulacak.",
   "vault_login_save": "{bot}, {site} sitesindeki {username} hesabının yeni parolasını, sayfanın parola alanında şu an nasılsa öyle kasana kaydetmek istiyor.",
   "push_not_linked": "Bildirimler için sunucunun kendi hesap servisine bağlı olması gerekir.",
   "push_needs_own_service": "Bildirimler sunucunun kendi hesap servisinden gider; bu sunucu leafbot.app'e bağlı, o bu uygulamaya ulaşamaz.",
