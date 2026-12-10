@@ -633,6 +633,34 @@ async fn tables_and_dashboards_come_over_as_apps_split_by_bot_with_what_cannot_b
 }
 
 #[tokio::test]
+async fn what_the_backup_holds_and_the_import_does_not_bring_is_counted_in_the_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("leaf.ybk");
+    let mut bots = tables().into_iter().find(|(n, _)| *n == "bots").unwrap().1;
+    bots.as_array_mut().unwrap()[0]["avatar"] = json!("data:image/png;base64,iVBORw0KGgo=");
+    write_backup_with(&backup, server::leafbot::LEAFBOT_SCHEMA, PASSWORD, vec![
+        ("bots", bots),
+        ("meetings", json!([{ "id": "m1" }, { "id": "m2" }])),
+        ("channels", json!([{ "id": "c1", "kind": "telegram" }])),
+        ("vault_logins", json!([{ "id": "v1" }])),
+        ("payment_cards", json!([{ "id": "p1" }])),
+        ("connections", json!([])),
+    ]);
+    let s = Server::start(&dir.path().join("data")).await;
+
+    let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
+    use i18n::Key;
+    assert_eq!(
+        report.left_behind,
+        [(Key::ImportBehindChannels, 1), (Key::ImportBehindVault, 2), (Key::ImportBehindMeetings, 2), (Key::ImportBehindBotPictures, 1)],
+        "an empty table and one the backup lacks are not mentioned"
+    );
+    let lines = report.lines(i18n::Locale::En);
+    assert!(lines.iter().any(|l| l.starts_with("Not brought over: meeting minutes (2)")), "{lines:?}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_wrong_password_a_changed_byte_or_an_older_leafbot_version_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
