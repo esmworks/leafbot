@@ -202,6 +202,9 @@ pub(crate) struct Session {
     dialogs: Vec<String>,
     /// The step's requests that failed, told with the page.
     failed: Vec<String>,
+    /// The tabs open when the step began, to tell the bot of one the step opened; none where a site's windows are
+    /// closed (`strays`).
+    tabs_before: Option<Vec<String>>,
     /// The file picker a click opened while the step catches it (`browser_upload`): its field's node.
     pub(crate) chooser: Option<i64>,
     /// Where the browser the server started listens; none for the one on the bot's computer.
@@ -248,6 +251,7 @@ impl Session {
             dialog_answer: None,
             dialogs: vec![],
             failed: vec![],
+            tabs_before: None,
             chooser: None,
             hide: vec![],
             port,
@@ -516,6 +520,10 @@ impl Session {
         self.eval("1").await?;
         self.loaded = false;
         self.failed.clear();
+        self.tabs_before = match self.strays {
+            Some(_) => None,
+            None => crate::browser_tabs::open_ids(self).await.ok(),
+        };
         let tree = self.call("Page.getFrameTree", json!({})).await?;
         let top = tree.pointer("/frameTree/frame/id").and_then(Value::as_str).unwrap_or_default().to_owned();
         self.call("Network.enable", json!({})).await?;
@@ -990,6 +998,11 @@ pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String
     }
     if !s.dialogs.is_empty() {
         out = format!("{}\n\n{out}", std::mem::take(&mut s.dialogs).join("\n"));
+    }
+    if let Some(before) = s.tabs_before.take()
+        && let Some(note) = crate::browser_tabs::opened(s, &before).await
+    {
+        out = format!("{note}\n\n{out}");
     }
     if !s.failed.is_empty() {
         out = format!("Requests of the page that failed in this step:\n- {}\n\n{out}", std::mem::take(&mut s.failed).join("\n- "));

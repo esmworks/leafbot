@@ -123,6 +123,29 @@ async fn tabs(s: &mut Session) -> anyhow::Result<Vec<Tab>> {
     Ok(ordered(&mut s.tabs, found))
 }
 
+/// The ids of the tabs open now.
+pub(crate) async fn open_ids(s: &mut Session) -> anyhow::Result<Vec<String>> {
+    let r = s.call("Target.getTargets", json!({})).await?;
+    Ok(pages(r.get("targetInfos").unwrap_or(&Value::Null)).into_iter().map(|t| t.id).collect())
+}
+
+/// What tells the bot of the tabs a step opened (a site's sign-in, a document, a payment), which it would not see
+/// otherwise: it goes on in the tab it is on.
+pub(crate) async fn opened(s: &mut Session, before: &[String]) -> Option<String> {
+    let all = tabs(s).await.ok()?;
+    let new: Vec<String> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !before.contains(&t.id) && t.id != s.target)
+        .map(|(i, t)| {
+            let title: String = t.title.chars().take(120).collect();
+            let title = if title.trim().is_empty() { "(no title yet)".to_owned() } else { title };
+            format!("{}. {title} — {}", i + 1, t.url)
+        })
+        .collect();
+    (!new.is_empty()).then(|| format!("This step opened a new tab; you are still on yours. browser_tabs select goes there:\n{}", new.join("\n")))
+}
+
 fn pages(infos: &Value) -> Vec<Tab> {
     infos
         .as_array()

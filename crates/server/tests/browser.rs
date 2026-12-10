@@ -157,6 +157,7 @@ async fn site() -> String {
         )
         .route("/suggest", get(|| async { "kettle" }))
         // A button that opens a window of the site's own, which asks the site something every moment while it is open.
+        .route("/opens", get(|| async { Html(r#"<html><head><title>Opens</title></head><body><button onclick="window.open('/second')">Open window</button></body></html>"#) }))
         .route("/opener", get(|| async { Html(r#"<html><head><title>Opener</title></head><body><button onclick="window.open('/beacon')">Open window</button></body></html>"#) }))
         .route(
             "/beacon",
@@ -642,6 +643,13 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(!failed && saved.contains(&format!("failed in this step:\n- POST {base}/broken: answered 500")), "{saved}");
     let (_, again) = call(&s, &key, "browser_read", json!({})).await;
     assert!(!again.contains("/broken"), "{again}");
+
+    // A tab the page opens is told, and the bot stays on its own.
+    let (_, opener) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/opens") })).await;
+    let (failed, clicked) = call(&s, &key, "browser_click", json!({ "n": number_of(&opener, "Open window") })).await;
+    assert!(!failed && clicked.contains("This step opened a new tab") && clicked.contains(&format!("{base}/second")) && clicked.contains("Title: Opens"), "{clicked}");
+    let (_, again) = call(&s, &key, "browser_read", json!({})).await;
+    assert!(!again.contains("opened a new tab"), "{again}");
 
     // An option is chosen by its whole text, or by part of it when only one is like it; one the page turned off is not.
     let (failed, sizes) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/sizes") })).await;
