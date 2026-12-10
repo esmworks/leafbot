@@ -153,6 +153,12 @@ struct Args {
     /// secrets in its environment either way.
     #[arg(long, env = "LEAFBOT_CLAUDE_ENV_SCRUB", default_value_t = true, action = clap::ArgAction::Set)]
     claude_env_scrub: bool,
+    /// Whether the commands a Claude bot runs are kept in the operating system's sandbox, which hides the home and the
+    /// server's data from them and lets them write only in the chat's folders. On Linux it needs bubblewrap and
+    /// socat, and a Claude chat does not start without them; turn it off only where something else is the boundary,
+    /// as the container is in the Docker image.
+    #[arg(long, env = "LEAFBOT_CLAUDE_SANDBOX", default_value_t = true, action = clap::ArgAction::Set)]
+    claude_sandbox: bool,
     /// Another host name clients may use, e.g. the Mac's address on the local network. Repeatable.
     #[arg(long = "allow-host", env = "LEAFBOT_ALLOW_HOSTS", value_delimiter = ',')]
     allow_hosts: Vec<String>,
@@ -255,6 +261,7 @@ async fn run() -> anyhow::Result<()> {
                     config_dir: None,
                     scrub_env: true,
                     transcript: None,
+                    sandbox: Some(engine::claude::Sandbox { hidden: vec![std::path::absolute(&a.data_dir)?] }),
                 }),
                 extra_hosts: vec![],
                 idle_close: std::time::Duration::from_secs(1),
@@ -333,6 +340,10 @@ async fn serve(args: Args) -> anyhow::Result<()> {
             config_dir: args.claude_config_dir,
             scrub_env: args.claude_env_scrub,
             transcript: None,
+            sandbox: match args.claude_sandbox {
+                true => Some(engine::claude::Sandbox { hidden: vec![std::path::absolute(&args.data_dir)?] }),
+                false => None,
+            },
         }),
     };
     let listen = match (args.listen, std::env::var("PORT").ok()) {

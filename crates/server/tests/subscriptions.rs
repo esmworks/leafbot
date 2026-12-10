@@ -81,6 +81,7 @@ async fn the_owner_signs_codex_in_with_a_device_code_and_claude_with_a_pasted_co
             config_dir: Some(claude_dir.clone()),
             scrub_env: true,
             transcript: None,
+            sandbox: None,
         });
     })
     .await;

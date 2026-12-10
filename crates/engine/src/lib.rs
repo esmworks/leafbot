@@ -10,6 +10,7 @@ pub mod codezal;
 pub mod complete;
 pub mod plan;
 pub mod platform;
+pub mod safety;
 pub mod script;
 pub mod sign_in;
 pub mod trouble;

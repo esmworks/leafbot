@@ -41,14 +41,15 @@ RUN ln -s leafbot-server /usr/local/bin/openrustbot-server
 # (docker/computer.Dockerfile) through the socket in /run/orb-computer, a volume the two share. Without that service
 # it answers that there is none, and bots browse with the Chromium above.
 COPY --from=build /usr/local/bin/orb-docker /usr/local/bin/orb-docker
-# Claude Code strips login secrets from the environment of a bot's commands only through bubblewrap, which the
-# container's default limits do not let run; without this it does not start. Codex's own sandbox needs it as well,
+# Claude Code strips login secrets from the environment of a bot's commands, and keeps those commands in its sandbox,
+# only through bubblewrap, which the container's default limits do not let run; without this it does not start. Codex's own sandbox needs it as well,
 # and every command would fail in it. The container is the boundary, and the server passes the CLIs no secrets in
 # their environment. Chromium's own sandbox needs user namespaces, which those limits refuse too, and a larger
 # /dev/shm than the container's: the browser runs without both, inside the same boundary.
 ENV LANG=C.UTF-8 \
     LEAFBOT_BROWSER_SANDBOX=false \
     LEAFBOT_CLAUDE_ENV_SCRUB=false \
+    LEAFBOT_CLAUDE_SANDBOX=false \
     LEAFBOT_CODEX_SANDBOX=false \
     LEAFBOT_DATA_DIR=/data \
     LEAFBOT_DOCKER=/usr/local/bin/orb-docker \
