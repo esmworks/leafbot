@@ -135,6 +135,8 @@ struct FieldInfo {
     placeholder: String,
     max_length: i64,
     action: String,
+    /// The form sends itself by GET, which puts what it holds in the address.
+    by_get: bool,
 }
 
 /// Whether a field the page describes so says it is `part` of a card: its autofill name is that part's, or it has
@@ -194,7 +196,8 @@ async fn field(s: &mut Session, n: u64, part: &str) -> anyhow::Result<(String, F
                 "functionDeclaration": "function () { const a = k => this.getAttribute(k) || ''; const labels = this.labels ? [...this.labels].map(l => l.textContent || '').join(' ') : ''; \
                     return { tag: this.tagName, kind: this.tagName === 'INPUT' ? a('type').toLowerCase() : '', role: a('role').toLowerCase(), autocomplete: a('autocomplete').toLowerCase(), \
                     words: [a('name'), a('id'), a('placeholder'), a('aria-label'), a('title'), labels].join(' '), placeholder: a('placeholder'), maxLength: this.maxLength || 0, \
-                    action: this.form ? this.form.action : '' }; }"
+                    action: this.form ? this.form.action : '', \
+                    byGet: !!this.form && ((this.form.getAttribute('method') || '').toLowerCase() === 'get' || [...this.form.querySelectorAll('[formmethod]')].some(b => b.getAttribute('formmethod').toLowerCase() === 'get')) }; }"
             }),
         )
         .await?;
@@ -209,6 +212,7 @@ async fn field(s: &mut Session, n: u64, part: &str) -> anyhow::Result<(String, F
         placeholder: fold(&get("placeholder")),
         max_length: v.get("maxLength").and_then(Value::as_i64).unwrap_or(0),
         action: get("action"),
+        by_get: v.get("byGet").and_then(Value::as_bool).unwrap_or(false),
     };
     if !names_part(part, &info) {
         let what = match part {
@@ -221,10 +225,43 @@ async fn field(s: &mut Session, n: u64, part: &str) -> anyhow::Result<(String, F
         };
         bail!("Field {n} does not say it is for {what}, so nothing was filled; give the number of the right field, or ask the person to type the card.");
     }
+    if info.by_get && matches!(part, "number" | "cvc") {
+        bail!("Field {n}'s form sends by GET, which would put the card in the page's address, so nothing was filled.");
+    }
     if !info.action.is_empty() && !info.action.to_ascii_lowercase().starts_with("javascript:") && !secure(&info.action) {
         bail!("Field {n}'s form sends to {}, not over https, so nothing was filled.", info.action);
     }
     Ok((handle, info))
+}
+
+/// A card's expiry written as its field asks: in the form its placeholder shows (`MM/YY`, `MM / YYYY`, `MMYY`, an
+/// example such as `12/25`), else by the length the field takes (4 `MMYY`, 6 `MMYYYY`, 7 or more `MM/YYYY`).
+fn expiry_text(placeholder: &str, max_length: i64, mm: &str, yyyy: &str) -> String {
+    let yy = &yyyy[yyyy.len().saturating_sub(2)..];
+    let p = placeholder.trim();
+    let lettered = p.chars().any(|c| c.is_alphabetic());
+    let digits = p.chars().filter(char::is_ascii_digit).count();
+    let (long, sep) = if lettered || digits >= 4 {
+        let sep: String = p.chars().skip_while(|c| c.is_alphanumeric()).take_while(|c| !c.is_alphanumeric()).collect();
+        let year = p.chars().rev().take_while(|c| c.is_alphanumeric()).count();
+        // A field written without a mark between (MMYY) has its year as what follows the month's two places.
+        let year = if sep.is_empty() { p.chars().count().saturating_sub(2) } else { year };
+        (year >= 4, sep)
+    } else {
+        match max_length {
+            4 => (false, String::new()),
+            6 => (true, String::new()),
+            7.. => (true, "/".to_owned()),
+            _ => (false, "/".to_owned()),
+        }
+    };
+    let text = format!("{mm}{sep}{}", if long { yyyy } else { yy });
+    // A field too short for the form taken gets the shortest that fits.
+    if max_length > 0 && text.chars().count() as i64 > max_length {
+        let short = format!("{mm}/{yy}");
+        return if short.len() as i64 <= max_length { short } else { format!("{mm}{yy}") };
+    }
+    text
 }
 
 /// Picks the option of a list that names `wanted` (a month as 3, 03 or "March 03", a year as 2034 or 34).
@@ -329,8 +366,7 @@ async fn fill(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String
             }
             let value = match *part {
                 "number" => secret.number.clone(),
-                "expiry" if info.placeholder.contains("yyyy") || info.placeholder.contains("aaaa") || info.max_length >= 7 => format!("{mm}/{yyyy}"),
-                "expiry" => format!("{mm}/{yy}"),
+                "expiry" => expiry_text(&info.placeholder, info.max_length, &mm, &yyyy),
                 "month" => mm.clone(),
                 "year" if info.max_length == 2 || (info.placeholder.contains("yy") && !info.placeholder.contains("yyyy")) => yy.clone(),
                 "year" => yyyy.clone(),
@@ -371,6 +407,22 @@ async fn declined(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_expiry_is_written_as_its_field_asks() {
+        let e = |p: &str, max: i64| expiry_text(&fold(p), max, "07", "2031");
+        assert_eq!(e("MM/YY", 0), "07/31");
+        assert_eq!(e("MM / YY", 7), "07 / 31");
+        assert_eq!(e("MM/YYYY", 0), "07/2031");
+        assert_eq!(e("AA/YYYY", 0), "07/2031");
+        assert_eq!(e("MMYY", 4), "0731");
+        assert_eq!(e("12/25", 5), "07/31");
+        assert_eq!(e("", 4), "0731");
+        assert_eq!(e("", 6), "072031");
+        assert_eq!(e("", 7), "07/2031");
+        assert_eq!(e("", 0), "07/31");
+        assert_eq!(e("MM/YYYY", 5), "07/31");
+    }
 
     fn info(tag: &str, kind: &str, autocomplete: &str, words: &str) -> FieldInfo {
         FieldInfo { tag: tag.into(), kind: kind.into(), autocomplete: autocomplete.into(), words: fold(words), ..Default::default() }

@@ -29,7 +29,10 @@ const CHECKOUT: &str = r#"<html><head><title>Checkout</title></head><body><h1>Ch
 async fn site(seen: Seen) -> String {
     use axum::response::Html;
     use axum::routing::get;
-    let app = axum::Router::new().route("/", get(|| async { Html(CHECKOUT) })).route(
+    let app = axum::Router::new()
+        .route("/", get(|| async { Html(CHECKOUT) }))
+        .route("/by-get", get(|| async { Html(CHECKOUT.replace("method=\"post\"", "method=\"get\"")) }))
+        .route(
         "/paid",
         axum::routing::post(move |axum::Form(form): axum::Form<HashMap<String, String>>| async move {
             seen.lock().unwrap().push(form);
@@ -173,6 +176,12 @@ async fn a_bot_fills_the_persons_card_only_where_they_allowed_it_and_never_reads
     let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": number })).await.unwrap();
     assert!(!failed && said.contains("Filled"), "{said}");
     clean(&said);
+
+    // A form that sends by GET would put the card in the address: nothing goes into it.
+    let (_, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/by-get") })).await.unwrap();
+    let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": number_of(&page, "Card number") })).await.unwrap();
+    assert!(failed && said.contains("sends by GET"), "{said}");
+    call(&s, &key, "browser_open", json!({ "url": base })).await.unwrap();
 
     // A refusal the bot reports shows on the card, with the page's own site.
     let (failed, said) = call(&s, &key, "browser_card_declined", json!({ "reason": "declined", "card": "4242" })).await.unwrap();
