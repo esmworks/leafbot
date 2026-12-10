@@ -114,6 +114,7 @@ pub mod voice_settings;
 pub mod web_fetch;
 pub mod prices;
 pub mod telegram;
+mod telegram_html;
 pub mod whatsapp;
 pub mod chatapp;
 mod chatapp_in;

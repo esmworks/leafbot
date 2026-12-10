@@ -172,7 +172,17 @@ impl Client {
     async fn say(&self, chat: i64, text: &str) -> Result<(), CallError> {
         // Telegram counts a message's length in UTF-16 units, so an emoji weighs two.
         for piece in pieces_in(text, CHUNK, char::len_utf16) {
-            self.send("sendMessage", json!({ "chat_id": chat, "text": piece })).await?;
+            // The bot writes Markdown, which Telegram shows as HTML; words it cannot read so go as they are.
+            let shown = json!({ "chat_id": chat, "text": crate::telegram_html::html(&piece), "parse_mode": "HTML" });
+            match self.send("sendMessage", shown).await {
+                Err(CallError::Other(why)) if why.contains("parse") => {
+                    tracing::debug!("Telegram could not read an answer's HTML ({why}); sending it as it is");
+                    self.send("sendMessage", json!({ "chat_id": chat, "text": piece })).await?;
+                }
+                other => {
+                    other?;
+                }
+            }
         }
         Ok(())
     }

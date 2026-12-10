@@ -28,6 +28,8 @@ struct Fake {
     revoked: bool,
     /// This many `sendMessage` calls fail before they work again.
     failing_sends: u32,
+    /// HTML in `sendMessage` is refused as Telegram refuses what it cannot read.
+    refuse_html: bool,
     /// Calls with a file in them: the method and the whole multipart body.
     uploads: Vec<(String, String)>,
 }
@@ -57,6 +59,9 @@ async fn bot_api(State(fake): State<Shared>, Path((bot, method)): Path<(String, 
     }
     {
         let mut f = fake.lock().unwrap();
+        if method == "sendMessage" && f.refuse_html && body["parse_mode"] == "HTML" {
+            return Json(json!({ "ok": false, "error_code": 400, "description": "Bad Request: can't parse entities: unexpected end tag" }));
+        }
         if method == "sendMessage" && f.failing_sends > 0 {
             f.failing_sends -= 1;
             return Json(json!({ "ok": false, "error_code": 500, "description": "Internal Server Error" }));
@@ -237,6 +242,22 @@ async fn paired(s: &Server) -> (String, Shared) {
     fake.lock().unwrap().updates.push(message(1, 10, ME, MY_CHAT, &format!("/start {code}")));
     until_said(&fake, MY_CHAT, "Eşlendi").await;
     (bot, fake)
+}
+
+#[tokio::test]
+async fn an_answer_shows_its_markdown_as_telegram_draws_it_and_goes_plain_when_it_cannot() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, fake) = paired(&s).await;
+    fake.lock().unwrap().updates.push(message(50, 50, ME, MY_CHAT, "say \"**Done** with `a<b>`\""));
+    until_said(&fake, MY_CHAT, "<b>Done</b> with <code>a&lt;b&gt;</code>").await;
+    let sent = fake.lock().unwrap().calls.iter().rev().find(|(m, _)| m == "sendMessage").unwrap().1.clone();
+    assert_eq!(sent["parse_mode"], "HTML");
+    // What Telegram cannot read goes as it was written.
+    fake.lock().unwrap().refuse_html = true;
+    fake.lock().unwrap().updates.push(message(51, 51, ME, MY_CHAT, "say \"**Plain** now\""));
+    until_said(&fake, MY_CHAT, "**Plain** now").await;
+    s.shutdown().await;
 }
 
 #[tokio::test]
