@@ -15,9 +15,9 @@ use serde_json::{Value, json};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
-use crate::leafbot_here::{self, Here};
+use crate::leafbot_here::{self, Here, OpenLink};
 use crate::panels::{self, Loaded};
-use crate::servers::Remote;
+use crate::servers::{Open, Remote};
 use crate::settings::{card, empty, item, tag};
 use crate::text::t;
 use crate::{Host, Incoming};
@@ -125,6 +125,8 @@ pub enum Event {
     Failed(String),
     /// This computer's server linked to the account (its id there), left as it was (none), or not linked (why).
     Here(Result<Option<String>, String>),
+    /// How the open server of another computer, by its id in the app's list, stands on the account.
+    OpenLink(String, Option<leafbot_here::OpenLink>),
 }
 
 /// A failure of the account in words for the person.
@@ -218,9 +220,11 @@ impl Host {
 
     pub(crate) fn leafbot_event(&mut self, event: Event) {
         // Linking this computer's server runs beside the account card's own calls, so it leaves `busy` as it is.
-        if let Event::Here(result) = event {
-            return self.leafbot_here_event(result);
-        }
+        let event = match event {
+            Event::Here(result) => return self.leafbot_here_event(result),
+            Event::OpenLink(remote, state) => return self.leafbot_open_link_event(remote, state),
+            other => other,
+        };
         let f = &mut self.settings.leafbot;
         f.busy = false;
         match event {
@@ -243,13 +247,16 @@ impl Host {
                 self.leafbot_load_servers();
                 self.leafbot_link_here();
             }
-            Event::Servers(list) => f.servers = Some(list),
+            Event::Servers(list) => {
+                f.servers = Some(list);
+                self.leafbot_check_open();
+            }
             Event::SignedOut => {
                 self.leafbot_sign_out();
                 self.said = Some(t!("leafbot_signed_out").into());
             }
             Event::Failed(why) => self.said = Some(why),
-            Event::Here(_) => {}
+            Event::Here(_) | Event::OpenLink(..) => {}
         }
     }
 
@@ -321,6 +328,44 @@ pub(crate) fn account_card(s: &Host, p: &Pal) -> El {
                     button(p, "leafbot-sign-out", t!("leafbot_sign_out"), Variant::GhostMuted, None, !busy).on_press(|s: &mut Host| s.leafbot_sign_out()),
                 ],
             ));
+            // The open server of another computer, when it is on no account yet.
+            let open = match &s.open {
+                Open::Remote(id) => s.servers.remotes.iter().find(|r| &r.id == id),
+                Open::Here | Open::Given => None,
+            };
+            let open_state = open.and_then(|r| leafbot_here::open_link(&r.id));
+            if let Some(remote) = open {
+                let link = |label: &str, enabled: bool| {
+                    button(p, "leafbot-link-open", label, Variant::Submit, None, enabled).on_press(|s: &mut Host| s.leafbot_link_open())
+                };
+                match &open_state {
+                    Some(OpenLink::Linkable) => rows.push(item(
+                        p,
+                        "leafbot-open",
+                        None,
+                        remote.name.clone(),
+                        Some(t!("leafbot_open_not_linked").into()),
+                        vec![link(t!("leafbot_link_open"), true)],
+                    )),
+                    Some(OpenLink::Linking) => rows.push(item(
+                        p,
+                        "leafbot-open",
+                        None,
+                        remote.name.clone(),
+                        Some(t!("leafbot_open_not_linked").into()),
+                        vec![link(t!("leafbot_linking_open"), false)],
+                    )),
+                    Some(OpenLink::Failed(why)) => {
+                        rows.push(item(p, "leafbot-open", None, remote.name.clone(), Some(t!("leafbot_open_not_linked").into()), vec![link(t!("leafbot_link_open"), true)]));
+                        rows.push(empty(p, "leafbot-open-failed", &t!("leafbot_link_open_failed", why = why)));
+                    }
+                    Some(OpenLink::Linked(_)) | None => {}
+                }
+            }
+            let open_id = match open_state {
+                Some(OpenLink::Linked(id)) => id,
+                _ => None,
+            };
             match &f.servers {
                 None if busy => rows.push(empty(p, "leafbot-loading", t!("leafbot_servers_loading"))),
                 None => {}
@@ -335,6 +380,9 @@ pub(crate) fn account_card(s: &Host, p: &Pal) -> El {
                         let control = if here.as_deref() == Some(server.id.as_str()) {
                             // This computer's own server, which the window opens without the relay.
                             tag(p, &format!("leafbot-here-{}", server.id), t!("leafbot_this_computer"))
+                        } else if open_id.as_deref() == Some(server.id.as_str()) {
+                            // The server the window has open, reached by its own address.
+                            tag(p, &format!("leafbot-open-{}", server.id), t!("leafbot_open_now"))
                         } else if leafbot_here::earlier_app(&server.id) {
                             // The earlier Leaf Bot app's server: listed, and left to that app, which opens it.
                             tag(p, &format!("leafbot-earlier-{}", server.id), t!("leafbot_earlier_app"))
