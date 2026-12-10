@@ -231,8 +231,12 @@ pub fn verdict(allow: &[String], ask: &[String], request: &PermissionRequest) ->
 
 /// The rule "always allow" keeps for a request, when one can be kept: the tool's name, or the very command shown,
 /// word for word. Its first words would be broader than what the person saw (`rm a.txt` would allow `rm -rf ~`), so
-/// a broader rule is only one the owner writes in the list themselves. A compound command gets none.
+/// a broader rule is only one the owner writes in the list themselves. A compound command gets none, and neither does a
+/// command's way out of the sandbox: its tool's name would let every command reach every host, and the card names one.
 pub fn remembered(request: &PermissionRequest) -> Option<String> {
+    if request.tool == "SandboxNetworkAccess" {
+        return None;
+    }
     if request.tool != SHELL {
         return parse_rule(&request.tool, true).ok().map(|r| r.text());
     }
@@ -698,6 +702,7 @@ mod tests {
         assert_eq!(remembered(&bash("")), None);
         assert_eq!(remembered(&tool("Edit")).as_deref(), Some("Edit"));
         assert_eq!(remembered(&tool("mcp__a__b")).as_deref(), Some("mcp__a__b"));
+        assert_eq!(remembered(&tool("SandboxNetworkAccess")), None, "one host shown would allow them all");
         assert_eq!(remembered(&tool("")), None);
     }
 

@@ -102,8 +102,8 @@ start.
 - A Claude bot's commands run in the operating system's sandbox again, as they did in the earlier Leaf Bot app: on a
   Mac and on a Linux host without Docker they may not read the home folder or the server's data, apart from the chat's
   own folders and the git settings, and they write only in those folders. A command may not ask to leave the sandbox,
-  and one that reaches a host is asked about first: a bot that asks first shows a card for it, one that only looks is
-  refused. Programs installed in the home folder and sign-ins kept there are out of reach of the commands. A Linux
+  and one that reaches a host is asked about first: a bot that asks first shows a card for it, with no "always"
+  answer since that would let every command reach every host, and one that only looks is refused. Programs installed in the home folder and sign-ins kept there are out of reach of the commands. A Linux
   host without Docker needs bubblewrap and socat; the Docker image keeps the container as the boundary
   (`LEAFBOT_CLAUDE_SANDBOX=false`).
 - A Claude bot's file tools stay in the chat's folders, its commands that wipe a disk or a home folder or stop the
