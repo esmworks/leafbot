@@ -90,6 +90,7 @@ pub mod routine_whatsapp;
 pub mod routines;
 pub mod run_place;
 pub mod runner;
+mod runner_watch;
 pub mod schedule;
 pub mod search;
 pub mod self_setup;
@@ -356,7 +357,7 @@ pub async fn serve_on(
     let _ = app.port.set(port);
     let _ = app.mcp_url.set(format!("http://127.0.0.1:{port}{}", mcp::PATH));
     let router = api::router(app.clone());
-    tokio::spawn(runner::answer_left_unanswered(app.clone()));
+    tokio::spawn(runner_watch::answer_left_unanswered(app.clone()));
     let scheduler = routines::spawn_scheduler(app.clone());
     let poller = access::spawn_poller(app.clone());
     let relay = relay_host::spawn(app.clone());

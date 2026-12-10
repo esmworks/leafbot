@@ -1,0 +1,134 @@
+//! What keeps a chat's runner from being left stuck or heavy: a turn that sends nothing for long is stopped, a runner
+//! that failed has its turn ended, words a stopped server left unanswered are answered when it starts, and agents
+//! left open without a turn are kept to a number.
+
+use crate::App;
+use crate::runner::{Command, Runners};
+use engine::End;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Agents open without a turn, at most: each holds a few hundred megabytes, and a server with many bots would keep
+/// one per chat talked in during the idle time.
+pub(crate) const IDLE_OPEN_MAX: usize = 6;
+
+/// How long a turn may send nothing before it is stopped: long past a slow answer, short of a turn left hung all
+/// night.
+pub(crate) const STALL: Duration = Duration::from_secs(15 * 60);
+
+impl Runners {
+    /// Notes whether `chat`'s agent is open with no turn; when a turn starts, closes the agent idle longest past the
+    /// limit.
+    pub(crate) async fn note_idle(&self, chat: &str, idle_open: bool) {
+        let release = {
+            let mut idle = self.idle.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if idle_open {
+                idle.entry(chat.to_owned()).or_insert_with(std::time::Instant::now);
+                None
+            } else {
+                idle.remove(chat);
+                let max = self.idle_open_max.load(std::sync::atomic::Ordering::Relaxed);
+                (idle.len() > max).then(|| idle.iter().min_by_key(|(_, since)| **since).map(|(c, _)| c.clone())).flatten()
+            }
+        };
+        if let Some(oldest) = release {
+            self.idle.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&oldest);
+            if let Some((tx, task)) = self.map.lock().await.get(&oldest)
+                && !task.is_finished()
+            {
+                let _ = tx.send(Command::Release);
+            }
+        }
+    }
+
+}
+
+/// How far back words a stopped server left unanswered are still answered when it starts again; older ones would
+/// come as a surprise.
+const UNANSWERED_FOR: i64 = 24 * 60 * 60 * 1000;
+
+/// Gives each chat what people wrote in it that the server had not answered when it stopped: the words waited behind
+/// a turn, and live only in the runner's queue. A paused bot keeps its words until it is resumed.
+pub(crate) async fn answer_left_unanswered(app: Arc<App>) {
+    let since = crate::now_ms() - UNANSWERED_FOR;
+    let chats: Vec<String> = match sqlx::query_scalar(
+        "SELECT c.id FROM chats c WHERE c.group_chat = 0 AND EXISTS (
+           SELECT 1 FROM messages m WHERE m.chat = c.id AND m.author_kind = 'person' AND m.created_at >= ?
+             AND m.created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = c.id AND author_kind != 'person' AND status != 'interrupted'), 0))",
+    )
+    .bind(since)
+    .fetch_all(&app.hub.read)
+    .await
+    {
+        Ok(chats) => chats,
+        Err(e) => return tracing::error!("cannot find the words left unanswered: {e:#}"),
+    };
+    for id in chats {
+        let Ok(Some(chat)) = app.hub.chat(&id).await else { continue };
+        if chat.bot.paused == Some(true) {
+            continue;
+        }
+        tracing::info!(chat = id, "answering what was written before the server stopped");
+        if let Err(e) = crate::api::hand_held_words(&app, &chat, since).await {
+            tracing::error!(chat = id, "cannot hand over the words left unanswered: {e:#}");
+        }
+    }
+}
+
+/// Runs a chat's runner, and ends the turn it ran if it panicked: the turn would show as running until the server
+/// started again, and the next message starts a runner anew.
+pub(crate) async fn supervised(app: Arc<App>, chat: String, run: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>) {
+    let Err(e) = tokio::spawn(run).await else { return };
+    if !e.is_panic() {
+        return;
+    }
+    tracing::error!(chat, "a chat's runner failed: {e}");
+    app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat);
+    if app.hub.running_turn(&chat).await.is_some()
+        && let Err(e) = app.hub.end_turn(&chat, &End::Failed("Something went wrong in the server, and the turn was stopped.".into())).await
+    {
+        tracing::error!(chat, "cannot end the turn of a runner that failed: {e:#}");
+    }
+}
+
+/// How long a turn may send nothing: longer while a tool call is open, since a command or a page may take a while.
+pub(crate) fn stall_limit(app: &App, tool_open: bool) -> Duration {
+    let base = Duration::from_secs(app.runners.stall_secs.load(std::sync::atomic::Ordering::Relaxed));
+    if tool_open { base * 4 } else { base }
+}
+
+/// `limit` in words for the person.
+pub(crate) fn how_long(limit: Duration) -> String {
+    match limit.as_secs() {
+        s if s >= 120 => format!("{} minutes", s / 60),
+        s => format!("{s} seconds"),
+    }
+}
+
+/// Whether the chat's turn waits on the person (a card to answer) or on another bot's answer.
+pub(crate) async fn waits_on_someone(app: &App, chat: &str) -> bool {
+    if app.runners.waits.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(chat) {
+        return true;
+    }
+    let pending: Result<Option<i64>, _> = sqlx::query_scalar("SELECT 1 FROM cards WHERE chat = ? AND state = 'pending' LIMIT 1").bind(chat).fetch_optional(&app.hub.read).await;
+    // When it cannot be told, the turn is given the benefit of the doubt.
+    pending.map_or(true, |p| p.is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn past_the_limit_the_agent_idle_longest_is_closed() {
+        let runners = Runners::new(std::sync::Weak::new());
+        runners.idle_open_max.store(1, std::sync::atomic::Ordering::Relaxed);
+        runners.note_idle("a", true).await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        runners.note_idle("b", true).await;
+        // Two idle are past one: the next turn to start closes the older.
+        runners.note_idle("c", false).await;
+        let idle: Vec<String> = runners.idle.lock().unwrap().keys().cloned().collect();
+        assert_eq!(idle, vec!["b".to_owned()]);
+    }
+}

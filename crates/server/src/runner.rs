@@ -5,7 +5,6 @@
 use crate::turn_trouble::Recovery;
 use crate::{App, EngineChoice, hub::ChatRow};
 use engine::{ChatSetup, Driver, End, Event};
-use std::time::Duration;
 use protocol::ToolStatus;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Weak};
@@ -47,6 +46,8 @@ pub enum Command {
     Continue,
     /// The bot changed (instructions, model): the agent is started again with them once no turn runs.
     Reload(Box<ChatRow>),
+    /// Too many agents sit open without a turn: this chat's closes, unless a turn runs; the next message starts it again.
+    Release,
     Close,
 }
 
@@ -119,7 +120,7 @@ pub enum Reply {
 
 /// What the tools need to know of a chat's running turn.
 #[derive(Debug, Clone)]
-struct TurnInfo {
+pub(crate) struct TurnInfo {
     depth: u32,
     /// A person's message started it, so a person reads the chat now (not another bot or a routine).
     person: bool,
@@ -140,20 +141,20 @@ type Handle = (mpsc::UnboundedSender<Command>, tokio::task::JoinHandle<()>);
 
 pub struct Runners {
     app: Weak<App>,
-    map: Mutex<HashMap<String, Handle>>,
-    turns: std::sync::Mutex<HashMap<String, TurnInfo>>,
+    pub(crate) map: Mutex<HashMap<String, Handle>>,
+    pub(crate) turns: std::sync::Mutex<HashMap<String, TurnInfo>>,
     /// Chats whose turn waits in `bot_ask` for another chat's answer.
-    waits: std::sync::Mutex<HashMap<String, String>>,
+    pub(crate) waits: std::sync::Mutex<HashMap<String, String>>,
     /// The AI accounts that hit a limit lately.
     pub resting: crate::turn_trouble::Resting,
     /// How long a turn may send nothing before it is taken as hung and stopped, in seconds; four times as long while
     /// a tool call is open. Tests make it short.
     pub stall_secs: std::sync::atomic::AtomicU64,
+    /// The chats whose agent is open with no turn running, and since when.
+    pub(crate) idle: std::sync::Mutex<HashMap<String, std::time::Instant>>,
+    /// How many agents may sit open without a turn before the one idle longest is closed. Tests make it small.
+    pub idle_open_max: std::sync::atomic::AtomicUsize,
 }
-
-/// How long a turn may send nothing before it is stopped: long past a slow answer, short of a turn left hung all
-/// night.
-const STALL: Duration = Duration::from_secs(15 * 60);
 
 /// Marks a chat's turn as waiting for another chat until dropped.
 pub struct Waiting<'a> {
@@ -180,7 +181,9 @@ impl Runners {
             turns: Default::default(),
             waits: Default::default(),
             resting: Default::default(),
-            stall_secs: STALL.as_secs().into(),
+            stall_secs: crate::runner_watch::STALL.as_secs().into(),
+            idle: Default::default(),
+            idle_open_max: crate::runner_watch::IDLE_OPEN_MAX.into(),
         }
     }
 
@@ -239,7 +242,7 @@ impl Runners {
         let (tx, rx) = mpsc::unbounded_channel();
         let _ = tx.send(cmd);
         let run = if chat.group { crate::group_chats::boxed_run(app.clone(), chat.clone(), rx) } else { boxed_run(app.clone(), chat.clone(), rx) };
-        let task = tokio::spawn(supervised(app, chat.id.clone(), run));
+        let task = tokio::spawn(crate::runner_watch::supervised(app, chat.id.clone(), run));
         map.insert(chat.id.clone(), (tx, task));
     }
 
@@ -289,54 +292,6 @@ pub(crate) struct McpKey<'a>(&'a App, String);
 impl Drop for McpKey<'_> {
     fn drop(&mut self) {
         self.0.mcp_keys.revoke(&self.1);
-    }
-}
-
-/// How far back words a stopped server left unanswered are still answered when it starts again; older ones would
-/// come as a surprise.
-const UNANSWERED_FOR: i64 = 24 * 60 * 60 * 1000;
-
-/// Gives each chat what people wrote in it that the server had not answered when it stopped: the words waited behind
-/// a turn, and live only in the runner's queue. A paused bot keeps its words until it is resumed.
-pub(crate) async fn answer_left_unanswered(app: Arc<App>) {
-    let since = crate::now_ms() - UNANSWERED_FOR;
-    let chats: Vec<String> = match sqlx::query_scalar(
-        "SELECT c.id FROM chats c WHERE c.group_chat = 0 AND EXISTS (
-           SELECT 1 FROM messages m WHERE m.chat = c.id AND m.author_kind = 'person' AND m.created_at >= ?
-             AND m.created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = c.id AND author_kind != 'person' AND status != 'interrupted'), 0))",
-    )
-    .bind(since)
-    .fetch_all(&app.hub.read)
-    .await
-    {
-        Ok(chats) => chats,
-        Err(e) => return tracing::error!("cannot find the words left unanswered: {e:#}"),
-    };
-    for id in chats {
-        let Ok(Some(chat)) = app.hub.chat(&id).await else { continue };
-        if chat.bot.paused == Some(true) {
-            continue;
-        }
-        tracing::info!(chat = id, "answering what was written before the server stopped");
-        if let Err(e) = crate::api::hand_held_words(&app, &chat, since).await {
-            tracing::error!(chat = id, "cannot hand over the words left unanswered: {e:#}");
-        }
-    }
-}
-
-/// Runs a chat's runner, and ends the turn it ran if it panicked: the turn would show as running until the server
-/// started again, and the next message starts a runner anew.
-async fn supervised(app: Arc<App>, chat: String, run: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>) {
-    let Err(e) = tokio::spawn(run).await else { return };
-    if !e.is_panic() {
-        return;
-    }
-    tracing::error!(chat, "a chat's runner failed: {e}");
-    app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat);
-    if app.hub.running_turn(&chat).await.is_some()
-        && let Err(e) = app.hub.end_turn(&chat, &End::Failed("Something went wrong in the server, and the turn was stopped.".into())).await
-    {
-        tracing::error!(chat, "cannot end the turn of a runner that failed: {e:#}");
     }
 }
 
@@ -441,6 +396,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
             }
         }
+        app.runners.note_idle(&chat.id, !running && driver.is_open()).await;
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(Command::Message(text)) => queue.push_back((text, Origin::Person)),
@@ -459,6 +415,12 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     }
                 }
                 Some(Command::Reload(changed)) => reload = Some(changed),
+                Some(Command::Release) => {
+                    if !running && driver.is_open() {
+                        tracing::info!(chat = chat.id, "closing an idle agent: too many are open");
+                        driver.close().await;
+                    }
+                }
                 Some(Command::Stop) => {
                     attempt.stopped |= running;
                     // The agent is refused what it waits to be allowed, so it is not left waiting on a card.
@@ -468,6 +430,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     }
                 }
                 Some(Command::Close) | None => {
+                    app.runners.note_idle(&chat.id, false).await;
                     driver.close().await;
                     if let Some(mut own) = parked.take() {
                         own.close().await;
@@ -608,15 +571,15 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     }
                 }
             }
-            _ = tokio::time::sleep_until(heard + stall_limit(&app, !open_tools.is_empty())), if running => {
+            _ = tokio::time::sleep_until(heard + crate::runner_watch::stall_limit(&app, !open_tools.is_empty())), if running => {
                 // Waiting on the person or on another bot is no hang.
-                if waits_on_someone(&app, &chat.id).await {
+                if crate::runner_watch::waits_on_someone(&app, &chat.id).await {
                     heard = tokio::time::Instant::now();
                     continue;
                 }
-                let limit = stall_limit(&app, !open_tools.is_empty());
+                let limit = crate::runner_watch::stall_limit(&app, !open_tools.is_empty());
                 tracing::warn!(chat = chat.id, "the agent sent nothing for {}s; stopping its turn", limit.as_secs());
-                let why = format!("The agent sent nothing for {}, so the turn was stopped. Send a message to carry on.", how_long(limit));
+                let why = format!("The agent sent nothing for {}, so the turn was stopped. Send a message to carry on.", crate::runner_watch::how_long(limit));
                 running = false;
                 app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat.id);
                 let message = apply(&app, fallback_row.as_ref().unwrap_or(&chat), Event::Ended(End::Failed(why))).await.flatten();
@@ -638,30 +601,6 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             }
         }
     }
-}
-
-/// How long a turn may send nothing: longer while a tool call is open, since a command or a page may take a while.
-fn stall_limit(app: &App, tool_open: bool) -> Duration {
-    let base = Duration::from_secs(app.runners.stall_secs.load(std::sync::atomic::Ordering::Relaxed));
-    if tool_open { base * 4 } else { base }
-}
-
-/// `limit` in words for the person.
-fn how_long(limit: Duration) -> String {
-    match limit.as_secs() {
-        s if s >= 120 => format!("{} minutes", s / 60),
-        s => format!("{s} seconds"),
-    }
-}
-
-/// Whether the chat's turn waits on the person (a card to answer) or on another bot's answer.
-async fn waits_on_someone(app: &App, chat: &str) -> bool {
-    if app.runners.waits.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(chat) {
-        return true;
-    }
-    let pending: Result<Option<i64>, _> = sqlx::query_scalar("SELECT 1 FROM cards WHERE chat = ? AND state = 'pending' LIMIT 1").bind(chat).fetch_optional(&app.hub.read).await;
-    // When it cannot be told, the turn is given the benefit of the doubt.
-    pending.map_or(true, |p| p.is_some())
 }
 
 /// The account a chat's Claude agent should run on now: the first of the bot's accounts that does not rest.
