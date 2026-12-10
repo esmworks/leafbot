@@ -222,6 +222,13 @@ async fn the_container_is_made_once_with_limits_and_nothing_of_the_host_and_comm
         .filter(|l| l.starts_with("run "))
         .collect();
     assert_eq!(made.len(), 1, "{:?}", fake.log());
+    // On a server elsewhere the computer's browser may leave through its owner's computer: the folder holding only that
+    // socket comes in read-only. Where the socket cannot be made, as under macOS's long temporary folders, there is none.
+    let exit = format!(
+        " -v {}:/run/orb-exit:ro -e ORB_EXIT_SOCKET=/run/orb-exit/sock",
+        dir.path().join("data").join("computer-exits").join(&bot).display()
+    );
+    let made = vec![made[0].replacen(&exit, "", 1)];
     // The server's own image is a desktop: it runs its own session, with room for a browser.
     let start = format!(
         "run -d --name openrustbot-{bot} --label openrustbot.bot={bot} --init --network bridge -v openrustbot-{bot}-home:/root --hostname computer --memory 4g --cpus 2 --pids-limit 4096 --shm-size 1g -e LANG="
@@ -242,7 +249,7 @@ async fn the_container_is_made_once_with_limits_and_nothing_of_the_host_and_comm
     assert_eq!(
         made[0].matches(" -v ").count(),
         1,
-        "the bot's own volume is the only mount"
+        "the bot's own volume is the only mount beside the way out"
     );
 
     // Later calls only exec: no other container is made and docker is not asked what exists. The first start also
