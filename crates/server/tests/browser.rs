@@ -76,6 +76,16 @@ async fn site() -> String {
             }),
         )
         .route(
+            "/clicks",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Clicks</title></head><body>
+                       <button id="b" oncontextmenu="event.preventDefault(); document.title = 'right'" ondblclick="document.title = 'double'"
+                         onclick="document.title = event.shiftKey ? 'shift' : 'plain'">Press me</button></body></html>"#,
+                )
+            }),
+        )
+        .route(
             "/sizes",
             get(|| async {
                 Html(
@@ -594,6 +604,18 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(!failed && ahead.contains("Title: Home page"), "{ahead}");
     let (failed, again) = call(&s, &key, "browser_back", json!({ "to": "reload" })).await;
     assert!(!failed && again.contains("Title: Home page"), "{again}");
+    // A click is a person's: the right button, twice, or with a key held.
+    let (failed, clicks) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/clicks") })).await;
+    assert!(!failed, "{clicks}");
+    let b = number_of(&clicks, "Press me");
+    for (how, title) in [(json!({}), "plain"), (json!({ "keys": ["shift"] }), "shift"), (json!({ "button": "right" }), "right"), (json!({ "double": true }), "double")] {
+        let mut args = how.clone();
+        args["n"] = json!(b);
+        let (failed, after) = call(&s, &key, "browser_click", args).await;
+        assert!(!failed && after.contains(&format!("Title: {title}")), "{how}: {after}");
+    }
+    let (failed, wrong) = call(&s, &key, "browser_click", json!({ "n": b, "keys": ["hyper"] })).await;
+    assert!(failed && wrong.contains("no \"hyper\" key"), "{wrong}");
     let (failed, _) = call(&s, &key, "browser_open", json!({ "url": base })).await;
     assert!(!failed);
     // The marks are dropped at a read: an old number that no longer exists is told, not clicked.

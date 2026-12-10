@@ -361,7 +361,7 @@ async fn upload(s: &mut Session, n: u64, files: &[String]) -> anyhow::Result<Str
         s.call("Page.setInterceptFileChooserDialog", json!({ "enabled": true })).await?;
         let caught = async {
             let at = aim(s, n).await?;
-            click(s, n, at).await?;
+            click(s, n, at, crate::browser_press::How::default()).await?;
             let end = Instant::now() + PICKER;
             while s.chooser.is_none() && Instant::now() < end {
                 s.pump(Duration::from_millis(50)).await?;

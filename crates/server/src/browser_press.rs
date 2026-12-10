@@ -33,7 +33,51 @@ pub(crate) async fn aim(s: &mut Session, n: u64) -> anyhow::Result<Option<(f64, 
 
 /// Presses element `n` at `at`, where [`aim`] found it. A press that reached something else did nothing; it is aimed
 /// and tried again, and fails, saying what took it, when it does not get through.
-pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>) -> anyhow::Result<()> {
+/// How a click presses: which button, how many times, with which keys held.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct How {
+    pub button: &'static str,
+    pub count: u8,
+    /// The keys held, as the browser counts them: Alt 1, Ctrl 2, Meta 4, Shift 8.
+    pub modifiers: i64,
+}
+
+impl Default for How {
+    fn default() -> Self {
+        How { button: "left", count: 1, modifiers: 0 }
+    }
+}
+
+impl How {
+    /// The click a tool call asks for: `button` (left, right, middle), `double`, and `keys` held (shift, ctrl,
+    /// alt, meta).
+    pub(crate) fn of(args: &serde_json::Value) -> anyhow::Result<How> {
+        let button = match args.get("button").and_then(serde_json::Value::as_str).unwrap_or("left") {
+            "left" => "left",
+            "right" => "right",
+            "middle" => "middle",
+            other => bail!("There is no {other:?} button; use left, right or middle."),
+        };
+        let count = if args.get("double").and_then(serde_json::Value::as_bool) == Some(true) { 2 } else { 1 };
+        let mut modifiers = 0;
+        for key in args.get("keys").and_then(serde_json::Value::as_array).into_iter().flatten() {
+            modifiers |= match key.as_str().unwrap_or("").to_lowercase().as_str() {
+                "alt" | "option" => 1,
+                "ctrl" | "control" => 2,
+                "meta" | "cmd" | "command" => 4,
+                "shift" => 8,
+                other => bail!("There is no {other:?} key to hold; use shift, ctrl, alt or meta."),
+            };
+        }
+        Ok(How { button, count, modifiers })
+    }
+
+    fn plain(&self) -> bool {
+        *self == How::default()
+    }
+}
+
+pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>, how: How) -> anyhow::Result<()> {
     let mut at = at;
     let mut took = String::new();
     for attempt in 0..TRIES {
@@ -41,6 +85,8 @@ pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>) -> an
             at = aim(s, n).await?;
         }
         let Some((x, y)) = at else {
+            // Drawn without a size: only a plain click can be given, from the page's side.
+            anyhow::ensure!(how.plain(), "Element {n} has no size on the page, so it can only be clicked plainly.");
             s.eval(&script(&format!("const e = find({n}); if (e) e.click();"))).await?;
             return Ok(());
         };
@@ -48,7 +94,7 @@ pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>) -> an
         if watching == "gone" {
             bail!("{}", gone(n));
         }
-        let pressed = press(s, x, y).await;
+        let pressed = press(s, x, y, how).await;
         // The press may have taken the page elsewhere, with what watched it: a page left was reached.
         let missed = s.eval("globalThis.orbPressed ? globalThis.orbPressed() : ''").await.unwrap_or_default();
         pressed?;
@@ -60,10 +106,15 @@ pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>) -> an
     bail!("Nothing was clicked: each press on element {n} went to {took} instead, which the page put over it. Call browser_read and close or move what is in the way first.")
 }
 
-async fn press(s: &mut Session, x: f64, y: f64) -> anyhow::Result<()> {
-    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y })).await?;
-    s.call("Input.dispatchMouseEvent", json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
-    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
+async fn press(s: &mut Session, x: f64, y: f64, how: How) -> anyhow::Result<()> {
+    let m = how.modifiers;
+    s.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y, "modifiers": m })).await?;
+    // A double click is two clicks, the second counted as the second, as a person's is.
+    for count in 1..=how.count {
+        let at = |kind: &str| json!({ "type": kind, "x": x, "y": y, "button": how.button, "clickCount": count, "modifiers": m });
+        s.call("Input.dispatchMouseEvent", at("mousePressed")).await?;
+        s.call("Input.dispatchMouseEvent", at("mouseReleased")).await?;
+    }
     Ok(())
 }
 

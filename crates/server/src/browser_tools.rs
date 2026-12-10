@@ -48,8 +48,19 @@ pub fn tools(local: bool) -> Vec<Tool> {
         },
         Tool {
             name: "browser_click",
-            description: "Click an element of the page by its number. Returns the page afterwards.",
-            input_schema: json!({ "type": "object", "properties": { "n": n.clone() }, "required": ["n"] }),
+            description: "Click an element of the page by its number, as a person does: a plain click unless you ask for \
+                          the right or middle button, a double click, or keys held (shift, ctrl, alt, meta). Returns \
+                          the page afterwards.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "n": n.clone(),
+                    "button": { "type": "string", "enum": ["left", "right", "middle"], "description": "The button (left)." },
+                    "double": { "type": "boolean", "description": "Click twice in a row (false)." },
+                    "keys": { "type": "array", "items": { "type": "string", "enum": ["shift", "ctrl", "alt", "meta"] }, "description": "Keys held while clicking." }
+                },
+                "required": ["n"]
+            }),
         },
         Tool {
             name: "browser_type",
@@ -188,10 +199,11 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
         "browser_read" => with_page(app, bot, async |s| page(s, true).await).await,
         "browser_click" => {
             let n = args["n"].as_u64().context("n is needed")?;
+            let how = crate::browser_press::How::of(args)?;
             with_page(app, bot, async |s| {
                 let at = crate::browser_press::aim(s, n).await?;
                 s.quiet().await?;
-                crate::browser_press::click(s, n, at).await?;
+                crate::browser_press::click(s, n, at, how).await?;
                 let loaded = s.settle(REACT).await?;
                 page(s, loaded).await
             })
