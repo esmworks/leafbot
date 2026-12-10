@@ -194,6 +194,21 @@ async fn site() -> String {
                 )
             }),
         )
+        // A page with a header of its own fixed across the top and a chat box opened over its corner.
+        .route(
+            "/boxes",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Group</title></head><body style="margin:0;height:3000px">
+                       <header style="position:fixed;top:0;left:0;width:100%;height:50px;background:#eee"><input placeholder="Search the site"></header>
+                       <p style="margin-top:80px">Join requests</p>
+                       <button>Approve</button>
+                       <div id="chat" style="position:fixed;right:10px;bottom:10px;width:330px;height:420px;background:white">New message
+                         <input placeholder="Write to someone"><button aria-label="Close chat" onclick="document.getElementById('chat').remove()">X</button></div>
+                       </body></html>"#,
+                )
+            }),
+        )
         .route(
             "/puzzle",
             get(|| async {
@@ -628,6 +643,32 @@ async fn a_click_lands_on_its_element_or_says_what_is_over_it_and_presses_nothin
     let (failed, reply) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Shy") })).await;
     assert!(failed && reply.contains("Nothing was clicked") && reply.contains("Tooltip"), "{reply}");
     assert_eq!(said().await, "Wide pressed");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_read_names_the_box_over_the_page_but_not_the_sites_own_header() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/boxes") })).await;
+    assert!(!failed, "{page}");
+    let start = page.find("Over the page now").unwrap_or_else(|| panic!("no box named in\n{page}"));
+    let note = &page[start..page.find("Page text:").unwrap()];
+    let close = number_of(&page, "Close chat");
+    assert!(note.contains("New message") && note.contains(&format!("[{close}]")), "{note}");
+    assert!(!note.contains("Search the site"), "the site's own header is no box in the way: {note}");
+
+    let (failed, page) = call(&s, &key, "browser_click", json!({ "n": close })).await;
+    assert!(!failed, "{page}");
+    assert!(!page.contains("Over the page now"), "{page}");
     s.shutdown().await;
 }
 

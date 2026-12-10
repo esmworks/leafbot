@@ -885,6 +885,11 @@ pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String
     let wall = crate::browser_check::wait_out(s).await?;
     let read = read_page(s).await?;
     let mut out = render(&read);
+    // What covers the page is said before its text, where the bot reads it before choosing what to press.
+    let over = crate::browser_layers::note(s).await;
+    if !over.is_empty() {
+        out = out.replacen("\n\nPage text:", &format!("\n\n{over}\n\nPage text:"), 1);
+    }
     if let Some(note) = crate::browser_check::note(&wall, s.desktop()) {
         out = format!("{note}\n\n{out}");
     }

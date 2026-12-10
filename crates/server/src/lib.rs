@@ -19,6 +19,7 @@ mod one_shot;
 pub mod browser;
 pub mod browser_check;
 mod browser_identity;
+mod browser_layers;
 mod browser_press;
 pub mod browser_requests;
 pub mod browser_steps;
