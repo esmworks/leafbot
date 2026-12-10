@@ -104,11 +104,6 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
     assert_eq!(status, 200, "{body}");
     let mut feed = s.connect(None).await;
 
-    // Before any login is kept, the bot is told to ask the person which account.
-    call(&s, &key, "browser_open", json!({ "url": base })).await.unwrap();
-    let (failed, said) = call(&s, &key, "browser_login", json!({})).await.unwrap();
-    assert!(!failed && said.contains("Ask the person in the chat which username or email"), "{said}");
-
     // The person keeps a login; what is listed never holds the password or the secret.
     let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
     let login = json!({ "site": base, "username": "ada@example.com", "password": "S3cret-Pass!", "totp": format!("otpauth://totp/Site:ada?secret={secret}"), "note": "Work account" });
@@ -186,9 +181,28 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
     let (_, listed) = s.http("GET", "/api/vault/logins", None, &[]).await;
     assert!(listed.contains("\"note\":\"Work account\""), "a new password keeps the person's note: {listed}");
 
+    // On a site with no login kept and no account named, the person is asked for the username on a card and then
+    // for the password on a masked one, without the bot asking in the chat first.
+    let other = base.replace("127.0.0.1", "localhost");
+    call(&s, &key, "browser_open", json!({ "url": other })).await.unwrap();
+    let asked = call(&s, &key, "browser_login", json!({}));
+    let card = asked_card(&mut feed).await;
+    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
+    assert!(!questions[0].secret && questions[0].question.contains("localhost"), "{questions:?}");
+    press(&s, &card, "answer", "carol@example.com").await;
+    let card = asked_card(&mut feed).await;
+    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
+    assert!(questions[0].secret && questions[0].question.contains("carol@example.com"), "{questions:?}");
+    press(&s, &card, "secret", "Carol-Pass-2").await;
+    let (failed, said) = asked.await.unwrap();
+    assert!(!failed && said.contains("The username carol@example.com and its password were typed"), "{said}");
+    assert!(!said.contains("Carol-Pass"), "{said}");
+    assert_eq!(seen.lock().unwrap()[5]["pw"], "Carol-Pass-2");
+    assert_eq!(seen.lock().unwrap()[5]["email"], "carol@example.com");
+
     // Nothing typed is kept in plain anywhere in the database.
     let cards: String = sqlx::query_scalar("SELECT group_concat(coalesce(answer, ''), ' ') FROM cards").fetch_one(&s.app.hub.read).await.unwrap();
-    assert!(!cards.contains("Bob-Pass") && !cards.contains("Fresh-Pass"), "{cards}");
+    assert!(!cards.contains("Bob-Pass") && !cards.contains("Fresh-Pass") && !cards.contains("Carol-Pass"), "{cards}");
     let sealed: Vec<Vec<u8>> = sqlx::query_scalar("SELECT secret FROM vault_logins").fetch_all(&s.app.hub.read).await.unwrap();
     assert!(sealed.iter().all(|b| !String::from_utf8_lossy(b).contains("Pass")));
     s.shutdown().await;
