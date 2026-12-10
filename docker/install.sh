@@ -82,7 +82,7 @@ Seçenekler:
   --version ETİKET  Sunucu imajının etiketi (varsayılan: latest)
   --no-web       Caddy'siz kurar; sunucu yalnızca makinenin loopback adresinde dinler
   --web          Caddy'yi açar
-  --computer     Botların bilgisayarını açar (4 GB bellekten başlayarak kendiliğinden açılır)
+  --computer     Botların bilgisayarını açar (8 GB bellekten başlayarak kendiliğinden açılır)
   --no-computer  Botların bilgisayarını kapatır; botlar sunucunun tarayıcısıyla gezinir
   --dir KLASÖR   Kurulum klasörü (varsayılan: /opt/openrustbot); bir makinede bir kurulum olur
   --yes          Soru sormaz
@@ -111,7 +111,7 @@ Options:
   --version TAG  The server image's tag (default: latest)
   --no-web       Installs without Caddy; the server listens on the machine's loopback only
   --web          Turns Caddy on
-  --computer     Turns the bots' computers on (on by itself from 4 GB of memory)
+  --computer     Turns the bots' computers on (on by themselves from 8 GB of memory)
   --no-computer  Turns the bots' computers off; bots browse with the server's browser
   --dir FOLDER   The installation folder (default: /opt/openrustbot); a machine holds one installation
   --yes          Asks nothing
@@ -453,7 +453,8 @@ EOF
 
 # The bots' computers (docker/computer.Dockerfile): a Linux desktop with a browser for each bot, every one in a
 # bubblewrap sandbox of its own inside one unprivileged container. --computer and --no-computer choose, and the choice
-# is kept for updates; without one a new installation has them where the machine has the memory for a few desktops.
+# is kept for updates; without one they run where the machine has 8 GB, which leaves room for a few desktops beside
+# the server, so a smaller server does not take on a large image and a new container at an update nobody chose.
 # Whatever this host lacks for them leaves the server installed without them, its bots browsing with the server's own
 # Chromium, and says what to change: the next install or update tries again.
 prepare_computer() {
@@ -465,17 +466,20 @@ prepare_computer() {
   want=$chosen
   if [ -z "$want" ]; then
     want=0
-    [ "${mem_mb:-0}" -lt 3600 ] || want=1
+    [ "${mem_mb:-0}" -lt 7400 ] || want=1
   fi
   # Whether this install set them up, which the compose file is written from.
   set_env LEAFBOT_COMPUTER_RUNS 0
   if [ "$want" != 1 ]; then
     [ -n "$chosen" ] ||
-      say "Botların bilgisayarı kapalı (${mem_mb} MB bellek; 4 GB'tan başlayarak açılır). Açmak için: sudo leafbot update --computer" \
-        "The bots' computers are off (${mem_mb} MB of memory; on from 4 GB). To turn them on: sudo leafbot update --computer"
+      say "Botların bilgisayarı kapalı (${mem_mb} MB bellek; 8 GB'tan başlayarak kendiliğinden açılır). Açmak için: sudo leafbot update --computer" \
+        "The bots' computers are off (${mem_mb} MB of memory; on by themselves from 8 GB). To turn them on: sudo leafbot update --computer"
     return 0
   fi
   step "Botların bilgisayarı hazırlanıyor" "Preparing the bots' computers"
+  [ "${mem_mb:-0}" -ge 3600 ] ||
+    warn "${mem_mb} MB bellek: botların bilgisayarı en az 2 GB alır, sunucuya az yer kalır; 8 GB önerilir." \
+      "${mem_mb} MB of memory: the bots' computers take at least 2 GB, which leaves the server little; 8 GB is recommended."
   computer_host_ready || return 0
   local tag image box
   tag=${VERSION:-$(get_env LEAFBOT_VERSION)}
@@ -698,7 +702,17 @@ start_containers() {
       "Could not pull $IMAGE_REPO:$(get_env LEAFBOT_VERSION). The image may not be published or not public."
   # A Caddy left from an install that had one goes when this one has none.
   [ "$EDGE" = caddy ] || [ -z "$(own_container caddy)" ] || docker rm -f "$(own_container caddy)" >/dev/null
-  compose up -d --remove-orphans
+  if ! compose up -d --remove-orphans; then
+    [ "$(get_env LEAFBOT_COMPUTER_RUNS)" = 1 ] ||
+      die "Kapsayıcılar başlatılamadı (nedeni yukarıda)." "The containers could not be started (see above)."
+    # Docker can refuse the computer service's limits on a host the checks above let through: the server comes up
+    # without it rather than not at all.
+    warn "Botların bilgisayarı başlatılamadı (nedeni yukarıda); sunucu onsuz başlatılıyor." \
+      "The bots' computers could not be started (see above); starting the server without them."
+    set_env LEAFBOT_COMPUTER_RUNS 0
+    write_files
+    compose up -d --remove-orphans
+  fi
 }
 
 # Whether the server answers within TRIES two-second tries (three minutes by default).

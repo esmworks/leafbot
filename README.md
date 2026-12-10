@@ -15,7 +15,7 @@ on the machine's loopback only. Everything goes in `/opt/openrustbot` (`.env`, `
 script) and the `openrustbot-data` volume; running the command again updates it and keeps both. When another program
 already holds ports 80 and 443, it installs without Caddy and says so (`--no-web` makes that choice by hand).
 
-On a machine with 4 GB of memory or more it also runs the bots' computers (see below), from
+On a machine with 8 GB of memory or more it also runs the bots' computers (see below), from
 `ghcr.io/esmworks/openrustbot-computer`: it checks that the kernel lets the sandboxes open user namespaces and has
 `/dev/net/tun`, loads the `leafbot-userns` AppArmor profile where Ubuntu needs it, and gives the computers half of the
 memory left after a gigabyte, a gigabyte for each desktop. `--computer` and `--no-computer` choose by hand, and the
