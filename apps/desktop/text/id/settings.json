@@ -101,7 +101,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "Alamat atau tautan pemasangan",
   "settings_server_asking": "Menanyakan ke server…",
-  "settings_server_given_hint": "Diberikan lewat OPENRUSTBOT_URL saat mulai; tidak disimpan dalam daftar.",
+  "settings_server_given_hint": "Diberikan lewat LEAFBOT_URL saat mulai; tidak disimpan dalam daftar.",
   "settings_server_here_hint": "Berjalan di komputer ini; tidak perlu kunci atau internet.",
   "settings_server_key_field": "Kunci akses (tidak perlu dengan tautan pemasangan)",
   "settings_server_new": "Tambah server",

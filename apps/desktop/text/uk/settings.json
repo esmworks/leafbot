@@ -104,7 +104,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "Адреса або посилання для сполучення",
   "settings_server_asking": "Запит до сервера…",
-  "settings_server_given_hint": "Задано через OPENRUSTBOT_URL під час запуску; у списку не зберігається.",
+  "settings_server_given_hint": "Задано через LEAFBOT_URL під час запуску; у списку не зберігається.",
   "settings_server_here_hint": "Працює на цьому комп’ютері; ключ та інтернет не потрібні.",
   "settings_server_key_field": "Ключ доступу (з посиланням для сполучення не потрібен)",
   "settings_server_new": "Додати сервер",

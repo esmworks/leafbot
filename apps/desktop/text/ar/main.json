@@ -26,7 +26,7 @@
   "main_new_messages.other": "{{count}} رسالة جديدة",
   "main_new_messages.two": "{{count}} رسالتان جديدتان",
   "main_new_messages.zero": "{{count}} رسالة جديدة",
-  "main_no_access_key": "لم يُعثر على مفتاح وصول: اضبط OPENRUSTBOT_ACCESS_KEY أو OPENRUSTBOT_DATA_DIR.",
+  "main_no_access_key": "لم يُعثر على مفتاح وصول: اضبط LEAFBOT_ACCESS_KEY أو LEAFBOT_DATA_DIR.",
   "main_notice_continued": "تمت المتابعة",
   "main_notice_new_reply": "رد جديد",
   "main_retry": "أعد المحاولة",

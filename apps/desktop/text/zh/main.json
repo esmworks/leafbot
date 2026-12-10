@@ -21,7 +21,7 @@
   "main_message_plain": "写消息",
   "main_message_secret": "输入保密的回答：它不会被保存，只会发送给机器人。",
   "main_new_messages.other": "{{count}} 条新消息",
-  "main_no_access_key": "未找到访问密钥：请设置 OPENRUSTBOT_ACCESS_KEY 或 OPENRUSTBOT_DATA_DIR。",
+  "main_no_access_key": "未找到访问密钥：请设置 LEAFBOT_ACCESS_KEY 或 LEAFBOT_DATA_DIR。",
   "main_notice_continued": "已继续",
   "main_notice_new_reply": "新回复",
   "main_retry": "重试",

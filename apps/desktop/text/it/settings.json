@@ -102,7 +102,7 @@
   "settings_send_mod": "⌘ / Ctrl + Invio",
   "settings_server_address_field": "Indirizzo o link di abbinamento",
   "settings_server_asking": "Interrogo il server…",
-  "settings_server_given_hint": "Fornito con OPENRUSTBOT_URL all’avvio; non è conservato nell’elenco.",
+  "settings_server_given_hint": "Fornito con LEAFBOT_URL all’avvio; non è conservato nell’elenco.",
   "settings_server_here_hint": "Gira su questo computer; non servono chiave né internet.",
   "settings_server_key_field": "Chiave di accesso (non serve con un link di abbinamento)",
   "settings_server_new": "Aggiungi server",

@@ -102,7 +102,7 @@
   "settings_send_mod": "⌘ / Strg + Enter",
   "settings_server_address_field": "Adresse oder Kopplungslink",
   "settings_server_asking": "Der Server wird gefragt…",
-  "settings_server_given_hint": "Beim Start mit OPENRUSTBOT_URL angegeben; wird nicht in der Liste gespeichert.",
+  "settings_server_given_hint": "Beim Start mit LEAFBOT_URL angegeben; wird nicht in der Liste gespeichert.",
   "settings_server_here_hint": "Läuft auf diesem Computer; kein Schlüssel und kein Internet nötig.",
   "settings_server_key_field": "Zugriffsschlüssel (mit Kopplungslink nicht nötig)",
   "settings_server_new": "Server hinzufügen",

@@ -22,7 +22,7 @@
   "main_message_secret": "Tippe die geheime Antwort: Sie wird nicht gespeichert, sondern geht nur an den Bot.",
   "main_new_messages.one": "{{count}} neue Nachricht",
   "main_new_messages.other": "{{count}} neue Nachrichten",
-  "main_no_access_key": "Kein Zugriffsschlüssel gefunden: Setze OPENRUSTBOT_ACCESS_KEY oder OPENRUSTBOT_DATA_DIR.",
+  "main_no_access_key": "Kein Zugriffsschlüssel gefunden: Setze LEAFBOT_ACCESS_KEY oder LEAFBOT_DATA_DIR.",
   "main_notice_continued": "Fortgesetzt",
   "main_notice_new_reply": "Neue Antwort",
   "main_retry": "Erneut versuchen",

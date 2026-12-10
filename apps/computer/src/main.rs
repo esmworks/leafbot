@@ -11,6 +11,8 @@ mod wire;
 use std::path::PathBuf;
 
 fn main() {
+    // SAFETY: first thing, before the runtime starts a thread.
+    unsafe { adopt_earlier_names() };
     let mut all = std::env::args();
     let called = all.next().unwrap_or_default();
     let rest: Vec<String> = all.collect();
@@ -42,4 +44,23 @@ fn main() {
         2
     };
     std::process::exit(code);
+}
+
+/// Sets `LEAFBOT_X` from `OPENRUSTBOT_X` wherever only the earlier name is given: the settings had those names before
+/// the product was named Leaf Bot, and a compose file written then still gives them. The server does the same
+/// (`protocol::env`); this program keeps its few dependencies and has its own copy.
+///
+/// # Safety
+///
+/// Changes the process's environment: only before any other thread exists.
+unsafe fn adopt_earlier_names() {
+    let vars: Vec<_> = std::env::vars_os().collect();
+    for (name, value) in &vars {
+        let Some(rest) = name.to_str().and_then(|n| n.strip_prefix("OPENRUSTBOT_")) else { continue };
+        let new = format!("LEAFBOT_{rest}");
+        if std::env::var_os(&new).is_none() {
+            // SAFETY: the caller runs this before any other thread exists.
+            unsafe { std::env::set_var(new, value) };
+        }
+    }
 }

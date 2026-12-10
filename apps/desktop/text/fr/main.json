@@ -22,7 +22,7 @@
   "main_message_secret": "Saisissez la réponse secrète : elle n’est pas enregistrée, elle ne va qu’au bot.",
   "main_new_messages.one": "{{count}} nouveau message",
   "main_new_messages.other": "{{count}} nouveaux messages",
-  "main_no_access_key": "Aucune clé d’accès trouvée : définissez OPENRUSTBOT_ACCESS_KEY ou OPENRUSTBOT_DATA_DIR.",
+  "main_no_access_key": "Aucune clé d’accès trouvée : définissez LEAFBOT_ACCESS_KEY ou LEAFBOT_DATA_DIR.",
   "main_notice_continued": "Repris",
   "main_notice_new_reply": "Nouvelle réponse",
   "main_retry": "Réessayer",

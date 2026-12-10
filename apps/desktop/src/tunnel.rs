@@ -22,9 +22,9 @@ fn runtime() -> Result<&'static tokio::runtime::Runtime, String> {
 /// The tunnel kept now, and the account server it goes to.
 static KEPT: Mutex<Option<(String, Kept)>> = Mutex::new(None);
 
-/// The relay; `OPENRUSTBOT_RELAY_URL` points a development build at another.
+/// The relay; `LEAFBOT_RELAY_URL` points a development build at another.
 fn relay_url() -> String {
-    std::env::var("OPENRUSTBOT_RELAY_URL").unwrap_or_else(|_| relay::signal::DEFAULT_RELAY.to_owned())
+    std::env::var("LEAFBOT_RELAY_URL").unwrap_or_else(|_| relay::signal::DEFAULT_RELAY.to_owned())
 }
 
 /// Opens a tunnel to the account's server `server`, or takes the one already up to it; where requests go once it

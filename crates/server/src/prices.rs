@@ -240,11 +240,11 @@ fn write_atomic(out: &Path, text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Keeps the list fresh: fetches it when the kept one is older than a day, then once a day. `OPENRUSTBOT_PRICES_URL`
+/// Keeps the list fresh: fetches it when the kept one is older than a day, then once a day. `LEAFBOT_PRICES_URL`
 /// names another list (a mirror); set to `off`, nothing is fetched and the embedded list is used.
 pub fn spawn_refresh(app: Arc<crate::App>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let from = std::env::var("OPENRUSTBOT_PRICES_URL").unwrap_or_else(|_| SOURCE.to_owned());
+        let from = std::env::var("LEAFBOT_PRICES_URL").unwrap_or_else(|_| SOURCE.to_owned());
         if from.trim() == "off" || from.trim().is_empty() {
             return;
         }

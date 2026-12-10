@@ -61,7 +61,7 @@ async fn ask(door: &std::path::Path, computer: &str) -> (String, UnixStream) {
 async fn a_bots_computer_reaches_the_web_through_its_owners_computer_once_it_is_offered() {
     let dir = tempfile::tempdir().unwrap();
     // The server opens its door beside the computer service's socket; this test is the only one in its process.
-    unsafe { std::env::set_var("OPENRUSTBOT_COMPUTER_SOCKET", dir.path().join("sock")) };
+    unsafe { std::env::set_var("LEAFBOT_COMPUTER_SOCKET", dir.path().join("sock")) };
     let door = dir.path().join("egress");
     let app = server::open(config(&dir.path().join("data"))).await.unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

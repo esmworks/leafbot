@@ -1826,6 +1826,7 @@ pub fn schema() -> serde_json::Value {
 }
 
 pub mod account;
+pub mod env;
 pub mod ai_account;
 pub mod computer;
 pub mod contacts;

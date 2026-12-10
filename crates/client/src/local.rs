@@ -11,7 +11,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// What the server is told so it marks itself as the desktop's (`server::STARTED_BY_DESKTOP`).
-const STARTED_BY_DESKTOP: &str = "OPENRUSTBOT_STARTED_BY_DESKTOP";
+const STARTED_BY_DESKTOP: &str = "LEAFBOT_STARTED_BY_DESKTOP";
+/// The same under its name from before the product was named Leaf Bot, which a server built then reads.
+const STARTED_BY_DESKTOP_EARLIER: &str = "OPENRUSTBOT_STARTED_BY_DESKTOP";
 
 /// How long a starting server has to answer.
 pub const START_WAIT: Duration = Duration::from_secs(30);
@@ -186,6 +188,7 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
         .args(["--listen", "127.0.0.1:0"])
         .args(extra)
         .env(STARTED_BY_DESKTOP, "1")
+        .env(STARTED_BY_DESKTOP_EARLIER, "1")
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -246,9 +249,9 @@ pub fn default_data_dir() -> PathBuf {
     }
 }
 
-/// The server executable: `OPENRUSTBOT_SERVER_BIN`, else `openrustbot-server` next to this program.
+/// The server executable: `LEAFBOT_SERVER_BIN`, else `openrustbot-server` next to this program.
 pub fn server_bin() -> PathBuf {
-    if let Some(bin) = std::env::var_os("OPENRUSTBOT_SERVER_BIN") {
+    if let Some(bin) = std::env::var_os("LEAFBOT_SERVER_BIN") {
         return bin.into();
     }
     let me = std::env::current_exe().unwrap_or_default();

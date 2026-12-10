@@ -106,7 +106,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "العنوان أو رابط الاقتران",
   "settings_server_asking": "جارٍ سؤال الخادم…",
-  "settings_server_given_hint": "مُعطى بـ OPENRUSTBOT_URL عند البدء؛ ولا يُحفظ في القائمة.",
+  "settings_server_given_hint": "مُعطى بـ LEAFBOT_URL عند البدء؛ ولا يُحفظ في القائمة.",
   "settings_server_here_hint": "يعمل على هذا الحاسوب؛ بلا حاجة إلى مفتاح أو إنترنت.",
   "settings_server_key_field": "مفتاح الوصول (لا حاجة إليه مع رابط الاقتران)",
   "settings_server_new": "إضافة خادم",

@@ -102,7 +102,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "Endereço ou link de pareamento",
   "settings_server_asking": "Consultando o servidor…",
-  "settings_server_given_hint": "Informado com OPENRUSTBOT_URL na inicialização; não fica guardado na lista.",
+  "settings_server_given_hint": "Informado com LEAFBOT_URL na inicialização; não fica guardado na lista.",
   "settings_server_here_hint": "Roda neste computador; não precisa de chave nem de internet.",
   "settings_server_key_field": "Chave de acesso (não é necessária com um link de pareamento)",
   "settings_server_new": "Adicionar servidor",

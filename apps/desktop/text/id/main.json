@@ -21,7 +21,7 @@
   "main_message_plain": "Tulis pesan",
   "main_message_secret": "Ketik jawaban rahasia: tidak disimpan, hanya dikirim ke bot.",
   "main_new_messages.other": "{{count}} pesan baru",
-  "main_no_access_key": "Kunci akses tidak ditemukan: atur OPENRUSTBOT_ACCESS_KEY atau OPENRUSTBOT_DATA_DIR.",
+  "main_no_access_key": "Kunci akses tidak ditemukan: atur LEAFBOT_ACCESS_KEY atau LEAFBOT_DATA_DIR.",
   "main_notice_continued": "Dilanjutkan",
   "main_notice_new_reply": "Balasan baru",
   "main_retry": "Coba lagi",

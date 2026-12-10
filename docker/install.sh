@@ -28,8 +28,8 @@ set -euo pipefail
 
 # Where the script and the server come from. Kept as single settings, so moving either to another address is a
 # change of one line.
-SCRIPT_URL=${OPENRUSTBOT_SCRIPT_URL:-https://leafbot.app/install.sh}
-IMAGE_REPO=${OPENRUSTBOT_IMAGE_REPO:-ghcr.io/esmworks/openrustbot-server}
+SCRIPT_URL=${LEAFBOT_SCRIPT_URL:-https://leafbot.app/install.sh}
+IMAGE_REPO=${LEAFBOT_IMAGE_REPO:-ghcr.io/esmworks/openrustbot-server}
 # Caddy pinned by digest: an image swapped under the tag cannot change what runs in front of the server.
 CADDY_IMAGE=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
@@ -157,12 +157,28 @@ parse_args() {
 
 ENV_FILE() { printf '%s/.env' "$DIR"; }
 
-# The last value of KEY in the env file, or nothing.
+# The last value of KEY in the env file, or nothing. An installation made before the product was named Leaf Bot keeps
+# its settings as OPENRUSTBOT_* until its next install or update renames them (`rename_earlier_settings`), so the
+# earlier name is read when the new one is not there.
 get_env() {
-  local file
+  local file value
   file=$(ENV_FILE)
   [ -f "$file" ] || return 0
-  sed -n "s/^$1=//p" "$file" | tail -n 1
+  value=$(sed -n "s/^$1=//p" "$file" | tail -n 1)
+  [ -n "$value" ] || [ "${1#LEAFBOT_}" = "$1" ] || value=$(sed -n "s/^OPENRUSTBOT_${1#LEAFBOT_}=//p" "$file" | tail -n 1)
+  printf '%s' "$value"
+}
+
+# Renames OPENRUSTBOT_* settings in the env file to LEAFBOT_*, the names the compose file written beside it reads.
+# Only done as that file is written again: until then the one written before still reads the earlier names.
+rename_earlier_settings() {
+  local file tmp
+  file=$(ENV_FILE)
+  [ -f "$file" ] && grep -q '^OPENRUSTBOT_' "$file" || return 0
+  tmp=$(mktemp "$DIR/.env.XXXXXX")
+  sed 's/^OPENRUSTBOT_/LEAFBOT_/' "$file" >"$tmp"
+  chmod 600 "$tmp"
+  mv "$tmp" "$file"
 }
 
 # Replaces KEY's line in the env file, or appends it. The file may come to hold secrets, so it stays 0600.
@@ -194,7 +210,7 @@ require_installed() {
 
 compose() {
   local profiles=()
-  [ "$(get_env OPENRUSTBOT_EDGE)" != caddy ] || profiles=(--profile caddy)
+  [ "$(get_env LEAFBOT_EDGE)" != caddy ] || profiles=(--profile caddy)
   docker compose --project-directory "$DIR" -f "$DIR/compose.yaml" --env-file "$(ENV_FILE)" "${profiles[@]}" "$@"
 }
 
@@ -330,7 +346,7 @@ web_ports_free() {
 # EDGE=none: the server on the loopback only, beside a program that already holds 80 and 443. Saved, so an update
 # keeps it.
 choose_edge() {
-  EDGE=$(get_env OPENRUSTBOT_EDGE)
+  EDGE=$(get_env LEAFBOT_EDGE)
   case $EDGE in caddy | none) ;; *) EDGE= ;; esac
   [ -z "$WEB" ] || EDGE=$WEB
   if [ -z "$EDGE" ]; then
@@ -354,7 +370,7 @@ choose_edge() {
 
 choose_domain() {
   # An installed server keeps the address its apps and pairing links already use.
-  DOMAIN=${DOMAIN:-$(get_env OPENRUSTBOT_DOMAIN)}
+  DOMAIN=${DOMAIN:-$(get_env LEAFBOT_DOMAIN)}
   [ "$EDGE" = caddy ] || { [ -z "$DOMAIN" ] || normalize_domain; return 0; }
   local ip
   ip=$(public_ipv4 || true)
@@ -389,7 +405,7 @@ normalize_domain() {
 # second program on the machine that holds 7420 does not stop the install.
 server_port() {
   local port
-  port=$(get_env OPENRUSTBOT_PORT)
+  port=$(get_env LEAFBOT_PORT)
   if [ -z "$port" ]; then
     port=7420
     if [ -z "$(own_container openrustbot)" ]; then
@@ -427,24 +443,27 @@ write_files() {
   step "Ayarlar yazılıyor ($DIR)" "Writing the settings ($DIR)"
   local port tag
   port=$(server_port)
-  tag=${VERSION:-$(get_env OPENRUSTBOT_VERSION)}
+  tag=${VERSION:-$(get_env LEAFBOT_VERSION)}
   tag=${tag:-latest}
-  set_env OPENRUSTBOT_EDGE "$EDGE"
-  set_env OPENRUSTBOT_PORT "$port"
-  set_env OPENRUSTBOT_VERSION "$tag"
-  set_env OPENRUSTBOT_DOMAIN "$DOMAIN"
-  set_env OPENRUSTBOT_INSTALL_LANG "$UI"
+  rename_earlier_settings
+  set_env LEAFBOT_EDGE "$EDGE"
+  set_env LEAFBOT_PORT "$port"
+  set_env LEAFBOT_VERSION "$tag"
+  set_env LEAFBOT_DOMAIN "$DOMAIN"
+  set_env LEAFBOT_INSTALL_LANG "$UI"
 
   # The server takes requests for its public name only, and puts that address in the pairing links phones scan.
   # Left out without a name: an empty value would be read as a name. The image sets everything else.
   local environment=''
-  [ -z "$DOMAIN" ] || environment=$'    environment:\n      OPENRUSTBOT_PUBLIC_URL: https://${OPENRUSTBOT_DOMAIN}\n'
+  # Given under its earlier name as well, for an image from before the product was named Leaf Bot: a tag pinned with
+  # --version, or `latest` while the image of the newest script is still being built.
+  [ -z "$DOMAIN" ] || environment=$'    environment:\n      LEAFBOT_PUBLIC_URL: https://${LEAFBOT_DOMAIN}\n      OPENRUSTBOT_PUBLIC_URL: https://${LEAFBOT_DOMAIN}\n'
   cat >"$DIR/compose.yaml" <<EOF
 # Written by install.sh at every install and update; changes here are lost. Settings go in .env.
 name: openrustbot
 services:
   openrustbot:
-    image: $IMAGE_REPO:\${OPENRUSTBOT_VERSION:-latest}
+    image: $IMAGE_REPO:\${LEAFBOT_VERSION:-latest}
     pull_policy: always
     restart: unless-stopped
     security_opt:
@@ -453,7 +472,7 @@ services:
 ${environment}    # The loopback only: Caddy (or the machine's own proxy) brings the internet to it, so the server's plain HTTP
     # never faces the internet.
     ports:
-      - "127.0.0.1:\${OPENRUSTBOT_PORT:-7420}:7420"
+      - "127.0.0.1:\${LEAFBOT_PORT:-7420}:7420"
     volumes:
       - openrustbot-data:/data
 
@@ -464,8 +483,8 @@ ${environment}    # The loopback only: Caddy (or the machine's own proxy) brings
     # On the host's network, so it reaches the server's loopback port and sees the visitors' own addresses.
     network_mode: host
     environment:
-      OPENRUSTBOT_DOMAIN: \${OPENRUSTBOT_DOMAIN:-}
-      OPENRUSTBOT_PORT: \${OPENRUSTBOT_PORT:-7420}
+      LEAFBOT_DOMAIN: \${LEAFBOT_DOMAIN:-}
+      LEAFBOT_PORT: \${LEAFBOT_PORT:-7420}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -493,11 +512,11 @@ EOF
 	admin off
 }
 
-{$OPENRUSTBOT_DOMAIN} {
+{$LEAFBOT_DOMAIN} {
 	# Browsers that have once opened the site go straight to HTTPS from then on, so a network in the middle
 	# cannot keep them on plain HTTP and read the session.
 	header >Strict-Transport-Security "max-age=31536000"
-	reverse_proxy 127.0.0.1:{$OPENRUSTBOT_PORT:7420}
+	reverse_proxy 127.0.0.1:{$LEAFBOT_PORT:7420}
 }
 EOF
 }
@@ -505,8 +524,8 @@ EOF
 start_containers() {
   step "Sunucu imajı indiriliyor ve başlatılıyor" "Pulling the server image and starting it"
   compose pull --quiet ||
-    die "$IMAGE_REPO:$(get_env OPENRUSTBOT_VERSION) indirilemedi. İmaj yayınlanmamış ya da herkese açık değil olabilir." \
-      "Could not pull $IMAGE_REPO:$(get_env OPENRUSTBOT_VERSION). The image may not be published or not public."
+    die "$IMAGE_REPO:$(get_env LEAFBOT_VERSION) indirilemedi. İmaj yayınlanmamış ya da herkese açık değil olabilir." \
+      "Could not pull $IMAGE_REPO:$(get_env LEAFBOT_VERSION). The image may not be published or not public."
   # A Caddy left from an install that had one goes when this one has none.
   [ "$EDGE" = caddy ] || [ -z "$(own_container caddy)" ] || docker rm -f "$(own_container caddy)" >/dev/null
   compose up -d --remove-orphans
@@ -515,7 +534,7 @@ start_containers() {
 # Whether the server answers within TRIES two-second tries (three minutes by default).
 wait_healthy() {
   local tries=${1:-90} port
-  port=$(get_env OPENRUSTBOT_PORT)
+  port=$(get_env LEAFBOT_PORT)
   step "Sunucunun yanıt vermesi bekleniyor" "Waiting for the server to answer"
   for _ in $(seq "$tries"); do
     if curl -fsS -o /dev/null "http://127.0.0.1:${port:-7420}/api/health"; then
@@ -547,7 +566,14 @@ redeem_code() {
   local container
   container=$(server_container)
   [ -n "$container" ] || return 1
-  OPENRUSTBOT_LINK_TOKEN=$1 docker exec -e OPENRUSTBOT_LINK_TOKEN "$container" openrustbot-server link
+  # An image from before the product was named Leaf Bot has the server under its earlier name, and reads the code
+  # under the earlier name too; docker answers 126 or 127 when the program is not there.
+  local status=0
+  LEAFBOT_LINK_TOKEN=$1 docker exec -e LEAFBOT_LINK_TOKEN "$container" leafbot-server link || status=$?
+  case $status in
+    126 | 127) OPENRUSTBOT_LINK_TOKEN=$1 docker exec -e OPENRUSTBOT_LINK_TOKEN "$container" openrustbot-server link ;;
+    *) return $status ;;
+  esac
 }
 
 # Redeems the install code the command came with. A code lasts 15 minutes and the install may take longer, so a
@@ -607,7 +633,7 @@ claude_login() {
 status() {
   compose ps
   local port
-  port=$(get_env OPENRUSTBOT_PORT)
+  port=$(get_env LEAFBOT_PORT)
   if curl -fsS -o /dev/null "http://127.0.0.1:${port:-7420}/api/health"; then
     say "Sunucu yanıt veriyor." "The server answers."
   else
@@ -639,8 +665,8 @@ summary() {
   if [ "$EDGE" = caddy ]; then
     say "  Adres:           https://$DOMAIN" "  Address:     https://$DOMAIN"
   else
-    say "  Adres:           http://127.0.0.1:$(get_env OPENRUSTBOT_PORT) (yalnızca bu makineden)" \
-      "  Address:     http://127.0.0.1:$(get_env OPENRUSTBOT_PORT) (from this machine only)"
+    say "  Adres:           http://127.0.0.1:$(get_env LEAFBOT_PORT) (yalnızca bu makineden)" \
+      "  Address:     http://127.0.0.1:$(get_env LEAFBOT_PORT) (from this machine only)"
   fi
   # Shown only at a terminal: from cloud-init the output lands in a log file.
   if [ -t 1 ]; then
@@ -691,7 +717,7 @@ main() {
   # An installed server keeps the language it was installed in, unless --lang says otherwise.
   if [ -z "$LANG_GIVEN" ]; then
     local saved
-    saved=$(get_env OPENRUSTBOT_INSTALL_LANG)
+    saved=$(get_env LEAFBOT_INSTALL_LANG)
     [ -z "$saved" ] || UI=$saved
   fi
   case $COMMAND in

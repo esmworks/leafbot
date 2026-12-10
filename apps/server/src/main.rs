@@ -34,7 +34,7 @@ enum Command {
     /// Write the whole data folder (keys and CLI logins included) to one archive, sealed with a password. Works while
     /// the server runs.
     Backup {
-        #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
+        #[arg(long, env = "LEAFBOT_DATA_DIR", default_value = "data")]
         data_dir: PathBuf,
         /// The archive to write; it must not exist and must lie outside the data folder.
         #[arg(long)]
@@ -58,22 +58,22 @@ enum Command {
     /// the server's own account service with the token from its server list. People the owner invites can then sign
     /// in to this server.
     Link {
-        #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
+        #[arg(long, env = "LEAFBOT_DATA_DIR", default_value = "data")]
         data_dir: PathBuf,
         /// The running server, as this machine reaches it.
         #[arg(long, default_value = "http://127.0.0.1:7420")]
         server: String,
         /// The account service. Left out with an install code, leafbot.app's (https://api.leafbot.app).
-        #[arg(long, env = "OPENRUSTBOT_ACCOUNT_URL")]
+        #[arg(long, env = "LEAFBOT_ACCOUNT_URL")]
         account: Option<String>,
-        /// The install code or link token. Kept out of the command line when given as `OPENRUSTBOT_LINK_TOKEN`.
-        #[arg(long, env = "OPENRUSTBOT_LINK_TOKEN", hide_env_values = true)]
+        /// The install code or link token. Kept out of the command line when given as `LEAFBOT_LINK_TOKEN`.
+        #[arg(long, env = "LEAFBOT_LINK_TOKEN", hide_env_values = true)]
         token: String,
     },
     /// Restore an archive into an empty or missing data folder. Stop the server first.
     Restore {
         archive: PathBuf,
-        #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
+        #[arg(long, env = "LEAFBOT_DATA_DIR", default_value = "data")]
         data_dir: PathBuf,
         #[command(flatten)]
         password: PasswordArgs,
@@ -84,16 +84,16 @@ enum Command {
 struct ImportArgs {
     /// The backup (`.ybk`), made in the earlier Leaf Bot app's settings.
     backup: PathBuf,
-    #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
+    #[arg(long, env = "LEAFBOT_DATA_DIR", default_value = "data")]
     data_dir: PathBuf,
-    /// A file whose first line is the backup's password. Without it: `OPENRUSTBOT_IMPORT_PASSWORD`.
+    /// A file whose first line is the backup's password. Without it: `LEAFBOT_IMPORT_PASSWORD`.
     #[arg(long)]
     password_file: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
 struct PasswordArgs {
-    /// A file whose first line is the password. Without it the password comes from `OPENRUSTBOT_BACKUP_PASSWORD`.
+    /// A file whose first line is the password. Without it the password comes from `LEAFBOT_BACKUP_PASSWORD`.
     #[arg(long)]
     password_file: Option<PathBuf>,
 }
@@ -104,24 +104,24 @@ impl PasswordArgs {
             let text = std::fs::read_to_string(file)?;
             return Ok(Some(text.lines().next().unwrap_or_default().to_owned()));
         }
-        Ok(std::env::var("OPENRUSTBOT_BACKUP_PASSWORD").ok().filter(|p| !p.is_empty()))
+        Ok(std::env::var("LEAFBOT_BACKUP_PASSWORD").ok().filter(|p| !p.is_empty()))
     }
 }
 
 #[derive(clap::Args)]
 struct Args {
     /// Folder for the database, the access key and the bots' workspaces.
-    #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
+    #[arg(long, env = "LEAFBOT_DATA_DIR", default_value = "data")]
     data_dir: PathBuf,
     /// Address to listen on. Without it: `0.0.0.0:$PORT` when `PORT` is set (Railway), else `127.0.0.1:7420`.
-    #[arg(long, env = "OPENRUSTBOT_LISTEN")]
+    #[arg(long, env = "LEAFBOT_LISTEN")]
     listen: Option<SocketAddr>,
     /// Which agent answers. `script` writes the text back and spends no real turns.
     #[arg(long, value_enum, default_value_t = EngineArg::Claude)]
     engine: EngineArg,
     /// A `claude` executable installed here. Without it the server installs the version it was tested with into the
     /// data folder.
-    #[arg(long, env = "OPENRUSTBOT_CLAUDE_BIN")]
+    #[arg(long, env = "LEAFBOT_CLAUDE_BIN")]
     claude_bin: Option<PathBuf>,
     #[arg(long)]
     model: Option<String>,
@@ -132,46 +132,46 @@ struct Args {
     /// needs bubblewrap, and Claude Code does not start without it; turn it off only where bubblewrap cannot run
     /// and something else is the boundary, as the container is in the Docker image. The server passes the CLI no
     /// secrets in its environment either way.
-    #[arg(long, env = "OPENRUSTBOT_CLAUDE_ENV_SCRUB", default_value_t = true, action = clap::ArgAction::Set)]
+    #[arg(long, env = "LEAFBOT_CLAUDE_ENV_SCRUB", default_value_t = true, action = clap::ArgAction::Set)]
     claude_env_scrub: bool,
     /// Another host name clients may use, e.g. the Mac's address on the local network. Repeatable.
-    #[arg(long = "allow-host", env = "OPENRUSTBOT_ALLOW_HOSTS", value_delimiter = ',')]
+    #[arg(long = "allow-host", env = "LEAFBOT_ALLOW_HOSTS", value_delimiter = ',')]
     allow_hosts: Vec<String>,
     /// Seconds an agent process may sit without a turn before it is closed.
     #[arg(long, default_value_t = 600)]
     idle_secs: u64,
     /// A `codezal` executable installed here, for bots that use a model with an API key. Without it the server
     /// installs the version it was tested with into the data folder.
-    #[arg(long, env = "OPENRUSTBOT_CODEZAL_BIN")]
+    #[arg(long, env = "LEAFBOT_CODEZAL_BIN")]
     codezal_bin: Option<PathBuf>,
     /// The `codex` executable for bots on the Codex engine. Installed into the data folder at the pinned version when
     /// not given.
-    #[arg(long, env = "OPENRUSTBOT_CODEX_BIN")]
+    #[arg(long, env = "LEAFBOT_CODEX_BIN")]
     codex_bin: Option<PathBuf>,
     /// The folder holding Codex's login (`auth.json`); the server user's own `~/.codex` when not given. Bots do
     /// not run in it: only the login is taken from it.
-    #[arg(long, env = "OPENRUSTBOT_CODEX_HOME")]
+    #[arg(long, env = "LEAFBOT_CODEX_HOME")]
     codex_home: Option<PathBuf>,
     /// Whether Codex holds a bot's commands in its own sandbox, which on Linux needs bubblewrap. Turn it off only
     /// where bubblewrap cannot run and something else is the boundary, as the container is in the Docker image.
-    #[arg(long, env = "OPENRUSTBOT_CODEX_SANDBOX", default_value_t = true, action = clap::ArgAction::Set)]
+    #[arg(long, env = "LEAFBOT_CODEX_SANDBOX", default_value_t = true, action = clap::ArgAction::Set)]
     codex_sandbox: bool,
     /// The executable of another coding agent (OpenCode, Gemini CLI, Kimi Code, Cursor, GitHub Copilot, Antigravity)
     /// as `agent=path`, repeatable. Without one the agent is looked up on the PATH, and is reported as not installed
     /// when it is not there; Antigravity alone is installed into the data folder at the pinned version instead.
-    #[arg(long = "agent-bin", env = "OPENRUSTBOT_AGENT_BINS", value_name = "AGENT=PATH", value_delimiter = ',', value_parser = agent_bin)]
+    #[arg(long = "agent-bin", env = "LEAFBOT_AGENT_BINS", value_name = "AGENT=PATH", value_delimiter = ',', value_parser = agent_bin)]
     agent_bins: Vec<(String, PathBuf)>,
     /// The key provider keys are sealed with (32 bytes, base64). Without it, `<data-dir>/secret-key`, made on first
     /// start.
-    #[arg(long, env = "OPENRUSTBOT_SECRET_KEY", hide_env_values = true)]
+    #[arg(long, env = "LEAFBOT_SECRET_KEY", hide_env_values = true)]
     secret_key: Option<String>,
     /// Where phones reach this server, like `https://bots.example.com`; given in the QR code and to the account
     /// service. Its host name is accepted like `--allow-host`.
-    #[arg(long, env = "OPENRUSTBOT_PUBLIC_URL")]
+    #[arg(long, env = "LEAFBOT_PUBLIC_URL")]
     public_url: Option<String>,
     /// The signalling relay devices reach this server through once it is linked to leafbot.app, like
     /// `wss://signal.example.com/v1/signal`. Without it, leafbot.app's own.
-    #[arg(long, env = "OPENRUSTBOT_RELAY_URL")]
+    #[arg(long, env = "LEAFBOT_RELAY_URL")]
     relay_url: Option<String>,
     /// Stop once the data is open, with exit code 3, when nothing here runs on its own (no routine that is on, no
     /// follow-up, no chat app or leafbot.app link). The desktop app starts its server this way while its window
@@ -186,8 +186,15 @@ enum EngineArg {
     Script,
 }
 
+fn main() -> anyhow::Result<()> {
+    // Settings given under their earlier OPENRUSTBOT_* names are read as LEAFBOT_*, the names below.
+    // SAFETY: first thing, before the runtime or anything else starts a thread.
+    unsafe { protocol::env::adopt_earlier_names() };
+    run()
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into()),
@@ -201,7 +208,7 @@ async fn main() -> anyhow::Result<()> {
                 (true, _) => server::backup::Seal::None,
                 (false, Some(p)) => server::backup::Seal::Password(p),
                 (false, None) => anyhow::bail!(
-                    "give a password with --password-file or OPENRUSTBOT_BACKUP_PASSWORD, or pass --no-seal"
+                    "give a password with --password-file or LEAFBOT_BACKUP_PASSWORD, or pass --no-seal"
                 ),
             };
             let summary = server::backup::backup(&data_dir, &out, seal).await?;
@@ -216,8 +223,8 @@ async fn main() -> anyhow::Result<()> {
         Some(Command::ImportLeafbot(a)) => {
             let password = match &a.password_file {
                 Some(f) => std::fs::read_to_string(f)?.lines().next().unwrap_or_default().to_owned(),
-                None => std::env::var("OPENRUSTBOT_IMPORT_PASSWORD")
-                    .map_err(|_| anyhow::anyhow!("give the backup's password with --password-file or OPENRUSTBOT_IMPORT_PASSWORD"))?,
+                None => std::env::var("LEAFBOT_IMPORT_PASSWORD")
+                    .map_err(|_| anyhow::anyhow!("give the backup's password with --password-file or LEAFBOT_IMPORT_PASSWORD"))?,
             };
             let _lock = server::lock_data_dir(&a.data_dir)?;
             let app = server::open(server::Config {
@@ -236,7 +243,7 @@ async fn main() -> anyhow::Result<()> {
                 codezal: Default::default(),
                 codex: Default::default(),
                 agents: Default::default(),
-                secret_key: std::env::var("OPENRUSTBOT_SECRET_KEY").ok(),
+                secret_key: std::env::var("LEAFBOT_SECRET_KEY").ok(),
                 public_url: None,
                 access_poll: std::time::Duration::from_secs(60),
                 card_waits: Default::default(),

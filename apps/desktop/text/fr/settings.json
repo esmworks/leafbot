@@ -102,7 +102,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "Adresse ou lien d’appairage",
   "settings_server_asking": "Interrogation du serveur…",
-  "settings_server_given_hint": "Indiqué avec OPENRUSTBOT_URL au démarrage ; non conservé dans la liste.",
+  "settings_server_given_hint": "Indiqué avec LEAFBOT_URL au démarrage ; non conservé dans la liste.",
   "settings_server_here_hint": "Fonctionne sur cet ordinateur ; aucune clé ni connexion Internet nécessaire.",
   "settings_server_key_field": "Clé d’accès (inutile avec un lien d’appairage)",
   "settings_server_new": "Ajouter un serveur",

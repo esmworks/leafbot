@@ -104,7 +104,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "Адрес или ссылка для сопряжения",
   "settings_server_asking": "Запрос к серверу…",
-  "settings_server_given_hint": "Задан через OPENRUSTBOT_URL при запуске; в списке не хранится.",
+  "settings_server_given_hint": "Задан через LEAFBOT_URL при запуске; в списке не хранится.",
   "settings_server_here_hint": "Работает на этом компьютере; ключ и интернет не нужны.",
   "settings_server_key_field": "Ключ доступа (со ссылкой для сопряжения не нужен)",
   "settings_server_new": "Добавить сервер",

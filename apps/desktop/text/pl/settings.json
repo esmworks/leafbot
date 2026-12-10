@@ -104,7 +104,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "Adres lub link parowania",
   "settings_server_asking": "Pytam serwer…",
-  "settings_server_given_hint": "Podany przez OPENRUSTBOT_URL przy uruchomieniu; nie jest zapisywany na liście.",
+  "settings_server_given_hint": "Podany przez LEAFBOT_URL przy uruchomieniu; nie jest zapisywany na liście.",
   "settings_server_here_hint": "Działa na tym komputerze; nie potrzeba klucza ani internetu.",
   "settings_server_key_field": "Klucz dostępu (niepotrzebny z linkiem parowania)",
   "settings_server_new": "Dodaj serwer",

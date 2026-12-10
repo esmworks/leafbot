@@ -61,7 +61,7 @@ COPY --from=build /usr/local/bin/openrustbot-computer /usr/local/bin/openrustbot
 RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /usr/sbin/nologin orb \
  && install -d -o orb -g orb -m 0700 /data /run/orb-computer
 ENV ORB_COMPUTER_DATA=/data \
-    OPENRUSTBOT_COMPUTER_SOCKET=/run/orb-computer/sock
+    LEAFBOT_COMPUTER_SOCKET=/run/orb-computer/sock
 USER orb
 VOLUME ["/data"]
 STOPSIGNAL SIGTERM

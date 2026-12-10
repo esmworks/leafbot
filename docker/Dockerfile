@@ -45,13 +45,13 @@ COPY --from=build /usr/local/bin/orb-docker /usr/local/bin/orb-docker
 # their environment. Chromium's own sandbox needs user namespaces, which those limits refuse too, and a larger
 # /dev/shm than the container's: the browser runs without both, inside the same boundary.
 ENV LANG=C.UTF-8 \
-    OPENRUSTBOT_BROWSER_SANDBOX=false \
-    OPENRUSTBOT_CLAUDE_ENV_SCRUB=false \
-    OPENRUSTBOT_CODEX_SANDBOX=false \
-    OPENRUSTBOT_DATA_DIR=/data \
-    OPENRUSTBOT_DOCKER=/usr/local/bin/orb-docker \
-    OPENRUSTBOT_COMPUTER_SOCKET=/run/orb-computer/sock \
-    OPENRUSTBOT_LISTEN=0.0.0.0:7420 \
+    LEAFBOT_BROWSER_SANDBOX=false \
+    LEAFBOT_CLAUDE_ENV_SCRUB=false \
+    LEAFBOT_CODEX_SANDBOX=false \
+    LEAFBOT_DATA_DIR=/data \
+    LEAFBOT_DOCKER=/usr/local/bin/orb-docker \
+    LEAFBOT_COMPUTER_SOCKET=/run/orb-computer/sock \
+    LEAFBOT_LISTEN=0.0.0.0:7420 \
     PATH=/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 USER openrustbot
 WORKDIR /data

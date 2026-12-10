@@ -1,5 +1,5 @@
 # Run from the repository root: docker compose -f docker/compose.yaml up -d
-# Clients reach the server by the names in OPENRUSTBOT_ALLOW_HOSTS (the host's name or address).
+# Clients reach the server by the names in LEAFBOT_ALLOW_HOSTS (the host's name or address).
 services:
   openrustbot:
     build:
@@ -11,7 +11,7 @@ services:
       - no-new-privileges:true
     stop_grace_period: 30s
     environment:
-      OPENRUSTBOT_ALLOW_HOSTS: ${OPENRUSTBOT_ALLOW_HOSTS:-}
+      LEAFBOT_ALLOW_HOSTS: ${LEAFBOT_ALLOW_HOSTS:-}
     ports:
       - "7420:7420"
     volumes:

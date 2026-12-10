@@ -57,7 +57,7 @@ impl Teams {
     }
 
     fn openid(&self) -> String {
-        self.openid.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone().or_else(|| std::env::var("OPENRUSTBOT_TEAMS_OPENID").ok()).unwrap_or_else(|| OPENID.to_owned())
+        self.openid.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone().or_else(|| std::env::var("LEAFBOT_TEAMS_OPENID").ok()).unwrap_or_else(|| OPENID.to_owned())
     }
 }
 

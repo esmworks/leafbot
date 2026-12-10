@@ -43,7 +43,7 @@
   "routine_settings_hook_drop_title": "Webhook kaldırılsın mı?",
   "routine_settings_hook_old_stops": "Şu anki adres çalışmaz olur. Onu çağıran programların yeni adrese ihtiyacı olur.",
   "routine_settings_command": "Çalıştırma komutu",
-  "routine_settings_command_hint": "Bir terminalden çalışma başlatır. Erişim anahtarını OPENRUSTBOT_ACCESS_KEY'den okur; anahtar komuta yazılmaz.",
+  "routine_settings_command_hint": "Bir terminalden çalışma başlatır. Erişim anahtarını LEAFBOT_ACCESS_KEY'den okur; anahtar komuta yazılmaz.",
   "routine_settings_command_copy": "Çalıştırma komutunu kopyala",
   "routine_settings_versions": "Sürümler",
   "routine_settings_versions_none": "Henüz kayıtlı sürüm yok.",

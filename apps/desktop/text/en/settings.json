@@ -102,7 +102,7 @@
   "settings_send_mod": "With ⌘ / Ctrl + Enter",
   "settings_server_address_field": "Address or pairing link",
   "settings_server_asking": "Asking the server…",
-  "settings_server_given_hint": "Given with OPENRUSTBOT_URL at start; not kept in the list.",
+  "settings_server_given_hint": "Given with LEAFBOT_URL at start; not kept in the list.",
   "settings_server_here_hint": "Runs on this computer; no key or internet needed.",
   "settings_server_key_field": "Access key (not needed with a pairing link)",
   "settings_server_new": "Add server",

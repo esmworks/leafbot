@@ -24,7 +24,7 @@
   "main_new_messages.many": "{{count}} нових повідомлень",
   "main_new_messages.one": "{{count}} нове повідомлення",
   "main_new_messages.other": "{{count}} нового повідомлення",
-  "main_no_access_key": "Ключ доступу не знайдено: задайте OPENRUSTBOT_ACCESS_KEY або OPENRUSTBOT_DATA_DIR.",
+  "main_no_access_key": "Ключ доступу не знайдено: задайте LEAFBOT_ACCESS_KEY або LEAFBOT_DATA_DIR.",
   "main_notice_continued": "Продовжено",
   "main_notice_new_reply": "Нова відповідь",
   "main_retry": "Спробувати ще раз",

@@ -21,7 +21,7 @@
   "main_message_plain": "Viết tin nhắn",
   "main_message_secret": "Gõ câu trả lời bí mật: nó không được lưu, chỉ gửi đến bot.",
   "main_new_messages.other": "{{count}} tin nhắn mới",
-  "main_no_access_key": "Không tìm thấy khóa truy cập: hãy đặt OPENRUSTBOT_ACCESS_KEY hoặc OPENRUSTBOT_DATA_DIR.",
+  "main_no_access_key": "Không tìm thấy khóa truy cập: hãy đặt LEAFBOT_ACCESS_KEY hoặc LEAFBOT_DATA_DIR.",
   "main_notice_continued": "Đã tiếp tục",
   "main_notice_new_reply": "Có câu trả lời mới",
   "main_retry": "Thử lại",

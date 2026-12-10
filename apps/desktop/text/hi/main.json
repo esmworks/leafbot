@@ -22,7 +22,7 @@
   "main_message_secret": "गोपनीय जवाब लिखें: यह सहेजा नहीं जाता, सिर्फ़ बॉट तक जाता है।",
   "main_new_messages.one": "{{count}} नया संदेश",
   "main_new_messages.other": "{{count}} नए संदेश",
-  "main_no_access_key": "कोई एक्सेस की नहीं मिली: OPENRUSTBOT_ACCESS_KEY या OPENRUSTBOT_DATA_DIR सेट करें।",
+  "main_no_access_key": "कोई एक्सेस की नहीं मिली: LEAFBOT_ACCESS_KEY या LEAFBOT_DATA_DIR सेट करें।",
   "main_notice_continued": "जारी रखा गया",
   "main_notice_new_reply": "नया जवाब",
   "main_retry": "फिर से कोशिश करें",
