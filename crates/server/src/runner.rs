@@ -323,6 +323,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     // When the running turn last sent anything, and its tool calls still open: a turn silent for long is hung.
     let mut heard = tokio::time::Instant::now();
     let mut open_tools: std::collections::HashSet<String> = Default::default();
+    // The same step failing again and again: the turn is stopped, and ends saying why.
+    let mut streak = crate::runner_watch::FailStreak::default();
+    let mut looped: Option<String> = None;
     loop {
         if !running && let Some(mut changed) = reload.take() {
             driver.close().await;
@@ -376,6 +379,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     running = true;
                     heard = tokio::time::Instant::now();
                     open_tools.clear();
+                    streak = Default::default();
+                    looped = None;
                     // What a routine's run costs is read from the turns it took.
                     if let Origin::Routine(run) = &answering
                         && let Some(turn) = app.hub.running_turn(&chat.id).await
@@ -460,8 +465,23 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 };
                 if let Some(event) = &event {
                     attempt.see(event);
+                    if let Some(step) = streak.see(event) {
+                        tracing::warn!(chat = chat.id, step, "the same step kept failing; stopping the turn");
+                        looped = Some(format!(
+                            "The same step ({step}) failed {} times in a row, so the turn was stopped. Say what to do differently to carry on.",
+                            crate::runner_watch::FAILURE_STOP
+                        ));
+                        if let Err(e) = driver.stop().await {
+                            tracing::warn!(chat = chat.id, "stop failed: {e:#}");
+                        }
+                    }
                 }
                 let mut event = event;
+                if matches!(event, Some(Event::Ended(_)))
+                    && let Some(why) = looped.take()
+                {
+                    event = Some(Event::Ended(End::Failed(why)));
+                }
                 // A turn that failed because its account or model cannot answer, before it did anything, runs again.
                 let failed = match &event {
                     Some(Event::Ended(End::Failed(why))) => Some(why.clone()),

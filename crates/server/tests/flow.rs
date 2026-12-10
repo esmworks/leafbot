@@ -386,3 +386,27 @@ async fn words_waiting_behind_a_turn_when_the_server_stopped_are_answered_when_i
     assert_eq!(said.iter().filter(|(_, t)| t == "answered after the restart").count(), 1, "{said:?}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_turn_whose_same_step_keeps_failing_is_stopped_and_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    s.send(&chat, "1", "keep failing 8").await;
+    let mut error = None;
+    for _ in 0..300 {
+        error = sqlx::query_scalar::<_, Option<String>>("SELECT error FROM messages WHERE chat = ? AND author_kind = 'bot' AND status = 'failed'")
+            .bind(&chat)
+            .fetch_optional(&s.app.hub.read)
+            .await
+            .unwrap()
+            .flatten();
+        if error.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let error = error.expect("the turn was stopped");
+    assert!(error.contains("(Bash make test) failed 5 times in a row"), "{error}");
+    s.shutdown().await;
+}

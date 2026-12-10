@@ -130,6 +130,15 @@ impl Script {
             self.queue.push_back(Event::ToolStarted { id: "permit-1".into(), name });
             self.queue.len()
         });
+        // `failing 6`: the same command failing the same way six times in a row.
+        if let Some(times) = text.split_once("failing ").and_then(|(_, rest)| rest.split_whitespace().next()?.parse::<usize>().ok()) {
+            for i in 0..times {
+                let id = format!("failing-{i}");
+                self.queue.push_back(Event::ToolStarted { id: id.clone(), name: "Bash".into() });
+                self.queue.push_back(Event::ToolTitled { id: id.clone(), title: "make test".into() });
+                self.queue.push_back(Event::ToolEnded { id, failed: true });
+            }
+        }
         if text.contains("tool") {
             self.queue.push_back(Event::ToolStarted { id: "tool-1".into(), name: "Bash".into() });
             self.queue.push_back(Event::ToolTitled { id: "tool-1".into(), title: "Running the script's command".into() });

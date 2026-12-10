@@ -5,6 +5,7 @@
 use crate::App;
 use crate::runner::{Command, Runners};
 use engine::End;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -115,9 +116,75 @@ pub(crate) async fn waits_on_someone(app: &App, chat: &str) -> bool {
     pending.map_or(true, |p| p.is_some())
 }
 
+/// How many times in a row the same step may fail before the turn is stopped: an agent retrying an unchanged call
+/// rarely gets another answer, and each try spends the person's tokens.
+pub(crate) const FAILURE_STOP: u32 = 5;
+
+/// The same tool call failing back to back, counted across a turn. A step that works, or another step, starts the
+/// count again.
+#[derive(Default)]
+pub(crate) struct FailStreak {
+    open: HashMap<String, String>,
+    last: Option<String>,
+    count: u32,
+}
+
+impl FailStreak {
+    /// Notes an event; gives the step that has now failed `FAILURE_STOP` times in a row.
+    pub(crate) fn see(&mut self, event: &engine::Event) -> Option<String> {
+        use engine::Event;
+        match event {
+            Event::ToolStarted { id, name } => {
+                self.open.insert(id.clone(), name.clone());
+            }
+            Event::ToolTitled { id, title } => {
+                if let Some(name) = self.open.get_mut(id) {
+                    *name = format!("{} {title}", name.split_once(' ').map_or(name.as_str(), |(n, _)| n));
+                }
+            }
+            Event::ToolEnded { id, failed } => {
+                let step = self.open.remove(id)?;
+                if !failed {
+                    (self.last, self.count) = (None, 0);
+                    return None;
+                }
+                self.count = if self.last.as_deref() == Some(step.as_str()) { self.count + 1 } else { 1 };
+                self.last = Some(step.clone());
+                if self.count == FAILURE_STOP {
+                    return Some(step);
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_step_failing_again_and_again_is_named_once_at_the_limit() {
+        use engine::Event;
+        let mut streak = FailStreak::default();
+        let mut run = |id: &str, title: &str, failed: bool| {
+            streak.see(&Event::ToolStarted { id: id.into(), name: "Bash".into() });
+            streak.see(&Event::ToolTitled { id: id.into(), title: title.into() });
+            streak.see(&Event::ToolEnded { id: id.into(), failed })
+        };
+        for i in 0..4 {
+            assert_eq!(run(&format!("a{i}"), "make test", true), None);
+        }
+        // Another step in between starts the count again.
+        assert_eq!(run("b", "make lint", true), None);
+        for i in 0..4 {
+            assert_eq!(run(&format!("c{i}"), "make test", true), None);
+        }
+        assert_eq!(run("c4", "make test", true).as_deref(), Some("Bash make test"));
+        assert_eq!(run("c5", "make test", true), None);
+        assert_eq!(run("d", "make test", false), None);
+    }
 
     #[tokio::test]
     async fn past_the_limit_the_agent_idle_longest_is_closed() {
