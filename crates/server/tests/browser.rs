@@ -65,6 +65,15 @@ async fn site() -> String {
             }),
         )
         .route("/second", get(|| async { Html("<html><head><title>Second page</title></head><body><p>This is the second page.</p></body></html>") }))
+        .route(
+            "/sizes",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Sizes</title></head><body><label for="s">Size</label>
+                       <select id="s"><option>Small</option><option>Small plus</option><option disabled>Large</option><option>Medium</option></select></body></html>"#,
+                )
+            }),
+        )
         // Words a person does not see, beside a custom list whose options are not buttons.
         .route(
             "/unseen",
@@ -570,11 +579,34 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(!failed && blank.contains("URL: about:blank"), "{blank}");
     let (failed, none) = call(&s, &key, "browser_back", json!({})).await;
     assert!(failed && none.contains("no earlier page"), "{none}");
+    // And forward again, to the page left last.
+    let (failed, ahead) = call(&s, &key, "browser_back", json!({ "to": "forward" })).await;
+    assert!(!failed && ahead.contains("Title: Home page"), "{ahead}");
+    let (failed, again) = call(&s, &key, "browser_back", json!({ "to": "reload" })).await;
+    assert!(!failed && again.contains("Title: Home page"), "{again}");
     let (failed, _) = call(&s, &key, "browser_open", json!({ "url": base })).await;
     assert!(!failed);
     // The marks are dropped at a read: an old number that no longer exists is told, not clicked.
     let (failed, gone) = call(&s, &key, "browser_click", json!({ "n": 99_999 })).await;
     assert!(failed && gone.contains("not on the page"), "{gone}");
+    // A number written as text is the number it names.
+    let (failed, gone) = call(&s, &key, "browser_click", json!({ "n": "99999" })).await;
+    assert!(failed && gone.contains("Element 99999 is not on the page"), "{gone}");
+
+    // An option is chosen by its whole text, or by part of it when only one is like it; one the page turned off is not.
+    let (failed, sizes) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/sizes") })).await;
+    assert!(!failed, "{sizes}");
+    let size = number_of(&sizes, "select");
+    let (failed, many) = call(&s, &key, "browser_type", json!({ "n": size, "text": "small" })).await;
+    assert!(failed && many.contains("Small, Small plus"), "{many}");
+    let (failed, off) = call(&s, &key, "browser_type", json!({ "n": size, "text": "Large" })).await;
+    assert!(failed && off.contains("turned off"), "{off}");
+    let (failed, chosen) = call(&s, &key, "browser_type", json!({ "n": size.to_string(), "text": "med" })).await;
+    assert!(!failed && chosen.contains("Medium"), "{chosen}");
+    let (failed, chosen) = call(&s, &key, "browser_type", json!({ "n": size, "text": "Small" })).await;
+    assert!(!failed, "{chosen}");
+    let (failed, _) = call(&s, &key, "browser_open", json!({ "url": base })).await;
+    assert!(!failed);
     let (failed, read) = call(&s, &key, "browser_read", json!({})).await;
     assert!(!failed && read.contains("Welcome home"), "{read}");
     let (failed, bad) = call(&s, &key, "browser_open", json!({ "url": "http://127.0.0.1:1/" })).await;

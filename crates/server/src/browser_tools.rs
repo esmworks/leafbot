@@ -42,18 +42,19 @@ pub fn tools(local: bool) -> Vec<Tool> {
         Tool {
             name: "browser_read",
             description: "Read the page open in your browser again: title, address, visible text and the numbered list of links, \
-                          buttons and fields. The numbers hold until the next browser_read or browser_open.",
+                          buttons and fields. An element keeps its number while it stays on the page; a number is never \
+                          given to another element.",
             input_schema: json!({ "type": "object", "properties": {} }),
         },
         Tool {
             name: "browser_click",
-            description: "Click an element of the page by its number. Returns the page afterwards, with new numbers.",
+            description: "Click an element of the page by its number. Returns the page afterwards.",
             input_schema: json!({ "type": "object", "properties": { "n": n.clone() }, "required": ["n"] }),
         },
         Tool {
             name: "browser_type",
             description: "Write text into a field by its number, replacing what is there (for a select, give the option's text). \
-                          With submit true it then presses Enter. Returns the page afterwards, with new numbers.",
+                          With submit true it then presses Enter. Returns the page afterwards.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -66,8 +67,11 @@ pub fn tools(local: bool) -> Vec<Tool> {
         },
         Tool {
             name: "browser_back",
-            description: "Go back one page in your browser. Returns the page, with new numbers.",
-            input_schema: json!({ "type": "object", "properties": {} }),
+            description: "Go back one page in your browser, or forward again, or load the page again. Returns the page.",
+            input_schema: json!({
+                "type": "object",
+                "properties": { "to": { "type": "string", "enum": ["back", "forward", "reload"], "description": "Where to go (back)." } }
+            }),
         },
         Tool {
             name: "browser_screenshot",
@@ -97,6 +101,7 @@ pub async fn enabled(app: &App, bot: &str) -> bool {
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
+    let args = &numbers_read(args);
     let done = run(app, caller, name, args).await;
     let hidden = hidden_for(app, caller).await;
     match done {
@@ -104,6 +109,17 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
         Err(e) if hidden.is_empty() => Err(e),
         Err(e) => Err(anyhow::anyhow!("{}", mask(format!("{e:#}"), &hidden))),
     }
+}
+
+/// `args` with an element's number given as text ("3") taken as the number it names, as a model sometimes writes it.
+fn numbers_read(args: &Value) -> Value {
+    let mut args = args.clone();
+    if let Some(n) = args.get_mut("n")
+        && let Some(read) = n.as_str().and_then(|t| t.trim().parse::<u64>().ok())
+    {
+        *n = Value::from(read);
+    }
+    args
 }
 
 /// What the bot must not read back now: what the vault typed lately, and the person's card numbers always, since a
@@ -202,11 +218,20 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
             .await
         }
         "browser_back" => {
+            let to = args.get("to").and_then(Value::as_str).unwrap_or("back");
             with_page(app, bot, async |s| {
+                if to == "reload" {
+                    s.quiet().await?;
+                    s.call("Page.reload", json!({})).await?;
+                    let loaded = s.settle(Duration::ZERO).await?;
+                    return page(s, loaded).await;
+                }
+                let step: i64 = if to == "forward" { 1 } else { -1 };
                 let h = s.call("Page.getNavigationHistory", json!({})).await?;
                 let at = h.get("currentIndex").and_then(Value::as_i64).unwrap_or(0);
-                let Some(entry) = (at > 0).then(|| h.get("entries").and_then(|e| e.get((at - 1) as usize)).and_then(|e| e.get("id")).and_then(Value::as_i64)).flatten() else {
-                    bail!("There is no earlier page.");
+                let entry = usize::try_from(at + step).ok().and_then(|i| h.get("entries").and_then(|e| e.get(i))).and_then(|e| e.get("id")).and_then(Value::as_i64);
+                let Some(entry) = entry else {
+                    bail!("{}", if step > 0 { "There is no later page." } else { "There is no earlier page." });
                 };
                 s.quiet().await?;
                 s.call("Page.navigateToHistoryEntry", json!({ "entryId": entry })).await?;
@@ -238,13 +263,18 @@ pub(crate) async fn locate(s: &mut Session, n: u64) -> anyhow::Result<Option<(f6
 pub(crate) async fn prepare_field(s: &mut Session, n: u64, text: &str) -> anyhow::Result<bool> {
     let quoted = serde_json::to_string(text)?;
     let prepared = s.eval(&script(&format!("const e = find({n}); if (!e) return 'gone'; e.scrollIntoView({{ block: 'center', inline: 'center' }}); e.focus(); const t = {quoted};
-        if (e.tagName === 'SELECT') {{ const o = [...e.options].find(o => o.text.trim() === t || o.value === t) || [...e.options].find(o => o.text.toLowerCase().includes(t.toLowerCase())); if (!o) return 'nooption'; e.value = o.value; e.dispatchEvent(new Event('input', {{ bubbles: true }})); e.dispatchEvent(new Event('change', {{ bubbles: true }})); return 'done'; }}
+        if (e.tagName === 'SELECT') {{ const all = [...e.options]; const exact = all.filter(o => o.text.trim() === t || o.value === t); const like = all.filter(o => o.text.toLowerCase().includes(t.toLowerCase())); const o = exact[0] || (like.length === 1 ? like[0] : null); if (!o) return like.length > 1 ? 'many:' + JSON.stringify(like.slice(0, 8).map(o => o.text.trim())) : 'nooption'; if (o.disabled) return 'disabled'; e.value = o.value; e.dispatchEvent(new Event('input', {{ bubbles: true }})); e.dispatchEvent(new Event('change', {{ bubbles: true }})); return 'done'; }}
         if (e.type === 'checkbox' || e.type === 'radio' || e.type === 'button' || e.type === 'submit') return 'notfield';
         if (typeof e.select === 'function') e.select(); else if (e.isContentEditable) document.execCommand('selectAll');
         return 'ready';"))).await?;
+    if let Some(many) = prepared.strip_prefix("many:") {
+        let many: Vec<String> = serde_json::from_str(many).unwrap_or_default();
+        bail!("More than one option of element {n} is like {text:?}: {}. Give the whole text of the one you mean.", many.join(", "));
+    }
     match prepared.as_str() {
         "gone" => bail!("{}", gone(n)),
         "nooption" => bail!("Element {n} has no option like {text:?}."),
+        "disabled" => bail!("The option {text:?} of element {n} cannot be chosen now: the page has it turned off."),
         "notfield" => bail!("Element {n} is not a field to write in; use browser_click."),
         _ => {}
     }
