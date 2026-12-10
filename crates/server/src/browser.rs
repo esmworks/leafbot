@@ -200,6 +200,8 @@ pub(crate) struct Session {
     pub(crate) dialog_answer: Option<(bool, Option<String>)>,
     /// What the page asked during the step and how it was answered, told with the page.
     dialogs: Vec<String>,
+    /// The step's requests that failed, told with the page.
+    failed: Vec<String>,
     /// The file picker a click opened while the step catches it (`browser_upload`): its field's node.
     pub(crate) chooser: Option<i64>,
     /// Where the browser the server started listens; none for the one on the bot's computer.
@@ -245,6 +247,7 @@ impl Session {
             strays,
             dialog_answer: None,
             dialogs: vec![],
+            failed: vec![],
             chooser: None,
             hide: vec![],
             port,
@@ -512,6 +515,7 @@ impl Session {
     pub(crate) async fn quiet(&mut self) -> anyhow::Result<()> {
         self.eval("1").await?;
         self.loaded = false;
+        self.failed.clear();
         let tree = self.call("Page.getFrameTree", json!({})).await?;
         let top = tree.pointer("/frameTree/frame/id").and_then(Value::as_str).unwrap_or_default().to_owned();
         self.call("Network.enable", json!({})).await?;
@@ -521,7 +525,8 @@ impl Session {
 
     /// Stops watching requests: a page left open sends nothing between steps.
     async fn unwatch(&mut self) {
-        if self.step.take().is_some() {
+        if let Some(step) = self.step.take() {
+            self.failed = step.failed;
             let _ = self.call("Network.disable", json!({})).await;
         }
     }
@@ -985,6 +990,9 @@ pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String
     }
     if !s.dialogs.is_empty() {
         out = format!("{}\n\n{out}", std::mem::take(&mut s.dialogs).join("\n"));
+    }
+    if !s.failed.is_empty() {
+        out = format!("Requests of the page that failed in this step:\n- {}\n\n{out}", std::mem::take(&mut s.failed).join("\n- "));
     }
     if !loaded {
         out.push_str(&format!("\n(The page was still loading after {} seconds; this is what it had by then.)", LOAD.as_secs()));

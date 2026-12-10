@@ -76,6 +76,13 @@ async fn site() -> String {
             }),
         )
         .route(
+            "/saving",
+            get(|| async {
+                Html(r#"<html><head><title>Saving</title></head><body><button onclick="fetch('/broken', { method: 'POST' })">Save</button></body></html>"#)
+            }),
+        )
+        .route("/broken", axum::routing::post(|| async { (axum::http::StatusCode::INTERNAL_SERVER_ERROR, "no") }))
+        .route(
             "/clicks",
             get(|| async {
                 Html(
@@ -628,6 +635,13 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     // What the page draws after it has loaded is read too, once nothing is busy any more.
     let (failed, late) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/late") })).await;
     assert!(!failed && late.contains("Drawn late"), "{late}");
+
+    // A request the step started that failed is told with the page, once.
+    let (_, saving) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/saving") })).await;
+    let (failed, saved) = call(&s, &key, "browser_click", json!({ "n": number_of(&saving, "Save") })).await;
+    assert!(!failed && saved.contains(&format!("failed in this step:\n- POST {base}/broken: answered 500")), "{saved}");
+    let (_, again) = call(&s, &key, "browser_read", json!({})).await;
+    assert!(!again.contains("/broken"), "{again}");
 
     // An option is chosen by its whole text, or by part of it when only one is like it; one the page turned off is not.
     let (failed, sizes) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/sizes") })).await;

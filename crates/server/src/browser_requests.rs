@@ -40,7 +40,15 @@ pub struct StepRequests {
     moving: bool,
     /// That document is shown (its DOMContentLoaded, or its loading stopped).
     shown: bool,
+    /// What each request of the step's is (its method and address), to name the ones that fail.
+    asked: HashMap<String, String>,
+    /// The step's requests that failed or were answered with an error: a form that did not send, data that did not
+    /// come, which the page may show only as nothing happening.
+    pub failed: Vec<String>,
 }
+
+/// How many failed requests a step tells of.
+const FAILED_MAX: usize = 5;
 
 /// What the step is waiting on, if anything.
 #[derive(Debug, PartialEq, Eq)]
@@ -55,7 +63,7 @@ pub enum Wait {
 
 impl StepRequests {
     pub fn new(top: String, now: Instant) -> StepRequests {
-        StepRequests { top, open: HashMap::new(), changed: now, moving: false, shown: false }
+        StepRequests { top, open: HashMap::new(), changed: now, moving: false, shown: false, asked: HashMap::new(), failed: vec![] }
     }
 
     pub fn note(&mut self, event: &Value, now: Instant) {
@@ -67,6 +75,26 @@ impl StepRequests {
                 let document = p["type"] == "Document" && top(p);
                 self.open.insert(id.to_owned(), document);
                 self.changed = now;
+                let url: String = p.pointer("/request/url").and_then(Value::as_str).unwrap_or_default().chars().take(200).collect();
+                self.asked.insert(id.to_owned(), format!("{} {url}", p.pointer("/request/method").and_then(Value::as_str).unwrap_or("GET")));
+            }
+            Some("Network.responseReceived") => {
+                let status = p.pointer("/response/status").and_then(Value::as_u64).unwrap_or(0);
+                if status >= 400
+                    && let Some(asked) = p["requestId"].as_str().and_then(|id| self.asked.get(id))
+                {
+                    let words = format!("{asked}: answered {status}");
+                    self.fail(words);
+                }
+            }
+            Some("Network.loadingFailed") if p["canceled"] != true => {
+                if let Some(asked) = p["requestId"].as_str().and_then(|id| self.asked.get(id)) {
+                    let words = format!("{asked}: {}", p["errorText"].as_str().unwrap_or("failed"));
+                    self.fail(words);
+                }
+                if p["requestId"].as_str().is_some_and(|id| self.open.remove(id).is_some()) {
+                    self.changed = now;
+                }
             }
             Some("Network.loadingFinished" | "Network.loadingFailed") => {
                 if p["requestId"].as_str().is_some_and(|id| self.open.remove(id).is_some()) {
@@ -80,6 +108,12 @@ impl StepRequests {
             Some("Page.domContentEventFired" | "Page.loadEventFired") => self.shown = true,
             Some("Page.frameStoppedLoading") if top(p) => self.shown = true,
             _ => {}
+        }
+    }
+
+    fn fail(&mut self, words: String) {
+        if self.failed.len() < FAILED_MAX && !self.failed.contains(&words) {
+            self.failed.push(words);
         }
     }
 
@@ -176,6 +210,25 @@ mod tests {
         r.note(&ev("Network.requestWillBeSent", json!({ "requestId": "f", "type": "Document", "frameId": "ad" })), t0);
         assert!(!r.document_open());
         assert_eq!(r.wait(t0, Duration::ZERO, t0 + QUIET), Wait::Requests);
+    }
+
+    #[test]
+    fn the_steps_requests_that_fail_are_named_and_a_picture_or_a_cancelled_one_is_not() {
+        let t0 = Instant::now();
+        let mut r = StepRequests::new("top".into(), t0);
+        let asked = |id: &str, kind: &str, method: &str, url: &str| ev("Network.requestWillBeSent", json!({ "requestId": id, "type": kind, "frameId": "top", "request": { "method": method, "url": url } }));
+        r.note(&asked("1", "Fetch", "POST", "https://x.test/api/save"), t0);
+        r.note(&ev("Network.responseReceived", json!({ "requestId": "1", "response": { "status": 500 } })), t0);
+        r.note(&asked("2", "XHR", "GET", "https://x.test/api/list"), t0);
+        r.note(&ev("Network.loadingFailed", json!({ "requestId": "2", "errorText": "net::ERR_CONNECTION_REFUSED", "canceled": false })), t0);
+        r.note(&asked("3", "Image", "GET", "https://x.test/a.png"), t0);
+        r.note(&ev("Network.responseReceived", json!({ "requestId": "3", "response": { "status": 404 } })), t0);
+        r.note(&asked("4", "Fetch", "GET", "https://x.test/api/search"), t0);
+        r.note(&ev("Network.loadingFailed", json!({ "requestId": "4", "errorText": "net::ERR_ABORTED", "canceled": true })), t0);
+        r.note(&asked("5", "Fetch", "GET", "https://x.test/api/ok"), t0);
+        r.note(&ev("Network.responseReceived", json!({ "requestId": "5", "response": { "status": 200 } })), t0);
+        assert_eq!(r.failed, ["POST https://x.test/api/save: answered 500", "GET https://x.test/api/list: net::ERR_CONNECTION_REFUSED"]);
+        assert_eq!(r.wait(t0, Duration::ZERO, t0 + Duration::from_secs(5)), Wait::Requests);
     }
 
     #[test]
