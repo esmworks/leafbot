@@ -93,11 +93,13 @@ struct ChatView: View {
         }
         // Among messages the colour lies over them under the bar. Behind them, a long answer under the bar hid it
         // while the chat slid in, and it showed only once the system's soft edge came on at the end of the slide.
+        // It is drawn at half strength: where nothing lies under the bar it adds to the colour behind, and at full
+        // strength the band under the bar stood out darker than the rest of the colour.
         .overlay(alignment: .top) {
             if let tintHex, !isEmpty {
                 ZStack(alignment: .top) {
                     BarBlur(barBottom: barBottom)
-                    BotGlow(hex: tintHex, full: false, barBottom: barBottom)
+                    BotGlow(hex: tintHex, full: false, barBottom: barBottom).opacity(0.5)
                 }
                 .ignoresSafeArea()
             }

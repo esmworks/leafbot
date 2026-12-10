@@ -319,9 +319,9 @@ struct BarBlur: View {
     var body: some View {
         // Before the bar has been measured, about where it ends on a phone with a Dynamic Island.
         let bar = barBottom > 0 ? barBottom : 116
-        // Full beside the bar's buttons, where faded early it left the line behind them readable, and gone a little
-        // below the bar.
-        let height = bar + 16
+        // Full beside the bar's buttons, where faded early it left the line behind them readable, and gone well below
+        // the bar: over a bot's colour the material lightens it, and a short fade drew that as a band with an edge.
+        let height = bar + 48
         Rectangle()
             .fill(.ultraThinMaterial)
             .mask(LinearGradient(stops: [.init(color: .black, location: 0),
