@@ -324,6 +324,19 @@ impl Session {
         if event["method"] == "Page.frameNavigated" && event.pointer("/params/frame/parentId").is_none() {
             self.world = None;
         }
+        // A file the page offered is told with the page: nothing on it changes, so the bot would not know.
+        if event["method"] == "Page.downloadWillBegin" {
+            let name = event.pointer("/params/suggestedFilename").and_then(Value::as_str).unwrap_or("a file");
+            let said = if self.desktop() {
+                format!("The page downloaded {name:?} into the Downloads folder of your computer.")
+            } else {
+                let url: String = event.pointer("/params/url").and_then(Value::as_str).unwrap_or_default().chars().take(300).collect();
+                format!("The page offered the file {name:?} ({url}) to download; files are not downloaded here. Use web_fetch or a command with its address to get it.")
+            };
+            if !self.dialogs.contains(&said) {
+                self.dialogs.push(said);
+            }
+        }
         if event["method"] == "Page.fileChooserOpened" {
             self.chooser = event.pointer("/params/backendNodeId").and_then(Value::as_i64);
         }
