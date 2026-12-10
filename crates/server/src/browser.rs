@@ -976,7 +976,7 @@ async fn read_page(s: &mut Session) -> anyhow::Result<Value> {
     let script = READ.replace("MAX", &ELEMENTS_MAX.to_string()).replace("CARD_FIELD_JS", CARD_FIELD).replace("BASE", &s.next_n.to_string());
     let raw = s.eval(&script).await?;
     let read: Value = serde_json::from_str(&raw).context("The page could not be read.")?;
-    if let Some(next) = read["next"].as_u64() {
+    if let Some(next) = read.get("next").and_then(Value::as_u64) {
         s.next_n = s.next_n.max(next);
     }
     Ok(read)

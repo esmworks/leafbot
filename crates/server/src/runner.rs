@@ -223,7 +223,8 @@ impl Runners {
         let Some(app) = self.app.upgrade() else { return };
         let (tx, rx) = mpsc::unbounded_channel();
         let _ = tx.send(cmd);
-        let task = if chat.group { tokio::spawn(crate::group_chats::boxed_run(app, chat.clone(), rx)) } else { tokio::spawn(boxed_run(app, chat.clone(), rx)) };
+        let run = if chat.group { crate::group_chats::boxed_run(app.clone(), chat.clone(), rx) } else { boxed_run(app.clone(), chat.clone(), rx) };
+        let task = tokio::spawn(supervised(app, chat.id.clone(), run));
         map.insert(chat.id.clone(), (tx, task));
     }
 
@@ -273,6 +274,22 @@ pub(crate) struct McpKey<'a>(&'a App, String);
 impl Drop for McpKey<'_> {
     fn drop(&mut self) {
         self.0.mcp_keys.revoke(&self.1);
+    }
+}
+
+/// Runs a chat's runner, and ends the turn it ran if it panicked: the turn would show as running until the server
+/// started again, and the next message starts a runner anew.
+async fn supervised(app: Arc<App>, chat: String, run: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>) {
+    let Err(e) = tokio::spawn(run).await else { return };
+    if !e.is_panic() {
+        return;
+    }
+    tracing::error!(chat, "a chat's runner failed: {e}");
+    app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat);
+    if app.hub.running_turn(&chat).await.is_some()
+        && let Err(e) = app.hub.end_turn(&chat, &End::Failed("Something went wrong in the server, and the turn was stopped.".into())).await
+    {
+        tracing::error!(chat, "cannot end the turn of a runner that failed: {e:#}");
     }
 }
 
