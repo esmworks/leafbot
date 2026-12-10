@@ -359,3 +359,30 @@ async fn a_turn_whose_session_is_lost_runs_again_in_a_new_one_told_the_chat() {
     assert!(now != session && handoff == 0);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn words_waiting_behind_a_turn_when_the_server_stopped_are_answered_when_it_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    s.send(&chat, "1", "slowest words cut by the restart").await;
+    s.send(&chat, "2", "say \"answered after the restart\"").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.shutdown().await;
+
+    let s = Server::start(dir.path()).await;
+    let bot_said = async || -> Vec<(String, String)> {
+        sqlx::query_as("SELECT status, text FROM messages WHERE chat = ? AND author_kind = 'bot' ORDER BY created_at, id").bind(&chat).fetch_all(&s.app.hub.read).await.unwrap()
+    };
+    for _ in 0..300 {
+        if bot_said().await.iter().any(|(_, t)| t == "answered after the restart") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let said = bot_said().await;
+    // The cut turn stays cut; the words after it get their answer, once.
+    assert_eq!(said.iter().filter(|(st, _)| st == "interrupted").count(), 1, "{said:?}");
+    assert_eq!(said.iter().filter(|(_, t)| t == "answered after the restart").count(), 1, "{said:?}");
+    s.shutdown().await;
+}

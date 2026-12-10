@@ -292,6 +292,38 @@ impl Drop for McpKey<'_> {
     }
 }
 
+/// How far back words a stopped server left unanswered are still answered when it starts again; older ones would
+/// come as a surprise.
+const UNANSWERED_FOR: i64 = 24 * 60 * 60 * 1000;
+
+/// Gives each chat what people wrote in it that the server had not answered when it stopped: the words waited behind
+/// a turn, and live only in the runner's queue. A paused bot keeps its words until it is resumed.
+pub(crate) async fn answer_left_unanswered(app: Arc<App>) {
+    let since = crate::now_ms() - UNANSWERED_FOR;
+    let chats: Vec<String> = match sqlx::query_scalar(
+        "SELECT c.id FROM chats c WHERE c.group_chat = 0 AND EXISTS (
+           SELECT 1 FROM messages m WHERE m.chat = c.id AND m.author_kind = 'person' AND m.created_at >= ?
+             AND m.created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = c.id AND author_kind != 'person' AND status != 'interrupted'), 0))",
+    )
+    .bind(since)
+    .fetch_all(&app.hub.read)
+    .await
+    {
+        Ok(chats) => chats,
+        Err(e) => return tracing::error!("cannot find the words left unanswered: {e:#}"),
+    };
+    for id in chats {
+        let Ok(Some(chat)) = app.hub.chat(&id).await else { continue };
+        if chat.bot.paused == Some(true) {
+            continue;
+        }
+        tracing::info!(chat = id, "answering what was written before the server stopped");
+        if let Err(e) = crate::api::hand_held_words(&app, &chat, since).await {
+            tracing::error!(chat = id, "cannot hand over the words left unanswered: {e:#}");
+        }
+    }
+}
+
 /// Runs a chat's runner, and ends the turn it ran if it panicked: the turn would show as running until the server
 /// started again, and the next message starts a runner anew.
 async fn supervised(app: Arc<App>, chat: String, run: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>) {

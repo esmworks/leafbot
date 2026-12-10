@@ -667,8 +667,9 @@ pub(crate) fn seen_by(me: &Person, bot: protocol::Bot) -> protocol::Bot {
     if bot.owner.as_deref() == Some(me.id.as_str()) { bot } else { protocol::Bot { group: None, project_dir: None, ..bot } }
 }
 
-/// Gives a resumed bot what was written to it in a chat while it was paused, each message as a turn of its own.
-async fn hand_held_words(app: &App, chat: &crate::hub::ChatRow, since: i64) -> anyhow::Result<()> {
+/// Gives a bot what was written to it in a chat that nothing answered since `since`: while it was paused, or while the
+/// server stopped with the words waiting. Words that wait together are answered in one turn.
+pub(crate) async fn hand_held_words(app: &App, chat: &crate::hub::ChatRow, since: i64) -> anyhow::Result<()> {
     for (author, parts) in app.hub.unanswered_since(&chat.id, since).await? {
         let mut words = vec![];
         let mut files = vec![];

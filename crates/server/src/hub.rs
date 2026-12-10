@@ -579,15 +579,18 @@ impl Hub {
     }
 
     /// What people wrote in `chat` since `since` that nothing has answered yet, oldest first: who wrote it, and its
-    /// parts.
+    /// parts. Words written after the last turn started are unanswered; a turn cut by a restart is closed when the
+    /// server starts again, after words that waited behind it, so its message does not count as their answer.
     pub async fn unanswered_since(&self, chat: &str, since: i64) -> anyhow::Result<Vec<(String, Vec<Part>)>> {
         let rows = sqlx::query(
             "SELECT author_id, parts FROM messages WHERE chat = ? AND author_kind = 'person' AND created_at >= ?
-               AND created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = ? AND author_kind != 'person'), 0)
+               AND created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = ? AND author_kind != 'person' AND status != 'interrupted'), 0)
+               AND created_at > COALESCE((SELECT MAX(started_at) FROM turns WHERE chat = ?), 0)
              ORDER BY created_at, rowid",
         )
         .bind(chat)
         .bind(since)
+        .bind(chat)
         .bind(chat)
         .fetch_all(&self.read)
         .await?;
