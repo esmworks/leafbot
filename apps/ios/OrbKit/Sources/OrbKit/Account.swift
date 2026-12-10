@@ -149,11 +149,21 @@ public struct AccountKeys: Codable, Sendable, Equatable {
     /// The 32-byte seed of the phone's Ed25519 key.
     public var deviceKey: Data
 
+    /// The seed's length; the tunnel library reads exactly this many bytes from the key it is given.
+    public static let seedLength = 32
+
     public static func load() -> AccountKeys {
-        if let data = ServerStore.read(account), let keys = try? JSONDecoder().decode(AccountKeys.self, from: data) {
-            return keys
+        kept(ServerStore.read(account))
+    }
+
+    /// The keys kept in `data`, or new ones. A key of another length than a seed's is made again: the tunnel would read
+    /// past its end, so no server can know this phone by it, and the sign-in stays.
+    static func kept(_ data: Data?) -> AccountKeys {
+        var keys = data.flatMap { try? JSONDecoder().decode(AccountKeys.self, from: $0) } ?? AccountKeys(signIn: nil, deviceKey: Data())
+        if keys.deviceKey.count != seedLength {
+            keys.deviceKey = Curve25519.Signing.PrivateKey().rawRepresentation
         }
-        return AccountKeys(signIn: nil, deviceKey: Curve25519.Signing.PrivateKey().rawRepresentation)
+        return keys
     }
 
     public func save() throws {
