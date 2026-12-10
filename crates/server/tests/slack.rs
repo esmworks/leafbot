@@ -40,6 +40,8 @@ struct Fake {
     revoked: bool,
     /// This many `chat.postMessage` calls fail before they work again.
     failing_posts: u32,
+    /// This many `chat.postMessage` calls are refused as too many before they work again.
+    limited_posts: u32,
     /// `chat.postMessage` in a thread: the channel, the thread and the text.
     threaded: Vec<(String, String, String)>,
     /// The fake's own address.
@@ -51,7 +53,18 @@ struct Fake {
 
 type Shared = Arc<Mutex<Fake>>;
 
-async fn web(State(fake): State<Shared>, Path(method): Path<String>, headers: HeaderMap, Form(form): Form<HashMap<String, String>>) -> Json<Value> {
+async fn web(State(fake): State<Shared>, Path(method): Path<String>, headers: HeaderMap, Form(form): Form<HashMap<String, String>>) -> axum::response::Response {
+    {
+        let mut f = fake.lock().unwrap();
+        if method == "chat.postMessage" && f.limited_posts > 0 {
+            f.limited_posts -= 1;
+            return (axum::http::StatusCode::TOO_MANY_REQUESTS, [("retry-after", "1")], "").into_response();
+        }
+    }
+    answer(fake, method, headers, form).into_response()
+}
+
+fn answer(fake: Shared, method: String, headers: HeaderMap, form: HashMap<String, String>) -> Json<Value> {
     let bearer = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default().trim_start_matches("Bearer ").to_owned();
     let mut f = fake.lock().unwrap();
     let wanted = if method == "apps.connections.open" { APP_TOKEN } else { BOT_TOKEN };
@@ -348,6 +361,35 @@ fn event(envelope: &str, event: Value) -> Value {
 
 fn in_thread(fake: &Shared, channel: &str, thread: &str) -> Vec<String> {
     fake.lock().unwrap().threaded.iter().filter(|(c, t, _)| c == channel && t == thread).map(|(_, _, w)| w.clone()).collect()
+}
+
+#[tokio::test]
+async fn an_app_that_limits_sending_shows_with_the_link_until_an_answer_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    // More refusals than the waits a send makes.
+    fake.lock().unwrap().limited_posts = 4;
+    fake.lock().unwrap().queue.push_back(dm("l1", "6.0", ME, MY_DM, "first"));
+    let mut error = None;
+    for _ in 0..400 {
+        error = link(&s, &bot).await.unwrap().error;
+        if error.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(error.as_deref().is_some_and(|e| e.contains("limiting how fast")), "{error:?}");
+    fake.lock().unwrap().queue.push_back(dm("l2", "6.1", ME, MY_DM, "second"));
+    until_said(&fake, MY_DM, "You wrote: second").await;
+    for _ in 0..200 {
+        if link(&s, &bot).await.unwrap().error.is_none() {
+            s.shutdown().await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the error stayed after an answer went");
 }
 
 async fn until_in_thread(fake: &Shared, channel: &str, thread: &str, words: &str) {

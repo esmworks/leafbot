@@ -189,8 +189,11 @@ async fn deliver_answer(app: &App, route: &Route, m: &ChatMessage) -> bool {
     if !text.is_empty() && let Err(e) = say(app, route, &text).await {
         // Not marked sent: the next answer, or the next round of retries, sends it first.
         tracing::warn!(bot = link.bot, "cannot send an answer to {}: {e}", link.kind.label());
-        if let CallError::Gone(why) = e {
-            set_error(app, &link.bot, link.kind, Some(&format!("{} refused the token: {why}", link.kind.label()))).await;
+        match e {
+            CallError::Gone(why) => set_error(app, &link.bot, link.kind, Some(&format!("{} refused the token: {why}", link.kind.label()))).await,
+            // Shown with the link, so the person knows why answers are late; the next one that goes clears it.
+            CallError::Wait(_) => set_error(app, &link.bot, link.kind, Some(&format!("{} is limiting how fast the bot may send; answers go out as it allows.", link.kind.label()))).await,
+            _ => {}
         }
         return false;
     }
