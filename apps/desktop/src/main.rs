@@ -107,6 +107,7 @@ mod routine_trial;
 mod routine_triggers;
 mod servers;
 mod leafbot;
+mod leafbot_here;
 mod tunnel;
 mod shell;
 mod skills;
@@ -828,6 +829,8 @@ impl Host {
                     // The chat shown on arriving is not opened through `select`, so its bot's list is read here.
                     self.read_open_bot_models();
                     self.arrived();
+                    // This computer's server goes on the account the app is signed in to, once it answers.
+                    self.leafbot_link_here();
                     self.load_push();
                     match arg("--open").as_deref() {
                         Some("settings") => self.open_settings(),

@@ -68,6 +68,11 @@ struct Ticket {
 }
 
 #[derive(Deserialize)]
+struct InstallCode {
+    code: String,
+}
+
+#[derive(Deserialize)]
 struct Refusal {
     error: String,
 }
@@ -85,6 +90,11 @@ impl Account {
         let tls = (*crate::signal::tls()?).clone();
         let http = reqwest::Client::builder().tls_backend_preconfigured(tls).timeout(std::time::Duration::from_secs(20)).build()?;
         Ok(Account { http, base: base.trim_end_matches('/').to_owned(), token })
+    }
+
+    /// The account service's address, without a trailing slash.
+    pub fn base(&self) -> &str {
+        &self.base
     }
 
     async fn call(&self, method: reqwest::Method, path: &str, body: Option<serde_json::Value>) -> Result<reqwest::Response, Failed> {
@@ -126,6 +136,13 @@ impl Account {
 
     pub async fn servers(&self) -> Result<Vec<Server>, Failed> {
         Ok(Self::read::<Servers>(self.call(reqwest::Method::GET, "/v1/servers", None).await?).await?.servers)
+    }
+
+    /// A one-time code that links a server to the account, under `name`: the account takes the code's name for the
+    /// server it links.
+    pub async fn install_code(&self, name: &str) -> Result<String, Failed> {
+        let made: InstallCode = Self::read(self.call(reqwest::Method::POST, "/v1/servers/install-codes", Some(json!({ "name": name }))).await?).await?;
+        Ok(made.code)
     }
 
     /// A ticket for `server`, for the device key whose thumbprint is `jkt`.

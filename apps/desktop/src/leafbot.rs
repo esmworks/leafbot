@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
+use crate::leafbot_here::{self, Here};
 use crate::panels::{self, Loaded};
 use crate::servers::Remote;
 use crate::settings::{card, empty, item, tag};
@@ -122,6 +123,8 @@ pub enum Event {
     Servers(Vec<Server>),
     SignedOut,
     Failed(String),
+    /// This computer's server linked to the account (its id there), left as it was (none), or not linked (why).
+    Here(Result<Option<String>, String>),
 }
 
 /// A failure of the account in words for the person.
@@ -214,6 +217,10 @@ impl Host {
     }
 
     pub(crate) fn leafbot_event(&mut self, event: Event) {
+        // Linking this computer's server runs beside the account card's own calls, so it leaves `busy` as it is.
+        if let Event::Here(result) = event {
+            return self.leafbot_here_event(result);
+        }
         let f = &mut self.settings.leafbot;
         f.busy = false;
         match event {
@@ -234,6 +241,7 @@ impl Host {
                     self.said = Some(t!("leafbot_unsaved", error = e));
                 }
                 self.leafbot_load_servers();
+                self.leafbot_link_here();
             }
             Event::Servers(list) => f.servers = Some(list),
             Event::SignedOut => {
@@ -241,6 +249,7 @@ impl Host {
                 self.said = Some(t!("leafbot_signed_out").into());
             }
             Event::Failed(why) => self.said = Some(why),
+            Event::Here(_) => {}
         }
     }
 
@@ -317,9 +326,19 @@ pub(crate) fn account_card(s: &Host, p: &Pal) -> El {
                 None => {}
                 Some(list) if list.is_empty() => rows.push(empty(p, "leafbot-none", t!("leafbot_servers_none"))),
                 Some(list) => {
+                    let here = match leafbot_here::here() {
+                        Here::Linked(id) => Some(id),
+                        _ => None,
+                    };
                     for server in list {
                         let base = format!("{RELAYED}{}", server.id);
-                        let control = if s.servers.remotes.iter().any(|r| r.base == base) {
+                        let control = if here.as_deref() == Some(server.id.as_str()) {
+                            // This computer's own server, which the window opens without the relay.
+                            tag(p, &format!("leafbot-here-{}", server.id), t!("leafbot_this_computer"))
+                        } else if leafbot_here::earlier_app(&server.id) {
+                            // The earlier Leaf Bot app's server: listed, and left to that app, which opens it.
+                            tag(p, &format!("leafbot-earlier-{}", server.id), t!("leafbot_earlier_app"))
+                        } else if s.servers.remotes.iter().any(|r| r.base == base) {
                             tag(p, &format!("leafbot-added-{}", server.id), t!("leafbot_added"))
                         } else {
                             let picked = server.clone();
@@ -329,6 +348,9 @@ pub(crate) fn account_card(s: &Host, p: &Pal) -> El {
                         rows.push(item(p, &format!("leafbot-server-{}", server.id), None, server.name.clone(), Some(role_text(&server.role).into()), vec![control]));
                     }
                 }
+            }
+            if let Here::Failed(why) = leafbot_here::here() {
+                rows.push(empty(p, "leafbot-here-failed", &t!("leafbot_here_failed", why = why)));
             }
         }
     }

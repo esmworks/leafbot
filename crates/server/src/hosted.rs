@@ -94,6 +94,7 @@ pub async fn link(app: &App, service: &str, code: &str) -> Result<LinkStatus, Fa
         "hostId": id,
         "publicKey": public_key(&key),
         "signature": B64.encode(signature.to_bytes()),
+        "desktop": app.config.local,
     });
     let response = app
         .http
@@ -190,7 +191,7 @@ pub(crate) async fn host_ticket(app: &App) -> anyhow::Result<Option<String>> {
         let Some(link) = &state.link else { return Ok(None) };
         (link.service.clone(), link.secret.clone(), link.keys_read.is_none_or(|t| t.elapsed() > crate::access::JWKS_EVERY))
     };
-    let result = app.http.post(format!("{service}/v1/host/ticket")).bearer_auth(&token).json(&serde_json::json!({})).send().await;
+    let result = app.http.post(format!("{service}/v1/host/ticket")).bearer_auth(&token).json(&desktop_mark(app)).send().await;
     let response = match result {
         Ok(r) => r,
         Err(e) => {
@@ -226,6 +227,13 @@ pub(crate) async fn host_ticket(app: &App) -> anyhow::Result<Option<String>> {
         crate::access::read_keys(app, crate::access::JWKS_RETRY).await;
     }
     Ok(Some(host.ticket))
+}
+
+/// What the server says of itself with each host ticket. The desktop app's own server says it is one, every time, so
+/// the account marks it even when it was linked before the account kept the mark: the account's page then tells its
+/// owner that the app links it again, instead of offering to delete it.
+fn desktop_mark(app: &App) -> serde_json::Value {
+    if app.config.local { serde_json::json!({ "desktop": true }) } else { serde_json::json!({}) }
 }
 
 /// Takes a higher access counter: the sessions made from tickets signed before it end. Whether it rose.

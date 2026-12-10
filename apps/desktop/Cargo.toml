@@ -21,6 +21,8 @@ egress = { path = "../../crates/egress" }
 # computer in.
 relay = { path = "../../crates/relay" }
 protocol = { path = "../../crates/protocol" }
+# Tells the earlier Leaf Bot app's servers on the account from this app's by their ids' version.
+uuid = { version = "1", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 anyhow = "1"

@@ -3389,6 +3389,7 @@ dependencies = [
  "session-view",
  "sha2",
  "tokio",
+ "uuid",
  "winapi",
 ]
 

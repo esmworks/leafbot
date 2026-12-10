@@ -41,6 +41,9 @@ struct Account {
     invites: Vec<Value>,
     /// What the server asked of the member routes, `METHOD account [role]`.
     member_calls: Vec<String>,
+    /// Whether the server said it is a desktop app's own: on its claim, and on each host ticket.
+    claimed_desktop: Option<bool>,
+    ticket_desktop: Vec<bool>,
 }
 
 struct Stand {
@@ -79,17 +82,19 @@ async fn claim(State((state, _)): State<Shared>, Json(body): Json<Value>) -> (St
         return refusal(StatusCode::CONFLICT, "host_taken");
     }
     state.codes.remove(at);
+    state.claimed_desktop = Some(body["desktop"] == true);
     let epoch = state.host.as_ref().map_or(0, |h| h.epoch + 1);
     let token = format!("machine-token-{}", B64.encode(rand::random::<[u8; 16]>()));
     state.host = Some(Host { id: id.to_owned(), public_key: key.to_owned(), token: token.clone(), epoch });
     (StatusCode::CREATED, Json(json!({ "hostId": id, "machineToken": token, "credentialId": "credential-0001", "ownerId": ADA })))
 }
 
-async fn host_ticket(State((state, _)): State<Shared>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
-    let state = state.lock().unwrap();
+async fn host_ticket(State((state, _)): State<Shared>, headers: HeaderMap, body: Option<Json<Value>>) -> (StatusCode, Json<Value>) {
+    let mut state = state.lock().unwrap();
     if !host_of(&state, &headers) {
         return refusal(StatusCode::UNAUTHORIZED, "unauthorized");
     }
+    state.ticket_desktop.push(body.is_some_and(|Json(b)| b["desktop"] == true));
     let epoch = state.host.as_ref().unwrap().epoch;
     (StatusCode::OK, Json(json!({ "ticket": "host-ticket", "expiresAt": 0, "epoch": epoch })))
 }
@@ -244,6 +249,31 @@ async fn until<F: AsyncFnMut() -> bool>(what: &str, mut check: F) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("{what} did not happen in time");
+}
+
+#[tokio::test]
+async fn the_desktop_apps_own_server_tells_the_account_it_is_one() {
+    // Another server says nothing of the kind.
+    let a = Stand::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (status, text) = as_(&s, KEY, "POST", "/api/link", Some(json!({ "service": a.url, "token": CODE }))).await;
+    assert_eq!(status, 200, "{text}");
+    let said = a.state.lock().unwrap().ticket_desktop.clone();
+    assert_eq!(a.state.lock().unwrap().claimed_desktop, Some(false));
+    assert!(!said.is_empty() && said.iter().all(|d| !d), "{said:?}");
+    s.shutdown().await;
+
+    // The desktop app's own server says so when it claims the code and with every host ticket after.
+    let a = Stand::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start_with(dir.path(), |c| c.local = true).await;
+    let (status, text) = as_(&s, KEY, "POST", "/api/link", Some(json!({ "service": a.url, "token": CODE }))).await;
+    assert_eq!(status, 200, "{text}");
+    let said = a.state.lock().unwrap().ticket_desktop.clone();
+    assert_eq!(a.state.lock().unwrap().claimed_desktop, Some(true));
+    assert!(!said.is_empty() && said.iter().all(|d| *d), "{said:?}");
+    s.shutdown().await;
 }
 
 #[tokio::test]
