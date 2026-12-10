@@ -29,10 +29,18 @@ jobs:
       CARGO_TERM_COLOR: always
       # The same Rust the server image is built with (docker/Dockerfile).
       RUST_VERSION: '1.96'
+      # Incremental files only help a machine that builds again, and they take disk the tests need (below).
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Disk space
+        # The workspace's test binaries filled the runner's disk until the linker crashed (a bus error in ld); the
+        # runner's toolkits for other languages are not used here.
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: System libraries
         # OpenSSL's libcrypto for SQLCipher, which seals the server's database file.
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libssl-dev pkg-config

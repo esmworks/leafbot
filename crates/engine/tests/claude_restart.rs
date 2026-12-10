@@ -41,7 +41,7 @@ async fn a_process_that_ended_between_turns_is_started_again() {
     let bin = dir.path().join("claude");
     std::fs::write(&bin, FAKE).unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let config = ClaudeConfig { bin, model: None, config_dir: None, scrub_env: false, transcript: None };
+    let config = ClaudeConfig { bin, model: None, config_dir: None, scrub_env: false, transcript: None, sandbox: None };
     let setup = ChatSetup {
         workdir: dir.path().join("work"),
         private_dir: dir.path().join("private"),

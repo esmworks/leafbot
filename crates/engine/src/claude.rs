@@ -2,8 +2,13 @@
 //!
 //! Full access without prompts: the CLI runs in `default` permission mode with `--permission-prompt-tool
 //! stdio` and asks over stdout (`control_request` `can_use_tool`); the driver allows every request, unless the chat
-//! has a permission gate: then each request goes to the gate and is answered when it decides. A
+//! has a permission gate: then each request goes to the gate and is answered when it decides. A command that wipes a
+//! disk or a home folder is refused before either (see [`crate::safety`]). A
 //! person's stop is a `control_request` `interrupt`; the CLI ends the turn and stays ready for the next.
+//!
+//! Full access is access to the chat's folders, not to the computer: the file tools stay in the working folders, and
+//! the commands run in the operating system's sandbox, which hides the home, the server's data and the CLI's own
+//! folder from them, opens the chat's folders again, and lets them write only there.
 
 use crate::{ChatSetup, Decision, End, Event, ModelUsage, PASSED_ENV, PermissionRequest, Usage, answer_later, write_private};
 use serde_json::{Value, json};
@@ -29,6 +34,26 @@ pub struct ClaudeConfig {
     /// When set, every line written to and read from the CLI is appended here as JSON
     /// (`{"dir":"in"|"out","line":…}`), for recording fixtures.
     pub transcript: Option<PathBuf>,
+    /// The operating system's sandbox for the commands the agent runs, or `None` where something else is the
+    /// boundary, as a container is: on Linux the sandbox needs bubblewrap, which a container's default limits do not
+    /// let run, and the CLI does not start when the sandbox it is told to use cannot.
+    pub sandbox: Option<Sandbox>,
+}
+
+/// What the sandbox keeps from a chat's commands.
+struct Walls {
+    /// Folders they may not read.
+    hidden: Vec<PathBuf>,
+    /// Files and folders inside those they may read all the same, besides the chat's own folders.
+    readable: Vec<PathBuf>,
+}
+
+/// What the sandbox hides from the agent's commands besides the home and the CLI's own folder.
+#[derive(Debug, Clone, Default)]
+pub struct Sandbox {
+    /// Folders the commands may not read, such as the server's data, which holds every person's chats and keys.
+    /// The chat's own folders inside them are opened again.
+    pub hidden: Vec<PathBuf>,
 }
 
 pub struct Claude {
@@ -279,9 +304,20 @@ impl Claude {
         answer_later(gate, request, p.to_cli.clone(), move |decision| reply(&id, &input, &decision));
     }
 
+    /// What the sandbox hides from the chat's commands, or `None` when they run without it: the home, which holds
+    /// the person's keys and sign-ins, the CLI's own folder, wherever it is, and the server's own.
+    fn walls(&self) -> Option<Walls> {
+        let sandbox = self.config.sandbox.as_ref()?;
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        // Git stops at a settings file it may not read; these hold the person's name for commits and their aliases.
+        let git = home.iter().flat_map(|h| [h.join(".gitconfig"), h.join(".config").join("git")]).collect();
+        let hidden = home.into_iter().chain(self.config.config_dir.clone()).chain(sandbox.hidden.iter().cloned()).collect();
+        Some(Walls { hidden, readable: git })
+    }
+
     fn spawn(&self) -> anyhow::Result<Process> {
         let settings = self.setup.private_dir.join("claude-settings.json");
-        write_private(&settings, &settings_for(&self.setup).to_string())?;
+        write_private(&settings, &settings_for(&self.setup, self.walls().as_ref()).to_string())?;
         let mut args: Vec<String> = [
             "-p",
             "--input-format",
@@ -498,8 +534,11 @@ impl Parser {
                 }
                 out
             }
-            "control_request" if self.gated => ask(&v).into_iter().collect(),
-            "control_request" => allow(&v).into_iter().collect(),
+            "control_request" => match refused(&v) {
+                Some(refusal) => vec![refusal],
+                None if self.gated => ask(&v).into_iter().collect(),
+                None => allow(&v).into_iter().collect(),
+            },
             "system" if v.get("subtype").and_then(Value::as_str) == Some("init") => {
                 self.session_reported = true;
                 vec![]
@@ -703,6 +742,21 @@ fn tool_results(v: &Value) -> Vec<Output> {
         .collect()
 }
 
+/// A command no access lets run, refused before the chat's gate or full access sees it.
+fn refused(v: &Value) -> Option<Output> {
+    let r = v.get("request")?;
+    let command = r.pointer("/input/command").and_then(Value::as_str)?;
+    if r.get("subtype").and_then(Value::as_str) != Some("can_use_tool") || r.get("tool_name").and_then(Value::as_str) != Some("Bash") {
+        return None;
+    }
+    if !crate::safety::catastrophic(command) {
+        return None;
+    }
+    tracing::warn!(command, "refused a command that is never run");
+    let null = Value::Null;
+    Some(Output::Reply(reply(v.get("request_id").unwrap_or(&null), &null, &Decision::Deny(crate::safety::REFUSED.to_owned()))))
+}
+
 /// Full access: every tool request of the CLI is allowed as asked.
 fn allow(v: &Value) -> Option<Output> {
     if v.pointer("/request/subtype").and_then(Value::as_str) != Some("can_use_tool") {
@@ -741,17 +795,44 @@ fn ask(v: &Value) -> Option<Output> {
 /// The tools Claude Code asks about in its default mode, which a project's own allow rules could let through unasked.
 const ASKED_TOOLS: &[&str] = &["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"];
 
-/// The CLI's settings for a chat. In a person's project the project's own `.claude/settings.json` is read too, for
-/// its skills and instructions; its hooks would run commands no one was asked about, so they are off, and when the bot
-/// asks first, the steps the CLI asks about are asked about whatever the project allows, so the bot's own rules decide.
-fn settings_for(setup: &ChatSetup) -> Value {
+/// The CLI's settings for a chat.
+///
+/// The CLI reads the working folder's own `.claude/settings.json` too, for a project's skills and instructions. Its
+/// hooks would run commands outside the sandbox that no one was asked about, and a bot could write one into its own
+/// folder, so hooks are off. Every command is asked about whatever those settings allow, so the driver sees each one
+/// (to refuse what is never run) and a bot that asks first is decided by its own rules; such a bot is asked about all
+/// the steps the CLI asks about.
+///
+/// The file tools stay in the working folders. With `walls` (see [`Sandbox`]), commands run in the sandbox: they may
+/// not read the hidden folders, their own folders are opened again, they write only there, and a command may not ask
+/// to leave the sandbox.
+fn settings_for(setup: &ChatSetup, walls: Option<&Walls>) -> Value {
     let mut settings = serde_json::Map::new();
     settings.insert("disableClaudeAiConnectors".to_owned(), json!(true));
-    if setup.project {
-        settings.insert("disableAllHooks".to_owned(), json!(true));
-        if setup.permissions.is_some() {
-            settings.insert("permissions".to_owned(), json!({ "ask": ASKED_TOOLS }));
-        }
+    settings.insert("disableAllHooks".to_owned(), json!(true));
+    let ask: &[&str] = if setup.permissions.is_some() { ASKED_TOOLS } else { &["Bash"] };
+    settings.insert(
+        "permissions".to_owned(),
+        json!({ "ask": ask, "blockReadsOutsideWorkingDirectories": true, "blockWritesOutsideWorkingDirectories": true }),
+    );
+    if let Some(walls) = walls {
+        // As the server sees them: the CLI runs in the working folder, where a relative path would mean another place.
+        let own: Vec<String> = std::iter::once(&setup.workdir)
+            .chain(&setup.extra_dirs)
+            .map(|d| std::path::absolute(d).unwrap_or_else(|_| d.clone()).display().to_string())
+            .collect();
+        let readable: Vec<String> = own.iter().cloned().chain(walls.readable.iter().map(|d| d.display().to_string())).collect();
+        let hidden: Vec<String> = walls.hidden.iter().map(|d| d.display().to_string()).collect();
+        settings.insert(
+            "sandbox".to_owned(),
+            json!({
+                "enabled": true,
+                "failIfUnavailable": true,
+                "autoAllowBashIfSandboxed": false,
+                "allowUnsandboxedCommands": false,
+                "filesystem": { "denyRead": hidden, "allowRead": readable, "allowWrite": own },
+            }),
+        );
     }
     if let Some(advisor) = setup.advisor_model.as_deref().filter(|a| !a.is_empty()) {
         settings.insert("advisorModel".to_owned(), json!(advisor));
@@ -976,24 +1057,63 @@ mod tests {
     }
 
     #[test]
-    fn in_a_project_its_hooks_are_off_and_a_bot_that_asks_first_asks_whatever_the_project_allows() {
-        let own = ChatSetup::default();
-        assert_eq!(settings_for(&own), json!({ "disableClaudeAiConnectors": true }));
-        let full = ChatSetup { project: true, ..Default::default() };
-        assert_eq!(settings_for(&full)["disableAllHooks"], json!(true));
-        assert!(settings_for(&full).get("permissions").is_none(), "with full access nothing is asked");
-        let asks = ChatSetup { project: true, permissions: Some(crate::Gate(std::sync::Arc::new(Yes))), ..Default::default() };
-        assert_eq!(settings_for(&asks)["permissions"]["ask"], json!(ASKED_TOOLS));
+    fn hooks_are_off_and_every_command_is_asked_about_so_the_driver_sees_it() {
+        let full = settings_for(&ChatSetup::default(), None);
+        assert_eq!(full["disableAllHooks"], json!(true), "a bot could write a hook into its own folder's settings");
+        assert_eq!(full["permissions"]["ask"], json!(["Bash"]));
+        assert_eq!(full["permissions"]["blockReadsOutsideWorkingDirectories"], json!(true));
+        assert_eq!(full["permissions"]["blockWritesOutsideWorkingDirectories"], json!(true));
+        assert!(full.get("sandbox").is_none(), "where something else is the boundary the CLI is not told to sandbox");
+        let asks = ChatSetup { permissions: Some(crate::Gate(std::sync::Arc::new(Yes))), ..Default::default() };
+        assert_eq!(settings_for(&asks, None)["permissions"]["ask"], json!(ASKED_TOOLS));
+    }
+
+    #[test]
+    fn commands_run_in_the_sandbox_with_only_the_chats_folders_opened_again() {
+        let setup = ChatSetup { workdir: "/data/workspaces/b".into(), extra_dirs: vec!["/data/shared/p".into()], ..Default::default() };
+        let walls = Walls { hidden: vec!["/home/me".into(), "/data".into()], readable: vec!["/home/me/.gitconfig".into()] };
+        let s = &settings_for(&setup, Some(&walls))["sandbox"];
+        assert_eq!(s["enabled"], json!(true));
+        assert_eq!(s["failIfUnavailable"], json!(true), "a chat does not run unsandboxed because the sandbox could not start");
+        assert_eq!(s["allowUnsandboxedCommands"], json!(false));
+        assert_eq!(s["autoAllowBashIfSandboxed"], json!(false), "the driver still sees each command");
+        assert_eq!(s["filesystem"]["denyRead"], json!(["/home/me", "/data"]));
+        assert_eq!(s["filesystem"]["allowRead"], json!(["/data/workspaces/b", "/data/shared/p", "/home/me/.gitconfig"]));
+        assert_eq!(s["filesystem"]["allowWrite"], json!(["/data/workspaces/b", "/data/shared/p"]));
+    }
+
+    #[test]
+    fn a_command_that_wipes_a_home_is_refused_even_with_full_access() {
+        let request = |command: &str| {
+            json!({ "type": "control_request", "request_id": "r1",
+                    "request": { "subtype": "can_use_tool", "tool_name": "Bash", "input": { "command": command } } })
+            .to_string()
+        };
+        for gated in [false, true] {
+            let mut p = Parser { gated, ..Parser::default() };
+            match p.feed(&request("cd /tmp && rm -rf ~")).as_slice() {
+                [Output::Reply(r)] => {
+                    assert_eq!(r["response"]["response"]["behavior"], "deny");
+                    assert_eq!(r["response"]["request_id"], "r1");
+                }
+                other => panic!("gated {gated}: {other:?}"),
+            }
+        }
+        let mut p = Parser::default();
+        match p.feed(&request("rm -rf ./build")).as_slice() {
+            [Output::Reply(r)] => assert_eq!(r["response"]["response"]["behavior"], "allow"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
     fn the_cli_is_given_an_advisor_only_when_the_chat_has_one() {
-        assert!(settings_for(&ChatSetup::default()).get("advisorModel").is_none());
+        assert!(settings_for(&ChatSetup::default(), None).get("advisorModel").is_none());
         let none = ChatSetup { advisor_model: Some(String::new()), ..Default::default() };
-        assert!(settings_for(&none).get("advisorModel").is_none(), "an empty advisor is no advisor");
+        assert!(settings_for(&none, None).get("advisorModel").is_none(), "an empty advisor is no advisor");
         let with = ChatSetup { advisor_model: Some("opus".into()), project: true, ..Default::default() };
-        assert_eq!(settings_for(&with)["advisorModel"], json!("opus"));
-        assert_eq!(settings_for(&with)["disableAllHooks"], json!(true), "the other settings stay");
+        assert_eq!(settings_for(&with, None)["advisorModel"], json!("opus"));
+        assert_eq!(settings_for(&with, None)["disableAllHooks"], json!(true), "the other settings stay");
     }
 
     #[test]

@@ -60,11 +60,19 @@ docker compose -f docker/compose.yaml exec -it -e DISABLE_AUTOUPDATER=1 -e CLAUD
   openrustbot sh -c 'exec "$(ls -d /data/runtimes/claude/*/package/claude | tail -n 1)"'
 ```
 
+Outside a container, a Claude bot's commands run in the operating system's sandbox: they may not read the home folder
+or the server's data, apart from the chat's own folders and the git settings, and they write only in those folders. A
+command that reaches a host is asked about first; a bot with full access lets it through, a bot that asks first shows
+a card. Commands that wipe a disk or a home folder, or stop the machine, are refused whatever the bot may do, and the
+file tools stay in the chat's folders everywhere. Programs installed in the home folder (`~/.cargo`, `~/.nvm`) and
+sign-ins kept there (ssh keys, `gh`) are out of reach of the commands.
+
 In the image, Claude Code does not strip login secrets from the environment of a bot's commands
-(`LEAFBOT_CLAUDE_ENV_SCRUB=false`), and Codex is told its sandbox is outside it (`LEAFBOT_CODEX_SANDBOX=false`),
-so it runs a bot's commands as they are: on Linux both need bubblewrap, which a container's default limits do not let
-run. The container is the boundary, and the server passes the CLIs no secrets in their environment. On a Linux host
-without Docker, install bubblewrap instead.
+(`LEAFBOT_CLAUDE_ENV_SCRUB=false`) or keep them in its sandbox (`LEAFBOT_CLAUDE_SANDBOX=false`), and Codex is told
+its sandbox is outside it (`LEAFBOT_CODEX_SANDBOX=false`), so it runs a bot's commands as they are: on Linux all three
+need bubblewrap, which a container's default limits do not let run. The container is the boundary, and the server
+passes the CLIs no secrets in their environment. On a Linux host without Docker, install bubblewrap and socat instead:
+a Claude chat does not start without them.
 
 The image carries Chromium for the bots' own browser, which runs without its own sandbox there
 (`LEAFBOT_BROWSER_SANDBOX=false`) for the same reason, and without `/dev/shm`, which a container keeps small.
