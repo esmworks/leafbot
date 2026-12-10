@@ -4,6 +4,7 @@
   "chat_marks_routine_created": "Routine created",
   "chat_marks_routine_updated": "Routine updated",
   "chat_marks_routine_deleted": "Routine deleted",
+  "chat_marks_routine_stopped": "Routine turned off after failing again and again",
   "chat_marks_sent_to": "Message sent to",
   "chat_marks_came_from": "Message from",
   "chat_marks_a_bot": "a bot",

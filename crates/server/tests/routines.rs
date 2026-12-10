@@ -1051,3 +1051,34 @@ async fn a_run_in_the_main_chat_and_the_persons_own_message_each_get_their_turn_
     }
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_routine_that_fails_ten_times_in_a_row_turns_itself_off_and_says_so_in_its_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let helper = new_bot(&s, "Uyuyan").await;
+    let (status, _) = s.http("PATCH", &format!("/api/bots/{}", helper.id), Some(r#"{"paused":true}"#), &[]).await;
+    assert_eq!(status, 200);
+
+    // Each run asks the paused bot, so each fails.
+    let (r, run) = run_with(&s, &bot, "başla", json!([{ "id": "ask", "kind": "agent", "prompt": "yardım et", "bot": helper.id }])).await;
+    assert_eq!(run.status, RunStatus::Failed, "{run:?}");
+    for n in 2..=server::routines::STOP_AFTER_FAILURES {
+        assert!(routine(&s, &r.id).await.enabled, "still on after {} failures", n - 1);
+        let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+        assert_eq!(status, 200, "{body}");
+        let run: RoutineRun = serde_json::from_str(&body).unwrap();
+        assert_eq!(until_ended(&s, &r.id, &run.id).await.status, RunStatus::Failed);
+    }
+    let off = routine(&s, &r.id).await;
+    assert!(!off.enabled && off.next_run_at.is_none(), "{off:?}");
+    let marks: Vec<String> = sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? AND text LIKE 'Routine turned off%'")
+        .bind(&r.chat)
+        .fetch_all(&s.app.hub.read)
+        .await
+        .unwrap();
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    s.shutdown().await;
+}

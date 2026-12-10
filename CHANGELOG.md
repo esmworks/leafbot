@@ -9,6 +9,8 @@ start.
 
 ### Added
 
+- A routine whose last 10 runs all failed turns itself off and says so in its chat, rather than spending its bot's
+  turns and filling the chat while nobody looks; it is turned on again once mended.
 - A server set up with `docker/install.sh` runs the bots' computers too, from a published image, where the machine has
   8 GB of memory or more (`--computer`, `--no-computer`); an installed server gets them at its next `leafbot update`.
   Before, only a Dokploy server had them, and the others' bots browsed with the server's own Chromium.

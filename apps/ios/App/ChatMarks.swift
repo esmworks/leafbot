@@ -13,6 +13,7 @@ extension MarkWords {
         case .routineCreated: String(localized: "Routine created")
         case .routineUpdated: String(localized: "Routine updated")
         case .routineDeleted: String(localized: "Routine deleted")
+        case .routineStopped: String(localized: "Routine turned off after failing again and again")
         case .sentTo: String(localized: "Message sent to")
         case .answeredBy: String(localized: "Answer from")
         case .cameFrom: String(localized: "Message from")

@@ -44,6 +44,7 @@ struct MarksTests {
         #expect(Marks.words(change(.created), at: 0, live: false) == .routineCreated)
         #expect(Marks.words(change(.updated), at: 0, live: false) == .routineUpdated)
         #expect(Marks.words(change(.deleted), at: 0, live: false) == .routineDeleted)
+        #expect(Marks.words(change(.stopped), at: 0, live: false) == .routineStopped)
         #expect(Marks.words(change(.unknown("x")), at: 0, live: false) == .routineUpdated)
     }
 

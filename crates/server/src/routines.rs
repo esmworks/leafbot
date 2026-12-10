@@ -57,6 +57,9 @@ const OUTPUT_SHOWN: usize = 400;
 pub const QUIET: &str = "NO_REPLY";
 /// The days the health of a routine looks back over.
 const HEALTH_DAYS: i64 = 30;
+/// Runs in a row that failed, after which a routine turns itself off: one that keeps failing spends its bot's turns and
+/// fills its chat while its person may not be looking.
+pub const STOP_AFTER_FAILURES: i64 = 10;
 /// A routine's inputs, and what one may hold.
 const INPUTS_MAX: usize = 20;
 pub(crate) const INPUT_VALUE_MAX: usize = 500;
@@ -1640,6 +1643,40 @@ async fn end_run(app: &App, run: &str, status: RunStatus, outcome: Option<RunOut
         .await?;
     // A step's own model does not outlive its run.
     crate::routine_model::release(app, run).await;
+    if outcome == Some("failed")
+        && let Err(e) = stop_if_failing(app, run).await
+    {
+        tracing::warn!(run, "cannot tell whether the routine keeps failing: {e:#}");
+    }
+    Ok(())
+}
+
+/// Turns off the routine of `run` when its last [`STOP_AFTER_FAILURES`] runs all failed, and says so in its chat. A
+/// run left out (skipped) counts neither way; the person turns the routine on again once it is mended.
+async fn stop_if_failing(app: &App, run: &str) -> anyhow::Result<()> {
+    let routine: Option<String> = sqlx::query_scalar("SELECT routine FROM routine_runs WHERE id = ?").bind(run).fetch_optional(&app.hub.read).await?;
+    let Some(routine) = routine else { return Ok(()) };
+    let outcomes: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT outcome FROM routine_runs WHERE routine = ? AND status != 'skipped' AND ended_at IS NOT NULL
+         ORDER BY started_at DESC, rowid DESC LIMIT ?",
+    )
+    .bind(&routine)
+    .bind(STOP_AFTER_FAILURES)
+    .fetch_all(&app.hub.read)
+    .await?;
+    if (outcomes.len() as i64) < STOP_AFTER_FAILURES || outcomes.iter().any(|o| o.as_deref() != Some("failed")) {
+        return Ok(());
+    }
+    let Some((owner, found)) = get(app, &routine).await? else { return Ok(()) };
+    if !found.enabled {
+        return Ok(());
+    }
+    let off = EditRoutine { enabled: Some(false), ..Default::default() };
+    let stopped = edit(app, &owner, found, &off).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    tracing::warn!(routine = stopped.id, "turned a routine off after {STOP_AFTER_FAILURES} failed runs in a row");
+    let text = format!("Routine turned off after {STOP_AFTER_FAILURES} failed runs in a row: {}", stopped.name);
+    let event = protocol::ChatEvent::Routine { routine: stopped.id.clone(), name: stopped.name.clone(), change: protocol::RoutineChange::Stopped };
+    app.hub.add_mark(&stopped.chat, &text, event).await?;
     Ok(())
 }
 

@@ -1022,11 +1022,20 @@
       "description": "Something that happened in a chat, which a client shows as a line between the messages."
     },
     "RoutineChange": {
-      "type": "string",
-      "enum": [
-        "created",
-        "updated",
-        "deleted"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "created",
+            "updated",
+            "deleted"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "stopped",
+          "description": "It turned itself off after failing too many times in a row."
+        }
       ]
     },
     "Bot": {

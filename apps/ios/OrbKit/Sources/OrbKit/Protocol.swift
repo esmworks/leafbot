@@ -741,6 +741,7 @@ public enum RoutineChange: Codable, Sendable, Equatable {
     case created
     case updated
     case deleted
+    case stopped
     /// A value this app does not know yet.
     case unknown(String)
 
@@ -750,6 +751,7 @@ public enum RoutineChange: Codable, Sendable, Equatable {
         case "created": self = .created
         case "updated": self = .updated
         case "deleted": self = .deleted
+        case "stopped": self = .stopped
         default: self = .unknown(s)
         }
     }
@@ -760,6 +762,7 @@ public enum RoutineChange: Codable, Sendable, Equatable {
         case .created: try c.encode("created")
         case .updated: try c.encode("updated")
         case .deleted: try c.encode("deleted")
+        case .stopped: try c.encode("stopped")
         case .unknown(let s): try c.encode(s)
         }
     }

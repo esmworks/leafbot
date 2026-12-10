@@ -7,6 +7,7 @@ public enum MarkWords: Sendable, Equatable {
     case routineCreated
     case routineUpdated
     case routineDeleted
+    case routineStopped
     case sentTo
     case answeredBy
     case cameFrom
@@ -56,6 +57,7 @@ public enum Marks {
             switch r.change {
             case .created: return .routineCreated
             case .deleted: return .routineDeleted
+            case .stopped: return .routineStopped
             default: return .routineUpdated
             }
         case .botMessage(let b):

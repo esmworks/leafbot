@@ -89,6 +89,7 @@ fn words(s: &Host, chat: &str, at: usize, m: &ChatMessage) -> &'static str {
         Some(ChatEvent::RoutineRun { .. }) => t!("chat_marks_run_done"),
         Some(ChatEvent::Routine { change: RoutineChange::Created, .. }) => t!("chat_marks_routine_created"),
         Some(ChatEvent::Routine { change: RoutineChange::Deleted, .. }) => t!("chat_marks_routine_deleted"),
+        Some(ChatEvent::Routine { change: RoutineChange::Stopped, .. }) => t!("chat_marks_routine_stopped"),
         Some(ChatEvent::Routine { .. }) => t!("chat_marks_routine_updated"),
         Some(ChatEvent::BotMessage { sent: true, .. }) => t!("chat_marks_sent_to"),
         // Where this chat sent the message first, what comes back over the same exchange is its answer.

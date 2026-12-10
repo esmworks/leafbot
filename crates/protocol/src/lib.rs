@@ -220,6 +220,8 @@ pub enum RoutineChange {
     Created,
     Updated,
     Deleted,
+    /// It turned itself off after failing too many times in a row.
+    Stopped,
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
