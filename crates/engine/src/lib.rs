@@ -240,13 +240,19 @@ pub const MCP_SERVER_NAME: &str = "openrustbot";
 pub const MCP_TOOL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(11 * 60);
 
 /// The only variables an agent CLI gets from the server's environment. Everything else, the server's access
-/// key and secrets included, stays out.
+/// key and secrets included, stays out. The network's proxy and the certificates it trusts go along: behind a
+/// company proxy an agent reaches its provider only through them.
 /// On Windows a program also needs the system's folder, the user's profile folders and the extensions it may start.
 #[cfg(not(windows))]
-pub(crate) const PASSED_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM"];
+pub(crate) const PASSED_ENV: &[&str] = &[
+    "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY",
+    "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+    "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+];
 #[cfg(windows)]
 pub(crate) const PASSED_ENV: &[&str] = &[
-    "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SystemRoot", "SystemDrive", "windir",
+    "PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY",
+    "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "SystemRoot", "SystemDrive", "windir",
     "ComSpec", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles",
     "ProgramFiles(x86)", "HOMEDRIVE", "HOMEPATH",
 ];
@@ -387,5 +393,13 @@ mod tests {
         answer_later(&gate, bash("rm -rf ./build"), to_cli, reply);
         assert_eq!(from.recv().await.unwrap().trim(), r#"{"allowed":true}"#);
         assert_eq!(counting.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn an_agent_gets_the_networks_proxy_and_certificates_and_none_of_the_servers_secrets() {
+        for name in ["HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"] {
+            assert!(PASSED_ENV.contains(&name), "{name}");
+        }
+        assert!(!PASSED_ENV.iter().any(|n| n.starts_with("ORB_") || n.starts_with("LEAFBOT_") || n.contains("KEY") || n.contains("TOKEN")));
     }
 }

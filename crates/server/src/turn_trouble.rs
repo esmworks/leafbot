@@ -179,6 +179,10 @@ pub async fn recover(app: &App, chat: &ChatRow, a: &mut Attempt, why: &str, cut:
         return Recovery::Failed(Text::with(Key::FallbackAlsoFailed, [("why", first), ("model", fallback), ("fallback", why.to_owned())]).render(i18n::Locale::En));
     }
     let seen = a.trouble.take().unwrap_or_else(|| classify(why));
+    // No other account or model gets past a certificate this computer does not trust: the person is told what to set.
+    if !cut && untrusted_certificate(why) {
+        return Recovery::Failed(format!("{why}\n\n{}", Text::with(Key::CertificateUntrusted, []).render(i18n::Locale::En)));
+    }
     if cut || seen.kind == Kind::Other {
         return Recovery::Pass;
     }
@@ -224,6 +228,24 @@ pub async fn recover(app: &App, chat: &ChatRow, a: &mut Attempt, why: &str, cut:
     }
 }
 
+/// Whether `why` says a secure connection failed on a certificate this computer does not trust, as a network that
+/// looks inside secure connections causes.
+fn untrusted_certificate(why: &str) -> bool {
+    let lower = why.to_lowercase();
+    [
+        "self signed certificate",
+        "self-signed certificate",
+        "unable to get local issuer certificate",
+        "unable to verify the first certificate",
+        "certificate verify failed",
+        "unknownissuer",
+        "cert_untrusted",
+        "certificate is not trusted",
+    ]
+    .iter()
+    .any(|n| lower.contains(n))
+}
+
 /// Drops the words the failed run wrote and says in the chat what happens next.
 async fn drop_partial_and_say(app: &App, chat: &ChatRow, line: &str) {
     drop_partial(app, chat).await;
@@ -245,6 +267,14 @@ pub async fn say(app: &App, chat: &ChatRow, line: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_certificate_this_computer_does_not_trust_is_told_apart() {
+        assert!(untrusted_certificate("API Error: SELF_SIGNED_CERT_IN_CHAIN: self signed certificate in certificate chain"));
+        assert!(untrusted_certificate("error sending request: invalid peer certificate: UnknownIssuer"));
+        assert!(untrusted_certificate("unable to get local issuer certificate"));
+        assert!(!untrusted_certificate("Prompt is too long"));
+    }
 
     fn accounts(ids: &[&str]) -> Vec<String> {
         ids.iter().map(|s| (*s).to_owned()).collect()

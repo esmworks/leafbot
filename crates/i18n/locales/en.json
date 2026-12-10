@@ -510,6 +510,7 @@
   "trouble_overloaded": "the model is overloaded",
   "trouble_model_gone": "the model is not available",
   "fallback_unavailable": "The fallback model {model} could not be used: {why}",
+  "certificate_untrusted": "The connection to the AI provider was refused because its certificate is not trusted on this computer. A network that looks inside secure connections (a company proxy or security software) needs its certificate named: set NODE_EXTRA_CA_CERTS and SSL_CERT_FILE to that certificate file where the server runs, then start it again.",
   "fallback_also_failed": "{why}\n\nThe fallback model {model} was tried and failed too: {fallback}",
   "voice_transcription_model": "The speech-to-text model must be a provider and a model, like openai/gpt-4o-mini-transcribe, from a provider that serves audio transcription.",
   "transcribe_off": "Choose a speech-to-text model in the voice settings first.",
