@@ -457,7 +457,7 @@ impl Codex {
         if method == "error" {
             if p["turnId"].as_str() == self.turn.as_deref() && p["willRetry"].as_bool() == Some(false) {
                 self.failure = Some(error_text(&p["error"]));
-                self.named = named_trouble(&p["error"]["codexErrorInfo"]);
+                self.named = named_trouble(p.pointer("/error/codexErrorInfo").unwrap_or(&Value::Null));
             }
             return;
         }
@@ -535,7 +535,7 @@ impl Codex {
         let end = match turn["status"].as_str() {
             Some("interrupted") => End::Stopped,
             Some("failed") => {
-                let named = named_trouble(&turn["error"]["codexErrorInfo"]).or(self.named.take());
+                let named = named_trouble(turn.pointer("/error/codexErrorInfo").unwrap_or(&Value::Null)).or(self.named.take());
                 let why = match turn["error"].as_object() {
                     Some(_) => error_text(&turn["error"]),
                     None => self.failure.take().unwrap_or_else(|| "The turn failed.".into()),
