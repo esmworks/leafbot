@@ -521,6 +521,9 @@ pub struct Parser {
     pub session_reported: bool,
     /// The last `rate_limit_event` of this turn that said requests are refused.
     refused: Option<crate::trouble::Trouble>,
+    /// What kind of trouble the CLI named on an answer of this turn (its `error` field), which says it more surely
+    /// than the words of the failure.
+    named: Option<crate::trouble::Kind>,
     turns: u64,
     text_blocks: u32,
     separate_next: bool,
@@ -538,6 +541,7 @@ impl Parser {
         self.stop_requested = false;
         self.spent.clear();
         self.refused = None;
+        self.named = None;
         self.text_blocks = 0;
         self.separate_next = false;
     }
@@ -554,6 +558,9 @@ impl Parser {
             "user" if top_level => tool_results(&v),
             // A sub-agent's calls cost the turn too.
             "assistant" => {
+                if let Some(kind) = v.get("error").and_then(Value::as_str).and_then(named_trouble) {
+                    self.named = Some(kind);
+                }
                 let mut out = self.spending(v.get("message").unwrap_or(&Value::Null));
                 if top_level {
                     out.extend(tool_titles(&v));
@@ -714,7 +721,7 @@ impl Parser {
     fn trouble(&self, v: &Value, reason: &str) -> crate::trouble::Trouble {
         use crate::trouble::{Trouble, classify, from_status};
         let by_text = classify(reason);
-        match (self.refused, v["api_error_status"].as_u64().and_then(from_status)) {
+        match (self.refused, self.named.or_else(|| v["api_error_status"].as_u64().and_then(from_status))) {
             (Some(refused), _) => refused,
             (None, Some(kind)) => Trouble { kind, ..by_text },
             (None, None) => by_text,
@@ -866,9 +873,35 @@ fn settings_for(setup: &ChatSetup, walls: Option<&Walls>) -> Value {
     Value::Object(settings)
 }
 
+/// The kind of trouble an answer's `error` names.
+fn named_trouble(error: &str) -> Option<crate::trouble::Kind> {
+    use crate::trouble::Kind;
+    Some(match error {
+        "rate_limit" => Kind::Limit,
+        "authentication_failed" | "oauth_org_not_allowed" => Kind::Auth,
+        "billing_error" => Kind::Billing,
+        "model_not_found" | "invalid_model" => Kind::ModelGone,
+        "overloaded" | "server_error" => Kind::Overloaded,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_kind_an_answer_names_decides_its_trouble() {
+        let mut p = Parser::default();
+        p.begin_turn();
+        p.feed(r#"{"type":"assistant","error":"billing_error","message":{"content":[{"type":"text","text":"Credit balance is too low"}]}}"#);
+        let failed = json!({ "type": "result", "subtype": "success", "is_error": true, "result": "Something went wrong" });
+        assert_eq!(p.trouble(&failed, "Something went wrong").kind, crate::trouble::Kind::Billing);
+        p.begin_turn();
+        assert_eq!(p.trouble(&failed, "Something went wrong").kind, crate::trouble::Kind::Other);
+        assert_eq!(named_trouble("authentication_failed"), Some(crate::trouble::Kind::Auth));
+        assert_eq!(named_trouble("unknown"), None);
+    }
 
     const RECORDED: &str = include_str!("../../../fixtures/claude-2.1.326/events.jsonl");
 
