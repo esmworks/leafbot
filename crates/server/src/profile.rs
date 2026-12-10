@@ -40,7 +40,8 @@ pub async fn get(State(app): State<Arc<App>>, axum::Extension(me): axum::Extensi
 
 pub async fn put(State(app): State<Arc<App>>, axum::Extension(me): axum::Extension<Person>, b: Body<EditProfile>) -> Result<Json<MyProfile>, Failure> {
     let (name, profile) = clean(body(b)?)?;
-    let text = serde_json::to_string(&profile).map_err(anyhow::Error::from)?;
+    // An empty profile is kept as nothing, so a later import still fills it.
+    let text = if profile == Profile::default() { String::new() } else { serde_json::to_string(&profile).map_err(anyhow::Error::from)? };
     let mut w = app.hub.writer().await;
     sqlx::query("UPDATE people SET name = ?, profile = ? WHERE id = ?").bind(&name).bind(&text).bind(&me.id).execute(&mut *w).await.map_err(anyhow::Error::from)?;
     drop(w);

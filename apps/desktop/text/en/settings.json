@@ -54,7 +54,7 @@
   "settings_profile_name": "Your first and last name",
   "settings_profile_name_hint": "Shown at the bottom left; the bots know it too.",
   "settings_profile_photo": "Photo",
-  "settings_profile_photo_hint": "Shown next to your name to the other people on this server.",
+  "settings_profile_photo_hint": "Shown with your name on your profile.",
   "settings_profile_role": "Role",
   "settings_profile_you": "You",
   "settings_profile_email": "Email",

@@ -282,6 +282,9 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     let data = dir.path().join("data");
     let s = Server::start(&data).await;
     let mut feed = s.connect(None).await;
+    // A name given before the import leaves the profile empty, so the import still fills it.
+    let named = serde_json::json!({ "name": "Erhan", "profile": {} }).to_string();
+    assert_eq!(s.http("PUT", "/api/profile", Some(&named), &[]).await.0, 200);
 
     let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
     assert_eq!((report.groups, report.bots, report.chats, report.messages, report.files), (3, 3, 3, 5, 6), "{report:?}");

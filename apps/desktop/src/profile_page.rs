@@ -130,7 +130,7 @@ pub fn view(s: &Host, p: &Pal, role: &str, bots: String) -> Vec<El> {
         you.push(item(p, "profile-role", None, t!("settings_profile_role"), None, vec![text(role.to_owned()).color(p.muted)]));
         you.push(item(p, "profile-bots", None, t!("settings_profile_bots"), None, vec![text(bots).color(p.muted)]));
         if f.unsupported {
-            you.push(panels::faint(p, t!("settings_profile_old_server")));
+            you.push(el().key("profile-old-server").w_full().px(16.0).py(12.0).child(panels::faint(p, t!("settings_profile_old_server"))));
         }
         return vec![card(p, "profile-you", Some(t!("settings_profile_you")), None, you)];
     };
@@ -217,23 +217,31 @@ impl Host {
         self.job(async move { Ok(Loaded::Profile(api.profile().await?)) });
     }
 
+    /// The profile as the server keeps it; the picture is asked for again, as it may be another server's by now.
     pub(crate) fn profile_loaded(&mut self, mine: Option<MyProfile>) {
         let f = &mut self.settings.profile;
         f.busy = false;
+        f.photo = None;
+        f.saved = false;
+        f.error = None;
         let Some(mine) = mine else {
             f.mine = None;
             f.unsupported = true;
             return;
         };
-        let photo = mine.has_photo && f.photo.is_none();
-        if let Some(me) = &mut self.me {
-            me.name = mine.name.clone();
-        }
-        f.fill(mine);
+        let photo = mine.has_photo;
+        self.took_profile(mine);
         if photo {
             let api = self.api.clone();
             self.job(async move { Ok(Loaded::ProfilePhoto(api.profile_photo().await?)) });
         }
+    }
+
+    fn took_profile(&mut self, mine: MyProfile) {
+        if let Some(me) = &mut self.me {
+            me.name = mine.name.clone();
+        }
+        self.settings.profile.fill(mine);
     }
 
     pub(crate) fn profile_photo_loaded(&mut self, url: Option<String>) {
@@ -267,7 +275,8 @@ impl Host {
     }
 
     pub(crate) fn profile_saved(&mut self, mine: MyProfile) {
-        self.profile_loaded(Some(mine));
+        self.settings.profile.busy = false;
+        self.took_profile(mine);
         self.settings.profile.saved = true;
     }
 
