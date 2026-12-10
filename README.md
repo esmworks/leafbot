@@ -97,8 +97,9 @@ files or reach another's browser. The server gives the service the same commands
 `orb-docker` and a socket in the `computer-socket` volume; the bots' files are in the `computer-data` volume.
 
 The service's container must be able to open user namespaces, which Ubuntu 23.10 and later refuse to containers unless
-an AppArmor profile allows it: `leafbot-userns`. A host where Leaf Bot was installed before has it; on another, load it
-once, before the first deploy that has the service:
+an AppArmor profile allows it: `leafbot-userns`. A host where the earlier Leaf Bot app's installer ran has it (that
+installer loaded it; `docker/install.sh` here does not); on another, load it once, before the first deploy that has the
+service:
 
 ```bash
 sudo install -m 0644 docker/apparmor/leafbot-userns /etc/apparmor.d/leafbot-userns
@@ -325,21 +326,43 @@ The archive must be written outside the data folder; keep it somewhere else too.
 empty data folder and refuses a backup from a newer server. In Docker, write the backup to `/tmp` in the container,
 copy it out with `docker cp`, and restore it into a new volume with a one-off container.
 
-## Bringing bots over from the earlier Leaf Bot app
+## Moving from the earlier Leaf Bot app
 
-Make a backup in the earlier Leaf Bot app's settings, stop the server, then:
+This Leaf Bot replaces the earlier one (its Node server and Electron apps) and does not update it in place. What
+changes for someone coming from it:
+
+- The apps: a Mac app and an iPhone app. There is no Windows or Linux desktop app, no Android app, no Chrome
+  extension, and no web app; www.leafbot.app/bots and the earlier phone app cannot open this server. The iPhone app
+  is a new app, not an update of the earlier one, so it is installed and paired again.
+- A server of your own: `docker/install.sh` installs into `/opt/openrustbot`, on loopback port 7420, and its `leafbot`
+  command takes the place of the earlier one at `/usr/local/bin/leafbot`. It does not read the earlier installation
+  in `/opt/leafbot` or its data, and when the earlier Caddy still holds ports 80 and 443 it installs without one. Bring
+  the data over with a backup (below) and stop the earlier installation before installing this one.
+
+### Bringing the data over
+
+Make a backup in the earlier app's Settings › Import and backup. The earlier app must be 0.17 or later (its database
+at version 161); an older one is refused, and updating it and backing up again fixes that. Then, in the desktop app,
+Settings › İçe aktar takes the file and its password while the server runs. On the server's computer the same is:
 
 ```sh
 LEAFBOT_IMPORT_PASSWORD=… leafbot-server import-leafbot ~/Downloads/leafbot.ybk --data-dir data
 ```
 
-This brings everyone's bots (with their faces, colours and descriptions; an uploaded picture stays behind), groups, conversations with their own bots and the messages in them, the bots' folders,
-what the bots remember, the skills turned on for them and their routines. Each person's records stay theirs; a
-conversation someone had with another person's bot, and a routine someone set on another person's bot, stay behind.
-Routines come in turned off, and what one did beyond its instruction and schedule is listed. The other people come
-in without a way to sign in: the importer prints each one's id, and an invite from the linked account that names the
-id gives that person their records. The importer reads backups of one version of the earlier app; for another version it
-says so. Running it again adds only what is new.
+with the server stopped.
+
+It brings everyone's bots (with their faces, colours and descriptions), groups, conversations with their own bots and
+the messages in them, the bots' folders, what the bots remember, the skills turned on for them, their routines, the
+task board, saved apps, the bots' tables, and dashboards (as apps). Rooms become group chats. Each person's records
+stay theirs; a conversation someone had with another person's bot, and a routine someone set on another person's bot,
+stay behind. Routines come in turned off, and what one did beyond its instruction and schedule is listed. The other
+people come in without a way to sign in: the importer prints each one's id, and an invite from the linked account that
+names the id gives that person their records. Running it again adds only what is new.
+
+These stay behind and are set up again here; the report counts each one the backup holds: AI accounts and sign-ins,
+keys for web services, connected apps, chat app links (Telegram, WhatsApp, Slack, Discord, Teams), the vault (sign-ins,
+cards, contact details, password managers), meeting minutes, follow-ups, the bots' own mail addresses, paired phones,
+usage history, and pictures uploaded as a bot's face.
 
 ## Trademarks
 
