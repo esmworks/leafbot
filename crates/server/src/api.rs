@@ -621,7 +621,7 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
     let restarts = change.instructions.is_some() || change.model.is_some() || change.engine.is_some() || change.effort.is_some() || change.browser.is_some() || change.computer.is_some() || change.approval.is_some() || change.project_dir.is_some()
         || change.account.is_some() || change.backup_accounts.is_some();
     // A browser that moves to another profile closes, so no page keeps the sign-ins of the one it left.
-    let moved = change.browser_profile.is_some() && crate::browser_profiles::place(&me.id, updated.browser_profile.as_deref()) != crate::browser_profiles::place(&me.id, current.browser_profile.as_deref());
+    let moved = change.browser_profile.is_some() && crate::browser_profiles::place(&me.id, &current.id, updated.browser_profile.as_deref()) != crate::browser_profiles::place(&me.id, &current.id, current.browser_profile.as_deref());
     if change.browser == Some(false) || moved {
         app.browsers.close(&bot).await;
     }

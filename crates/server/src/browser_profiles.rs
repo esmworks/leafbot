@@ -26,15 +26,16 @@ pub struct Place {
     /// What the browser's own folder is told apart by: empty on the shared profile (the folder a bot always had, so
     /// what it signed in to before stays), `own`, or `p-<profile>`.
     pub folder: String,
-    /// The sign-ins shared with other bots, by the name of their jar; none on a profile of the bot's own.
+    /// The jar its cookies are kept in on the server, by name: shared with the profile's other bots, or the bot's
+    /// alone on a profile of its own, where it keeps the sign-ins a site holds only until the browser closes.
     pub jar: Option<String>,
 }
 
-/// The place of `profile` (a bot's `browser_profile`) for a bot of `owner`.
-pub fn place(owner: &str, profile: Option<&str>) -> Place {
+/// The place of `profile` (a bot's `browser_profile`) for `bot`, a bot of `owner`.
+pub fn place(owner: &str, bot: &str, profile: Option<&str>) -> Place {
     match profile.filter(|p| !p.is_empty() && *p != SHARED_BROWSER_PROFILE) {
         None => Place { folder: String::new(), jar: Some(format!("shared-{owner}")) },
-        Some(OWN_BROWSER_PROFILE) => Place { folder: OWN_BROWSER_PROFILE.to_owned(), jar: None },
+        Some(OWN_BROWSER_PROFILE) => Place { folder: OWN_BROWSER_PROFILE.to_owned(), jar: (!bot.is_empty()).then(|| format!("own-{bot}")) },
         Some(id) => Place { folder: format!("p-{id}"), jar: Some(format!("p-{id}")) },
     }
 }
@@ -42,8 +43,8 @@ pub fn place(owner: &str, profile: Option<&str>) -> Place {
 /// The place of `bot`'s browser now; a bot that is gone has one of its own, which shares nothing.
 pub async fn place_of(app: &App, bot: &str) -> Place {
     match app.hub.bot(bot).await {
-        Ok(Some((owner, b))) => place(&owner, b.browser_profile.as_deref()),
-        _ => place("", Some(OWN_BROWSER_PROFILE)),
+        Ok(Some((owner, b))) => place(&owner, bot, b.browser_profile.as_deref()),
+        _ => place("", "", Some(OWN_BROWSER_PROFILE)),
     }
 }
 
@@ -155,9 +156,10 @@ mod tests {
 
     #[test]
     fn a_bot_is_on_its_owners_shared_profile_unless_moved_and_shares_nothing_on_its_own() {
-        assert_eq!(place("ann", None), Place { folder: String::new(), jar: Some("shared-ann".into()) });
-        assert_eq!(place("ann", Some("shared")), place("ann", None));
-        assert_eq!(place("ann", Some("own")), Place { folder: "own".into(), jar: None });
-        assert_eq!(place("ann", Some("abc")), Place { folder: "p-abc".into(), jar: Some("p-abc".into()) });
+        assert_eq!(place("ann", "b1", None), Place { folder: String::new(), jar: Some("shared-ann".into()) });
+        assert_eq!(place("ann", "b1", Some("shared")), place("ann", "b1", None));
+        assert_eq!(place("ann", "b1", Some("own")), Place { folder: "own".into(), jar: Some("own-b1".into()) });
+        assert_eq!(place("ann", "", Some("own")), Place { folder: "own".into(), jar: None });
+        assert_eq!(place("ann", "b1", Some("abc")), Place { folder: "p-abc".into(), jar: Some("p-abc".into()) });
     }
 }
