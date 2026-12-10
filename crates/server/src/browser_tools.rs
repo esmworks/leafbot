@@ -71,7 +71,8 @@ pub fn tools(local: bool) -> Vec<Tool> {
         },
         Tool {
             name: "browser_screenshot",
-            description: "Take a picture of the page as it looks now and show it in the chat as a file.",
+            description: "Take a picture of the page as it looks now: you see it, and it is shown in the chat as a file. \
+                          Use it when the layout, a chart, a picture or a canvas matters, which the page's words do not give.",
             input_schema: json!({ "type": "object", "properties": {} }),
         },
     ]
@@ -215,21 +216,7 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
             })
             .await
         }
-        "browser_screenshot" => {
-            let hidden = hidden_for(app, caller).await;
-            let png = with_page(app, bot, async |s| {
-                if shows_hidden(s, &hidden).await? {
-                    bail!("The page shows something typed from the vault in plain view, so no picture is taken of it; read the page instead.");
-                }
-                let _ = s.call("Page.bringToFront", json!({})).await;
-                let r = s.call("Page.captureScreenshot", json!({ "format": "png" })).await?;
-                let data = r.get("data").and_then(Value::as_str).context("The browser sent no picture.")?;
-                use base64::Engine;
-                Ok(base64::engine::general_purpose::STANDARD.decode(data)?)
-            })
-            .await?;
-            show_screenshot(app, caller, png).await
-        }
+        "browser_screenshot" => screenshot(app, caller).await.map(|(said, _)| said),
         other => crate::browser_steps::call(app, caller, other, args).await,
     }
 }
@@ -335,6 +322,24 @@ fn digits_at(b: &[u8], mut i: usize, want: &[u8]) -> Option<usize> {
         i += 1;
     }
     Some(i)
+}
+
+/// A picture of the page as it looks now, shown in the chat, with what is said of it.
+pub(crate) async fn screenshot(app: &App, caller: &Caller) -> anyhow::Result<(String, Vec<u8>)> {
+    let hidden = hidden_for(app, caller).await;
+    let png = with_page(app, &caller.bot, async |s| {
+        if shows_hidden(s, &hidden).await? {
+            bail!("The page shows something typed from the vault in plain view, so no picture is taken of it; read the page instead.");
+        }
+        let _ = s.call("Page.bringToFront", json!({})).await;
+        let r = s.call("Page.captureScreenshot", json!({ "format": "png" })).await?;
+        let data = r.get("data").and_then(Value::as_str).context("The browser sent no picture.")?;
+        use base64::Engine;
+        Ok(base64::engine::general_purpose::STANDARD.decode(data)?)
+    })
+    .await?;
+    let said = show_screenshot(app, caller, png.clone()).await?;
+    Ok((said, png))
 }
 
 /// Saves the picture as a file of the person's and puts it in the chat as a message of the bot's.

@@ -421,6 +421,12 @@ async fn call_with_pictures(app: &App, caller: &Caller, name: &str, args: Value)
         let (text, png) = crate::computer::screen_tools::call(app, caller, name, &args).await?;
         return Ok((text, vec![crate::pdf_read::Picture { mime: "image/png", data: png }]));
     }
+    // The bot sees the page's picture as well as the person, as it does the computer's screen.
+    if name == "browser_screenshot" && crate::browser::enabled(app, &caller.bot).await {
+        guard(app, caller, name, &args).await?;
+        let (text, png) = crate::browser_tools::screenshot(app, caller).await?;
+        return Ok((text, vec![crate::pdf_read::Picture { mime: "image/png", data: png }]));
+    }
     if name == crate::pdf_read::NAME && crate::pdf_read::offered() {
         guard(app, caller, name, &args).await?;
         return crate::pdf_read::call(app, caller, &args).await;

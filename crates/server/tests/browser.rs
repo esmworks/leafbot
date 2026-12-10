@@ -581,7 +581,11 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(failed && bad.contains("could not be opened"), "{bad}");
 
     // The picture is a file of the person's, shown in the chat as the bot's message.
-    let (failed, said) = call(&s, &key, "browser_screenshot", json!({})).await;
+    // The bot sees the picture too.
+    let shot = rpc(&s, &key, "tools/call", json!({ "name": "browser_screenshot", "arguments": {} })).await;
+    assert_eq!(shot["result"]["content"][1]["type"], "image", "{shot}");
+    assert_eq!(shot["result"]["content"][1]["mimeType"], "image/png");
+    let (failed, said) = (shot["result"]["isError"] == true, shot["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned());
     assert!(!failed && said.contains("screenshot-") && said.contains("shown in the chat"), "{said}");
     let parts: Vec<String> = sqlx::query_scalar("SELECT parts FROM messages WHERE chat = ? AND author_id = ?").bind(&chat).bind(&bot).fetch_all(&s.app.hub.read).await.unwrap();
     let file: Value = parts.iter().filter_map(|p| serde_json::from_str::<Vec<Value>>(p).ok()).flatten().find(|p| p["kind"] == "file").expect("a file part");
