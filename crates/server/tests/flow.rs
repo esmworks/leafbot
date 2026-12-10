@@ -264,3 +264,29 @@ async fn many_writers_at_once_never_meet_a_busy_database() {
         Err(_) => panic!("server still shared"),
     }
 }
+
+#[tokio::test]
+async fn what_the_person_writes_while_the_bot_works_is_answered_in_one_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    s.send(&chat, "1", "slow say \"bir\"").await;
+    s.send(&chat, "2", "say \"iki\"").await;
+    s.send(&chat, "3", "say \"üç\"").await;
+    let answers = async || -> Vec<String> {
+        sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? AND author_kind = 'bot' ORDER BY created_at, id").bind(&chat).fetch_all(&s.app.hub.read).await.unwrap()
+    };
+    for _ in 0..500 {
+        if answers().await.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Time for a third turn, were there one.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The script answers the last paragraph of what it is given: the two waiting messages went as one.
+    assert_eq!(answers().await, vec!["bir".to_owned(), "üç".to_owned()]);
+    let turns: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM turns WHERE chat = ?").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(turns, 2);
+    s.shutdown().await;
+}

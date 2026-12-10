@@ -317,7 +317,17 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
         }
         // A paused bot keeps what is written to it until it is resumed, which reloads the chat.
         let paused = chat.bot.paused == Some(true);
-        if !running && !paused && let Some((text, from)) = queue.pop_front() {
+        if !running && !paused && let Some((mut text, from)) = queue.pop_front() {
+            // What the person wrote while the bot was busy is answered in one turn, as one would answer a few
+            // messages read together, rather than one turn each.
+            if matches!(from, Origin::Person) && text != CONTINUE_PROMPT {
+                while let Some((next, Origin::Person)) = queue.front()
+                    && next != CONTINUE_PROMPT
+                {
+                    text = format!("{text}\n\n{next}");
+                    queue.pop_front();
+                }
+            }
             let info = TurnInfo { person: matches!(from, Origin::Person), ..TurnInfo::new(from.depth(), from.budget()) };
             app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.id.clone(), info);
             let person = matches!(from, Origin::Person) && text != CONTINUE_PROMPT;
