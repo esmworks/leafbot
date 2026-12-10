@@ -21,7 +21,7 @@ use rune::{
     TextStyle, Tx, col, el, icon, row, spacer, text, text_input,
 };
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Room for the shape at its largest; the surface is see-through around it.
 const ROOM: (f32, f32) = (600.0, 760.0);
@@ -143,8 +143,8 @@ pub struct Island {
     peeked: HashSet<String>,
     /// The options chosen on the open card, by question.
     picks: Vec<CardValue>,
-    /// The words written on the open card, one box for each of its questions.
-    drafts: Vec<TextEdit>,
+    /// The words written on the open card, one box for each of its questions, by the question's place.
+    drafts: BTreeMap<usize, TextEdit>,
 }
 
 thread_local! {
@@ -301,7 +301,7 @@ impl Island {
             since,
             peeked: HashSet::new(),
             picks: Vec::new(),
-            drafts: Vec::new(),
+            drafts: BTreeMap::new(),
         }
     }
 
@@ -392,7 +392,7 @@ impl Island {
     }
 
     fn written(&self, at: usize) -> &str {
-        self.drafts.get(at).map_or("", |d| d.text.trim())
+        self.drafts.get(&at).map_or("", |d| d.text.trim())
     }
 
     fn picked(&self, question: &str) -> &[String] {
@@ -401,14 +401,11 @@ impl Island {
 
     /// Marks an option: on a question of several picks it turns on or off, on one of a single pick it replaces the last.
     fn toggle(&mut self, question: &str, option: &str, many: bool) {
-        let at = match self.picks.iter().position(|v| v.id == question) {
-            Some(at) => at,
-            None => {
-                self.picks.push(CardValue { id: question.to_owned(), values: Vec::new() });
-                self.picks.len() - 1
-            }
-        };
-        let chosen = &mut self.picks[at].values;
+        if !self.picks.iter().any(|v| v.id == question) {
+            self.picks.push(CardValue { id: question.to_owned(), values: Vec::new() });
+        }
+        let Some(pick) = self.picks.iter_mut().find(|v| v.id == question) else { return };
+        let chosen = &mut pick.values;
         match chosen.iter().position(|o| o == option) {
             Some(i) if many => _ = chosen.remove(i),
             Some(_) => {}
@@ -579,7 +576,10 @@ fn compact(st: &Island, at_work: bool) -> El {
     let line = |words: String| text(words).font(style(12.0, 500.0)).color(white(0.9)).truncate().min_w(0.0);
     let (left, right): (El, El) = if at_work {
         let bots: Vec<&Bot> = f.work.iter().map(|w| &w.bot).collect();
-        let name = if f.work.len() == 1 { f.work[0].bot.name.clone() } else { plural!("island_working_summary", f.work.len()) };
+        let name = match f.work.as_slice() {
+            [one] => one.bot.name.clone(),
+            all => plural!("island_working_summary", all.len()),
+        };
         (
             row().gap(6.0).center_y().min_w(0.0).child(faces(&bots, size)).child(line(name)),
             row().gap(6.0).center_y().child(working_dot()).child(line(t!("island_working").into())),
@@ -782,7 +782,7 @@ fn open(st: &Island, at: usize, card: &Waiting) -> El {
 /// question has an answer.
 fn words_box(st: &Island, at: usize) -> El {
     let empty = TextEdit::new("");
-    let draft = st.drafts.get(at).unwrap_or(&empty);
+    let draft = st.drafts.get(&at).unwrap_or(&empty);
     let input = text_input(draft, style(13.0, 400.0))
         .key(format!("island-words-{at}"))
         .label(t!("island_write_placeholder"))
@@ -790,10 +790,7 @@ fn words_box(st: &Island, at: usize) -> El {
         .color(Color::WHITE)
         .placeholder(t!("island_write_placeholder"), white(0.4))
         .on_edit(move |st: &mut Island| {
-            if st.drafts.len() <= at {
-                st.drafts.resize_with(at + 1, || TextEdit::new(""));
-            }
-            &mut st.drafts[at]
+            st.drafts.entry(at).or_insert_with(|| TextEdit::new(""))
         })
         .on_submit(|st: &mut Island, tx: &mut Tx| {
             if st.send() {
@@ -894,7 +891,7 @@ mod tests {
         st.open_card(Some("c".into()));
         st.toggle("q", "a", false);
         assert!(!st.send());
-        st.drafts = vec![TextEdit::new(""), TextEdit::new(" Kısa bir not ")];
+        st.drafts = BTreeMap::from([(0, TextEdit::new("")), (1, TextEdit::new(" Kısa bir not "))]);
         assert!(st.send());
         let picks = vec![CardValue { id: "q".into(), values: vec!["a".into()] }, CardValue { id: "r".into(), values: vec!["Kısa bir not".into()] }];
         assert_eq!(st.asked, vec![Out::Words { card: "c".into(), values: picks }]);
@@ -958,7 +955,7 @@ mod tests {
         let mut st = Island::new(None, 0);
         st.take(fed(vec![asking("a", 1), asking("b", 2)]));
         st.open_card(Some("b".into()));
-        st.drafts = vec![TextEdit::new("Salı")];
+        st.drafts = BTreeMap::from([(0, TextEdit::new("Salı"))]);
         assert!(st.send());
         assert_eq!(st.asked, vec![Out::Words { card: "b".into(), values: vec![CardValue { id: "q".into(), values: vec!["Salı".into()] }] }]);
         assert_eq!(st.mode, Mode::Sent);

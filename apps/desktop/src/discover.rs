@@ -235,7 +235,7 @@ fn tabs(s: &Host, p: &Pal) -> El {
         .icons(&icons)
         .as_tabs()
         .fit()
-        .on_pick(|s: &mut Host, i, _: &mut Tx| s.open_discover(Part::ALL[i.min(Part::ALL.len() - 1)]))
+        .on_pick(|s: &mut Host, i, _: &mut Tx| s.open_discover(Part::ALL.get(i).copied().unwrap_or_default()))
         .build(ui::kit(p))
 }
 
