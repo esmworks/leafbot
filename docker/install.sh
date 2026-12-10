@@ -30,6 +30,7 @@ set -euo pipefail
 # change of one line.
 SCRIPT_URL=${LEAFBOT_SCRIPT_URL:-https://leafbot.app/install.sh}
 IMAGE_REPO=${LEAFBOT_IMAGE_REPO:-ghcr.io/esmworks/openrustbot-server}
+COMPUTER_REPO=${LEAFBOT_COMPUTER_REPO:-ghcr.io/esmworks/openrustbot-computer}
 # Caddy pinned by digest: an image swapped under the tag cannot change what runs in front of the server.
 CADDY_IMAGE=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
@@ -38,6 +39,7 @@ COMMAND=install
 DOMAIN=
 VERSION=
 WEB=
+COMPUTER=
 ASSUME_YES=
 LANG_GIVEN=
 # An install code from leafbot.app (see the top of the file); LINKED says whether it was redeemed.
@@ -67,7 +69,7 @@ Komutlar:
   install        Kurar ya da kurulu sunucuyu yeniden kurar (varsayılan)
   update         Betiğin ve sunucunun en son sürümünü getirir; ayarlar ve veriler kalır
   status         Kapsayıcılar ve sunucunun yanıtı
-  logs [servis]  Kayıtlar (openrustbot, caddy)
+  logs [servis]  Kayıtlar (openrustbot, caddy, computer)
   restart        Sunucuyu yeniden başlatır
   access-key     Masaüstü uygulamasının istediği erişim anahtarı
   login          Sunucuyu leafbot.app hesabınıza bağlar: e-postanızı ve ona gelen kodu sorar
@@ -80,6 +82,8 @@ Seçenekler:
   --version ETİKET  Sunucu imajının etiketi (varsayılan: latest)
   --no-web       Caddy'siz kurar; sunucu yalnızca makinenin loopback adresinde dinler
   --web          Caddy'yi açar
+  --computer     Botların bilgisayarını açar (4 GB bellekten başlayarak kendiliğinden açılır)
+  --no-computer  Botların bilgisayarını kapatır; botlar sunucunun tarayıcısıyla gezinir
   --dir KLASÖR   Kurulum klasörü (varsayılan: /opt/openrustbot); bir makinede bir kurulum olur
   --yes          Soru sormaz
   --lang tr|en   İletilerin dili
@@ -94,7 +98,7 @@ Commands:
   install        Installs, or installs an installed server again (default)
   update         Fetches the newest script and server; settings and data stay
   status         Containers and the server's answer
-  logs [service] Logs (openrustbot, caddy)
+  logs [service] Logs (openrustbot, caddy, computer)
   restart        Restarts the server
   access-key     The access key the desktop app asks for
   login          Links the server to your leafbot.app account: asks for your email and the code sent to it
@@ -107,6 +111,8 @@ Options:
   --version TAG  The server image's tag (default: latest)
   --no-web       Installs without Caddy; the server listens on the machine's loopback only
   --web          Turns Caddy on
+  --computer     Turns the bots' computers on (on by itself from 4 GB of memory)
+  --no-computer  Turns the bots' computers off; bots browse with the server's browser
   --dir FOLDER   The installation folder (default: /opt/openrustbot); a machine holds one installation
   --yes          Asks nothing
   --lang tr|en   The language of the messages
@@ -147,6 +153,8 @@ parse_args() {
       --version) need_value "$1" $#; VERSION=$2; shift 2 ;;
       --web) WEB=caddy; shift ;;
       --no-web) WEB=none; shift ;;
+      --computer) COMPUTER=1; shift ;;
+      --no-computer) COMPUTER=0; shift ;;
       --dir) need_value "$1" $#; DIR=$2; shift 2 ;;
       --yes | -y) ASSUME_YES=1; shift ;;
       --lang) need_value "$1" $#; UI=$2; LANG_GIVEN=1; shift 2 ;;
@@ -443,6 +451,150 @@ EOF
   ln -sf leafbot /usr/local/bin/openrustbot
 }
 
+# The bots' computers (docker/computer.Dockerfile): a Linux desktop with a browser for each bot, every one in a
+# bubblewrap sandbox of its own inside one unprivileged container. --computer and --no-computer choose, and the choice
+# is kept for updates; without one a new installation has them where the machine has the memory for a few desktops.
+# Whatever this host lacks for them leaves the server installed without them, its bots browsing with the server's own
+# Chromium, and says what to change: the next install or update tries again.
+prepare_computer() {
+  local chosen want mem_mb
+  mem_mb=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
+  # Only a choice made with the options is kept; the memory is looked at again each time.
+  [ -z "$COMPUTER" ] || set_env LEAFBOT_COMPUTER "$COMPUTER"
+  chosen=$(get_env LEAFBOT_COMPUTER)
+  want=$chosen
+  if [ -z "$want" ]; then
+    want=0
+    [ "${mem_mb:-0}" -lt 3600 ] || want=1
+  fi
+  # Whether this install set them up, which the compose file is written from.
+  set_env LEAFBOT_COMPUTER_RUNS 0
+  if [ "$want" != 1 ]; then
+    [ -n "$chosen" ] ||
+      say "Botların bilgisayarı kapalı (${mem_mb} MB bellek; 4 GB'tan başlayarak açılır). Açmak için: sudo leafbot update --computer" \
+        "The bots' computers are off (${mem_mb} MB of memory; on from 4 GB). To turn them on: sudo leafbot update --computer"
+    return 0
+  fi
+  step "Botların bilgisayarı hazırlanıyor" "Preparing the bots' computers"
+  computer_host_ready || return 0
+  local tag image box
+  tag=${VERSION:-$(get_env LEAFBOT_VERSION)}
+  image=$COMPUTER_REPO:${tag:-latest}
+  if ! docker pull --quiet "$image" >/dev/null 2>&1; then
+    warn "$image indirilemedi (yayınlanmamış ya da herkese açık değil olabilir); botların bilgisayarı olmadan kuruluyor." \
+      "Could not pull $image (it may not be published or not public); installing without the bots' computers."
+    return 0
+  fi
+  # The container's seccomp and AppArmor profiles, from the image they were made for.
+  box=$(docker create "$image" 2>/dev/null) || box=
+  if [ -z "$box" ] || ! { docker cp "$box:/opt/orb/host/seccomp.json" "$DIR/seccomp.json" &&
+    docker cp "$box:/opt/orb/host/leafbot-userns" "$DIR/leafbot-userns"; } >/dev/null 2>&1; then
+    [ -z "$box" ] || docker rm -f "$box" >/dev/null
+    warn "$image içinde ana makine dosyaları yok (bu betikten eski bir imaj); botların bilgisayarı olmadan kuruluyor." \
+      "$image has no host files (an image older than this script); installing without the bots' computers."
+    return 0
+  fi
+  docker rm -f "$box" >/dev/null
+  host_apparmor || return 0
+  size_computer "$mem_mb"
+  set_env LEAFBOT_COMPUTER_RUNS 1
+}
+
+# What the sandboxes need of the kernel: user namespaces for an unprivileged user, and a TUN device for each
+# sandbox's own network.
+computer_host_ready() {
+  local max clone
+  max=$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo 1)
+  clone=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo 1)
+  if [ "$max" = 0 ] || [ "$clone" = 0 ]; then
+    warn "Bu makinede kullanıcı ad alanları kapalı; botların bilgisayarı olmadan kuruluyor. Açıp yeniden kurmak için:
+  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-leafbot.conf && sysctl --system && leafbot update" \
+      "User namespaces are off on this machine; installing without the bots' computers. To turn them on and install again:
+  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-leafbot.conf && sysctl --system && leafbot update"
+    return 1
+  fi
+  if [ ! -c /dev/net/tun ]; then
+    warn "/dev/net/tun yok (bazı kapsayıcı tabanlı VPS'lerde olmaz); botların bilgisayarı olmadan kuruluyor." \
+      "There is no /dev/net/tun (some container-based VPSes lack it); installing without the bots' computers."
+    return 1
+  fi
+}
+
+# The AppArmor profile the container runs under, kept as LEAFBOT_APPARMOR. Without AppArmor none is given. Where
+# AppArmor is on but leaves user namespaces alone (Debian 12), `unconfined`: Docker's default profile refuses the
+# mounts bubblewrap makes. Where it restricts them (Ubuntu 23.10 and later), the restriction covers unconfined
+# processes too, so only a profile that allows them works: leafbot-userns, loaded here.
+host_apparmor() {
+  local enabled restricted value=
+  enabled=$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || echo N)
+  restricted=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)
+  if [ "$enabled" != Y ]; then
+    value=
+  elif [ "$restricted" != 1 ]; then
+    value=unconfined
+  else
+    # Tried first without loading, so a host whose AppArmor is too old for the profile keeps its state.
+    if ! command -v apparmor_parser >/dev/null 2>&1 || ! apparmor_parser -QK "$DIR/leafbot-userns" >/dev/null 2>&1; then
+      warn "AppArmor leafbot-userns profilini kabul etmedi (AppArmor 4 ister: Ubuntu 24.04 ve sonrası); botların bilgisayarı olmadan kuruluyor." \
+        "AppArmor did not take the leafbot-userns profile (it needs AppArmor 4: Ubuntu 24.04 and later); installing without the bots' computers."
+      return 1
+    fi
+    install -m 0644 "$DIR/leafbot-userns" /etc/apparmor.d/leafbot-userns
+    if ! apparmor_parser -r /etc/apparmor.d/leafbot-userns >/dev/null 2>&1; then
+      warn "leafbot-userns profili yüklenemedi; botların bilgisayarı olmadan kuruluyor." \
+        "The leafbot-userns profile could not be loaded; installing without the bots' computers."
+      return 1
+    fi
+    value=leafbot-userns
+  fi
+  set_env LEAFBOT_APPARMOR "$value"
+}
+
+# The container's memory and how many desktops run at once, from this machine: half of what is left after a gigabyte
+# for the system, Docker and Caddy, and a gigabyte for each desktop, which leaves its browser room for a few tabs.
+# Worked out again at every install and update, so a server moved to a bigger machine grows with it;
+# LEAFBOT_SIZING=manual in .env keeps numbers set there by hand.
+size_computer() {
+  [ "$(get_env LEAFBOT_SIZING)" != manual ] || return 0
+  local usable=$(($1 - 1024)) memory desktops
+  memory=$((usable / 2))
+  [ "$memory" -ge 2048 ] || memory=2048
+  desktops=$((memory / 1024))
+  [ "$desktops" -le 16 ] || desktops=16
+  set_env ORB_COMPUTER_MEMORY "${memory}m"
+  set_env ORB_COMPUTER_MAX "$desktops"
+}
+
+# The computer service's part of compose.yaml, with APPARMOR (a security_opt line, or nothing) in it. seccomp.json
+# is Docker's default profile with the calls bubblewrap, pasta and nsenter make; /dev/net/tun is pasta's.
+computer_service() {
+  cat <<EOF
+
+  computer:
+    image: $COMPUTER_REPO:\${LEAFBOT_VERSION:-latest}
+    pull_policy: always
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=$DIR/seccomp.json
+      - systempaths=unconfined
+$1    cap_drop: [ALL]
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      ORB_COMPUTER_MAX: \${ORB_COMPUTER_MAX:-2}
+    volumes:
+      - computer-data:/data
+      - computer-socket:/run/orb-computer
+    networks: [computer]
+    mem_limit: \${ORB_COMPUTER_MEMORY:-2048m}
+    memswap_limit: \${ORB_COMPUTER_MEMORY:-2048m}
+    pids_limit: 8192
+    shm_size: 1g
+    stop_grace_period: 20s
+EOF
+}
+
 write_files() {
   step "Ayarlar yazılıyor ($DIR)" "Writing the settings ($DIR)"
   local port tag
@@ -462,6 +614,20 @@ write_files() {
   # Given under its earlier name as well, for an image from before the product was named Leaf Bot: a tag pinned with
   # --version, or `latest` while the image of the newest script is still being built.
   [ -z "$DOMAIN" ] || environment=$'    environment:\n      LEAFBOT_PUBLIC_URL: https://${LEAFBOT_DOMAIN}\n      OPENRUSTBOT_PUBLIC_URL: https://${LEAFBOT_DOMAIN}\n'
+
+  # The bots' computers, when prepare_computer set them up. The server reaches the service only through the socket in
+  # the volume they share; the service is on a network of its own, with the internet the desktops browse and nothing
+  # of the server's. Left out otherwise, so a service from an earlier install goes as an orphan, its files kept.
+  local computer_mount='' computer='' computer_volumes='' computer_networks=''
+  if [ "$(get_env LEAFBOT_COMPUTER_RUNS)" = 1 ]; then
+    local apparmor
+    apparmor=$(get_env LEAFBOT_APPARMOR)
+    computer_mount=$'      - computer-socket:/run/orb-computer\n'
+    computer=$(computer_service "${apparmor:+      - apparmor=$apparmor
+}")$'\n'
+    computer_volumes=$'  # Every bot\'s computer\'s files.\n  computer-data:\n  computer-socket:\n'
+    computer_networks=$'\n\nnetworks:\n  computer: {}'
+  fi
   cat >"$DIR/compose.yaml" <<EOF
 # Written by install.sh at every install and update; changes here are lost. Settings go in .env.
 name: openrustbot
@@ -479,7 +645,7 @@ ${environment}    # The loopback only: Caddy (or the machine's own proxy) brings
       - "127.0.0.1:\${LEAFBOT_PORT:-7420}:7420"
     volumes:
       - openrustbot-data:/data
-
+${computer_mount}${computer}
   caddy:
     profiles: [caddy]
     image: $CADDY_IMAGE
@@ -505,8 +671,8 @@ ${environment}    # The loopback only: Caddy (or the machine's own proxy) brings
 
 volumes:
   openrustbot-data:
-  caddy-data:
-  caddy-config:
+${computer_volumes}  caddy-data:
+  caddy-config:${computer_networks}
 EOF
 
   cat >"$DIR/Caddyfile" <<'EOF'
@@ -673,6 +839,7 @@ update() {
   local args=(--dir "$DIR" --yes)
   [ -z "$VERSION" ] || args+=(--version "$VERSION")
   case $WEB in caddy) args+=(--web) ;; none) args+=(--no-web) ;; esac
+  case $COMPUTER in 1) args+=(--computer) ;; 0) args+=(--no-computer) ;; esac
   [ -z "$DOMAIN" ] || args+=(--domain "$DOMAIN")
   [ -z "$LANG_GIVEN" ] || args+=(--lang "$UI")
   exec bash "$DIR/install.sh" install "${args[@]}"
@@ -686,6 +853,13 @@ summary() {
   else
     say "  Adres:           http://127.0.0.1:$(get_env LEAFBOT_PORT) (yalnızca bu makineden)" \
       "  Address:     http://127.0.0.1:$(get_env LEAFBOT_PORT) (from this machine only)"
+  fi
+  if [ "$(get_env LEAFBOT_COMPUTER_RUNS)" = 1 ]; then
+    say "  Botların bilgisayarı: açık, aynı anda $(get_env ORB_COMPUTER_MAX) masaüstü" \
+      "  Bots' computers: on, $(get_env ORB_COMPUTER_MAX) desktops at once"
+  else
+    say "  Botların bilgisayarı: kapalı; botlar sunucunun tarayıcısıyla gezinir" \
+      "  Bots' computers: off; bots browse with the server's browser"
   fi
   # Shown only at a terminal: from cloud-init the output lands in a log file.
   if [ -t 1 ]; then
@@ -719,6 +893,7 @@ install_server() {
   save_script
   choose_edge
   choose_domain
+  prepare_computer
   write_files
   start_containers
   open_web_ports

@@ -9,6 +9,9 @@ start.
 
 ### Added
 
+- A server set up with `docker/install.sh` runs the bots' computers too, from a published image, where the machine has
+  4 GB of memory or more (`--computer`, `--no-computer`); an installed server gets them at its next `leafbot update`.
+  Before, only a Dokploy server had them, and the others' bots browsed with the server's own Chromium.
 - Replies are read aloud by the person's own text-to-speech model when they choose one under Settings → AI services:
   any OpenAI-shaped `/audio/speech` (OpenAI, an own endpoint such as Kokoro), or Google Cloud Text-to-Speech added as
   an own endpoint at its address, with a voice of the person's choosing. Without one, the computer's voice reads.

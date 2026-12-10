@@ -15,6 +15,13 @@ on the machine's loopback only. Everything goes in `/opt/openrustbot` (`.env`, `
 script) and the `openrustbot-data` volume; running the command again updates it and keeps both. When another program
 already holds ports 80 and 443, it installs without Caddy and says so (`--no-web` makes that choice by hand).
 
+On a machine with 4 GB of memory or more it also runs the bots' computers (see below), from
+`ghcr.io/esmworks/openrustbot-computer`: it checks that the kernel lets the sandboxes open user namespaces and has
+`/dev/net/tun`, loads the `leafbot-userns` AppArmor profile where Ubuntu needs it, and gives the computers half of the
+memory left after a gigabyte, a gigabyte for each desktop. `--computer` and `--no-computer` choose by hand, and the
+choice is kept for updates. Where something is missing it installs the server without them, says what to change, and
+bots browse with the server's own Chromium.
+
 The "Add a server" page of a leafbot.app account gives the same command with an install code in a line before the
 script, and the server joins that account at the end of the install:
 
@@ -96,18 +103,18 @@ The image carries Chromium for the bots' own browser, which runs without its own
 Everything the server keeps is in the `openrustbot-data` volume; back it up with Dokploy's volume backups or with
 `leafbot-server backup` (below).
 
-#### The bots' computers on a Dokploy server
+#### The bots' computers
 
 Every bot has a computer: a Linux desktop with Google Chrome that the owner watches and takes over in the app. On a
 Dokploy server they run in the `computer` service, one bubblewrap sandbox per bot in a single container, with no
-privilege and no Docker socket. Each sandbox has its own files, processes and network: a bot cannot see another's
+privilege and no Docker socket; a server set up with `docker/install.sh` runs the same service from the published
+image. Each sandbox has its own files, processes and network: a bot cannot see another's
 files or reach another's browser. The server gives the service the same commands it would give Docker, through
 `orb-docker` and a socket in the `computer-socket` volume; the bots' files are in the `computer-data` volume.
 
 The service's container must be able to open user namespaces, which Ubuntu 23.10 and later refuse to containers unless
-an AppArmor profile allows it: `leafbot-userns`. A host where the earlier Leaf Bot app's installer ran has it (that
-installer loaded it; `docker/install.sh` here does not); on another, load it once, before the first deploy that has the
-service:
+an AppArmor profile allows it: `leafbot-userns`. `docker/install.sh` loads it, and so did the earlier Leaf Bot app's
+installer; on another Dokploy host, load it once, before the first deploy that has the service:
 
 ```bash
 sudo install -m 0644 docker/apparmor/leafbot-userns /etc/apparmor.d/leafbot-userns
