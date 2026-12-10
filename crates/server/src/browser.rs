@@ -848,8 +848,26 @@ pub(crate) const CARD_FIELD: &str = r#"(e => { if (!e || e.tagName !== 'INPUT') 
 const READ: &str = r#"(() => {
   const numbered = globalThis.orbNumbered = [];
   const clean = (t, max = 120) => (t || '').replace(/\s+/g, ' ').trim().slice(0, max);
-  const shown = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const selector = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [contenteditable=""], [contenteditable=true]';
+  // Whether an element is out of sight for a person: itself or an element around it is hidden, inert, kept from
+  // screen readers or see-through. Asked once per element.
+  const hiddenOf = new Map();
+  const hidden = e => {
+    if (!e || e === document.documentElement || e === document.body) return false;
+    if (hiddenOf.has(e)) return hiddenOf.get(e);
+    let h = e.hidden || e.inert || e.getAttribute('aria-hidden') === 'true' || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(e.tagName);
+    if (!h) { const s = getComputedStyle(e); h = s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || s.contentVisibility === 'hidden'; }
+    h = h || hidden(e.parentElement);
+    hiddenOf.set(e, h);
+    return h;
+  };
+  const shown = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !hidden(e); };
+  const selector = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=option], [role=treeitem], [role=combobox], [role=textbox], [role=searchbox], [role=slider], [role=spinbutton], [contenteditable=""], [contenteditable=true]';
+  const named = e => {
+    const by = (e.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => id && document.getElementById(id)).filter(Boolean);
+    if (by.length) return clean(by.map(l => l.innerText || l.textContent).join(' '));
+    const title = e.querySelector && e.querySelector('svg title');
+    return title ? clean(title.textContent) : '';
+  };
   // On a page with more than MAX, the ones nearest the part in view are numbered, so scrolling brings others.
   let found = [...document.querySelectorAll(selector)].filter(shown);
   if (found.length > MAX) {
@@ -864,8 +882,22 @@ const READ: &str = r#"(() => {
     const labelled = e.labels && e.labels[0] ? clean(e.labels[0].innerText) : '';
     const image = e.querySelector && e.querySelector('img[alt]');
     const textual = ['button', 'submit', 'reset'].includes(type);
-    const label = clean(e.getAttribute('aria-label')) || labelled || (tag === 'input' || tag === 'textarea' || tag === 'select' ? '' : clean(e.innerText)) || (textual ? clean(e.value) : '') || clean(e.title) || (image ? clean(image.alt) : '');
+    const label = clean(e.getAttribute('aria-label')) || named(e) || labelled || (tag === 'input' || tag === 'textarea' || tag === 'select' ? '' : clean(e.innerText)) || (textual ? clean(e.value) : '') || clean(e.title) || (image ? clean(image.alt) : '');
     const item = { n: elements.length + 1, tag, type, label };
+    const role = e.getAttribute('role');
+    if (role) item.role = clean(role, 30);
+    const states = [];
+    for (const [attr, yes, no] of [['aria-expanded', 'expanded', 'collapsed'], ['aria-pressed', 'pressed', ''], ['aria-selected', 'selected', ''], ['aria-checked', 'checked', 'unchecked']]) {
+      const v = e.getAttribute(attr);
+      if (v === 'true' && yes) states.push(yes);
+      else if (v === 'false' && no) states.push(no);
+      else if (v === 'mixed') states.push('partly checked');
+    }
+    if (e.getAttribute('aria-disabled') === 'true') states.push('disabled');
+    if (e.required || e.getAttribute('aria-required') === 'true') states.push('required');
+    if ((e.readOnly && (tag === 'input' || tag === 'textarea')) || e.getAttribute('aria-readonly') === 'true') states.push('read-only');
+    if (e === document.activeElement) states.push('focused');
+    if (states.length) item.states = states;
     if (e.placeholder) item.placeholder = clean(e.placeholder);
     if (tag === 'input' && !textual && type !== 'password' && type !== 'checkbox' && type !== 'radio' && e.value) item.value = CARD_FIELD_JS(e) ? '••••••' : clean(e.value, 200);
     if (tag === 'textarea' && e.value) item.value = clean(e.value, 200);
@@ -876,7 +908,35 @@ const READ: &str = r#"(() => {
     numbered[item.n] = e;
     elements.push(item);
   }
-  const text = document.body ? document.body.innerText : '';
+  // The words a person can see: text in hidden, inert or see-through parts, or with no place on the page, is left
+  // out, so a page cannot slip the bot words the person never sees. A new line starts where a new block does.
+  const blockOf = new Map();
+  const block = e => {
+    let at = e;
+    while (at && at !== document.body) {
+      if (!blockOf.has(at)) { const d = getComputedStyle(at).display; blockOf.set(at, !d.startsWith('inline') && d !== 'contents'); }
+      if (blockOf.get(at)) return at;
+      at = at.parentElement;
+    }
+    return document.body;
+  };
+  const lines = [];
+  let line = '', last = null, count = 0;
+  if (document.body) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node = walker.nextNode(); node && count < 40000; node = walker.nextNode(), count++) {
+      const words = node.data.replace(/\s+/g, ' ');
+      if (!words.trim() || hidden(node.parentElement)) continue;
+      range.selectNodeContents(node);
+      if (range.getClientRects().length === 0) continue;
+      const b = block(node.parentElement);
+      if (b !== last || node.parentElement.tagName === 'BR') { if (line.trim()) lines.push(line.trim()); line = ''; last = b; }
+      line += words;
+    }
+  }
+  if (line.trim()) lines.push(line.trim());
+  const text = lines.join('\n');
   return JSON.stringify({ title: document.title, url: location.href, text, elements });
 })()"#;
 
@@ -888,7 +948,7 @@ pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String
     // What covers the page is said before its text, where the bot reads it before choosing what to press.
     let over = crate::browser_layers::note(s).await;
     if !over.is_empty() {
-        out = out.replacen("\n\nPage text:", &format!("\n\n{over}\n\nPage text:"), 1);
+        out = out.replacen("\n\nPage text", &format!("\n\n{over}\n\nPage text"), 1);
     }
     if let Some(note) = crate::browser_check::note(&wall, s.desktop()) {
         out = format!("{note}\n\n{out}");
@@ -919,10 +979,11 @@ fn render(read: &Value) -> String {
     }
     for e in &list {
         let (n, tag, kind, label) = (e["n"].as_u64().unwrap_or(0), e["tag"].as_str().unwrap_or(""), e["type"].as_str().unwrap_or(""), e["label"].as_str().unwrap_or(""));
-        let what = match (tag, kind) {
-            ("a", _) => "link".to_owned(),
-            ("input", k) => format!("input ({k})"),
-            (t, _) => t.to_owned(),
+        let what = match (tag, kind, e["role"].as_str()) {
+            ("a", _, _) => "link".to_owned(),
+            ("input", k, _) => format!("input ({k})"),
+            (_, _, Some(role)) => role.to_owned(),
+            (t, _, None) => t.to_owned(),
         };
         out.push_str(&format!("\n[{n}] {what}"));
         if !label.is_empty() {
@@ -946,6 +1007,9 @@ fn render(read: &Value) -> String {
         }
         if e["disabled"] == true {
             out.push_str(" disabled");
+        }
+        for state in e["states"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            out.push_str(&format!(" {state}"));
         }
         if let Some(h) = e["href"].as_str() {
             out.push_str(&format!(" -> {h}"));
