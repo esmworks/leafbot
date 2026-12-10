@@ -46,6 +46,10 @@ jobs:
       - name: System libraries
         # OpenSSL's libcrypto for SQLCipher, which seals the server's database file.
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libssl-dev pkg-config
+      - name: User namespaces for the browser's sandbox
+        # The runner's Ubuntu refuses them to unprivileged programs through AppArmor, and Chrome stops without a
+        # sandbox. Lifted here rather than the sandbox turned off, so the browser tests drive it as a server does.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Rust
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
