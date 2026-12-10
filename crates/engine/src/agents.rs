@@ -375,6 +375,13 @@ impl Agent {
                 if u["sessionUpdate"].as_str() == Some("usage_update") {
                     // Also sent when a session is opened again, so the total is known before a turn starts.
                     self.spend.update(u);
+                    // What the running turn has cost so far, so a limit on one turn can stop it as it goes.
+                    if matches!(self.phase, Phase::Ready { prompt: Some(_) })
+                        && let Some(cost) = self.spend.turn()
+                    {
+                        let m = ModelUsage { model: self.model(), cost_usd: Some(cost), ..ModelUsage::default() };
+                        self.queue.push_back(Event::Spent(Usage { models: vec![m] }));
+                    }
                 } else if matches!(self.phase, Phase::Ready { prompt: Some(_) }) {
                     self.stream.update(u, &mut self.queue);
                 }

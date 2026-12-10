@@ -32,7 +32,8 @@ pub enum Event {
     ToolEnded { id: String, failed: bool },
     /// What the turn used, sent once just before it ends when the engine reports it.
     Usage(Usage),
-    /// What the turn has used so far, all of it each time, from an engine that reports it as the turn goes (Claude);
+    /// What the turn has used so far, all of it each time, from an engine that reports it as the turn goes (Claude,
+    /// Codex, and agents that name their cost);
     /// what keeps a turn to a spending limit. Not recorded: the turn's `Usage` holds it all.
     Spent(Usage),
     /// How much of the subscription's usage limits is used, as the turn's engine last heard it (Claude). Not part of

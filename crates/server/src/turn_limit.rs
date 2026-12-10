@@ -1,4 +1,5 @@
-//! A bot's limit on what one turn spends. An engine that tells what a turn has spent as it goes (Claude) has the
+//! A bot's limit on what one turn spends. An engine that tells what a turn has spent as it goes (Claude, Codex, an
+//! agent that names its cost) has the
 //! turn checked each time; one that passes its bot's limit is stopped, and ends failed with why, so the person can
 //! carry it on or leave it. An engine that tells only at the end cannot be stopped midway; its turns are counted
 //! against the daily and monthly limits as before.

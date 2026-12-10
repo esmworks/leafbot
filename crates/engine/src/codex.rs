@@ -441,6 +441,10 @@ impl Codex {
             let total = Totals::of(p.pointer("/tokenUsage/total").unwrap_or(&Value::Null));
             if self.turn.is_some() && p["turnId"].as_str() == self.turn.as_deref() {
                 self.ours = Some(total);
+                // What the running turn has used so far, so a limit on one turn can stop it as it goes.
+                if let Some(usage) = self.usage() {
+                    self.queue.push_back(Event::Spent(usage));
+                }
             } else if self.ours.is_none() {
                 self.before = Some(total);
             }
@@ -1143,6 +1147,10 @@ mod tests {
             c.feed(line).await;
         }
         let events: Vec<_> = c.queue.drain(..).collect();
+        // What the turn has spent is told as it goes, then all of it once at its end.
+        let spent: Vec<_> = events.iter().filter(|e| matches!(e, Event::Spent(_))).collect();
+        assert!(!spent.is_empty(), "{events:?}");
+        let events: Vec<_> = events.into_iter().filter(|e| !matches!(e, Event::Spent(_))).collect();
         let [Event::Text(text), Event::Usage(usage), Event::Ended(End::Done)] = events.as_slice() else { panic!("{events:?}") };
         assert_eq!(text, "ok");
         let m = &usage.models[0];
