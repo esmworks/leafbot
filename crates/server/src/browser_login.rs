@@ -132,7 +132,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 };
                 check_field(s, &field, Kind::Code, &opened.view.site).await?;
                 s.hide.push((code.clone(), CODE_HIDDEN));
-                type_into(s, &field, &code, &opened.view.site).await?;
+                type_code(s, &field, &code, &opened.view.site).await?;
                 finish(s, submit, format!("The code for {} was typed.", opened.view.username)).await
             })
             .await?;
@@ -273,7 +273,20 @@ const PASSWORD_FIELD: &str = "const seen = e => !!e && !e.disabled && (e.offsetW
 
 const CODE_FIELD: &str = "const seen = e => !!e && !e.disabled && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0);
     const fields = [...document.querySelectorAll('input')].filter(e => seen(e) && ['text', 'tel', 'number', 'password', ''].includes(e.type));
-    return fields.find(e => e.autocomplete === 'one-time-code') || fields.find(e => /otp|code|2fa|totp|token|pin/i.test(e.name + ' ' + e.id + ' ' + (e.getAttribute('aria-label') || '') + ' ' + e.placeholder)) || (fields.length === 1 ? fields[0] : null);";
+    const boxes = fields.filter(e => e.maxLength === 1);
+    return fields.find(e => e.autocomplete === 'one-time-code') || fields.find(e => /otp|code|2fa|totp|token|pin/i.test(e.name + ' ' + e.id + ' ' + (e.getAttribute('aria-label') || '') + ' ' + e.placeholder)) || (boxes.length >= 4 ? boxes[0] : null) || (fields.length === 1 ? fields[0] : null);";
+
+/// A code asked one digit to a box: the boxes of one character from `this` on, the `i`th focused when there is one.
+/// Gives how many there are.
+const CODE_BOXES: &str = "function (i) {
+    const seen = e => !!e && !e.disabled && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0);
+    if (this.maxLength !== 1) return 0;
+    const all = [...document.querySelectorAll('input')].filter(e => e === this || (seen(e) && e.maxLength === 1));
+    const boxes = all.slice(all.indexOf(this));
+    const box = boxes[i];
+    if (box) { box.scrollIntoView({ block: 'center' }); box.focus(); if (typeof box.select === 'function') box.select(); }
+    return boxes.length;
+}";
 
 /// The username field that goes with password field `pass`, or on a page that asks for the username first, the one
 /// that looks like it.
@@ -322,6 +335,27 @@ async fn check_field(s: &mut Session, field: &str, kind: Kind, site: &str) -> an
         if !ours {
             bail!("The field's form sends to {action}, not to {site} over https, so nothing from the vault is typed into it.");
         }
+    }
+    Ok(())
+}
+
+async fn code_boxes(s: &mut Session, field: &str, i: i64) -> anyhow::Result<u64> {
+    let r = s.call("Runtime.callFunctionOn", json!({ "objectId": field, "functionDeclaration": CODE_BOXES, "arguments": [{ "value": i }], "returnByValue": true })).await?;
+    Ok(r.pointer("/result/value").and_then(Value::as_u64).unwrap_or(0))
+}
+
+/// Types a code into `field`: a digit to a box when the site asks it one digit to a box, else all of it there.
+async fn type_code(s: &mut Session, field: &str, code: &str, site: &str) -> anyhow::Result<()> {
+    if code_boxes(s, field, -1).await? < code.chars().count() as u64 {
+        return type_into(s, field, code, site).await;
+    }
+    for (i, digit) in code.chars().enumerate() {
+        code_boxes(s, field, i as i64).await?;
+        let (url, host) = here(s).await?;
+        if !secure(&url) || !site_has(site, &host) {
+            bail!("The page moved to {url} while the code was typed, so the rest was not.");
+        }
+        s.call("Input.insertText", json!({ "text": digit.to_string() })).await?;
     }
     Ok(())
 }
