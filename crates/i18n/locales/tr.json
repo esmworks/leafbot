@@ -516,5 +516,9 @@
   "speech_off": "Önce Yapay zekâ servisleri ayarlarından bir seslendirme modeli seçin.",
   "speech_empty": "Sesli okunacak bir şey yok.",
   "speech_failed": "Sesli okunamadı: {why}",
-  "new_bot_engine": "Yeni botlar Claude, Codex, bir sağlayıcının modeli ya da bu sunucudaki başka bir kodlama ajanıyla başlar."
+  "new_bot_engine": "Yeni botlar Claude, Codex, bir sağlayıcının modeli ya da bu sunucudaki başka bir kodlama ajanıyla başlar.",
+  "profile_name_needed": "Bir ad yazın.",
+  "profile_too_long": "Çok uzun: ad en çok 80, hitap 60, ne iş yaptığınız 200, kendiniz hakkında yazdıklarınız 2000 karakter olabilir.",
+  "profile_photo_bad": "Fotoğraf PNG, JPEG, WebP ya da GIF bir resim olmalı.",
+  "profile_photo_large": "Fotoğraf çok büyük; 400 KB'tan küçük bir tane seçin."
 }

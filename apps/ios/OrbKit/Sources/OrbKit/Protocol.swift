@@ -3158,6 +3158,96 @@ public struct MemorySettings: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/profile` and `PUT /api/profile`: the person's own profile.
+public struct MyProfile: Codable, Sendable, Equatable {
+    public var name: String
+    /// The address their account knows them by, when they came in through one.
+    public var email: String?
+    public var profile: Profile?
+    /// Whether they have a picture (`GET /api/profile/photo`).
+    public var hasPhoto: Bool?
+
+    public init(name: String, email: String? = nil, profile: Profile? = nil, hasPhoto: Bool? = nil) {
+        self.name = name
+        self.email = email
+        self.profile = profile
+        self.hasPhoto = hasPhoto
+    }
+}
+
+/// What a person tells their bots about themselves. The bots read it in the person's own chats with them, never in a
+/// group chat, where the others would read it through the bot.
+public struct Profile: Codable, Sendable, Equatable {
+    /// How the bots address the person, such as their first name.
+    public var addressAs: String?
+    /// What the person does.
+    public var occupation: String?
+    /// Whether they use their bots mostly for work, for their own things, or both.
+    public var focus: ProfileFocus?
+    /// Kinds of work they want help with: `research`, `writing`, `documents`, `web`, `planning`, `code`, `learning`.
+    public var helpWith: [String]?
+    /// What they wrote about themselves for every bot to read.
+    public var about: String?
+
+    public init(addressAs: String? = nil, occupation: String? = nil, focus: ProfileFocus? = nil, helpWith: [String]? = nil, about: String? = nil) {
+        self.addressAs = addressAs
+        self.occupation = occupation
+        self.focus = focus
+        self.helpWith = helpWith
+        self.about = about
+    }
+}
+
+/// What a person uses their bots for, mostly.
+public enum ProfileFocus: Codable, Sendable, Equatable {
+    case work
+    case personal
+    case both
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "work": self = .work
+        case "personal": self = .personal
+        case "both": self = .both
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .work: try c.encode("work")
+        case .personal: try c.encode("personal")
+        case .both: try c.encode("both")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `PUT /api/profile`: the person's name and profile, whole.
+public struct EditProfile: Codable, Sendable, Equatable {
+    public var name: String
+    public var profile: Profile?
+
+    public init(name: String, profile: Profile? = nil) {
+        self.name = name
+        self.profile = profile
+    }
+}
+
+/// `GET /api/profile/photo` and `PUT /api/profile/photo`: the person's picture as a `data:image/...;base64,` URL;
+/// none when they have none, or to take it away.
+public struct ProfilePhoto: Codable, Sendable, Equatable {
+    public var photo: String?
+
+    public init(photo: String? = nil) {
+        self.photo = photo
+    }
+}
+
 /// `PATCH /api/memory`: only what is given changes.
 public struct EditMemorySettings: Codable, Sendable, Equatable {
     public var embeddings: String?

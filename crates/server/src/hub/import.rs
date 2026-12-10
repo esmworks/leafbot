@@ -8,6 +8,10 @@ use super::*;
 #[derive(Debug, Default)]
 pub struct Imported {
     pub owner_name: Option<String>,
+    /// What the person told the earlier app about themselves; taken only while their profile here is empty.
+    pub profile: Option<protocol::Profile>,
+    /// Their picture as a data URL; taken only while they have none here.
+    pub photo: Option<String>,
     /// Id, name, position.
     pub groups: Vec<(String, String, i64)>,
     pub bots: Vec<ImportBot>,
@@ -137,6 +141,16 @@ impl Hub {
                 .bind(DEFAULT_OWNER_NAME)
                 .execute(&mut *tx)
                 .await?;
+        }
+        if let Some(profile) = &data.profile {
+            sqlx::query("UPDATE people SET profile = ? WHERE id = ? AND profile IN ('', '{}')")
+                .bind(serde_json::to_string(profile)?)
+                .bind(owner)
+                .execute(&mut *tx)
+                .await?;
+        }
+        if let Some(photo) = &data.photo {
+            sqlx::query("UPDATE people SET photo = ? WHERE id = ? AND photo IS NULL").bind(photo).bind(owner).execute(&mut *tx).await?;
         }
         for (id, name, position) in &data.groups {
             let done = sqlx::query("INSERT OR IGNORE INTO groups (id, owner, name, position, created_at) VALUES (?, ?, ?, ?, ?)")

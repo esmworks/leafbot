@@ -43,7 +43,9 @@ fn tables() -> Vec<(&'static str, Value)> {
     let t = |at: &str| format!("2026-11-0{at}T10:00:00.000Z");
     vec![
         ("users", json!([
-            { "id": OWNER, "username": "erhan", "displayName": "Erhan", "role": "owner", "createdAt": t("1") },
+            { "id": OWNER, "username": "erhan", "displayName": "Erhan", "role": "owner", "createdAt": t("1"),
+              "profile": { "addressAs": "Erhan Bey", "occupation": "mühendis", "focus": "work", "helpWith": ["code"], "aboutMe": "Sabah 8'de başlarım.", "onboarded": true },
+              "avatar": "data:image/png;base64,iVBORw0KGgo=" },
             { "id": MEMBER, "username": "ada", "displayName": "Ada", "role": "member", "createdAt": t("1") }
         ])),
         ("groups", json!([
@@ -280,6 +282,9 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     let data = dir.path().join("data");
     let s = Server::start(&data).await;
     let mut feed = s.connect(None).await;
+    // A name given before the import leaves the profile empty, so the import still fills it.
+    let named = serde_json::json!({ "name": "Erhan", "profile": {} }).to_string();
+    assert_eq!(s.http("PUT", "/api/profile", Some(&named), &[]).await.0, 200);
 
     let report = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
     assert_eq!((report.groups, report.bots, report.chats, report.messages, report.files), (3, 3, 3, 5, 6), "{report:?}");
@@ -349,8 +354,22 @@ async fn each_persons_bots_groups_chats_and_messages_come_over_once() {
     }
     assert!(saw_message);
 
+    // What the owner told the earlier app about themselves, and their picture.
+    let (status, body) = s.http("GET", "/api/profile", None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let mine: protocol::MyProfile = serde_json::from_str(&body).unwrap();
+    assert_eq!((mine.profile.address_as.as_str(), mine.profile.occupation.as_str()), ("Erhan Bey", "mühendis"));
+    assert_eq!((mine.profile.focus, mine.profile.help_with.clone(), mine.has_photo), (Some(protocol::ProfileFocus::Work), vec!["code".to_owned()], true));
+    // An edit made here stays through a second import.
+    let edit = serde_json::json!({ "name": "Erhan E", "profile": { "addressAs": "Erhan" } }).to_string();
+    let (status, body) = s.http("PUT", "/api/profile", Some(&edit), &[]).await;
+    assert_eq!(status, 200, "{body}");
+
     let again = server::leafbot::import(&s.app, &backup, PASSWORD).await.unwrap();
     assert_eq!((again.groups, again.bots, again.chats, again.messages), (0, 0, 0, 0), "a second import adds nothing");
+    let (_, body) = s.http("GET", "/api/profile", None, &[]).await;
+    let mine: protocol::MyProfile = serde_json::from_str(&body).unwrap();
+    assert_eq!((mine.name.as_str(), mine.profile.address_as.as_str(), mine.profile.occupation.as_str()), ("Erhan E", "Erhan", ""));
 
     // A chat goes on with a new session; a bot on an engine this server does not run says so.
     // Imported messages carry no turn; the answers below do.

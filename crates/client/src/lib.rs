@@ -217,6 +217,30 @@ impl Api {
         self.call(self.http.patch(self.url("/api/memory")).json(change)).await
     }
 
+    /// The person's name and what they tell their bots about themselves; none from a server too old to keep it.
+    pub async fn profile(&self) -> anyhow::Result<Option<protocol::MyProfile>> {
+        let res = self.sent(self.http.get(self.url("/api/profile"))).await?;
+        match res.status() {
+            reqwest::StatusCode::NOT_FOUND => Ok(None),
+            s if s.is_success() => Ok(Some(res.json().await?)),
+            _ => Err(refusal(res).await),
+        }
+    }
+
+    pub async fn edit_profile(&self, edit: &protocol::EditProfile) -> anyhow::Result<protocol::MyProfile> {
+        self.call(self.http.put(self.url("/api/profile")).json(edit)).await
+    }
+
+    /// The person's picture as a data URL.
+    pub async fn profile_photo(&self) -> anyhow::Result<Option<String>> {
+        Ok(self.call::<protocol::ProfilePhoto>(self.http.get(self.url("/api/profile/photo"))).await?.photo)
+    }
+
+    /// Sets the person's picture to a data URL, or takes it away.
+    pub async fn set_profile_photo(&self, photo: Option<String>) -> anyhow::Result<protocol::MyProfile> {
+        self.call(self.http.put(self.url("/api/profile/photo")).json(&protocol::ProfilePhoto { photo })).await
+    }
+
     /// The person's linked WhatsApp accounts.
     pub async fn whatsapp(&self) -> anyhow::Result<protocol::WhatsAppLinks> {
         self.call(self.http.get(self.url("/api/whatsapp"))).await
@@ -1165,23 +1189,33 @@ impl Api {
     }
 
     async fn checked(&self, req: reqwest::RequestBuilder) -> anyhow::Result<reqwest::Response> {
+        let res = self.sent(req).await?;
+        if res.status().is_success() {
+            return Ok(res);
+        }
+        Err(refusal(res).await)
+    }
+
+    /// The request sent with the key and the app's language, whatever the answer.
+    async fn sent(&self, req: reqwest::RequestBuilder) -> anyhow::Result<reqwest::Response> {
         let req = match &self.language {
             Some(tag) => req.header(reqwest::header::ACCEPT_LANGUAGE, tag),
             None => req,
         };
         let key = self.endpoint.read().unwrap_or_else(std::sync::PoisonError::into_inner).key.clone();
-        let res = req.bearer_auth(key).send().await?;
-        if res.status().is_success() {
-            return Ok(res);
-        }
-        let status = res.status();
-        // Which call it was, without its query: an answer with no words of the server's own (a route this server does
-        // not have, a proxy in between) says nothing else that tells one failing call from another.
-        let path = res.url().path().to_owned();
-        match res.json::<protocol::ApiError>().await {
-            Ok(e) => anyhow::bail!("{} ({status})", e.message),
-            Err(_) => anyhow::bail!("the server answered {status} for {path}"),
-        }
+        Ok(req.bearer_auth(key).send().await?)
+    }
+}
+
+/// Why the server refused a request, in its own words when it gave any.
+async fn refusal(res: reqwest::Response) -> anyhow::Error {
+    let status = res.status();
+    // Which call it was, without its query: an answer with no words of the server's own (a route this server does
+    // not have, a proxy in between) says nothing else that tells one failing call from another.
+    let path = res.url().path().to_owned();
+    match res.json::<protocol::ApiError>().await {
+        Ok(e) => anyhow::anyhow!("{} ({status})", e.message),
+        Err(_) => anyhow::anyhow!("the server answered {status} for {path}"),
     }
 }
 

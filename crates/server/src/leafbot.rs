@@ -37,6 +37,7 @@ const TAG: usize = 16;
 
 pub mod board;
 pub mod panels;
+mod profile;
 mod report;
 mod rooms;
 mod routines;
@@ -493,8 +494,13 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
 
     let mut people: Vec<LeafPerson> = vec![];
     let mut owner_name = None;
+    let old_settings = profile::settings(&unpacked.rows("kv")?);
+    // What each person told the bots about themselves, and their picture.
+    let mut profiles: HashMap<String, (Option<protocol::Profile>, Option<String>)> = HashMap::new();
     for u in unpacked.rows("users")? {
         let leaf = str_of(&u, "id").context("a person without an id")?;
+        let is_owner = u.get("role").and_then(Value::as_str) == Some("owner");
+        profiles.insert(leaf.clone(), (profile::of(&u, old_settings.as_ref().filter(|_| is_owner)), profile::photo(&u)));
         let name = str_of(&u, "displayName").or_else(|| str_of(&u, "username")).filter(|n| !n.trim().is_empty());
         let created_at = millis(u.get("createdAt")).unwrap_or_else(crate::now_ms);
         if u.get("role").and_then(Value::as_str) == Some("owner") {
@@ -523,6 +529,11 @@ pub fn read_all(unpacked: &Unpacked, owner: &protocol::Person) -> anyhow::Result
     let by_leaf: HashMap<String, LeafPerson> = people.iter().map(|p| (p.leaf.clone(), p.clone())).collect();
     let mut data: HashMap<String, Imported> = people.iter().map(|p| (p.leaf.clone(), Imported::default())).collect();
     data.get_mut(&leaf_owner).context("a person of the backup is missing")?.owner_name = owner_name;
+    for (leaf, (about, photo)) in profiles {
+        if let Some(d) = data.get_mut(&leaf) {
+            (d.profile, d.photo) = (about, photo);
+        }
+    }
 
     // Bots, by whose they are.
     let all_bots = unpacked.rows("bots")?;

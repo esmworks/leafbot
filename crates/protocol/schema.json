@@ -4615,6 +4615,126 @@
       ],
       "description": "`GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone."
     },
+    "MyProfile": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The address their account knows them by, when they came in through one.",
+          "default": null
+        },
+        "profile": {
+          "$ref": "#/$defs/Profile",
+          "default": {
+            "addressAs": "",
+            "occupation": "",
+            "focus": null,
+            "helpWith": [],
+            "about": ""
+          }
+        },
+        "hasPhoto": {
+          "type": "boolean",
+          "description": "Whether they have a picture (`GET /api/profile/photo`).",
+          "default": false
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`GET /api/profile` and `PUT /api/profile`: the person's own profile."
+    },
+    "Profile": {
+      "type": "object",
+      "properties": {
+        "addressAs": {
+          "type": "string",
+          "description": "How the bots address the person, such as their first name.",
+          "default": ""
+        },
+        "occupation": {
+          "type": "string",
+          "description": "What the person does.",
+          "default": ""
+        },
+        "focus": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProfileFocus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether they use their bots mostly for work, for their own things, or both.",
+          "default": null
+        },
+        "helpWith": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Kinds of work they want help with: `research`, `writing`, `documents`, `web`, `planning`, `code`, `learning`.",
+          "default": []
+        },
+        "about": {
+          "type": "string",
+          "description": "What they wrote about themselves for every bot to read.",
+          "default": ""
+        }
+      },
+      "description": "What a person tells their bots about themselves. The bots read it in the person's own chats with them, never in a\ngroup chat, where the others would read it through the bot."
+    },
+    "ProfileFocus": {
+      "type": "string",
+      "enum": [
+        "work",
+        "personal",
+        "both"
+      ],
+      "description": "What a person uses their bots for, mostly."
+    },
+    "EditProfile": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "profile": {
+          "$ref": "#/$defs/Profile",
+          "default": {
+            "addressAs": "",
+            "occupation": "",
+            "focus": null,
+            "helpWith": [],
+            "about": ""
+          }
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`PUT /api/profile`: the person's name and profile, whole."
+    },
+    "ProfilePhoto": {
+      "type": "object",
+      "properties": {
+        "photo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "`GET /api/profile/photo` and `PUT /api/profile/photo`: the person's picture as a `data:image/...;base64,` URL;\nnone when they have none, or to take it away."
+    },
     "EditMemorySettings": {
       "type": "object",
       "properties": {
