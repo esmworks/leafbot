@@ -116,7 +116,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
 }
 
 /// One of the person's bots that is not archived, by id or name; the caller itself too.
-async fn target(app: &App, caller: &Caller, name: &str) -> anyhow::Result<protocol::Bot> {
+pub(crate) async fn target(app: &App, caller: &Caller, name: &str) -> anyhow::Result<protocol::Bot> {
     let name = name.trim();
     let bots: Vec<protocol::Bot> = app.hub.bots(&caller.person).await?.into_iter().filter(|b| b.archived != Some(true)).collect();
     let found: Vec<&protocol::Bot> = match bots.iter().find(|b| b.id == name) {

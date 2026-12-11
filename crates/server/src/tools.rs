@@ -498,7 +498,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "bot_ask" => bot_ask(app, caller, &args).await,
         "bot_send" => bot_send(app, caller, &args).await,
         "bot_chats_read" => bot_chats_read(app, caller, &args).await,
-        "routines_list" => crate::routine_tools::list(app, caller).await,
+        "routines_list" => crate::routine_tools::list(app, caller, &args).await,
         "routine_create" => crate::routine_tools::create(app, caller, &args).await,
         "routine_update" => crate::routine_tools::update(app, caller, &args).await,
         "routine_run" => crate::routine_tools::run(app, caller, &args).await,

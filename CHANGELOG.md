@@ -11,6 +11,8 @@ start.
 
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
+- A manager bot lists, makes, changes, runs and deletes the routines of the person's other bots itself, naming the bot,
+  instead of asking that bot to; each change leaves its line in the manager's chat. Other bots keep to their own.
 
 ## 0.21.0 — 2026-12-12
 
