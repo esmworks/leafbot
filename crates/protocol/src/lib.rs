@@ -2177,6 +2177,10 @@ pub struct RoutineSettings {
     /// Its runs only look and report: every step of its bot that would change something is refused.
     #[serde(default)]
     pub report_only: bool,
+    /// A time when every AI account of its bot waits for its limit to reset is skipped, rather than run once one
+    /// may answer again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_at_limit: bool,
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
     /// this says, as both hold for its chat.
     #[serde(default)]

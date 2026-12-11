@@ -37,6 +37,7 @@ pub struct Draft {
     pub carry_report: bool,
     pub on_startup: bool,
     pub report_only: bool,
+    pub skip_at_limit: bool,
     /// Its runs write in its own chat rather than the bot's main chat.
     pub apart: bool,
     pub model: TextEdit,
@@ -60,6 +61,7 @@ impl Draft {
             carry_report: s.carry_report,
             on_startup: s.on_startup,
             report_only: s.report_only,
+            skip_at_limit: s.skip_at_limit,
             apart: s.run_in == RunPlace::Own,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
@@ -116,6 +118,7 @@ impl Draft {
             check_url,
             check_holds,
             report_only: self.report_only,
+            skip_at_limit: self.skip_at_limit,
             run_in: if self.apart { RunPlace::Own } else { RunPlace::Chat },
             ..Default::default()
         };
@@ -384,7 +387,10 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
         }))
         .child(apart_card(p, d))
         .child(switch_card(p, "set-carry", t!("routine_settings_carry"), t!("routine_settings_carry_hint"), d.carry_report, |d| d.carry_report = !d.carry_report))
-        .child(switch_card(p, "set-startup", t!("routine_settings_startup"), t!("routine_settings_startup_hint"), d.on_startup, |d| d.on_startup = !d.on_startup));
+        .child(switch_card(p, "set-startup", t!("routine_settings_startup"), t!("routine_settings_startup_hint"), d.on_startup, |d| d.on_startup = !d.on_startup))
+        .child(switch_card(p, "set-skip-at-limit", t!("routine_settings_skip_at_limit"), t!("routine_settings_skip_at_limit_hint"), d.skip_at_limit, |d| {
+            d.skip_at_limit = !d.skip_at_limit
+        }));
 
     let bot_model = s.store.bots().iter().find(|b| b.id == f.bot).and_then(|b| b.model.clone());
     let placeholder = match &bot_model {
@@ -614,6 +620,7 @@ mod tests {
             check_url: Some("https://example.com/stok".into()),
             check_holds: Some("var".into()),
             report_only: true,
+            skip_at_limit: true,
             run_in: RunPlace::Own,
             email: Some(protocol::EmailTrigger { filter: "from~=@example.com".into() }),
             table: Some(protocol::TableTrigger { table: "t1".into(), filter: "Status=new".into() }),

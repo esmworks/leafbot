@@ -342,6 +342,7 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         check_url,
         check_holds,
         report_only: s.report_only,
+        skip_at_limit: s.skip_at_limit,
         run_in: match s.run_in {
             protocol::RunPlace::Own => protocol::RunPlace::Own,
             _ => protocol::RunPlace::Chat,
@@ -419,6 +420,16 @@ pub(crate) fn checked_look_on(engine: &str, bot: &str, settings: &RoutineSetting
         return Err(Error::Refused(Key::RoutineReportOnlyCommand.into()));
     }
     Ok(())
+}
+
+/// Why a run at its time does not go, when its bot cannot answer before a limit resets: none when it can.
+async fn at_limit(app: &App, chat: &str) -> Option<String> {
+    let row = app.hub.chat(chat).await.ok().flatten()?;
+    if row.engine != "claude" {
+        return None;
+    }
+    crate::turn_trouble::all_rest_until(&app.runners.resting, &row.bot, now_ms())
+        .map(|_| "Every AI account of its bot was at its limit, and the routine skips such times.".to_owned())
 }
 
 /// Why a run at its time does not go, by the page it checks first with no AI: none when it goes.
@@ -1967,6 +1978,10 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
             let held_back = match held_back {
                 Some(why) => Some(why),
                 None => checked_before(app, &owner, &routine.settings).await,
+            };
+            let held_back = match held_back {
+                None if routine.settings.skip_at_limit => at_limit(app, &routine.chat).await,
+                other => other,
             };
             if let Some(why) = held_back {
                 record_skip(app, &routine.id, slot, &why).await.map(|_| false)

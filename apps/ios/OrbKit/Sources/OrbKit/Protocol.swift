@@ -1448,6 +1448,9 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var checkHolds: String?
     /// Its runs only look and report: every step of its bot that would change something is refused.
     public var reportOnly: Bool?
+    /// A time when every AI account of its bot waits for its limit to reset is skipped, rather than run once one
+    /// may answer again.
+    public var skipAtLimit: Bool?
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
     /// this says, as both hold for its chat.
     public var runIn: RunPlace?
@@ -1462,7 +1465,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1473,6 +1476,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.checkUrl = checkUrl
         self.checkHolds = checkHolds
         self.reportOnly = reportOnly
+        self.skipAtLimit = skipAtLimit
         self.runIn = runIn
         self.email = email
         self.table = table

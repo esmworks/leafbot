@@ -2180,6 +2180,10 @@
           "description": "Its runs only look and report: every step of its bot that would change something is refused.",
           "default": false
         },
+        "skipAtLimit": {
+          "type": "boolean",
+          "description": "A time when every AI account of its bot waits for its limit to reset is skipped, rather than run once one\nmay answer again."
+        },
         "runIn": {
           "$ref": "#/$defs/RunPlace",
           "description": "Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever\nthis says, as both hold for its chat.",

@@ -1173,3 +1173,26 @@ async fn a_routine_checks_a_page_with_no_ai_before_it_runs_at_its_time() {
     assert_ne!(holds.status, RunStatus::Skipped, "{holds:?}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_routine_may_skip_a_time_when_its_bot_is_at_its_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let owner = s.app.hub.chat(&s.chat().await).await.unwrap().unwrap().owner;
+    let made = s.app.hub.create_bot(&owner, &protocol::CreateBot { name: "Ada".into(), ..Default::default() }, "claude").await.unwrap();
+    let path = format!("/api/bots/{}/routines", made.bot.id);
+    let body = json!({ "name": "Sınır", "prompt": "Rapor yaz.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+                       "settings": { "skipAtLimit": true } });
+    let (status, body) = s.http("POST", &path, Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    assert!(r.settings.skip_at_limit);
+
+    s.app.runners.resting.rest("default", server::now_ms() + 60_000);
+    let now = server::now_ms();
+    set_next(dir.path(), &r.id, now - 1000).await;
+    server::routines::tick(&s.app, now).await.unwrap();
+    let run = runs(&s, &r.id).await.into_iter().next().unwrap();
+    assert!(run.status == RunStatus::Skipped && run.reason.as_deref().unwrap().contains("at its limit"), "{run:?}");
+    s.shutdown().await;
+}

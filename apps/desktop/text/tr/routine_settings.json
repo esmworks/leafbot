@@ -26,6 +26,8 @@
   "routine_settings_carry_hint": "Her çalışmaya, iyi biten son çalışmanın raporu verilir; neyin değiştiğini söyleyebilsin.",
   "routine_settings_startup": "Sunucu açılınca da çalıştır",
   "routine_settings_startup_hint": "Takviminin yanında, sunucu her açıldığında bir kez çalışır.",
+  "routine_settings_skip_at_limit": "Bot sınırdayken o zamanı atla",
+  "routine_settings_skip_at_limit_hint": "Botun bütün AI hesapları sınırlarının sıfırlanmasını beklerken o zaman, bir hesap cevap verebilene kadar beklemek yerine atlanır.",
   "routine_settings_model": "Çalışmalarının modeli (isteğe bağlı)",
   "routine_settings_model_hint": "Boş bırakılırsa botun modeli kullanılır.",
   "routine_settings_model_bot": "Botunki: {{model}}",

@@ -26,6 +26,8 @@
   "routine_settings_carry_hint": "Each run is given what the last good run reported, so it can say what changed.",
   "routine_settings_startup": "Also run when the server starts",
   "routine_settings_startup_hint": "Besides its schedule, it runs once each time the server starts.",
+  "routine_settings_skip_at_limit": "Skip a time when the bot is at its limit",
+  "routine_settings_skip_at_limit_hint": "When every AI account of the bot waits for its limit to reset, that time is skipped instead of run once one can answer.",
   "routine_settings_model": "Model for its runs (optional)",
   "routine_settings_model_hint": "Empty uses the bot's model.",
   "routine_settings_model_bot": "The bot's: {{model}}",
