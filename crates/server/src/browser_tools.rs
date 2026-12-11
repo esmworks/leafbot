@@ -193,6 +193,10 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
                 if let Some(e) = r.get("errorText").and_then(Value::as_str) {
                     // The browser swaps in its error page; let it settle so the next call finds a page.
                     s.wait_loaded(Duration::from_secs(5)).await?;
+                    // Some browsers end the load there instead of showing the site's error page.
+                    if e.contains("ERR_INVALID_AUTH_CREDENTIALS") {
+                        bail!("The page could not be opened: the site asks for a username and password in the browser's own sign-in box (HTTP sign-in), which cannot be filled in here.");
+                    }
                     bail!("The page could not be opened: {e}");
                 }
                 let shown = s.settle(Duration::ZERO).await?;
