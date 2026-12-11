@@ -35,5 +35,6 @@
   "skills_when_placeholder": "Haftalık rapor istendiğinde",
   "skills_copy": "Başka bota ekle",
   "skills_copied": "{{name}} artık {{bot}} botunun da becerisi.",
-  "skills_copy_exists": "{{bot}} botunda {{name}} adlı bir beceri zaten var; olduğu gibi bırakıldı."
+  "skills_copy_exists": "{{bot}} botunda {{name}} adlı bir beceri zaten var; olduğu gibi bırakıldı.",
+  "skills_proposed_update": "Bot bu becerinin yeni sürümünü öneriyor"
 }

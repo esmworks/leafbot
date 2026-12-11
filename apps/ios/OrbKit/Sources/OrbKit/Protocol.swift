@@ -2650,8 +2650,10 @@ public struct SkillSuggestion: Codable, Sendable, Equatable {
     public var body: String
     /// Unix milliseconds.
     public var createdAt: Int64
+    /// It replaces the bot's skill of this name, rather than adding a new one.
+    public var updates: Bool?
 
-    public init(id: String, bot: String, chat: String? = nil, name: String, description: String, body: String, createdAt: Int64) {
+    public init(id: String, bot: String, chat: String? = nil, name: String, description: String, body: String, createdAt: Int64, updates: Bool? = nil) {
         self.id = id
         self.bot = bot
         self.chat = chat
@@ -2659,6 +2661,7 @@ public struct SkillSuggestion: Codable, Sendable, Equatable {
         self.description = description
         self.body = body
         self.createdAt = createdAt
+        self.updates = updates
     }
 }
 

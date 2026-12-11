@@ -3744,6 +3744,10 @@
           "type": "integer",
           "format": "int64",
           "description": "Unix milliseconds."
+        },
+        "updates": {
+          "type": "boolean",
+          "description": "It replaces the bot's skill of this name, rather than adding a new one."
         }
       },
       "required": [

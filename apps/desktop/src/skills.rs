@@ -401,7 +401,7 @@ fn suggestion(s: &Host, p: &Pal, found: &SkillSuggestion) -> El {
         .gap(10.0)
         .radius(16.0)
         .border(1.0, p.border_muted)
-        .child(text(t!("skills_proposed_by_bot")).font(type_::LABEL).color(p.muted));
+        .child(text(if found.updates { t!("skills_proposed_update") } else { t!("skills_proposed_by_bot") }).font(type_::LABEL).color(p.muted));
     match s.suggestion_form.as_ref().filter(|f| f.id == found.id) {
         Some(edit) => c = c.child(proposal_form(p, found, edit)),
         None => {

@@ -211,7 +211,8 @@ fn always() -> Vec<Tool> {
             "properties": {
                 "name": { "type": "string", "description": "Lowercase letters and digits joined by hyphens, at most 64." },
                 "description": { "type": "string", "description": "One line: when you should use the skill, at most 1024 characters." },
-                "body": { "type": "string", "description": "The steps to follow, in Markdown." }
+                "body": { "type": "string", "description": "The steps to follow, in Markdown." },
+                "update": { "type": "boolean", "description": "Replace your skill of this name instead of adding a new one." }
             },
             "required": ["name", "description", "body"]
         }),
@@ -483,7 +484,8 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "thread_list" => thread_list(app, caller).await,
         "skill_propose" => {
             let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_owned).with_context(|| format!("{key} is needed"));
-            crate::skill_suggestions::propose(app, caller, text("name")?.trim(), &text("description")?, &text("body")?).await
+            let update = args.get("update").and_then(Value::as_bool).unwrap_or(false);
+            crate::skill_suggestions::propose(app, caller, text("name")?.trim(), &text("description")?, &text("body")?, update).await
         }
         "followup_list" => followup_list(app, caller).await,
         "followup_drop" => followup_drop(app, caller, &args).await,

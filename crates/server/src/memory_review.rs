@@ -37,7 +37,10 @@ Answer with JSON only, nothing around it: {\"operations\": [ ... ]} with at most
 When the conversation teaches the bot a way of doing a task that it will do again (the steps, the format, what to \
 check), and none of its skills (listed between tags) covers it, you may also propose one skill with \
 {\"op\": \"skill\", \"name\": \"lowercase-with-hyphens\", \"description\": \"when to use it\", \"body\": \"the steps, in Markdown\"}. \
-The person decides whether the bot gets it; propose at most one, and only for real, repeated work.\n\
+When the conversation shows that one of its skills is wrong or out of date (the person corrected how the bot did that \
+task), you may instead propose its new text with the same op, the skill's name and \"update\": true, giving the whole \
+new description and body. The person decides whether the bot gets it; propose at most one, and only for real, \
+repeated work.\n\
 Use the ids from the notes. When nothing is worth changing, answer {\"operations\": []}.";
 
 /// Counts a turn a person started in `chat`, and asks for a review when enough have passed. Only the person's own
@@ -193,7 +196,8 @@ async fn apply(app: &App, chat: &ChatRow, operations: &[Value]) -> usize {
                 proposed = true;
                 let field = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or_default();
                 let caller = crate::mcp::Caller { chat: chat.id.clone(), bot: chat.bot.id.clone(), person: chat.owner.clone() };
-                if let Err(e) = crate::skill_suggestions::propose(app, &caller, field("name"), field("description"), field("body")).await {
+                let update = op.get("update").and_then(Value::as_bool).unwrap_or(false);
+                if let Err(e) = crate::skill_suggestions::propose(app, &caller, field("name"), field("description"), field("body"), update).await {
                     tracing::debug!(chat = chat.id, "a review's skill was not proposed: {e:#}");
                 }
                 Ok(false)

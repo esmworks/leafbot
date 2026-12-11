@@ -1304,6 +1304,9 @@ pub struct SkillSuggestion {
     pub body: String,
     /// Unix milliseconds.
     pub created_at: i64,
+    /// It replaces the bot's skill of this name, rather than adding a new one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub updates: bool,
 }
 
 /// `POST /api/skill-suggestions/{id}/accept`: what the person changed in the proposal; a field left out stays as the bot

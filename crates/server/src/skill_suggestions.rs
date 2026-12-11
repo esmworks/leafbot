@@ -15,10 +15,19 @@ use sqlx::Row;
 /// Open proposals of one person for one bot, so a bot cannot bury the person in them.
 pub const OPEN_MAX: i64 = 5;
 
-const COLUMNS: &str = "id, bot, chat, name, description, body, created_at";
+const COLUMNS: &str = "id, bot, chat, name, description, body, created_at, updates";
 
 fn suggestion_of(r: &sqlx::sqlite::SqliteRow) -> SkillSuggestion {
-    SkillSuggestion { id: r.get(0), bot: r.get(1), chat: r.get(2), name: r.get(3), description: r.get(4), body: r.get(5), created_at: r.get(6) }
+    SkillSuggestion {
+        id: r.get(0),
+        bot: r.get(1),
+        chat: r.get(2),
+        name: r.get(3),
+        description: r.get(4),
+        body: r.get(5),
+        created_at: r.get(6),
+        updates: r.get::<i64, _>(7) != 0,
+    }
 }
 
 /// Why an answer was not carried out.
@@ -73,8 +82,9 @@ async fn announce(app: &App, person: &str) {
     }
 }
 
-/// The bot's proposal, for the person the caller works for. The refusals are for the bot to read.
-pub async fn propose(app: &App, caller: &Caller, name: &str, description: &str, body: &str) -> anyhow::Result<String> {
+/// The bot's proposal, for the person the caller works for: a new skill, or with `updates` a new text for one it
+/// has. The refusals are for the bot to read.
+pub async fn propose(app: &App, caller: &Caller, name: &str, description: &str, body: &str, updates: bool) -> anyhow::Result<String> {
     if app.hub.use_of(&caller.person, &caller.bot) < Some(Use::Edit) {
         bail!(
             "The person you work for may not change this bot's skills, so a skill cannot be proposed to them. \
@@ -85,8 +95,10 @@ pub async fn propose(app: &App, caller: &Caller, name: &str, description: &str, 
     let description = crate::approvals::redact(description, &[]);
     let body = crate::approvals::redact(body, &[]);
     let description = crate::skills::check(name, &description, &body).map_err(|t| anyhow::anyhow!("{}", t.render(i18n::Locale::En)))?;
-    if crate::skills::exists(&app.config.data_dir, &caller.bot, name) {
-        bail!("You already have a skill named {name}. Propose it again under another name.");
+    match (crate::skills::exists(&app.config.data_dir, &caller.bot, name), updates) {
+        (true, false) => bail!("You already have a skill named {name}. Propose it again under another name, or propose it with update to change it."),
+        (false, true) => bail!("You have no skill named {name} to update. Propose it as a new skill."),
+        _ => {}
     }
     let id = new_id();
     {
@@ -105,7 +117,7 @@ pub async fn propose(app: &App, caller: &Caller, name: &str, description: &str, 
         if same > 0 {
             bail!("A skill named {name} is waiting for the person already. Wait for their answer, or propose a different skill.");
         }
-        sqlx::query("INSERT INTO skill_suggestions (id, person, bot, chat, name, description, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        sqlx::query("INSERT INTO skill_suggestions (id, person, bot, chat, name, description, body, created_at, updates) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .bind(&id)
             .bind(&caller.person)
             .bind(&caller.bot)
@@ -114,6 +126,7 @@ pub async fn propose(app: &App, caller: &Caller, name: &str, description: &str, 
             .bind(&description)
             .bind(body.trim_end())
             .bind(now_ms())
+            .bind(updates)
             .execute(&mut *conn)
             .await?;
     }
@@ -124,8 +137,8 @@ pub async fn propose(app: &App, caller: &Caller, name: &str, description: &str, 
     ))
 }
 
-/// Accepts a proposal with the person's changes: checks it as a direct write is checked, refuses a name the bot has,
-/// writes the skill and closes the proposal. The caller has already checked that the person may change the bot.
+/// Accepts a proposal with the person's changes: checks it as a direct write is checked, refuses a name the bot has
+/// (unless the proposal updates that very skill), writes the skill and closes the proposal. The caller has already checked that the person may change the bot.
 pub async fn accept(app: &App, person: &str, found: &SkillSuggestion, edit: AcceptSkillSuggestion) -> Result<SkillText, Refused> {
     let name = edit.name.map(|n| n.trim().to_owned()).unwrap_or_else(|| found.name.clone());
     let description = edit.description.unwrap_or_else(|| found.description.clone());
@@ -133,9 +146,10 @@ pub async fn accept(app: &App, person: &str, found: &SkillSuggestion, edit: Acce
     let description = crate::skills::check(&name, &description, &body).map_err(Refused::Invalid)?;
     let data = app.config.data_dir.clone();
     let (bot, n, d, b) = (found.bot.clone(), name.clone(), description.clone(), body.clone());
+    let replaces = found.updates && name == found.name;
     // Checked and written in one step, so two answers at once cannot both pass the check and overwrite each other.
     let written = tokio::task::spawn_blocking(move || {
-        if crate::skills::exists(&data, &bot, &n) {
+        if crate::skills::exists(&data, &bot, &n) && !replaces {
             return Ok(false);
         }
         crate::skills::put(&data, &bot, &n, &d, &b).map(|_| true)
@@ -181,4 +195,6 @@ pub const TOOL_DESCRIPTION: &str = "Propose a skill (a reusable set of instructi
     they can change it first. name: lowercase letters and digits joined by hyphens, at most 64 (weekly-report). \
     description: one line saying when you should use the skill. body: the steps you can follow next time, written so \
     they stand on their own, without this conversation's details. Never put secrets, passwords, tokens or personal \
-    data in it. A few proposals may wait at once, and a name you already have is refused.";
+    data in it. A few proposals may wait at once, and a name you already have is refused unless you set update: then \
+    the proposal replaces that skill's description and body, which suits a skill whose steps turned out wrong or \
+    out of date.";
