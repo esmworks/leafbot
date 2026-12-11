@@ -3,6 +3,7 @@
 //! messages. Slack closes the socket now and then (`disconnect`); the listener opens a new one.
 
 use crate::App;
+use i18n::{Key, Text};
 use crate::chatapp::{Account, Attachment, CallError, Heard, Kind, Link, Place, handle, load, nap, plain, set_error};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
@@ -63,6 +64,67 @@ pub(crate) async fn answered(app: &App, chat: &str, failed: bool) {
     let mark = if failed { "x" } else { "white_check_mark" };
     if let Err(e) = call(app, "reactions.add", token, &[("channel", &channel), ("timestamp", &ts), ("name", mark)]).await {
         tracing::debug!(bot = route.link.bot, "cannot mark a Slack message as answered: {e}");
+    }
+}
+
+/// While a turn answers in Slack, which has no "typing" sign for a bot, a line says the bot works, with a button that
+/// stops it; the line goes when the answer comes.
+pub(crate) async fn working(app: &App, link: &Link, chat: &str, channel: &str, thread: Option<&str>) {
+    let locale = app.locale_of(&link.person);
+    let words = Text::from(Key::ChatAppWorking).render(locale);
+    let stop = Text::from(Key::ChatAppStop).render(locale);
+    let blocks = serde_json::json!([
+        { "type": "section", "text": { "type": "plain_text", "text": words } },
+        { "type": "actions", "elements": [{ "type": "button", "action_id": STOP_ACTION, "value": chat, "style": "danger", "text": { "type": "plain_text", "text": stop } }] }
+    ])
+    .to_string();
+    let mut form = vec![("channel", channel), ("text", words.as_str()), ("blocks", blocks.as_str())];
+    if let Some(thread) = thread {
+        form.push(("thread_ts", thread));
+    }
+    match call(app, "chat.postMessage", &link.token, &form).await {
+        Ok(posted) => {
+            if let Some(ts) = posted.get("ts").and_then(Value::as_str) {
+                app.chatapps.working.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.to_owned(), (channel.to_owned(), ts.to_owned()));
+            }
+        }
+        Err(e) => tracing::debug!(bot = link.bot, "cannot say in Slack that the bot works: {e}"),
+    }
+}
+
+/// Takes away the "working" line of `chat`'s turn.
+pub(crate) async fn done_working(app: &App, chat: &str) {
+    let Some((channel, ts)) = app.chatapps.working.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(chat) else { return };
+    let Some(route) = crate::chatapp_out::route_of(app, chat).await else { return };
+    if let Err(e) = call(app, "chat.delete", &route.link.token, &[("channel", &channel), ("ts", &ts)]).await {
+        tracing::debug!(bot = route.link.bot, "cannot take away the Slack working line: {e}");
+    }
+}
+
+/// The stop button's action.
+const STOP_ACTION: &str = "stop";
+
+/// A press of a "working" line's stop button: the paired account's stops the turn of the chat it names, when that
+/// chat writes to this link.
+async fn pressed(app: &Arc<App>, link: &Link, payload: &Value) {
+    if payload.get("type").and_then(Value::as_str) != Some("block_actions") {
+        return;
+    }
+    // The link as it is now: it may have been paired since the socket opened.
+    let Ok(Some(link)) = load(app, &link.bot, Kind::Slack).await else { return };
+    let user = payload.pointer("/user/id").and_then(Value::as_str);
+    if user.is_none() || user != link.paired_user.as_deref() {
+        return;
+    }
+    let Some(actions) = payload.get("actions").and_then(Value::as_array) else { return };
+    for action in actions {
+        if action.get("action_id").and_then(Value::as_str) != Some(STOP_ACTION) {
+            continue;
+        }
+        let Some(chat) = action.get("value").and_then(Value::as_str) else { continue };
+        if crate::chatapp_out::route_of(app, chat).await.is_some_and(|r| r.link.bot == link.bot && r.link.kind == Kind::Slack) {
+            app.runners.stop(chat).await;
+        }
     }
 }
 
@@ -233,6 +295,9 @@ async fn session(app: &Arc<App>, link: &Link, stopping: &mut tokio::sync::watch:
             }
             Some("disconnect") => return Ok(()),
             kind => {
+                if kind == Some("interactive") {
+                    pressed(app, link, v.get("payload").unwrap_or(&Value::Null)).await;
+                }
                 if kind == Some("events_api")
                     && let Some(post) = channel_post(v.pointer("/payload/event").unwrap_or(&Value::Null), bot_user(link))
                 {

@@ -85,6 +85,8 @@ pub struct ChatApps {
     typing: Mutex<HashMap<String, AbortHandle>>,
     /// Slack: by chat, the message (channel, time) a turn now answers, marked as seen until its answer comes.
     pub(crate) reacted: Mutex<HashMap<String, (String, String)>>,
+    /// Slack: by chat, the "working" line (channel, time) shown while a turn runs, with its stop button.
+    pub(crate) working: Mutex<HashMap<String, (String, String)>>,
     /// Teams' sign-in keys of the Bot Framework and the tokens the server asked for.
     pub(crate) teams: crate::teams::Teams,
 }
@@ -578,7 +580,7 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, heard: &Heard)
             .execute(&mut *w)
             .await?;
     }
-    if text.eq_ignore_ascii_case("!stop") {
+    if text.eq_ignore_ascii_case("!stop") || text.eq_ignore_ascii_case("stop") {
         if let Some(chat) = &link.chat {
             app.runners.stop(chat).await;
         }

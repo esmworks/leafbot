@@ -177,6 +177,8 @@
   "chat_app_paired": "Eşlendi: buraya yazdıklarınız {bot} botuna gider. !new yeni sohbet açar, !stop botun işini durdurur.",
   "chat_app_pair_invalid": "Bu eşleme kodu artık geçerli değil. Uygulamada botun sayfasından yenisini alın.",
   "chat_app_stopped": "Durduruldu.",
+  "chat_app_working": "Üzerinde çalışıyor…",
+  "chat_app_stop": "Durdur",
   "chat_app_new_chat": "Yeni bir sohbet başladı.",
   "chat_app_text_only": "Burada şimdilik yalnızca yazı okunur; dosyaları uygulamadan gönderin.",
   "chat_app_card_waiting": "{bot} cevabınızı bekliyor: {question} Buraya yazın ya da uygulamadan yanıtlayın.",

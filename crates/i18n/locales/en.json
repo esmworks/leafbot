@@ -177,6 +177,8 @@
   "chat_app_paired": "Paired: what you write here goes to {bot}. Send !new to start a new chat, !stop to stop the bot's work.",
   "chat_app_pair_invalid": "This pairing code is not valid any more. Get a new one on the bot's page in the app.",
   "chat_app_stopped": "Stopped.",
+  "chat_app_working": "Working on it…",
+  "chat_app_stop": "Stop",
   "chat_app_new_chat": "A new chat started.",
   "chat_app_text_only": "Only words are read here for now; send files in the app.",
   "chat_app_card_waiting": "{bot} is waiting for your answer: {question} Write it here, or answer in the app.",

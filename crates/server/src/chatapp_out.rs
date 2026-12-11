@@ -91,6 +91,7 @@ pub(crate) async fn on_event(app: &Arc<App>, msg: &ServerMsg) {
         ServerMsg::Message { message, .. } if matches!(message.author, Author::Bot { .. }) => {
             // Also for a chat the link has left (`!new` during a turn).
             app.chatapps.stop_typing(&message.chat);
+            crate::slack::done_working(app, &message.chat).await;
             crate::slack::answered(app, &message.chat, message.status == MessageStatus::Failed).await;
             if let Some(route) = route_of(app, &message.chat).await {
                 flush(app, route).await;
@@ -99,6 +100,9 @@ pub(crate) async fn on_event(app: &Arc<App>, msg: &ServerMsg) {
         ServerMsg::TurnStarted { chat, .. } => {
             if let Some(route) = route_of(app, chat).await {
                 typing(app, &route);
+                if route.link.kind == Kind::Slack {
+                    crate::slack::working(app, &route.link, chat, &route.channel, route.thread.as_deref()).await;
+                }
             }
         }
         // Numbers, a chart or a day's events have no picture there: they go as their words.

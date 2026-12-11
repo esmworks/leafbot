@@ -49,6 +49,8 @@ struct Fake {
     /// Bytes put at the upload address, and `files.completeUploadExternal`: the channel, the thread and the files.
     uploaded: Vec<usize>,
     shared: Vec<(String, Option<String>, String)>,
+    /// `chat.delete`: the time of the message taken away.
+    deleted: Vec<String>,
     /// `reactions.add` and `reactions.remove`: "+name" or "-name" on a message's time.
     reactions: Vec<(String, String)>,
 }
@@ -89,6 +91,10 @@ fn answer(fake: Shared, method: String, headers: HeaderMap, form: HashMap<String
             if let Some(ts) = form.get("thread_ts") {
                 f.threaded.push((form["channel"].clone(), ts.clone(), form["text"].clone()));
             }
+            json!({ "ok": true, "ts": format!("9.{}", f.posts.len()) })
+        }
+        "chat.delete" => {
+            f.deleted.push(form["ts"].clone());
             json!({ "ok": true })
         }
         "reactions.add" | "reactions.remove" => {
@@ -384,8 +390,8 @@ async fn an_app_that_limits_sending_shows_with_the_link_until_an_answer_goes() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let (bot, fake) = paired(&s).await;
-    // More refusals than the waits a send makes.
-    fake.lock().unwrap().limited_posts = 4;
+    // More refusals than the waits a send makes, besides the one the "working" line meets.
+    fake.lock().unwrap().limited_posts = 5;
     fake.lock().unwrap().queue.push_back(dm("l1", "6.0", ME, MY_DM, "first"));
     let mut error = None;
     for _ in 0..400 {
@@ -576,5 +582,40 @@ async fn a_routines_answer_also_goes_to_the_channel_it_names() {
     let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), Some("{}"), &[]).await;
     assert_eq!(status, 200, "{body}");
     until_said(&fake, "C_REPORTS", "Günün raporu").await;
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_working_line_shows_while_the_bot_works_and_its_button_stops_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    fake.lock().unwrap().queue.push_back(dm("w1", "3.0", ME, MY_DM, "slowest please"));
+    until_said(&fake, MY_DM, "Working on it").await;
+    let line = {
+        let f = fake.lock().unwrap();
+        let at = f.posts.iter().position(|(c, t)| c == MY_DM && t.contains("Working on it")).unwrap();
+        format!("9.{}", at + 1)
+    };
+    let chat = link(&s, &bot).await.unwrap().chat.unwrap();
+    let press = |user: &str| {
+        json!({ "envelope_id": format!("i-{user}"), "type": "interactive", "payload": {
+            "type": "block_actions", "user": { "id": user }, "actions": [{ "action_id": "stop", "value": chat }] } })
+    };
+    // A stranger's press stops nothing; the paired account's stops the turn, and the line goes.
+    fake.lock().unwrap().queue.push_back(press("U_X"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(s.app.hub.running(&chat).await, "a stranger's press stops nothing");
+    fake.lock().unwrap().queue.push_back(press(ME));
+    // The turn ends at the end of the step it is in (seconds, for the slowest script).
+    for _ in 0..300 {
+        if fake.lock().unwrap().deleted.contains(&line) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(fake.lock().unwrap().deleted.contains(&line), "the working line went");
+    assert!(!s.app.hub.running(&chat).await, "the turn stopped");
+    assert!(!said(&fake, MY_DM).iter().any(|w| w.contains("You wrote: slowest")), "{:?}", said(&fake, MY_DM));
     s.shutdown().await;
 }
