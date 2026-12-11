@@ -9,7 +9,8 @@ use crate::file_preview::Source;
 use crate::panels::Loaded;
 use crate::text::t;
 use crate::{Host, shell};
-use protocol::{LibraryItem, LibraryKind};
+use protocol::{Library, LibraryFolder, LibraryItem, LibraryKind};
+use std::collections::BTreeMap;
 use rune::tok::type_;
 use rune::{El, Icon, TextEdit, TextStyle, col, el, icon, row, text, text_input};
 use session_view::palette::Pal;
@@ -102,7 +103,14 @@ pub struct Shelf {
     /// The bot whose library was last asked for.
     bot: Option<String>,
     /// Its entries, once read.
-    items: Option<Vec<LibraryItem>>,
+    pub(crate) items: Option<Vec<LibraryItem>>,
+    /// The person's folders of it, and the folder each placed entry is in (by its key).
+    pub(crate) folders: Vec<LibraryFolder>,
+    pub(crate) placement: BTreeMap<String, String>,
+    /// The folder looked into; none for the top.
+    pub(crate) open: Option<String>,
+    /// An entry or a folder whose new place is being chosen.
+    pub(crate) moving: Option<crate::library_folders::Moving>,
     pub filter: Filter,
     pub find: TextEdit,
     /// Every entry is shown, not only the first few.
@@ -118,14 +126,21 @@ impl Host {
         let api = self.api.clone();
         self.job(async move {
             // A server without a library has none to show, which is not worth a line at the top of the window.
-            let items = api.library(&bot).await.map(|l| l.items).unwrap_or_default();
-            Ok(Loaded::Library(bot, items))
+            let library = api.library(&bot).await.unwrap_or_default();
+            Ok(Loaded::Library(bot, library))
         });
     }
 
-    pub(crate) fn library_loaded(&mut self, bot: String, items: Vec<LibraryItem>) {
+    pub(crate) fn library_loaded(&mut self, bot: String, library: Library) {
         if self.shelf.bot.as_deref() == Some(bot.as_str()) {
-            self.shelf.items = Some(items);
+            let shelf = &mut self.shelf;
+            shelf.items = Some(library.items);
+            shelf.folders = library.folders;
+            shelf.placement = library.placement;
+            // A folder deleted (here or on another device) is left for the top.
+            if shelf.open.as_ref().is_some_and(|o| !shelf.folders.iter().any(|f| &f.id == o)) {
+                shelf.open = None;
+            }
         }
     }
 
@@ -197,17 +212,28 @@ pub fn view(s: &Host, p: &Pal, bot: &str) -> El {
     let Some(items) = shelf.items.as_ref().filter(|_| shelf.bot.as_deref() == Some(bot)) else {
         return body.child(faint(p, t!("shell_reading")));
     };
-    if items.is_empty() {
+    let find = shelf.find.text.trim().to_lowercase();
+    // A search looks through every folder; otherwise the folder looked into shows its own folders and entries.
+    let browsing = find.is_empty();
+    if browsing {
+        body = body.children(crate::library_folders::bar(s, p, bot));
+    }
+    let shown: Vec<&LibraryItem> = items
+        .iter()
+        .filter(|i| shelf.filter.takes(i) && if browsing { crate::library_folders::here(shelf, i) } else { found_by(i, &find) })
+        .collect();
+    let inner = if browsing { crate::library_folders::rows(s, p, bot) } else { Vec::new() };
+    if items.is_empty() && shelf.folders.is_empty() {
         return body.child(faint(p, t!("library_none")));
     }
-    let find = shelf.find.text.trim().to_lowercase();
-    let shown: Vec<&LibraryItem> =
-        items.iter().filter(|i| shelf.filter.takes(i) && (find.is_empty() || found_by(i, &find))).collect();
+    if shown.is_empty() && inner.is_empty() {
+        return body.child(faint(p, if browsing && shelf.open.is_some() { t!("library_folder_empty") } else { t!("library_no_match") }));
+    }
     if shown.is_empty() {
-        return body.child(faint(p, t!("library_no_match")));
+        return body.child(col().key("library-list").w_full().py(6.0).radius(16.0).fill(shell::soft(p)).children(inner));
     }
     let cut = if shelf.more { shown.len() } else { shown.len().min(FIRST) };
-    let mut list = col().key("library-list").w_full().py(6.0).radius(16.0).fill(shell::soft(p));
+    let mut list = col().key("library-list").w_full().py(6.0).radius(16.0).fill(shell::soft(p)).children(inner);
     let mut heading = None;
     for item in shown.iter().take(cut) {
         let when = when_heading(item.at, s.now_ms);
@@ -249,8 +275,11 @@ fn entry(s: &Host, p: &Pal, bot: &str, item: &LibraryItem) -> El {
         None => t!("library_page").to_owned(),
     };
     let by = if item.by_bot { None } else { Some(t!("library_by_you").to_owned()) };
-    let line = [Some(what), Some(shell::short_time(item.at, s.now_ms)), by, folder_of(item)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-    let key = item.file.as_ref().map_or_else(|| item.link.clone().unwrap_or_default(), |f| f.id.clone());
+    let key = item.key();
+    // Found by a search, an entry in a folder says which.
+    let sorted = (!s.shelf.find.text.trim().is_empty()).then(|| crate::library_folders::folder_name(&s.shelf, &key)).flatten();
+    let line = [Some(what), Some(shell::short_time(item.at, s.now_ms)), by, folder_of(item), sorted].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let move_it = crate::library_folders::move_button(s, p, &key);
     let (opened, opened_in) = (item.clone(), bot.to_owned());
     let save = source(bot, item).map(|from| (from, item.name.clone()));
     row()
@@ -295,6 +324,7 @@ fn entry(s: &Host, p: &Pal, bot: &str, item: &LibraryItem) -> El {
                 .child(icon(&shell::DOWNLOAD, 16.0).color(p.muted))
                 .on_press(move |s: &mut Host| s.fetch_file(from.clone(), name.clone(), true))
         }))
+        .children(move_it)
 }
 
 /// For a file of the bot's folder, the folder it is in, from the chat's own folder down: many files share a name.

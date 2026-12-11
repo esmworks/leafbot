@@ -86,6 +86,7 @@ mod discover_bots;
 mod discover_skills;
 mod logos;
 mod library;
+mod library_folders;
 mod mascots;
 mod new_bot;
 mod doing;

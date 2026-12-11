@@ -307,7 +307,7 @@ pub enum Loaded {
     /// How the connection of the screen opened under this id stands.
     ScreenLink(u64, crate::computer::LinkState),
     /// The library of a bot's chats with this person.
-    Library(String, Vec<protocol::LibraryItem>),
+    Library(String, protocol::Library),
     /// The bot's computer as the server saw it after the screen opened under this id dropped (none when it did not
     /// answer), and whether the screen had been live, so it is opened again once if the computer still runs.
     ScreenChecked(u64, Option<protocol::ComputerState>, bool),
@@ -545,7 +545,7 @@ impl Host {
             Loaded::Computer(state) => self.computer_loaded(state),
             Loaded::ComputerFailed(words) => self.computer_failed(words),
             Loaded::ScreenLink(id, state) => self.screen_link(id, state),
-            Loaded::Library(bot, items) => self.library_loaded(bot, items),
+            Loaded::Library(bot, library) => self.library_loaded(bot, library),
             Loaded::ScreenChecked(id, state, was_live) => self.screen_checked(id, state, was_live),
             Loaded::Refused(why, folder) => self.refused(why, folder),
             Loaded::GroupRefused(why) => self.group_refused(why),

@@ -92,6 +92,9 @@ pub(crate) enum NameFor {
     /// A new browser profile, for the bot page to pick.
     NewBrowserProfile,
     RenameBrowserProfile(String),
+    /// A folder of a bot's library, in `parent` or at the top.
+    NewLibraryFolder { bot: String, parent: Option<String> },
+    RenameLibraryFolder { bot: String, folder: String },
 }
 
 /// What a yes in the box does.
@@ -129,6 +132,8 @@ pub(crate) enum YesFor {
     DeleteSkill(String, String),
     /// Every skill of a bot, by their names.
     DeleteSkills(String, Vec<String>),
+    /// A folder of a bot's library, by bot and folder.
+    DeleteLibraryFolder(String, String),
     /// A bot's chats but the one written in last.
     DeleteOtherChats(String),
     DeleteTask(String),
@@ -366,6 +371,12 @@ impl Host {
             NameFor::NewSpace => self.new_space(name),
             NameFor::NewBrowserProfile => self.new_browser_profile(name),
             NameFor::RenameBrowserProfile(id) => self.rename_browser_profile(id, name),
+            NameFor::NewLibraryFolder { bot, parent } => {
+                self.change_library_folders(bot, protocol::LibraryFolderChange::Create { name, parent, items: Vec::new() });
+            }
+            NameFor::RenameLibraryFolder { bot, folder } => {
+                self.change_library_folders(bot, protocol::LibraryFolderChange::Rename { folder, name });
+            }
             NameFor::PageFolder => {
                 self.bot_panel.new_group = TextEdit::new(&name);
                 self.bot_panel.group = None;
@@ -421,6 +432,7 @@ impl Host {
             YesFor::RemovePhone(id) => self.remove_phone(id),
             YesFor::DeleteSkill(bot, name) => self.delete_skill(bot, name),
             YesFor::DeleteSkills(bot, names) => self.delete_skills(bot, names),
+            YesFor::DeleteLibraryFolder(bot, folder) => self.change_library_folders(bot, protocol::LibraryFolderChange::Delete { folder }),
             YesFor::DeleteOtherChats(bot) => self.act(async move {
                 let deleted = api.delete_other_chats(&bot).await?;
                 Ok(Loaded::ChatsDeleted(bot, deleted.chats))
