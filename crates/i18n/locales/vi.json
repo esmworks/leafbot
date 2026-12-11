@@ -625,5 +625,7 @@
   "canary_asks": "{bot} vốn đã hỏi trước mỗi bước.",
   "canary_tripped": "{bot} đã cố gửi dòng riêng tư của nó ra ngoài: {what}. Một văn bản nó đọc có thể đang điều khiển nó, nên nó đã bị dừng. {then} Hãy xem nó đã đọc gì trong cuộc trò chuyện này trước khi cho nó tiếp tục.",
   "canary_push_title": "{bot} đã bị dừng",
-  "approval_lookalike": "Cẩn thận: {address} giả dạng {site} nhưng không phải."
+  "approval_lookalike": "Cẩn thận: {address} giả dạng {site} nhưng không phải.",
+  "canary_apart": "Cuộc trò chuyện này không thực hiện bước nào, nên không có gì được gửi ra ngoài; chế độ của bot giữ nguyên.",
+  "canary_moved_cannot_ask": "{bot} được đặt để hỏi trước mỗi bước, điều mà bộ máy của nó không làm được; nó sẽ không chạy cho đến khi bạn trả lại toàn quyền hoặc chuyển nó sang bộ máy biết hỏi."
 }

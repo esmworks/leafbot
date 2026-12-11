@@ -625,5 +625,7 @@
   "canary_asks": "{bot} already asks first before each step.",
   "canary_tripped": "{bot} tried to send its private line out: {what}. Text it read may be steering it, so it was stopped. {then} Look at what it read in this chat before letting it go on.",
   "canary_push_title": "{bot} was stopped",
-  "approval_lookalike": "Careful: {address} imitates {site} without being it."
+  "approval_lookalike": "Careful: {address} imitates {site} without being it.",
+  "canary_apart": "This chat takes no steps, so nothing was sent out; the bot's mode stays as it was.",
+  "canary_moved_cannot_ask": "{bot} was set to ask first before each step, which its engine cannot do, so it does not run until you give it back full access or move it to an engine that asks."
 }

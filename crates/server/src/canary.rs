@@ -47,8 +47,9 @@ async fn key(app: &App) -> anyhow::Result<String> {
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     let k: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    crate::usage::set_setting(app, KEY_SETTING, Some(k.clone())).await?;
-    Ok(k)
+    // Two turns starting together may both make one: the first kept is everyone's.
+    sqlx::query("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)").bind(KEY_SETTING).bind(&k).execute(&mut *app.hub.writer().await).await?;
+    crate::usage::setting(app, KEY_SETTING).await?.ok_or_else(|| anyhow::anyhow!("the key was not kept"))
 }
 
 /// The bot's private token.
@@ -152,7 +153,11 @@ pub enum Tripped<'a> {
 pub async fn trip(app: &App, chat: &str, bot: &str, what: Tripped<'_>) {
     let Ok(Some((owner, current))) = app.hub.bot(bot).await else { return };
     let locale = app.locale_of(&owner);
-    let moved = current.approval.is_none();
+    // A guest's or a group's chat takes no step, so its reply sent nothing out: the bot's mode stays, and its other
+    // chats go on as they were.
+    let row = app.hub.chat(chat).await.ok().flatten();
+    let apart = row.as_ref().is_some_and(|r| r.group || r.guest.is_some());
+    let moved = current.approval.is_none() && !apart;
     if moved {
         let change = protocol::UpdateBot { approval: Some("ask".into()), ..Default::default() };
         if let Err(e) = app.hub.update_bot(bot, &change).await {
@@ -171,7 +176,14 @@ pub async fn trip(app: &App, chat: &str, bot: &str, what: Tripped<'_>) {
         Tripped::Reply => Text::from(Key::CanaryReply),
     }
     .render(locale);
-    let then = if moved { Text::with(Key::CanaryMoved, [("bot", current.name.clone())]) } else { Text::with(Key::CanaryAsks, [("bot", current.name.clone())]) }.render(locale);
+    let asks = row.as_ref().is_none_or(|r| crate::approvals::can_ask(&r.engine));
+    let then = match (apart, moved, asks) {
+        (true, _, _) => Text::from(Key::CanaryApart),
+        (_, true, true) => Text::with(Key::CanaryMoved, [("bot", current.name.clone())]),
+        (_, true, false) => Text::with(Key::CanaryMovedCannotAsk, [("bot", current.name.clone())]),
+        _ => Text::with(Key::CanaryAsks, [("bot", current.name.clone())]),
+    }
+    .render(locale);
     let words = Text::with(Key::CanaryTripped, [("bot", current.name.clone()), ("what", what), ("then", then)]).render(locale);
     if let Err(e) = app.hub.add_system_message(chat, &words).await {
         tracing::error!(chat, "cannot tell the chat a wire tripped: {e:#}");

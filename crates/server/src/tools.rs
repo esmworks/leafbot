@@ -460,6 +460,12 @@ async fn guard(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::
         }
         bail!("{}", crate::approvals::look_refusal(look));
     }
+    // The server's own tools run in every mode, so the private line is checked here before one does (`canary`).
+    if crate::canary::leaks(app, &caller.bot, &args.to_string()).await {
+        crate::canary::trip(app, &caller.chat, &caller.bot, crate::canary::Tripped::Step(name)).await;
+        app.runners.stop(&caller.chat).await;
+        bail!("This step carries your private line, which you never send anywhere; it was refused and your turn stops.");
+    }
     Ok(())
 }
 

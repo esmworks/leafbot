@@ -625,5 +625,7 @@
   "canary_asks": "{bot} zaten her adımdan önce soruyor.",
   "canary_tripped": "{bot} gizli satırını dışarı göndermeye çalıştı: {what}. Okuduğu bir metin onu yönlendiriyor olabilir, bu yüzden durduruldu. {then} Devam etmesine izin vermeden önce bu sohbette ne okuduğuna bakın.",
   "canary_push_title": "{bot} durduruldu",
-  "approval_lookalike": "Dikkat: {address}, {site} sitesini taklit ediyor ama o değil."
+  "approval_lookalike": "Dikkat: {address}, {site} sitesini taklit ediyor ama o değil.",
+  "canary_apart": "Bu sohbet adım atmaz, bu yüzden dışarı hiçbir şey gitmedi; botun modu olduğu gibi kaldı.",
+  "canary_moved_cannot_ask": "{bot} her adımdan önce soracak şekilde ayarlandı; motoru bunu yapamadığı için ona yeniden tam erişim verene ya da soran bir motora taşıyana kadar çalışmaz."
 }

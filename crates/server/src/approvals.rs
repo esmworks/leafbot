@@ -670,7 +670,9 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     let imitates = if plan {
         None
     } else {
-        crate::lookalike::addresses(&request.input).into_iter().find_map(|a| crate::lookalike::resembled(&a, &[]).map(|site| (a, site)))
+        crate::lookalike::addresses(&request.tool, request.command.as_deref(), &request.input)
+            .into_iter()
+            .find_map(|a| crate::lookalike::resembled(&a, &[]).map(|site| (a, site)))
     };
     if !plan && second.is_none() && imitates.is_none() && verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
         if !reads {
