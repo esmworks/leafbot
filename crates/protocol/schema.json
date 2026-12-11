@@ -4241,6 +4241,20 @@
           "items": {
             "$ref": "#/$defs/LibraryItem"
           }
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LibraryFolder"
+          },
+          "description": "The person's own folders of this library, by name; a folder's parent is another of them."
+        },
+        "placement": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The folder each placed entry is in, by the entry's key; an entry not named is at the top."
         }
       },
       "required": [
@@ -4324,6 +4338,148 @@
         }
       ],
       "description": "What an entry of the library is."
+    },
+    "LibraryFolder": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "description": "A folder a person sorts a bot's library into."
+    },
+    "LibraryFolderChange": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "parent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "create"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "description": "A new folder, in `parent` or at the top, with `items` (entry keys) moved into it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "rename"
+            }
+          },
+          "required": [
+            "type",
+            "folder",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "delete"
+            }
+          },
+          "required": [
+            "type",
+            "folder"
+          ],
+          "description": "The folder and the folders in it go; their entries go back to the top."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "parent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "move"
+            }
+          },
+          "required": [
+            "type",
+            "folder"
+          ],
+          "description": "The folder goes into `parent`, or to the top."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "folder": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "place"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ],
+          "description": "The entries go into `folder`, or back to the top."
+        }
+      ],
+      "description": "`POST /api/bots/{bot}/library/folders`: one change to the person's folders; the answer is the library again."
     },
     "ComputerControl": {
       "type": "object",

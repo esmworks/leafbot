@@ -43,9 +43,71 @@ pub struct LibraryItem {
     pub link: Option<String>,
 }
 
+impl LibraryItem {
+    /// What names the entry for its folder: a file's id, a folder file's path, a page's link.
+    pub fn key(&self) -> String {
+        match (&self.file, &self.link) {
+            (Some(f), _) => f.id.clone(),
+            (None, Some(link)) => link.clone(),
+            (None, None) => self.name.clone(),
+        }
+    }
+}
+
 /// `GET /api/bots/{bot}/library`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Library {
     pub items: Vec<LibraryItem>,
+    /// The person's own folders of this library, by name; a folder's parent is another of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<LibraryFolder>,
+    /// The folder each placed entry is in, by the entry's key; an entry not named is at the top.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub placement: std::collections::BTreeMap<String, String>,
+}
+
+/// A folder a person sorts a bot's library into.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryFolder {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+}
+
+/// The most folders a person keeps in one bot's library, and how deep they go.
+pub const LIBRARY_FOLDERS_MAX: usize = 500;
+pub const LIBRARY_FOLDER_LEVELS: usize = 5;
+pub const LIBRARY_FOLDER_NAME_MAX: usize = 80;
+
+/// `POST /api/bots/{bot}/library/folders`: one change to the person's folders; the answer is the library again.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum LibraryFolderChange {
+    /// A new folder, in `parent` or at the top, with `items` (entry keys) moved into it.
+    #[serde(rename_all = "camelCase")]
+    Create {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        items: Vec<String>,
+    },
+    Rename { folder: String, name: String },
+    /// The folder and the folders in it go; their entries go back to the top.
+    Delete { folder: String },
+    /// The folder goes into `parent`, or to the top.
+    Move {
+        folder: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<String>,
+    },
+    /// The entries go into `folder`, or back to the top.
+    Place {
+        items: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder: Option<String>,
+    },
 }

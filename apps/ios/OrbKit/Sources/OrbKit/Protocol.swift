@@ -2913,9 +2913,15 @@ public struct ComputerStatus: Codable, Sendable, Equatable {
 /// `GET /api/bots/{bot}/library`.
 public struct Library: Codable, Sendable, Equatable {
     public var items: [LibraryItem]
+    /// The person's own folders of this library, by name; a folder's parent is another of them.
+    public var folders: [LibraryFolder]?
+    /// The folder each placed entry is in, by the entry's key; an entry not named is at the top.
+    public var placement: [String: String]?
 
-    public init(items: [LibraryItem]) {
+    public init(items: [LibraryItem], folders: [LibraryFolder]? = nil, placement: [String: String]? = nil) {
         self.items = items
+        self.folders = folders
+        self.placement = placement
     }
 }
 
@@ -2971,6 +2977,110 @@ public enum LibraryKind: Codable, Sendable, Equatable {
         case .page: try c.encode("page")
         case .folder: try c.encode("folder")
         case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// A folder a person sorts a bot's library into.
+public struct LibraryFolder: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    public var parent: String?
+
+    public init(id: String, name: String, parent: String? = nil) {
+        self.id = id
+        self.name = name
+        self.parent = parent
+    }
+}
+
+public struct LibraryFolderChangeCreate: Codable, Sendable, Equatable {
+    public var name: String
+    public var parent: String?
+    public var items: [String]?
+
+    public init(name: String, parent: String? = nil, items: [String]? = nil) {
+        self.name = name
+        self.parent = parent
+        self.items = items
+    }
+}
+
+public struct LibraryFolderChangeRename: Codable, Sendable, Equatable {
+    public var folder: String
+    public var name: String
+
+    public init(folder: String, name: String) {
+        self.folder = folder
+        self.name = name
+    }
+}
+
+public struct LibraryFolderChangeDelete: Codable, Sendable, Equatable {
+    public var folder: String
+
+    public init(folder: String) {
+        self.folder = folder
+    }
+}
+
+public struct LibraryFolderChangeMove: Codable, Sendable, Equatable {
+    public var folder: String
+    public var parent: String?
+
+    public init(folder: String, parent: String? = nil) {
+        self.folder = folder
+        self.parent = parent
+    }
+}
+
+public struct LibraryFolderChangePlace: Codable, Sendable, Equatable {
+    public var items: [String]
+    public var folder: String?
+
+    public init(items: [String], folder: String? = nil) {
+        self.items = items
+        self.folder = folder
+    }
+}
+
+/// `POST /api/bots/{bot}/library/folders`: one change to the person's folders; the answer is the library again.
+public enum LibraryFolderChange: Codable, Sendable, Equatable {
+    /// A new folder, in `parent` or at the top, with `items` (entry keys) moved into it.
+    case create(LibraryFolderChangeCreate)
+    case rename(LibraryFolderChangeRename)
+    /// The folder and the folders in it go; their entries go back to the top.
+    case delete(LibraryFolderChangeDelete)
+    /// The folder goes into `parent`, or to the top.
+    case move(LibraryFolderChangeMove)
+    /// The entries go into `folder`, or back to the top.
+    case place(LibraryFolderChangePlace)
+    /// A `type` this app does not know yet.
+    case unknown(String)
+
+    private enum TagKey: String, CodingKey { case tag = "type" }
+
+    public init(from decoder: any Decoder) throws {
+        let tag = try decoder.container(keyedBy: TagKey.self).decode(String.self, forKey: .tag)
+        switch tag {
+        case "create": self = .create(try LibraryFolderChangeCreate(from: decoder))
+        case "rename": self = .rename(try LibraryFolderChangeRename(from: decoder))
+        case "delete": self = .delete(try LibraryFolderChangeDelete(from: decoder))
+        case "move": self = .move(try LibraryFolderChangeMove(from: decoder))
+        case "place": self = .place(try LibraryFolderChangePlace(from: decoder))
+        default: self = .unknown(tag)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: TagKey.self)
+        switch self {
+        case .create(let v): try c.encode("create", forKey: .tag); try v.encode(to: encoder)
+        case .rename(let v): try c.encode("rename", forKey: .tag); try v.encode(to: encoder)
+        case .delete(let v): try c.encode("delete", forKey: .tag); try v.encode(to: encoder)
+        case .move(let v): try c.encode("move", forKey: .tag); try v.encode(to: encoder)
+        case .place(let v): try c.encode("place", forKey: .tag); try v.encode(to: encoder)
+        case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
 }

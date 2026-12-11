@@ -1785,6 +1785,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<ComputerStatus>();
     generator.subschema_for::<ComputerState>();
     generator.subschema_for::<Library>();
+    generator.subschema_for::<LibraryFolderChange>();
     generator.subschema_for::<ComputerControl>();
     generator.subschema_for::<EditGroup>();
     generator.subschema_for::<SetSpaceMembers>();
@@ -1938,7 +1939,7 @@ pub use password_managers::{NewPasswordManager, PasswordManager, PasswordManager
 pub use api_docs::{ApiDocument, ApiDocumentList, NewApiDocument};
 pub use payment::{CardBrand, CardProblem, CardProblemReason, NewPaymentCard, PaymentCard, PaymentCardList};
 pub use computer::{ComputerControl, ComputerPhase, ComputerState};
-pub use library::{Library, LibraryItem, LibraryKind};
+pub use library::{LIBRARY_FOLDER_LEVELS, LIBRARY_FOLDER_NAME_MAX, LIBRARY_FOLDERS_MAX, Library, LibraryFolder, LibraryFolderChange, LibraryItem, LibraryKind};
 pub use vault_import::{VaultImport, VaultImportAdd, VaultImportReason, VaultImportResult, VaultImportSkip};
 pub use whatsapp::{
     LinkWhatsApp, SetWhatsAppChat, UpdateWhatsApp, WhatsAppChat, WhatsAppChats, WhatsAppDraft, WhatsAppDraftState, WhatsAppDrafts, WhatsAppLinks, WhatsAppReads,

@@ -185,3 +185,69 @@ async fn the_bots_folder_shows_each_person_their_own_chats_and_its_changer_the_r
     }
     s.shutdown().await;
 }
+
+async fn folders(s: &Server, bot: &str, change: serde_json::Value, auth: &[(&str, &str)]) -> (u16, String) {
+    s.http("POST", &format!("/api/bots/{bot}/library/folders"), Some(&change.to_string()), auth).await
+}
+
+#[tokio::test]
+async fn a_person_sorts_the_library_into_folders_of_their_own() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let plan = upload(&s, KEY, "plan.txt", b"plan").await;
+    let send = format!(r#"{{"clientNonce":"n1","text":"Bak","files":["{}"]}}"#, plan.id);
+    assert_eq!(s.http("POST", &format!("/api/chats/{chat}/messages"), Some(&send), &[]).await.0, 200);
+
+    // A folder made with the file in it, and one inside it.
+    let (status, body) = folders(&s, &bot, json!({ "type": "create", "name": "  Teklifler ", "items": [plan.id] }), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let l: Library = serde_json::from_str(&body).unwrap();
+    assert_eq!(l.folders.len(), 1);
+    let top = l.folders[0].id.clone();
+    assert_eq!(l.folders[0].name, "Teklifler");
+    assert_eq!(l.placement.get(&plan.id), Some(&top));
+    let (status, body) = folders(&s, &bot, json!({ "type": "create", "name": "İzmir", "parent": top }), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let l: Library = serde_json::from_str(&body).unwrap();
+    let inner = l.folders.iter().find(|f| f.name == "İzmir").unwrap().id.clone();
+
+    // A folder cannot go into one of its own; a file moves; nothing outside the library is placed; no empty names.
+    assert_eq!(folders(&s, &bot, json!({ "type": "move", "folder": top, "parent": inner }), &[]).await.0, 400);
+    assert_eq!(folders(&s, &bot, json!({ "type": "place", "items": ["not-an-entry"], "folder": inner }), &[]).await.0, 400);
+    assert_eq!(folders(&s, &bot, json!({ "type": "rename", "folder": inner, "name": "  " }), &[]).await.0, 400);
+    let (_, body) = folders(&s, &bot, json!({ "type": "place", "items": [plan.id], "folder": inner }), &[]).await;
+    let l: Library = serde_json::from_str(&body).unwrap();
+    assert_eq!(l.placement.get(&plan.id), Some(&inner));
+
+    // Five levels at most.
+    let mut parent = inner.clone();
+    for (n, want) in [(3, 200), (4, 200), (5, 200), (6, 400)] {
+        let (status, body) = folders(&s, &bot, json!({ "type": "create", "name": format!("level {n}"), "parent": parent }), &[]).await;
+        assert_eq!(status, want, "level {n}: {body}");
+        if status == 200 {
+            let l: Library = serde_json::from_str(&body).unwrap();
+            parent = l.folders.iter().find(|f| f.name == format!("level {n}")).unwrap().id.clone();
+        }
+    }
+
+    // Another person who uses the bot sees none of it and cannot change it.
+    let ada = another_person(&s, &data).await;
+    let share = r#"{"shares":[{"person":"p-ada","level":"talk"}]}"#;
+    assert_eq!(s.http("PUT", &format!("/api/bots/{bot}/shares"), Some(share), &[]).await.0, 200);
+    let as_ada = [("Authorization", format!("Bearer {ada}"))];
+    let as_ada: Vec<(&str, &str)> = as_ada.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    assert!(library(&s, &bot, &as_ada).await.folders.is_empty());
+    assert_eq!(folders(&s, &bot, json!({ "type": "delete", "folder": top }), &as_ada).await.0, 400);
+
+    // Deleting the top folder deletes those in it, and the file goes back to the top.
+    let (_, body) = folders(&s, &bot, json!({ "type": "delete", "folder": top }), &[]).await;
+    let l: Library = serde_json::from_str(&body).unwrap();
+    assert!(l.folders.is_empty(), "{:?}", l.folders);
+    assert!(l.placement.is_empty());
+    assert_eq!(l.items.len(), 1);
+    s.shutdown().await;
+}

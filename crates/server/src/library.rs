@@ -13,7 +13,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 mod folder;
+mod folders;
 pub use folder::file;
+pub use folders::change as change_folders;
 
 /// The most of each kind listed: the newest, so a long-used bot's library stays quick to read and to draw.
 const MOST: i64 = 300;
@@ -95,5 +97,9 @@ pub async fn read(app: &App, person: &str, bot: &str) -> anyhow::Result<Library>
     // Walking a folder is plain work on the disk, kept off the threads that answer requests.
     items.extend(tokio::task::spawn_blocking(move || folder::read(&root, &sight, MOST as usize)).await?);
     items.sort_by_key(|i| std::cmp::Reverse(i.at));
-    Ok(Library { items })
+    let folders = folders::of(app, person, bot).await?;
+    // An entry no longer in the library (its message deleted) keeps no place.
+    let keys: HashSet<String> = items.iter().map(LibraryItem::key).collect();
+    let placement = folders::placement(app, person, bot).await?.into_iter().filter(|(item, _)| keys.contains(item)).collect();
+    Ok(Library { items, folders, placement })
 }
