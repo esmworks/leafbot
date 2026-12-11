@@ -539,11 +539,13 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     attempt.stopped |= running;
                     // The agent is refused what it waits to be allowed, so it is not left waiting on a card.
                     crate::cards::skip_approvals(&app, &chat.id).await;
+                    crate::second_yes::stop_chat(&app, &chat.id).await;
                     if running && let Err(e) = driver.stop().await {
                         tracing::warn!(chat = chat.id, "stop failed: {e:#}");
                     }
                 }
                 Some(Command::Close) | None => {
+                    crate::second_yes::stop_chat(&app, &chat.id).await;
                     app.runners.note_idle(&chat.id, false).await;
                     driver.close().await;
                     if let Some(mut own) = parked.take() {
@@ -881,6 +883,15 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
     // access behind the person's back.
     if chat.bot.approval.as_deref() == Some("ask") && !crate::approvals::can_ask(&chat.engine) {
         return (Driver::Unavailable(format!("This bot asks first, and {} cannot: switch it to Claude or Codex, or give it full access.", chat.engine)), None);
+    }
+    // Steps that need two people are asked whatever the mode; full access asks only on an engine that can be given a
+    // gate for them (`second_yes::gates_full_access`), so elsewhere such a bot does not run unasked.
+    if chat.bot.approval.is_none()
+        && chat.guest.is_none()
+        && !matches!(chat.engine.as_str(), "claude" | "script")
+        && crate::second_yes::has_rules(app, &chat.bot.id).await
+    {
+        return (Driver::Unavailable(format!("This bot has steps that need two people's yes, and {} cannot ask about them with full access: switch it to Claude, or have it ask first.", chat.engine)), None);
     }
     if chat.bot.approval.as_deref() == Some("plan") && chat.engine != "claude" && chat.engine != "script" {
         return (Driver::Unavailable(format!("This bot shows a plan first, and {} cannot: switch it to Claude, or choose another approval mode.", chat.engine)), None);

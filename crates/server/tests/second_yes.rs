@@ -29,7 +29,7 @@ async fn admin(s: &Server, dir: &std::path::Path) -> &'static str {
     let hash: String = sha2::Sha256::digest(b"ada-secret").iter().map(|b| format!("{b:02x}")).collect();
     let options = sqlx::sqlite::SqliteConnectOptions::new().filename(dir.join("openrustbot.sqlite"));
     let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
-    sqlx::query("UPDATE people SET role = 'admin' WHERE id = 'p-ada'").execute(&mut conn).await.unwrap();
+    sqlx::query("UPDATE people SET role = 'admin', account = 'acct-ada' WHERE id = 'p-ada'").execute(&mut conn).await.unwrap();
     sqlx::query("INSERT INTO device_sessions (id, person, secret_hash, device, created_at, last_seen_at) VALUES ('d-ada', 'p-ada', ?, 'Mac', 0, 0)")
         .bind(hash)
         .execute(&mut conn)
@@ -67,6 +67,11 @@ async fn a_listed_step_runs_only_on_a_second_manager_s_yes() {
     let rules = format!("/api/bots/{bot}/second-rules");
     let list = json!({ "rules": ["Bash(git push)"] }).to_string();
 
+    // The bot has full access and its agent already runs when the list is made.
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "s0", "run permit Bash \"git push\"").await;
+    assert!(text_of(&feed.until_bot_message().await.1).contains("permit: allowed"));
+
     // Alone on the server, nobody could give the second yes.
     assert_eq!(s.http("PUT", &rules, Some(&list), &[]).await.0, 409);
     let ada = admin(&s, dir.path()).await;
@@ -76,9 +81,8 @@ async fn a_listed_step_runs_only_on_a_second_manager_s_yes() {
     assert_eq!(kept.rules, ["Bash(git push)"]);
     assert_eq!(kept.approvers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Ada"]);
 
-    // The bot has full access: a step off the list goes through without a card.
-    let mut feed = s.connect(None).await;
-    s.send(&chat, "s0", "run permit Bash \"git status\"").await;
+    // A step off the list goes through without a card.
+    s.send(&chat, "s0b", "run permit Bash \"git status\"").await;
     assert!(text_of(&feed.until_bot_message().await.1).contains("permit: allowed"));
 
     // A listed one is asked, with no "always", and the owner's yes leaves it waiting for Ada.
@@ -116,6 +120,16 @@ async fn a_listed_step_runs_only_on_a_second_manager_s_yes() {
     let hows: Vec<(String, Option<String>)> = actions.actions.iter().map(|a| (a.how.clone(), a.by_name.clone())).collect();
     assert!(hows.contains(&("answer".into(), Some("Ada".into()))), "{hows:?}");
     assert!(hows.contains(&("refused".into(), Some("Ada".into()))), "{hows:?}");
-    assert_eq!(hows.iter().filter(|(h, _)| h == "free").count(), 1, "the step off the list, once: {hows:?}");
+    assert_eq!(hows.iter().filter(|(h, _)| h == "free").count(), 2, "each step off the list, once: {hows:?}");
+
+    // Stopping the turn lets go of what waits for Ada.
+    s.send(&chat, "s3", "once more permit Bash \"git push\"").await;
+    allow(&s, &pending(&mut feed).await).await;
+    let asked = waiting_for(&s, ada).await;
+    assert_eq!(s.http("POST", &format!("/api/chats/{chat}/stop"), None, &[]).await.0, 204);
+    feed.until_bot_message().await;
+    let (_, left) = s.http("GET", "/api/second-yes", None, &[("Authorization", ada)]).await;
+    assert_eq!(left, "[]");
+    assert_eq!(s.http("POST", &format!("/api/second-yes/{}", asked.id), Some(&answer(true)), &[("Authorization", ada)]).await.0, 404);
     s.shutdown().await;
 }

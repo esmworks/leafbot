@@ -3,7 +3,7 @@
   "second_allow": "Permitir",
   "second_asks": "{{name}} permitió un paso de {{bot}}",
   "second_deny": "Rechazar",
-  "second_hint": "Cada paso que cubren estas reglas se pregunta incluso con acceso completo, y el sí del dueño no basta: otro administrador del servidor también debe permitirlo desde su página del día. Se escriben como las reglas de preguntar siempre. No afectan a los bots de Codex con acceso completo.",
+  "second_hint": "Cada paso que cubren estas reglas se pregunta incluso con acceso completo, y el sí del dueño no basta: otro administrador del servidor también debe permitirlo desde su página del día. Se escriben como las reglas de preguntar siempre. Mientras tenga estas reglas, un bot con acceso completo solo funciona en Claude.",
   "second_nobody": "Nadie más aquí podría dar el segundo sí: añade primero un administrador al servidor.",
   "second_placeholder": "Bash(git push *) o el nombre de una herramienta",
   "second_remove": "Quitar",

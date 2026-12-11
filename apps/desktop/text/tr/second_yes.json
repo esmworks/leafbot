@@ -3,7 +3,7 @@
   "second_allow": "İzin ver",
   "second_asks": "{{name}}, {{bot}} botunun bir adımına izin verdi",
   "second_deny": "Reddet",
-  "second_hint": "Bu kuralların kapsadığı her adım tam erişimde bile sorulur ve tek başına sahibin evet'i yetmez: sunucunun başka bir yöneticisi de Bugün sayfasından izin vermelidir. Her zaman sor kuralları gibi yazılır. Tam erişimli Codex botları bunlarla tutulmaz.",
+  "second_hint": "Bu kuralların kapsadığı her adım tam erişimde bile sorulur ve tek başına sahibin evet'i yetmez: sunucunun başka bir yöneticisi de Bugün sayfasından izin vermelidir. Her zaman sor kuralları gibi yazılır. Böyle kuralları olan tam erişimli bir bot yalnızca Claude'da çalışır.",
   "second_nobody": "Burada ikinci evet'i verebilecek başka kimse yok: önce sunucuya bir yönetici ekleyin.",
   "second_placeholder": "Bash(git push *) ya da bir araç adı",
   "second_remove": "Kaldır",

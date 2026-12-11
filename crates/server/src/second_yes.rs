@@ -1,7 +1,7 @@
 //! Steps that need two people: a bot's owner lists the steps no single yes may let through, and such a step, once the
 //! person in the chat allowed it, waits for a second yes from another of the server's managers (its owner or an
-//! admin). A slip of one person, or one person's account in the wrong hands, then cannot move money or delete what
-//! matters alone.
+//! admin). A slip of one person then cannot move money or delete what matters alone; the list itself stays the
+//! owner's to change.
 //!
 //! The list is written like the always-ask rules and holds whatever else the bot's rules say. The second person does
 //! not see the chat: they get the step's words on their day page and on their phone, and answer there. A step nobody
@@ -19,10 +19,13 @@ use crate::App;
 use crate::api::{Failure, bad, own_bot};
 
 /// The steps waiting for their second yes in this process, by id: answering one wakes its turn.
-static WAITING: LazyLock<Mutex<HashMap<String, Answer>>> = LazyLock::new(Mutex::default);
+static WAITING: LazyLock<Mutex<HashMap<String, Waiter>>> = LazyLock::new(Mutex::default);
 
-/// Where a manager's answer goes: their yes or no, and who they are.
-type Answer = oneshot::Sender<(bool, Person)>;
+/// A step's chat, and where a manager's answer goes: their yes or no, and who they are.
+type Waiter = (String, oneshot::Sender<(bool, Person)>);
+
+/// How long a line is kept.
+const KEEP_MS: i64 = 90 * 86_400_000;
 
 /// The most rules one bot keeps on the list.
 const RULES_MAX: usize = 50;
@@ -44,12 +47,12 @@ pub async fn has_rules(app: &App, bot: &str) -> bool {
     rules(app, bot).await.map_or(true, |r| !r.is_empty())
 }
 
-/// The managers other than `but`: those who may give a second yes.
+/// The managers other than `but` who can sign in: those who may give a second yes.
 async fn others(app: &App, but: &str) -> anyhow::Result<Vec<Person>> {
     Ok(crate::access::people(app)
         .await?
         .into_iter()
-        .filter(|p| p.id != but && matches!(p.role, protocol::account::Role::Owner | protocol::account::Role::Admin))
+        .filter(|p| p.id != but && p.linked != Some(false) && matches!(p.role, protocol::account::Role::Owner | protocol::account::Role::Admin))
         .map(|p| Person { id: p.id, name: p.name })
         .collect())
 }
@@ -103,7 +106,15 @@ pub async fn ask(app: &App, asked: Asked<'_>) -> anyhow::Result<Result<Person, O
     }
     let id = uuid::Uuid::new_v4().to_string();
     let (tx, rx) = oneshot::channel();
-    WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id.clone(), tx);
+    WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id.clone(), (asked.chat.to_owned(), tx));
+    let now = crate::now_ms();
+    {
+        let mut w = app.hub.writer().await;
+        sqlx::query("DELETE FROM second_yeses WHERE asked_at < ?").bind(now - KEEP_MS).execute(&mut *w).await?;
+        // A line left waiting when the server stopped waits for nobody.
+        let gone = i64::try_from(app.config.card_waits.second.as_millis()).unwrap_or(i64::MAX);
+        sqlx::query("UPDATE second_yeses SET state = 'expired' WHERE state = 'waiting' AND asked_at < ?").bind(now.saturating_sub(gone)).execute(&mut *w).await?;
+    }
     sqlx::query(
         "INSERT INTO second_yeses (id, bot, bot_name, chat, rule, what, detail, first_by, first_name, asked_at, state)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')",
@@ -117,7 +128,7 @@ pub async fn ask(app: &App, asked: Asked<'_>) -> anyhow::Result<Result<Person, O
     .bind(asked.detail)
     .bind(&asked.first.id)
     .bind(&asked.first.name)
-    .bind(crate::now_ms())
+    .bind(now)
     .execute(&mut *app.hub.writer().await)
     .await?;
     for p in &people {
@@ -126,7 +137,7 @@ pub async fn ask(app: &App, asked: Asked<'_>) -> anyhow::Result<Result<Person, O
         let body = Text::with(Key::SecondPushBody, [("bot", asked.bot_name.to_owned()), ("what", asked.what.to_owned())]).render(locale);
         crate::push::needs_you(app, &p.id, &title, &body).await;
     }
-    let answer = tokio::time::timeout(app.config.card_waits.approval, rx).await;
+    let answer = tokio::time::timeout(app.config.card_waits.second, rx).await;
     WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
     let (state, out) = match answer {
         Ok(Ok((true, by))) => ("allowed", Ok(by)),
@@ -178,6 +189,28 @@ pub async fn waiting_for(app: &App, person: &str, role: protocol::account::Role)
         .collect())
 }
 
+/// Lets go of what a chat's turn waits for, as it stops: the step is refused, and nobody is asked any more.
+pub async fn stop_chat(app: &App, chat: &str) {
+    let ids: Vec<String> = {
+        let mut map = WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let ids: Vec<String> = map.iter().filter(|(_, (c, _))| c == chat).map(|(id, _)| id.clone()).collect();
+        for id in &ids {
+            map.remove(id);
+        }
+        ids
+    };
+    for id in ids {
+        let result = sqlx::query("UPDATE second_yeses SET state = 'stopped', decided_at = ? WHERE id = ? AND state = 'waiting'")
+            .bind(crate::now_ms())
+            .bind(&id)
+            .execute(&mut *app.hub.writer().await)
+            .await;
+        if let Err(e) = result {
+            tracing::warn!(chat, "cannot note a stopped second yes: {e}");
+        }
+    }
+}
+
 /// Hands a manager's answer to the waiting step. The first yes's own person cannot give the second.
 async fn answer(app: &App, caller: &crate::access::Caller, id: &str, allow: bool) -> Result<(), Failure> {
     managers_only(caller)?;
@@ -188,7 +221,7 @@ async fn answer(app: &App, caller: &crate::access::Caller, id: &str, allow: bool
     if first == caller.person.id {
         return Err(Failure(axum::http::StatusCode::FORBIDDEN, protocol::ErrorCode::Forbidden, Key::SecondSamePerson.into()));
     }
-    let Some(tx) = WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id) else {
+    let Some((_, tx)) = WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(id) else {
         return Err(Failure(axum::http::StatusCode::NOT_FOUND, protocol::ErrorCode::NotFound, Key::SecondGone.into()));
     };
     let _ = tx.send((allow, caller.person.clone()));

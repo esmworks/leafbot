@@ -748,7 +748,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
             match crate::second_yes::ask(app, asked).await? {
                 Ok(by) => (Decision::Allow, Some(by)),
                 Err(Some(by)) => (Decision::Deny(format!("{} allowed it, and {} did not; it needs both.", first.name, by.name)), Some(by)),
-                Err(None) => (Decision::Deny(format!("{} allowed it, and no other manager did in time; it needs two people's yes.", first.name)), None),
+                Err(None) => (Decision::Deny(format!("{} allowed it, and no other manager did; it needs two people's yes.", first.name)), None),
             }
         }
         (Decision::Allow, Some(_), None) => (Decision::Deny("It needs two people's yes, and nobody gave the first.".into()), None),

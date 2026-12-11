@@ -3,7 +3,7 @@
   "second_allow": "Zezwól",
   "second_asks": "{{name}} zezwolił na krok bota {{bot}}",
   "second_deny": "Odmów",
-  "second_hint": "Każdy krok objęty tymi regułami jest pytany nawet przy pełnym dostępie, a samo „tak” właściciela go nie przepuszcza: inny administrator serwera musi też na niego zezwolić na swojej stronie dnia. Zapisywane jak reguły „zawsze pytaj”. Nie dotyczą botów Codex z pełnym dostępem.",
+  "second_hint": "Każdy krok objęty tymi regułami jest pytany nawet przy pełnym dostępie, a samo „tak” właściciela go nie przepuszcza: inny administrator serwera musi też na niego zezwolić na swojej stronie dnia. Zapisywane jak reguły „zawsze pytaj”. Dopóki ma takie reguły, bot z pełnym dostępem działa tylko na Claude.",
   "second_nobody": "Nikt inny tutaj nie mógłby dać drugiego „tak”: najpierw dodaj administratora do serwera.",
   "second_placeholder": "Bash(git push *) lub nazwa narzędzia",
   "second_remove": "Usuń",

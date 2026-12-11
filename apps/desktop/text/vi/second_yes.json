@@ -3,7 +3,7 @@
   "second_allow": "Cho phép",
   "second_asks": "{{name}} đã cho phép một bước của {{bot}}",
   "second_deny": "Từ chối",
-  "second_hint": "Mỗi bước thuộc các quy tắc này đều được hỏi kể cả khi có toàn quyền, và chỉ cái đồng ý của chủ sở hữu là chưa đủ: một quản trị viên khác của máy chủ cũng phải cho phép trên trang trong ngày của họ. Viết giống quy tắc luôn hỏi. Bot Codex có toàn quyền không bị ràng buộc.",
+  "second_hint": "Mỗi bước thuộc các quy tắc này đều được hỏi kể cả khi có toàn quyền, và chỉ cái đồng ý của chủ sở hữu là chưa đủ: một quản trị viên khác của máy chủ cũng phải cho phép trên trang trong ngày của họ. Viết giống quy tắc luôn hỏi. Khi có các quy tắc này, bot toàn quyền chỉ chạy trên Claude.",
   "second_nobody": "Ở đây không ai khác có thể đồng ý lần hai: hãy thêm một quản trị viên vào máy chủ trước.",
   "second_placeholder": "Bash(git push *) hoặc tên một công cụ",
   "second_remove": "Gỡ",

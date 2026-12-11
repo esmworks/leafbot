@@ -24,11 +24,14 @@ pub struct Waits {
     pub in_all: Duration,
     /// An approval card, before it is refused as unanswered.
     pub approval: Duration,
+    /// A step's second yes, before it is refused as unanswered: longer, as the second person is told by a notice and
+    /// may be away from the chat.
+    pub second: Duration,
 }
 
 impl Default for Waits {
     fn default() -> Self {
-        Waits { each: Duration::from_secs(120), in_all: Duration::from_secs(60 * 60), approval: Duration::from_secs(10 * 60) }
+        Waits { each: Duration::from_secs(120), in_all: Duration::from_secs(60 * 60), approval: Duration::from_secs(10 * 60), second: Duration::from_secs(60 * 60) }
     }
 }
 /// The longest answer to a question or a field.

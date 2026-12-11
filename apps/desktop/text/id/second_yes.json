@@ -3,7 +3,7 @@
   "second_allow": "Izinkan",
   "second_asks": "{{name}} mengizinkan satu langkah {{bot}}",
   "second_deny": "Tolak",
-  "second_hint": "Setiap langkah yang dicakup aturan ini ditanyakan bahkan dengan akses penuh, dan persetujuan pemilik saja tidak cukup: pengelola server lain juga harus mengizinkannya dari halaman harinya. Ditulis seperti aturan selalu tanya. Bot Codex dengan akses penuh tidak terikat aturan ini.",
+  "second_hint": "Setiap langkah yang dicakup aturan ini ditanyakan bahkan dengan akses penuh, dan persetujuan pemilik saja tidak cukup: pengelola server lain juga harus mengizinkannya dari halaman harinya. Ditulis seperti aturan selalu tanya. Selama punya aturan seperti ini, bot dengan akses penuh hanya berjalan di Claude.",
   "second_nobody": "Tidak ada orang lain di sini yang bisa memberi persetujuan kedua: tambahkan admin ke server dulu.",
   "second_placeholder": "Bash(git push *) atau nama alat",
   "second_remove": "Hapus",
