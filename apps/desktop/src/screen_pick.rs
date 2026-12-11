@@ -73,6 +73,8 @@ pub struct Pick {
     drag: Option<((f32, f32), (f32, f32))>,
     opened_at: Option<f64>,
     looked_again: bool,
+    /// Counts the looks into the app's own window, so an answer that comes after the pointer moved on is dropped.
+    own_looks: u64,
     open: bool,
 }
 
@@ -164,6 +166,7 @@ impl Pick {
             drag: None,
             opened_at: None,
             looked_again: false,
+            own_looks: 0,
             open: false,
         }
     }
@@ -204,7 +207,11 @@ impl Pick {
             return;
         };
         let whole = Target { frame: window.frame, pid: Some(window.pid), app: Some(window.app.clone()), element: None };
-        if !self.readable || window.own {
+        if window.own {
+            self.look_at_own(window, (x, y), whole);
+            return;
+        }
+        if !self.readable {
             self.hover = Some(whole);
             return;
         }
@@ -214,6 +221,38 @@ impl Pick {
         };
         let frame = clip(frame, window.frame).unwrap_or(window.frame);
         self.hover = Some(Target { frame, pid: Some(window.pid), app: Some(window.app), element: Some(((x, y), steps)) });
+    }
+
+    /// Looks for what is under the pointer in the app's own window. Asking the app itself through the accessibility API
+    /// would find this layer, and would wait on the very thread that answers; the window's last drawn frame knows its
+    /// elements instead. The answer comes on the window's next turn and frames the element then.
+    fn look_at_own(&mut self, window: Window, (x, y): (f64, f64), whole: Target) {
+        let Some(app) = self.app.clone() else {
+            self.hover = Some(whole);
+            return;
+        };
+        self.own_looks += 1;
+        let (look, widen, frame) = (self.own_looks, self.widen, window.frame);
+        let (wx, wy) = ((x - frame.x) as f32, (y - frame.y) as f32);
+        app.update(move |_: &mut Host, tx: &mut Tx| {
+            tx.elements_at(wx, wy, move |_: &mut Host, stack: Vec<rune::Picked>, _: &mut Tx| {
+                let frames: Vec<Frame> = stack
+                    .iter()
+                    .map(|p| {
+                        let [ex, ey, ew, eh] = p.rect();
+                        Frame { x: frame.x + f64::from(ex), y: frame.y + f64::from(ey), w: f64::from(ew), h: f64::from(eh) }
+                    })
+                    .collect();
+                let found = choose(&frames, frame, widen).unwrap_or(frame);
+                with_handle(|h| {
+                    h.update(move |st: &mut Pick, _: &mut Tx| {
+                        if st.open && st.own_looks == look {
+                            st.hover = Some(Target { frame: found, ..whole });
+                        }
+                    });
+                });
+            });
+        });
     }
 
     /// The area being drawn, in global points.
@@ -292,6 +331,23 @@ fn climb(pid: i32, x: f64, y: f64, widen: usize, window: Frame) -> Option<(Frame
         (el, frame, steps) = found;
     }
     Some((frame, steps))
+}
+
+/// Of the elements drawn at a point of the app's own `window`, the topmost first, the one the person points at, and
+/// then `widen` steps more, by the rules `climb` follows for other apps: the first that is not too small, and each
+/// step the next that is larger, short of the whole window.
+fn choose(stack: &[Frame], window: Frame, widen: usize) -> Option<Frame> {
+    let area = |f: &Frame| f.w * f.h;
+    let whole = area(&window) * 0.97;
+    let mut frames: Vec<Frame> = stack.iter().filter_map(|f| clip(*f, window)).filter(|f| area(f) < whole).collect();
+    frames.dedup_by(|a, b| (a.x - b.x).abs() < 1.0 && (a.y - b.y).abs() < 1.0 && (a.w - b.w).abs() < 1.0 && (a.h - b.h).abs() < 1.0);
+    let mut at = frames.iter().position(|f| f.w >= MIN_W && f.h >= MIN_H)?;
+    for _ in 0..widen {
+        let now = area(frames.get(at)?);
+        let Some(next) = frames.iter().skip(at + 1).position(|f| area(f) > now + 1.0) else { break };
+        at += 1 + next;
+    }
+    frames.get(at).copied()
 }
 
 /// The words of the element `steps` up from the one at the point.
@@ -575,5 +631,23 @@ mod tests {
         st.pointer = Some((500.0, 500.0));
         st.look();
         assert_eq!(st.hover.as_ref().map(|h| h.frame), Some(f(0.0, 0.0, 1000.0, 800.0)));
+    }
+
+    #[test]
+    fn in_the_apps_own_window_the_frame_goes_past_lines_of_text_and_stops_short_of_the_window() {
+        let f = |x: f64, y: f64, w: f64, h: f64| Frame { x, y, w, h };
+        let window = f(0.0, 0.0, 1000.0, 800.0);
+        let stack = [
+            f(40.0, 100.0, 60.0, 16.0),   // a word
+            f(30.0, 90.0, 400.0, 18.0),   // its line: too short
+            f(20.0, 80.0, 420.0, 120.0),  // the message
+            f(20.0, 80.0, 420.0, 120.0),  // a wrapper the same size
+            f(0.0, 60.0, 700.0, 600.0),   // the talk
+            f(0.0, 0.0, 1000.0, 800.0),   // the window
+        ];
+        assert_eq!(choose(&stack, window, 0), Some(f(20.0, 80.0, 420.0, 120.0)));
+        assert_eq!(choose(&stack, window, 1), Some(f(0.0, 60.0, 700.0, 600.0)));
+        assert_eq!(choose(&stack, window, 5), Some(f(0.0, 60.0, 700.0, 600.0)));
+        assert_eq!(choose(&[f(0.0, 0.0, 1000.0, 800.0)], window, 0), None);
     }
 }
