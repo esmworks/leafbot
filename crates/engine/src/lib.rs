@@ -320,6 +320,21 @@ impl Driver {
         }
     }
 
+    /// Says whether the coming turn is a person's: codezal keeps the cache of such a turn alive for a while.
+    pub fn set_person(&mut self, person: bool) {
+        if let Driver::Codezal(d) = self {
+            d.set_person(person);
+        }
+    }
+
+    /// How long the agent may stay open with no turn before it is closed, `idle` unless it says longer.
+    pub fn idle_close(&self, idle: std::time::Duration) -> std::time::Duration {
+        match self {
+            Driver::Codezal(d) => d.idle_close(idle),
+            _ => idle,
+        }
+    }
+
     /// Gives an agent that cannot open its session again the recent exchange, to tell a new session. The other
     /// engines start their lost sessions without it.
     pub fn set_recap(&mut self, recap: Option<String>) {
