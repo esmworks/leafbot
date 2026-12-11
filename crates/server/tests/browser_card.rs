@@ -38,7 +38,8 @@ async fn site(seen: Seen) -> String {
             "/hosted",
             get(|| async {
                 Html(r#"<html><head><title>Hosted</title></head><body><h1>Hosted checkout</h1><iframe id="pay" style="width:420px;height:200px"></iframe>
-                        <script>document.getElementById('pay').src = 'http://localhost:' + location.port + '/provider';</script></body></html>"#)
+                        <script>const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+                          document.getElementById('pay').src = 'http://' + other + ':' + location.port + '/provider';</script></body></html>"#)
             }),
         )
         .route(
@@ -194,11 +195,18 @@ async fn a_bot_fills_the_persons_card_only_where_they_allowed_it_and_never_reads
     clean(&said);
 
     // On a hosted checkout the card goes into the provider's frame, which the bot reads as part of the page without
-    // the number; no picture is taken while it shows there.
-    let (_, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/hosted") })).await.unwrap();
+    // the number; the person is told whose frame it is, and no picture is taken while it shows there. The shop is on
+    // localhost here, a site not agreed to yet, and the provider on 127.0.0.1.
+    let shop = base.replace("127.0.0.1", "localhost");
+    let (_, page) = call(&s, &key, "browser_open", json!({ "url": format!("{shop}/hosted") })).await.unwrap();
     let (number, code) = (number_of(&page, "Provider card number"), number_of(&page, "Provider code"));
-    let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": number, "cvc": code })).await.unwrap();
-    assert!(!failed && said.contains("Filled") && said.contains("Card ends 4242") && said.contains("(in a frame of localhost)"), "{said}");
+    let filling = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": number, "cvc": code }));
+    let card = asked_card(&mut feed).await;
+    let shown = serde_json::to_string(&card.spec).unwrap();
+    assert!(shown.contains("localhost") && shown.contains("The card fields are in a frame of 127.0.0.1"), "{shown}");
+    press(&s, &card, "once").await;
+    let (failed, said) = filling.await.unwrap();
+    assert!(!failed && said.contains("Filled") && said.contains("Card ends 4242") && said.contains("(in a frame of 127.0.0.1)"), "{said}");
     clean(&said);
     let (failed, said) = call(&s, &key, "browser_screenshot", json!({})).await.unwrap();
     assert!(failed && said.contains("in plain view"), "{said}");

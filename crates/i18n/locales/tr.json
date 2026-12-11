@@ -269,6 +269,7 @@
   "payment_card_number": "Bu geçerli bir kart numarası değil.",
   "payment_card_not_found": "Böyle bir kart yok.",
   "payment_card_fill_ask": "{bot}, {card} kartını {site} sitesine doldurmak istiyor.",
+  "payment_card_fill_frame": "Kart alanları o sayfanın içinde, {frame} sitesine ait bir çerçevede.",
   "api_doc_name": "Ad 1-40 küçük harf, rakam, - ya da _ olur.",
   "api_doc_name_taken": "Bu adla bir API kasada zaten var.",
   "api_doc_format": "Bu JSON biçiminde bir OpenAPI belgesi değil.",

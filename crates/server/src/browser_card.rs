@@ -339,18 +339,19 @@ async fn fill(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String
         }
     }
     // Every field is looked at before the person is asked, so a wrong one costs them no question.
-    with_page(app, bot, async |s| {
+    let provider = with_page(app, bot, async |s| {
         for (part, n) in &given {
             field(s, *n, part).await?;
         }
-        one_provider(s, &given)?;
-        anyhow::Ok(())
+        one_provider(s, &given)
     })
     .await?;
     if !c.sites.iter().any(|s| s == &site) {
         let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
         let question = Text::with(Key::PaymentCardFillAsk, [("bot", bot_name(app, caller).await), ("card", name_of(&c)), ("site", site.clone())]).render(locale);
-        match cards::allow_on_site(app, caller, &question, "").await? {
+        // The person sees whose frame the card goes into, when it is a payment provider's inside the shop's page.
+        let detail = provider.as_deref().map(|p| Text::with(Key::PaymentCardFillFrame, [("frame", crate::browser_frames::site(p))]).render(locale)).unwrap_or_default();
+        match cards::allow_on_site(app, caller, &question, &detail).await? {
             Allowed::Once => {}
             Allowed::Always => payment_cards::allow_site(app, &caller.person, &c.id, &site).await?,
             Allowed::No => return Ok("The person did not allow it; nothing was filled.".into()),

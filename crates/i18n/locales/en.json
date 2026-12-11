@@ -269,6 +269,7 @@
   "payment_card_number": "This is not a valid card number.",
   "payment_card_not_found": "No such card.",
   "payment_card_fill_ask": "{bot} wants to fill your card {card} on {site}.",
+  "payment_card_fill_frame": "The card fields are in a frame of {frame}, inside that page.",
   "api_doc_name": "The name is 1 to 40 lowercase letters, digits, - or _.",
   "api_doc_name_taken": "An API by that name is already in the vault.",
   "api_doc_format": "This is not an OpenAPI document in JSON.",
