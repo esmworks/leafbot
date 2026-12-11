@@ -437,8 +437,8 @@ async fn finish(app: &App, card: &protocol::Card, state: CardState, outcome: Out
 
 /// Shows a card that waits and waits for it.
 pub async fn ask(app: &App, caller: &Caller, spec: CardSpec) -> anyhow::Result<String> {
-    if !app.runners.asked_by_person(&caller.chat) {
-        bail!("No person reads this chat during this turn (another bot, a routine or a task started it). Put the question in your reply instead.");
+    if !app.runners.card_answerable(&caller.chat) {
+        bail!("No person reads this chat during this turn (a routine or a task started it). Put the question in your reply instead.");
     }
     let card = app.hub.add_card(&caller.chat, spec).await?;
     wait(app, caller, &card.id).await
@@ -500,11 +500,11 @@ async fn wait_within(
 const SERVER_WAIT_MAX: Duration = Duration::from_secs(10 * 60);
 
 /// Shows a card the server itself needs answered (a confirmation, a secret to keep) and waits for it in one go.
-/// Its outcome, secrets included, goes to the caller here only and is never given to the bot. Needs a person
-/// reading the chat during this turn.
+/// Its outcome, secrets included, goes to the caller here only and is never given to the bot. Needs a turn whose
+/// card a person can answer ([`crate::runner::Runners::card_answerable`]).
 async fn ask_here(app: &App, caller: &Caller, spec: CardSpec) -> anyhow::Result<Outcome> {
-    if !app.runners.asked_by_person(&caller.chat) {
-        bail!("No person reads this chat during this turn (another bot, a routine or a task started it), so nobody can answer.");
+    if !app.runners.card_answerable(&caller.chat) {
+        bail!("No person reads this chat during this turn (a routine or a task started it), so nobody can answer.");
     }
     let card = app.hub.add_card(&caller.chat, spec).await?;
     let Some(mut rx) = app.hub.cards.subscribe(&card.id, &caller.chat) else { return Ok(Outcome::Expired) };

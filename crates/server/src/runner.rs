@@ -155,6 +155,11 @@ pub(crate) struct TurnInfo {
 }
 
 impl TurnInfo {
+    /// See [`Runners::card_answerable`].
+    fn card_answerable(&self) -> bool {
+        self.person || self.depth > 0
+    }
+
     fn new(depth: u32, budget: Option<Budget>) -> Self {
         let budget = budget.unwrap_or_else(|| std::sync::Arc::new(crate::tools::SENDS_IN_ALL.into()));
         TurnInfo { depth, person: true, sent: 0, budget }
@@ -233,6 +238,14 @@ impl Runners {
     /// Whether a person's message started the chat's running turn, so a person is there to answer a card.
     pub fn asked_by_person(&self, chat: &str) -> bool {
         self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_none_or(|t| t.person)
+    }
+
+    /// Whether a card in the chat's running turn can be answered: a person's message started it, or another bot did,
+    /// in work that a person's message began. The card waits in the chat, among those waiting for the person, as a
+    /// bot asked to change a bot or itself needs their yes as much as one they wrote to. A routine's or a task's turn
+    /// has no one to wait for.
+    pub fn card_answerable(&self, chat: &str) -> bool {
+        self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_none_or(TurnInfo::card_answerable)
     }
 
     /// How many steps of bots writing to bots led to the chat's running turn.
@@ -1258,6 +1271,14 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
 mod tests {
     use super::*;
     use crate::tools::{SENDS_IN_ALL, SENDS_PER_TURN};
+
+    #[test]
+    fn a_card_waits_for_the_person_in_a_turn_a_person_or_a_bot_started_but_not_a_routines() {
+        let turn = |depth, person| TurnInfo { person, ..TurnInfo::new(depth, None) };
+        assert!(turn(0, true).card_answerable());
+        assert!(turn(1, false).card_answerable());
+        assert!(!turn(0, false).card_answerable());
+    }
 
     #[test]
     fn a_server_waiting_to_stop_starts_only_a_bots_question() {
