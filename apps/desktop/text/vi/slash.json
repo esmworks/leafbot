@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Phím tắt",
   "slash_cmd_skill": "Đề xuất một kỹ năng từ cuộc trò chuyện này",
   "slash_cmd_stop": "Dừng câu trả lời",
+  "slash_cmd_today": "Mở Hôm nay: những gì đang chờ bạn, những gì bot đã làm",
   "slash_date": "{{day}} {{month}}, {{year}} {{clock}}",
   "slash_export_failed": "Không thể lưu cuộc trò chuyện: {{error}}",
   "slash_month_1": "tháng 1",

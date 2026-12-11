@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "键盘快捷键",
   "slash_cmd_skill": "根据此会话建议一个技能",
   "slash_cmd_stop": "停止回复",
+  "slash_cmd_today": "打开“今天”：等你处理的事和机器人做了什么",
   "slash_date": "{{year}}年{{month}}{{day}}日 {{clock}}",
   "slash_export_failed": "无法保存会话：{{error}}",
   "slash_month_1": "1月",

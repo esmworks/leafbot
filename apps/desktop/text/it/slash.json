@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Scorciatoie da tastiera",
   "slash_cmd_skill": "Suggerisci una competenza da questa conversazione",
   "slash_cmd_stop": "Ferma la risposta",
+  "slash_cmd_today": "Apri Oggi: cosa ti aspetta, cosa hanno fatto i bot",
   "slash_date": "{{day}} {{month}} {{year}}, {{clock}}",
   "slash_export_failed": "Impossibile salvare la conversazione: {{error}}",
   "slash_month_1": "gennaio",

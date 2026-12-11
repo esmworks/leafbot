@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Tastenkürzel",
   "slash_cmd_skill": "Aus diesem Chat einen Skill vorschlagen",
   "slash_cmd_stop": "Antwort stoppen",
+  "slash_cmd_today": "Heute öffnen: was auf dich wartet, was die Bots taten",
   "slash_date": "{{day}}. {{month}} {{year}} {{clock}}",
   "slash_export_failed": "Der Chat konnte nicht gespeichert werden: {{error}}",
   "slash_month_1": "Januar",

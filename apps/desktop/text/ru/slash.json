@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Сочетания клавиш",
   "slash_cmd_skill": "Предложить навык по этому чату",
   "slash_cmd_stop": "Остановить ответ",
+  "slash_cmd_today": "Открыть «Сегодня»: что ждёт вас, что сделали боты",
   "slash_date": "{{day}} {{month}} {{year}} г. {{clock}}",
   "slash_export_failed": "Не удалось сохранить чат: {{error}}",
   "slash_month_1": "января",

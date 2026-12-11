@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Atalhos de teclado",
   "slash_cmd_skill": "Sugerir uma habilidade a partir desta conversa",
   "slash_cmd_stop": "Parar a resposta",
+  "slash_cmd_today": "Abrir Hoje: o que espera por você, o que os bots fizeram",
   "slash_date": "{{day}} de {{month}} de {{year}}, {{clock}}",
   "slash_export_failed": "Não foi possível salvar a conversa: {{error}}",
   "slash_month_1": "janeiro",

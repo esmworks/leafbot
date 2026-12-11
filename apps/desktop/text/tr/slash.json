@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Klavye kısayolları",
   "slash_cmd_skill": "Bu sohbetten beceri öner",
   "slash_cmd_stop": "Yanıtı durdur",
+  "slash_cmd_today": "Bugün'ü aç: seni bekleyenler, botların yaptıkları",
   "slash_date": "{{day}} {{month}} {{year}} {{clock}}",
   "slash_export_failed": "Sohbet kaydedilemedi: {{error}}",
   "slash_month_1": "Ocak",

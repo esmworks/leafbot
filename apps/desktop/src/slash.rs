@@ -25,10 +25,12 @@ pub(crate) enum Command {
     Shortcuts,
     /// Asks the bot to propose a skill from this conversation.
     Skill,
+    /// Opens Today: what waits, what the bots did, the promises.
+    Today,
 }
 
 /// Each command with the name typed after `/` and what it does.
-fn commands() -> [(Command, &'static str, &'static str); 10] {
+fn commands() -> [(Command, &'static str, &'static str); 11] {
     [
         (Command::New, "new", t!("slash_cmd_new")),
         (Command::Find, "find", t!("slash_cmd_find")),
@@ -40,6 +42,7 @@ fn commands() -> [(Command, &'static str, &'static str); 10] {
         (Command::Export, "export", t!("slash_cmd_export")),
         (Command::Shortcuts, "shortcuts", t!("slash_cmd_shortcuts")),
         (Command::Skill, "skill", t!("slash_cmd_skill")),
+        (Command::Today, "today", t!("slash_cmd_today")),
     ]
 }
 
@@ -361,6 +364,7 @@ impl Host {
             Command::Panel => self.panel_open = !self.panel_open,
             Command::Export => self.export_chat(),
             Command::Shortcuts => self.shortcuts_open = true,
+            Command::Today => self.open_tool(crate::today::Tool::Today),
             // A message like any the person writes: it works with a bot whose model never proposes on its own.
             // It is asked in the language shown, so the person reads it as theirs and the skill comes back in it.
             Command::Skill => self.send(t!("slash_skill_request").into()),

@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Raccourcis clavier",
   "slash_cmd_skill": "Proposer une compétence à partir de cette conversation",
   "slash_cmd_stop": "Arrêter la réponse",
+  "slash_cmd_today": "Ouvrir Aujourd'hui : ce qui vous attend, ce qu'ont fait les bots",
   "slash_date": "{{day}} {{month}} {{year}} {{clock}}",
   "slash_export_failed": "Impossible d’enregistrer la conversation : {{error}}",
   "slash_month_1": "janvier",

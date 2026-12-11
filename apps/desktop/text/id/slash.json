@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Pintasan papan ketik",
   "slash_cmd_skill": "Usulkan keterampilan dari obrolan ini",
   "slash_cmd_stop": "Hentikan balasan",
+  "slash_cmd_today": "Buka Hari ini: yang menunggu Anda, yang dikerjakan bot",
   "slash_date": "{{day}} {{month}} {{year}} {{clock}}",
   "slash_export_failed": "Tidak bisa menyimpan obrolan: {{error}}",
   "slash_month_1": "Januari",

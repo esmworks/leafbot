@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "اختصارات لوحة المفاتيح",
   "slash_cmd_skill": "اقتراح مهارة من هذه المحادثة",
   "slash_cmd_stop": "إيقاف الرد",
+  "slash_cmd_today": "افتح اليوم: ما ينتظرك وما فعلته البوتات",
   "slash_date": "{{day}} {{month}} {{year}} {{clock}}",
   "slash_export_failed": "تعذّر حفظ المحادثة: {{error}}",
   "slash_month_1": "يناير",

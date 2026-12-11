@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Клавіатурні скорочення",
   "slash_cmd_skill": "Запропонувати навичку за цим чатом",
   "slash_cmd_stop": "Зупинити відповідь",
+  "slash_cmd_today": "Відкрити «Сьогодні»: що чекає на вас, що зробили боти",
   "slash_date": "{{day}} {{month}} {{year}} р. {{clock}}",
   "slash_export_failed": "Не вдалося зберегти чат: {{error}}",
   "slash_month_1": "січня",

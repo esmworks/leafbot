@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "Skróty klawiszowe",
   "slash_cmd_skill": "Zaproponuj umiejętność na podstawie tej rozmowy",
   "slash_cmd_stop": "Zatrzymaj odpowiedź",
+  "slash_cmd_today": "Otwórz Dziś: co na ciebie czeka, co zrobiły boty",
   "slash_date": "{{day}} {{month}} {{year}}, {{clock}}",
   "slash_export_failed": "Nie udało się zapisać rozmowy: {{error}}",
   "slash_month_1": "stycznia",

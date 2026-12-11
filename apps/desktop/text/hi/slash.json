@@ -13,6 +13,7 @@
   "slash_cmd_shortcuts": "कीबोर्ड शॉर्टकट",
   "slash_cmd_skill": "इस बातचीत से कोई कौशल सुझाएँ",
   "slash_cmd_stop": "जवाब रोकें",
+  "slash_cmd_today": "आज खोलें: क्या आपका इंतज़ार कर रहा है, बॉट ने क्या किया",
   "slash_date": "{{day}} {{month}} {{year}}, {{clock}}",
   "slash_export_failed": "बातचीत सहेजी नहीं जा सकी: {{error}}",
   "slash_month_1": "जनवरी",
