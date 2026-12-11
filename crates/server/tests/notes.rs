@@ -126,11 +126,25 @@ async fn agents_write_find_and_forget_notes_they_may_see() {
     let (_, found) = call(&s, &first, "memory_search", json!({ "query": "perşembe" })).await;
     assert_eq!(found, "No notes match.");
 
-    // Agents write searchable notes; the person decides what is always given.
+    // Agents write searchable notes, unless they ask for one given always, within its small budget.
     let (_, body) = s.http("GET", &format!("/api/bots/{}/notes", other.bot.id), None, &[]).await;
     let list: protocol::Notes = serde_json::from_str(&body).unwrap();
     assert_eq!(list.notes.len(), 1);
     assert!(!list.notes[0].essential && list.notes[0].origin == "bot");
+    let (failed, said) = call(&s, &second, "memory_write", json!({ "text": "Ada'ya hep 'siz' diye hitap et.", "always": true })).await;
+    assert!(!failed, "{said}");
+    let (_, body) = s.http("GET", &format!("/api/bots/{}/notes", other.bot.id), None, &[]).await;
+    let list: protocol::Notes = serde_json::from_str(&body).unwrap();
+    assert!(list.notes.iter().any(|n| n.essential && n.text.contains("siz")), "{list:?}");
+    let mut refused = None;
+    for i in 0..6 {
+        let (failed, said) = call(&s, &second, "memory_write", json!({ "text": format!("{i}{}", "x".repeat(1990)), "always": true })).await;
+        if failed {
+            refused = Some(said);
+            break;
+        }
+    }
+    assert!(refused.is_some(), "the budget of notes given always holds");
     s.shutdown().await;
 }
 
