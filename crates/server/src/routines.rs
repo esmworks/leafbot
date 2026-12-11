@@ -343,6 +343,7 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         check_holds,
         report_only: s.report_only,
         skip_at_limit: s.skip_at_limit,
+        hook_secret: s.hook_secret.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(|k| k.chars().take(300).collect()),
         run_in: match s.run_in {
             protocol::RunPlace::Own => protocol::RunPlace::Own,
             _ => protocol::RunPlace::Chat,

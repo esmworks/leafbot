@@ -36,6 +36,8 @@
   "routine_settings_hook_hint": "An address that starts a run when another program calls it. Whoever has the address can start it.",
   "routine_settings_hook_new": "Create webhook",
   "routine_settings_hook_body": "Call it with POST. Text sent in the body reaches the run as words from outside. The address is written with this server's current address; if the server opens on another, use that one.",
+  "routine_settings_hook_secret": "Signing secret",
+  "routine_settings_hook_secret_hint": "When the sender signs its calls (GitHub, Stripe and others), give the secret it signs with; a call without a matching signature is refused. Saved with the routine.",
   "routine_settings_hook_example_body": "text",
   "routine_settings_copy": "Copy",
   "routine_settings_copy_example": "Copy example",

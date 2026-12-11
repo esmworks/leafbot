@@ -38,6 +38,8 @@ pub struct Draft {
     pub on_startup: bool,
     pub report_only: bool,
     pub skip_at_limit: bool,
+    /// The secret its webhook's sender signs with.
+    pub hook_secret: TextEdit,
     /// Its runs write in its own chat rather than the bot's main chat.
     pub apart: bool,
     pub model: TextEdit,
@@ -62,6 +64,7 @@ impl Draft {
             on_startup: s.on_startup,
             report_only: s.report_only,
             skip_at_limit: s.skip_at_limit,
+            hook_secret: TextEdit::new(s.hook_secret.as_deref().unwrap_or("")),
             apart: s.run_in == RunPlace::Own,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
@@ -119,6 +122,7 @@ impl Draft {
             check_holds,
             report_only: self.report_only,
             skip_at_limit: self.skip_at_limit,
+            hook_secret: Some(self.hook_secret.text.trim().to_owned()).filter(|k| !k.is_empty()),
             run_in: if self.apart { RunPlace::Own } else { RunPlace::Chat },
             ..Default::default()
         };
@@ -497,6 +501,17 @@ pub fn outside(s: &Host, p: &Pal) -> Option<El> {
                 )
                 .child(text(t!("routine_settings_hook_body")).font(type_::LABEL).color(p.muted).wrap())
                 .child(
+                    crate::botpage::labelled(p, "set-hook-secret", t!("routine_settings_hook_secret"), Some(t!("routine_settings_hook_secret_hint"))).child(crate::botpage::input(
+                        p,
+                        "set-hook-secret",
+                        t!("routine_settings_hook_secret"),
+                        "",
+                        &s.routine_page.set.hook_secret,
+                        false,
+                        |s| &mut s.routine_page.set.hook_secret,
+                    )),
+                )
+                .child(
                     row()
                         .key("set-hook-buttons")
                         .w_full()
@@ -621,6 +636,7 @@ mod tests {
             check_holds: Some("var".into()),
             report_only: true,
             skip_at_limit: true,
+            hook_secret: Some("whsec_abc".into()),
             run_in: RunPlace::Own,
             email: Some(protocol::EmailTrigger { filter: "from~=@example.com".into() }),
             table: Some(protocol::TableTrigger { table: "t1".into(), filter: "Status=new".into() }),

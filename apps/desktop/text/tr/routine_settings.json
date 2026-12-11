@@ -36,6 +36,8 @@
   "routine_settings_hook_hint": "Başka bir program çağırınca bir çalışma başlatan adres. Adresi bilen herkes başlatabilir.",
   "routine_settings_hook_new": "Webhook oluştur",
   "routine_settings_hook_body": "POST ile çağır. Gövdede gönderilen metin çalışmaya dışarıdan gelen söz olarak ulaşır. Adres bu sunucunun şu anki adresiyle yazıldı; sunucu başka bir adreste açılırsa onu kullan.",
+  "routine_settings_hook_secret": "İmza sırrı",
+  "routine_settings_hook_secret_hint": "Gönderen çağrılarını imzalıyorsa (GitHub, Stripe ve diğerleri) imzaladığı sırrı girin; imzası uymayan çağrı reddedilir. Rutinle birlikte kaydedilir.",
   "routine_settings_hook_example_body": "metin",
   "routine_settings_copy": "Kopyala",
   "routine_settings_copy_example": "Örneği kopyala",

@@ -1873,11 +1873,15 @@ async fn drop_routine_webhook(
 
 /// A run started from outside: the token is checked before the body is read, and the body (plain words, at most
 /// [`crate::routines::GIVEN_MAX`] characters) goes to the run as data.
+/// The deliveries of routine webhooks seen lately, so one a sender sends again runs once.
+static HOOK_DELIVERIES: std::sync::LazyLock<crate::hook_signature::Seen> = std::sync::LazyLock::new(Default::default);
+
 async fn routine_hook(
     State(app): State<AppState>,
     Path((id, token)): Path<(String, String)>,
+    headers: axum::http::HeaderMap,
     body: axum::body::Body,
-) -> Result<(StatusCode, Json<protocol::RoutineRun>), Failure> {
+) -> Result<axum::response::Response, Failure> {
     let gone = || Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchRoutine.into());
     let Some((owner, routine)) = crate::routines::get(&app, &id).await? else { return Err(gone()) };
     let Some(kept) = routine.webhook.as_deref() else { return Err(gone()) };
@@ -1904,9 +1908,20 @@ async fn routine_hook(
     let bytes = axum::body::to_bytes(body, limit)
         .await
         .map_err(|_| Failure(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::BadRequest, Text::with(Key::HookTooLong, [("max", crate::routines::GIVEN_MAX.to_string())])))?;
+    if let Some(secret) = routine.settings.hook_secret.as_deref()
+        && !crate::hook_signature::holds(secret, &headers, &bytes, crate::now_ms() / 1000)
+    {
+        return Err(Failure(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, Key::HookSignature.into()));
+    }
+    // A delivery sent again (the sender did not hear the first answer) is answered as taken, and not run twice.
+    if let Some(delivery) = crate::hook_signature::delivery(&headers, &bytes)
+        && !HOOK_DELIVERIES.first(&routine.id, &delivery, crate::now_ms())
+    {
+        return Ok((StatusCode::OK, Json(serde_json::json!({ "repeated": true }))).into_response());
+    }
     let given: String = String::from_utf8_lossy(&bytes).chars().take(crate::routines::GIVEN_MAX).collect();
     match crate::routines::run_from_hook(&app, &owner, &routine, given).await {
-        Ok(run) => Ok((StatusCode::ACCEPTED, Json(run))),
+        Ok(run) => Ok((StatusCode::ACCEPTED, Json(run)).into_response()),
         Err(crate::notes::Error::Refused(why)) => Err(Failure(StatusCode::TOO_MANY_REQUESTS, ErrorCode::Busy, why)),
         Err(e) => Err(e.into()),
     }

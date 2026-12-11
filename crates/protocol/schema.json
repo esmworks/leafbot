@@ -2184,6 +2184,13 @@
           "type": "boolean",
           "description": "A time when every AI account of its bot waits for its limit to reset is skipped, rather than run once one\nmay answer again."
         },
+        "hookSecret": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The secret its webhook's sender signs calls with (GitHub, Stripe, Standard Webhooks or a plain HMAC-SHA256 of\nthe body): a call whose signature does not hold is refused. None: the address alone lets a call in."
+        },
         "runIn": {
           "$ref": "#/$defs/RunPlace",
           "description": "Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever\nthis says, as both hold for its chat.",

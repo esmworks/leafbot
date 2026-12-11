@@ -2181,6 +2181,10 @@ pub struct RoutineSettings {
     /// may answer again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skip_at_limit: bool,
+    /// The secret its webhook's sender signs calls with (GitHub, Stripe, Standard Webhooks or a plain HMAC-SHA256 of
+    /// the body): a call whose signature does not hold is refused. None: the address alone lets a call in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_secret: Option<String>,
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
     /// this says, as both hold for its chat.
     #[serde(default)]

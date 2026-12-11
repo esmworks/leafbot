@@ -529,6 +529,26 @@ async fn inputs_fill_a_run_and_a_run_by_hand_or_by_call_brings_its_own_words() {
     until_ended(&s, &r.id, &called.id).await;
     let said = output(&s, &called.id, 0).await;
     assert!(said.contains("<given>\nSipariş 42 geldi\n</given>"), "{said}");
+    // Given its sender's secret, a call must be signed with it, and a delivery sent again runs once.
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"settings":{"hookSecret":"s3cret"}}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let unsigned = s.http("POST", &hook(&token), Some("imzasız"), &[("Authorization", "")]).await;
+    assert_eq!(unsigned.0, 401, "{}", unsigned.1);
+    let signed = |body: &str| {
+        use hmac::Mac;
+        let mut m = hmac::Hmac::<sha2::Sha256>::new_from_slice(b"s3cret").unwrap();
+        m.update(body.as_bytes());
+        format!("sha256={}", m.finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>())
+    };
+    let sig = signed("imzalı");
+    let headers = [("Authorization", ""), ("X-Hub-Signature-256", sig.as_str()), ("X-GitHub-Delivery", "d-1")];
+    let (status, body) = s.http("POST", &hook(&token), Some("imzalı"), &headers).await;
+    assert_eq!(status, 202, "{body}");
+    until_ended(&s, &r.id, &serde_json::from_str::<RoutineRun>(&body).unwrap().id).await;
+    let before = runs(&s, &r.id).await.len();
+    let (status, body) = s.http("POST", &hook(&token), Some("imzalı"), &headers).await;
+    assert!(status == 200 && body.contains("repeated"), "{status} {body}");
+    assert_eq!(runs(&s, &r.id).await.len(), before, "a delivery sent again is not run twice");
     // Switched off, the routine takes no run from outside either.
     let (status, _) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"enabled":false}"#), &[]).await;
     assert_eq!(status, 200);
