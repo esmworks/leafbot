@@ -838,15 +838,22 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         permissions: gate(key.iter().map(|(_, k)| k.1.clone()).collect()),
         workdir: place.workdir,
         extra_dirs: place.extra,
+        locked_dirs: chat.bot.locked_dirs.iter().map(std::path::PathBuf::from).collect(),
         project,
         private_dir,
         session_id: chat.session_id.clone(),
         resume: chat.session_started,
         model,
         effort: chat.bot.effort.clone(),
-        instructions: instructions(app, chat).await.map(|text| match &place.note {
-            Some(note) => format!("{text}\n\n{note}"),
-            None => text,
+        instructions: instructions(app, chat).await.map(|text| {
+            let text = match &place.note {
+                Some(note) => format!("{text}\n\n{note}"),
+                None => text,
+            };
+            match crate::project_dir::locked_note(&chat.bot.locked_dirs) {
+                Some(note) => format!("{text}\n\n{note}"),
+                None => text,
+            }
         }),
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
         read_only: look.is_some(),

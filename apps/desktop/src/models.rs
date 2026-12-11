@@ -540,6 +540,7 @@ mod tests {
             ask_rules: vec![],
             account: None,
             backup_accounts: vec![],
+            locked_dirs: vec![],
         }
     }
 

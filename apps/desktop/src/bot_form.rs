@@ -331,7 +331,11 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, manag
     // for a bot that was given one before, so it can still be changed, and a document's new text still be taken.
     let doc = bot.filter(|b| b.instructions_doc.is_some()).map(|b| crate::instructions_doc::field(p, f, Some(b), now));
     let folder = bot.filter(|b| b.project_dir.is_some()).map(|_| project_dir(p, f));
-    out = out.children(doc).children(folder).children(browser_profile).children(reset_computer(f, p, bot.is_some()));
+    // Folders kept as they are, for a bot that works in a folder of the person's (given only to its owner).
+    let locked = bot.filter(|b| b.project_dir.is_some() || !b.locked_dirs.is_empty()).map(|b| {
+        rule_list(p, "locked", t!("botpage_locked_title"), t!("botpage_locked_hint"), &b.locked_dirs, &f.locked_dir, |s| &mut s.bot_panel.locked_dir, Rules::Locked)
+    });
+    out = out.children(doc).children(folder).children(locked).children(browser_profile).children(reset_computer(f, p, bot.is_some()));
     out.child(
         switch_card(p, "manager", t!("botpage_manager"), t!("botpage_manager_hint"), None, f.manager)
             .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
@@ -495,11 +499,12 @@ fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit
         .w_full()
         .gap(8.0)
         .items_start()
-        .child(input(p, &format!("rule-{key}"), title, t!("botpage_rule_placeholder"), edit, false, get).w(0.0).grow(1.0).min_w(0.0))
+        .child(input(p, &format!("rule-{key}"), title, if matches!(which, Rules::Locked) { t!("botpage_locked_placeholder") } else { t!("botpage_rule_placeholder") }, edit, false, get).w(0.0).grow(1.0).min_w(0.0))
         .child(button(p, &format!("rule-{key}-add-button"), t!("botpage_rule_add"), Variant::Neutral, None, true).on_press(move |s: &mut Host| {
             let edit = match which {
                 Rules::Allow => &mut s.bot_panel.allow_rule,
                 Rules::Ask => &mut s.bot_panel.ask_rule,
+                Rules::Locked => &mut s.bot_panel.locked_dir,
             };
             let written = edit.text.clone();
             *edit = TextEdit::new("");

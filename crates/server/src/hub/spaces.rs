@@ -75,7 +75,7 @@ impl Owners {
             return bot.clone();
         }
         let group = bot.group.clone().filter(|g| self.spaces.contains_key(g) && self.sees_group(person, g));
-        protocol::Bot { group, project_dir: None, ..bot.clone() }
+        protocol::Bot { group, project_dir: None, locked_dirs: vec![], ..bot.clone() }
     }
 }
 

@@ -8,6 +8,7 @@ pub mod claude;
 pub mod codex;
 pub mod codezal;
 pub mod complete;
+pub mod locked;
 pub mod output;
 pub mod pictures;
 pub mod plan;
@@ -167,6 +168,9 @@ pub struct ChatSetup {
     pub workdir: PathBuf,
     /// Folders the agent reaches beside its working folder, and may write in like in it.
     pub extra_dirs: Vec<PathBuf>,
+    /// Folders the person keeps as they are: the agent reads them but changes nothing in them, though they lie in a
+    /// folder it writes in.
+    pub locked_dirs: Vec<PathBuf>,
     /// The working folder is a project of the person's, not one the server made: its own agent settings (hooks,
     /// permission rules) are not the bot's.
     pub project: bool,

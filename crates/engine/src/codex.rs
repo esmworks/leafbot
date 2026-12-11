@@ -336,6 +336,12 @@ impl Codex {
     /// A request of the agent's. Every one is answered, so no turn waits on it; what asks for leaving the sandbox
     /// or for a person is refused.
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
+        // A change in a folder the person keeps as it is goes no further, whoever would have let it through.
+        if self.changes_locked(method, params) {
+            tracing::info!(method, "codex asked to change a folder kept as it is; refused");
+            self.send(json!({ "jsonrpc": "2.0", "id": id, "result": { "decision": "decline" } }));
+            return;
+        }
         if self.ask_gate(method, &id, params) {
             return;
         }
@@ -434,6 +440,29 @@ impl Codex {
         let id = id.clone();
         answer_later(gate, request, process.to_cli.clone(), move |d| json!({ "jsonrpc": "2.0", "id": id, "result": accept(&d) }));
         true
+    }
+
+    fn changes_locked(&self, method: &str, params: &Value) -> bool {
+        let locked = &self.setup.locked_dirs;
+        if locked.is_empty() {
+            return false;
+        }
+        let cwd = params["cwd"].as_str().map(std::path::PathBuf::from).unwrap_or_else(|| self.setup.workdir.clone());
+        match method {
+            "item/fileChange/requestApproval" => {
+                let files = params["itemId"].as_str().and_then(|i| self.edits.get(i)).cloned().unwrap_or_default();
+                files.iter().any(|f| {
+                    let p = std::path::Path::new(f);
+                    let full = if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) };
+                    locked.iter().any(|d| full.starts_with(d))
+                }) || params["grantRoot"].as_str().is_some_and(|r| locked.iter().any(|d| std::path::Path::new(r).starts_with(d)))
+            }
+            "item/commandExecution/requestApproval" => {
+                let command = params["command"].to_string();
+                locked.iter().any(|d| crate::locked::named_in(&cwd, d, &command))
+            }
+            _ => false,
+        }
     }
 
     fn server_names(&self) -> Vec<String> {

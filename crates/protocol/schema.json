@@ -1180,6 +1180,13 @@
           "description": "The folder on the server's computer the bot works in, in its owner's own chats; its own folder when none. Given\nonly to the owner.",
           "default": null
         },
+        "lockedDirs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Folders it reads but changes nothing in, though they lie in a folder it writes in (full paths). Given only to\nthe owner."
+        },
         "voice": {
           "type": [
             "string",
@@ -4064,6 +4071,16 @@
           ],
           "description": "The folder the bot works in, as a full path; empty for its own. The owner's alone, and only one who runs or\nadministers the server sets it.",
           "default": null
+        },
+        "lockedDirs": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Folders it reads but changes nothing in, as full paths; the whole list, empty for none. The owner's alone."
         },
         "voice": {
           "type": [

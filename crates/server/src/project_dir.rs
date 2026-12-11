@@ -107,6 +107,39 @@ pub fn place(data_dir: &Path, chat: &ChatRow) -> Place {
     }
 }
 
+/// The most folders a bot keeps as they are.
+const LOCKED_MAX: usize = 20;
+
+/// The folders a bot is to read but change nothing in, as written: full paths, each once, at most [`LOCKED_MAX`]. A
+/// folder that is not there yet is taken as written, so one made later is kept too.
+pub fn locked(written: &[String]) -> Result<Vec<String>, i18n::Text> {
+    let mut out: Vec<String> = Vec::new();
+    for w in written {
+        let w = w.trim().trim_end_matches('/');
+        if w.is_empty() {
+            continue;
+        }
+        if !w.starts_with('/') || w.split('/').any(|part| part == "..") || w.chars().any(char::is_control) {
+            return Err(i18n::Text::with(i18n::Key::LockedDirRelative, [("dir", w.to_owned())]));
+        }
+        let dir = Path::new(w).canonicalize().map(|d| d.display().to_string()).unwrap_or_else(|_| w.to_owned());
+        if !out.contains(&dir) {
+            out.push(dir);
+        }
+    }
+    if out.len() > LOCKED_MAX {
+        return Err(i18n::Key::LockedDirTooMany.into());
+    }
+    Ok(out)
+}
+
+/// What the bot is told of the folders it keeps as they are.
+pub fn locked_note(dirs: &[String]) -> Option<String> {
+    (!dirs.is_empty()).then(|| {
+        format!("You may read these folders but change nothing in them, not by a command either; a change there is refused:\n{}", dirs.iter().map(|d| format!("- {d}")).collect::<Vec<_>>().join("\n"))
+    })
+}
+
 /// The folders `chat`'s agent reaches: where it works and the folders beside it.
 pub fn reachable(data_dir: &Path, chat: &ChatRow) -> Vec<PathBuf> {
     let place = place(data_dir, chat);

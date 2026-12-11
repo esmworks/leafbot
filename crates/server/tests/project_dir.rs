@@ -104,3 +104,36 @@ async fn only_one_who_runs_the_server_gives_a_project_folder_and_the_folder_stay
     assert_eq!(status, 403, "only the owner changes it: {body}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_owner_keeps_folders_as_they_are_and_only_the_owner_sees_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let vendor = elsewhere.path().join("vendor");
+    std::fs::create_dir_all(&vendor).unwrap();
+    let s = Server::start(dir.path()).await;
+    ada(&s, dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let later = elsewhere.path().join("made-later");
+    let (status, body) = patch(&s, &bot, json!({ "lockedDirs": [format!("{}/", vendor.display()), later.display().to_string(), " "] }), None).await;
+    assert_eq!(status, 200, "{body}");
+    let given: protocol::Bot = serde_json::from_str(&body).unwrap();
+    let real = std::fs::canonicalize(&vendor).unwrap().display().to_string();
+    assert_eq!(given.locked_dirs, vec![real.clone(), later.display().to_string()], "as the system sees it; one not made yet as written");
+    for refused in [json!(["vendor"]), json!(["/a/../b"]), json!((0..21).map(|i| format!("/x/{i}")).collect::<Vec<_>>())] {
+        let (status, body) = patch(&s, &bot, json!({ "lockedDirs": refused }), None).await;
+        assert_eq!(status, 400, "{refused}: {body}");
+    }
+
+    s.app.hub.set_shares(&bot, &[("p-ada".into(), protocol::ShareLevel::Edit)]).await.unwrap();
+    let (_, body) = s.http("GET", "/api/state", None, &[("Authorization", ADA)]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    assert!(state.bots.iter().find(|b| b.id == bot).unwrap().locked_dirs.is_empty(), "the owner's folders are the owner's");
+    let (status, body) = patch(&s, &bot, json!({ "lockedDirs": [] }), Some(ADA)).await;
+    assert_eq!(status, 403, "only the owner opens them again: {body}");
+    let (status, body) = patch(&s, &bot, json!({ "lockedDirs": [] }), None).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(serde_json::from_str::<protocol::Bot>(&body).unwrap().locked_dirs.is_empty());
+    s.shutdown().await;
+}

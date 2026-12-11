@@ -877,7 +877,7 @@ fn settings_for(setup: &ChatSetup, walls: Option<&Walls>) -> Value {
     let ask: &[&str] = if setup.permissions.is_some() { ASKED_TOOLS } else { &["Bash"] };
     settings.insert(
         "permissions".to_owned(),
-        json!({ "ask": ask, "blockReadsOutsideWorkingDirectories": true, "blockWritesOutsideWorkingDirectories": true }),
+        json!({ "ask": ask, "deny": crate::locked::claude_rules(&setup.locked_dirs), "blockReadsOutsideWorkingDirectories": true, "blockWritesOutsideWorkingDirectories": true }),
     );
     if let Some(walls) = walls {
         // As the server sees them: the CLI runs in the working folder, where a relative path would mean another place.
@@ -887,6 +887,7 @@ fn settings_for(setup: &ChatSetup, walls: Option<&Walls>) -> Value {
             .collect();
         let readable: Vec<String> = own.iter().cloned().chain(walls.readable.iter().map(|d| d.display().to_string())).collect();
         let hidden: Vec<String> = walls.hidden.iter().map(|d| d.display().to_string()).collect();
+        let locked: Vec<String> = setup.locked_dirs.iter().map(|d| d.display().to_string()).collect();
         settings.insert(
             "sandbox".to_owned(),
             json!({
@@ -894,7 +895,7 @@ fn settings_for(setup: &ChatSetup, walls: Option<&Walls>) -> Value {
                 "failIfUnavailable": true,
                 "autoAllowBashIfSandboxed": false,
                 "allowUnsandboxedCommands": false,
-                "filesystem": { "denyRead": hidden, "allowRead": readable, "allowWrite": own },
+                "filesystem": { "denyRead": hidden, "allowRead": readable, "allowWrite": own, "denyWrite": locked },
             }),
         );
     }
@@ -1170,6 +1171,17 @@ mod tests {
         assert_eq!(s["filesystem"]["denyRead"], json!(["/home/me", "/data"]));
         assert_eq!(s["filesystem"]["allowRead"], json!(["/data/workspaces/b", "/data/shared/p", "/home/me/.gitconfig"]));
         assert_eq!(s["filesystem"]["allowWrite"], json!(["/data/workspaces/b", "/data/shared/p"]));
+        assert_eq!(s["filesystem"]["denyWrite"], json!([]));
+    }
+
+    #[test]
+    fn a_folder_kept_as_it_is_is_closed_to_writes_by_tools_and_commands() {
+        let setup = ChatSetup { workdir: "/p".into(), locked_dirs: vec!["/p/vendor".into()], ..Default::default() };
+        let walls = Walls { hidden: vec![], readable: vec![] };
+        let s = settings_for(&setup, Some(&walls));
+        assert_eq!(s["permissions"]["deny"], json!(["Edit(//p/vendor/**)"]));
+        assert_eq!(s["sandbox"]["filesystem"]["denyWrite"], json!(["/p/vendor"]));
+        assert_eq!(settings_for(&setup, None)["permissions"]["deny"], json!(["Edit(//p/vendor/**)"]), "without the sandbox too");
     }
 
     #[test]

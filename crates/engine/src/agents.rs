@@ -398,7 +398,7 @@ impl Agent {
             // Inside the folders, and not a command no access lets run (one that names no path, `sh -c "rm -rf /"`, is
             // not caught by the folders alone).
             let never = acp::permission_request(params).command.as_deref().is_some_and(crate::safety::catastrophic);
-            let allow = !never && allowed(&self.setup.workdir, &self.setup.extra_dirs, params);
+            let allow = !never && allowed(&self.setup.workdir, &self.setup.extra_dirs, params) && !changes_locked(&self.setup.workdir, &self.setup.locked_dirs, params);
             let title = params.pointer("/toolCall/title").unwrap_or(&Value::Null);
             tracing::info!(agent = self.spec.id, title = %title, allow, "asked for permission");
             // Outside the folder stays refused. What is inside is the gate's to decide when the chat has one.
@@ -790,6 +790,19 @@ pub fn allowed(workdir: &Path, extra: &[PathBuf], params: &Value) -> bool {
     paths.iter().all(|p| inside(workdir, workdir, p) || extra.iter().any(|dir| inside(workdir, dir, p)))
 }
 
+/// Whether a request would change something in a folder the person keeps as it is: any step but one that only
+/// looks, naming a path in such a folder (a command naming it by its place in the working folder too).
+pub fn changes_locked(workdir: &Path, locked: &[PathBuf], params: &Value) -> bool {
+    if locked.is_empty() || matches!(params.pointer("/toolCall/kind").and_then(Value::as_str), Some("read" | "search" | "fetch" | "think")) {
+        return false;
+    }
+    if request_paths(params).iter().any(|p| locked.iter().any(|dir| inside(workdir, dir, p))) {
+        return true;
+    }
+    let text = params.get("toolCall").map(Value::to_string).unwrap_or_default();
+    locked.iter().any(|dir| crate::locked::named_in(workdir, dir, &text))
+}
+
 /// The paths a permission request names: the tool call's locations, the path-like fields of its input, and any
 /// string anywhere in the request that is written as an absolute, home or parent path (an agent may put the paths it
 /// asks about in a pattern or a list).
@@ -1021,5 +1034,16 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), AGENTS.len());
         assert!(spec("opencode").is_some() && spec("nope").is_none());
+    }
+
+    #[test]
+    fn a_step_that_would_change_a_folder_kept_as_it_is_is_refused() {
+        let (work, locked) = (Path::new("/w"), vec![PathBuf::from("/w/docs")]);
+        let ask = |kind: &str, input: Value| json!({ "toolCall": { "kind": kind, "rawInput": input } });
+        assert!(changes_locked(work, &locked, &ask("edit", json!({ "path": "/w/docs/a.md" }))));
+        assert!(changes_locked(work, &locked, &ask("execute", json!({ "command": "rm -rf docs" }))));
+        assert!(!changes_locked(work, &locked, &ask("read", json!({ "path": "/w/docs/a.md" }))), "reading is free");
+        assert!(!changes_locked(work, &locked, &ask("edit", json!({ "path": "/w/src/a.rs" }))));
+        assert!(!changes_locked(work, &[], &ask("edit", json!({ "path": "/w/docs/a.md" }))));
     }
 }

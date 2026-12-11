@@ -382,6 +382,8 @@
   "chat_not_for_group": "Grup sohbeti ortaktır; üstte tutulamaz, ertelenemez, arşivlenemez ya da baştan başlatılamaz.",
   "chat_kept": "Bu sohbet bir rutine, göreve, toplantıya ya da iş parçacığına ait; onlarla birlikte gider.",
   "context_reset": "Baştan başlandı: bot buradan sonrasını yeni bir başlangıç olarak okur. Yukarıdaki mesajlar burada kalır.",
+  "locked_dir_relative": "Olduğu gibi kalacak klasör / ile başlayan tam bir yol olmalı: {dir}",
+  "locked_dir_too_many": "Bir bot en çok 20 klasörü olduğu gibi tutar.",
   "project_dir_relative": "Proje klasörü / ile başlayan tam bir yol olmalı.",
   "project_dir_missing": "Sunucunun bilgisayarında {dir} diye bir klasör yok.",
   "project_dir_too_wide": "Bu klasör proje klasörü olamaz: kökü ya da ev klasörünü içeriyor ve bot içindeki her şeyi okuyup yazabilirdi. Projenin kendi klasörünü seç.",

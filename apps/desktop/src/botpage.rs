@@ -906,6 +906,8 @@ fn person_face(p: &Pal, name: &str) -> El {
 pub(crate) enum Rules {
     Allow,
     Ask,
+    /// The folders it reads but changes nothing in.
+    Locked,
 }
 
 /// What the bot's rules become when `rule` is added to or removed from one list; none when nothing changes.
@@ -914,6 +916,7 @@ pub(crate) fn rules_after(bot: &Bot, which: Rules, rule: &str, add: bool) -> Opt
     let mut list = match which {
         Rules::Allow => bot.allow_rules.clone(),
         Rules::Ask => bot.ask_rules.clone(),
+        Rules::Locked => bot.locked_dirs.clone(),
     };
     let before = list.len();
     if add {
@@ -936,6 +939,7 @@ impl Host {
         let change = match which {
             Rules::Allow => protocol::UpdateBot { allow_rules: Some(list), ..Default::default() },
             Rules::Ask => protocol::UpdateBot { ask_rules: Some(list), ..Default::default() },
+            Rules::Locked => protocol::UpdateBot { locked_dirs: Some(list), ..Default::default() },
         };
         self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
     }
