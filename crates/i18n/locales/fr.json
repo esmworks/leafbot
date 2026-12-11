@@ -309,5 +309,8 @@
   "row_cell_count": "Une ligne de ce tableau a {count} cellules, une par colonne.",
   "whatsapp_phone": "Écrivez le numéro avec l’indicatif du pays, par exemple +90 532 123 45 67.",
   "browser_profile_unknown": "Ce profil de navigateur n’existe pas.",
-  "browser_profile_name": "Le nom d’un profil de navigateur compte de 1 à 60 caractères."
+  "browser_profile_name": "Le nom d’un profil de navigateur compte de 1 à 60 caractères.",
+  "approval_never": "Ne jamais autoriser",
+  "approval_never_kept": "Refusé désormais sans demander : {rule}",
+  "approval_rule_limit": "une limite de montant est un outil et un champ numérique, comme mcp__stripe__create_refund(amount > 500)"
 }

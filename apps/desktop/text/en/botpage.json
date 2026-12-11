@@ -11,6 +11,8 @@
   "botpage_ask_title": "Always ask",
   "botpage_avatar_too_long": "The icon can be at most {{max}} characters.",
   "botpage_back": "Back",
+  "botpage_block_hint": "A step that matches these rules is refused without a card, before the other lists are read. A tool's rule can hold an amount limit: mcp__stripe__create_refund(amount > 500) refuses refunds over 500, and one whose amount cannot be read.",
+  "botpage_block_title": "Never allow",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "This bot no longer exists.",
   "botpage_browser": "Browser",

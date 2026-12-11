@@ -595,5 +595,8 @@
   "chat_app_guest_unknown": "{name} adında izinli kimse yok. Kimlerin izinli olduğunu görmek için !guests yazın.",
   "chat_app_guest_slow": "Şimdilik çok fazla mesaj geldi; bir süre sonra yeniden yazın.",
   "chat_app_guest_not_now": "Mesajınız şu an bota ulaşmadı; sonra yeniden deneyin.",
-  "guest_chat_not_forked": "Misafirle olan sohbet kopyalanamaz: kopya, misafirin yazdıklarıyla sizin araçlarınıza erişirdi."
+  "guest_chat_not_forked": "Misafirle olan sohbet kopyalanamaz: kopya, misafirin yazdıklarıyla sizin araçlarınıza erişirdi.",
+  "approval_never": "Asla izin verme",
+  "approval_never_kept": "Bundan sonra sorulmadan reddedilir: {rule}",
+  "approval_rule_limit": "tutar sınırı bir araç ve bir sayı alanıdır, örneğin mcp__stripe__create_refund(amount > 500)"
 }

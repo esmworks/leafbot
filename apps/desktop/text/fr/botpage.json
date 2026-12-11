@@ -11,6 +11,8 @@
   "botpage_ask_title": "Toujours demander",
   "botpage_avatar_too_long": "L’icône peut comporter {{max}} caractères au maximum.",
   "botpage_back": "Retour",
+  "botpage_block_hint": "Une étape qui correspond à ces règles est refusée sans carte, avant la lecture des autres listes. La règle d'un outil peut porter une limite de montant : mcp__stripe__create_refund(amount > 500) refuse les remboursements de plus de 500 et ceux dont le montant est illisible.",
+  "botpage_block_title": "Ne jamais autoriser",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "Ce bot n’existe plus.",
   "botpage_browser": "Navigateur",

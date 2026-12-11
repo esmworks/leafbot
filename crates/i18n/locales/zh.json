@@ -309,5 +309,8 @@
   "row_cell_count": "此表格的一行有 {count} 个单元格，每列一个。",
   "whatsapp_phone": "请输入带国家代码的号码，例如 +90 532 123 45 67。",
   "browser_profile_unknown": "没有这个浏览器配置文件。",
-  "browser_profile_name": "浏览器配置文件的名称为 1 到 60 个字符。"
+  "browser_profile_name": "浏览器配置文件的名称为 1 到 60 个字符。",
+  "approval_never": "永不允许",
+  "approval_never_kept": "从现在起不再询问，直接拒绝：{rule}",
+  "approval_rule_limit": "金额上限由工具和数字字段组成，例如 mcp__stripe__create_refund(amount > 500)"
 }

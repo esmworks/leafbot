@@ -510,6 +510,9 @@ pub struct Bot {
     /// What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ask_rules: Vec<String>,
+    /// What the bot is never let do in `ask` mode: refused without a card, before the other two lists are read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub block_rules: Vec<String>,
     /// The server-wide AI account a Claude bot runs on (an id from `GET /api/accounts`); none for the server's own
     /// sign-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -753,6 +756,9 @@ pub struct UpdateBot {
     /// Replaces the bot's always-ask rules. The owner's alone.
     #[serde(default)]
     pub ask_rules: Option<Vec<String>>,
+    /// Replaces the bot's block rules. The owner's alone.
+    #[serde(default)]
+    pub block_rules: Option<Vec<String>>,
     /// The account a Claude bot runs on; empty for the server's own sign-in. The owner's alone.
     #[serde(default)]
     pub account: Option<String>,

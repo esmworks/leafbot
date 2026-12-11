@@ -68,7 +68,7 @@ async fn a_card_is_answered_allow_deny_or_always_and_always_is_remembered() {
     let q = question(&card);
     assert_eq!(q.id, "approval");
     assert!(q.question.contains("Bash: git status -s"), "{}", q.question);
-    assert_eq!(q.options.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect::<Vec<_>>(), [("allow", "Allow"), ("deny", "Deny"), ("always", "Always allow")]);
+    assert_eq!(q.options.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect::<Vec<_>>(), [("allow", "Allow"), ("deny", "Deny"), ("always", "Always allow"), ("never", "Never allow")]);
     assert_eq!(q.options[2].description.as_deref(), Some("Remembered as Bash(git status -s)"));
     assert_eq!(answer_with(&s, &card, "allow").await.0, 200);
     let said = text_of(&bot_message(&mut feed).await);
@@ -105,6 +105,51 @@ async fn a_card_is_answered_allow_deny_or_always_and_always_is_remembered() {
     let card = pending(&mut feed).await;
     assert_eq!(answer_with(&s, &card, "allow").await.0, 200);
     bot_message(&mut feed).await;
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn never_allow_keeps_a_block_rule_and_a_block_rule_refuses_without_a_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = asking(&s).await;
+    let mut feed = s.connect(None).await;
+
+    s.send(&chat, "b1", "run permit Bash \"git push\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(question(&card).options[3].description.as_deref(), Some("Refused from now on, without asking: Bash(git push)"));
+    assert_eq!(answer_with(&s, &card, "never").await.0, 200);
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("permit: refused: The person did not allow it, and never will"), "{said}");
+    assert_eq!(current(&s, &bot).await.block_rules, ["Bash(git push)"]);
+
+    // The block list wins over an allow rule that covers the same step, and no card is shown.
+    let (status, body) = patch_bot(&s, &bot, json!({ "allowRules": ["Bash(git *)"] })).await;
+    assert_eq!(status, 200, "{body}");
+    s.send(&chat, "b2", "again permit Bash \"git push\"").await;
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("never lets it do this (the rule Bash(git push))"), "{said}");
+
+    // An amount limit: a refund past it is refused, one within it is allowed, and one whose amount cannot be read is
+    // held on the block list's side.
+    let (status, body) = patch_bot(&s, &bot, json!({ "allowRules": ["mcp__pay__refund(amount <= 100)"], "blockRules": ["mcp__pay__refund( amount > 500 )"] })).await;
+    assert_eq!(status, 200, "{body}");
+    let updated: Bot = serde_json::from_str(&body).unwrap();
+    assert_eq!(updated.block_rules, ["mcp__pay__refund(amount > 500)"], "kept as one way of writing it");
+    s.send(&chat, "b3", "small permit mcp__pay__refund {\"amount\": \"-80\"}").await;
+    assert!(text_of(&bot_message(&mut feed).await).contains("permit: allowed"));
+    s.send(&chat, "b4", "big permit mcp__pay__refund {\"amount\": 900}").await;
+    assert!(text_of(&bot_message(&mut feed).await).contains("never lets it do this"));
+    s.send(&chat, "b5", "unclear permit mcp__pay__refund {\"amount\": \"1.000,50\"}").await;
+    assert!(text_of(&bot_message(&mut feed).await).contains("never lets it do this"));
+    // Between the two: neither list covers it, so the person is asked.
+    s.send(&chat, "b6", "middle permit mcp__pay__refund {\"amount\": 300}").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(answer_with(&s, &card, "deny").await.0, 200);
+    bot_message(&mut feed).await;
+
+    let (status, _) = patch_bot(&s, &bot, json!({ "blockRules": ["mcp__pay__refund(amount > lots)"] })).await;
+    assert_eq!(status, 400, "a limit is a plain number");
     s.shutdown().await;
 }
 

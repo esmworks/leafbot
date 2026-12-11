@@ -11,6 +11,8 @@
   "botpage_ask_title": "اسأل دائمًا",
   "botpage_avatar_too_long": "يمكن أن تبلغ الأيقونة {{max}} حرفًا على الأكثر.",
   "botpage_back": "رجوع",
+  "botpage_block_hint": "تُرفض الخطوة المطابقة لهذه القواعد دون بطاقة، قبل قراءة القوائم الأخرى. يمكن أن تحمل قاعدة الأداة حدًا للمبلغ: mcp__stripe__create_refund(amount > 500) ترفض المبالغ المستردة التي تتجاوز 500، وتلك التي لا يمكن قراءة مبلغها.",
+  "botpage_block_title": "لا تسمح أبدًا",
   "botpage_bot": "بوت",
   "botpage_bot_gone": "لم يعد هذا البوت موجودًا.",
   "botpage_browser": "المتصفح",

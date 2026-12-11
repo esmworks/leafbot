@@ -11,6 +11,8 @@
   "botpage_ask_title": "Luôn hỏi",
   "botpage_avatar_too_long": "Biểu tượng tối đa {{max}} ký tự.",
   "botpage_back": "Quay lại",
+  "botpage_block_hint": "Bước khớp với các quy tắc này bị từ chối mà không có thẻ, trước khi đọc các danh sách khác. Quy tắc của một công cụ có thể kèm giới hạn số tiền: mcp__stripe__create_refund(amount > 500) từ chối các khoản hoàn tiền trên 500 và những khoản không đọc được số tiền.",
+  "botpage_block_title": "Không bao giờ cho phép",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "Bot này không còn tồn tại.",
   "botpage_browser": "Trình duyệt",

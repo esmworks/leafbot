@@ -1,11 +1,13 @@
 //! Approvals: a bot in "ask" mode may do nothing its engine asks leave for until its person said yes. Every engine's
 //! permission request comes here, whatever its protocol, and is decided in one place:
 //!
-//! 1. a rule on the bot's always-ask list (it wins over every allow rule) shows a card;
-//! 2. the server's own tools and a rule on the allow list are allowed without one;
-//! 3. anything else shows a card.
+//! 1. a rule on the bot's block list refuses the step without a card;
+//! 2. a rule on the always-ask list (it wins over every allow rule) shows a card;
+//! 3. the server's own tools and a rule on the allow list are allowed without one;
+//! 4. anything else shows a card.
 //!
-//! The card is a one-question card with three answers: allow, deny, and allow always (which keeps a rule for the bot).
+//! The card is a one-question card with four answers: allow, deny, allow always (which keeps an allow rule for the
+//! bot) and never allow (which keeps a block rule).
 //! The engine's turn waits for it, at most [`crate::cards::Waits::approval`]; a card nobody answered is refused, and
 //! so is one a Stop or the end of the turn closes. A bot with full access never comes here.
 //!
@@ -13,6 +15,10 @@
 //! by its first words. A command is matched on word boundaries and only when it is one simple command: any `;`, `&`,
 //! `|`, backtick, `$(`, redirection or new line makes it match no allow rule, so a prefix never lets a second command
 //! ride along. A whole shell (`sh`, `bash`, `env`, `sudo`…) cannot be allowed by its name, as it would run anything.
+//!
+//! A tool's rule may hold an amount limit, `mcp__stripe__create_refund(amount > 500)`: it covers a call whose number at
+//! that field (a dotted path) is past the limit. Each list fails closed: an allow rule covers only a number it can read
+//! and that is within its limit, while an ask or block rule also covers a call whose number it cannot read.
 //!
 //! A chat that may only look (a routine that only reports, a routine's trial) is decided before all of this and
 //! without a card, whatever the bot's mode: what is known to only read runs, the rest is refused.
@@ -68,6 +74,34 @@ pub enum Rule {
     Command(String),
     /// Every shell command that starts with these words, written `Bash(git status *)`.
     Prefix(String),
+    /// The tool's calls whose number at `field` compares with `limit` as `op` says: `Tool(amount > 500)`.
+    Limit { tool: String, field: String, op: Op, limit: String },
+}
+
+/// How a call's number compares with a rule's limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    Over,
+    AtLeast,
+    Under,
+    AtMost,
+}
+
+impl Op {
+    const ALL: [(&'static str, Op); 4] = [(">=", Op::AtLeast), ("<=", Op::AtMost), (">", Op::Over), ("<", Op::Under)];
+
+    fn text(self) -> &'static str {
+        Op::ALL.iter().find(|(_, o)| *o == self).map_or(">", |(t, _)| t)
+    }
+
+    fn holds(self, value: f64, limit: f64) -> bool {
+        match self {
+            Op::Over => value > limit,
+            Op::AtLeast => value >= limit,
+            Op::Under => value < limit,
+            Op::AtMost => value <= limit,
+        }
+    }
 }
 
 impl Rule {
@@ -77,6 +111,7 @@ impl Rule {
             Rule::Tool(t) => t.clone(),
             Rule::Command(c) => format!("{SHELL}({c})"),
             Rule::Prefix(c) => format!("{SHELL}({c} *)"),
+            Rule::Limit { tool, field, op, limit } => format!("{tool}({field} {} {limit})", op.text()),
         }
     }
 }
@@ -96,7 +131,7 @@ pub fn parse_rule(raw: &str, allow: bool) -> Result<Rule, Text> {
     if let Some((name, rest)) = raw.split_once('(') {
         let words = rest.strip_suffix(')').ok_or_else(|| bad(Key::ApprovalRuleEmpty))?;
         if !shell(name.trim()) {
-            return Err(bad(Key::ApprovalRuleEmpty));
+            return parse_limit(name.trim(), words);
         }
         let mut words = words.split_whitespace().collect::<Vec<_>>().join(" ");
         // A rule is one exact command unless it ends in `*`: then it is every command that starts with its words.
@@ -127,6 +162,44 @@ pub fn parse_rule(raw: &str, allow: bool) -> Result<Rule, Text> {
         return if allow { Err(bad(Key::ApprovalRuleShell)) } else { Ok(Rule::Tool(SHELL.into())) };
     }
     Ok(Rule::Tool(raw.into()))
+}
+
+/// A tool's rule with an amount limit, from its name and what stands in its brackets: `amount > 500`.
+fn parse_limit(tool: &str, inside: &str) -> Result<Rule, Text> {
+    let name_ok = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-'));
+    let (field, op, limit) = Op::ALL
+        .iter()
+        .find_map(|(text, op)| inside.split_once(text).map(|(f, n)| (f.trim(), *op, n.trim())))
+        .ok_or_else(|| bad(Key::ApprovalRuleLimit))?;
+    let field_ok = !field.is_empty() && field.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    if !name_ok(tool) || tool.eq_ignore_ascii_case(SHELL) || !field_ok || plain_number(limit).is_none() {
+        return Err(bad(Key::ApprovalRuleLimit));
+    }
+    Ok(Rule::Limit { tool: tool.to_owned(), field: field.to_owned(), op, limit: limit.to_owned() })
+}
+
+/// A plain decimal number written as text: `1500`, `-20`, `99.95`. Thousands marks (`1,000`, `1.000,50`) could be
+/// read more than one way, so such a text is not read at all.
+fn plain_number(text: &str) -> Option<f64> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let (whole, part) = digits.split_once('.').unwrap_or((digits, "0"));
+    let ok = |d: &str| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit());
+    (ok(whole) && ok(part)).then(|| text.parse::<f64>().ok()).flatten().filter(|n| n.is_finite())
+}
+
+/// The size of the number at `field` in a call's input, without its sign: a refund written as -500 moves as much
+/// money as 500. None when the field is missing or is not a plain number.
+fn amount(input: &Value, field: &str) -> Option<f64> {
+    let mut value = input;
+    for key in field.split('.') {
+        value = value.as_object()?.get(key)?;
+    }
+    let n = match value {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => plain_number(s.trim()),
+        _ => None,
+    }?;
+    n.is_finite().then_some(n.abs())
 }
 
 /// The rules of a list as kept: each parsed, written one way, each once. The error names the rule that failed.
@@ -184,6 +257,16 @@ fn starts_with_words(command: &str, prefix: &str) -> bool {
 fn covers(rule: &Rule, request: &PermissionRequest, allow: bool) -> bool {
     match rule {
         Rule::Tool(t) => *t == request.tool,
+        Rule::Limit { tool, field, op, limit } => {
+            if *tool != request.tool {
+                return false;
+            }
+            match (amount(&request.input, field), plain_number(limit)) {
+                (Some(value), Some(limit)) => op.holds(value, limit),
+                // A number it cannot read: an allow rule lets nothing through, the others hold the call.
+                _ => !allow,
+            }
+        }
         Rule::Command(prefix) | Rule::Prefix(prefix) => {
             if request.tool != SHELL {
                 return false;
@@ -206,6 +289,12 @@ fn covers(rule: &Rule, request: &PermissionRequest, allow: bool) -> bool {
                 .any(|part| starts_with_words(&words(part.trim_start_matches(['$', '{'])), prefix))
         }
     }
+}
+
+/// The block rule that covers a request, as written, if one does. It covers the server's own tools too: the owner
+/// named them.
+pub fn blocked_by(block: &[String], request: &PermissionRequest) -> Option<String> {
+    block.iter().filter_map(|r| parse_rule(r, false).ok()).find(|r| covers(r, request, false)).map(|r| r.text())
 }
 
 /// What the lists say about a request.
@@ -535,6 +624,9 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
         Some("plan") if plan => {}
         _ => return Ok(Decision::Allow),
     }
+    if !plan && let Some(rule) = blocked_by(&current.block_rules, &request) {
+        return Ok(Decision::Deny(format!("This bot's owner never lets it do this (the rule {rule}), so it was refused without asking.")));
+    }
     if !plan && verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
         return Ok(Decision::Allow);
     }
@@ -551,6 +643,11 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
             id: "always".into(),
             label: Text::from(Key::ApprovalAlways).render(locale),
             description: Some(Text::with(Key::ApprovalRemembered, [("rule", rule.clone())]).render(locale)),
+        });
+        options.push(CardOption {
+            id: "never".into(),
+            label: Text::from(Key::ApprovalNever).render(locale),
+            description: Some(Text::with(Key::ApprovalNeverKept, [("rule", rule.clone())]).render(locale)),
         });
     }
     let question = Text::with(Key::ApprovalAsk, [("bot", current.name.clone()), ("what", what.clone())]).render(locale);
@@ -577,8 +674,12 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
                 match (chose.as_str(), keep) {
                     ("allow", _) => Decision::Allow,
                     ("always", Some(rule)) => {
-                        remember(app, bot, &rule).await?;
+                        remember(app, bot, &rule, Kept::Allow).await?;
                         Decision::Allow
+                    }
+                    ("never", Some(rule)) => {
+                        remember(app, bot, &rule, Kept::Block).await?;
+                        Decision::Deny("The person did not allow it, and never will: it is refused from now on.".into())
                     }
                     _ => Decision::Deny("The person did not allow it.".into()),
                 }
@@ -597,15 +698,28 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     })
 }
 
-/// Adds `rule` to the bot's allow list, if it is not there, and tells the apps.
-async fn remember(app: &App, bot: &str, rule: &str) -> anyhow::Result<()> {
+/// Which list an answer keeps a rule on.
+enum Kept {
+    Allow,
+    Block,
+}
+
+/// Adds `rule` to the bot's allow or block list, if it is not there, and tells the apps.
+async fn remember(app: &App, bot: &str, rule: &str, kept: Kept) -> anyhow::Result<()> {
     let Some((_, current)) = app.hub.bot(bot).await? else { return Ok(()) };
-    if current.allow_rules.iter().any(|r| r == rule) {
+    let mut list = match kept {
+        Kept::Allow => current.allow_rules,
+        Kept::Block => current.block_rules,
+    };
+    if list.iter().any(|r| r == rule) {
         return Ok(());
     }
-    let mut list = current.allow_rules;
     list.push(rule.to_owned());
-    app.hub.update_bot(bot, &UpdateBot { allow_rules: Some(list), ..Default::default() }).await?;
+    let change = match kept {
+        Kept::Allow => UpdateBot { allow_rules: Some(list), ..Default::default() },
+        Kept::Block => UpdateBot { block_rules: Some(list), ..Default::default() },
+    };
+    app.hub.update_bot(bot, &change).await?;
     Ok(())
 }
 
@@ -622,6 +736,26 @@ mod tests {
     }
     fn list(rules: &[&str]) -> Vec<String> {
         rules.iter().map(|r| r.to_string()).collect()
+    }
+
+    #[test]
+    fn an_amount_limit_reads_only_plain_numbers_and_fails_closed() {
+        let call = |input: serde_json::Value| PermissionRequest { tool: "mcp__pay__refund".into(), input, ..Default::default() };
+        let rule = parse_rule("mcp__pay__refund(refund.amount >= 500)", false).unwrap();
+        assert_eq!(rule.text(), "mcp__pay__refund(refund.amount >= 500)");
+        assert!(covers(&rule, &call(json!({ "refund": { "amount": 500 } })), false));
+        assert!(covers(&rule, &call(json!({ "refund": { "amount": "-700" } })), false), "the sign is not the size");
+        assert!(!covers(&rule, &call(json!({ "refund": { "amount": 499.5 } })), false));
+        for unread in [json!({}), json!({ "refund": { "amount": "1,000" } }), json!({ "refund": { "amount": "5e3" } }), json!({ "refund": "x" })] {
+            assert!(covers(&rule, &call(unread.clone()), false), "a block or ask rule holds {unread}");
+            assert!(!covers(&rule, &call(unread.clone()), true), "an allow rule lets {unread} through nowhere");
+        }
+        assert!(!covers(&rule, &PermissionRequest { tool: "mcp__pay__charge".into(), input: json!({ "refund": { "amount": 900 } }), ..Default::default() }, false));
+        for wrong in ["Bash(amount > 5)", "mcp__pay__refund(amount)", "mcp__pay__refund(amount > 5 euros)", "mcp__pay__refund(a..b > 5)", "mcp__pay__refund( > 5)"] {
+            assert!(parse_rule(wrong, false).map(|r| !matches!(r, Rule::Limit { .. })).unwrap_or(true), "{wrong}");
+        }
+        assert_eq!(blocked_by(&list(&["Edit", "mcp__pay__refund(amount > 10)"]), &call(json!({ "amount": 11 }))).as_deref(), Some("mcp__pay__refund(amount > 10)"));
+        assert_eq!(blocked_by(&list(&["mcp__pay__refund(amount > 10)"]), &call(json!({ "amount": 10 }))), None);
     }
 
     #[test]

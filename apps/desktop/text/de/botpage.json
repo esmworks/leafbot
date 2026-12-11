@@ -11,6 +11,8 @@
   "botpage_ask_title": "Immer fragen",
   "botpage_avatar_too_long": "Das Symbol darf höchstens {{max}} Zeichen lang sein.",
   "botpage_back": "Zurück",
+  "botpage_block_hint": "Ein Schritt, der zu diesen Regeln passt, wird ohne Karte abgelehnt, bevor die anderen Listen gelesen werden. Die Regel eines Werkzeugs kann eine Betragsgrenze haben: mcp__stripe__create_refund(amount > 500) lehnt Erstattungen über 500 ab und solche, deren Betrag nicht lesbar ist.",
+  "botpage_block_title": "Nie erlauben",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "Diesen Bot gibt es nicht mehr.",
   "botpage_browser": "Browser",

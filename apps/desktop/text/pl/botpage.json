@@ -11,6 +11,8 @@
   "botpage_ask_title": "Zawsze pytaj",
   "botpage_avatar_too_long": "Ikona może mieć najwyżej {{max}} znaków.",
   "botpage_back": "Wstecz",
+  "botpage_block_hint": "Krok pasujący do tych reguł jest odrzucany bez karty, zanim zostaną odczytane inne listy. Reguła narzędzia może mieć limit kwoty: mcp__stripe__create_refund(amount > 500) odrzuca zwroty powyżej 500 oraz te, których kwoty nie da się odczytać.",
+  "botpage_block_title": "Nigdy nie zezwalaj",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "Ten bot już nie istnieje.",
   "botpage_browser": "Przeglądarka",

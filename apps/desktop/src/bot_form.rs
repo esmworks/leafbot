@@ -331,7 +331,8 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, manag
     if let Some(bot) = bot.filter(|b| b.approval.as_deref() == Some("ask")) {
         out = out
             .child(rule_list(p, "allow", t!("botpage_allow_title"), t!("botpage_allow_hint"), &bot.allow_rules, &f.allow_rule, |s| &mut s.bot_panel.allow_rule, Rules::Allow))
-            .child(rule_list(p, "ask", t!("botpage_ask_title"), t!("botpage_ask_hint"), &bot.ask_rules, &f.ask_rule, |s| &mut s.bot_panel.ask_rule, Rules::Ask));
+            .child(rule_list(p, "ask", t!("botpage_ask_title"), t!("botpage_ask_hint"), &bot.ask_rules, &f.ask_rule, |s| &mut s.bot_panel.ask_rule, Rules::Ask))
+            .child(rule_list(p, "block", t!("botpage_block_title"), t!("botpage_block_hint"), &bot.block_rules, &f.block_rule, |s| &mut s.bot_panel.block_rule, Rules::Block));
     }
     // The browser switch and the computer's image and sleep are left out: the bot browses when it needs to, and the
     // rest is a machine's detail most people never need. An instructions document and a project folder are shown only
@@ -525,6 +526,7 @@ fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit
             let edit = match which {
                 Rules::Allow => &mut s.bot_panel.allow_rule,
                 Rules::Ask => &mut s.bot_panel.ask_rule,
+                Rules::Block => &mut s.bot_panel.block_rule,
                 Rules::Locked => &mut s.bot_panel.locked_dir,
             };
             let written = edit.text.clone();

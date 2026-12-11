@@ -70,6 +70,8 @@ pub struct BotPanel {
     /// remove is sent at once, so there is no copy of the lists here to go stale).
     pub allow_rule: TextEdit,
     pub ask_rule: TextEdit,
+    /// What is being written to add to the bot's block list.
+    pub block_rule: TextEdit,
     /// What is being written to add to the folders the bot keeps as they are.
     pub locked_dir: TextEdit,
     /// Whether the server can run a computer, once read.
