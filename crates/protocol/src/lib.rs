@@ -1277,6 +1277,18 @@ pub struct SetPin {
 #[serde(rename_all = "camelCase")]
 pub struct Rewound {
     pub text: String,
+    /// The files the turns taken back had changed: put back (`restored`), taken away as they were new (`removed`),
+    /// or `kept` as they changed again since. None from a server too old to put files back.
+    #[serde(default)]
+    pub files: Vec<RewoundFile>,
+}
+
+/// A file a rewind looked at.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct RewoundFile {
+    /// Its path in the bot's folder.
+    pub path: String,
+    pub how: String,
 }
 
 /// A skill of a bot (`GET /api/bots/{bot}/skills`). `name` is also its folder.

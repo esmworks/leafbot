@@ -1255,11 +1255,14 @@ async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extensio
     }
     // A message still waiting for its turn comes back to be written again, alone: the turn running and what was
     // written after it go on.
+    let mut files = Vec::new();
     if app.runners.unqueue(&chat.id, &id).await {
         app.hub.delete_messages(&chat.id, std::slice::from_ref(&id)).await?;
     } else if app.hub.running(&chat.id).await {
         return Err(busy(Key::ChatBusy));
     } else {
+        // The files the turns from it on changed go back first, while their looks are still the chat's.
+        files = crate::turn_files::rewind(&app, &chat.id, message.created_at).await;
         app.hub.rewind(&chat.id, &id).await?;
         if let Some(row) = app.hub.chat(&chat.id).await? {
             app.runners.reload(&row).await;
@@ -1269,7 +1272,7 @@ async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extensio
         Part::Text { text } => Some(text.as_str()),
         _ => None,
     });
-    Ok(Json(protocol::Rewound { text: text.collect::<Vec<_>>().join("\n") }))
+    Ok(Json(protocol::Rewound { text: text.collect::<Vec<_>>().join("\n"), files }))
 }
 
 /// A new chat with the same bot holding the chat up to and including this message; its own session is told what

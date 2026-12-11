@@ -451,8 +451,15 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 driver.set_recap(recap(&app, &chat.id, person, HANDOFF_MESSAGES).await);
             }
             driver.set_person(person);
+            // The bot's folder as the person's turn finds it, so a rewind can put its files back.
+            let looked = if person { crate::turn_files::before(&app, &chat).await } else { None };
             match start(&app, &chat, &mut driver, &text).await {
                 Ok(()) => {
+                    if let Some(looked) = looked
+                        && let Some(turn) = app.hub.running_turn(&chat.id).await
+                    {
+                        crate::turn_files::started(&app, &chat, &turn, looked).await;
+                    }
                     running = true;
                     heard = tokio::time::Instant::now();
                     open_tools.clear();
@@ -1274,6 +1281,10 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
                 End::Failed(why) => &End::Failed(engine::output::without_secrets(why)),
                 other => other,
             };
+            // The folder is looked at before the turn is said to be over: what is done after that is not the turn's.
+            if let Some(turn) = app.hub.running_turn(chat).await {
+                crate::turn_files::ended(app, chat, &turn).await;
+            }
             return Some(app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
                 tracing::error!(chat, "cannot save the end of a turn: {e:#}");
                 None

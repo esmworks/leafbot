@@ -5,6 +5,7 @@
   "actions_delete": "Sil",
   "actions_delete_title": "Mesajı sil",
   "actions_delete_words": "Bu mesaj sohbetten silinsin mi? Botun daha önce okuduğu kısmı botta kalır.",
+  "actions_edit_waiting": "Bot okumadan düzenle",
   "actions_failed": "Olmadı: {{error}}",
   "actions_fork": "Buradan yeni bir sohbet dalı aç",
   "actions_go_pinned": "Sabitlenen mesaja git: {{text}}",
@@ -19,6 +20,10 @@
   "actions_replied": "Yanıtlanan: {{text}}",
   "actions_reply": "Yanıtla",
   "actions_rewind": "Buraya geri sar",
+  "actions_rewind_files": "Botun o zamandan beri klasöründe değiştirdiği dosyalar da geri döner; sonradan yeniden değişenler hariç.",
+  "actions_rewind_kept": "Sonradan yeniden değiştiği için korunanlar: {{files}}",
+  "actions_rewind_put_back.one": "Botun {{count}} dosyası geri kondu.",
+  "actions_rewind_put_back.other": "Botun {{count}} dosyası geri kondu.",
   "actions_rewind_words": "Sohbet bu mesajın öncesine geri sarılsın mı? Bu mesaj ve sonrasındaki her şey sohbetten çıkar, bot da onları unutur. Mesajın metni yazma kutusuna geri gelir. Bot, son mesajları okuyarak yeni bir oturumla devam eder.",
   "actions_rewind_yes": "Geri sar",
   "actions_show_formatted": "Biçimli göster",
@@ -27,6 +32,5 @@
   "actions_speech_failed": "Sesli okunamadı: {{error}}",
   "actions_stop_reading": "Okumayı durdur",
   "actions_unpin": "Sabitlemeyi kaldır",
-  "actions_whole": "Tüm konuşma",
-  "actions_edit_waiting": "Bot okumadan düzenle"
+  "actions_whole": "Tüm konuşma"
 }

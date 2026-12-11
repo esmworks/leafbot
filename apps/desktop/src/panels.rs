@@ -437,6 +437,8 @@ pub enum Loaded {
     MailSecret(protocol::MailSecret, protocol::MailRelay),
     Mailbox(String, protocol::BotMailbox),
     SecondRules(String, protocol::SecondRules),
+    /// A rewind, and what it did to the bot's files.
+    RewoundFiles(String, String, Vec<protocol::RewoundFile>),
     /// What a bot's owner asks of its guests' conversations, and the latest looks.
     Reviews(String, protocol::BotReview, Vec<protocol::ConversationReview>),
     /// A bot's tables.
@@ -616,6 +618,10 @@ impl Host {
             Loaded::Failed(why) => self.say(why, None),
             Loaded::Done => {}
             Loaded::Rewound(chat, words) => self.rewound(&chat, words),
+            Loaded::RewoundFiles(chat, words, files) => {
+                self.said = crate::actions::files_put_back(&files);
+                self.rewound(&chat, words);
+            }
             Loaded::Told(words) => self.say(words, None),
             Loaded::RunStarted(chat, words) => {
                 self.say(words, None);

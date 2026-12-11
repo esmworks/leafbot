@@ -5,6 +5,7 @@
   "actions_delete": "Delete",
   "actions_delete_title": "Delete the message",
   "actions_delete_words": "Delete this message from the chat? The part the bot has already read stays with the bot.",
+  "actions_edit_waiting": "Edit before the bot reads it",
   "actions_failed": "Failed: {{error}}",
   "actions_fork": "Start a new chat branch from here",
   "actions_go_pinned": "Go to the pinned message: {{text}}",
@@ -19,6 +20,10 @@
   "actions_replied": "Replying to: {{text}}",
   "actions_reply": "Reply",
   "actions_rewind": "Rewind to here",
+  "actions_rewind_files": "Files the bot changed in its folder since then go back too, unless they changed again since.",
+  "actions_rewind_kept": "Kept as they changed again since: {{files}}",
+  "actions_rewind_put_back.one": "{{count}} file of the bot's was put back.",
+  "actions_rewind_put_back.other": "{{count}} files of the bot's were put back.",
   "actions_rewind_words": "Rewind the chat to before this message? This message and everything after it leave the chat, and the bot forgets them. The message's text returns to the writing box. The bot continues with a new session by reading the latest messages.",
   "actions_rewind_yes": "Rewind",
   "actions_show_formatted": "Show formatted",
@@ -27,6 +32,5 @@
   "actions_speech_failed": "Could not read aloud: {{error}}",
   "actions_stop_reading": "Stop reading",
   "actions_unpin": "Unpin",
-  "actions_whole": "Whole conversation",
-  "actions_edit_waiting": "Edit before the bot reads it"
+  "actions_whole": "Whole conversation"
 }

@@ -342,7 +342,7 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
         out.push(button(p, format!("rewind-{id}"), t!("actions_rewind"), &shell::HISTORY).on_press(move |s: &mut Host| {
             s.asking = Some(Ask::Yes {
                 title: t!("actions_rewind").into(),
-                words: t!("actions_rewind_words").into(),
+                words: format!("{} {}", t!("actions_rewind_words"), t!("actions_rewind_files")),
                 yes: t!("actions_rewind_yes"),
                 then: YesFor::Rewind(chat.clone(), m.clone()),
             });
@@ -787,5 +787,20 @@ mod tests {
     #[test]
     fn a_quoted_excerpt_reads_without_its_marks() {
         assert_eq!(plain("You wrote: Merhaba **dünya**, [bir bağlantı](https://ornek.com)"), "You wrote: Merhaba dünya, bir bağlantı");
+    }
+}
+
+/// What a rewind did to the bot's files, in a line; none when it touched none.
+pub(crate) fn files_put_back(files: &[protocol::RewoundFile]) -> Option<String> {
+    let back = files.iter().filter(|f| f.how != "kept").count();
+    let kept: Vec<&str> = files.iter().filter(|f| f.how == "kept").map(|f| f.path.as_str()).collect();
+    match (back, kept.is_empty()) {
+        (0, true) => None,
+        (_, true) => Some(crate::text::plural!("actions_rewind_put_back", back)),
+        (_, false) => Some(format!(
+            "{} {}",
+            crate::text::plural!("actions_rewind_put_back", back),
+            crate::text::t!("actions_rewind_kept", files = kept.iter().take(5).copied().collect::<Vec<_>>().join(", "))
+        )),
     }
 }
