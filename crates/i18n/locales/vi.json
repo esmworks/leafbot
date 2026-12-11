@@ -312,5 +312,12 @@
   "browser_profile_name": "Tên hồ sơ trình duyệt dài từ 1 đến 60 ký tự.",
   "approval_never": "Không bao giờ cho phép",
   "approval_never_kept": "Từ nay bị từ chối mà không hỏi: {rule}",
-  "approval_rule_limit": "giới hạn số tiền là một công cụ và một trường số, như mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "giới hạn số tiền là một công cụ và một trường số, như mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "Cuộc trò chuyện với {guest} trả lời có: {questions}",
+  "review_yes": "có",
+  "review_no": "không",
+  "review_unclear": "không rõ",
+  "review_csv_time": "Thời gian",
+  "review_csv_guest": "Khách",
+  "review_invalid": "Tối đa 20 câu hỏi và 20 trường, mỗi mục có nội dung tối đa 300 ký tự."
 }

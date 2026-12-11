@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "Скачать CSV",
+  "reviews_field_placeholder": "Номер заказа",
+  "reviews_fields": "Что извлечь",
+  "reviews_fields_hint": "Значение из разговора или пусто, если его нет.",
+  "reviews_file": "Разборы {{name}}",
+  "reviews_hint": "Когда разговор гостя с этим ботом в Slack, Discord или Teams затихает на 30 минут, небольшая модель отвечает на ваши вопросы о нём и извлекает указанные данные. Ничего не публикуется.",
+  "reviews_latest": "Последние разборы",
+  "reviews_no": "нет",
+  "reviews_no_fields": "Полей пока нет.",
+  "reviews_no_questions": "Вопросов пока нет.",
+  "reviews_notify": "Сообщить мне",
+  "reviews_question_placeholder": "Просил ли возврат?",
+  "reviews_questions": "Вопросы «да/нет»",
+  "reviews_questions_hint": "Каждый разбор отвечает на них. Включите «Сообщить мне», чтобы получить уведомление при ответе «да».",
+  "reviews_title": "Разбор разговоров",
+  "reviews_unclear": "неясно",
+  "reviews_yes": "да"
+}

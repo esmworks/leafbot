@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "Завантажити CSV",
+  "reviews_field_placeholder": "Номер замовлення",
+  "reviews_fields": "Що витягти",
+  "reviews_fields_hint": "Значення з розмови або порожньо, якщо його немає.",
+  "reviews_file": "Розбори {{name}}",
+  "reviews_hint": "Коли розмова гостя з цим ботом у Slack, Discord чи Teams затихає на 30 хвилин, невелика модель відповідає на ваші запитання про неї та витягує вказані дані. Нічого не публікується.",
+  "reviews_latest": "Останні розбори",
+  "reviews_no": "ні",
+  "reviews_no_fields": "Полів поки немає.",
+  "reviews_no_questions": "Запитань поки немає.",
+  "reviews_notify": "Повідомити мене",
+  "reviews_question_placeholder": "Чи просив повернення коштів?",
+  "reviews_questions": "Запитання «так/ні»",
+  "reviews_questions_hint": "Кожен розбір відповідає на них. Увімкніть «Повідомити мене», щоб отримати сповіщення при відповіді «так».",
+  "reviews_title": "Розбір розмов",
+  "reviews_unclear": "неясно",
+  "reviews_yes": "так"
+}

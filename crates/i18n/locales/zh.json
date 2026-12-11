@@ -312,5 +312,12 @@
   "browser_profile_name": "浏览器配置文件的名称为 1 到 60 个字符。",
   "approval_never": "永不允许",
   "approval_never_kept": "从现在起不再询问，直接拒绝：{rule}",
-  "approval_rule_limit": "金额上限由工具和数字字段组成，例如 mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "金额上限由工具和数字字段组成，例如 mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "与 {guest} 的对话回答为“是”：{questions}",
+  "review_yes": "是",
+  "review_no": "否",
+  "review_unclear": "不明确",
+  "review_csv_time": "时间",
+  "review_csv_guest": "访客",
+  "review_invalid": "最多 20 个问题和 20 个字段，每项文字不超过 300 个字符。"
 }

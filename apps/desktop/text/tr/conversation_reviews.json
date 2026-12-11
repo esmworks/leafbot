@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "CSV indir",
+  "reviews_field_placeholder": "Sipariş numarası",
+  "reviews_fields": "Çıkarılacak bilgiler",
+  "reviews_fields_hint": "Sohbette geçen değer; geçmiyorsa boş kalır.",
+  "reviews_file": "{{name}} sohbet incelemeleri",
+  "reviews_hint": "Bir misafirin bu botla Slack, Discord ya da Teams'teki sohbeti 30 dakika sessiz kalınca küçük bir model sorularını yanıtlar ve belirttiğin bilgileri çıkarır. Hiçbir şey yayımlanmaz.",
+  "reviews_latest": "Son incelemeler",
+  "reviews_no": "hayır",
+  "reviews_no_fields": "Henüz alan yok.",
+  "reviews_no_questions": "Henüz soru yok.",
+  "reviews_notify": "Bana haber ver",
+  "reviews_question_placeholder": "İade istedi mi?",
+  "reviews_questions": "Evet/hayır soruları",
+  "reviews_questions_hint": "Her inceleme bunları yanıtlar. Yanıt evet olduğunda haber almak için “Bana haber ver”i aç.",
+  "reviews_title": "Sohbet incelemeleri",
+  "reviews_unclear": "belirsiz",
+  "reviews_yes": "evet"
+}

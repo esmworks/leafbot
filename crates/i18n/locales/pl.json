@@ -312,5 +312,12 @@
   "browser_profile_name": "Nazwa profilu przeglądarki ma od 1 do 60 znaków.",
   "approval_never": "Nigdy nie zezwalaj",
   "approval_never_kept": "Odtąd odrzucane bez pytania: {rule}",
-  "approval_rule_limit": "limit kwoty to narzędzie i pole liczbowe, np. mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "limit kwoty to narzędzie i pole liczbowe, np. mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "Rozmowa z {guest} dała odpowiedź tak: {questions}",
+  "review_yes": "tak",
+  "review_no": "nie",
+  "review_unclear": "niejasne",
+  "review_csv_time": "Czas",
+  "review_csv_guest": "Gość",
+  "review_invalid": "Najwyżej 20 pytań i 20 pól, każde z tekstem do 300 znaków."
 }

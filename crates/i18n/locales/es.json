@@ -312,5 +312,12 @@
   "browser_profile_name": "El nombre de un perfil de navegador tiene de 1 a 60 caracteres.",
   "approval_never": "No permitir nunca",
   "approval_never_kept": "Se rechaza desde ahora sin preguntar: {rule}",
-  "approval_rule_limit": "un límite de importe es una herramienta y un campo numérico, como mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "un límite de importe es una herramienta y un campo numérico, como mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "Una conversación con {guest} respondió que sí: {questions}",
+  "review_yes": "sí",
+  "review_no": "no",
+  "review_unclear": "no está claro",
+  "review_csv_time": "Hora",
+  "review_csv_guest": "Invitado",
+  "review_invalid": "Como máximo 20 preguntas y 20 campos, cada uno con un texto de hasta 300 caracteres."
 }

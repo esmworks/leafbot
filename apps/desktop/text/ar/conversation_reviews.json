@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "تنزيل CSV",
+  "reviews_field_placeholder": "رقم الطلب",
+  "reviews_fields": "معلومات للاستخراج",
+  "reviews_fields_hint": "القيمة التي تذكرها المحادثة، أو فارغة إن لم تذكرها.",
+  "reviews_file": "مراجعات {{name}}",
+  "reviews_hint": "عندما تهدأ محادثة ضيف مع هذا البوت على Slack أو Discord أو Teams لمدة 30 دقيقة، يجيب نموذج صغير عن أسئلتك حولها ويستخرج المعلومات التي تحددها. لا يُنشر أي شيء.",
+  "reviews_latest": "آخر المراجعات",
+  "reviews_no": "لا",
+  "reviews_no_fields": "لا حقول بعد.",
+  "reviews_no_questions": "لا أسئلة بعد.",
+  "reviews_notify": "أخبرني",
+  "reviews_question_placeholder": "هل طلب استرداد المبلغ؟",
+  "reviews_questions": "أسئلة نعم/لا",
+  "reviews_questions_hint": "تجيب كل مراجعة عنها. فعّل «أخبرني» لتصلك إشعارات عندما تكون الإجابة نعم.",
+  "reviews_title": "مراجعات المحادثات",
+  "reviews_unclear": "غير واضح",
+  "reviews_yes": "نعم"
+}

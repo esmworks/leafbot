@@ -312,5 +312,12 @@
   "browser_profile_name": "Le nom d’un profil de navigateur compte de 1 à 60 caractères.",
   "approval_never": "Ne jamais autoriser",
   "approval_never_kept": "Refusé désormais sans demander : {rule}",
-  "approval_rule_limit": "une limite de montant est un outil et un champ numérique, comme mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "une limite de montant est un outil et un champ numérique, comme mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "Une conversation avec {guest} a répondu oui : {questions}",
+  "review_yes": "oui",
+  "review_no": "non",
+  "review_unclear": "pas clair",
+  "review_csv_time": "Heure",
+  "review_csv_guest": "Invité",
+  "review_invalid": "Au plus 20 questions et 20 champs, chacun avec un texte de 300 caractères au maximum."
 }

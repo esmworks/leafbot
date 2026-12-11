@@ -312,5 +312,12 @@
   "browser_profile_name": "Имя профиля браузера — от 1 до 60 символов.",
   "approval_never": "Никогда не разрешать",
   "approval_never_kept": "Отныне отклоняется без вопроса: {rule}",
-  "approval_rule_limit": "ограничение суммы — это инструмент и числовое поле, например mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "ограничение суммы — это инструмент и числовое поле, например mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "Разговор с {guest} дал ответ «да»: {questions}",
+  "review_yes": "да",
+  "review_no": "нет",
+  "review_unclear": "неясно",
+  "review_csv_time": "Время",
+  "review_csv_guest": "Гость",
+  "review_invalid": "Не больше 20 вопросов и 20 полей, в каждом текст до 300 символов."
 }

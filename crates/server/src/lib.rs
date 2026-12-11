@@ -36,6 +36,7 @@ pub mod cards;
 pub mod connection_catalog;
 pub mod connections;
 pub mod contact_details;
+pub mod conversation_reviews;
 pub mod apps;
 pub mod db;
 pub mod db_seal;
@@ -450,6 +451,7 @@ pub async fn serve_on(
     let instruction_docs = instructions_doc::spawn(app.clone());
     let upkeep = workspace_upkeep::spawn(app.clone());
     let memory = memory_work::spawn(app.clone());
+    let reviews = conversation_reviews::spawn(app.clone());
     let flag = app.clone();
     let stop = async move {
         stop.await;
@@ -478,6 +480,7 @@ pub async fn serve_on(
     let _ = instruction_docs.await;
     let _ = upkeep.await;
     let _ = memory.await;
+    let _ = reviews.await;
     app.runners.close_all().await;
     app.browsers.close_all().await;
     app.computers.stop_all(&app).await;

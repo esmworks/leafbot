@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "Scarica CSV",
+  "reviews_field_placeholder": "Numero d'ordine",
+  "reviews_fields": "Informazioni da estrarre",
+  "reviews_fields_hint": "Il valore indicato nella conversazione, o vuoto se non c'è.",
+  "reviews_file": "Revisioni di {{name}}",
+  "reviews_hint": "Quando la conversazione di un ospite con questo bot su Slack, Discord o Teams resta ferma per 30 minuti, un modello piccolo risponde alle tue domande e ne estrae le informazioni indicate. Non viene pubblicato nulla.",
+  "reviews_latest": "Ultime revisioni",
+  "reviews_no": "no",
+  "reviews_no_fields": "Ancora nessun campo.",
+  "reviews_no_questions": "Ancora nessuna domanda.",
+  "reviews_notify": "Avvisami",
+  "reviews_question_placeholder": "Ha chiesto un rimborso?",
+  "reviews_questions": "Domande sì/no",
+  "reviews_questions_hint": "Ogni revisione risponde. Attiva «Avvisami» per ricevere un avviso quando la risposta è sì.",
+  "reviews_title": "Revisioni delle conversazioni",
+  "reviews_unclear": "non chiaro",
+  "reviews_yes": "sì"
+}

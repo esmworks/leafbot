@@ -312,5 +312,12 @@
   "browser_profile_name": "Назва профілю браузера — від 1 до 60 символів.",
   "approval_never": "Ніколи не дозволяти",
   "approval_never_kept": "Відтепер відхиляється без запиту: {rule}",
-  "approval_rule_limit": "обмеження суми — це інструмент і числове поле, наприклад mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "обмеження суми — це інструмент і числове поле, наприклад mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "Розмова з {guest} дала відповідь «так»: {questions}",
+  "review_yes": "так",
+  "review_no": "ні",
+  "review_unclear": "неясно",
+  "review_csv_time": "Час",
+  "review_csv_guest": "Гість",
+  "review_invalid": "Не більше 20 запитань і 20 полів, у кожному текст до 300 символів."
 }

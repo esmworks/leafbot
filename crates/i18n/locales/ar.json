@@ -312,5 +312,12 @@
   "browser_profile_name": "يتكوّن اسم ملف تعريف المتصفح من 1 إلى 60 حرفًا.",
   "approval_never": "لا تسمح أبدًا",
   "approval_never_kept": "يُرفض من الآن دون سؤال: {rule}",
-  "approval_rule_limit": "حد المبلغ هو أداة وحقل رقمي، مثل mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "حد المبلغ هو أداة وحقل رقمي، مثل mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "أجابت محادثة مع {guest} بنعم: {questions}",
+  "review_yes": "نعم",
+  "review_no": "لا",
+  "review_unclear": "غير واضح",
+  "review_csv_time": "الوقت",
+  "review_csv_guest": "الضيف",
+  "review_invalid": "20 سؤالًا و20 حقلًا على الأكثر، لكل منها نص لا يتجاوز 300 حرف."
 }

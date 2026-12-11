@@ -881,6 +881,26 @@ impl Api {
         Ok(self.checked(self.http.get(self.url(&format!("/api/bots/{bot}/actions/csv")))).await?.text().await?)
     }
 
+    /// What the owner asks of their bot's conversations with guests.
+    pub async fn bot_review(&self, bot: &str) -> anyhow::Result<protocol::BotReview> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/review")))).await
+    }
+
+    /// Sets it; empty lists turn the looks off. The answer has each question's and field's id.
+    pub async fn set_bot_review(&self, bot: &str, review: &protocol::BotReview) -> anyhow::Result<protocol::BotReview> {
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/review"))).json(review)).await
+    }
+
+    /// The latest looks at the bot's conversations with guests, newest first.
+    pub async fn conversation_reviews(&self, bot: &str) -> anyhow::Result<protocol::ConversationReviews> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/reviews")))).await
+    }
+
+    /// Every look kept, as CSV.
+    pub async fn conversation_reviews_csv(&self, bot: &str) -> anyhow::Result<String> {
+        Ok(self.checked(self.http.get(self.url(&format!("/api/bots/{bot}/reviews/csv")))).await?.text().await?)
+    }
+
     /// Changes to who may do what on the server, newest first; for its managers.
     pub async fn access_changes(&self, before: Option<i64>) -> anyhow::Result<protocol::AccessChanges> {
         let path = match before {

@@ -312,5 +312,12 @@
   "browser_profile_name": "Der Name eines Browserprofils hat 1 bis 60 Zeichen.",
   "approval_never": "Nie erlauben",
   "approval_never_kept": "Ab jetzt ohne Nachfrage abgelehnt: {rule}",
-  "approval_rule_limit": "eine Betragsgrenze ist ein Werkzeug und ein Zahlenfeld, etwa mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "eine Betragsgrenze ist ein Werkzeug und ein Zahlenfeld, etwa mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "Ein Gespräch mit {guest} wurde mit Ja beantwortet: {questions}",
+  "review_yes": "ja",
+  "review_no": "nein",
+  "review_unclear": "unklar",
+  "review_csv_time": "Zeit",
+  "review_csv_guest": "Gast",
+  "review_invalid": "Höchstens 20 Fragen und 20 Felder, jeweils mit Text von höchstens 300 Zeichen."
 }

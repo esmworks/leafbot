@@ -312,5 +312,12 @@
   "browser_profile_name": "Nama profil peramban terdiri dari 1 sampai 60 karakter.",
   "approval_never": "Jangan pernah izinkan",
   "approval_never_kept": "Mulai sekarang ditolak tanpa bertanya: {rule}",
-  "approval_rule_limit": "batas jumlah adalah alat dan bidang angka, seperti mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "batas jumlah adalah alat dan bidang angka, seperti mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "Percakapan dengan {guest} menjawab ya: {questions}",
+  "review_yes": "ya",
+  "review_no": "tidak",
+  "review_unclear": "tidak jelas",
+  "review_csv_time": "Waktu",
+  "review_csv_guest": "Tamu",
+  "review_invalid": "Paling banyak 20 pertanyaan dan 20 kolom, masing-masing berisi teks hingga 300 karakter."
 }

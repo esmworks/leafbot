@@ -35,6 +35,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod bot_actions;
+mod conversation_reviews;
 mod browser_profiles;
 mod table_copy;
 mod outbox;

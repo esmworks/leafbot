@@ -80,6 +80,8 @@ pub struct BotPanel {
     pub follow_ups: Option<Vec<protocol::FollowUp>>,
     /// What the bot did, as far as it was read.
     pub actions: Option<protocol::BotActions>,
+    /// What its owner asks of its conversations with guests, and the latest looks.
+    pub reviews: crate::conversation_reviews::Reviews,
     /// The tables the bot keeps its data in, and the one open under them.
     pub tables: Option<Vec<protocol::BotTable>>,
     pub table_open: Option<crate::tables::TableOpen>,
@@ -418,6 +420,8 @@ pub enum Loaded {
     FollowUps(String, Vec<protocol::FollowUp>),
     /// A page of what a bot did; `true` for an older page, which goes under the first.
     BotActions(String, protocol::BotActions, bool),
+    /// What a bot's owner asks of its guests' conversations, and the latest looks.
+    Reviews(String, protocol::BotReview, Vec<protocol::ConversationReview>),
     /// A bot's tables.
     BotTables(String, Vec<protocol::BotTable>),
     /// The tables of the routine's bot, for its table trigger to choose from.
@@ -669,6 +673,7 @@ impl Host {
                 }
             }
             Loaded::BotActions(bot, page, older) => self.bot_actions_loaded(bot, page, older),
+            Loaded::Reviews(bot, asked, looks) => self.reviews_loaded(bot, asked, looks),
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
             Loaded::RoutineTables(bot, list) => self.routine_tables_loaded(bot, list),
             Loaded::RoutineWhatsApp(links) => self.routine_whatsapp_loaded(links),
@@ -746,6 +751,7 @@ impl Host {
         self.read_form_models();
         self.load_follow_ups(id.to_owned());
         self.load_bot_actions(id.to_owned(), None);
+        self.load_reviews(id.to_owned());
         self.load_tables(id.to_owned());
         for app in crate::chatapps::App::ALL {
             self.load_chat_app(id.to_owned(), app);

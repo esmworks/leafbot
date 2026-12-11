@@ -2843,6 +2843,86 @@ pub struct BotActions {
     pub more: bool,
 }
 
+/// A yes/no question a bot's owner asks of each conversation a guest has with the bot. With `notify`, a yes tells
+/// the owner.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewCheck {
+    /// Given by the server when empty; kept across edits, so earlier answers still line up.
+    #[serde(default)]
+    pub id: String,
+    pub question: String,
+    #[serde(default)]
+    pub notify: bool,
+}
+
+/// A piece of information to take out of each such conversation (an order number, a phone number).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewField {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    /// What it looks like, for the model; may be empty.
+    #[serde(default)]
+    pub hint: String,
+}
+
+/// `GET`/`PUT /api/bots/{bot}/review`: what the owner asks of the bot's conversations with guests. Empty lists turn
+/// the looks off.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BotReview {
+    #[serde(default)]
+    pub checks: Vec<ReviewCheck>,
+    #[serde(default)]
+    pub fields: Vec<ReviewField>,
+}
+
+/// A question's answer in one look: `yes`, `no` or `unclear`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewAnswer {
+    pub id: String,
+    pub question: String,
+    pub notify: bool,
+    pub answer: String,
+}
+
+/// A field's value in one look; empty when the conversation did not state it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewValue {
+    pub id: String,
+    pub name: String,
+    pub value: String,
+}
+
+/// One look at a quiet stretch of a guest's conversation with the bot.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationReview {
+    pub id: String,
+    pub chat: String,
+    /// The guest's name.
+    pub guest: Option<String>,
+    /// The stretch looked at, in milliseconds since the epoch.
+    pub from_at: i64,
+    pub through_at: i64,
+    pub checks: Vec<ReviewAnswer>,
+    pub fields: Vec<ReviewValue>,
+    /// A question with `notify` was answered yes.
+    pub flagged: bool,
+    pub created_at: i64,
+}
+
+/// `GET /api/bots/{bot}/reviews`: the latest looks, newest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationReviews {
+    pub reviews: Vec<ConversationReview>,
+}
+
 /// Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is
 /// not a routine and does not show among them.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
