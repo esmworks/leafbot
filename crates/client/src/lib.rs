@@ -240,6 +240,34 @@ impl Api {
         self.call(self.http.patch(self.url("/api/memory")).json(change)).await
     }
 
+    /// The server's mail relay; refused to anyone but a manager.
+    pub async fn mail_relay(&self) -> anyhow::Result<protocol::MailRelay> {
+        self.call(self.http.get(self.url("/api/mail-relay"))).await
+    }
+
+    pub async fn set_mail_domain(&self, domain: &str) -> anyhow::Result<protocol::MailRelay> {
+        self.call(self.http.put(self.url("/api/mail-relay")).json(&protocol::SetMailDomain { domain: domain.to_owned() })).await
+    }
+
+    /// A new secret for the mail relay; the one before stops working.
+    pub async fn new_mail_secret(&self) -> anyhow::Result<protocol::MailSecret> {
+        self.call(self.http.post(self.url("/api/mail-relay/secret"))).await
+    }
+
+    pub async fn bot_mailbox(&self, bot: &str) -> anyhow::Result<protocol::BotMailbox> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/mail")))).await
+    }
+
+    /// Gives the bot the name before the `@`; an empty one gives its address up.
+    pub async fn set_bot_mail_name(&self, bot: &str, name: &str) -> anyhow::Result<protocol::BotMailbox> {
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/mail"))).json(&protocol::ClaimMailName { name: name.to_owned() })).await
+    }
+
+    /// `path` on the server this client talks to, as a whole address.
+    pub fn address_of(&self, path: &str) -> String {
+        self.url(path)
+    }
+
     pub async fn mail_settings(&self) -> anyhow::Result<protocol::MailSettings> {
         self.call(self.http.get(self.url("/api/mail"))).await
     }
@@ -414,6 +442,11 @@ impl Api {
     pub async fn usage(&self, days: u32, bot: Option<&str>) -> anyhow::Result<protocol::UsageReport> {
         let bot = bot.map(|b| format!("&bot={b}")).unwrap_or_default();
         self.call(self.http.get(self.url(&format!("/api/usage?days={days}{bot}")))).await
+    }
+
+    /// The same days' turns as CSV, a line for each day, bot, routine and model.
+    pub async fn usage_csv(&self, days: u32) -> anyhow::Result<String> {
+        Ok(self.checked(self.http.get(self.url(&format!("/api/usage/csv?days={days}")))).await?.text().await?)
     }
 
     /// Messages of the person's chats holding every word of `query`, best match first.
@@ -865,6 +898,40 @@ impl Api {
     /// Takes the routine's failed run up again at the step that failed.
     pub async fn retry_routine_run(&self, routine: &str, run: &str) -> anyhow::Result<protocol::RoutineRun> {
         self.call(self.http.post(self.url(&format!("/api/routines/{routine}/runs/{run}/retry")))).await
+    }
+
+    /// What the person's own bot did, newest first, older than `before` when given.
+    pub async fn bot_actions(&self, bot: &str, before: Option<i64>) -> anyhow::Result<protocol::BotActions> {
+        let path = match before {
+            Some(id) => format!("/api/bots/{bot}/actions?before={id}"),
+            None => format!("/api/bots/{bot}/actions"),
+        };
+        self.call(self.http.get(self.url(&path))).await
+    }
+
+    /// The same, the oldest first, as CSV.
+    pub async fn bot_actions_csv(&self, bot: &str) -> anyhow::Result<String> {
+        Ok(self.checked(self.http.get(self.url(&format!("/api/bots/{bot}/actions/csv")))).await?.text().await?)
+    }
+
+    /// What the owner asks of their bot's conversations with guests.
+    pub async fn bot_review(&self, bot: &str) -> anyhow::Result<protocol::BotReview> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/review")))).await
+    }
+
+    /// Sets it; empty lists turn the looks off. The answer has each question's and field's id.
+    pub async fn set_bot_review(&self, bot: &str, review: &protocol::BotReview) -> anyhow::Result<protocol::BotReview> {
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/review"))).json(review)).await
+    }
+
+    /// The latest looks at the bot's conversations with guests, newest first.
+    pub async fn conversation_reviews(&self, bot: &str) -> anyhow::Result<protocol::ConversationReviews> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/reviews")))).await
+    }
+
+    /// Every look kept, as CSV.
+    pub async fn conversation_reviews_csv(&self, bot: &str) -> anyhow::Result<String> {
+        Ok(self.checked(self.http.get(self.url(&format!("/api/bots/{bot}/reviews/csv")))).await?.text().await?)
     }
 
     /// Changes to who may do what on the server, newest first; for its managers.

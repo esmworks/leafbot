@@ -1,0 +1,22 @@
+{
+  "routine_health_cost": "खर्च: {{cost}}",
+  "routine_health_cost_more": "खर्च: कम से कम {{cost}} (किसी मॉडल की कीमत पता नहीं है)",
+  "routine_settings_report_only": "सिर्फ़ मुझे बताएँ",
+  "routine_settings_report_only_hint": "इसका बॉट सिर्फ़ देखता और रिपोर्ट करता है: कुछ बदलने वाला चरण नकार दिया जाता है।",
+  "routine_trial_advice": "सुझाव",
+  "routine_trial_advise": "सुधार सुझाएँ",
+  "routine_trial_advising": "पिछले रन पढ़ रहे हैं…",
+  "routine_trial_close": "बंद करें",
+  "routine_trial_failed": "ट्रायल पूरा नहीं हुआ: {{why}}",
+  "routine_trial_hint": "निर्देश एक बार बिना कुछ किए चलाए गए: कुछ बदलने वाला हर चरण सिर्फ़ लिख लिया गया। कोई रन दर्ज नहीं हुआ।",
+  "routine_trial_keep": "निर्देश जैसे हैं वैसे रह सकते हैं।",
+  "routine_trial_looked": "देखा: {{what}}",
+  "routine_trial_no_changes": "यह कुछ नहीं बदलेगा।",
+  "routine_trial_open_chat": "इसकी बातचीत खोलें",
+  "routine_trial_rehearse": "पूर्वाभ्यास करें",
+  "routine_trial_rehearsed": "पूर्वाभ्यास",
+  "routine_trial_rehearsing": "पूर्वाभ्यास हो रहा है…",
+  "routine_trial_take": "ये निर्देश अपनाएँ",
+  "routine_trial_taken": "सुझाव निर्देशों में आ गया है; रखने के लिए सहेजें।",
+  "routine_trial_would": "करता: {{what}}"
+}

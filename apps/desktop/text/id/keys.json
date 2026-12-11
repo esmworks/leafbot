@@ -1,0 +1,17 @@
+{
+  "keys_ask_create": "{{site}} ingin menambahkan kunci keamanan Anda, di komputer {{bot}}.",
+  "keys_ask_get": "{{site}} ingin masuk dengan kunci keamanan Anda, di komputer {{bot}}.",
+  "keys_ask_hint": "Izinkan hanya jika Anda atau bot sedang masuk ke situs ini sekarang.",
+  "keys_cancel": "Batal",
+  "keys_deny": "Jangan izinkan",
+  "keys_failed": "Permintaan kunci keamanan dari {{site}} tidak berhasil: {{why}}",
+  "keys_more": "Permintaan lain menunggu: {{count}}",
+  "keys_ok": "Lanjutkan",
+  "keys_pin": "Masukkan PIN kunci keamanan Anda.",
+  "keys_pin_label": "PIN",
+  "keys_pin_tries": "PIN salah. Sisa percobaan: {{tries}}.",
+  "keys_pin_wrong": "PIN salah. Coba lagi.",
+  "keys_title": "Kunci keamanan",
+  "keys_touch": "Colokkan kunci keamanan Anda dan sentuh.",
+  "keys_use": "Pakai kunci"
+}

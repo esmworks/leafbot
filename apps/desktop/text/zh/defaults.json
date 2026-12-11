@@ -1,0 +1,16 @@
+{
+  "defaults_advisor": "顾问模型（其他提供方）",
+  "defaults_advisor_hint": "其他提供方的机器人会得到一个工具，卡住时可以询问此模型，每轮最多三次，使用机器人所有者的密钥。其令牌按它自己的费率计费。",
+  "defaults_claude_advisor": "顾问模型（Claude 机器人）",
+  "defaults_claude_advisor_hint": "使用其他模型系列的 Claude 机器人可以在工作时咨询此模型。按它自己的费率计费。",
+  "defaults_fallback": "备用模型",
+  "defaults_fallback_hint": "当机器人的账号或模型无法回答（达到用量限额、服务中断）时，这一轮会改用此模型运行而不是等待，使用机器人所有者在该提供方的密钥。关闭时，这一轮会等待。",
+  "defaults_loading": "正在加载模型…",
+  "defaults_new_bots": "新机器人",
+  "defaults_new_bots_hint": "没有自己的 AI 的新机器人会从这个 AI 开始。已有的机器人保持不变；每个机器人的模型仍可单独更改。",
+  "defaults_not_kept": "服务器没有保存此选择；它可能比此应用旧。请更新服务器后重试。",
+  "defaults_off": "关闭",
+  "defaults_pick_model": "选择模型",
+  "defaults_server_default": "服务器默认",
+  "defaults_title": "默认设置"
+}

@@ -2,52 +2,45 @@
 //! without a card. Kept on the person, once for all their bots, as it says who may receive their mail. Each add or
 //! remove is sent at once, as a permission is not something to leave half-saved.
 
-use crate::botpage::input;
+use crate::Host;
 use crate::panels::Loaded;
-use crate::settings::card;
+use crate::settings::{card, empty, inline_field, item};
 use crate::text::t;
-use crate::{Host, shell};
-use rune::tok::type_;
-use rune::{El, TextEdit, col, row, text};
+use rune::{El, TextEdit, row};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 pub(crate) fn card_of(s: &Host, p: &Pal) -> Option<El> {
     let mail = s.settings.mail.as_ref()?;
-    let mut list = col().key("mail-recipients").w_full().gap(0.0).radius(16.0).fill(shell::soft(p));
-    for (i, entry) in mail.recipients.iter().enumerate() {
-        let gone = entry.clone();
-        list = list.child(
-            row()
-                .key(format!("mail-recipient-{i}"))
-                .w_full()
-                .min_h(44.0)
-                .px(16.0)
-                .py(6.0)
-                .gap(12.0)
-                .center_y()
-                .child(text(entry.clone()).color(p.text).truncate().grow(1.0).min_w(0.0))
-                .child(
-                    button(p, &format!("mail-recipient-drop-{i}"), t!("general_mail_remove"), Variant::Neutral, None, true)
-                        .on_press(move |s: &mut Host| s.change_mail_recipients(&gone, false)),
-                ),
-        );
+    // One bordered box like the other cards: a row for each address with its Remove, then the row that adds one.
+    let mut rows: Vec<El> = mail
+        .recipients
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let gone = entry.clone();
+            let remove = button(p, &format!("mail-recipient-drop-{i}"), t!("general_mail_remove"), Variant::Neutral, None, true)
+                .on_press(move |s: &mut Host| s.change_mail_recipients(&gone, false));
+            item(p, &format!("mail-recipient-{i}"), None, entry.clone(), None, vec![remove])
+        })
+        .collect();
+    if rows.is_empty() {
+        rows.push(empty(p, "mail-recipients-empty", t!("general_mail_none")));
     }
-    if mail.recipients.is_empty() {
-        list = list.child(row().key("mail-recipients-empty").w_full().px(16.0).py(12.0).child(text(t!("general_mail_none")).font(type_::LABEL).color(p.muted)));
-    }
-    let adding = row()
-        .key("mail-recipient-add")
-        .w_full()
-        .gap(8.0)
-        .items_start()
-        .child(input(p, "mail-recipient", t!("general_mail_title"), t!("general_mail_placeholder"), &s.settings.mail_recipient, false, |s| &mut s.settings.mail_recipient).w(0.0).grow(1.0).min_w(0.0))
-        .child(button(p, "mail-recipient-add-button", t!("general_mail_add"), Variant::Neutral, None, true).on_press(|s: &mut Host| {
-            let written = s.settings.mail_recipient.text.clone();
-            s.settings.mail_recipient = TextEdit::new("");
-            s.change_mail_recipients(&written, true);
-        }));
-    Some(card(p, "general-mail", Some(t!("general_mail_title")), Some(t!("general_mail_hint").into()), vec![list, adding]))
+    let add = button(p, "mail-recipient-add-button", t!("general_mail_add"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_mail_recipient());
+    rows.push(
+        row()
+            .key("mail-recipient-add")
+            .w_full()
+            .min_h(56.0)
+            .px(16.0)
+            .py(12.0)
+            .gap(12.0)
+            .center_y()
+            .child(inline_field(p, "mail-recipient", t!("general_mail_placeholder"), &s.settings.mail_recipient, |s| &mut s.settings.mail_recipient, |s| s.add_mail_recipient()))
+            .child(add),
+    );
+    Some(card(p, "general-mail", Some(t!("general_mail_title")), Some(t!("general_mail_hint").into()), rows))
 }
 
 /// The list once `entry` is added or taken off; none when nothing changes.
@@ -73,6 +66,13 @@ impl Host {
     pub(crate) fn load_mail_settings(&self) {
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Mail(api.mail_settings().await?)) });
+    }
+
+    /// Adds what is written in the field, and empties it.
+    fn add_mail_recipient(&mut self) {
+        let written = self.settings.mail_recipient.text.clone();
+        self.settings.mail_recipient = TextEdit::new("");
+        self.change_mail_recipients(&written, true);
     }
 
     /// Adds `entry` to the list or takes it off, at once; the server's words answer one it cannot take.

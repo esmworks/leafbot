@@ -37,7 +37,7 @@
   "routine_settings_hook_new": "Webhook oluştur",
   "routine_settings_hook_body": "POST ile çağır. Gövdede gönderilen metin çalışmaya dışarıdan gelen söz olarak ulaşır. Adres bu sunucunun şu anki adresiyle yazıldı; sunucu başka bir adreste açılırsa onu kullan.",
   "routine_settings_hook_secret": "İmza sırrı",
-  "routine_settings_hook_secret_hint": "Gönderen çağrılarını imzalıyorsa (GitHub, Stripe ve diğerleri) imzaladığı sırrı girin; imzası uymayan çağrı reddedilir. Rutinle birlikte kaydedilir.",
+  "routine_settings_hook_secret_hint": "Gönderen çağrılarını imzalıyorsa (GitHub, GitLab, Stripe, Shopify, Linear, Sentry, PagerDuty, Calendly, Typeform ve diğerleri) imzaladığı sırrı girin; imzası uymayan çağrı reddedilir. Rutinle birlikte kaydedilir.",
   "routine_settings_hook_filter": "Yalnız uyan çağrılar",
   "routine_settings_hook_filter_hint": "Her satırda bir koşul, hepsi tutmalı; çağrının JSON alanları yoluyla yazılır: action=opened, pull_request.base.ref=main, ref~=release. Düz metin için body. Boşsa her çağrı çalışır.",
   "routine_settings_send": "Cevapları ayrıca şuraya gönder",

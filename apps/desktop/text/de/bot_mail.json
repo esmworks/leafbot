@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "Mails an diese Adresse warten im Posteingang des Bots, bis er sie liest; sie starten nichts von selbst. Ein einmal vergebener Name bleibt bei diesem Bot.",
+  "bot_mail_none": "Noch keine Adresse.",
+  "bot_mail_placeholder": "name",
+  "bot_mail_title": "Mail-Adresse",
+  "bot_mail_unread.one": "{{count}} ungelesen",
+  "bot_mail_unread.other": "{{count}} ungelesen",
+  "mail_relay_copy": "Kopieren",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Bots bekommen Adressen unter einer deiner Domains. Ein Relay, das die Mails der Domain empfängt (etwa ein Cloudflare-E-Mail-Worker), schickt jede Nachricht mit dem Geheimnis an diesen Server; Mails an einen Namen, den kein Bot hat, werden verworfen.",
+  "mail_relay_save": "Speichern",
+  "mail_relay_secret": "Relay-Geheimnis",
+  "mail_relay_secret_make": "Erstellen",
+  "mail_relay_secret_none": "Noch nicht erstellt: Es werden keine Mails angenommen.",
+  "mail_relay_secret_once": "Nur jetzt sichtbar: Gib es dem Relay als Authorization: Bearer <Geheimnis>.",
+  "mail_relay_secret_renew": "Neues erstellen",
+  "mail_relay_secret_set": "Gesetzt. Ein neues beendet das alte sofort.",
+  "mail_relay_title": "Mail-Adressen der Bots",
+  "mail_relay_url_hint": "Das Relay schickt jede Rohnachricht hierher und hängt ?to=<Empfänger> an."
+}

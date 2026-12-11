@@ -1,7 +1,8 @@
 //! A routine's webhook signed by its sender: the person gives the routine the secret the sender signs with, and a call
-//! whose signature does not hold is refused. GitHub, Stripe and Standard Webhooks signatures are read as their senders
-//! write them, and a plain HMAC-SHA256 of the body in hex as most others do. A delivery a sender sends again (by its
-//! id) runs once.
+//! whose signature does not hold is refused. GitHub, Stripe, Standard Webhooks (GitLab's signing token among them),
+//! GitLab's secret token, Shopify, Linear, Sentry, PagerDuty, Calendly and Typeform are read as their senders write
+//! them, and a plain HMAC-SHA256 of the body in hex as most others do. A delivery a sender sends again (by its id)
+//! runs once.
 
 use axum::http::HeaderMap;
 use base64::Engine as _;
@@ -47,8 +48,41 @@ pub fn holds(secret: &str, headers: &HeaderMap, body: &[u8], now_s: i64) -> bool
             }
         }
     }
-    // Stripe: `t=<time>,v1=<hex>` of "<time>.<body>".
-    if let Some(given) = header(headers, "stripe-signature") {
+    // Linear, Sentry: the same hex of the body without a prefix; Linear also sends the time in milliseconds.
+    for name in ["linear-signature", "sentry-hook-signature"] {
+        if let Some(given) = header(headers, name) {
+            let on_time = header(headers, "linear-timestamp").is_none_or(|t| t.parse::<i64>().is_ok_and(|ms| (now_s * 1000 - ms).abs() <= SKEW_SECS * 1000));
+            if on_time && same(given.to_ascii_lowercase().as_bytes(), hex(&mac(secret.as_bytes(), &[body])).as_bytes()) {
+                return true;
+            }
+        }
+    }
+    // PagerDuty: `v1=<hex>`, more than one while a secret is being changed.
+    if let Some(given) = header(headers, "x-pagerduty-signature") {
+        let want = hex(&mac(secret.as_bytes(), &[body]));
+        if given.split(',').filter_map(|s| s.trim().strip_prefix("v1=")).any(|s| same(s.as_bytes(), want.as_bytes())) {
+            return true;
+        }
+    }
+    // Shopify: base64 of the body's HMAC; Typeform the same after `sha256=`.
+    for name in ["x-shopify-hmac-sha256", "typeform-signature"] {
+        if let Some(given) = header(headers, name) {
+            let want = base64::engine::general_purpose::STANDARD.encode(mac(secret.as_bytes(), &[body]));
+            if same(given.strip_prefix("sha256=").unwrap_or(given).as_bytes(), want.as_bytes()) {
+                return true;
+            }
+        }
+    }
+    // GitLab's secret token: not a signature, the secret itself, sent as it is.
+    if let Some(given) = header(headers, "x-gitlab-token")
+        && !secret.is_empty()
+        && same(given.as_bytes(), secret.as_bytes())
+    {
+        return true;
+    }
+    // Stripe and Calendly: `t=<time>,v1=<hex>` of "<time>.<body>".
+    for name in ["stripe-signature", "calendly-webhook-signature"] {
+        let Some(given) = header(headers, name) else { continue };
         let fields: Vec<(&str, &str)> = given.split(',').filter_map(|f| f.trim().split_once('=')).collect();
         if let Some((_, t)) = fields.iter().find(|(k, _)| *k == "t")
             && fresh(t)
@@ -74,17 +108,22 @@ pub fn holds(secret: &str, headers: &HeaderMap, body: &[u8], now_s: i64) -> bool
 
 /// The id a sender gives a delivery, which it keeps when it sends the delivery again.
 pub fn delivery(headers: &HeaderMap, body: &[u8]) -> Option<String> {
-    for name in ["x-github-delivery", "webhook-id", "idempotency-key", "x-delivery-id", "x-request-id"] {
+    // GitLab sends `idempotency-key`, PagerDuty `x-webhook-id`; each stays the same when a delivery is sent again.
+    for name in ["x-github-delivery", "webhook-id", "idempotency-key", "x-shopify-webhook-id", "linear-delivery", "x-webhook-id", "x-delivery-id", "x-request-id"] {
         if let Some(id) = header(headers, name).filter(|i| !i.is_empty()) {
             return Some(id.chars().take(200).collect());
         }
     }
-    // Stripe names the event in its body.
-    if headers.contains_key("stripe-signature") {
-        let v: serde_json::Value = serde_json::from_slice(body).ok()?;
-        return v.get("id").and_then(serde_json::Value::as_str).map(|i| i.chars().take(200).collect());
-    }
-    None
+    // Stripe names the event in its body; Typeform the answer it sends, which is the same in every attempt.
+    let in_body = if headers.contains_key("stripe-signature") {
+        "/id"
+    } else if headers.contains_key("typeform-signature") {
+        "/form_response/token"
+    } else {
+        return None;
+    };
+    let v: serde_json::Value = serde_json::from_slice(body).ok()?;
+    v.pointer(in_body).and_then(serde_json::Value::as_str).map(|i| i.chars().take(200).collect())
 }
 
 /// The values of a webhook body's field for a filter: by dotted path in a JSON body (every item of a list on the way),
@@ -181,6 +220,34 @@ mod tests {
         assert_eq!(delivery(&standard, body).as_deref(), Some("msg_1"));
         assert_eq!(delivery(&stripe, body).as_deref(), Some("evt_1"));
         assert!(!holds("s3cret", &HeaderMap::new(), body, now), "an unsigned call does not hold");
+    }
+
+    #[test]
+    fn each_further_sender_s_signature_holds_as_it_writes_it() {
+        let body = br#"{"event_id":"e1","form_response":{"token":"tok-1"}}"#;
+        let now = 1_800_000_000;
+        let (hexed, based) = (hex(&mac(b"k", &[body])), base64::engine::general_purpose::STANDARD.encode(mac(b"k", &[body])));
+        let ms = (now * 1000).to_string();
+        for h in [
+            with(&[("linear-signature", hexed.clone()), ("linear-timestamp", ms.clone())]),
+            with(&[("sentry-hook-signature", hexed.clone())]),
+            with(&[("x-pagerduty-signature", format!("v1=00ff,v1={hexed}"))]),
+            with(&[("x-shopify-hmac-sha256", based.clone())]),
+            with(&[("typeform-signature", format!("sha256={based}"))]),
+            with(&[("x-gitlab-token", "k".into())]),
+        ] {
+            assert!(holds("k", &h, body, now), "{h:?}");
+            assert!(!holds("other", &h, body, now), "{h:?}");
+        }
+        assert!(!holds("k", &with(&[("linear-signature", hexed), ("linear-timestamp", ((now - 600) * 1000).to_string())]), body, now), "an old Linear call");
+        assert!(!holds("", &with(&[("x-gitlab-token", String::new())]), body, now), "an empty token is no token");
+        let t = now.to_string();
+        let calendly = with(&[("calendly-webhook-signature", format!("t={t},v1={}", hex(&mac(b"k", &[t.as_bytes(), b".", body]))))]);
+        assert!(holds("k", &calendly, body, now));
+        assert!(!holds("k", &calendly, body, now + 600));
+        assert_eq!(delivery(&with(&[("typeform-signature", based)]), body).as_deref(), Some("tok-1"));
+        assert_eq!(delivery(&with(&[("x-shopify-webhook-id", "s-1".into())]), body).as_deref(), Some("s-1"));
+        assert_eq!(delivery(&with(&[("idempotency-key", "g-1".into()), ("x-gitlab-token", "k".into())]), body).as_deref(), Some("g-1"));
     }
 
     #[test]

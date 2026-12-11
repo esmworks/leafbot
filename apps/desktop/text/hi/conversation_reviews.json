@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "CSV डाउनलोड करें",
+  "reviews_field_placeholder": "ऑर्डर संख्या",
+  "reviews_fields": "निकालने वाली जानकारी",
+  "reviews_fields_hint": "बातचीत में दिया गया मान, या न हो तो खाली।",
+  "reviews_file": "{{name}} बातचीत समीक्षाएँ",
+  "reviews_hint": "जब Slack, Discord या Teams पर इस बॉट के साथ किसी अतिथि की बातचीत 30 मिनट शांत रहती है, तो एक छोटा मॉडल उसके बारे में आपके प्रश्नों का उत्तर देता है और आपकी बताई जानकारी निकालता है। कुछ भी प्रकाशित नहीं होता।",
+  "reviews_latest": "हाल की समीक्षाएँ",
+  "reviews_no": "ना",
+  "reviews_no_fields": "अभी कोई फ़ील्ड नहीं।",
+  "reviews_no_questions": "अभी कोई प्रश्न नहीं।",
+  "reviews_notify": "मुझे बताएँ",
+  "reviews_question_placeholder": "क्या उन्होंने धनवापसी माँगी?",
+  "reviews_questions": "हाँ/ना प्रश्न",
+  "reviews_questions_hint": "हर समीक्षा इनका उत्तर देती है। उत्तर हाँ होने पर सूचना पाने के लिए “मुझे बताएँ” चालू करें।",
+  "reviews_title": "बातचीत की समीक्षा",
+  "reviews_unclear": "अस्पष्ट",
+  "reviews_yes": "हाँ"
+}

@@ -253,3 +253,51 @@ async fn the_skills_the_bots_load_are_counted_with_what_their_instructions_take(
     assert_eq!(shown, [("pdf", 2, 200, 1), ("gone", 1, 0, 1)], "the most loaded first; a skill with no file takes no known tokens");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_routine_s_runs_are_counted_on_their_own_and_the_days_come_as_csv() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "a", "hello").await;
+    feed.until_bot_message().await;
+    let made = json!({ "name": "=Nightly", "prompt": "spend 0.25 please", "schedule": { "type": "manual" }, "timezone": "UTC" });
+    let (status, body) = call(&s, "POST", &format!("/api/bots/{bot}/routines"), Some(made), None).await;
+    assert_eq!(status, 200, "{body}");
+    let routine: protocol::Routine = serde_json::from_str(&body).unwrap();
+    let (status, body) = call(&s, "POST", &format!("/api/routines/{}/run", routine.id), None, None).await;
+    assert_eq!(status, 200, "{body}");
+    let run: protocol::RoutineRun = serde_json::from_str(&body).unwrap();
+    for _ in 0..3000 {
+        let runs: protocol::RoutineRuns = get(&s, &format!("/api/routines/{}/runs", routine.id), None).await;
+        if runs.runs.iter().any(|r| r.id == run.id && r.status != protocol::RunStatus::Running) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    let r: UsageReport = get(&s, "/api/usage?days=7", None).await;
+    assert_eq!(r.routines.len(), 1, "{r:?}");
+    let used = &r.routines[0];
+    assert_eq!((used.routine.as_str(), used.runs, used.unpriced), (routine.id.as_str(), 1, 0));
+    assert!(close(used.cost_usd, 0.25), "only the run's turn, not the chat's other one: {used:?}");
+    // The routine's run history is cut to its latest runs; what its turns cost stays counted.
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("DELETE FROM routine_runs").execute(&mut conn).await.unwrap();
+    let r: UsageReport = get(&s, "/api/usage?days=7", None).await;
+    assert_eq!((r.routines.len(), r.routines[0].runs), (1, 1), "{r:?}");
+    assert!(close(r.routines[0].cost_usd, 0.25));
+
+    let (status, csv) = call(&s, "GET", "/api/usage/csv?days=7", None, None).await;
+    assert_eq!(status, 200, "{csv}");
+    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').trim_end().split("\r\n").collect();
+    assert_eq!(lines[0], "date,bot,routine,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cost_usd");
+    assert_eq!(lines.len(), 3, "{csv}");
+    assert!(lines.iter().any(|l| l.contains(",'=Nightly,script,") && l.ends_with(",0.2500")), "{csv}");
+    assert!(lines.iter().any(|l| l.contains(",,script,")), "a turn of no routine: {csv}");
+    assert_eq!(call(&s, "GET", "/api/usage/csv?days=12", None, None).await.0, 400);
+    s.shutdown().await;
+}

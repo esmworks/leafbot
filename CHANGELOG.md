@@ -16,6 +16,23 @@ start.
   the Screen Recording permission for the picture and the Accessibility one for elements; without the latter whole
   windows are picked. macOS only for now.
 
+## 0.20.1 — 2026-12-11
+
+### Added
+
+- A bot's owner blocks steps outright: rules have a third list, read before the others, that refuses a step without a
+  card, and the approval card offers "Never allow". A tool's rule may hold an amount limit (`Tool(amount > 500)`),
+  so a payment past a size is refused or asked about while smaller ones go through.
+
+### Fixed
+
+- The person's messages from long ago that were sent two in a row no longer show over the composer as waiting while
+  a bot works; only those sent since the bot last answered wait their turn.
+- A chat that an archived or deleted bot opened to write to another bot goes with that bot's archived chats once
+  read, and such chats are called by the writing bot's name rather than "From …".
+- The list of addresses bots mail without asking (Settings → General) sits in one box like the other cards, with the
+  field to add one as its last row.
+
 ## 0.20.0 — 2026-12-11
 
 ### Added

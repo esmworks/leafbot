@@ -1,7 +1,7 @@
 //! The record of who changed who may do what on the server: a bot's access and sharing, people's roles, invites
 //! and limits, the server's settings and connections. A line holds who, what and when, the target's name and the
 //! names of the fields that changed, never a value, message text or secret, so it can be shown to the server's
-//! managers as it is.
+//! managers as it is. Kept ninety days, and five thousand lines at most.
 
 use crate::App;
 use protocol::{AccessChange, AccessChanges};
@@ -9,6 +9,8 @@ use protocol::{AccessChange, AccessChanges};
 /// The most lines one page gives, and the most kept.
 const PAGE: i64 = 50;
 const KEEP: i64 = 5000;
+/// How long a line is kept, however few there are: as long as what bots did (`bot_actions`).
+const KEEP_MS: i64 = crate::bot_actions::KEEP_DAYS * 86_400_000;
 
 /// Writes one line; a failure to write is logged and never stops the change.
 pub async fn record(app: &App, actor: Option<&protocol::Person>, action: &str, target: &str, name: Option<&str>, fields: &[String]) {
@@ -28,7 +30,7 @@ pub async fn record(app: &App, actor: Option<&protocol::Person>, action: &str, t
         tracing::warn!(action, "cannot write the access log: {e}");
         return;
     }
-    let _ = sqlx::query("DELETE FROM access_log WHERE id <= (SELECT MAX(id) FROM access_log) - ?").bind(KEEP).execute(&mut *w).await;
+    let _ = sqlx::query("DELETE FROM access_log WHERE id <= (SELECT MAX(id) FROM access_log) - ? OR at < ?").bind(KEEP).bind(crate::now_ms() - KEEP_MS).execute(&mut *w).await;
 }
 
 /// A line as kept: id, at, actor, actor's name, action, target, name, fields.

@@ -1,0 +1,14 @@
+{
+  "import_failed": "La importación no se completó",
+  "import_file_kind": "Copia de seguridad de Leaf Bot",
+  "import_hint": "Trae a este servidor una copia de seguridad de la app anterior de Leaf Bot: bots, chats, notas, habilidades, rutinas, tareas, apps, tablas y paneles. Haz la copia en Ajustes › Importar y copia de seguridad de esa app. Las rutinas llegan desactivadas; lo que no puede pasar se lista al terminar la importación.",
+  "import_no_file": "Ninguna copia elegida",
+  "import_owner_only": "Solo el propietario del servidor importa una copia de seguridad de Leaf Bot.",
+  "import_password": "La contraseña de la copia",
+  "import_pick": "Elegir copia…",
+  "import_pick_failed": "No se pudo elegir el archivo: {{why}}",
+  "import_report": "Lo que hizo la importación",
+  "import_start": "Importar",
+  "import_title": "Importar desde Leaf Bot",
+  "import_working": "Enviando la copia e importándola; puede tardar en una copia grande."
+}

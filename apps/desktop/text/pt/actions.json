@@ -5,6 +5,7 @@
   "actions_delete": "Excluir",
   "actions_delete_title": "Excluir a mensagem",
   "actions_delete_words": "Excluir esta mensagem da conversa? O que o bot já leu dela fica com o bot.",
+  "actions_edit_waiting": "Editar antes de o bot ler",
   "actions_failed": "Falhou: {{error}}",
   "actions_fork": "Criar uma nova conversa a partir daqui",
   "actions_go_pinned": "Ir para a mensagem fixada: {{text}}",

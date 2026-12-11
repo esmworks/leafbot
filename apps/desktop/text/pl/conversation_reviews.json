@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "Pobierz CSV",
+  "reviews_field_placeholder": "Numer zamówienia",
+  "reviews_fields": "Informacje do wyciągnięcia",
+  "reviews_fields_hint": "Wartość podana w rozmowie albo puste, gdy jej nie ma.",
+  "reviews_file": "Przeglądy {{name}}",
+  "reviews_hint": "Gdy rozmowa gościa z tym botem na Slacku, Discordzie lub w Teams ucichnie na 30 minut, mały model odpowiada na twoje pytania o nią i wyciąga wskazane informacje. Nic nie jest publikowane.",
+  "reviews_latest": "Ostatnie przeglądy",
+  "reviews_no": "nie",
+  "reviews_no_fields": "Brak pól.",
+  "reviews_no_questions": "Brak pytań.",
+  "reviews_notify": "Powiadom mnie",
+  "reviews_question_placeholder": "Czy prosił o zwrot?",
+  "reviews_questions": "Pytania tak/nie",
+  "reviews_questions_hint": "Każdy przegląd na nie odpowiada. Włącz „Powiadom mnie”, by dostać powiadomienie przy odpowiedzi tak.",
+  "reviews_title": "Przeglądy rozmów",
+  "reviews_unclear": "niejasne",
+  "reviews_yes": "tak"
+}

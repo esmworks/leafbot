@@ -37,12 +37,21 @@ pub fn check(s: &Schedule) -> Result<(), Text> {
             }
             parse_time(time).map(|_| ())
         }
-        Schedule::Interval { minutes }
+        Schedule::Interval { minutes, .. }
             if !(MIN_GAP_MINUTES..=MAX_INTERVAL_MINUTES).contains(minutes) =>
         {
             Err(Text::with(Key::IntervalRange, [("min", MIN_GAP_MINUTES.to_string())]))
         }
-        Schedule::Interval { .. } => Ok(()),
+        Schedule::Interval { days, from, to, .. } => {
+            if days.as_ref().is_some_and(|d| d.is_empty() || !d.iter().all(day)) {
+                return Err(Key::DaysNeeded.into());
+            }
+            match (from, to) {
+                (None, None) => Ok(()),
+                (Some(from), Some(to)) if parse_time(from)? < parse_time(to)? => Ok(()),
+                _ => Err(Key::TimeWindow.into()),
+            }
+        }
         Schedule::Unknown => Err(Key::ScheduleUnknown.into()),
         Schedule::Manual {} => Ok(()),
         Schedule::Once { at } => once_at(at).map(|_| ()),
@@ -80,7 +89,17 @@ pub fn describe(s: &Schedule) -> String {
             format!("every {} at {time}", names.join(", "))
         }
         Schedule::Monthly { day, time } => format!("on day {day} of each month at {time}"),
-        Schedule::Interval { minutes } => format!("every {minutes} minutes"),
+        Schedule::Interval { minutes, days, from, to } => {
+            let mut out = format!("every {minutes} minutes");
+            if let Some(days) = days {
+                let names: Vec<&str> = days.iter().filter_map(|d| DAYS.get(*d as usize).copied()).collect();
+                out.push_str(&format!(", on {}", names.join(", ")));
+            }
+            if let (Some(from), Some(to)) = (from, to) {
+                out.push_str(&format!(", between {from} and {to}"));
+            }
+            out
+        }
         Schedule::Cron { expr } => format!("on the cron schedule {expr}"),
         Schedule::Once { at } => format!("once, at {}", at.replace('T', " ")),
         Schedule::Manual {} => "only when started (by hand, by its address or by what starts it)".into(),
@@ -101,22 +120,49 @@ pub fn next_run(s: &Schedule, tz: &TimeZone, after: i64, last: Option<i64>) -> O
         }
         _ => {}
     }
-    if let Schedule::Interval { minutes } = s {
+    if let Schedule::Interval { minutes, days, from, to } = s {
         let step = i64::from(*minutes) * MINUTE;
         let Some(last) = last else {
-            return Some(after.div_euclid(MINUTE) * MINUTE + step);
+            return into_window(after.div_euclid(MINUTE) * MINUTE + step, tz, days.as_deref(), from.as_deref(), to.as_deref());
         };
         let mut next = last.div_euclid(MINUTE) * MINUTE + step;
         if next <= after {
             next += ((after - next) / step + 1) * step;
         }
-        return Some(next);
+        return into_window(next, tz, days.as_deref(), from.as_deref(), to.as_deref());
     }
     let cron = match s {
         Schedule::Cron { expr } => Cron::parse(expr)?,
         other => Cron::of(other)?,
     };
     cron.next(tz, start, last.and_then(|l| wall(l, tz)))
+}
+
+/// `at`, or the opening of the next window an interval may run in when `at` falls outside it: the next allowed day at
+/// `from` (at midnight without one). A week holds an allowed day, so a few steps always find one.
+fn into_window(at: i64, tz: &TimeZone, days: Option<&[u8]>, from: Option<&str>, to: Option<&str>) -> Option<i64> {
+    if days.is_none() && from.is_none() {
+        return Some(at);
+    }
+    let minutes = |t: Option<&str>, or: u16| t.and_then(|t| parse_time(t).ok()).map_or(or, |(h, m)| u16::from(h) * 60 + u16::from(m));
+    let (start, end) = (minutes(from, 0), minutes(to, 23 * 60 + 59));
+    let opens = |day: Date| -> Option<i64> {
+        let (h, m) = (start / 60, start % 60);
+        let at = day.at(i8::try_from(h).ok()?, i8::try_from(m).ok()?, 0, 0);
+        Some(tz.to_ambiguous_timestamp(at).compatible().ok()?.as_millisecond())
+    };
+    let mut t = at;
+    for _ in 0..9 {
+        let w = wall(t, tz)?;
+        let minute = u16::try_from(w.hour()).ok()? * 60 + u16::try_from(w.minute()).ok()?;
+        let weekday = u8::try_from(w.weekday().to_sunday_zero_offset()).ok()?;
+        let day_ok = days.is_none_or(|d| d.contains(&weekday));
+        if day_ok && (start..=end).contains(&minute) {
+            return Some(t);
+        }
+        t = if day_ok && minute < start { opens(w.date())? } else { opens(w.date().tomorrow().ok()?)? };
+    }
+    Some(t)
 }
 
 /// When a one-time run is due, in Unix ms; none for another kind.
@@ -449,9 +495,28 @@ mod tests {
     }
 
     #[test]
+    fn an_interval_held_to_a_window_waits_for_it_to_open() {
+        let tz = "Europe/Istanbul";
+        let ist = time_zone(tz).unwrap();
+        // Weekdays 09:00-17:00, every 60 minutes; 2027-01-29 is a Friday.
+        let s = Schedule::Interval { minutes: 60, days: Some(vec![1, 2, 3, 4, 5]), from: Some("09:00".into()), to: Some("17:00".into()) };
+        assert!(check(&s).is_ok());
+        assert_eq!(next_run(&s, &ist, at(tz, "2027-01-29T10:00"), Some(at(tz, "2027-01-29T10:00"))), Some(at(tz, "2027-01-29T11:00")));
+        assert_eq!(next_run(&s, &ist, at(tz, "2027-01-29T17:00"), Some(at(tz, "2027-01-29T17:00"))), Some(at(tz, "2027-02-01T09:00")), "after Friday's window, Monday's opening");
+        assert_eq!(next_run(&s, &ist, at(tz, "2027-02-01T06:10"), None), Some(at(tz, "2027-02-01T09:00")), "before the window, its opening");
+        let weekend = Schedule::Interval { minutes: 30, days: Some(vec![0, 6]), from: None, to: None };
+        assert_eq!(next_run(&weekend, &ist, at(tz, "2027-01-29T23:50"), None), Some(at(tz, "2027-01-30T00:20")), "Friday night waits for Saturday");
+        assert_eq!(next_run(&weekend, &ist, at(tz, "2027-01-29T10:00"), None), Some(at(tz, "2027-01-30T00:00")), "a weekday waits for midnight");
+        let backwards = Schedule::Interval { minutes: 30, days: None, from: Some("17:00".into()), to: Some("09:00".into()) };
+        assert!(check(&backwards).is_err());
+        assert!(check(&Schedule::Interval { minutes: 30, days: None, from: Some("09:00".into()), to: None }).is_err());
+        assert!(check(&Schedule::Interval { minutes: 30, days: Some(vec![]), from: None, to: None }).is_err());
+    }
+
+    #[test]
     fn intervals_count_from_the_last_run_and_skip_what_was_missed() {
         let utc = TimeZone::UTC;
-        let s = Schedule::Interval { minutes: 30 };
+        let s = Schedule::Interval { minutes: 30, days: None, from: None, to: None };
         assert_eq!(
             next_run(&s, &utc, 1_000 * MINUTE + 5, None),
             Some(1_030 * MINUTE)
@@ -521,7 +586,7 @@ mod tests {
     fn bad_schedules_are_told() {
         assert!(check(&daily("9:00")).is_err());
         assert!(check(&daily("24:00")).is_err());
-        assert!(check(&Schedule::Interval { minutes: 4 }).is_err());
+        assert!(check(&Schedule::Interval { minutes: 4, days: None, from: None, to: None }).is_err());
         assert!(
             check(&Schedule::Weekly {
                 days: vec![],

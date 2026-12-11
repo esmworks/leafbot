@@ -1,0 +1,22 @@
+{
+  "routine_health_cost": "Wydano: {{cost}}",
+  "routine_health_cost_more": "Wydano: co najmniej {{cost}} (cena modelu nie jest znana)",
+  "routine_settings_report_only": "Tylko powiadom",
+  "routine_settings_report_only_hint": "Jego bot tylko patrzy i raportuje: krok, który coś zmieni, jest odrzucany.",
+  "routine_trial_advice": "Sugestia",
+  "routine_trial_advise": "Zaproponuj ulepszenia",
+  "routine_trial_advising": "Czytam ostatnie uruchomienia…",
+  "routine_trial_close": "Zamknij",
+  "routine_trial_failed": "Próba nie zakończyła się: {{why}}",
+  "routine_trial_hint": "Instrukcje zostały wykonane raz bez zmieniania czegokolwiek: każdy krok, który coś zmieni, został tylko zapisany. Żadne uruchomienie nie zostało zarejestrowane.",
+  "routine_trial_keep": "Instrukcje mogą zostać bez zmian.",
+  "routine_trial_looked": "Sprawdzono: {{what}}",
+  "routine_trial_no_changes": "Niczego by nie zmieniła.",
+  "routine_trial_open_chat": "Otwórz jej czat",
+  "routine_trial_rehearse": "Przećwicz",
+  "routine_trial_rehearsed": "Próba",
+  "routine_trial_rehearsing": "Próbuję…",
+  "routine_trial_take": "Użyj tych instrukcji",
+  "routine_trial_taken": "Sugestia jest w instrukcjach; zapisz, aby ją zachować.",
+  "routine_trial_would": "Zrobiłaby: {{what}}"
+}

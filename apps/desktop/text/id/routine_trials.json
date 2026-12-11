@@ -1,0 +1,22 @@
+{
+  "routine_health_cost": "Biaya: {{cost}}",
+  "routine_health_cost_more": "Biaya: minimal {{cost}} (harga sebuah model tidak diketahui)",
+  "routine_settings_report_only": "Hanya beri tahu saya",
+  "routine_settings_report_only_hint": "Botnya hanya melihat dan melapor: langkah yang akan mengubah sesuatu ditolak.",
+  "routine_trial_advice": "Saran",
+  "routine_trial_advise": "Sarankan perbaikan",
+  "routine_trial_advising": "Membaca proses terakhir…",
+  "routine_trial_close": "Tutup",
+  "routine_trial_failed": "Uji coba tidak selesai: {{why}}",
+  "routine_trial_hint": "Instruksi dijalankan sekali tanpa melakukan apa pun: setiap langkah yang akan mengubah sesuatu hanya dicatat. Tidak ada proses yang direkam.",
+  "routine_trial_keep": "Instruksi bisa dibiarkan seperti sekarang.",
+  "routine_trial_looked": "Dilihat: {{what}}",
+  "routine_trial_no_changes": "Tidak akan mengubah apa pun.",
+  "routine_trial_open_chat": "Buka obrolannya",
+  "routine_trial_rehearse": "Latihan",
+  "routine_trial_rehearsed": "Latihan",
+  "routine_trial_rehearsing": "Berlatih…",
+  "routine_trial_take": "Pakai instruksi ini",
+  "routine_trial_taken": "Saran sudah masuk ke instruksi; simpan untuk mempertahankannya.",
+  "routine_trial_would": "Akan: {{what}}"
+}

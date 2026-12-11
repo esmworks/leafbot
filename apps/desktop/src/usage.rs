@@ -131,6 +131,9 @@ pub fn section(s: &Host, p: &Pal) -> Vec<El> {
     if !r.models.is_empty() {
         out.push(by_model(p, r));
     }
+    if !r.routines.is_empty() {
+        out.push(by_routine(s, p, r));
+    }
     if !r.skills.is_empty() {
         out.push(by_skill(p, r));
     }
@@ -160,7 +163,8 @@ fn ranges(p: &Pal, days: u32) -> El {
         let variant = if d == days { Variant::Neutral } else { Variant::Ghost };
         r = r.child(button(p, &format!("usage-range-{d}"), &plural!("usage_range", d), variant, None, true).on_press(move |s: &mut Host| s.usage_days(d)));
     }
-    r
+    r.child(el().key("usage-ranges-gap").grow(1.0))
+        .child(button(p, "usage-csv", t!("usage_csv"), Variant::Ghost, None, true).on_press(|s: &mut Host| s.export_usage()))
 }
 
 fn total(p: &Pal, r: &UsageReport) -> El {
@@ -324,6 +328,39 @@ fn by_bot(s: &Host, p: &Pal, r: &UsageReport) -> El {
         })
         .collect();
     card(p, "usage-bots", t!("usage_by_bot"), None, rows)
+}
+
+/// What each routine's runs cost, the costliest first.
+fn by_routine(s: &Host, p: &Pal, r: &UsageReport) -> El {
+    let rows = r
+        .routines
+        .iter()
+        .map(|u| {
+            let bot = s.store.bots().iter().find(|x| x.id == u.bot);
+            let mut detail = plural!("usage_runs", u.runs);
+            if u.unpriced > 0 {
+                detail.push_str(&format!(" · {}", plural!("usage_unpriced", u.unpriced)));
+            }
+            share_row(p, format!("usage-routine-{}", u.routine), bot.map(|x| shell::avatar(x, 28.0)), u.name.clone(), detail, u.cost_usd, share(u.cost_usd, r.total.cost_usd))
+        })
+        .collect();
+    card(p, "usage-routines", t!("usage_by_routine"), None, rows)
+}
+
+impl Host {
+    /// Saves the days' turns as CSV in Downloads and shows it in the Finder.
+    fn export_usage(&self) {
+        let days = self.settings.usage.days();
+        let file = format!("{}.csv", t!("usage_file", days = days.to_string()));
+        let api = self.api.clone();
+        self.act(async move {
+            let csv = api.usage_csv(days).await?;
+            let at = crate::cards::file_place("", &file, true).ok_or_else(|| anyhow::anyhow!(t!("slash_no_downloads")))?;
+            std::fs::write(&at, csv)?;
+            crate::system_open::reveal(&at)?;
+            Ok(Loaded::Done)
+        });
+    }
 }
 
 /// Tokens in thousands or millions.

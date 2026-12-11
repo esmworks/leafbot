@@ -1,0 +1,17 @@
+{
+  "keys_ask_create": "{{site}} möchte deinen Sicherheitsschlüssel hinzufügen, auf dem Computer von {{bot}}.",
+  "keys_ask_get": "{{site}} möchte sich mit deinem Sicherheitsschlüssel anmelden, auf dem Computer von {{bot}}.",
+  "keys_ask_hint": "Erlaube es nur, wenn du oder der Bot sich gerade bei dieser Website anmeldet.",
+  "keys_cancel": "Abbrechen",
+  "keys_deny": "Nicht erlauben",
+  "keys_failed": "Die Sicherheitsschlüssel-Anfrage von {{site}} ist nicht durchgegangen: {{why}}",
+  "keys_more": "Weitere Anfragen warten: {{count}}",
+  "keys_ok": "Weiter",
+  "keys_pin": "Gib die PIN deines Sicherheitsschlüssels ein.",
+  "keys_pin_label": "PIN",
+  "keys_pin_tries": "Falsche PIN. Verbleibende Versuche: {{tries}}.",
+  "keys_pin_wrong": "Falsche PIN. Versuche es erneut.",
+  "keys_title": "Sicherheitsschlüssel",
+  "keys_touch": "Stecke deinen Sicherheitsschlüssel ein und berühre ihn.",
+  "keys_use": "Schlüssel verwenden"
+}

@@ -1,0 +1,12 @@
+{
+  "settings_voice_model": "Modelo de voz a texto",
+  "settings_voice_model_hint": "Convierte lo que dictas en texto y lee las notas de voz para el bot. Escribe un proveedor y un modelo, como openai/gpt-4o-mini-transcribe, openai/whisper-1, o custom/<modelo> para cualquier servicio compatible con OpenAI. La grabación se envía a ese proveedor con tu clave. Vacío es desactivado.",
+  "settings_voice_model_placeholder": "proveedor/modelo, vacío es desactivado",
+  "settings_voice_title": "Voz",
+  "voice_dictate": "Dictar",
+  "voice_failed": "La grabación falló: {{why}}",
+  "voice_mic_denied": "Leaf Bot no puede usar el micrófono. Permítelo en Ajustes del Sistema > Privacidad y seguridad > Micrófono y vuelve a intentarlo.",
+  "voice_note": "Nota de voz",
+  "voice_nothing_heard": "No se oyeron palabras en la grabación.",
+  "voice_too_big": "La grabación pesa más de {{mb}} MB."
+}

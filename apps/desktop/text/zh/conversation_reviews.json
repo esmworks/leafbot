@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "下载 CSV",
+  "reviews_field_placeholder": "订单号",
+  "reviews_fields": "要提取的信息",
+  "reviews_fields_hint": "对话中给出的值；没有则留空。",
+  "reviews_file": "{{name}} 对话审阅",
+  "reviews_hint": "当访客在 Slack、Discord 或 Teams 上与此机器人的对话安静 30 分钟后，一个小模型会回答你关于它的问题，并提取你指定的信息。不会公开任何内容。",
+  "reviews_latest": "最近的审阅",
+  "reviews_no": "否",
+  "reviews_no_fields": "还没有字段。",
+  "reviews_no_questions": "还没有问题。",
+  "reviews_notify": "通知我",
+  "reviews_question_placeholder": "他们要求退款了吗？",
+  "reviews_questions": "是/否问题",
+  "reviews_questions_hint": "每次审阅都会回答它们。打开“通知我”，在答案为“是”时收到通知。",
+  "reviews_title": "对话审阅",
+  "reviews_unclear": "不明确",
+  "reviews_yes": "是"
+}

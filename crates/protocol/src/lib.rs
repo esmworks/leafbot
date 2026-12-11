@@ -2046,8 +2046,18 @@ pub enum Schedule {
     Weekly { days: Vec<u8>, time: String },
     /// On this day of the month; a month without it is skipped.
     Monthly { day: u8, time: String },
-    /// Every this many minutes (5 at least) from the last run.
-    Interval { minutes: u32 },
+    /// Every this many minutes (5 at least) from the last run. With `days`, only on those weekdays (0 = Sunday); with
+    /// `from` and `to` (`HH:MM`), only between those local times, both included. A run that would fall outside waits
+    /// for the window to open.
+    Interval {
+        minutes: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        days: Option<Vec<u8>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
+    },
     /// A five-field cron expression (`0 9 * * 1-5`).
     Cron { expr: String },
     /// Once, at this date and time (`2027-01-31T09:00`); it does not run again.
@@ -2202,6 +2212,10 @@ pub struct RoutineSettings {
     /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_holds: Option<String>,
+    /// When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for
+    /// up to an hour after the time, before the next time comes; none: the time is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_again_minutes: Option<u32>,
     /// Its runs only look and report: every step of its bot that would change something is refused.
     #[serde(default)]
     pub report_only: bool,
@@ -2812,6 +2826,115 @@ pub struct AccessChange {
 pub struct AccessChanges {
     pub changes: Vec<AccessChange>,
     pub more: bool,
+}
+
+/// A step a bot took that changes something, and what let it through or held it. Kept ninety days.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BotAction {
+    pub id: i64,
+    /// Milliseconds since the epoch.
+    pub at: i64,
+    pub chat: Option<String>,
+    /// The tool's name, as the engine gives it (`Bash`, `Edit`, `mcp__github__create_issue`).
+    pub tool: String,
+    /// What the step was, in a line; none when the engine never said.
+    pub what: Option<String>,
+    /// `free` (full access, or one of the server's own tools), `rule` (an allow rule), `answer` (a person's yes),
+    /// `refused` (a person's no, or nobody answered) or `blocked` (a block rule).
+    pub how: String,
+    /// The rule that decided it, for `rule` and `blocked`.
+    pub rule: Option<String>,
+    /// Who said yes or no, for `answer` and `refused`.
+    pub by_name: Option<String>,
+}
+
+/// A page of [`BotAction`]s, newest first; `more` when older ones follow (ask with `before` = the last id).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BotActions {
+    pub actions: Vec<BotAction>,
+    pub more: bool,
+}
+
+/// A yes/no question a bot's owner asks of each conversation a guest has with the bot. With `notify`, a yes tells
+/// the owner.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewCheck {
+    /// Given by the server when empty; kept across edits, so earlier answers still line up.
+    #[serde(default)]
+    pub id: String,
+    pub question: String,
+    #[serde(default)]
+    pub notify: bool,
+}
+
+/// A piece of information to take out of each such conversation (an order number, a phone number).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewField {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    /// What it looks like, for the model; may be empty.
+    #[serde(default)]
+    pub hint: String,
+}
+
+/// `GET`/`PUT /api/bots/{bot}/review`: what the owner asks of the bot's conversations with guests. Empty lists turn
+/// the looks off.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BotReview {
+    #[serde(default)]
+    pub checks: Vec<ReviewCheck>,
+    #[serde(default)]
+    pub fields: Vec<ReviewField>,
+}
+
+/// A question's answer in one look: `yes`, `no` or `unclear`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewAnswer {
+    pub id: String,
+    pub question: String,
+    pub notify: bool,
+    pub answer: String,
+}
+
+/// A field's value in one look; empty when the conversation did not state it.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewValue {
+    pub id: String,
+    pub name: String,
+    pub value: String,
+}
+
+/// One look at a quiet stretch of a guest's conversation with the bot.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationReview {
+    pub id: String,
+    pub chat: String,
+    /// The guest's name.
+    pub guest: Option<String>,
+    /// The stretch looked at, in milliseconds since the epoch.
+    pub from_at: i64,
+    pub through_at: i64,
+    pub checks: Vec<ReviewAnswer>,
+    pub fields: Vec<ReviewValue>,
+    /// A question with `notify` was answered yes.
+    pub flagged: bool,
+    pub created_at: i64,
+}
+
+/// `GET /api/bots/{bot}/reviews`: the latest looks, newest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationReviews {
+    pub reviews: Vec<ConversationReview>,
 }
 
 /// Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is
@@ -3448,6 +3571,80 @@ pub struct UsageReport {
     /// The skills the bots loaded, the most loaded first.
     #[serde(default)]
     pub skills: Vec<SkillUse>,
+    /// What each routine's runs in these days cost, the costliest first.
+    #[serde(default)]
+    pub routines: Vec<RoutineUsage>,
+}
+
+/// `GET /api/mail-relay`: the server's mail relay, the domain bots' addresses are under, and the names given.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MailRelay {
+    /// Empty when bots have no addresses.
+    pub domain: String,
+    /// Whether the relay has a secret; it is shown only when made.
+    pub has_secret: bool,
+    #[serde(default)]
+    pub names: Vec<MailName>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MailName {
+    pub name: String,
+    pub bot: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SetMailDomain {
+    pub domain: String,
+}
+
+/// A new secret for the mail relay, and the path on this server it posts each message to (`?to=<recipient>`, with
+/// `Authorization: Bearer <secret>`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MailSecret {
+    pub secret: String,
+    pub path: String,
+}
+
+/// A bot's mail address and how much of its mail is unread.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BotMailbox {
+    /// The name before the `@`; none when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The server's mail domain; none when bots have no addresses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    /// The whole address, when both are set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    pub unread: u32,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimMailName {
+    /// Empty gives the address up.
+    pub name: String,
+}
+
+/// What one routine's runs cost in a usage report's days.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineUsage {
+    pub routine: String,
+    pub name: String,
+    pub bot: String,
+    /// Runs that started; skipped times are not counted.
+    pub runs: u32,
+    pub cost_usd: f64,
+    /// Turns of its runs whose cost no one knew.
+    pub unpriced: u32,
 }
 
 /// How often a skill was loaded in a usage report's days, and what its instructions are thought to have taken.

@@ -1,0 +1,12 @@
+{
+  "settings_voice_model": "Modell für Sprache zu Text",
+  "settings_voice_model_hint": "Verwandelt, was du diktierst, in Text und liest Sprachnachrichten für den Bot. Schreibe einen Anbieter und ein Modell, wie openai/gpt-4o-mini-transcribe, openai/whisper-1, oder custom/<model> für jeden OpenAI-kompatiblen Dienst. Die Aufnahme wird mit deinem Schlüssel an diesen Anbieter gesendet. Leer ist aus.",
+  "settings_voice_model_placeholder": "anbieter/modell, leer ist aus",
+  "settings_voice_title": "Sprache",
+  "voice_dictate": "Diktieren",
+  "voice_failed": "Die Aufnahme ist fehlgeschlagen: {{why}}",
+  "voice_mic_denied": "Leaf Bot kann das Mikrofon nicht nutzen. Erlaube es unter Systemeinstellungen > Datenschutz & Sicherheit > Mikrofon und versuche es erneut.",
+  "voice_note": "Sprachnachricht",
+  "voice_nothing_heard": "In der Aufnahme waren keine Worte zu hören.",
+  "voice_too_big": "Die Aufnahme ist größer als {{mb}} MB."
+}

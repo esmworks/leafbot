@@ -598,5 +598,18 @@
   "guest_chat_not_forked": "A chat with a guest is not copied: the copy would have your tools, on what the guest wrote.",
   "approval_never": "Never allow",
   "approval_never_kept": "Refused from now on, without asking: {rule}",
-  "approval_rule_limit": "an amount limit is a tool and a number field, like mcp__stripe__create_refund(amount > 500)"
+  "approval_rule_limit": "an amount limit is a tool and a number field, like mcp__stripe__create_refund(amount > 500)",
+  "review_flagged_body": "A conversation with {guest} answered yes: {questions}",
+  "review_yes": "yes",
+  "review_no": "no",
+  "review_unclear": "unclear",
+  "review_csv_time": "Time",
+  "review_csv_guest": "Guest",
+  "review_invalid": "At most 20 questions and 20 fields, each with words of up to 300 characters.",
+  "time_window": "A time window needs both a start and an end, and the start must come first.",
+  "mail_domain": "A mail domain is like bots.example.com: lowercase letters, digits and dashes, with a dot.",
+  "mail_name": "An address name is 1 to 64 lowercase letters, digits, dots, dashes or underscores, starting and ending with a letter or digit.",
+  "mail_name_taken": "That address is taken: a name once given stays with the bot that had it.",
+  "mail_secret": "The mail relay's secret is wrong or not set.",
+  "mail_too_large": "The message is larger than 25 MB."
 }

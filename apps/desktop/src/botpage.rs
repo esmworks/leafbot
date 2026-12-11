@@ -446,6 +446,9 @@ pub fn view(s: &Host, p: &Pal) -> El {
         if let Some(list) = &f.tables {
             sections.push(crate::tables::section(p, f, list));
         }
+        sections.extend(crate::bot_mail::section(p, f));
+        sections.extend(crate::conversation_reviews::section(p, f));
+        sections.extend(crate::bot_actions::section(p, f));
     }
     page(s, p, header(p, heading, archive, save), sections)
 }

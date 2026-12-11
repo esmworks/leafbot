@@ -1,0 +1,12 @@
+{
+  "settings_voice_model": "语音转文字模型",
+  "settings_voice_model_hint": "把你的口述转成文字，并为机器人读取语音消息。写下提供方和模型，例如 openai/gpt-4o-mini-transcribe、openai/whisper-1，或用 custom/<model> 表示任何兼容 OpenAI 的服务。录音会连同你的密钥发送给该提供方。留空为关闭。",
+  "settings_voice_model_placeholder": "提供方/模型，留空为关闭",
+  "settings_voice_title": "语音",
+  "voice_dictate": "听写",
+  "voice_failed": "录音失败：{{why}}",
+  "voice_mic_denied": "Leaf Bot 无法使用麦克风。请在“系统设置 > 隐私与安全性 > 麦克风”中允许，然后重试。",
+  "voice_note": "语音消息",
+  "voice_nothing_heard": "录音中没有听到任何话语。",
+  "voice_too_big": "录音大于 {{mb}} MB。"
+}

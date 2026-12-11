@@ -297,6 +297,11 @@ pub fn blocked_by(block: &[String], request: &PermissionRequest) -> Option<Strin
     block.iter().filter_map(|r| parse_rule(r, false).ok()).find(|r| covers(r, request, false)).map(|r| r.text())
 }
 
+/// The allow rule that lets a request through, as written; none for one of the server's own tools, which needs none.
+fn allowed_by(allow: &[String], request: &PermissionRequest) -> Option<String> {
+    allow.iter().filter_map(|r| parse_rule(r, true).ok()).find(|r| covers(r, request, true)).map(|r| r.text())
+}
+
 /// What the lists say about a request.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Verdict {
@@ -501,6 +506,8 @@ const READING_TOOLS: &[&str] = &["Read", "Glob", "Grep", "LS", "NotebookRead", "
 const READING_OWN: &[&str] = &[
     "search_chats",
     "memory_search",
+    "email_inbox",
+    "email_read",
     "bots_list",
     "bot_chats_read",
     "models_list",
@@ -552,6 +559,15 @@ pub fn look_allows(look: Look, request: &PermissionRequest) -> bool {
     match request.tool.strip_prefix(&format!("mcp__{}__", engine::MCP_SERVER_NAME)) {
         Some(own) => look_allows_own(look, own),
         None => READING_TOOLS.contains(&request.tool.as_str()),
+    }
+}
+
+/// Whether a step only reads, so what a bot did need not hold it: a reading tool of the engine's, or one of the
+/// server's own that only looks.
+pub fn only_reads(tool: &str) -> bool {
+    match tool.strip_prefix(&format!("mcp__{}__", engine::MCP_SERVER_NAME)) {
+        Some(own) => READING_OWN.contains(&own),
+        None => READING_TOOLS.contains(&tool),
     }
 }
 
@@ -624,10 +640,19 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
         Some("plan") if plan => {}
         _ => return Ok(Decision::Allow),
     }
+    // What the bot did is written down beside each decision, with what decided it.
+    let (said, _) = describe(&request, secrets);
+    let note = Noted { app, bot, chat, tool: &request.tool, what: &said };
+    let reads = only_reads(&request.tool);
     if !plan && let Some(rule) = blocked_by(&current.block_rules, &request) {
+        note.with(crate::bot_actions::How::Blocked(&rule)).await;
         return Ok(Decision::Deny(format!("This bot's owner never lets it do this (the rule {rule}), so it was refused without asking.")));
     }
     if !plan && verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
+        if !reads {
+            let rule = allowed_by(&current.allow_rules, &request);
+            note.with(rule.as_deref().map_or(crate::bot_actions::How::Free, crate::bot_actions::How::Rule)).await;
+        }
         return Ok(Decision::Allow);
     }
     let locale = app.locale_of(owner);
@@ -665,7 +690,13 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     if let Some(r) = review {
         r.abort();
     }
-    Ok(match waited? {
+    let waited = waited?;
+    // Only the chat's owner answers its cards; a card nobody answered has nobody behind its no.
+    let answered = match &waited {
+        Outcome::Answered(_) => app.hub.person(owner).await.ok().flatten(),
+        _ => None,
+    };
+    let decision = match waited {
         Outcome::Answered(a) => match a.text {
             // Words are not a yes; the agent learns them, since they may say what to do instead.
             Some(t) => Decision::Deny(format!("The person did not allow it and wrote instead: {t:?}")),
@@ -695,7 +726,30 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
             };
             Decision::Deny(format!("Nobody answered the approval card within {within}, so it was not allowed."))
         }
-    })
+    };
+    let how = match (&decision, &answered) {
+        (Decision::Allow, Some(person)) => crate::bot_actions::How::Answer(person),
+        (Decision::Allow, None) => crate::bot_actions::How::Free,
+        (Decision::Deny(_), person) => crate::bot_actions::How::Refused(person.as_ref()),
+    };
+    note.with(how).await;
+    Ok(decision)
+}
+
+/// A decided step, to write down with what decided it.
+struct Noted<'a> {
+    app: &'a App,
+    bot: &'a str,
+    chat: &'a str,
+    tool: &'a str,
+    what: &'a str,
+}
+
+impl Noted<'_> {
+    async fn with(&self, how: crate::bot_actions::How<'_>) {
+        let step = crate::bot_actions::Step { bot: self.bot, chat: Some(self.chat), step: None, tool: self.tool, what: Some(self.what), how };
+        crate::bot_actions::record(self.app, step).await;
+    }
 }
 
 /// Which list an answer keeps a rule on.

@@ -78,6 +78,13 @@ pub struct BotPanel {
     pub computer_status: Option<protocol::ComputerStatus>,
     /// What the bot keeps for itself to come back to.
     pub follow_ups: Option<Vec<protocol::FollowUp>>,
+    /// What the bot did, as far as it was read.
+    pub actions: Option<protocol::BotActions>,
+    /// The bot's mail address, and the name being written for it.
+    pub mailbox: Option<protocol::BotMailbox>,
+    pub mail_name: TextEdit,
+    /// What its owner asks of its conversations with guests, and the latest looks.
+    pub reviews: crate::conversation_reviews::Reviews,
     /// The tables the bot keeps its data in, and the one open under them.
     pub tables: Option<Vec<protocol::BotTable>>,
     pub table_open: Option<crate::tables::TableOpen>,
@@ -197,6 +204,11 @@ pub struct Settings {
     pub mail: Option<protocol::MailSettings>,
     /// What is being written to add to that list.
     pub mail_recipient: TextEdit,
+    /// The server's mail relay, for a manager; None for anyone else.
+    pub mail_relay: Option<protocol::MailRelay>,
+    pub mail_domain: TextEdit,
+    /// The relay's secret just made, shown until the page is left.
+    pub mail_secret: Option<protocol::MailSecret>,
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
@@ -416,6 +428,13 @@ pub enum Loaded {
     SubscriptionFailed(String),
     /// A bot's open follow-ups.
     FollowUps(String, Vec<protocol::FollowUp>),
+    /// A page of what a bot did; `true` for an older page, which goes under the first.
+    BotActions(String, protocol::BotActions, bool),
+    MailRelay(protocol::MailRelay),
+    MailSecret(protocol::MailSecret, protocol::MailRelay),
+    Mailbox(String, protocol::BotMailbox),
+    /// What a bot's owner asks of its guests' conversations, and the latest looks.
+    Reviews(String, protocol::BotReview, Vec<protocol::ConversationReview>),
     /// A bot's tables.
     BotTables(String, Vec<protocol::BotTable>),
     /// The tables of the routine's bot, for its table trigger to choose from.
@@ -667,6 +686,11 @@ impl Host {
                     self.bot_panel.follow_ups = Some(list);
                 }
             }
+            Loaded::BotActions(bot, page, older) => self.bot_actions_loaded(bot, page, older),
+            Loaded::MailRelay(relay) => self.mail_relay_loaded(relay),
+            Loaded::MailSecret(made, relay) => self.mail_secret_made(made, relay),
+            Loaded::Mailbox(bot, mailbox) => self.bot_mailbox_loaded(bot, mailbox),
+            Loaded::Reviews(bot, asked, looks) => self.reviews_loaded(bot, asked, looks),
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
             Loaded::RoutineTables(bot, list) => self.routine_tables_loaded(bot, list),
             Loaded::RoutineWhatsApp(links) => self.routine_whatsapp_loaded(links),
@@ -743,6 +767,9 @@ impl Host {
         self.load_computer_status(id.to_owned());
         self.read_form_models();
         self.load_follow_ups(id.to_owned());
+        self.load_bot_actions(id.to_owned(), None);
+        self.load_bot_mailbox(id.to_owned());
+        self.load_reviews(id.to_owned());
         self.load_tables(id.to_owned());
         for app in crate::chatapps::App::ALL {
             self.load_chat_app(id.to_owned(), app);
@@ -799,6 +826,8 @@ impl Host {
         self.load_profile();
         self.load_memory_settings();
         self.load_mail_settings();
+        self.settings.mail_secret = None;
+        self.load_mail_relay();
         self.load_voice_settings();
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
@@ -991,7 +1020,7 @@ pub(crate) fn schedule_words(schedule: &protocol::Schedule) -> String {
         Weekdays { time } => t!("panels_weekdays", time = time),
         Weekly { days, time } => plural!("panels_weekly", days.len(), time = time),
         Monthly { day, time } => t!("panels_monthly", day = day, time = time),
-        Interval { minutes } => plural!("panels_interval", *minutes),
+        Interval { minutes, .. } => plural!("panels_interval", *minutes),
         Cron { expr } => t!("panels_cron", expr = expr),
         Once { at } => t!("panels_once", at = at.replace('T', " ")),
         Manual {} => t!("panels_manual").into(),

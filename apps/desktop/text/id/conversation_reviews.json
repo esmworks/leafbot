@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "Unduh CSV",
+  "reviews_field_placeholder": "Nomor pesanan",
+  "reviews_fields": "Informasi yang diambil",
+  "reviews_fields_hint": "Nilai yang disebut percakapan, atau kosong jika tidak ada.",
+  "reviews_file": "Tinjauan percakapan {{name}}",
+  "reviews_hint": "Saat percakapan tamu dengan bot ini di Slack, Discord, atau Teams sepi selama 30 menit, model kecil menjawab pertanyaan Anda tentangnya dan mengambil informasi yang Anda sebutkan. Tidak ada yang dipublikasikan.",
+  "reviews_latest": "Tinjauan terbaru",
+  "reviews_no": "tidak",
+  "reviews_no_fields": "Belum ada kolom.",
+  "reviews_no_questions": "Belum ada pertanyaan.",
+  "reviews_notify": "Beri tahu saya",
+  "reviews_question_placeholder": "Apakah mereka meminta pengembalian dana?",
+  "reviews_questions": "Pertanyaan ya/tidak",
+  "reviews_questions_hint": "Setiap tinjauan menjawabnya. Aktifkan “Beri tahu saya” untuk mendapat pemberitahuan saat jawabannya ya.",
+  "reviews_title": "Tinjauan percakapan",
+  "reviews_unclear": "tidak jelas",
+  "reviews_yes": "ya"
+}

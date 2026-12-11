@@ -5,6 +5,7 @@
   "actions_delete": "Supprimer",
   "actions_delete_title": "Supprimer le message",
   "actions_delete_words": "Supprimer ce message de la conversation ? Ce que le bot en a déjà lu reste avec le bot.",
+  "actions_edit_waiting": "Modifier avant que le bot ne le lise",
   "actions_failed": "Échec : {{error}}",
   "actions_fork": "Créer une nouvelle conversation à partir d’ici",
   "actions_go_pinned": "Aller au message épinglé : {{text}}",

@@ -124,6 +124,27 @@ fn chat_name(c: &Chat, bot_name: &str, main: Option<&str>) -> String {
     c.title.clone()
 }
 
+/// A chat as the menu names it: one another bot opened is called by that bot's name under the "with bots" heading,
+/// as the server names it in English when it is made.
+fn shown_name(s: &Host, c: &Chat, bot_name: &str, main: Option<&str>) -> String {
+    match sender(s, c) {
+        Some(from) if c.title == format!("From {}", from.name) => from.name.clone(),
+        _ => chat_name(c, bot_name, main),
+    }
+}
+
+/// The bot that opened a chat to write to this one.
+fn sender<'a>(s: &'a Host, c: &Chat) -> Option<&'a protocol::Bot> {
+    let from = c.from_bot.as_deref()?;
+    s.store.bots().iter().find(|b| b.id == from)
+}
+
+/// Whether a chat another bot opened came from a bot the person archived or deleted: nothing more comes from it, so
+/// once read it is put with the archived chats.
+fn sender_gone(s: &Host, c: &Chat) -> bool {
+    c.from_bot.is_some() && sender(s, c).is_none_or(|b| b.archived == Some(true))
+}
+
 /// A line of the menu: an icon and words.
 fn item(p: &Pal, key: &str, glyph: &'static Icon, label: impl Into<String>, danger: bool) -> El {
     let label = label.into();
@@ -184,8 +205,9 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
         t!("chat_menu_archived"),
     ];
     let seen = |c: &Chat| !s.unread(&c.id) && s.store.waiting_card(&c.id).is_none();
+    let group = |c: &Chat| if seen(c) && sender_gone(s, c) { 5 } else { group_of(c, seen(c), now) };
     for (n, label) in labels.into_iter().enumerate() {
-        let mut these: Vec<&&Chat> = chats.iter().filter(|c| listed(c, s.store.routines(), seen(c)) && group_of(c, seen(c), now) == n).collect();
+        let mut these: Vec<&&Chat> = chats.iter().filter(|c| listed(c, s.store.routines(), seen(c)) && group(c) == n).collect();
         if these.is_empty() {
             continue;
         }
@@ -219,7 +241,7 @@ pub fn chats_menu(s: &Host, p: &Pal) -> Option<El> {
 fn actions(s: &Host, p: &Pal, mut list: El, chat: &Chat, bot: &str, bot_name: &str, main: Option<&str>) -> El {
     let now = s.now_ms;
     let id = chat.id.clone();
-    let name = chat_name(chat, bot_name, main);
+    let name = shown_name(s, chat, bot_name, main);
     list = list
         .child(item(p, "export", &DOWNLOAD, t!("chat_menu_export"), false).on_press(|s: &mut Host| {
             s.close_chats_menu();
@@ -315,7 +337,7 @@ fn chat_row(s: &Host, p: &Pal, c: &Chat, bot_name: &str, main: Option<&str>) -> 
     let on = s.chat.as_deref() == Some(c.id.as_str());
     let when = s.store.messages(&c.id).last().map(|m| short_time(m.created_at, s.now_ms)).unwrap_or_default();
     let mark = s.store.waiting_card(&c.id).map(|_| text("?").font(style(13.0, 700.0)).color(hex("#fbbf24")));
-    let name = chat_name(c, bot_name, main);
+    let name = shown_name(s, c, bot_name, main);
     let glyph = match (&c.icon, c.on_top) {
         (Some(i), _) => Some(text(i.clone()).font(style(14.0, 400.0))),
         (None, true) => Some(icon(&PIN, 14.0).color(p.muted)),

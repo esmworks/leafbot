@@ -1,0 +1,22 @@
+{
+  "routine_health_cost": "المصروف: {{cost}}",
+  "routine_health_cost_more": "المصروف: {{cost}} على الأقل (سعر نموذج غير معروف)",
+  "routine_settings_report_only": "أخبرني فقط",
+  "routine_settings_report_only_hint": "ينظر بوته ويُبلغ فقط: تُرفض الخطوة التي ستغيّر شيئًا.",
+  "routine_trial_advice": "اقتراح",
+  "routine_trial_advise": "اقتراح تحسينات",
+  "routine_trial_advising": "جارٍ قراءة آخر التشغيلات…",
+  "routine_trial_close": "إغلاق",
+  "routine_trial_failed": "لم تنتهِ التجربة: {{why}}",
+  "routine_trial_hint": "نُفّذت التعليمات مرة واحدة دون أن تفعل شيئًا: كل خطوة كانت ستغيّر شيئًا دُوّنت فقط. ولم يُسجَّل أي تشغيل.",
+  "routine_trial_keep": "يمكن أن تبقى التعليمات كما هي.",
+  "routine_trial_looked": "نظر في: {{what}}",
+  "routine_trial_no_changes": "لن يغيّر شيئًا.",
+  "routine_trial_open_chat": "فتح محادثته",
+  "routine_trial_rehearse": "بروفة",
+  "routine_trial_rehearsed": "بروفة",
+  "routine_trial_rehearsing": "جارٍ إجراء البروفة…",
+  "routine_trial_take": "استخدام هذه التعليمات",
+  "routine_trial_taken": "الاقتراح في التعليمات؛ احفظ لإبقائه.",
+  "routine_trial_would": "كان سيفعل: {{what}}"
+}

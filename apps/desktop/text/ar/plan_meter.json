@@ -3,6 +3,7 @@
   "plan_meter_label": "خطة Claude: استُخدم {{percent}}% ({{window}})",
   "plan_meter_none": "بلغت الحد",
   "plan_meter_resets": "يتجدد {{time}}",
+  "plan_meter_seen": "آخر اتصال {{time}}",
   "plan_meter_seven_day": "أسبوعي",
   "plan_meter_seven_day_opus": "أسبوعي، Opus",
   "plan_meter_seven_day_sonnet": "أسبوعي، Sonnet",

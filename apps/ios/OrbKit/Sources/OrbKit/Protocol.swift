@@ -821,6 +821,8 @@ public struct Bot: Codable, Sendable, Equatable {
     public var allowRules: [String]?
     /// What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins.
     public var askRules: [String]?
+    /// What the bot is never let do in `ask` mode: refused without a card, before the other two lists are read.
+    public var blockRules: [String]?
     /// The server-wide AI account a Claude bot runs on (an id from `GET /api/accounts`); none for the server's own
     /// sign-in.
     public var account: String?
@@ -835,7 +837,7 @@ public struct Bot: Codable, Sendable, Equatable {
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, lockedDirs: [String]? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, browserProfile: String? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, lockedDirs: [String]? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, blockRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, browserProfile: String? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -861,6 +863,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
+        self.blockRules = blockRules
         self.account = account
         self.backupAccounts = backupAccounts
         self.browserProfile = browserProfile
@@ -1202,9 +1205,15 @@ public struct ScheduleMonthly: Codable, Sendable, Equatable {
 
 public struct ScheduleInterval: Codable, Sendable, Equatable {
     public var minutes: UInt32
+    public var days: [Int64]?
+    public var from: String?
+    public var to: String?
 
-    public init(minutes: UInt32) {
+    public init(minutes: UInt32, days: [Int64]? = nil, from: String? = nil, to: String? = nil) {
         self.minutes = minutes
+        self.days = days
+        self.from = from
+        self.to = to
     }
 }
 
@@ -1240,7 +1249,9 @@ public enum Schedule: Codable, Sendable, Equatable {
     case weekly(ScheduleWeekly)
     /// On this day of the month; a month without it is skipped.
     case monthly(ScheduleMonthly)
-    /// Every this many minutes (5 at least) from the last run.
+    /// Every this many minutes (5 at least) from the last run. With `days`, only on those weekdays (0 = Sunday); with
+    /// `from` and `to` (`HH:MM`), only between those local times, both included. A run that would fall outside waits
+    /// for the window to open.
     case interval(ScheduleInterval)
     /// A five-field cron expression (`0 9 * * 1-5`).
     case cron(ScheduleCron)
@@ -1450,6 +1461,9 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var checkUrl: String?
     /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads.
     public var checkHolds: String?
+    /// When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for
+    /// up to an hour after the time, before the next time comes; none: the time is skipped.
+    public var checkAgainMinutes: UInt32?
     /// Its runs only look and report: every step of its bot that would change something is refused.
     public var reportOnly: Bool?
     /// A time when every AI account of its bot waits for its limit to reset is skipped, rather than run once one
@@ -1479,7 +1493,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1489,6 +1503,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.watchUrl = watchUrl
         self.checkUrl = checkUrl
         self.checkHolds = checkHolds
+        self.checkAgainMinutes = checkAgainMinutes
         self.reportOnly = reportOnly
         self.skipAtLimit = skipAtLimit
         self.hookSecret = hookSecret
@@ -2833,6 +2848,8 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var allowRules: [String]?
     /// Replaces the bot's always-ask rules. The owner's alone.
     public var askRules: [String]?
+    /// Replaces the bot's block rules. The owner's alone.
+    public var blockRules: [String]?
     /// The account a Claude bot runs on; empty for the server's own sign-in. The owner's alone.
     public var account: String?
     /// Replaces the accounts the bot moves to when its own hits a limit (five at most). The owner's alone.
@@ -2842,7 +2859,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     /// alone.
     public var browserProfile: String?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, lockedDirs: [String]? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, browserProfile: String? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, lockedDirs: [String]? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, blockRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, browserProfile: String? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2867,6 +2884,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
+        self.blockRules = blockRules
         self.account = account
         self.backupAccounts = backupAccounts
         self.browserProfile = browserProfile
@@ -4236,8 +4254,10 @@ public struct UsageReport: Codable, Sendable, Equatable {
     public var month: Spend
     /// The skills the bots loaded, the most loaded first.
     public var skills: [SkillUse]?
+    /// What each routine's runs in these days cost, the costliest first.
+    public var routines: [RoutineUsage]?
 
-    public init(days: UInt32, timezone: String, everyone: Bool, total: UsageTotal, bots: [BotUsage]? = nil, models: [ModelUse]? = nil, daily: [DayUsage]? = nil, people: [PersonUsage]? = nil, today: Spend, month: Spend, skills: [SkillUse]? = nil) {
+    public init(days: UInt32, timezone: String, everyone: Bool, total: UsageTotal, bots: [BotUsage]? = nil, models: [ModelUse]? = nil, daily: [DayUsage]? = nil, people: [PersonUsage]? = nil, today: Spend, month: Spend, skills: [SkillUse]? = nil, routines: [RoutineUsage]? = nil) {
         self.days = days
         self.timezone = timezone
         self.everyone = everyone
@@ -4249,6 +4269,7 @@ public struct UsageReport: Codable, Sendable, Equatable {
         self.today = today
         self.month = month
         self.skills = skills
+        self.routines = routines
     }
 }
 
@@ -4364,6 +4385,27 @@ public struct SkillUse: Codable, Sendable, Equatable {
         self.loads = loads
         self.tokens = tokens
         self.bots = bots
+    }
+}
+
+/// What one routine's runs cost in a usage report's days.
+public struct RoutineUsage: Codable, Sendable, Equatable {
+    public var routine: String
+    public var name: String
+    public var bot: String
+    /// Runs that started; skipped times are not counted.
+    public var runs: UInt32
+    public var costUsd: Double
+    /// Turns of its runs whose cost no one knew.
+    public var unpriced: UInt32
+
+    public init(routine: String, name: String, bot: String, runs: UInt32, costUsd: Double, unpriced: UInt32) {
+        self.routine = routine
+        self.name = name
+        self.bot = bot
+        self.runs = runs
+        self.costUsd = costUsd
+        self.unpriced = unpriced
     }
 }
 

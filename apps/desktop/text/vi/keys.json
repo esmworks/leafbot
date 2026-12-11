@@ -1,0 +1,17 @@
+{
+  "keys_ask_create": "{{site}} muốn thêm khóa bảo mật của bạn, trên máy tính của {{bot}}.",
+  "keys_ask_get": "{{site}} muốn đăng nhập bằng khóa bảo mật của bạn, trên máy tính của {{bot}}.",
+  "keys_ask_hint": "Chỉ cho phép nếu bạn hoặc bot đang đăng nhập vào trang này.",
+  "keys_cancel": "Hủy",
+  "keys_deny": "Không cho phép",
+  "keys_failed": "Yêu cầu khóa bảo mật từ {{site}} không thành công: {{why}}",
+  "keys_more": "Còn yêu cầu đang chờ: {{count}}",
+  "keys_ok": "Tiếp tục",
+  "keys_pin": "Nhập mã PIN của khóa bảo mật.",
+  "keys_pin_label": "PIN",
+  "keys_pin_tries": "Sai PIN. Số lần thử còn lại: {{tries}}.",
+  "keys_pin_wrong": "Sai PIN. Hãy thử lại.",
+  "keys_title": "Khóa bảo mật",
+  "keys_touch": "Cắm khóa bảo mật của bạn vào và chạm vào nó.",
+  "keys_use": "Dùng khóa"
+}

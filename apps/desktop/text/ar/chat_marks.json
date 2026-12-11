@@ -1,0 +1,14 @@
+{
+  "chat_marks_a_bot": "بوت",
+  "chat_marks_answered_by": "الجواب من",
+  "chat_marks_between": "{{from}} و{{to}}",
+  "chat_marks_came_from": "رسالة من",
+  "chat_marks_close": "إغلاق المحادثة",
+  "chat_marks_routine_created": "أُنشئ الروتين",
+  "chat_marks_routine_deleted": "حُذف الروتين",
+  "chat_marks_routine_stopped": "أُوقف الروتين بعد أن فشل مرارًا",
+  "chat_marks_routine_updated": "عُدّل الروتين",
+  "chat_marks_run_done": "عمل الروتين",
+  "chat_marks_run_going": "الروتين قيد العمل",
+  "chat_marks_sent_to": "أُرسلت الرسالة إلى"
+}

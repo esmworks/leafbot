@@ -40,7 +40,6 @@ pub(super) fn schedule(v: Option<&Value>) -> Schedule {
     let Some(o) = v.and_then(Value::as_object) else { return Schedule::Unknown };
     let text = |k: &str| o.get(k).and_then(Value::as_str).map(str::to_owned);
     let number = |k: &str| o.get(k).and_then(Value::as_u64);
-    let has = |k: &str| o.get(k).is_some_and(|v| !v.is_null());
     let mapped = match o.get("type").and_then(Value::as_str) {
         Some("hourly") => number("minute").and_then(|m| u8::try_from(m).ok()).map(|minute| Schedule::Hourly { minute }),
         Some("daily") => text("time").map(|time| Schedule::Daily { time }),
@@ -51,9 +50,10 @@ pub(super) fn schedule(v: Option<&Value>) -> Schedule {
             days.zip(text("time")).map(|(days, time)| Schedule::Weekly { days, time })
         }
         Some("monthly") => number("day").and_then(|d| u8::try_from(d).ok()).zip(text("time")).map(|(day, time)| Schedule::Monthly { day, time }),
-        // Nor can an interval held to some days or hours.
-        Some("interval") if !has("days") && !has("from") && !has("to") => {
-            number("minutes").and_then(|m| u32::try_from(m).ok()).map(|minutes| Schedule::Interval { minutes })
+        // Its days and hours come along; one this server would not take is left without a schedule below.
+        Some("interval") => {
+            let days = o.get("days").and_then(Value::as_array).map(|d| d.iter().filter_map(|x| x.as_u64()?.try_into().ok()).collect());
+            number("minutes").and_then(|m| u32::try_from(m).ok()).map(|minutes| Schedule::Interval { minutes, days, from: text("from"), to: text("to") })
         }
         Some("cron") => text("expr").map(|expr| Schedule::Cron { expr }),
         _ => None,
@@ -395,8 +395,12 @@ mod tests {
         assert_eq!(s(json!({ "type": "daily", "time": "09:00" })), Schedule::Daily { time: "09:00".into() });
         assert_eq!(s(json!({ "type": "weekly", "days": [1, 3], "time": "08:30" })), Schedule::Weekly { days: vec![1, 3], time: "08:30".into() });
         assert_eq!(s(json!({ "type": "weekly", "days": [5], "time": "10:00", "weeks": 2, "anchor": "2026-11-06" })), Schedule::Unknown);
-        assert_eq!(s(json!({ "type": "interval", "minutes": 30 })), Schedule::Interval { minutes: 30 });
-        assert_eq!(s(json!({ "type": "interval", "minutes": 30, "from": "09:00", "to": "17:00" })), Schedule::Unknown);
+        assert_eq!(s(json!({ "type": "interval", "minutes": 30 })), Schedule::Interval { minutes: 30, days: None, from: None, to: None });
+        assert_eq!(
+            s(json!({ "type": "interval", "minutes": 30, "days": [1, 2], "from": "09:00", "to": "17:00" })),
+            Schedule::Interval { minutes: 30, days: Some(vec![1, 2]), from: Some("09:00".into()), to: Some("17:00".into()) }
+        );
+        assert_eq!(s(json!({ "type": "interval", "minutes": 30, "from": "17:00", "to": "09:00" })), Schedule::Unknown);
         assert_eq!(s(json!({ "type": "once", "date": "2026-12-24", "time": "09:00" })), Schedule::Unknown);
         assert_eq!(s(json!({ "type": "unscheduled" })), Schedule::Unknown);
         assert_eq!(s(json!({ "type": "daily", "time": "25:00" })), Schedule::Unknown);

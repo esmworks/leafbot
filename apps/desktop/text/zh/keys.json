@@ -1,0 +1,17 @@
+{
+  "keys_ask_create": "{{site}} 想在 {{bot}} 的电脑上添加你的安全密钥。",
+  "keys_ask_get": "{{site}} 想在 {{bot}} 的电脑上用你的安全密钥登录。",
+  "keys_ask_hint": "仅当你或机器人此刻正在登录此网站时才允许。",
+  "keys_cancel": "取消",
+  "keys_deny": "不允许",
+  "keys_failed": "来自 {{site}} 的安全密钥请求未能完成：{{why}}",
+  "keys_more": "还有 {{count}} 个请求在等待",
+  "keys_ok": "继续",
+  "keys_pin": "输入你的安全密钥的 PIN。",
+  "keys_pin_label": "PIN",
+  "keys_pin_tries": "PIN 错误。剩余尝试次数：{{tries}}。",
+  "keys_pin_wrong": "PIN 错误。请重试。",
+  "keys_title": "安全密钥",
+  "keys_touch": "请插入你的安全密钥并触摸它。",
+  "keys_use": "使用密钥"
+}

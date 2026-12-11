@@ -5,6 +5,7 @@
   "actions_delete": "Видалити",
   "actions_delete_title": "Видалити повідомлення",
   "actions_delete_words": "Видалити це повідомлення з чату? Те, що бот уже прочитав із нього, залишиться в бота.",
+  "actions_edit_waiting": "Змінити, поки бот не прочитав",
   "actions_failed": "Не вдалося: {{error}}",
   "actions_fork": "Створити новий чат звідси",
   "actions_go_pinned": "Перейти до закріпленого повідомлення: {{text}}",

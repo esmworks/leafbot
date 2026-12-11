@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "CSV herunterladen",
+  "reviews_field_placeholder": "Bestellnummer",
+  "reviews_fields": "Zu entnehmende Angaben",
+  "reviews_fields_hint": "Der Wert aus dem Gespräch, oder leer, wenn keiner genannt wird.",
+  "reviews_file": "{{name}} Gesprächsprüfungen",
+  "reviews_hint": "Wenn das Gespräch eines Gasts mit diesem Bot auf Slack, Discord oder Teams 30 Minuten ruht, beantwortet ein kleines Modell deine Fragen dazu und entnimmt die genannten Angaben. Nichts wird veröffentlicht.",
+  "reviews_latest": "Letzte Prüfungen",
+  "reviews_no": "nein",
+  "reviews_no_fields": "Noch keine Felder.",
+  "reviews_no_questions": "Noch keine Fragen.",
+  "reviews_notify": "Benachrichtigen",
+  "reviews_question_placeholder": "Wollte die Person eine Erstattung?",
+  "reviews_questions": "Ja/Nein-Fragen",
+  "reviews_questions_hint": "Jede Prüfung beantwortet sie. Schalte „Benachrichtigen“ ein, um bei einem Ja informiert zu werden.",
+  "reviews_title": "Gesprächsprüfungen",
+  "reviews_unclear": "unklar",
+  "reviews_yes": "ja"
+}

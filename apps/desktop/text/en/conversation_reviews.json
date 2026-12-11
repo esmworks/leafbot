@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "Download CSV",
+  "reviews_field_placeholder": "Order number",
+  "reviews_fields": "Information to take out",
+  "reviews_fields_hint": "The value the conversation states, or empty when it does not.",
+  "reviews_file": "{{name}} conversation reviews",
+  "reviews_hint": "When a guest's conversation with this bot on Slack, Discord or Teams goes quiet for 30 minutes, a small model answers your questions about it and takes out the information you name. Nothing is published.",
+  "reviews_latest": "Latest looks",
+  "reviews_no": "no",
+  "reviews_no_fields": "No fields yet.",
+  "reviews_no_questions": "No questions yet.",
+  "reviews_notify": "Tell me",
+  "reviews_question_placeholder": "Did they ask for a refund?",
+  "reviews_questions": "Yes/no questions",
+  "reviews_questions_hint": "Each look answers them. Turn on “Tell me” to be notified when the answer is yes.",
+  "reviews_title": "Conversation reviews",
+  "reviews_unclear": "unclear",
+  "reviews_yes": "yes"
+}

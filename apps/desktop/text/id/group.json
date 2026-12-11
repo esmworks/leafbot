@@ -10,6 +10,7 @@
   "group_delete_words": "Hapus obrolan dan semua pesannya untuk semua orang? Tindakan ini tidak dapat dibatalkan.",
   "group_delete_yes": "Hapus",
   "group_edit_members": "Ubah anggota",
+  "group_everyone_word": "everyone",
   "group_heading_edit": "Anggota obrolan grup",
   "group_leave": "Keluar dari obrolan",
   "group_leave_words": "Jika Anda keluar dari obrolan grup ini, Anda tidak dapat lagi melihatnya. Pemilik dapat menambahkan Anda kembali.",
@@ -22,9 +23,12 @@
   "group_new": "Obrolan grup baru",
   "group_no_people": "Tidak ada orang lain di server; orang dapat ditambahkan di Pengaturan > Orang. Anda juga dapat membuat grup berisi bot saja.",
   "group_owner": "pemilik",
+  "group_panel_hint": "Tulis @Nama dan bot itu menjawab, @everyone dan setiap bot menjawab. Jika tidak menyebut siapa pun, hanya bot yang punya sesuatu untuk dikatakan yang menjawab; bot juga bisa saling bertanya dengan @Nama.",
   "group_people": "Orang",
   "group_people_hint": "Mereka melihat obrolan dan menulis di dalamnya; mereka tidak dapat menambah atau menghapus bot.",
   "group_readonly": "Hanya orang yang memulai obrolan yang mengubah anggotanya.",
   "group_save": "Simpan",
-  "group_section_title": "Obrolan grup"
+  "group_section_hint": "Bicara dengan bot pilihan Anda dalam satu percakapan; mereka juga saling mendengar.",
+  "group_section_title": "Obrolan grup",
+  "group_start_over_words": "Bot tidak lagi membaca apa yang dikatakan sebelum titik ini dan mulai seperti rapat baru. Pesannya tetap ada di sini."
 }

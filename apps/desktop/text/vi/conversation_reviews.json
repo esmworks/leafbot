@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "Tải CSV",
+  "reviews_field_placeholder": "Mã đơn hàng",
+  "reviews_fields": "Thông tin cần lấy",
+  "reviews_fields_hint": "Giá trị mà cuộc trò chuyện nêu, hoặc để trống nếu không có.",
+  "reviews_file": "Đánh giá cuộc trò chuyện {{name}}",
+  "reviews_hint": "Khi cuộc trò chuyện của một khách với bot này trên Slack, Discord hoặc Teams im lặng 30 phút, một mô hình nhỏ sẽ trả lời câu hỏi của bạn và lấy ra thông tin bạn nêu. Không có gì được công bố.",
+  "reviews_latest": "Đánh giá gần đây",
+  "reviews_no": "không",
+  "reviews_no_fields": "Chưa có trường nào.",
+  "reviews_no_questions": "Chưa có câu hỏi.",
+  "reviews_notify": "Báo cho tôi",
+  "reviews_question_placeholder": "Họ có yêu cầu hoàn tiền không?",
+  "reviews_questions": "Câu hỏi có/không",
+  "reviews_questions_hint": "Mỗi lần đánh giá sẽ trả lời chúng. Bật “Báo cho tôi” để nhận thông báo khi câu trả lời là có.",
+  "reviews_title": "Đánh giá cuộc trò chuyện",
+  "reviews_unclear": "không rõ",
+  "reviews_yes": "có"
+}

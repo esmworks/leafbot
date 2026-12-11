@@ -5,6 +5,7 @@
   "actions_delete": "Elimina",
   "actions_delete_title": "Elimina il messaggio",
   "actions_delete_words": "Eliminare questo messaggio dalla conversazione? Quello che il bot ne ha già letto resta al bot.",
+  "actions_edit_waiting": "Modifica prima che il bot lo legga",
   "actions_failed": "Non riuscito: {{error}}",
   "actions_fork": "Crea una nuova conversazione da qui",
   "actions_go_pinned": "Vai al messaggio fissato: {{text}}",

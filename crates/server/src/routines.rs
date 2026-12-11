@@ -327,6 +327,7 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         return Err(Error::Refused(Key::RoutineCheckUrl.into()));
     }
     let check_holds = s.check_holds.as_deref().map(str::trim).filter(|w| !w.is_empty() && check_url.is_some()).map(|w| w.chars().take(200).collect());
+    let check_again_minutes = s.check_again_minutes.filter(|m| *m > 0 && check_url.is_some()).map(|m| m.clamp(CHECK_AGAIN.0, CHECK_AGAIN.1));
     if model.as_ref().is_some_and(|m| m.chars().count() > MODEL_MAX) {
         return Err(Error::Refused(Text::with(Key::RoutineModelLength, [("max", MODEL_MAX.to_string())])));
     }
@@ -355,6 +356,7 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         watch_url,
         check_url,
         check_holds,
+        check_again_minutes,
         report_only: s.report_only,
         skip_at_limit: s.skip_at_limit,
         hook_filter,
@@ -447,6 +449,18 @@ async fn at_limit(app: &App, chat: &str) -> Option<String> {
     }
     crate::turn_trouble::all_rest_until(&app.runners.resting, &row.bot, now_ms())
         .map(|_| "Every AI account of its bot was at its limit, and the routine skips such times.".to_owned())
+}
+
+/// How often in minutes a routine held back by the page it checks first may look again, and for how long after its
+/// time: a page that is late by a little still lets that time run, and a look every few seconds would load the site.
+const CHECK_AGAIN: (u32, u32) = (5, 60);
+const CHECK_AGAIN_FOR: i64 = 3_600_000;
+
+/// The next look of a routine whose page held back the time it was due at `first`, at `now`: none once the hour is
+/// over or the next time comes first.
+fn look_again(minutes: Option<u32>, first: i64, now: i64, regular: Option<i64>) -> Option<i64> {
+    let again = now + i64::from(minutes?) * 60_000;
+    (again <= first + CHECK_AGAIN_FOR && regular.is_none_or(|r| again < r)).then_some(again)
 }
 
 /// Why a run at its time does not go, by the page it checks first with no AI: none when it goes.
@@ -2068,6 +2082,24 @@ async fn spending_limit(app: &App, routine: &Routine) -> Option<String> {
     }
 }
 
+/// Writes what the latest look at the page found on the skipped line of the time it was first due.
+async fn record_look(app: &App, routine: &str, first: i64, reason: &str) -> anyhow::Result<()> {
+    let now = now_ms();
+    sqlx::query(
+        "INSERT INTO routine_runs (id, routine, slot, started_at, ended_at, status, reason) VALUES (?, ?, ?, ?, ?, 'skipped', ?)
+         ON CONFLICT (routine, slot) DO UPDATE SET reason = excluded.reason, ended_at = excluded.ended_at WHERE status = 'skipped'",
+    )
+    .bind(new_id())
+    .bind(routine)
+    .bind(first)
+    .bind(now)
+    .bind(now)
+    .bind(reason)
+    .execute(&mut *app.hub.writer().await)
+    .await?;
+    Ok(())
+}
+
 async fn record_skip(app: &App, routine: &str, slot: i64, reason: &str) -> anyhow::Result<()> {
     let now = now_ms();
     sqlx::query(
@@ -2095,6 +2127,14 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
     let mut watched_pages = read_watched(app, now, &due).await;
     for (owner, mut routine) in due {
         let slot = routine.next_run_at.unwrap_or(now);
+        // The time it was first due, while the page it checks first keeps holding it back; one older than the hour
+        // belongs to a look that an edit left behind.
+        let checking: Option<i64> = sqlx::query_scalar("SELECT checking_since FROM routines WHERE id = ?").bind(&routine.id).fetch_one(&app.hub.read).await?;
+        let first = checking.filter(|f| *f <= slot && slot - f <= CHECK_AGAIN_FOR).unwrap_or(slot);
+        let tz = schedule::time_zone(&routine.timezone).ok();
+        let regular = tz.as_ref().and_then(|tz| next_within(&routine.schedule, tz, now.max(slot), Some(first), routine.settings.ends_on.as_deref()));
+        let mut again = None;
+        let mut by_check = false;
         let bot = app.hub.bot(&routine.bot).await?.map(|(_, b)| b);
         let outcome = if bot.as_ref().is_some_and(|b| b.archived == Some(true)) {
             record_skip(app, &routine.id, slot, "The bot is archived.").await.map(|_| false)
@@ -2131,14 +2171,32 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
             };
             let held_back = match held_back {
                 Some(why) => Some(why),
-                None => checked_before(app, &owner, &routine.settings).await,
+                None => match checked_before(app, &owner, &routine.settings).await {
+                    None => None,
+                    Some(why) => {
+                        by_check = true;
+                        again = look_again(routine.settings.check_again_minutes, first, now, regular);
+                        match (again, tz.as_ref()) {
+                            (Some(at), Some(tz)) => {
+                                let clock = jiff::Timestamp::from_millisecond(at).map(|t| t.to_zoned_datetime(tz.clone()).strftime("%H:%M").to_string()).unwrap_or_default();
+                                Some(format!("{why} It looks again at {clock}."))
+                            }
+                            _ => Some(why),
+                        }
+                    }
+                },
             };
             let held_back = match held_back {
                 None if routine.settings.skip_at_limit => at_limit(app, &routine.chat).await,
                 other => other,
             };
             if let Some(why) = held_back {
-                record_skip(app, &routine.id, slot, &why).await.map(|_| false)
+                if by_check && first != slot {
+                    // A later look tells on the line of the time it was due, rather than a line of its own each.
+                    record_look(app, &routine.id, first, &why).await.map(|_| false)
+                } else {
+                    record_skip(app, &routine.id, slot, &why).await.map(|_| false)
+                }
             } else {
             match start(app, &owner, &routine, with).await {
                 Ok(Started::Run(_)) => {
@@ -2165,17 +2223,18 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
                 false
             }
         };
-        // The schedule goes on from the slot, so a run that starts late keeps its beat.
-        let tz = schedule::time_zone(&routine.timezone).ok();
-        routine.next_run_at = tz.and_then(|tz| next_within(&routine.schedule, &tz, now.max(slot), Some(slot), routine.settings.ends_on.as_deref()));
+        // The schedule goes on from the time it was due, so a run that starts late, or after a second look, keeps its
+        // beat.
+        routine.next_run_at = again.or(regular);
         if ran {
             routine.last_run_at = Some(slot);
         }
         let mut conn = app.hub.writer().await;
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
-        sqlx::query("UPDATE routines SET next_run_at = ?, last_run_at = ? WHERE id = ?")
+        sqlx::query("UPDATE routines SET next_run_at = ?, last_run_at = ?, checking_since = ? WHERE id = ?")
             .bind(routine.next_run_at)
             .bind(routine.last_run_at)
+            .bind(again.map(|_| first))
             .bind(&routine.id)
             .execute(&mut *tx)
             .await?;
@@ -2239,4 +2298,20 @@ pub fn spawn_scheduler(app: Arc<App>) -> tokio::task::JoinHandle<()> {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_held_back_time_is_looked_at_again_within_the_hour_and_before_the_next_time() {
+        let m = 60_000;
+        assert_eq!(look_again(None, 0, 0, None), None);
+        assert_eq!(look_again(Some(10), 0, 0, None), Some(10 * m));
+        assert_eq!(look_again(Some(10), 0, 50 * m, None), Some(60 * m));
+        assert_eq!(look_again(Some(10), 0, 51 * m, None), None, "past the hour");
+        assert_eq!(look_again(Some(10), 0, 0, Some(10 * m)), None, "the next time comes first");
+        assert_eq!(look_again(Some(10), 0, 0, Some(11 * m)), Some(10 * m));
+    }
 }

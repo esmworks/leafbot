@@ -1,0 +1,14 @@
+{
+  "chat_marks_a_bot": "un bot",
+  "chat_marks_answered_by": "Respuesta de",
+  "chat_marks_between": "{{from}} y {{to}}",
+  "chat_marks_came_from": "Mensaje de",
+  "chat_marks_close": "Cerrar chat",
+  "chat_marks_routine_created": "Rutina creada",
+  "chat_marks_routine_deleted": "Rutina eliminada",
+  "chat_marks_routine_stopped": "Rutina desactivada tras fallar una y otra vez",
+  "chat_marks_routine_updated": "Rutina actualizada",
+  "chat_marks_run_done": "La rutina se ejecutó",
+  "chat_marks_run_going": "Ejecutando la rutina",
+  "chat_marks_sent_to": "Mensaje enviado a"
+}

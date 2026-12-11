@@ -1,0 +1,19 @@
+{
+  "reviews_csv": "Télécharger le CSV",
+  "reviews_field_placeholder": "Numéro de commande",
+  "reviews_fields": "Informations à extraire",
+  "reviews_fields_hint": "La valeur donnée dans la conversation, ou vide si elle n'y figure pas.",
+  "reviews_file": "Revues de {{name}}",
+  "reviews_hint": "Quand la conversation d'un invité avec ce bot sur Slack, Discord ou Teams reste calme 30 minutes, un petit modèle répond à vos questions à son sujet et en extrait les informations demandées. Rien n'est publié.",
+  "reviews_latest": "Dernières revues",
+  "reviews_no": "non",
+  "reviews_no_fields": "Pas encore de champs.",
+  "reviews_no_questions": "Pas encore de questions.",
+  "reviews_notify": "Me prévenir",
+  "reviews_question_placeholder": "A-t-il demandé un remboursement ?",
+  "reviews_questions": "Questions oui/non",
+  "reviews_questions_hint": "Chaque revue y répond. Activez « Me prévenir » pour être averti quand la réponse est oui.",
+  "reviews_title": "Revues de conversations",
+  "reviews_unclear": "pas clair",
+  "reviews_yes": "oui"
+}

@@ -1227,6 +1227,13 @@
           },
           "description": "What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins."
         },
+        "blockRules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the bot is never let do in `ask` mode: refused without a card, before the other two lists are read."
+        },
         "account": {
           "type": [
             "string",
@@ -1845,6 +1852,30 @@
               "format": "uint32",
               "minimum": 0
             },
+            "days": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "integer",
+                "format": "uint8",
+                "minimum": 0,
+                "maximum": 255
+              }
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "to": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "type": {
               "type": "string",
               "const": "interval"
@@ -1854,7 +1885,7 @@
             "type",
             "minutes"
           ],
-          "description": "Every this many minutes (5 at least) from the last run."
+          "description": "Every this many minutes (5 at least) from the last run. With `days`, only on those weekdays (0 = Sunday); with\n`from` and `to` (`HH:MM`), only between those local times, both included. A run that would fall outside waits\nfor the window to open."
         },
         {
           "type": "object",
@@ -2181,6 +2212,15 @@
             "null"
           ],
           "description": "Words the checked page must hold, without regard to case, for the run to go; none: only that it reads."
+        },
+        "checkAgainMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for\nup to an hour after the time, before the next time comes; none: the time is skipped."
         },
         "reportOnly": {
           "type": "boolean",
@@ -4130,6 +4170,17 @@
             "type": "string"
           },
           "description": "Replaces the bot's always-ask rules. The owner's alone.",
+          "default": null
+        },
+        "blockRules": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Replaces the bot's block rules. The owner's alone.",
           "default": null
         },
         "account": {
@@ -6386,6 +6437,14 @@
           },
           "description": "The skills the bots loaded, the most loaded first.",
           "default": []
+        },
+        "routines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoutineUsage"
+          },
+          "description": "What each routine's runs in these days cost, the costliest first.",
+          "default": []
         }
       },
       "required": [
@@ -6622,6 +6681,45 @@
         "bots"
       ],
       "description": "How often a skill was loaded in a usage report's days, and what its instructions are thought to have taken."
+    },
+    "RoutineUsage": {
+      "type": "object",
+      "properties": {
+        "routine": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Runs that started; skipped times are not counted."
+        },
+        "costUsd": {
+          "type": "number",
+          "format": "double"
+        },
+        "unpriced": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Turns of its runs whose cost no one knew."
+        }
+      },
+      "required": [
+        "routine",
+        "name",
+        "bot",
+        "runs",
+        "costUsd",
+        "unpriced"
+      ],
+      "description": "What one routine's runs cost in a usage report's days."
     },
     "MessageHits": {
       "type": "object",

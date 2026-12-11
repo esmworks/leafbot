@@ -1233,6 +1233,45 @@ async fn a_routine_checks_a_page_with_no_ai_before_it_runs_at_its_time() {
 }
 
 #[tokio::test]
+async fn a_routine_held_back_by_its_page_looks_again_a_little_later() {
+    use std::sync::atomic::Ordering;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (base, version) = site().await;
+    let body = json!({ "name": "Ön", "prompt": "Rapor yaz.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+                       "settings": { "checkUrl": format!("{base}/page"), "checkHolds": "sürüm 2", "checkAgainMinutes": 2 } });
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    assert_eq!(r.settings.check_again_minutes, Some(5), "held to five minutes at least");
+
+    let now = server::now_ms();
+    set_next(dir.path(), &r.id, now - 1000).await;
+    server::routines::tick(&s.app, now).await.unwrap();
+    let first = runs(&s, &r.id).await.into_iter().next().unwrap();
+    assert!(first.status == RunStatus::Skipped && first.reason.as_deref().unwrap().contains("It looks again at"), "{first:?}");
+    let again = routine(&s, &r.id).await.next_run_at.unwrap();
+    assert_eq!(again, now + 5 * 60_000);
+    // A second look that still finds the page lacking tells on the same line.
+    server::routines::tick(&s.app, again).await.unwrap();
+    let lines = runs(&s, &r.id).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let again = routine(&s, &r.id).await.next_run_at.unwrap();
+    assert_eq!(again, now + 10 * 60_000);
+
+    // The page holds by the second look: the time runs then, and the schedule goes on to its next day.
+    version.store(2, Ordering::SeqCst);
+    server::routines::tick(&s.app, again).await.unwrap();
+    let ran = runs(&s, &r.id).await.into_iter().find(|x| x.slot == Some(again)).unwrap();
+    assert_ne!(ran.status, RunStatus::Skipped, "{ran:?}");
+    let next = routine(&s, &r.id).await.next_run_at.unwrap();
+    assert_eq!(next % 86_400_000, 9 * 3_600_000);
+    s.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_routine_may_skip_a_time_when_its_bot_is_at_its_limit() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;

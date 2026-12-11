@@ -1,0 +1,14 @@
+{
+  "chat_marks_a_bot": "một bot",
+  "chat_marks_answered_by": "Câu trả lời từ",
+  "chat_marks_between": "{{from}} và {{to}}",
+  "chat_marks_came_from": "Tin nhắn từ",
+  "chat_marks_close": "Đóng cuộc trò chuyện",
+  "chat_marks_routine_created": "Đã tạo quy trình",
+  "chat_marks_routine_deleted": "Đã xóa quy trình",
+  "chat_marks_routine_stopped": "Quy trình bị tắt sau nhiều lần thất bại liên tiếp",
+  "chat_marks_routine_updated": "Đã cập nhật quy trình",
+  "chat_marks_run_done": "Quy trình đã chạy",
+  "chat_marks_run_going": "Đang chạy quy trình",
+  "chat_marks_sent_to": "Tin nhắn gửi đến"
+}

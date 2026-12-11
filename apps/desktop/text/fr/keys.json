@@ -1,0 +1,17 @@
+{
+  "keys_ask_create": "{{site}} veut ajouter votre clé de sécurité, sur l’ordinateur de {{bot}}.",
+  "keys_ask_get": "{{site}} veut vous connecter avec votre clé de sécurité, sur l’ordinateur de {{bot}}.",
+  "keys_ask_hint": "N’autorisez que si vous ou le bot vous connectez à ce site en ce moment.",
+  "keys_cancel": "Annuler",
+  "keys_deny": "Ne pas autoriser",
+  "keys_failed": "La demande de clé de sécurité de {{site}} n’a pas abouti : {{why}}",
+  "keys_more": "Autres demandes en attente : {{count}}",
+  "keys_ok": "Continuer",
+  "keys_pin": "Saisissez le code PIN de votre clé de sécurité.",
+  "keys_pin_label": "PIN",
+  "keys_pin_tries": "PIN incorrect. Essais restants : {{tries}}.",
+  "keys_pin_wrong": "PIN incorrect. Réessayez.",
+  "keys_title": "Clé de sécurité",
+  "keys_touch": "Branchez votre clé de sécurité et touchez-la.",
+  "keys_use": "Utiliser la clé"
+}

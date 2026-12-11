@@ -1,0 +1,22 @@
+{
+  "routine_health_cost": "Витрачено: {{cost}}",
+  "routine_health_cost_more": "Витрачено: щонайменше {{cost}} (ціна моделі невідома)",
+  "routine_settings_report_only": "Лише повідомляти",
+  "routine_settings_report_only_hint": "Її бот лише дивиться й звітує: крок, який щось змінив би, відхиляється.",
+  "routine_trial_advice": "Порада",
+  "routine_trial_advise": "Запропонувати покращення",
+  "routine_trial_advising": "Читаємо останні запуски…",
+  "routine_trial_close": "Закрити",
+  "routine_trial_failed": "Пробний запуск не завершився: {{why}}",
+  "routine_trial_hint": "Інструкції виконано один раз, нічого не роблячи: кожен крок, який щось змінив би, лише записано. Запуск не зафіксовано.",
+  "routine_trial_keep": "Інструкції можна залишити як є.",
+  "routine_trial_looked": "Переглянуто: {{what}}",
+  "routine_trial_no_changes": "Нічого б не змінилося.",
+  "routine_trial_open_chat": "Відкрити її чат",
+  "routine_trial_rehearse": "Репетиція",
+  "routine_trial_rehearsed": "Репетиція",
+  "routine_trial_rehearsing": "Репетиція…",
+  "routine_trial_take": "Використати ці інструкції",
+  "routine_trial_taken": "Пораду внесено до інструкцій; збережіть, щоб залишити її.",
+  "routine_trial_would": "Зробила б: {{what}}"
+}

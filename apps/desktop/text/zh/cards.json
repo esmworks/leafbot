@@ -6,6 +6,8 @@
   "cards_other": "写下其他回答",
   "cards_other_placeholder": "写下你的回答",
   "cards_refusal_words": "不 不用 不要 取消 跳过 拒绝 否",
+  "cards_review": "审核者：{{note}}",
+  "cards_reviewer": "审核者",
   "cards_save_file": "下载 {{name}}",
   "cards_secret_given": "已提供机密回答",
   "cards_secret_pending": "请在下方的输入框中写下回答；它不会保存为消息。",

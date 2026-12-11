@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "O e-mail para este endereço espera na caixa do bot até ele ler; sozinho não inicia nada. Um nome dado fica com este bot.",
+  "bot_mail_none": "Ainda sem endereço.",
+  "bot_mail_placeholder": "nome",
+  "bot_mail_title": "Endereço de e-mail",
+  "bot_mail_unread.one": "{{count}} não lido",
+  "bot_mail_unread.other": "{{count}} não lidos",
+  "mail_relay_copy": "Copiar",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Os bots recebem endereços sob um domínio seu. Um retransmissor que recebe o e-mail do domínio (como um worker de e-mail da Cloudflare) envia cada mensagem a este servidor com o segredo; e-mail para um nome que nenhum bot tem é descartado.",
+  "mail_relay_save": "Salvar",
+  "mail_relay_secret": "Segredo do retransmissor",
+  "mail_relay_secret_make": "Criar",
+  "mail_relay_secret_none": "Ainda não criado: nenhum e-mail é aceito.",
+  "mail_relay_secret_once": "Mostrado só agora: passe-o ao retransmissor como Authorization: Bearer <segredo>.",
+  "mail_relay_secret_renew": "Criar um novo",
+  "mail_relay_secret_set": "Definido. Criar um novo encerra o antigo na hora.",
+  "mail_relay_title": "Endereços de e-mail dos bots",
+  "mail_relay_url_hint": "O retransmissor envia aqui cada mensagem bruta, acrescentando ?to=<destinatário>."
+}

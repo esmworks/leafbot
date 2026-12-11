@@ -1,0 +1,14 @@
+{
+  "import_failed": "Import się nie powiódł",
+  "import_file_kind": "Kopia zapasowa Leaf Bot",
+  "import_hint": "Przenosi kopię zapasową wcześniejszej aplikacji Leaf Bot na ten serwer: boty, czaty, notatki, umiejętności, rutyny, zadania, aplikacje, tabele i panele. Kopię wykonasz w Ustawienia › Import i kopia zapasowa tamtej aplikacji. Rutyny trafiają wyłączone; to, czego nie da się przenieść, jest wymienione po zakończeniu importu.",
+  "import_no_file": "Nie wybrano kopii zapasowej",
+  "import_owner_only": "Tylko właściciel serwera importuje kopię zapasową Leaf Bot.",
+  "import_password": "Hasło kopii zapasowej",
+  "import_pick": "Wybierz kopię zapasową…",
+  "import_pick_failed": "Nie udało się wybrać pliku: {{why}}",
+  "import_report": "Co zrobił import",
+  "import_start": "Importuj",
+  "import_title": "Import z Leaf Bot",
+  "import_working": "Wysyłam kopię zapasową i importuję ją; przy dużej może to chwilę potrwać."
+}

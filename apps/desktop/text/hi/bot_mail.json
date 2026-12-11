@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "इस पते पर आया मेल बॉट के इनबॉक्स में पढ़े जाने तक रहता है; अपने आप कुछ शुरू नहीं करता। एक बार दिया गया नाम इसी बॉट का रहता है।",
+  "bot_mail_none": "अभी कोई पता नहीं।",
+  "bot_mail_placeholder": "नाम",
+  "bot_mail_title": "मेल पता",
+  "bot_mail_unread.one": "{{count}} अपठित",
+  "bot_mail_unread.other": "{{count}} अपठित",
+  "mail_relay_copy": "कॉपी करें",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "बॉट्स को आपके एक डोमेन के अंतर्गत पते मिलते हैं। डोमेन का मेल पाने वाला रिले (जैसे Cloudflare ईमेल worker) हर संदेश सीक्रेट के साथ इस सर्वर पर भेजता है; जिस नाम का कोई बॉट नहीं, उसका मेल छोड़ दिया जाता है।",
+  "mail_relay_save": "सहेजें",
+  "mail_relay_secret": "रिले सीक्रेट",
+  "mail_relay_secret_make": "बनाएँ",
+  "mail_relay_secret_none": "अभी नहीं बना: कोई मेल नहीं लिया जाता।",
+  "mail_relay_secret_once": "सिर्फ़ अभी दिख रहा है: इसे रिले को Authorization: Bearer <सीक्रेट> के रूप में दें।",
+  "mail_relay_secret_renew": "नया बनाएँ",
+  "mail_relay_secret_set": "सेट है। नया बनाने से पुराना तुरंत बंद हो जाता है।",
+  "mail_relay_title": "बॉट के मेल पते",
+  "mail_relay_url_hint": "रिले हर कच्चा संदेश यहाँ भेजता है, ?to=<प्राप्तकर्ता> जोड़कर।"
+}

@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "Bu adrese gelen posta, botun okuması için gelen kutusunda bekler; kendi başına hiçbir şey başlatmaz. Bir kez verilen ad bu botta kalır.",
+  "bot_mail_none": "Henüz adres yok.",
+  "bot_mail_placeholder": "ad",
+  "bot_mail_title": "E-posta adresi",
+  "bot_mail_unread.one": "{{count}} okunmamış",
+  "bot_mail_unread.other": "{{count}} okunmamış",
+  "mail_relay_copy": "Kopyala",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Botlar, sizin bir alan adınız altında adres alır. Alan adının postasını alan bir aktarıcı (örneğin bir Cloudflare e-posta worker'ı) her iletiyi sırla bu sunucuya gönderir; hiçbir botun almadığı bir ada gelen posta atılır.",
+  "mail_relay_save": "Kaydet",
+  "mail_relay_secret": "Aktarıcı sırrı",
+  "mail_relay_secret_make": "Yap",
+  "mail_relay_secret_none": "Henüz yapılmadı: hiç posta alınmıyor.",
+  "mail_relay_secret_once": "Yalnızca şimdi gösteriliyor: aktarıcıya Authorization: Bearer <sır> olarak verin.",
+  "mail_relay_secret_renew": "Yenisini yap",
+  "mail_relay_secret_set": "Ayarlı. Yenisini yapmak eskisini hemen durdurur.",
+  "mail_relay_title": "Bot e-posta adresleri",
+  "mail_relay_url_hint": "Aktarıcı her ham iletiyi buraya, sonuna ?to=<alıcı> ekleyerek gönderir."
+}

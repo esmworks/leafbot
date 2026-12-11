@@ -231,8 +231,10 @@ pub async fn record_in(app: &App, chat: &ChatRow, turn: &str, usage: &engine::Us
         let cost = m.cost_usd.or_else(|| app.prices.cost(&chat.engine, m));
         sqlx::query(
             "INSERT INTO turn_usage (turn, model, bot, person, engine, input_tokens, output_tokens, cache_read_tokens,
-                                     cache_write_tokens, cost_usd, at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                     cache_write_tokens, cost_usd, at, run, routine)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
+                     (SELECT t.run FROM routine_run_turns t WHERE t.turn = ?1 LIMIT 1),
+                     (SELECT r.routine FROM routine_run_turns t JOIN routine_runs r ON r.id = t.run WHERE t.turn = ?1 LIMIT 1))
              ON CONFLICT(turn, model) DO UPDATE SET
                  input_tokens = input_tokens + excluded.input_tokens,
                  output_tokens = output_tokens + excluded.output_tokens,
@@ -557,6 +559,7 @@ pub async fn report(app: &App, person: &str, everyone: bool, days: u32, bot: Opt
         today: today_spend,
         month: month_spend,
         skills,
+        routines: crate::usage_routines::by_routine(app, only, bot, since).await?,
     })
 }
 

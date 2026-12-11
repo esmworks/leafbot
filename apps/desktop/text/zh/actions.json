@@ -5,6 +5,7 @@
   "actions_delete": "删除",
   "actions_delete_title": "删除消息",
   "actions_delete_words": "从会话中删除这条消息？机器人已经读到的内容仍会保留。",
+  "actions_edit_waiting": "在机器人读取之前编辑",
   "actions_failed": "失败：{{error}}",
   "actions_fork": "从这里新建会话",
   "actions_go_pinned": "前往置顶消息：{{text}}",

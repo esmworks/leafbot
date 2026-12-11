@@ -1,0 +1,17 @@
+{
+  "keys_ask_create": "{{site}} quiere añadir tu llave de seguridad, en el ordenador de {{bot}}.",
+  "keys_ask_get": "{{site}} quiere iniciar sesión con tu llave de seguridad, en el ordenador de {{bot}}.",
+  "keys_ask_hint": "Permítelo solo si tú o el bot estáis iniciando sesión en este sitio ahora.",
+  "keys_cancel": "Cancelar",
+  "keys_deny": "No permitir",
+  "keys_failed": "La solicitud de llave de seguridad de {{site}} no se completó: {{why}}",
+  "keys_more": "Más solicitudes en espera: {{count}}",
+  "keys_ok": "Continuar",
+  "keys_pin": "Introduce el PIN de tu llave de seguridad.",
+  "keys_pin_label": "PIN",
+  "keys_pin_tries": "PIN incorrecto. Intentos restantes: {{tries}}.",
+  "keys_pin_wrong": "PIN incorrecto. Inténtalo de nuevo.",
+  "keys_title": "Llave de seguridad",
+  "keys_touch": "Conecta tu llave de seguridad y tócala.",
+  "keys_use": "Usar llave"
+}

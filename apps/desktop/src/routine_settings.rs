@@ -53,6 +53,9 @@ pub struct Draft {
     /// The page read first, with no AI, and the words it must hold.
     pub check: TextEdit,
     pub check_holds: TextEdit,
+    /// How many minutes later a time the page held back is looked at again; none skips it.
+    pub check_again: Option<u32>,
+    pub check_again_open: bool,
     /// What starts it besides its time.
     pub triggers: crate::routine_triggers::Draft,
     /// What an edit of a row that is gone writes into, so a late keystroke has somewhere to go.
@@ -80,6 +83,7 @@ impl Draft {
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
             check: TextEdit::new(s.check_url.as_deref().unwrap_or("")),
             check_holds: TextEdit::new(s.check_holds.as_deref().unwrap_or("")),
+            check_again: s.check_again_minutes,
             triggers: crate::routine_triggers::Draft::of(s),
             ..Default::default()
         }
@@ -128,6 +132,7 @@ impl Draft {
             on_startup: self.on_startup,
             model,
             watch_url,
+            check_again_minutes: self.check_again.filter(|_| check_url.is_some()),
             check_url,
             check_holds,
             report_only: self.report_only,
@@ -434,8 +439,45 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
             labelled(p, "set-check-holds", t!("routine_steps_check_holds"), None)
                 .child(input(p, "set-check-holds", t!("routine_steps_check_holds"), "", &d.check_holds, false, |s| &mut s.routine_page.set.check_holds)),
         );
+        out = out.child(check_again(p, d, popups));
     }
     out
+}
+
+/// The minutes a routine may wait to look at the page again, and none.
+const CHECK_AGAIN: [u32; 4] = [5, 10, 15, 30];
+
+fn check_again_label(minutes: Option<u32>) -> String {
+    match minutes {
+        None => t!("routine_check_again_never").into(),
+        Some(m) => t!("routine_check_again_every", minutes = m.to_string()),
+    }
+}
+
+/// What a time the page held back does: skipped, or looked at again a few minutes later for up to an hour.
+fn check_again(p: &Pal, d: &Draft, popups: &mut Vec<El>) -> El {
+    let mut choices: Vec<Option<u32>> = std::iter::once(None).chain(CHECK_AGAIN.into_iter().map(Some)).collect();
+    if d.check_again.is_some_and(|m| !CHECK_AGAIN.contains(&m)) {
+        choices.push(d.check_again);
+    }
+    let labels: Vec<String> = choices.iter().map(|c| check_again_label(*c)).collect();
+    let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let current = check_again_label(d.check_again);
+    let select = Select::new("set-check-again", &names)
+        .label(t!("routine_check_again"))
+        .current(Some(current.as_str()))
+        .appearance(SelectAppearance::Field)
+        .width(320.0)
+        .menu_width(320.0)
+        .open(d.check_again_open)
+        .on_toggle(|s: &mut Host| s.routine_page.set.check_again_open = !s.routine_page.set.check_again_open)
+        .on_close(|s: &mut Host| s.routine_page.set.check_again_open = false)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
+            let set = &mut s.routine_page.set;
+            set.check_again = choices.iter().copied().find(|c| check_again_label(*c) == chosen).flatten();
+            set.check_again_open = false;
+        });
+    labelled(p, "set-check-again-field", t!("routine_check_again"), Some(t!("routine_check_again_hint"))).child(select.build(ui::kit(p), popups))
 }
 
 /// "Girdiler": a name and a value on each line, and a run with these values.
@@ -688,6 +730,7 @@ mod tests {
             watch_url: Some("https://example.com/fiyat".into()),
             check_url: Some("https://example.com/stok".into()),
             check_holds: Some("var".into()),
+            check_again_minutes: Some(10),
             report_only: true,
             skip_at_limit: true,
             hook_secret: Some("whsec_abc".into()),

@@ -1,0 +1,14 @@
+{
+  "chat_marks_a_bot": "一个机器人",
+  "chat_marks_answered_by": "回答来自",
+  "chat_marks_between": "{{from}} 和 {{to}}",
+  "chat_marks_came_from": "消息来自",
+  "chat_marks_close": "关闭会话",
+  "chat_marks_routine_created": "例程已创建",
+  "chat_marks_routine_deleted": "例程已删除",
+  "chat_marks_routine_stopped": "例程因反复失败而关闭",
+  "chat_marks_routine_updated": "例程已更新",
+  "chat_marks_run_done": "例程已运行",
+  "chat_marks_run_going": "正在运行例程",
+  "chat_marks_sent_to": "消息发送给"
+}

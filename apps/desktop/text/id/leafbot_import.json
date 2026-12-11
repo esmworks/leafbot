@@ -1,0 +1,14 @@
+{
+  "import_failed": "Impor tidak berhasil",
+  "import_file_kind": "Cadangan Leaf Bot",
+  "import_hint": "Membawa cadangan aplikasi Leaf Bot sebelumnya ke server ini: bot, obrolan, catatan, keterampilan, rutin, tugas, aplikasi, tabel, dan dasbor. Buat cadangannya di Pengaturan › Impor dan cadangan pada aplikasi itu. Rutin masuk dalam keadaan mati; yang tidak bisa dibawa didaftar saat impor selesai.",
+  "import_no_file": "Belum ada cadangan yang dipilih",
+  "import_owner_only": "Hanya pemilik server yang mengimpor cadangan Leaf Bot.",
+  "import_password": "Kata sandi cadangan",
+  "import_pick": "Pilih cadangan…",
+  "import_pick_failed": "File tidak bisa dipilih: {{why}}",
+  "import_report": "Yang dilakukan impor",
+  "import_start": "Impor",
+  "import_title": "Impor dari Leaf Bot",
+  "import_working": "Mengirim cadangan dan mengimpornya; ini bisa memakan waktu untuk cadangan yang besar."
+}
