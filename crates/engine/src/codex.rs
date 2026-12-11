@@ -573,6 +573,12 @@ impl Codex {
         if self.tools.insert(id.clone()) {
             self.separate_next = true;
             self.queue.push_back(Event::ToolStarted { id: id.clone(), name });
+            if kind == "commandExecution" {
+                let command = item["command"].as_str().unwrap_or_default();
+                for (skill, path) in crate::skill_loads::in_command(command) {
+                    self.queue.push_back(Event::SkillLoaded { skill, path: Some(path) });
+                }
+            }
         }
         if done {
             let failed = matches!(item["status"].as_str(), Some("failed" | "declined"));

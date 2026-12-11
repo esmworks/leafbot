@@ -230,3 +230,26 @@ async fn a_bot_made_without_an_engine_starts_on_the_one_the_settings_choose_for_
     assert_eq!(plain.engine.as_deref(), Some("script"));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_skills_the_bots_load_are_counted_with_what_their_instructions_take() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let skill = server::project_dir::bot_dir(dir.path(), &bot).join(".claude").join("skills").join("pdf");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "x".repeat(400)).unwrap();
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "a", "read it loadskill:pdf").await;
+    feed.until_bot_message().await;
+    s.send(&chat, "b", "again loadskill:pdf").await;
+    feed.until_bot_message().await;
+    s.send(&chat, "c", "and loadskill:gone").await;
+    feed.until_bot_message().await;
+
+    let r: UsageReport = get(&s, "/api/usage?days=7", None).await;
+    let shown: Vec<(&str, u32, u64, u32)> = r.skills.iter().map(|u| (u.skill.as_str(), u.loads, u.tokens, u.bots)).collect();
+    assert_eq!(shown, [("pdf", 2, 200, 1), ("gone", 1, 0, 1)], "the most loaded first; a skill with no file takes no known tokens");
+    s.shutdown().await;
+}

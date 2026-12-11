@@ -131,10 +131,27 @@ pub fn section(s: &Host, p: &Pal) -> Vec<El> {
     if !r.models.is_empty() {
         out.push(by_model(p, r));
     }
+    if !r.skills.is_empty() {
+        out.push(by_skill(p, r));
+    }
     if r.everyone && !r.people.is_empty() {
         out.push(people(s, p, r));
     }
     out
+}
+
+/// The skills the bots loaded, the most loaded first, with what their instructions are thought to take.
+fn by_skill(p: &Pal, r: &UsageReport) -> El {
+    let most = r.skills.iter().map(|u| u.loads).max().unwrap_or(0).max(1);
+    let rows = r
+        .skills
+        .iter()
+        .map(|u| {
+            let detail = plural!("usage_skill_detail", u.bots, tokens = tokens(u.tokens));
+            trail_row(p, format!("usage-skill-{}", u.skill), None, u.skill.clone(), detail, plural!("usage_skill_loads", u.loads), u.loads as f32 / most as f32)
+        })
+        .collect();
+    card(p, "usage-skills", t!("usage_by_skill"), Some(t!("usage_by_skill_hint")), rows)
 }
 
 fn ranges(p: &Pal, days: u32) -> El {
@@ -262,6 +279,11 @@ fn card(p: &Pal, key: &str, title: &str, hint: Option<&str>, rows: Vec<El>) -> E
 
 /// A row with a share bar under its name: how much of the whole it took.
 fn share_row(p: &Pal, key: String, lead: Option<El>, name: String, detail: String, cost: f64, share: f32) -> El {
+    trail_row(p, key, lead, name, detail, dollars(cost), share)
+}
+
+/// A row with a share bar under its name and `trail` at its end.
+fn trail_row(p: &Pal, key: String, lead: Option<El>, name: String, detail: String, trail: String, share: f32) -> El {
     row()
         .key(key)
         .w_full()
@@ -280,7 +302,7 @@ fn share_row(p: &Pal, key: String, lead: Option<El>, name: String, detail: Strin
                 .child(text(detail).font(type_::LABEL).color(p.muted).truncate())
                 .child(row().key("share").w_full().h(4.0).radius(2.0).fill(p.layer3).child(el().key("share-fill").h(4.0).radius(2.0).fill(p.accent).w_frac(share))),
         )
-        .child(text(dollars(cost)).color(p.text))
+        .child(text(trail).color(p.text))
 }
 
 fn share(cost: f64, total: f64) -> f32 {

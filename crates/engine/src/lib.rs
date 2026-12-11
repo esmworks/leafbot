@@ -16,6 +16,7 @@ pub mod platform;
 pub mod safety;
 pub mod script;
 pub mod sign_in;
+pub mod skill_loads;
 pub mod trouble;
 
 use std::path::PathBuf;
@@ -32,6 +33,8 @@ pub enum Event {
     /// What the model says it does with a tool call it started ("Checking the disk space"), in its own words.
     ToolTitled { id: String, title: String },
     ToolEnded { id: String, failed: bool },
+    /// A step loaded a skill: by its name, with the `SKILL.md` it read when it names one.
+    SkillLoaded { skill: String, path: Option<String> },
     /// What the turn used, sent once just before it ends when the engine reports it.
     Usage(Usage),
     /// What the turn has used so far, all of it each time, from an engine that reports it as the turn goes (Claude,

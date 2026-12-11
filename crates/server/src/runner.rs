@@ -1129,6 +1129,7 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             let status = if *failed { ToolStatus::Failed } else { ToolStatus::Completed };
             app.hub.tool(chat, id, None, status).await
         }
+        Event::SkillLoaded { skill, path } => crate::usage::record_skill(app, row, skill, path.as_deref()).await,
         Event::Ended(end) => {
             // A turn tells only part of its account's plan; the rest is asked for when it is stale.
             if let Some(account) = account_now(app, row) {

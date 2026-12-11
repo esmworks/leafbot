@@ -195,6 +195,34 @@ pub async fn record(app: &App, chat: &ChatRow, usage: &engine::Usage) -> anyhow:
     record_in(app, chat, &turn, usage).await
 }
 
+/// A skill the chat's agent loaded, with the tokens its `SKILL.md` is thought to take: the file it read, or the one
+/// of that name in a skills folder of the folders the agent reaches.
+pub async fn record_skill(app: &App, chat: &ChatRow, skill: &str, path: Option<&str>) -> anyhow::Result<()> {
+    let roots = crate::project_dir::reachable(&app.config.data_dir, chat);
+    let short = skill.rsplit(':').next().unwrap_or(skill);
+    let mut candidates: Vec<std::path::PathBuf> = vec![];
+    if let Some(p) = path {
+        let p = std::path::Path::new(p);
+        if p.is_absolute() {
+            candidates.push(p.to_path_buf());
+        } else {
+            candidates.extend(roots.iter().map(|r| r.join(p)));
+        }
+    }
+    candidates.extend(roots.iter().map(|r| r.join(".claude").join("skills").join(short).join("SKILL.md")));
+    let tokens = candidates.iter().find_map(|c| std::fs::metadata(c).ok().filter(|m| m.is_file())).map(|m| m.len().div_ceil(4) as i64);
+    let mut w = app.hub.writer().await;
+    sqlx::query("INSERT INTO skill_loads (at, bot, person, skill, tokens) VALUES (?, ?, ?, ?, ?)")
+        .bind(crate::now_ms())
+        .bind(&chat.bot.id)
+        .bind(&chat.owner)
+        .bind(skill)
+        .bind(tokens)
+        .execute(&mut *w)
+        .await?;
+    Ok(())
+}
+
 /// Writes what was used for `turn` of `chat`, which may have ended since.
 pub async fn record_in(app: &App, chat: &ChatRow, turn: &str, usage: &engine::Usage) -> anyhow::Result<()> {
     let now = crate::now_ms();
@@ -497,6 +525,26 @@ pub async fn report(app: &App, person: &str, everyone: bool, days: u32, bot: Opt
         (own.today, own.month, vec![])
     };
 
+    let mut skills: HashMap<String, (protocol::SkillUse, std::collections::HashSet<String>)> = HashMap::new();
+    let loads = sqlx::query("SELECT skill, bot, tokens FROM skill_loads WHERE at >= ?1 AND (?2 IS NULL OR person = ?2) AND (?3 IS NULL OR bot = ?3)")
+        .bind(since)
+        .bind(only)
+        .bind(bot)
+        .fetch_all(&app.hub.read)
+        .await?;
+    for r in &loads {
+        let name: String = r.get(0);
+        let (u, bots_of) = skills.entry(name.clone()).or_insert_with(|| (protocol::SkillUse { skill: name, ..Default::default() }, Default::default()));
+        u.loads += 1;
+        u.tokens += r.get::<Option<i64>, _>(2).unwrap_or(0).max(0) as u64;
+        bots_of.insert(r.get::<String, _>(1));
+    }
+    let mut skills: Vec<protocol::SkillUse> = skills.into_values().map(|(mut u, b)| {
+        u.bots = b.len() as u32;
+        u
+    }).collect();
+    skills.sort_by(|a, b| b.loads.cmp(&a.loads).then(b.tokens.cmp(&a.tokens)).then(a.skill.cmp(&b.skill)));
+
     Ok(UsageReport {
         days,
         timezone,
@@ -508,6 +556,7 @@ pub async fn report(app: &App, person: &str, everyone: bool, days: u32, bot: Opt
         people,
         today: today_spend,
         month: month_spend,
+        skills,
     })
 }
 

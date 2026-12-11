@@ -126,6 +126,10 @@ impl Script {
             let models = vec![ModelUsage { model: "script".into(), output_tokens: 1, cost_usd: Some(usd), ..Default::default() }];
             self.queue.push_back(Event::Spent(Usage { models }));
         }
+        // `loadskill:<name>`: a step loaded that skill.
+        if let Some(name) = text.split_once("loadskill:").and_then(|(_, rest)| rest.split_whitespace().next()) {
+            self.queue.push_back(Event::SkillLoaded { skill: name.to_owned(), path: None });
+        }
         let step = permit(asked);
         let mark = step.is_some().then(|| {
             let name = step.as_ref().map(|r| r.tool.clone()).unwrap_or_default();
@@ -256,7 +260,7 @@ mod tests {
             match s.next_event().await.unwrap() {
                 Event::Text(t) => text.push_str(&t),
                 Event::ToolStarted { .. } => tools += 1,
-                Event::ToolEnded { .. } | Event::ToolTitled { .. } | Event::Thought(_) | Event::Spent(_) | Event::Trouble(_) | Event::Plan(_) | Event::Notice(_) => {}
+                Event::ToolEnded { .. } | Event::ToolTitled { .. } | Event::Thought(_) | Event::Spent(_) | Event::Trouble(_) | Event::Plan(_) | Event::Notice(_) | Event::SkillLoaded { .. } => {}
                 Event::Usage(u) => assert_eq!(u.models[0].cost_usd, Some(0.01)),
                 Event::Ended(end) => {
                     assert_eq!(end, End::Done);

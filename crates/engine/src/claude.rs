@@ -581,6 +581,7 @@ impl Parser {
                 let mut out = self.spending(v.get("message").unwrap_or(&Value::Null));
                 if top_level {
                     out.extend(tool_titles(&v));
+                    out.extend(skill_loads(&v));
                 }
                 out
             }
@@ -800,6 +801,23 @@ fn tool_titles(v: &Value) -> Vec<Output> {
             Some(Output::Event(Event::ToolTitled { id: id.into(), title: title.into() }))
         })
         .collect()
+}
+
+/// The skills the model's tool calls load: the Skill tool by name, a `SKILL.md` read or shown by a command.
+fn skill_loads(v: &Value) -> Vec<Output> {
+    let Some(blocks) = v.pointer("/message/content").and_then(Value::as_array) else { return vec![] };
+    let mut out = vec![];
+    for b in blocks.iter().filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use")) {
+        let input = b.get("input").unwrap_or(&Value::Null);
+        let found: Vec<(String, Option<String>)> = match b.get("name").and_then(Value::as_str) {
+            Some("Skill") => input.get("skill").and_then(Value::as_str).filter(|s| crate::skill_loads::valid(s)).map(|s| (s.to_owned(), None)).into_iter().collect(),
+            Some("Read") => input.get("file_path").and_then(Value::as_str).and_then(|p| crate::skill_loads::in_path(p).map(|s| (s, Some(p.to_owned())))).into_iter().collect(),
+            Some("Bash") => input.get("command").and_then(Value::as_str).map(crate::skill_loads::in_command).unwrap_or_default().into_iter().map(|(s, p)| (s, Some(p))).collect(),
+            _ => vec![],
+        };
+        out.extend(found.into_iter().map(|(skill, path)| Output::Event(Event::SkillLoaded { skill, path })));
+    }
+    out
 }
 
 fn tool_results(v: &Value) -> Vec<Output> {
@@ -1198,6 +1216,23 @@ mod tests {
         assert_eq!(s["filesystem"]["allowRead"], json!(["/data/workspaces/b", "/data/shared/p", "/home/me/.gitconfig"]));
         assert_eq!(s["filesystem"]["allowWrite"], json!(["/data/workspaces/b", "/data/shared/p"]));
         assert_eq!(s["filesystem"]["denyWrite"], json!([]));
+    }
+
+    #[test]
+    fn the_skills_a_step_loads_are_told() {
+        let v = json!({ "type": "assistant", "message": { "content": [
+            { "type": "tool_use", "id": "t1", "name": "Skill", "input": { "skill": "pdf" } },
+            { "type": "tool_use", "id": "t2", "name": "Read", "input": { "file_path": "/w/.claude/skills/xlsx/SKILL.md" } },
+            { "type": "tool_use", "id": "t3", "name": "Read", "input": { "file_path": "/w/notes.md" } },
+        ] } });
+        let loads: Vec<(String, Option<String>)> = skill_loads(&v)
+            .into_iter()
+            .filter_map(|o| match o {
+                Output::Event(Event::SkillLoaded { skill, path }) => Some((skill, path)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(loads, [("pdf".to_owned(), None), ("xlsx".to_owned(), Some("/w/.claude/skills/xlsx/SKILL.md".to_owned()))]);
     }
 
     #[test]

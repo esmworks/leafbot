@@ -3423,6 +3423,21 @@ pub struct UsageReport {
     /// Today and this month, with the server's limits for `everyone` and the person's own otherwise.
     pub today: Spend,
     pub month: Spend,
+    /// The skills the bots loaded, the most loaded first.
+    #[serde(default)]
+    pub skills: Vec<SkillUse>,
+}
+
+/// How often a skill was loaded in a usage report's days, and what its instructions are thought to have taken.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillUse {
+    pub skill: String,
+    pub loads: u32,
+    /// Its `SKILL.md`'s size over four, for each load whose file was found.
+    pub tokens: u64,
+    /// How many bots loaded it.
+    pub bots: u32,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]

@@ -49,5 +49,11 @@
   "usage_claude_advisor": "Claude advisor model",
   "usage_claude_advisor_hint": "fable, opus or sonnet. A Claude bot on another model family can consult this model while it works; it is billed at its own rates. Empty for none.",
   "usage_codezal_advisor": "Advisor model for codezal bots",
-  "usage_codezal_advisor_hint": "provider/model, for example openai/gpt-5. A bot on the codezal engine gets an advisor tool that asks this model, with the bot owner's key for the provider; it is billed at its own rates. Empty for none."
+  "usage_codezal_advisor_hint": "provider/model, for example openai/gpt-5. A bot on the codezal engine gets an advisor tool that asks this model, with the bot owner's key for the provider; it is billed at its own rates. Empty for none.",
+  "usage_by_skill": "Skills",
+  "usage_by_skill_hint": "How often the bots loaded each skill. The tokens are its instructions' size, an estimate; a skill whose file was not found counts none.",
+  "usage_skill_detail.one": "{{count}} bot · about {{tokens}} tokens",
+  "usage_skill_detail.other": "{{count}} bots · about {{tokens}} tokens",
+  "usage_skill_loads.one": "{{count}} load",
+  "usage_skill_loads.other": "{{count}} loads"
 }

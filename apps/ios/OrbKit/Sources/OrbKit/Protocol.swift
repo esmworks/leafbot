@@ -4121,8 +4121,10 @@ public struct UsageReport: Codable, Sendable, Equatable {
     /// Today and this month, with the server's limits for `everyone` and the person's own otherwise.
     public var today: Spend
     public var month: Spend
+    /// The skills the bots loaded, the most loaded first.
+    public var skills: [SkillUse]?
 
-    public init(days: UInt32, timezone: String, everyone: Bool, total: UsageTotal, bots: [BotUsage]? = nil, models: [ModelUse]? = nil, daily: [DayUsage]? = nil, people: [PersonUsage]? = nil, today: Spend, month: Spend) {
+    public init(days: UInt32, timezone: String, everyone: Bool, total: UsageTotal, bots: [BotUsage]? = nil, models: [ModelUse]? = nil, daily: [DayUsage]? = nil, people: [PersonUsage]? = nil, today: Spend, month: Spend, skills: [SkillUse]? = nil) {
         self.days = days
         self.timezone = timezone
         self.everyone = everyone
@@ -4133,6 +4135,7 @@ public struct UsageReport: Codable, Sendable, Equatable {
         self.people = people
         self.today = today
         self.month = month
+        self.skills = skills
     }
 }
 
@@ -4231,6 +4234,23 @@ public struct Spend: Codable, Sendable, Equatable {
     public init(costUsd: Double, limitUsd: Double? = nil) {
         self.costUsd = costUsd
         self.limitUsd = limitUsd
+    }
+}
+
+/// How often a skill was loaded in a usage report's days, and what its instructions are thought to have taken.
+public struct SkillUse: Codable, Sendable, Equatable {
+    public var skill: String
+    public var loads: UInt32
+    /// Its `SKILL.md`'s size over four, for each load whose file was found.
+    public var tokens: UInt64
+    /// How many bots loaded it.
+    public var bots: UInt32
+
+    public init(skill: String, loads: UInt32, tokens: UInt64, bots: UInt32) {
+        self.skill = skill
+        self.loads = loads
+        self.tokens = tokens
+        self.bots = bots
     }
 }
 

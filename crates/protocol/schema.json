@@ -6218,6 +6218,14 @@
         },
         "month": {
           "$ref": "#/$defs/Spend"
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SkillUse"
+          },
+          "description": "The skills the bots loaded, the most loaded first.",
+          "default": []
         }
       },
       "required": [
@@ -6422,6 +6430,38 @@
         "costUsd"
       ],
       "description": "What was spent in a period, and the limit on it if there is one."
+    },
+    "SkillUse": {
+      "type": "object",
+      "properties": {
+        "skill": {
+          "type": "string"
+        },
+        "loads": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "tokens": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Its `SKILL.md`'s size over four, for each load whose file was found."
+        },
+        "bots": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many bots loaded it."
+        }
+      },
+      "required": [
+        "skill",
+        "loads",
+        "tokens",
+        "bots"
+      ],
+      "description": "How often a skill was loaded in a usage report's days, and what its instructions are thought to have taken."
     },
     "MessageHits": {
       "type": "object",
