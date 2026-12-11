@@ -1,0 +1,93 @@
+import AVFoundation
+import SwiftUI
+
+/// A voice note recorded in a chat: AAC in an `.m4a` file, sent as `voice-<id>.m4a`, which the server takes as a
+/// voice note and gives the bot as the words said too.
+@MainActor @Observable
+final class VoiceNote {
+    /// The longest note: the server sends at most 24 MB to be written out, and AAC at this rate stays well under it.
+    static let longest: TimeInterval = 10 * 60
+
+    private(set) var recording = false
+    private(set) var started: Date?
+    private var recorder: AVAudioRecorder?
+    private var file: URL?
+
+    /// Starts recording, once the person allowed the microphone; what went wrong otherwise.
+    func start() async -> String? {
+        guard await AVAudioApplication.requestRecordPermission() else {
+            return String(localized: "Leaf Bot may not use the microphone. Allow it in Settings to send voice notes.")
+        }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP])
+            try session.setActive(true)
+            let url = FileManager.default.temporaryDirectory.appending(path: "voice-\(UUID().uuidString).m4a")
+            let settings: [String: Any] = [
+                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                AVSampleRateKey: 24_000,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderBitRateKey: 48_000,
+            ]
+            let recorder = try AVAudioRecorder(url: url, settings: settings)
+            guard recorder.record(forDuration: Self.longest) else { return String(localized: "The recording could not start.") }
+            self.recorder = recorder
+            file = url
+            started = Date()
+            recording = true
+            return nil
+        } catch {
+            return String(localized: "The recording could not start: \(error.localizedDescription)")
+        }
+    }
+
+    /// Stops recording and gives the note's name and bytes; none when it was too short to hold words.
+    func finish() -> (name: String, data: Data)? {
+        let length = recorder?.currentTime ?? 0
+        recorder?.stop()
+        defer { reset() }
+        guard length >= 0.5, let file, let data = try? Data(contentsOf: file) else { return nil }
+        return (file.lastPathComponent, data)
+    }
+
+    /// Stops recording and throws the note away.
+    func cancel() {
+        recorder?.stop()
+        reset()
+    }
+
+    private func reset() {
+        if let file { try? FileManager.default.removeItem(at: file) }
+        recorder = nil
+        file = nil
+        started = nil
+        recording = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+/// The strip that stands in for the composer's field while a note is recorded: how long it runs, and a way to throw
+/// it away. The send button sends it.
+struct RecordingStrip: View {
+    let started: Date
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button("Cancel", glyph: .x, action: cancel)
+                .labelStyle(.iconOnly)
+                .foregroundStyle(Palette.mutedText)
+                .frame(width: 36, height: 36)
+            Circle().fill(Palette.destructive).frame(width: 10, height: 10)
+            TimelineView(.periodic(from: started, by: 1)) { context in
+                let seconds = Int(context.date.timeIntervalSince(started))
+                Text(verbatim: String(format: "%d:%02d", seconds / 60, seconds % 60))
+                    .font(.system(size: 17).monospacedDigit())
+                    .foregroundStyle(Palette.foreground)
+            }
+            Text("Recording a voice note").font(.system(size: 15)).foregroundStyle(Palette.mutedText).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 7)
+    }
+}

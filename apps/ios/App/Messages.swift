@@ -34,19 +34,21 @@ struct MessageRow: View {
     @ViewBuilder var actions: some View {
         let words = plain(message.parts)
         if !words.isEmpty {
-            Button("Copy", glyph: .file) { UIPasteboard.general.string = words }
+            Button("Copy", glyph: .copy) { UIPasteboard.general.string = words }
         }
         if case .system = message.author {} else {
-            Button("Reply", glyph: .messageCircle) { reply(message) }
+            Button("Reply", glyph: .reply) { reply(message) }
         }
         if case .bot = message.author {
-            Menu("React") {
+            Menu {
                 ForEach(Self.reactions, id: \.self) { emoji in
                     Button(emoji) { act { try await api.react(message: message.id, emoji: emoji) } }
                 }
                 if message.reaction != nil {
                     Button("Remove reaction", glyph: .x) { act { try await api.react(message: message.id, emoji: nil) } }
                 }
+            } label: {
+                Label { Text("React") } icon: { Glyph.smilePlus.image() }
             }
         }
         if case .system = message.author {} else {

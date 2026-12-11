@@ -59,6 +59,7 @@ targets:
         # The `leafbot://` and `openrustbot://` links; the generated keys below are added to it.
         INFOPLIST_FILE: Info.plist
         INFOPLIST_KEY_NSCameraUsageDescription: "The camera reads the QR code that connects this phone to your server."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "The microphone records the voice notes you send your bots."
         # A server on the local network is often plain http.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your Leaf Bot server may be on this network."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

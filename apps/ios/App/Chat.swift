@@ -33,6 +33,7 @@ struct ChatView: View {
     @State private var draft = ""
     /// The message the next one answers.
     @State private var replying: ChatMessage?
+    @State private var voice = VoiceNote()
     @State private var error: String?
     @State private var files: [Picked] = []
     @State private var importing = false
@@ -519,7 +520,9 @@ struct ChatView: View {
                 .disabled(secretQuestion != nil)
             }
             Group {
-                if secretQuestion != nil {
+                if voice.recording, let started = voice.started {
+                    RecordingStrip(started: started) { voice.cancel() }
+                } else if secretQuestion != nil {
                     SecureField("Secret answer", text: $draft)
                 } else {
                     let prompt: LocalizedStringKey = store.openGroup == nil ? "Message" : "Message · choose a bot with @"
@@ -532,7 +535,15 @@ struct ChatView: View {
             .foregroundStyle(Palette.foreground)
             .padding(.horizontal, store.openGroup == nil ? 8 : 12)
             .padding(.vertical, 7)
-            if store.live != nil && !canSend {
+            if voice.recording {
+                Button { sendVoice() } label: {
+                    Glyph.arrowUp.image(22)
+                        .foregroundStyle(tintHex == nil ? Palette.onPrimary : .white)
+                        .frame(width: 36, height: 36)
+                        .background(tintHex.map { Color(hex: $0) } ?? Palette.primary, in: Circle())
+                }
+                .accessibilityLabel(Text("Send the voice note"))
+            } else if store.live != nil && !canSend {
                 Button {
                     if let chat = store.chat { run { try await api.stop(chat: chat) } }
                 } label: {
@@ -541,6 +552,17 @@ struct ChatView: View {
                         .background(Palette.muted, in: Circle())
                 }
                 .accessibilityLabel(Text("Stop"))
+            } else if !canSend && secretQuestion == nil && store.openGroup == nil {
+                // Nothing written: the button records a voice note, which the bot reads as the words said.
+                Button {
+                    Task { if let why = await voice.start() { error = why } }
+                } label: {
+                    Glyph.mic.image(22)
+                        .foregroundStyle(Palette.foreground)
+                        .frame(width: 36, height: 36)
+                        .background(Palette.muted, in: Circle())
+                }
+                .accessibilityLabel(Text("Record a voice note"))
             } else {
                 Button { send() } label: {
                     Glyph.arrowUp.image(22)
@@ -632,6 +654,13 @@ struct ChatView: View {
                 self.error = String(localized: "Could not send the message: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// Sends the voice note being recorded, as the message's one file.
+    func sendVoice() {
+        guard let note = voice.finish() else { return }
+        files.append(Picked(name: note.name, mime: "audio/mp4", data: note.data))
+        send()
     }
 
     func run(_ work: @escaping @Sendable () async throws -> Void) {

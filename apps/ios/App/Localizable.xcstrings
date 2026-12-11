@@ -65091,6 +65091,72 @@
           }
         }
       }
+    },
+    "Leaf Bot may not use the microphone. Allow it in Settings to send voice notes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leaf Bot mikrofonu kullanamıyor. Sesli not göndermek için Ayarlar'dan izin verin."
+          }
+        }
+      }
+    },
+    "The recording could not start." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıt başlatılamadı."
+          }
+        }
+      }
+    },
+    "The recording could not start: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıt başlatılamadı: %@"
+          }
+        }
+      }
+    },
+    "Recording a voice note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesli not kaydediliyor"
+          }
+        }
+      }
+    },
+    "Send the voice note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesli notu gönder"
+          }
+        }
+      }
+    },
+    "Record a voice note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesli not kaydet"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

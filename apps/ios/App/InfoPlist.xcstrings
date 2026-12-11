@@ -178,6 +178,17 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon, botunuza gönderdiğiniz sesli notları kaydeder."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

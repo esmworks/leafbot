@@ -24,6 +24,7 @@ enum Glyph: String, CaseIterable, Sendable {
     case circleX = "circle-x"
     case clock = "clock"
     case compass = "compass"
+    case copy = "copy"
     case externalLink = "external-link"
     case file = "file"
     case flag = "flag"
@@ -37,6 +38,7 @@ enum Glyph: String, CaseIterable, Sendable {
     case listTodo = "list-todo"
     case logOut = "log-out"
     case messageCircle = "message-circle"
+    case mic = "mic"
     case moveRight = "move-right"
     case panelRight = "panel-right"
     case pause = "pause"
@@ -46,6 +48,7 @@ enum Glyph: String, CaseIterable, Sendable {
     case play = "play"
     case plug = "plug"
     case plus = "plus"
+    case reply = "reply"
     case rotateCw = "rotate-cw"
     case scrollText = "scroll-text"
     case search = "search"
@@ -54,6 +57,7 @@ enum Glyph: String, CaseIterable, Sendable {
     case settings2 = "settings-2"
     case shieldCheck = "shield-check"
     case slidersHorizontal = "sliders-horizontal"
+    case smilePlus = "smile-plus"
     case sparkles = "sparkles"
     case square = "square"
     case squarePen = "square-pen"
@@ -92,6 +96,7 @@ enum Glyph: String, CaseIterable, Sendable {
         case .circleX: ["M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z", "m15 9-6 6", "m9 9 6 6"]
         case .clock: ["M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z", "M12 6v6l4 2"]
         case .compass: ["M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z", "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"]
+        case .copy: ["M10 8H20A2 2 0 0 1 22 10V20A2 2 0 0 1 20 22H10A2 2 0 0 1 8 20V10A2 2 0 0 1 10 8Z", "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"]
         case .externalLink: ["M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"]
         case .file: ["M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z", "M14 2v5a1 1 0 0 0 1 1h5"]
         case .flag: ["M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"]
@@ -105,6 +110,7 @@ enum Glyph: String, CaseIterable, Sendable {
         case .listTodo: ["M13 5h8", "M13 12h8", "M13 19h8", "m3 17 2 2 4-4", "M4 4H8A1 1 0 0 1 9 5V9A1 1 0 0 1 8 10H4A1 1 0 0 1 3 9V5A1 1 0 0 1 4 4Z"]
         case .logOut: ["m16 17 5-5-5-5", "M21 12H9", "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"]
         case .messageCircle: ["M7.9 20A9 9 0 1 0 4 16.1L2 22Z"]
+        case .mic: ["M12 19v3", "M19 10v2a7 7 0 0 1-14 0v-2", "M12 2H12A3 3 0 0 1 15 5V12A3 3 0 0 1 12 15H12A3 3 0 0 1 9 12V5A3 3 0 0 1 12 2Z"]
         case .moveRight: ["M18 8l4 4-4 4", "M2 12h20"]
         case .panelRight: ["M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3Z", "M15 3v18"]
         case .pause: ["M15 3H18A1 1 0 0 1 19 4V20A1 1 0 0 1 18 21H15A1 1 0 0 1 14 20V4A1 1 0 0 1 15 3Z", "M6 3H9A1 1 0 0 1 10 4V20A1 1 0 0 1 9 21H6A1 1 0 0 1 5 20V4A1 1 0 0 1 6 3Z"]
@@ -114,6 +120,7 @@ enum Glyph: String, CaseIterable, Sendable {
         case .play: ["M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"]
         case .plug: ["M12 22v-5", "M9 8V2", "M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"]
         case .plus: ["M5 12h14", "M12 5v14"]
+        case .reply: ["M20 18v-2a4 4 0 0 0-4-4H4", "m9 17-5-5 5-5"]
         case .rotateCw: ["M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8", "M21 3v5h-5"]
         case .scrollText: ["M15 12h-5", "M15 8h-5", "M19 17V5a2 2 0 0 0-2-2H4", "M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"]
         case .search: ["m21 21-4.34-4.34", "M3 11A8 8 0 1 0 19 11A8 8 0 1 0 3 11Z"]
@@ -122,6 +129,7 @@ enum Glyph: String, CaseIterable, Sendable {
         case .settings2: ["M14 17H5", "M19 7h-9", "M14 17A3 3 0 1 0 20 17A3 3 0 1 0 14 17Z", "M4 7A3 3 0 1 0 10 7A3 3 0 1 0 4 7Z"]
         case .shieldCheck: ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z", "m9 12 2 2 4-4"]
         case .slidersHorizontal: ["M10 5H3", "M12 19H3", "M14 3v4", "M16 17v4", "M21 12h-9", "M21 19h-5", "M21 5h-7", "M8 10v4", "M8 12H3"]
+        case .smilePlus: ["M13.267 2.08a10 10 0 108.653 8.653", "M15 10V9", "M16 5h6", "M16.472 15a6 6 0 01-8.943 0", "M19 2v6", "M9 10V9"]
         case .sparkles: ["M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z", "M20 2v4", "M22 4h-4", "M2 20A2 2 0 1 0 6 20A2 2 0 1 0 2 20Z"]
         case .square: ["M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3Z"]
         case .squarePen: ["M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", "M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"]
