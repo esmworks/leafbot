@@ -32,6 +32,22 @@ async fn site(seen: Seen) -> String {
     let app = axum::Router::new()
         .route("/", get(|| async { Html(CHECKOUT) }))
         .route("/by-get", get(|| async { Html(CHECKOUT.replace("method=\"post\"", "method=\"get\"")) }))
+        // A hosted checkout: the card fields are in a frame of the provider's own site (localhost, against the shop's
+        // 127.0.0.1).
+        .route(
+            "/hosted",
+            get(|| async {
+                Html(r#"<html><head><title>Hosted</title></head><body><h1>Hosted checkout</h1><iframe id="pay" style="width:420px;height:200px"></iframe>
+                        <script>document.getElementById('pay').src = 'http://localhost:' + location.port + '/provider';</script></body></html>"#)
+            }),
+        )
+        .route(
+            "/provider",
+            get(|| async {
+                Html(r#"<html><body><input autocomplete="cc-number" aria-label="Provider card number" oninput="document.getElementById('ends').textContent = 'Card ends ' + this.value.slice(-4)">
+                        <input autocomplete="cc-csc" aria-label="Provider code"><p id="ends"></p></body></html>"#)
+            }),
+        )
         .route(
         "/paid",
         axum::routing::post(move |axum::Form(form): axum::Form<HashMap<String, String>>| async move {
@@ -176,6 +192,16 @@ async fn a_bot_fills_the_persons_card_only_where_they_allowed_it_and_never_reads
     let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": number })).await.unwrap();
     assert!(!failed && said.contains("Filled"), "{said}");
     clean(&said);
+
+    // On a hosted checkout the card goes into the provider's frame, which the bot reads as part of the page without
+    // the number; no picture is taken while it shows there.
+    let (_, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/hosted") })).await.unwrap();
+    let (number, code) = (number_of(&page, "Provider card number"), number_of(&page, "Provider code"));
+    let (failed, said) = call(&s, &key, "browser_fill_card", json!({ "card": "4242", "number": number, "cvc": code })).await.unwrap();
+    assert!(!failed && said.contains("Filled") && said.contains("Card ends 4242") && said.contains("(in a frame of localhost)"), "{said}");
+    clean(&said);
+    let (failed, said) = call(&s, &key, "browser_screenshot", json!({})).await.unwrap();
+    assert!(failed && said.contains("in plain view"), "{said}");
 
     // A form that sends by GET would put the card in the address: nothing goes into it.
     let (_, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/by-get") })).await.unwrap();

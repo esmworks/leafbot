@@ -39,6 +39,7 @@ pub mod apps;
 pub mod db;
 pub mod db_seal;
 mod browser_exit;
+mod browser_frames;
 mod browser_profiles;
 mod browser_sync;
 mod exit_link;

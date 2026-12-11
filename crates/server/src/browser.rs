@@ -230,13 +230,21 @@ pub(crate) struct Session {
     /// The number the next element new to a page read is given. An element keeps its number while it stays, and a
     /// new one never takes a number given before, even on another page, so a number from an earlier read finds its
     /// own element or is told as gone, never pressing another one.
-    next_n: u64,
+    pub(crate) next_n: u64,
     /// The colours the page is asked for and whether it is asked for less motion (`browser_view`).
     pub(crate) media: (Option<String>, bool),
     /// What a drag the page began carries, caught to be dropped (`browser_drag`).
     pub(crate) dragged: Option<Value>,
     /// The address and text of the page as the bot was last given it, so a step after gives only what changed.
     pub(crate) seen: Option<(String, String)>,
+    /// The frames of the page's other sites the browser runs apart, by their DevTools session, with the session of
+    /// the frame around them (none for the tab) and whether their own frames are told too (`browser_frames`).
+    pub(crate) children: Vec<crate::browser_frames::Child>,
+    /// The elements the last read numbered inside a frame, by their number, with the frame (`browser_frames`); one
+    /// not here is of the page's own document.
+    pub(crate) placed: HashMap<u64, crate::browser_frames::Frame>,
+    /// The frame each handle to an element inside a frame came from, so a call on it goes there.
+    pub(crate) objects: HashMap<String, crate::browser_frames::Frame>,
 }
 
 /// The sessions made so far, to number the next.
@@ -272,6 +280,9 @@ impl Session {
             id: SESSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             world: None,
             next_n: 1,
+            children: vec![],
+            placed: HashMap::new(),
+            objects: HashMap::new(),
         }
     }
 
@@ -280,6 +291,7 @@ impl Session {
     /// front, and what it keeps goes to the computer's Downloads folder.
     async fn prepare(&mut self) -> anyhow::Result<()> {
         self.call("Page.enable", json!({})).await?;
+        crate::browser_frames::watch(self, None).await;
         if self.desktop() {
             let _ = self.call("Page.bringToFront", json!({})).await;
             let _ = self.call("Page.setDownloadBehavior", json!({ "behavior": "allow", "downloadPath": "/root/Downloads" })).await;
@@ -311,6 +323,9 @@ impl Session {
         self.loaded = false;
         self.chooser = None;
         self.world = None;
+        self.children.clear();
+        self.placed.clear();
+        self.objects.clear();
         self.target = target.to_owned();
         if let Some(strays) = self.strays.as_mut() {
             strays.drive(target);
@@ -326,6 +341,11 @@ impl Session {
     }
 
     fn note(&mut self, event: &Value) {
+        // A frame of another site speaks over the tab's connection with its own session: only its coming and going is
+        // the tab's business; its loads, navigations and requests are not the tab's.
+        if crate::browser_frames::note(self, event) {
+            return;
+        }
         if event["method"] == "Page.loadEventFired" {
             self.loaded = true;
         }
@@ -375,7 +395,8 @@ impl Session {
                     if v.get("id").is_none() {
                         self.note(&v);
                         if v.get("method").and_then(Value::as_str) == Some("Page.javascriptDialogOpening") {
-                            self.answer_dialog(v.get("params").unwrap_or(&Value::Null)).await?;
+                            let from = v.get("sessionId").and_then(Value::as_str).map(str::to_owned);
+                            self.answer_dialog(v.get("params").unwrap_or(&Value::Null), from).await?;
                         }
                     }
                     return Ok(Some(v));
@@ -388,7 +409,7 @@ impl Session {
     /// Answers a question the page asks at once: while it is open the page runs nothing, and every call waits on it.
     /// A note goes before an alert and a page being left; what asks yes or no is refused, unless the bot armed an
     /// answer first (`browser_dialog`), since a yes may delete or send something.
-    async fn answer_dialog(&mut self, params: &Value) -> anyhow::Result<()> {
+    async fn answer_dialog(&mut self, params: &Value, from: Option<String>) -> anyhow::Result<()> {
         let kind = params["type"].as_str().unwrap_or("alert").to_owned();
         let message: String = params["message"].as_str().unwrap_or("").chars().take(500).collect();
         let armed = self.dialog_answer.take();
@@ -403,7 +424,11 @@ impl Session {
             o.insert("promptText".to_owned(), json!(t));
         }
         self.next_id += 1;
-        let msg = json!({ "id": self.next_id, "method": "Page.handleJavaScriptDialog", "params": params }).to_string();
+        let mut msg = json!({ "id": self.next_id, "method": "Page.handleJavaScriptDialog", "params": params });
+        if let (Some(from), Some(o)) = (from, msg.as_object_mut()) {
+            o.insert("sessionId".to_owned(), json!(from));
+        }
+        let msg = msg.to_string();
         if self.ws.send(Message::Text(msg.into())).await.is_err() {
             self.broken = true;
             bail!("The browser closed the connection.");
@@ -423,9 +448,20 @@ impl Session {
     }
 
     pub(crate) async fn call(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
+        // A call on an element of a frame the browser runs apart goes to that frame's session, where its handle is.
+        let session = params.get("objectId").and_then(Value::as_str).and_then(|o| self.objects.get(o)).and_then(|f| f.session.clone());
+        self.call_in(session.as_deref(), method, params).await
+    }
+
+    /// [`Session::call`] in the session of a frame the browser runs apart; none is the tab's own.
+    pub(crate) async fn call_in(&mut self, session: Option<&str>, method: &str, params: Value) -> anyhow::Result<Value> {
         self.next_id += 1;
         let id = self.next_id;
-        let msg = json!({ "id": id, "method": method, "params": params }).to_string();
+        let mut msg = json!({ "id": id, "method": method, "params": params });
+        if let (Some(session), Some(o)) = (session, msg.as_object_mut()) {
+            o.insert("sessionId".to_owned(), json!(session));
+        }
+        let msg = msg.to_string();
         if self.ws.send(Message::Text(msg.into())).await.is_err() {
             self.broken = true;
             bail!("The browser closed the connection.");
@@ -480,9 +516,48 @@ impl Session {
         bail!("The page's world for the server's scripts could not be had.")
     }
 
+    /// [`Session::evaluate`] in `frame`'s document, in the server's own world there; none is the tab's own document.
+    /// A handle it gives is kept as the frame's, so calls on it go there (see [`Session::call`]).
+    pub(crate) async fn evaluate_in(&mut self, frame: Option<&crate::browser_frames::Frame>, params: Value) -> anyhow::Result<Value> {
+        let Some(frame) = frame else { return self.evaluate(params).await };
+        let session = frame.session.clone();
+        // The same name in the same document gives the same world, so nothing of it is kept here.
+        let made = self.call_in(session.as_deref(), "Page.createIsolatedWorld", json!({ "frameId": frame.id, "worldName": "orb" })).await?;
+        let world = made.get("executionContextId").and_then(Value::as_i64).context("The frame gave no world for the server's scripts.")?;
+        let mut params = params;
+        if let Some(o) = params.as_object_mut() {
+            o.insert("contextId".to_owned(), json!(world));
+        }
+        let r = self.call_in(session.as_deref(), "Runtime.evaluate", params).await?;
+        if let Some(object) = r.pointer("/result/objectId").and_then(Value::as_str) {
+            self.objects.insert(object.to_owned(), frame.clone());
+        }
+        Ok(r)
+    }
+
+    /// [`Session::evaluate`] where element `n` of the last read is: in its frame, or in the tab's own document. A
+    /// frame gone since tells the element as gone.
+    pub(crate) async fn evaluate_at(&mut self, n: u64, params: Value) -> anyhow::Result<Value> {
+        let frame = self.placed.get(&n).cloned();
+        let done = self.evaluate_in(frame.as_ref(), params).await;
+        if frame.is_some() { done.with_context(|| gone(n)) } else { done }
+    }
+
     /// Runs `expression` in the page and gives what it returns as text.
     pub(crate) async fn eval(&mut self, expression: &str) -> anyhow::Result<String> {
-        let r = self.evaluate(json!({ "expression": expression, "returnByValue": true, "awaitPromise": true })).await?;
+        self.eval_in(None, expression).await
+    }
+
+    /// [`Session::eval`] where element `n` of the last read is (see [`Session::evaluate_at`]).
+    pub(crate) async fn eval_at(&mut self, n: u64, expression: &str) -> anyhow::Result<String> {
+        let frame = self.placed.get(&n).cloned();
+        let done = self.eval_in(frame.as_ref(), expression).await;
+        if frame.is_some() { done.with_context(|| gone(n)) } else { done }
+    }
+
+    /// [`Session::eval`] in `frame`'s document; none is the tab's own.
+    pub(crate) async fn eval_in(&mut self, frame: Option<&crate::browser_frames::Frame>, expression: &str) -> anyhow::Result<String> {
+        let r = self.evaluate_in(frame, json!({ "expression": expression, "returnByValue": true, "awaitPromise": true })).await?;
         if let Some(e) = r.get("exceptionDetails") {
             bail!("The page script failed: {}", e.pointer("/exception/description").and_then(Value::as_str).or(e.get("text").and_then(Value::as_str)).unwrap_or("error"));
         }
@@ -629,6 +704,9 @@ async fn launch(app: &App, bot: &str) -> anyhow::Result<Session> {
         command.arg("--headless");
     }
     command.args(["--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--mute-audio", "--hide-scrollbars", "--remote-debugging-port=0"]);
+    // A frame of another site runs apart from the page, as in every desktop Chrome: a site's frame cannot reach into
+    // another's memory, and a page's frames are reached the same way whichever browser was found (`browser_frames`).
+    command.arg("--site-per-process");
     command.args([
         // Without it a driven browser reports navigator.webdriver = true, which bot guards (Akamai, Cloudflare and the
         // like) read as a program and answer by refusing the page.
@@ -1064,13 +1142,18 @@ pub(crate) async fn page(s: &mut Session, loaded: bool) -> anyhow::Result<String
 }
 
 async fn read_page(s: &mut Session) -> anyhow::Result<Value> {
-    let script = READ.replace("MAX", &ELEMENTS_MAX.to_string()).replace("CARD_FIELD_JS", CARD_FIELD).replace("BASE", &s.next_n.to_string());
-    let raw = s.eval(&script).await?;
-    let read: Value = serde_json::from_str(&raw).context("The page could not be read.")?;
+    let raw = s.eval(&reader(s.next_n, ELEMENTS_MAX)).await?;
+    let mut read: Value = serde_json::from_str(&raw).context("The page could not be read.")?;
     if let Some(next) = read.get("next").and_then(Value::as_u64) {
         s.next_n = s.next_n.max(next);
     }
+    crate::browser_frames::read_into(s, &mut read).await;
     Ok(read)
+}
+
+/// The page reader for one document, numbering at most `max` elements, new ones from `base` on.
+pub(crate) fn reader(base: u64, max: usize) -> String {
+    READ.replace("MAX", &max.to_string()).replace("CARD_FIELD_JS", CARD_FIELD).replace("BASE", &base.to_string())
 }
 
 /// The heading of a page's text as the bot is given it.
@@ -1155,6 +1238,9 @@ fn render(read: &Value) -> String {
         }
         if let Some(h) = e["href"].as_str() {
             out.push_str(&format!(" -> {h}"));
+        }
+        if let Some(site) = e["frame"].as_str() {
+            out.push_str(&format!(" (in a frame of {site})"));
         }
     }
     out

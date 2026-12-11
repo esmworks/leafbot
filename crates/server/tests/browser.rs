@@ -222,6 +222,32 @@ async fn site() -> String {
         .route("/private", get(|| async { (axum::http::StatusCode::UNAUTHORIZED, [("www-authenticate", "Basic realm=\"admin\"")], "Sign in first") }))
         .route("/files", get(|| async { Html(r#"<html><head><title>Files</title></head><body><a href="/report.csv">Report</a></body></html>"#) }))
         .route("/report.csv", get(|| async { ([("content-type", "text/csv"), ("content-disposition", "attachment; filename=\"report.csv\"")], "a,b\n1,2\n") }))
+        // A checkout with its card fields in a frame of another site (localhost, against the page's 127.0.0.1), a
+        // frame of its own, and a frame a person cannot see.
+        .route(
+            "/framed",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Framed</title></head><body><h1>Checkout</h1>
+                       <iframe id="pay" style="width:420px;height:220px;border:4px solid #ccc;padding:6px"></iframe>
+                       <iframe src="/own-frame" style="width:300px;height:120px"></iframe>
+                       <iframe src="/hidden-frame" style="width:300px;height:120px;visibility:hidden"></iframe>
+                       <script>document.getElementById('pay').src = 'http://localhost:' + location.port + '/pay-frame';</script></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/pay-frame",
+            get(|| async {
+                Html(
+                    r#"<html><body><p>Pay frame words</p><input autocomplete="cc-number" aria-label="Card number">
+                       <input id="zip" aria-label="Postal code"><button onclick="document.getElementById('said').textContent = 'Card checked ' + document.getElementById('zip').value">Check card</button>
+                       <p id="said"></p></body></html>"#,
+                )
+            }),
+        )
+        .route("/own-frame", get(|| async { Html(r#"<html><body><p>Own frame words</p><button onclick="this.textContent = 'Confirmed'">Confirm</button></body></html>"#) }))
+        .route("/hidden-frame", get(|| async { Html("<html><body><p>Hidden frame words</p><button>Hidden button</button></body></html>") }))
         .route("/opens", get(|| async { Html(r#"<html><head><title>Opens</title></head><body><button onclick="window.open('/second')">Open window</button></body></html>"#) }))
         .route("/opener", get(|| async { Html(r#"<html><head><title>Opener</title></head><body><button onclick="window.open('/beacon')">Open window</button></body></html>"#) }))
         .route(
@@ -492,6 +518,36 @@ async fn pages_are_read_without_a_browser_only_on_the_desktop_apps_server_and_ne
     }
     assert!(local.app.browsers.pids().await.is_empty(), "no browser was started for it");
     local.shutdown().await;
+}
+
+/// Card fields of a payment provider sit in a frame of its own site: the bot reads the frames a person sees with the
+/// page, writes in one and presses in another, and never reads a frame kept out of sight.
+#[tokio::test]
+async fn the_bot_works_the_frames_a_person_sees_on_a_page_whatever_their_site() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/framed") })).await;
+    assert!(!failed, "{page}");
+    assert!(page.contains("[In a frame of localhost]\nPay frame words") && page.contains("Own frame words"), "{page}");
+    assert!(!page.contains("Hidden frame words") && !page.contains("Hidden button"), "a frame out of sight is not read: {page}");
+    assert!(page.lines().any(|l| l.contains("\"Card number\"") && l.contains("(in a frame of localhost)")), "{page}");
+
+    let (failed, page) = call(&s, &key, "browser_type", json!({ "n": number_of(&page, "Postal code"), "text": "10115" })).await;
+    assert!(!failed, "{page}");
+    let (failed, page) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Check card") })).await;
+    assert!(!failed, "{page}");
+    assert!(page.contains("Card checked 10115"), "the press landed in the frame of another site: {page}");
+    let (failed, page) = call(&s, &key, "browser_click", json!({ "target": "Confirm" })).await;
+    assert!(!failed, "{page}");
+    assert!(page.contains("Confirmed"), "the press landed in the page's own frame: {page}");
+    s.shutdown().await;
 }
 
 #[tokio::test]

@@ -394,7 +394,7 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
                     "[...document.querySelectorAll('input')].some(e => e.value && (e.type === 'password' || {}(e)))",
                     crate::browser::CARD_FIELD
                 );
-                if s.eval(&secret).await? == "true" {
+                if crate::browser_frames::eval_everywhere(s, &secret).await?.iter().any(|v| v == "true") {
                     bail!("browser_evaluate is turned off while a password or card number is on the page.");
                 }
                 let value = s
@@ -470,20 +470,21 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
 /// Brings element `n` into view and gives the middle of it, where the pointer is put; none for one drawn without a
 /// size. A press aims with `browser_press::aim` instead, which also makes sure nothing lies over the point.
 pub(crate) async fn locate(s: &mut Session, n: u64) -> anyhow::Result<Option<(f64, f64)>> {
-    let found = s.eval(&script(&format!("const e = find({n}); if (!e) return ''; e.scrollIntoView({{ block: 'center', inline: 'center' }}); if (e.tagName === 'A') e.removeAttribute('target'); const r = e.getBoundingClientRect(); return JSON.stringify({{ x: r.left + r.width / 2, y: r.top + r.height / 2, empty: r.width === 0 || r.height === 0 }});"))).await?;
+    let found = s.eval_at(n, &script(&format!("const e = find({n}); if (!e) return ''; e.scrollIntoView({{ block: 'center', inline: 'center' }}); if (e.tagName === 'A') e.removeAttribute('target'); const r = e.getBoundingClientRect(); return JSON.stringify({{ x: r.left + r.width / 2, y: r.top + r.height / 2, empty: r.width === 0 || r.height === 0 }});"))).await?;
     if found.is_empty() {
         bail!("{}", gone(n));
     }
     let at: Value = serde_json::from_str(&found)?;
+    let (dx, dy) = crate::browser_frames::offset(s, n);
     let coordinate = |key: &str| at.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-    Ok((at.get("empty") != Some(&Value::Bool(true))).then(|| (coordinate("x"), coordinate("y"))))
+    Ok((at.get("empty") != Some(&Value::Bool(true))).then(|| (coordinate("x") + dx, coordinate("y") + dy)))
 }
 
 /// Gets field `n` ready to be written in: in view, focused, what it holds selected. A select is set to the option
 /// like `text` here; true when the words are still to be typed.
 pub(crate) async fn prepare_field(s: &mut Session, n: u64, text: &str) -> anyhow::Result<bool> {
     let quoted = serde_json::to_string(text)?;
-    let prepared = s.eval(&script(&format!("const e = find({n}); if (!e) return 'gone'; e.scrollIntoView({{ block: 'center', inline: 'center' }}); e.focus(); const t = {quoted};
+    let prepared = s.eval_at(n, &script(&format!("const e = find({n}); if (!e) return 'gone'; e.scrollIntoView({{ block: 'center', inline: 'center' }}); e.focus(); const t = {quoted};
         if (e.tagName === 'SELECT') {{ const all = [...e.options]; const exact = all.filter(o => o.text.trim() === t || o.value === t); const like = all.filter(o => o.text.toLowerCase().includes(t.toLowerCase())); const o = exact[0] || (like.length === 1 ? like[0] : null); if (!o) return like.length > 1 ? 'many:' + JSON.stringify(like.slice(0, 8).map(o => o.text.trim())) : 'nooption'; if (o.disabled) return 'disabled'; e.value = o.value; e.dispatchEvent(new Event('input', {{ bubbles: true }})); e.dispatchEvent(new Event('change', {{ bubbles: true }})); return 'done'; }}
         if (e.type === 'checkbox' || e.type === 'radio' || e.type === 'button' || e.type === 'submit') return 'notfield';
         if (typeof e.select === 'function') e.select(); else if (e.isContentEditable) document.execCommand('selectAll');
@@ -557,26 +558,34 @@ pub(crate) fn target_schema() -> Value {
 /// named so exactly.
 pub(crate) async fn by_words(s: &mut Session, words: &str) -> anyhow::Result<u64> {
     let quoted = serde_json::to_string(&words.trim().to_lowercase())?;
-    let found = s
-        .eval(&format!(
+    let finder = format!(
             "(() => {{ const all = globalThis.orbNumbered || []; const w = {quoted}; const clean = t => (t || '').replace(/\\s+/g, ' ').trim();
                const words = e => clean(e.getAttribute('aria-label') || e.innerText || e.value || e.placeholder || e.title || (e.labels && e.labels[0] ? e.labels[0].innerText : ''));
                const rows = all.map((e, n) => e && e.isConnected ? [n, words(e)] : null).filter(Boolean);
                const exact = rows.filter(([, t]) => t.toLowerCase() === w); const like = rows.filter(([, t]) => t.toLowerCase().includes(w));
-               return JSON.stringify({{ read: all.length > 0, hits: exact.length ? exact : like }}); }})()"
-        ))
-        .await?;
-    let found: Value = serde_json::from_str(&found)?;
+               return JSON.stringify({{ read: all.length > 0, exact: exact.length > 0, hits: exact.length ? exact : like }}); }})()"
+        );
+    // The page's own elements and those of each frame the last read numbered are looked through alike; an exact
+    // match anywhere goes before one that only holds the words.
+    let mut found = vec![s.eval(&finder).await?];
+    for frame in crate::browser_frames::read(s) {
+        if let Ok(v) = s.eval_in(Some(&frame), &finder).await {
+            found.push(v);
+        }
+    }
+    let found: Vec<Value> = found.iter().filter_map(|f| serde_json::from_str(f).ok()).collect();
+    let read = found.iter().any(|f| f.get("read") == Some(&Value::Bool(true)));
+    let exact = found.iter().any(|f| f.get("exact") == Some(&Value::Bool(true)));
     let hits: Vec<(u64, String)> = found
-        .get("hits")
-        .and_then(Value::as_array)
-        .into_iter()
+        .iter()
+        .filter(|f| !exact || f.get("exact") == Some(&Value::Bool(true)))
+        .filter_map(|f| f.get("hits").and_then(Value::as_array))
         .flatten()
         .filter_map(|h| Some((h.get(0)?.as_u64()?, h.get(1)?.as_str()?.to_owned())))
         .collect();
     match hits.as_slice() {
         [(n, _)] => Ok(*n),
-        [] if found.get("read") != Some(&Value::Bool(true)) => bail!("Read the page with browser_read first; elements are found among those it numbered."),
+        [] if !read => bail!("Read the page with browser_read first; elements are found among those it numbered."),
         [] => bail!("No element of the last read has the words {words:?}; call browser_read for the current ones."),
         many => {
             let list: Vec<String> = many.iter().take(8).map(|(n, t)| format!("{n} ({})", t.chars().take(60).collect::<String>())).collect();
@@ -592,17 +601,26 @@ pub(crate) fn gone(n: u64) -> String {
 /// Whether the page shows a hidden value where a picture would catch it: in its text or in a field that does not
 /// cover what it holds. The values are compared here, so they never go into the page.
 async fn shows_hidden(s: &mut Session, hidden: &[String]) -> anyhow::Result<bool> {
-    // A card's number or security code in a field that does not cover it, whoever typed it.
-    let card = s.eval(&format!("[...document.querySelectorAll('input')].some(e => e.type !== 'password' && e.value && {}(e))", crate::browser::CARD_FIELD)).await?;
-    if card == "true" {
+    // A card's number or security code in a field that does not cover it, whoever typed it, in the page or in a frame
+    // a person sees there (a payment provider's card fields are in one).
+    let card = crate::browser_frames::eval_everywhere(s, &format!("[...document.querySelectorAll('input')].some(e => e.type !== 'password' && e.value && {}(e))", crate::browser::CARD_FIELD)).await?;
+    if card.iter().any(|c| c == "true") {
         return Ok(true);
     }
     if hidden.is_empty() {
         return Ok(false);
     }
-    let shown = s.eval("JSON.stringify([document.body ? document.body.innerText : '', ...[...document.querySelectorAll('input, textarea')].filter(e => e.type !== 'password').map(e => e.value)])").await?;
-    let shown: Vec<String> = serde_json::from_str(&shown).unwrap_or_default();
-    let fields = shown.get(1..).unwrap_or_default();
+    let each = crate::browser_frames::eval_everywhere(s, "JSON.stringify([document.body ? document.body.innerText : '', ...[...document.querySelectorAll('input, textarea')].filter(e => e.type !== 'password').map(e => e.value)])").await?;
+    let mut shown: Vec<String> = vec![];
+    let mut fields: Vec<String> = vec![];
+    for one in each {
+        let mut one: Vec<String> = serde_json::from_str(&one).unwrap_or_default();
+        if !one.is_empty() {
+            fields.extend(one.split_off(1));
+            shown.extend(one);
+        }
+    }
+    shown.extend(fields.iter().cloned());
     Ok(hidden.iter().any(|v| {
         if v.chars().count() < 4 {
             fields.iter().any(|f| f.trim() == v)

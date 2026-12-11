@@ -19,7 +19,7 @@ const TRIES: usize = 3;
 /// a press would pass through to what holds it, which is pressed by its script instead. A link is kept to this tab.
 /// Fails, naming it, when something else covers every such point.
 pub(crate) async fn aim(s: &mut Session, n: u64) -> anyhow::Result<Option<(f64, f64)>> {
-    let found = s.eval(&script(&AIM.replace("find(N)", &format!("find({n})")))).await?;
+    let found = s.eval_at(n, &script(&AIM.replace("find(N)", &format!("find({n})")))).await?;
     if found == "gone" || found.is_empty() {
         bail!("{}", gone(n));
     }
@@ -27,8 +27,10 @@ pub(crate) async fn aim(s: &mut Session, n: u64) -> anyhow::Result<Option<(f64, 
     if let Some(cover) = at.get("cover").and_then(Value::as_str) {
         bail!("{}", covered(n, cover));
     }
+    // An element inside a frame is pressed at its place in the tab's window.
+    let (dx, dy) = crate::browser_frames::offset(s, n);
     let coordinate = |key: &str| at.get(key).and_then(Value::as_f64);
-    Ok(coordinate("x").zip(coordinate("y")))
+    Ok(coordinate("x").zip(coordinate("y")).map(|(x, y)| (x + dx, y + dy)))
 }
 
 /// Presses element `n` at `at`, where [`aim`] found it. A press that reached something else did nothing; it is aimed
@@ -87,10 +89,10 @@ pub(crate) async fn click(s: &mut Session, n: u64, at: Option<(f64, f64)>, how: 
         let Some((x, y)) = at else {
             // Drawn without a size: only a plain click can be given, from the page's side.
             anyhow::ensure!(how.plain(), "Element {n} has no size on the page, so it can only be clicked plainly.");
-            s.eval(&script(&format!("const e = find({n}); if (e) e.click();"))).await?;
+            s.eval_at(n, &script(&format!("const e = find({n}); if (e) e.click();"))).await?;
             return Ok(());
         };
-        let watching = s.eval(&script(&WATCH.replace("find(N)", &format!("find({n})")))).await?;
+        let watching = s.eval_at(n, &script(&WATCH.replace("find(N)", &format!("find({n})")))).await?;
         if watching == "gone" {
             bail!("{}", gone(n));
         }

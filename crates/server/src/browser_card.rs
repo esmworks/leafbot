@@ -4,12 +4,13 @@
 //! or its words; anything else is refused. The bot never reads the number or the security code: they are hidden from
 //! what it reads of the page and kept out of pictures of it.
 //!
-//! Only fields of the page itself are reached. A payment provider's fields in a frame of its own site (most hosted
-//! checkouts) are not numbered by the page reader, so the bot leaves those to the person.
+//! A payment provider's fields in a frame of its own site (most hosted checkouts) are numbered by the page reader with
+//! the page's (`browser_frames`) and filled alike, once the browser says the frame is on https; the person's yes is
+//! for the shop's site, where the frame is.
 
 use crate::App;
 use crate::browser::{Session, with_page};
-use crate::browser_login::{bot_name, finish, here, numbered, secure, type_into};
+use crate::browser_login::{bot_name, finish, here, numbered, secure, type_into_provider};
 use crate::cards::{self, Allowed};
 use crate::mcp::{Caller, Tool};
 use crate::payment_cards::{self, Open, expired, name_of};
@@ -37,9 +38,9 @@ pub fn tools() -> Vec<Tool> {
             description: "Fill one of the person's payment cards, kept in their vault, into the checkout form of the page you are on: read \
                           the page, then give the number of each card field. The server types the card; you never see its number or \
                           security code. The first time on a site the person is asked on a card (this once, or from now on). Only while \
-                          the person reads this chat, on https, and only into fields of the page itself: card fields inside a payment \
-                          provider's frame are not on your page, so ask the person to type the card there. Never press pay or place an \
-                          order without the person's yes in this chat.",
+                          the person reads this chat, and on https: card fields inside a payment provider's frame are read and numbered \
+                          with the page (marked \"in a frame of\" its site) and filled alike. Never press pay or place an order without \
+                          the person's yes in this chat.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -373,7 +374,7 @@ async fn fill(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String
                 "cvc" => secret.cvc.clone().unwrap_or_default(),
                 _ => secret.holder.clone().unwrap_or_default(),
             };
-            type_into(s, &handle, &value, &site).await?;
+            type_into_provider(s, &handle, &value, &site).await?;
         }
         let parts: Vec<&str> = given.iter().map(|(p, _)| *p).collect();
         finish(s, false, format!("Filled {} on {site}: {}. Ask the person before you pay or place the order.", name_of(&c), parts.join(", "))).await

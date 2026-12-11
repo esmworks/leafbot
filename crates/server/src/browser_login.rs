@@ -257,7 +257,8 @@ enum Kind {
 
 /// The field of number `n`, as a handle of the browser's.
 pub(crate) async fn numbered(s: &mut Session, n: u64) -> anyhow::Result<String> {
-    found(s, &format!("return find({n});")).await?.with_context(|| crate::browser::gone(n))
+    let r = s.evaluate_at(n, json!({ "expression": script(&format!("return find({n});")) })).await?;
+    r.pointer("/result/objectId").and_then(Value::as_str).map(str::to_owned).with_context(|| crate::browser::gone(n))
 }
 
 /// The element a script gives, as a handle; none when it gives none.
@@ -362,10 +363,30 @@ async fn type_code(s: &mut Session, field: &str, code: &str, site: &str) -> anyh
 
 /// Types `text` into `field`, after making sure once more that the page is still on `site`.
 pub(crate) async fn type_into(s: &mut Session, field: &str, text: &str, site: &str) -> anyhow::Result<()> {
+    type_checked(s, field, text, site, true).await
+}
+
+/// [`type_into`] where the field may be in a frame of another site, over https: a payment provider's card fields are
+/// on its own site, in a frame of the shop's page.
+pub(crate) async fn type_into_provider(s: &mut Session, field: &str, text: &str, site: &str) -> anyhow::Result<()> {
+    type_checked(s, field, text, site, false).await
+}
+
+/// Types `text` into `field` when the page is still on `site` over https; a field in a frame also needs the frame
+/// on https, and on `site` too when `frame_of_site`. Where both are is asked of the browser just before typing.
+async fn type_checked(s: &mut Session, field: &str, text: &str, site: &str, frame_of_site: bool) -> anyhow::Result<()> {
     s.call("Runtime.callFunctionOn", json!({ "objectId": field, "functionDeclaration": "function () { this.scrollIntoView({ block: 'center' }); this.focus(); if (typeof this.select === 'function') this.select(); }" })).await?;
     let (url, host) = here(s).await?;
     if !secure(&url) || !site_has(site, &host) {
         bail!("The page moved to {url} before anything was typed, so nothing was.");
+    }
+    if let Some(frame) = s.objects.get(field).cloned() {
+        let at = crate::browser_frames::url_now(s, &frame).await;
+        let frame_host = url::Url::parse(&at).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
+        if !secure(&at) || (frame_of_site && !site_has(site, &frame_host)) {
+            let at = if at.is_empty() { "nowhere".to_owned() } else { at };
+            bail!("The field's frame is at {at}, not a page this may be typed into over https, so nothing was typed.");
+        }
     }
     s.call("Input.insertText", json!({ "text": text })).await?;
     Ok(())

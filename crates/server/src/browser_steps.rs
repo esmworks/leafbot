@@ -402,13 +402,13 @@ async fn own_files(app: &App, caller: &Caller, paths: &[String]) -> anyhow::Resu
 /// Gives a file field the files: the field itself when the number is one, else the field of the picker a press on
 /// the element opens, which is caught before it shows.
 async fn upload(s: &mut Session, n: u64, files: &[String]) -> anyhow::Result<String> {
-    let what = s.eval(&script(&format!("const e = find({n}); if (!e) return 'gone'; return e.tagName === 'INPUT' && e.type === 'file' ? 'field' : 'other';"))).await?;
+    let what = s.eval_at(n, &script(&format!("const e = find({n}); if (!e) return 'gone'; return e.tagName === 'INPUT' && e.type === 'file' ? 'field' : 'other';"))).await?;
     if what == "gone" {
         bail!("{}", gone(n));
     }
     s.quiet().await?;
     if what == "field" {
-        let found = s.evaluate(json!({ "expression": script(&format!("return find({n});")) })).await?;
+        let found = s.evaluate_at(n, json!({ "expression": script(&format!("return find({n});")) })).await?;
         let object = found.pointer("/result/objectId").and_then(Value::as_str).context("The file field could not be reached.")?;
         s.call("DOM.setFileInputFiles", json!({ "files": files, "objectId": object })).await?;
     } else {
