@@ -23,6 +23,10 @@ fn offered(s: &Host) -> Option<(String, Vec<String>)> {
 }
 
 pub fn bar(s: &Host, p: &Pal) -> Option<El> {
+    // A chat between two bots is read, not written in.
+    if crate::chat_marks::pair_bar(s, p).is_some() {
+        return None;
+    }
     let (chat, options) = offered(s)?;
     let mut out = row().key("replies").mx(16.0).mb(8.0).gap(6.0).wrap().label(t!("replies_label").to_owned());
     for (i, option) in options.into_iter().enumerate() {
