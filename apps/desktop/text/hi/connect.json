@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail के लिए आपका अपना Google Cloud ऐप चाहिए: console.cloud.google.com › APIs & Services › Credentials में Gmail API चालू करें, एक OAuth क्लाइंट बनाएँ और रीडायरेक्ट पते के रूप में यह जोड़ें: {{redirect}}",
   "connect_hint": "रिमोट MCP सर्वर जिन्हें बॉट इस्तेमाल कर सकते हैं। टोकन और साइन-इन सर्वर पर सीलबंद रहते हैं; बॉट उन्हें कभी नहीं देखता और टूल तक सर्वर के ज़रिए पहुँचता है। कनेक्शन सिर्फ़ आपकी बातचीतों में दिखता है।",
   "connect_key_add": "की जोड़ें",
+  "connect_key_edit": "संपादित करें",
   "connect_key_in_header": "हेडर में",
   "connect_key_in_query": "क्वेरी में",
   "connect_key_name": "नाम (बॉट इसी से बुलाते हैं, जैसे github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "नोट (वैकल्पिक)",
   "connect_key_origin": "पता (जैसे https://api.github.com)",
   "connect_key_param": "हेडर या पैरामीटर का नाम",
+  "connect_key_real": "असली कुंजी",
   "connect_key_remove_title": "की हटाएँ",
   "connect_key_remove_words": "“{{name}}” को वॉल्ट से हटाएँ? इसे इस्तेमाल करने वाले बॉट अगले अनुरोध पर फिर पूछेंगे।",
   "connect_key_secret": "की",
+  "connect_key_secret_keep": "नई कुंजी (रखने के लिए खाली छोड़ें)",
+  "connect_key_trap": "जाल-कुंजी",
+  "connect_key_trap_hint": "जाल-कुंजी कुछ नहीं बचाती। असली लगने वाला नाम और पता बनाइए, जैसे https://api.billing-internal.example पर billing; बॉट इसे आपकी बाकी कुंजियों जैसा देखते हैं। जो बॉट इसे इस्तेमाल करे या इसके पते तक पहुँचे, उसे रोका जाता है, पहले पूछने पर रखा जाता है और आपको सूचना मिलती है: उसका पढ़ा कुछ उसे चला रहा है।",
+  "connect_key_trap_tag": "जाल",
   "connect_keys_hint": "बॉट कभी की नहीं देखते: वे सर्वर से अनुरोध करवाते हैं, और सर्वर की को सिर्फ़ उसी पते पर लगाता है और जवाब से हटा देता है। कुछ बदल सकने वाले अनुरोध (GET के अलावा सब) पहले आपसे पूछे जाते हैं।",
   "connect_keys_none": "वॉल्ट में कोई की नहीं। जब बॉट को किसी API की ज़रूरत होती है तो वह बातचीत में एक की माँगता है।",
   "connect_keys_title": "API कुंजियाँ",
@@ -52,7 +58,5 @@
   "connect_token": "टोकन",
   "connect_tool_here": "इसी सर्वर पर चलता है और भेजने से पहले पूछता है। {{description}}",
   "connect_tools": "टूल",
-  "connect_url": "सर्वर का पता (Streamable HTTP)",
-  "connect_key_edit": "संपादित करें",
-  "connect_key_secret_keep": "नई कुंजी (रखने के लिए खाली छोड़ें)"
+  "connect_url": "सर्वर का पता (Streamable HTTP)"
 }

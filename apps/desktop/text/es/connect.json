@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail necesita tu propia aplicación de Google Cloud: en console.cloud.google.com › APIs & Services › Credentials, activa la Gmail API, crea un cliente OAuth y añade esto como dirección de redirección: {{redirect}}",
   "connect_hint": "Servidores MCP remotos que los bots pueden usar. Los tokens y los inicios de sesión quedan sellados en el servidor; el bot nunca los ve y llega a las herramientas a través del servidor. Una conexión solo aparece en tus chats.",
   "connect_key_add": "Añadir clave",
+  "connect_key_edit": "Editar",
   "connect_key_in_header": "En una cabecera",
   "connect_key_in_query": "En la consulta",
   "connect_key_name": "Nombre (los bots la llaman así, p. ej. github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "Nota (opcional)",
   "connect_key_origin": "Dirección (p. ej. https://api.github.com)",
   "connect_key_param": "Nombre de la cabecera o del parámetro",
+  "connect_key_real": "Clave real",
   "connect_key_remove_title": "Quitar clave",
   "connect_key_remove_words": "¿Eliminar «{{name}}» de la bóveda? Los bots que la usan volverán a preguntar en la próxima solicitud.",
   "connect_key_secret": "Clave",
+  "connect_key_secret_keep": "Nueva clave (déjala vacía para conservar la actual)",
+  "connect_key_trap": "Clave trampa",
+  "connect_key_trap_hint": "Una clave trampa no protege nada. Inventa un nombre y una dirección que parezcan reales, como billing en https://api.billing-internal.example; los bots la ven como tus otras claves. Un bot que la use o llegue a su dirección se detiene, pasa a preguntar primero y recibes un aviso: algo que leyó lo está guiando.",
+  "connect_key_trap_tag": "trampa",
   "connect_keys_hint": "Los bots nunca ven una clave: hacen que el servidor envíe la solicitud, y el servidor pone la clave solo en esa dirección y la quita de la respuesta. Las solicitudes que podrían cambiar algo (todas menos GET) se te preguntan antes.",
   "connect_keys_none": "No hay claves en la bóveda. Un bot pide una en el chat cuando necesita una API.",
   "connect_keys_title": "Claves de API",
@@ -52,7 +58,5 @@
   "connect_token": "Token",
   "connect_tool_here": "Se ejecuta en este servidor y pregunta antes de enviar. {{description}}",
   "connect_tools": "Herramientas",
-  "connect_url": "Dirección del servidor (Streamable HTTP)",
-  "connect_key_edit": "Editar",
-  "connect_key_secret_keep": "Nueva clave (déjala vacía para conservar la actual)"
+  "connect_url": "Dirección del servidor (Streamable HTTP)"
 }

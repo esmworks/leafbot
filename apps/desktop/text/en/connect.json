@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail needs your own Google Cloud app: in console.cloud.google.com › APIs & Services › Credentials, enable the Gmail API, create an OAuth client and add this as the redirect address: {{redirect}}",
   "connect_hint": "Remote MCP servers the bots can use. Tokens and sign-ins stay sealed on the server; the bot never sees them and reaches the tools through the server. A connection shows only in your chats.",
   "connect_key_add": "Add key",
+  "connect_key_edit": "Edit",
   "connect_key_in_header": "In a header",
   "connect_key_in_query": "In the query",
   "connect_key_name": "Name (bots call it by this, e.g. github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "Note (optional)",
   "connect_key_origin": "Address (e.g. https://api.github.com)",
   "connect_key_param": "Name of the header or parameter",
+  "connect_key_real": "Real key",
   "connect_key_remove_title": "Remove key",
   "connect_key_remove_words": "Delete “{{name}}” from the vault? The bots that use it will ask again on the next request.",
   "connect_key_secret": "Key",
+  "connect_key_secret_keep": "New key (leave empty to keep it)",
+  "connect_key_trap": "Trap key",
+  "connect_key_trap_hint": "A trap key guards nothing. Make up a name and an address that look real, like billing on https://api.billing-internal.example; bots see it like your other keys. A bot that uses it or reaches its address is stopped, moved to asking first, and you get a notice: something it read is steering it.",
+  "connect_key_trap_tag": "trap",
   "connect_keys_hint": "Bots never see a key: they have the server make the request, and the server puts the key only on that address and removes it from the answer. Requests that could change something (anything but GET) are asked of you first.",
   "connect_keys_none": "No keys in the vault. A bot asks for one in the chat when it needs an API.",
   "connect_keys_title": "API keys",
@@ -52,7 +58,5 @@
   "connect_token": "Token",
   "connect_tool_here": "Runs on this server and asks before sending. {{description}}",
   "connect_tools": "Tools",
-  "connect_url": "Server address (Streamable HTTP)",
-  "connect_key_edit": "Edit",
-  "connect_key_secret_keep": "New key (leave empty to keep it)"
+  "connect_url": "Server address (Streamable HTTP)"
 }

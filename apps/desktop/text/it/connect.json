@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail richiede una tua app Google Cloud: in console.cloud.google.com › APIs & Services › Credentials abilita la Gmail API, crea un client OAuth e aggiungi questo come indirizzo di reindirizzamento: {{redirect}}",
   "connect_hint": "Server MCP remoti che i bot possono usare. Token e accessi restano sigillati sul server; il bot non li vede mai e raggiunge gli strumenti tramite il server. Una connessione compare solo nelle tue conversazioni.",
   "connect_key_add": "Aggiungi chiave",
+  "connect_key_edit": "Modifica",
   "connect_key_in_header": "In un header",
   "connect_key_in_query": "Nella query",
   "connect_key_name": "Nome (i bot la richiamano con questo, es. github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "Nota (facoltativa)",
   "connect_key_origin": "Indirizzo (es. https://api.github.com)",
   "connect_key_param": "Nome dell’header o del parametro",
+  "connect_key_real": "Chiave vera",
   "connect_key_remove_title": "Rimuovi chiave",
   "connect_key_remove_words": "Eliminare “{{name}}” dalla cassaforte? I bot che la usano la chiederanno di nuovo alla prossima richiesta.",
   "connect_key_secret": "Chiave",
+  "connect_key_secret_keep": "Nuova chiave (lascia vuoto per tenerla)",
+  "connect_key_trap": "Chiave trappola",
+  "connect_key_trap_hint": "Una chiave trappola non protegge nulla. Inventa un nome e un indirizzo credibili, come billing su https://api.billing-internal.example; i bot la vedono come le tue altre chiavi. Un bot che la usa o raggiunge il suo indirizzo viene fermato, passa a chiedere prima e ricevi un avviso: qualcosa che ha letto lo sta guidando.",
+  "connect_key_trap_tag": "trappola",
   "connect_keys_hint": "I bot non vedono mai una chiave: fanno eseguire la richiesta al server, che inserisce la chiave solo per quell’indirizzo e la toglie dalla risposta. Le richieste che potrebbero modificare qualcosa (tutte tranne GET) vengono prima chieste a te.",
   "connect_keys_none": "Nessuna chiave nella cassaforte. Un bot ne chiede una nella conversazione quando gli serve un’API.",
   "connect_keys_title": "Chiavi API",
@@ -52,7 +58,5 @@
   "connect_token": "Token",
   "connect_tool_here": "Gira su questo server e chiede prima di inviare. {{description}}",
   "connect_tools": "Strumenti",
-  "connect_url": "Indirizzo del server (Streamable HTTP)",
-  "connect_key_edit": "Modifica",
-  "connect_key_secret_keep": "Nuova chiave (lascia vuoto per tenerla)"
+  "connect_url": "Indirizzo del server (Streamable HTTP)"
 }

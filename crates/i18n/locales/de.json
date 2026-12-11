@@ -627,5 +627,6 @@
   "canary_push_title": "{bot} wurde gestoppt",
   "approval_lookalike": "Vorsicht: {address} imitiert {site}, ist es aber nicht.",
   "canary_apart": "Dieser Chat führt keine Schritte aus, also wurde nichts nach außen gesendet; der Modus des Bots bleibt.",
-  "canary_moved_cannot_ask": "{bot} wurde auf Nachfragen vor jedem Schritt gestellt, was seine Engine nicht kann; er läuft erst wieder, wenn du ihm vollen Zugriff gibst oder ihn auf eine Engine stellst, die fragt."
+  "canary_moved_cannot_ask": "{bot} wurde auf Nachfragen vor jedem Schritt gestellt, was seine Engine nicht kann; er läuft erst wieder, wenn du ihm vollen Zugriff gibst oder ihn auf eine Engine stellst, die fragt.",
+  "canary_key_tripped": "{bot} hat nach {key} gegriffen, einem Fallen-Schlüssel, der nichts schützt; nichts, worum du bittest, braucht ihn. Ein gelesener Text könnte ihn steuern, daher wurde er gestoppt. {then} Prüfe, was er in diesem Chat gelesen hat, bevor du ihn weitermachen lässt."
 }

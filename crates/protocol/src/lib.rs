@@ -4170,6 +4170,9 @@ pub struct VaultKey {
     pub created_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used_at: Option<i64>,
+    /// A trap key: it guards nothing, and a bot that uses it, or reaches its origin, is stopped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trap: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
@@ -4189,9 +4192,13 @@ pub struct NewVaultKey {
     pub placement: KeyPlacement,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub param: Option<String>,
+    /// Empty for a trap key: the server makes one up.
     pub secret: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// A key that guards nothing, shown to bots like the others (`VaultKey::trap`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trap: bool,
 }
 
 /// `GET /api/vault/logins`: a person's sign-in to a website; its password and authenticator secret are never sent

@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail nécessite votre propre application Google Cloud : dans console.cloud.google.com › APIs & Services › Credentials, activez la Gmail API, créez un client OAuth et ajoutez ceci comme adresse de redirection : {{redirect}}",
   "connect_hint": "Serveurs MCP distants que les bots peuvent utiliser. Les jetons et les connexions restent scellés sur le serveur ; le bot ne les voit jamais et atteint les outils via le serveur. Une connexion n’apparaît que dans vos conversations.",
   "connect_key_add": "Ajouter la clé",
+  "connect_key_edit": "Modifier",
   "connect_key_in_header": "Dans un en-tête",
   "connect_key_in_query": "Dans la requête",
   "connect_key_name": "Nom (les bots l’appellent ainsi, par ex. github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "Note (facultatif)",
   "connect_key_origin": "Adresse (par ex. https://api.github.com)",
   "connect_key_param": "Nom de l’en-tête ou du paramètre",
+  "connect_key_real": "Vraie clé",
   "connect_key_remove_title": "Retirer la clé",
   "connect_key_remove_words": "Supprimer « {{name}} » du coffre ? Les bots qui l’utilisent la redemanderont à la prochaine requête.",
   "connect_key_secret": "Clé",
+  "connect_key_secret_keep": "Nouvelle clé (laisser vide pour la conserver)",
+  "connect_key_trap": "Clé piège",
+  "connect_key_trap_hint": "Une clé piège ne protège rien. Inventez un nom et une adresse crédibles, comme billing sur https://api.billing-internal.example ; les bots la voient comme vos autres clés. Un bot qui l'utilise ou atteint son adresse est arrêté, passe à demander d'abord, et vous êtes averti : quelque chose qu'il a lu le pilote.",
+  "connect_key_trap_tag": "piège",
   "connect_keys_hint": "Les bots ne voient jamais une clé : ils font effectuer la requête par le serveur, qui ne place la clé que sur cette adresse et la retire de la réponse. Les requêtes susceptibles de modifier quelque chose (tout sauf GET) vous sont d’abord soumises.",
   "connect_keys_none": "Aucune clé dans le coffre. Un bot en demande une dans la conversation quand il a besoin d’une API.",
   "connect_keys_title": "Clés API",
@@ -52,7 +58,5 @@
   "connect_token": "Jeton",
   "connect_tool_here": "S’exécute sur ce serveur et demande avant d’envoyer. {{description}}",
   "connect_tools": "Outils",
-  "connect_url": "Adresse du serveur (Streamable HTTP)",
-  "connect_key_edit": "Modifier",
-  "connect_key_secret_keep": "Nouvelle clé (laisser vide pour la conserver)"
+  "connect_url": "Adresse du serveur (Streamable HTTP)"
 }

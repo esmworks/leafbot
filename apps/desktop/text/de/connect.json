@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail braucht deine eigene Google-Cloud-App: Aktiviere in console.cloud.google.com › APIs & Services › Credentials die Gmail API, erstelle einen OAuth-Client und trage dies als Weiterleitungsadresse ein: {{redirect}}",
   "connect_hint": "Entfernte MCP-Server, die die Bots nutzen können. Token und Anmeldungen bleiben auf dem Server versiegelt; der Bot sieht sie nie und erreicht die Werkzeuge über den Server. Eine Verbindung erscheint nur in deinen Chats.",
   "connect_key_add": "Schlüssel hinzufügen",
+  "connect_key_edit": "Bearbeiten",
   "connect_key_in_header": "In einem Header",
   "connect_key_in_query": "In der Query",
   "connect_key_name": "Name (Bots rufen ihn so auf, z. B. github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "Notiz (optional)",
   "connect_key_origin": "Adresse (z. B. https://api.github.com)",
   "connect_key_param": "Name des Headers oder Parameters",
+  "connect_key_real": "Echter Schlüssel",
   "connect_key_remove_title": "Schlüssel entfernen",
   "connect_key_remove_words": "„{{name}}“ aus dem Tresor löschen? Die Bots, die ihn nutzen, fragen bei der nächsten Anfrage erneut.",
   "connect_key_secret": "Schlüssel",
+  "connect_key_secret_keep": "Neuer Schlüssel (leer lassen, um ihn zu behalten)",
+  "connect_key_trap": "Fallen-Schlüssel",
+  "connect_key_trap_hint": "Ein Fallen-Schlüssel schützt nichts. Denk dir einen Namen und eine Adresse aus, die echt wirken, etwa billing auf https://api.billing-internal.example; Bots sehen ihn wie deine anderen Schlüssel. Ein Bot, der ihn nutzt oder seine Adresse aufruft, wird gestoppt, auf Nachfragen gestellt, und du bekommst eine Nachricht: Etwas Gelesenes steuert ihn.",
+  "connect_key_trap_tag": "Falle",
   "connect_keys_hint": "Bots sehen einen Schlüssel nie: Sie lassen den Server die Anfrage stellen, und der Server setzt den Schlüssel nur an diese Adresse und entfernt ihn aus der Antwort. Anfragen, die etwas ändern könnten (alles außer GET), werden vorher bei dir erfragt.",
   "connect_keys_none": "Keine Schlüssel im Tresor. Ein Bot fragt im Chat nach einem, wenn er eine API braucht.",
   "connect_keys_title": "API-Schlüssel",
@@ -52,7 +58,5 @@
   "connect_token": "Token",
   "connect_tool_here": "Läuft auf diesem Server und fragt vor dem Senden nach. {{description}}",
   "connect_tools": "Werkzeuge",
-  "connect_url": "Serveradresse (Streamable HTTP)",
-  "connect_key_edit": "Bearbeiten",
-  "connect_key_secret_keep": "Neuer Schlüssel (leer lassen, um ihn zu behalten)"
+  "connect_url": "Serveradresse (Streamable HTTP)"
 }

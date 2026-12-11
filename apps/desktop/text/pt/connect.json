@@ -14,6 +14,7 @@
   "connect_gmail_hint": "O Gmail precisa de um app Google Cloud seu: em console.cloud.google.com › APIs & Services › Credentials, ative a Gmail API, crie um cliente OAuth e adicione isto como endereço de redirecionamento: {{redirect}}",
   "connect_hint": "Servidores MCP remotos que os bots podem usar. Tokens e logins ficam lacrados no servidor; o bot nunca os vê e acessa as ferramentas por meio do servidor. Uma conexão aparece só nas suas conversas.",
   "connect_key_add": "Adicionar chave",
+  "connect_key_edit": "Editar",
   "connect_key_in_header": "Em um header",
   "connect_key_in_query": "Na query",
   "connect_key_name": "Nome (os bots a chamam por ele, ex.: github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "Anotação (opcional)",
   "connect_key_origin": "Endereço (ex.: https://api.github.com)",
   "connect_key_param": "Nome do header ou do parâmetro",
+  "connect_key_real": "Chave real",
   "connect_key_remove_title": "Remover chave",
   "connect_key_remove_words": "Excluir “{{name}}” do cofre? Os bots que a usam vão pedir de novo na próxima solicitação.",
   "connect_key_secret": "Chave",
+  "connect_key_secret_keep": "Nova chave (deixe vazio para manter)",
+  "connect_key_trap": "Chave-armadilha",
+  "connect_key_trap_hint": "Uma chave-armadilha não protege nada. Invente um nome e um endereço que pareçam reais, como billing em https://api.billing-internal.example; os bots a veem como suas outras chaves. Um bot que a use ou chegue ao endereço é parado, passa a perguntar antes e você recebe um aviso: algo que ele leu o está guiando.",
+  "connect_key_trap_tag": "armadilha",
   "connect_keys_hint": "Os bots nunca veem uma chave: pedem ao servidor que faça a requisição, e o servidor coloca a chave só nesse endereço e a tira da resposta. Requisições que podem alterar algo (qualquer uma que não seja GET) são perguntadas a você antes.",
   "connect_keys_none": "Nenhuma chave no cofre. Um bot pede uma na conversa quando precisa de uma API.",
   "connect_keys_title": "Chaves de API",
@@ -52,7 +58,5 @@
   "connect_token": "Token",
   "connect_tool_here": "Roda neste servidor e pergunta antes de enviar. {{description}}",
   "connect_tools": "Ferramentas",
-  "connect_url": "Endereço do servidor (Streamable HTTP)",
-  "connect_key_edit": "Editar",
-  "connect_key_secret_keep": "Nova chave (deixe vazio para manter)"
+  "connect_url": "Endereço do servidor (Streamable HTTP)"
 }

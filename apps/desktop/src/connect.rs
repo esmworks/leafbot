@@ -42,6 +42,8 @@ pub struct Connect {
     pub key_param: TextEdit,
     pub key_secret: TextEdit,
     pub key_note: TextEdit,
+    /// The key being made is a trap: it guards nothing, and a bot that reaches for it is stopped.
+    pub key_trap: bool,
     /// The key being changed: its name stays, and its value is kept when none is typed.
     pub key_editing: Option<protocol::VaultKey>,
     /// The website sign-ins beside the keys (`vault_logins`).

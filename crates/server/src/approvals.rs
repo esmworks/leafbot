@@ -633,6 +633,12 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
         app.runners.stop(chat).await;
         return Ok(Decision::Deny("This step carries your private line, which you never send anywhere; it was refused and your turn stops.".into()));
     }
+    let reaches = crate::canary::addresses_in(&request.tool, request.command.as_deref(), &request.input);
+    if let Some(key) = crate::canary::trap_reached(app, owner, &reaches).await {
+        crate::canary::trip(app, chat, bot, crate::canary::Tripped::Key(&key)).await;
+        app.runners.stop(chat).await;
+        return Ok(Decision::Deny("This step was refused, and your turn stops.".into()));
+    }
     // A chat that may only look is decided by that alone, whatever the bot's own mode; it is read at each request,
     // so a routine held to it since the agent started is held at once.
     if let Some(look) = crate::routine_trials::look_of_chat(app, chat).await? {

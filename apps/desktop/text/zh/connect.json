@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail 需要你自己的 Google Cloud 应用：在 console.cloud.google.com › APIs & Services › Credentials 中启用 Gmail API，创建 OAuth 客户端，并添加这个重定向地址：{{redirect}}",
   "connect_hint": "机器人可以使用的远程 MCP 服务器。token 和登录信息会密封保存在服务器上；机器人永远看不到它们，而是通过服务器访问工具。连接只显示在你的会话中。",
   "connect_key_add": "添加密钥",
+  "connect_key_edit": "编辑",
   "connect_key_in_header": "在 header 中",
   "connect_key_in_query": "在 query 中",
   "connect_key_name": "名称（机器人用它来调用，例如 github）",
@@ -21,9 +22,14 @@
   "connect_key_note": "备注（可选）",
   "connect_key_origin": "地址（例如 https://api.github.com）",
   "connect_key_param": "header 或参数的名称",
+  "connect_key_real": "真实密钥",
   "connect_key_remove_title": "移除密钥",
   "connect_key_remove_words": "从保险库中删除“{{name}}”？使用它的机器人会在下次请求时重新询问。",
   "connect_key_secret": "密钥",
+  "connect_key_secret_keep": "新密钥（留空则保持不变）",
+  "connect_key_trap": "陷阱密钥",
+  "connect_key_trap_hint": "陷阱密钥不保护任何东西。编一个看起来真实的名称和地址，例如 https://api.billing-internal.example 上的 billing；机器人看到它和你的其他密钥一样。使用它或访问其地址的机器人会被停止、改为先询问，你也会收到通知：它读到的某些内容在操控它。",
+  "connect_key_trap_tag": "陷阱",
   "connect_keys_hint": "机器人永远看不到密钥：它们让服务器发出请求，服务器只把密钥放在该地址上，并从返回结果中去掉。可能更改数据的请求（除 GET 以外的所有请求）会先询问你。",
   "connect_keys_none": "保险库中没有密钥。机器人需要某个 API 时，会在会话中请求密钥。",
   "connect_keys_title": "API 密钥",
@@ -51,7 +57,5 @@
   "connect_token": "Token",
   "connect_tool_here": "在此服务器上运行，发送前会询问。{{description}}",
   "connect_tools": "工具",
-  "connect_url": "服务器地址（Streamable HTTP）",
-  "connect_key_edit": "编辑",
-  "connect_key_secret_keep": "新密钥（留空则保持不变）"
+  "connect_url": "服务器地址（Streamable HTTP）"
 }

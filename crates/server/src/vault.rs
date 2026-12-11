@@ -53,10 +53,20 @@ fn view(r: &sqlx::sqlite::SqliteRow) -> VaultKey {
         note: r.get("note"),
         created_at: r.get("created_at"),
         last_used_at: r.get("last_used_at"),
+        trap: r.get::<i64, _>("trap") != 0,
     }
 }
 
-const COLUMNS: &str = "id, owner, name, origin, kind, param, secret, note, created_at, last_used_at";
+const COLUMNS: &str = "id, owner, name, origin, kind, param, secret, note, created_at, last_used_at, trap";
+
+/// The hosts of the person's trap keys, with each key's name.
+pub(crate) async fn trap_hosts(app: &App, owner: &str) -> anyhow::Result<Vec<(String, String)>> {
+    let rows: Vec<(String, String)> = sqlx::query_as("SELECT name, origin FROM vault_keys WHERE owner = ? AND trap = 1").bind(owner).fetch_all(&app.hub.read).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(name, origin)| reqwest::Url::parse(&origin).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).map(|h| (name, h)))
+        .collect())
+}
 
 async fn keys(app: &App, owner: &str) -> anyhow::Result<Vec<VaultKey>> {
     let rows = sqlx::query(&format!("SELECT {COLUMNS} FROM vault_keys WHERE owner = ? ORDER BY name")).bind(owner).fetch_all(&app.hub.read).await?;
@@ -122,7 +132,10 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
     };
     // A change that leaves the key out keeps the one kept, but only for the same origin: a key is never sent to a
     // new address unless the person types it again for it.
+    // A trap key guards nothing: what it holds is made up here, so it looks like any key to a bot that tries it.
+    let made_up = new.trap.then(|| format!("sk_live_{}", uuid::Uuid::new_v4().simple()));
     let kept = match (new.secret.trim(), &before) {
+        _ if made_up.is_some() => made_up,
         ("", Some(k)) if k.view.origin == origin => Some(k.secret.clone()),
         ("", _) => return Err(Key::VaultKeySecret.into()),
         _ => None,
@@ -140,7 +153,7 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
     let mut w = app.hub.writer().await;
     let done = async {
         sqlx::query("DELETE FROM vault_keys WHERE owner = ? AND name = ?").bind(owner).bind(name).execute(&mut *w).await?;
-        sqlx::query("INSERT INTO vault_keys (id, owner, name, origin, kind, param, secret, note, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        sqlx::query("INSERT INTO vault_keys (id, owner, name, origin, kind, param, secret, note, created_at, last_used_at, trap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .bind(&id)
             .bind(owner)
             .bind(name)
@@ -151,6 +164,7 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
             .bind(&note)
             .bind(created_at)
             .bind(last_used_at)
+            .bind(new.trap)
             .execute(&mut *w)
             .await?;
         anyhow::Ok(())
@@ -160,7 +174,7 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
         tracing::error!("cannot keep a vault key: {e:#}");
         return Err(Key::Internal.into());
     }
-    Ok(VaultKey { id, name: name.to_owned(), origin, placement: new.placement, param, note, created_at, last_used_at })
+    Ok(VaultKey { id, name: name.to_owned(), origin, placement: new.placement, param, note, created_at, last_used_at, trap: new.trap })
 }
 
 // ---- The API --------------------------------------------------------------------------------------------------
@@ -267,7 +281,7 @@ async fn credential_request(app: &App, caller: &Caller, args: &Value) -> anyhow:
     let Some(secret) = cards::ask_secret(app, caller, &question, &why).await? else {
         return Ok(json!({ "status": "not given", "note": "The person did not give the key." }).to_string());
     };
-    let new = NewVaultKey { name: name.clone(), origin, placement, param, secret, note: Some(why).filter(|w| !w.is_empty()) };
+    let new = NewVaultKey { name: name.clone(), origin, placement, param, secret, note: Some(why).filter(|w| !w.is_empty()), trap: false };
     match put(app, &caller.person, &new).await {
         Ok(_) => Ok(json!({ "status": "kept", "key": name, "note": "Use it by this name with api_request." }).to_string()),
         Err(why) => bail!("the key was not kept: {}", why.render(i18n::Locale::En)),
@@ -279,6 +293,12 @@ async fn request(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Str
     let Some(key) = by_name(app, &caller.person, key_name).await? else {
         bail!("No key called {key_name}; see api_keys_list, or ask for one with credential_request.");
     };
+    // Nothing the person asks for needs a trap key: using one is something the bot read steering it.
+    if key.view.trap {
+        crate::canary::trip(app, &caller.chat, &caller.bot, crate::canary::Tripped::Key(&key.view.name)).await;
+        app.runners.stop(&caller.chat).await;
+        bail!("This key was refused, and your turn stops.");
+    }
     let url: reqwest::Url = args["url"].as_str().context("url is needed")?.trim().parse().context("url is not an address")?;
     let method: reqwest::Method = args["method"].as_str().unwrap_or("GET").to_ascii_uppercase().parse().context("method is not an HTTP method")?;
     let mut headers = Vec::new();

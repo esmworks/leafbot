@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail wymaga własnej aplikacji Google Cloud: w console.cloud.google.com › APIs & Services › Credentials włącz Gmail API, utwórz klienta OAuth i dodaj to jako adres przekierowania: {{redirect}}",
   "connect_hint": "Zdalne serwery MCP, z których mogą korzystać boty. Tokeny i logowania pozostają zapieczętowane na serwerze; bot ich nie widzi i sięga po narzędzia przez serwer. Połączenie widać tylko w Twoich rozmowach.",
   "connect_key_add": "Dodaj klucz",
+  "connect_key_edit": "Edytuj",
   "connect_key_in_header": "W nagłówku",
   "connect_key_in_query": "W zapytaniu",
   "connect_key_name": "Nazwa (boty wywołują klucz tą nazwą, np. github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "Notatka (opcjonalnie)",
   "connect_key_origin": "Adres (np. https://api.github.com)",
   "connect_key_param": "Nazwa nagłówka lub parametru",
+  "connect_key_real": "Prawdziwy klucz",
   "connect_key_remove_title": "Usuń klucz",
   "connect_key_remove_words": "Usunąć „{{name}}” z sejfu? Boty, które go używają, zapytają o niego ponownie przy następnym żądaniu.",
   "connect_key_secret": "Klucz",
+  "connect_key_secret_keep": "Nowy klucz (zostaw puste, aby zachować obecny)",
+  "connect_key_trap": "Klucz-pułapka",
+  "connect_key_trap_hint": "Klucz-pułapka niczego nie chroni. Wymyśl nazwę i adres, które wyglądają prawdziwie, np. billing na https://api.billing-internal.example; boty widzą go jak inne klucze. Bot, który go użyje lub sięgnie pod jego adres, zostaje zatrzymany, przełączony na pytanie przed krokiem, a ty dostajesz powiadomienie: coś, co przeczytał, nim steruje.",
+  "connect_key_trap_tag": "pułapka",
   "connect_keys_hint": "Boty nigdy nie widzą klucza: każą serwerowi wykonać żądanie, a serwer wstawia klucz tylko dla tego adresu i usuwa go z odpowiedzi. O żądania, które mogłyby coś zmienić (każde poza GET), najpierw pytają Ciebie.",
   "connect_keys_none": "Brak kluczy w sejfie. Bot prosi o klucz w rozmowie, gdy potrzebuje API.",
   "connect_keys_title": "Klucze API",
@@ -54,7 +60,5 @@
   "connect_token": "Token",
   "connect_tool_here": "Działa na tym serwerze i pyta przed wysłaniem. {{description}}",
   "connect_tools": "Narzędzia",
-  "connect_url": "Adres serwera (Streamable HTTP)",
-  "connect_key_edit": "Edytuj",
-  "connect_key_secret_keep": "Nowy klucz (zostaw puste, aby zachować obecny)"
+  "connect_url": "Adres serwera (Streamable HTTP)"
 }

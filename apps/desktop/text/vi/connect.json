@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail cần ứng dụng Google Cloud của riêng bạn: trong console.cloud.google.com › APIs & Services › Credentials, bật Gmail API, tạo một OAuth client và thêm địa chỉ này làm địa chỉ chuyển hướng: {{redirect}}",
   "connect_hint": "Các máy chủ MCP từ xa mà bot có thể dùng. Token và thông tin đăng nhập được niêm phong trên máy chủ; bot không bao giờ thấy chúng và truy cập công cụ thông qua máy chủ. Một kết nối chỉ hiện trong các cuộc trò chuyện của bạn.",
   "connect_key_add": "Thêm khóa",
+  "connect_key_edit": "Sửa",
   "connect_key_in_header": "Trong header",
   "connect_key_in_query": "Trong query",
   "connect_key_name": "Tên (bot gọi khóa bằng tên này, ví dụ github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "Ghi chú (không bắt buộc)",
   "connect_key_origin": "Địa chỉ (ví dụ https://api.github.com)",
   "connect_key_param": "Tên của header hoặc tham số",
+  "connect_key_real": "Khóa thật",
   "connect_key_remove_title": "Gỡ khóa",
   "connect_key_remove_words": "Xóa “{{name}}” khỏi kho khóa? Các bot đang dùng nó sẽ hỏi lại ở yêu cầu tiếp theo.",
   "connect_key_secret": "Khóa",
+  "connect_key_secret_keep": "Khóa mới (để trống để giữ nguyên)",
+  "connect_key_trap": "Khóa bẫy",
+  "connect_key_trap_hint": "Khóa bẫy không bảo vệ gì cả. Hãy đặt một tên và địa chỉ trông như thật, ví dụ billing trên https://api.billing-internal.example; bot thấy nó như các khóa khác của bạn. Bot nào dùng nó hoặc truy cập địa chỉ của nó sẽ bị dừng, chuyển sang hỏi trước và bạn nhận được thông báo: thứ gì đó nó đọc đang điều khiển nó.",
+  "connect_key_trap_tag": "bẫy",
   "connect_keys_hint": "Bot không bao giờ thấy khóa: chúng nhờ máy chủ gửi yêu cầu, và máy chủ chỉ đặt khóa vào địa chỉ đó và gỡ nó khỏi câu trả lời. Các yêu cầu có thể thay đổi dữ liệu (mọi yêu cầu khác GET) sẽ được hỏi bạn trước.",
   "connect_keys_none": "Kho khóa trống. Bot sẽ xin một khóa trong cuộc trò chuyện khi cần dùng API.",
   "connect_keys_title": "Khóa API",
@@ -51,7 +57,5 @@
   "connect_token": "Token",
   "connect_tool_here": "Chạy trên máy chủ này và hỏi trước khi gửi. {{description}}",
   "connect_tools": "Công cụ",
-  "connect_url": "Địa chỉ máy chủ (Streamable HTTP)",
-  "connect_key_edit": "Sửa",
-  "connect_key_secret_keep": "Khóa mới (để trống để giữ nguyên)"
+  "connect_url": "Địa chỉ máy chủ (Streamable HTTP)"
 }

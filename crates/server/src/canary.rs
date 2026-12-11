@@ -145,6 +145,36 @@ pub enum Tripped<'a> {
     /// A step, by its tool's name.
     Step(&'a str),
     Reply,
+    /// A trap key, by its name: used, or its address reached.
+    Key(&'a str),
+}
+
+/// The trap key whose address one of `addresses` reaches, of the person's (`vault`); its name.
+pub async fn trap_reached(app: &App, owner: &str, addresses: &[String]) -> Option<String> {
+    if addresses.is_empty() {
+        return None;
+    }
+    let traps = match crate::vault::trap_hosts(app, owner).await {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::warn!("cannot read the trap keys: {e:#}");
+            return None;
+        }
+    };
+    let hosts: Vec<String> = addresses
+        .iter()
+        .filter_map(|a| {
+            let with_scheme = if a.contains("://") { a.clone() } else { format!("https://{a}") };
+            url::Url::parse(&decoded(&with_scheme)).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        })
+        .collect();
+    traps.into_iter().find(|(_, host)| hosts.iter().any(|h| h == host || h.ends_with(&format!(".{host}")))).map(|(name, _)| name)
+}
+
+/// What a step reaches, read for a trap key's address: the addresses it opens. A step known only by its title is
+/// read as a command.
+pub fn addresses_in(tool: &str, command: Option<&str>, input: &serde_json::Value) -> Vec<String> {
+    crate::lookalike::addresses(tool, command, input)
 }
 
 /// What follows a tripped wire, apart from refusing the step or stopping the turn (the caller does that): the bot is
@@ -171,9 +201,10 @@ pub async fn trip(app: &App, chat: &str, bot: &str, what: Tripped<'_>) {
             }
         }
     }
+    let key = if let Tripped::Key(name) = &what { Some((*name).to_owned()) } else { None };
     let what = match what {
         Tripped::Step(tool) => Text::with(Key::CanaryStep, [("tool", tool.to_owned())]),
-        Tripped::Reply => Text::from(Key::CanaryReply),
+        Tripped::Reply | Tripped::Key(_) => Text::from(Key::CanaryReply),
     }
     .render(locale);
     let asks = row.as_ref().is_none_or(|r| crate::approvals::can_ask(&r.engine));
@@ -184,7 +215,11 @@ pub async fn trip(app: &App, chat: &str, bot: &str, what: Tripped<'_>) {
         _ => Text::with(Key::CanaryAsks, [("bot", current.name.clone())]),
     }
     .render(locale);
-    let words = Text::with(Key::CanaryTripped, [("bot", current.name.clone()), ("what", what), ("then", then)]).render(locale);
+    let words = match key {
+        Some(key) => Text::with(Key::CanaryKeyTripped, [("bot", current.name.clone()), ("key", key), ("then", then)]),
+        None => Text::with(Key::CanaryTripped, [("bot", current.name.clone()), ("what", what), ("then", then)]),
+    }
+    .render(locale);
     if let Err(e) = app.hub.add_system_message(chat, &words).await {
         tracing::error!(chat, "cannot tell the chat a wire tripped: {e:#}");
     }

@@ -466,6 +466,11 @@ async fn guard(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::
         app.runners.stop(&caller.chat).await;
         bail!("This step carries your private line, which you never send anywhere; it was refused and your turn stops.");
     }
+    if let Some(key) = crate::canary::trap_reached(app, &caller.person, &crate::canary::addresses_in(name, None, args)).await {
+        crate::canary::trip(app, &caller.chat, &caller.bot, crate::canary::Tripped::Key(&key)).await;
+        app.runners.stop(&caller.chat).await;
+        bail!("This step was refused, and your turn stops.");
+    }
     Ok(())
 }
 

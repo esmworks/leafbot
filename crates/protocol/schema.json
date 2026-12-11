@@ -7684,6 +7684,10 @@
             "null"
           ],
           "format": "int64"
+        },
+        "trap": {
+          "type": "boolean",
+          "description": "A trap key: it guards nothing, and a bot that uses it, or reaches its origin, is stopped."
         }
       },
       "required": [
@@ -7942,13 +7946,18 @@
           ]
         },
         "secret": {
-          "type": "string"
+          "type": "string",
+          "description": "Empty for a trap key: the server makes one up."
         },
         "note": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "trap": {
+          "type": "boolean",
+          "description": "A key that guards nothing, shown to bots like the others (`VaultKey::trap`)."
         }
       },
       "required": [

@@ -1284,6 +1284,9 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             if crate::canary::leaks(app, &row.bot.id, title).await {
                 crate::canary::trip(app, chat, &row.bot.id, crate::canary::Tripped::Step(title.split(':').next().unwrap_or("a step"))).await;
                 app.runners.stop(chat).await;
+            } else if let Some(key) = crate::canary::trap_reached(app, &row.owner, &crate::canary::addresses_in("Bash", Some(title), &serde_json::Value::Null)).await {
+                crate::canary::trip(app, chat, &row.bot.id, crate::canary::Tripped::Key(&key)).await;
+                app.runners.stop(chat).await;
             }
             let title = &crate::canary::scrub(title);
             crate::bot_actions::titled(app, chat, id, title).await;

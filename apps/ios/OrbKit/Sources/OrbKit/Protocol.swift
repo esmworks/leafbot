@@ -4965,8 +4965,10 @@ public struct VaultKey: Codable, Sendable, Equatable {
     public var note: String?
     public var createdAt: Int64
     public var lastUsedAt: Int64?
+    /// A trap key: it guards nothing, and a bot that uses it, or reaches its origin, is stopped.
+    public var trap: Bool?
 
-    public init(id: String, name: String, origin: String, placement: KeyPlacement, param: String? = nil, note: String? = nil, createdAt: Int64, lastUsedAt: Int64? = nil) {
+    public init(id: String, name: String, origin: String, placement: KeyPlacement, param: String? = nil, note: String? = nil, createdAt: Int64, lastUsedAt: Int64? = nil, trap: Bool? = nil) {
         self.id = id
         self.name = name
         self.origin = origin
@@ -4975,6 +4977,7 @@ public struct VaultKey: Codable, Sendable, Equatable {
         self.note = note
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
+        self.trap = trap
     }
 }
 
@@ -5147,16 +5150,20 @@ public struct NewVaultKey: Codable, Sendable, Equatable {
     public var origin: String
     public var placement: KeyPlacement?
     public var param: String?
+    /// Empty for a trap key: the server makes one up.
     public var secret: String
     public var note: String?
+    /// A key that guards nothing, shown to bots like the others (`VaultKey::trap`).
+    public var trap: Bool?
 
-    public init(name: String, origin: String, placement: KeyPlacement? = nil, param: String? = nil, secret: String, note: String? = nil) {
+    public init(name: String, origin: String, placement: KeyPlacement? = nil, param: String? = nil, secret: String, note: String? = nil, trap: Bool? = nil) {
         self.name = name
         self.origin = origin
         self.placement = placement
         self.param = param
         self.secret = secret
         self.note = note
+        self.trap = trap
     }
 }
 

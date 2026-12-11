@@ -58,7 +58,7 @@ fn row_of(s: &Host, p: &Pal, k: &protocol::VaultKey) -> El {
         KeyPlacement::Query => t!("connect_place_query", param = k.param.clone().unwrap_or_default()),
         _ => "Bearer".into(),
     };
-    let mut hint = format!("{} · {place}", k.origin);
+    let mut hint = if k.trap { format!("{} · {}", k.origin, t!("connect_key_trap_tag")) } else { format!("{} · {place}", k.origin) };
     if let Some(at) = k.last_used_at {
         hint.push_str(&format!(" · {}", t!("logins_last_used", when = shell::day_label(at, s.now_ms))));
     }
@@ -89,12 +89,35 @@ fn form(s: &Host, p: &Pal) -> El {
         let on = f.key_placement == place;
         button(p, key, label, if on { Variant::Neutral } else { Variant::Ghost }, None, true).on_press(move |s: &mut Host| s.settings.connect.key_placement = place)
     };
+    let kind = |key: &str, label: &str, trap: bool| {
+        let on = f.key_trap == trap;
+        button(p, key, label, if on { Variant::Neutral } else { Variant::Ghost }, None, true).on_press(move |s: &mut Host| s.settings.connect.key_trap = trap)
+    };
     let mut form = col().key("key-form").w_full().px(16.0).py(16.0).gap(8.0);
+    if f.key_editing.is_none() {
+        form = form.child(row().key("key-kind").gap(8.0).child(kind("key-kind-real", t!("connect_key_real"), false)).child(kind("key-kind-trap", t!("connect_key_trap"), true)));
+    }
+    if f.key_trap {
+        form = form.child(text(t!("connect_key_trap_hint")).font(type_::LABEL).color(p.muted).wrap());
+    }
     form = match &f.key_editing {
         Some(k) => form.child(item(p, "key-editing", None, k.name.clone(), None, vec![])),
         None => form.child(panels::field(p, "key-name", t!("connect_key_name"), &f.key_name, false, |s| &mut s.settings.connect.key_name)),
     };
-    form = form.child(panels::field(p, "key-origin", t!("connect_key_origin"), &f.key_origin, false, |s| &mut s.settings.connect.key_origin)).child(
+    form = form.child(panels::field(p, "key-origin", t!("connect_key_origin"), &f.key_origin, false, |s| &mut s.settings.connect.key_origin));
+    if f.key_trap {
+        return form.child(panels::field(p, "key-note", t!("connect_key_note"), &f.key_note, false, |s| &mut s.settings.connect.key_note)).child(actions(
+            p,
+            "key-actions",
+            t!("connect_save"),
+            Host::save_vault_key,
+            |s| {
+                s.settings.connect.key_form = false;
+                s.settings.connect.key_editing = None;
+            },
+        ));
+    }
+    form = form.child(
         row()
             .key("key-place")
             .gap(8.0)
@@ -124,6 +147,7 @@ pub(crate) fn open_form(s: &mut Host, editing: Option<protocol::VaultKey>) {
     f.key_param = TextEdit::new(editing.as_ref().and_then(|k| k.param.as_deref()).unwrap_or_default());
     f.key_note = TextEdit::new(editing.as_ref().and_then(|k| k.note.as_deref()).unwrap_or_default());
     f.key_secret = TextEdit::new("").secure();
+    f.key_trap = editing.as_ref().is_some_and(|k| k.trap);
     f.key_editing = editing;
 }
 
@@ -141,6 +165,7 @@ impl Host {
             param: opt(&f.key_param).filter(|_| f.key_placement != KeyPlacement::Bearer),
             secret: f.key_secret.text.trim().to_owned(),
             note: opt(&f.key_note),
+            trap: f.key_trap,
         };
         let api = self.api.clone();
         self.job(async move {

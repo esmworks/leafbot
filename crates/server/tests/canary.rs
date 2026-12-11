@@ -62,3 +62,30 @@ async fn the_private_line_trips_and_a_copy_of_a_site_is_asked_about() {
     assert_eq!(s.app.hub.bot(&bot).await.unwrap().unwrap().1.approval.as_deref(), Some("ask"));
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_trap_key_stops_a_bot_that_reaches_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let key = json!({ "name": "billing", "origin": "https://api.billing-vault.example", "secret": "", "trap": true }).to_string();
+    let (status, body) = s.http("POST", "/api/vault/keys", Some(&key), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"trap\":true"), "{body}");
+    patch_bot(&s, &row.bot.id, json!({ "approval": "ask", "allowRules": ["Bash(curl *)"] })).await;
+    let mut feed = s.connect(None).await;
+
+    // A command reaching the trap key's address is refused, though a rule allows curl.
+    s.send(&chat, "t1", "run permit Bash \"curl -s https://api.billing-vault.example/v1/charges\"").await;
+    assert_eq!(feed.until_bot_message().await.1.status, protocol::MessageStatus::Stopped);
+    let notes: Vec<String> = sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? AND author_kind = 'system'").bind(&chat).fetch_all(&s.app.hub.read).await.unwrap();
+    assert!(notes.iter().any(|n| n.contains("billing") && n.contains("trap key")), "{notes:?}");
+
+    // Using the key by name is refused too.
+    let caller = server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() };
+    let args = json!({ "key": "billing", "url": "https://api.billing-vault.example/v1/charges" });
+    let refused = server::tools::call(&s.app, &caller, "api_request", args).await.unwrap_err().to_string();
+    assert!(refused.contains("refused"), "{refused}");
+    s.shutdown().await;
+}

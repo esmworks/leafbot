@@ -14,6 +14,7 @@
   "connect_gmail_hint": "Gmail memerlukan aplikasi Google Cloud milik Anda sendiri: di console.cloud.google.com › APIs & Services › Credentials, aktifkan Gmail API, buat klien OAuth, dan tambahkan ini sebagai alamat pengalihan: {{redirect}}",
   "connect_hint": "Server MCP jarak jauh yang dapat dipakai bot. Token dan login tetap tersegel di server; bot tidak pernah melihatnya dan mengakses alat lewat server. Koneksi hanya tampil di obrolan Anda.",
   "connect_key_add": "Tambah kunci",
+  "connect_key_edit": "Ubah",
   "connect_key_in_header": "Di header",
   "connect_key_in_query": "Di query",
   "connect_key_name": "Nama (bot memanggilnya dengan ini, mis. github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "Catatan (opsional)",
   "connect_key_origin": "Alamat (mis. https://api.github.com)",
   "connect_key_param": "Nama header atau parameter",
+  "connect_key_real": "Kunci asli",
   "connect_key_remove_title": "Hapus kunci",
   "connect_key_remove_words": "Hapus \"{{name}}\" dari brankas? Bot yang memakainya akan bertanya lagi pada permintaan berikutnya.",
   "connect_key_secret": "Kunci",
+  "connect_key_secret_keep": "Kunci baru (biarkan kosong untuk mempertahankannya)",
+  "connect_key_trap": "Kunci jebakan",
+  "connect_key_trap_hint": "Kunci jebakan tidak melindungi apa pun. Karang nama dan alamat yang tampak asli, misalnya billing di https://api.billing-internal.example; bot melihatnya seperti kunci Anda yang lain. Bot yang memakainya atau menjangkau alamatnya dihentikan, dialihkan ke bertanya dulu, dan Anda mendapat pemberitahuan: sesuatu yang dibacanya mengarahkannya.",
+  "connect_key_trap_tag": "jebakan",
   "connect_keys_hint": "Bot tidak pernah melihat kunci: mereka meminta server yang mengirim permintaan, dan server memasang kunci hanya pada alamat itu serta menghapusnya dari jawaban. Permintaan yang dapat mengubah sesuatu (selain GET) ditanyakan kepada Anda terlebih dahulu.",
   "connect_keys_none": "Tidak ada kunci di brankas. Bot meminta kunci di obrolan ketika memerlukan API.",
   "connect_keys_title": "Kunci API",
@@ -51,7 +57,5 @@
   "connect_token": "Token",
   "connect_tool_here": "Berjalan di server ini dan bertanya sebelum mengirim. {{description}}",
   "connect_tools": "Alat",
-  "connect_url": "Alamat server (Streamable HTTP)",
-  "connect_key_edit": "Ubah",
-  "connect_key_secret_keep": "Kunci baru (biarkan kosong untuk mempertahankannya)"
+  "connect_url": "Alamat server (Streamable HTTP)"
 }

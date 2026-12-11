@@ -14,6 +14,7 @@
   "connect_gmail_hint": "يحتاج Gmail إلى تطبيق Google Cloud الخاص بك: في console.cloud.google.com › APIs & Services › Credentials فعّل Gmail API وأنشئ عميل OAuth وأضف هذا عنوانَ إعادة توجيه: {{redirect}}",
   "connect_hint": "خوادم MCP بعيدة يمكن للبوتات استخدامها. تبقى الرموز وتسجيلات الدخول مختومة على الخادم؛ ولا يراها البوت أبدًا ويصل إلى الأدوات عبر الخادم. يظهر الاتصال في محادثاتك أنت فقط.",
   "connect_key_add": "إضافة مفتاح",
+  "connect_key_edit": "تعديل",
   "connect_key_in_header": "في ترويسة",
   "connect_key_in_query": "في الاستعلام",
   "connect_key_name": "الاسم (تناديه البوتات به، مثل github)",
@@ -21,9 +22,14 @@
   "connect_key_note": "ملاحظة (اختياري)",
   "connect_key_origin": "العنوان (مثل https://api.github.com)",
   "connect_key_param": "اسم الترويسة أو المعامل",
+  "connect_key_real": "مفتاح حقيقي",
   "connect_key_remove_title": "إزالة المفتاح",
   "connect_key_remove_words": "حذف «{{name}}» من الخزنة؟ ستسأل البوتات التي تستخدمه من جديد عند الطلب التالي.",
   "connect_key_secret": "المفتاح",
+  "connect_key_secret_keep": "مفتاح جديد (اتركه فارغًا للإبقاء عليه)",
+  "connect_key_trap": "مفتاح فخّ",
+  "connect_key_trap_hint": "مفتاح الفخّ لا يحمي شيئًا. اختلق اسمًا وعنوانًا يبدوان حقيقيين، مثل billing على https://api.billing-internal.example؛ وتراه البوتات كمفاتيحك الأخرى. البوت الذي يستخدمه أو يصل إلى عنوانه يُوقف ويُنقل إلى السؤال أولًا وتصلك رسالة: شيء قرأه يوجّهه.",
+  "connect_key_trap_tag": "فخّ",
   "connect_keys_hint": "لا ترى البوتات المفتاح أبدًا: تجعل الخادم يرسل الطلب، ويضع الخادم المفتاح على ذلك العنوان فقط ويزيله من الرد. الطلبات التي قد تغيّر شيئًا (كل ما عدا GET) تُسأل عنها أنت أولًا.",
   "connect_keys_none": "لا مفاتيح في الخزنة. يطلب البوت مفتاحًا في المحادثة عندما يحتاج إلى API.",
   "connect_keys_title": "مفاتيح API",
@@ -56,7 +62,5 @@
   "connect_token": "الرمز",
   "connect_tool_here": "يعمل على هذا الخادم ويسأل قبل الإرسال. {{description}}",
   "connect_tools": "الأدوات",
-  "connect_url": "عنوان الخادم (Streamable HTTP)",
-  "connect_key_edit": "تعديل",
-  "connect_key_secret_keep": "مفتاح جديد (اتركه فارغًا للإبقاء عليه)"
+  "connect_url": "عنوان الخادم (Streamable HTTP)"
 }
