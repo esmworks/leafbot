@@ -22,7 +22,13 @@ fn this_mac(s: &Host, p: &Pal) -> El {
             s.rebuild();
         })
     };
-    let hint = if crate::os_notice::available() { t!("notices_mac_hint") } else { t!("notices_mac_bare") };
+    let hint = match (cfg!(target_os = "macos"), crate::os_notice::available()) {
+        (true, true) => t!("notices_mac_hint"),
+        (true, false) => t!("notices_mac_bare"),
+        (false, true) => t!("notices_os_hint"),
+        (false, false) => t!("notices_os_bare"),
+    };
+    let title = if cfg!(target_os = "macos") { t!("notices_mac_title") } else { t!("notices_os_title") };
     let row = item(
         p,
         "mac-level",
@@ -35,7 +41,7 @@ fn this_mac(s: &Host, p: &Pal) -> El {
             choice("mac-off", t!("notices_level_off"), Notify::Off),
         ],
     );
-    card(p, "this-mac", Some(t!("notices_mac_title")), Some(hint.into()), vec![row])
+    card(p, "this-mac", Some(title), Some(hint.into()), vec![row])
 }
 
 pub fn section(s: &Host, p: &Pal) -> Vec<El> {

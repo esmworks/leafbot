@@ -123,13 +123,40 @@ mod imp {
     }
 }
 
+/// Windows shows toasts and Linux asks the desktop's notification service. On Linux the first question waits for the
+/// session bus, up to a few seconds, so it is asked away from the window's thread and notifications start once it
+/// answered.
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static READY: AtomicBool = AtomicBool::new(false);
+
     pub fn available() -> bool {
-        false
+        READY.load(Ordering::Relaxed)
     }
-    pub fn start() {}
-    pub fn post(_id: &str, _title: &str, _body: &str, _chat: &str) {}
+
+    pub fn start() {
+        if rune::is_headless() {
+            return;
+        }
+        // Windows names each toast and keys the app's notifications by this id; Linux takes it as the desktop entry.
+        let _ = rune_notify::register(&rune_notify::Identity::new("com.openrustbot.desktop", "Leaf Bot"));
+        rune_notify::on_click(|click| {
+            if let Some(chat) = click.get("chat").filter(|chat| !chat.is_empty()) {
+                super::opened(chat.to_string());
+            }
+        });
+        std::thread::spawn(|| READY.store(rune_notify::available(), Ordering::Relaxed));
+    }
+
+    pub fn post(id: &str, title: &str, body: &str, chat: &str) {
+        if !available() {
+            return;
+        }
+        let notice = rune_notify::Notification::new(id, title).body(body).info("chat", chat).sound(true);
+        rune_notify::post(&notice);
+    }
 }
 
 #[cfg(test)]
