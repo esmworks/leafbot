@@ -886,7 +886,14 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
     }
     // A bot that asks first has its agent's permission requests decided on cards, and a chat that may only look by
     // what reads; full access has no gate.
+    // A guest's chat only talks (`chatapp_guests`): an engine that cannot be held to that does not answer there.
+    if chat.guest.is_some() && !matches!(agent, Agent::Claude(_) | Agent::Script) {
+        return (Driver::Unavailable(format!("This chat is with a guest, and only a bot on Claude talks with guests; {} is not.", chat.engine)), None);
+    }
     let gate = |secrets: Vec<String>| {
+        if chat.guest.is_some() {
+            return Some(engine::Gate(Arc::new(crate::chatapp_guests::NoSteps)));
+        }
         (matches!(chat.bot.approval.as_deref(), Some("ask" | "plan")) || look.is_some()).then(|| {
             let app = app.runners.app().map(|a| Arc::downgrade(&a)).unwrap_or_default();
             crate::approvals::Gate::for_engine(app, &chat.id, &chat.bot.id, &chat.owner, secrets)
@@ -900,12 +907,18 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
     let data = &app.config.data_dir;
     // A group chat's agents get none of the server's tools and none of the owner's connections (the other people in
     // the chat would reach them through the bot), and work in a folder of the chat's own, not the bot's.
-    let connections = if chat.group { vec![] } else { crate::connections::for_chat(app, &chat.owner, &chat.bot.id).await };
-    let key = app.mcp_url.get().filter(|_| !chat.group).map(|url| {
+    // A guest's chat gets them neither.
+    let apart = chat.group || chat.guest.is_some();
+    let connections = if apart { vec![] } else { crate::connections::for_chat(app, &chat.owner, &chat.bot.id).await };
+    let key = app.mcp_url.get().filter(|_| !apart).map(|url| {
         let caller = crate::mcp::Caller { chat: chat.id.clone(), bot: chat.bot.id.clone(), person: chat.owner.clone() };
         (url.clone(), McpKey(app, app.mcp_keys.issue(caller)))
     });
-    let (place, private_dir) = if chat.group {
+    let (place, private_dir) = if chat.guest.is_some() {
+        // An empty folder of the chat's own: the agent reads nothing outside its folder.
+        let place = crate::project_dir::Place { workdir: data.join("guest-workspaces").join(&chat.id), extra: vec![], note: None };
+        (place, data.join("private").join(&chat.id))
+    } else if chat.group {
         // Each bot's session has files only it reads (its key, its resume id), so not one folder for the chat.
         let place = crate::project_dir::Place { workdir: crate::project_dir::group_dir(data, &chat.id), extra: vec![], note: None };
         (place, data.join("private").join(&chat.id).join(&chat.bot.id))
@@ -916,10 +929,10 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         Some(sub) => private_dir.join(sub),
         None => private_dir,
     };
-    let project = place.workdir != crate::project_dir::bot_dir(data, &chat.bot.id) && !chat.group;
+    let project = place.workdir != crate::project_dir::bot_dir(data, &chat.bot.id) && !apart;
     // A fallback run is another model in a session of its own, and a run on a named model is not the bot's own.
     let advisor_model = match (&agent, plan.model.is_none() && plan.private_sub.is_none()) {
-        (Agent::Claude(_), true) => crate::advisor::for_claude(app, model.as_deref()).await,
+        (Agent::Claude(_), true) if chat.guest.is_none() => crate::advisor::for_claude(app, model.as_deref()).await,
         _ => None,
     };
     let effort = match chat.bot.effort.clone() {
@@ -930,7 +943,7 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         permissions: gate(key.iter().map(|(_, k)| k.1.clone()).collect()),
         workdir: place.workdir,
         extra_dirs: place.extra,
-        locked_dirs: chat.bot.locked_dirs.iter().map(std::path::PathBuf::from).collect(),
+        locked_dirs: if chat.guest.is_some() { vec![] } else { chat.bot.locked_dirs.iter().map(std::path::PathBuf::from).collect() },
         project,
         private_dir,
         server_dir: data.to_path_buf(),
@@ -949,8 +962,8 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
             }
         }),
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
-        read_only: look.is_some(),
-        plan_first: chat.bot.approval.as_deref() == Some("plan") && look.is_none(),
+        read_only: look.is_some() || chat.guest.is_some(),
+        plan_first: chat.bot.approval.as_deref() == Some("plan") && look.is_none() && chat.guest.is_none(),
         credential: account.and_then(|(_, c)| c),
         advisor_model,
     };
@@ -968,6 +981,11 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
 /// always given to it for this chat's person.
 async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
     let own = chat.bot.instructions.clone().filter(|t| !t.trim().is_empty());
+    if let Some(guest) = &chat.guest {
+        // The owner's notes and profile are theirs alone; the guest would read them through the bot.
+        let parts: Vec<String> = [Some(preamble(&chat.bot, None)), own, Some(crate::chatapp_guests::rules(guest))].into_iter().flatten().collect();
+        return Some(parts.join("\n\n"));
+    }
     if chat.group {
         // The owner's notes are theirs alone; the other people in the chat would read them through the bot.
         let parts: Vec<String> = [Some(preamble(&chat.bot, None)), own, Some(crate::group_chats::RULES.to_owned())].into_iter().flatten().collect();

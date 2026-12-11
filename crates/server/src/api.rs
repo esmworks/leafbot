@@ -1260,6 +1260,10 @@ async fn fork(State(app): State<AppState>, axum::Extension(me): axum::Extension<
     if chat.group {
         return Err(bad(Key::GroupChatNotForGroup));
     }
+    // A copy would run with the owner's tools, on what a guest wrote.
+    if chat.guest.is_some() {
+        return Err(bad(Key::GuestChatNotForked));
+    }
     let chat = writable_chat(&app, &me, &chat.id).await?;
     if chat.archived {
         return Err(bad(Key::BotArchived));

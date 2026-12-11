@@ -579,5 +579,17 @@
   "profile_name_needed": "Give a name.",
   "profile_too_long": "Too long: a name takes up to 80 characters, how to address you 60, what you do 200, and what you write about yourself 2000.",
   "profile_photo_bad": "The picture must be a PNG, JPEG, WebP or GIF image.",
-  "profile_photo_large": "The picture is too large; choose one under 400 KB."
+  "profile_photo_large": "The picture is too large; choose one under 400 KB.",
+  "chat_app_guest_asked": "This bot answers only the people its owner allows. To ask for that, give its owner this code: {code}",
+  "chat_app_guest_request": "{name} wrote to {bot} on {platform} and asks to talk with it. To allow them, reply here: !allow {code} — the bot then only talks with them: none of your notes, connections or tools. The code is good for an hour.",
+  "chat_app_guest_allowed": "{name} may talk with {bot} now; their chat shows in the app. To stop that, reply: !remove {name}",
+  "chat_app_guest_welcome": "{bot}'s owner allowed you. Write your message.",
+  "chat_app_guest_code_invalid": "No one waits with that code; a code is good for an hour.",
+  "chat_app_guests_list": "Besides you, these people talk with {bot}: {names}. To stop one, reply: !remove <name>",
+  "chat_app_guests_none": "No one but you talks with {bot} here.",
+  "chat_app_guest_removed": "{name} can no longer talk with {bot}.",
+  "chat_app_guest_unknown": "No allowed person is named {name}. Reply !guests to see who is.",
+  "chat_app_guest_slow": "Too many messages for now; write again in a while.",
+  "chat_app_guest_not_now": "Your message did not reach the bot just now; try again later.",
+  "guest_chat_not_forked": "A chat with a guest is not copied: the copy would have your tools, on what the guest wrote."
 }

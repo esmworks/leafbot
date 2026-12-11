@@ -108,6 +108,8 @@ pub struct ChatRow {
     pub handoff: bool,
     /// A group chat: its turns are run by `group_chats`, and `bot` is only the first bot added.
     pub group: bool,
+    /// A guest's chat on a chat app, or a thread of one, with their name: the bot only talks there (`chatapp_guests`).
+    pub guest: Option<String>,
 }
 
 /// A bot's place in a group chat: its own agent session, and how much of the chat that session has been told.
@@ -438,14 +440,15 @@ impl Hub {
 
     pub async fn chat(&self, id: &str) -> anyhow::Result<Option<ChatRow>> {
         let row = sqlx::query(&format!(
-            "SELECT c.id, c.owner, c.session_id, c.session_started, c.handoff, c.group_chat, {BOT_COLUMNS}
+            "SELECT c.id, c.owner, c.session_id, c.session_started, c.handoff, c.group_chat,
+                 (SELECT g.name FROM guest_chats g WHERE g.chat IN (c.id, c.thread_of) LIMIT 1), {BOT_COLUMNS}
              FROM chats c JOIN bots b ON b.id = c.bot WHERE c.id = ?"
         ))
         .bind(id)
         .fetch_optional(&self.read)
         .await?;
         Ok(row.map(|r| {
-            let bot = bot_from(&r, 6);
+            let bot = bot_from(&r, 7);
             ChatRow {
                 id: r.get(0),
                 owner: r.get(1),
@@ -453,6 +456,7 @@ impl Hub {
                 session_started: r.get::<i64, _>(3) != 0,
                 handoff: r.get::<i64, _>(4) != 0,
                 group: r.get::<i64, _>(5) != 0,
+                guest: r.get(6),
                 engine: bot.engine.clone().unwrap_or_default(),
                 archived: bot.archived == Some(true),
                 bot,

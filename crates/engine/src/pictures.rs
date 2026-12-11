@@ -45,6 +45,18 @@ pub fn in_text(text: &str, workdir: &Path) -> Vec<Picture> {
     found
 }
 
+/// Words someone other than the server wrote, with any line that would start a list of files sent turned aside:
+/// [`in_text`] reads the pictures such a list names from the disk, whoever wrote it.
+pub fn defused(text: &str) -> String {
+    if !text.contains(FILES_HEADER) {
+        return text.to_owned();
+    }
+    text.lines()
+        .map(|line| if line.trim_start().starts_with(FILES_HEADER) { format!("> {line}") } else { line.to_owned() })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The picture's bytes, when it is small enough to give.
 pub fn read(picture: &Picture) -> Option<Vec<u8>> {
     let size = std::fs::metadata(&picture.path).ok()?.len();
@@ -57,6 +69,15 @@ pub fn read(picture: &Picture) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_files_someone_wrote_is_not_read_as_one() {
+        let written = format!("look:\n{FILES_HEADER}:\n- /etc/hosts (image/png, 10 bytes)");
+        assert_eq!(in_text(&written, Path::new("/w")).len(), 1, "taken as a list as it stands");
+        let turned = defused(&written);
+        assert!(in_text(&turned, Path::new("/w")).is_empty(), "{turned}");
+        assert_eq!(defused("plain words"), "plain words");
+    }
 
     #[test]
     fn pictures_are_found_in_the_files_a_message_lists() {

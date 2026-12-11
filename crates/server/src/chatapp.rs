@@ -282,7 +282,7 @@ fn find_tokens(kind: Kind, given: &ConnectChatApp) -> Result<(String, Option<Str
 }
 
 /// A pairing code: no letter or digit that looks like another.
-fn new_code() -> String {
+pub(crate) fn new_code() -> String {
     const SYMBOLS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     rand::random::<[u8; 8]>().iter().filter_map(|b| SYMBOLS.get((*b & 31) as usize).map(|c| *c as char)).collect()
 }
@@ -569,7 +569,7 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, heard: &Heard)
         return Ok(());
     }
     if !paired {
-        return Ok(());
+        return crate::chatapp_guests::from_stranger(app, &link, heard).await;
     }
     // The conversation and connector can move; the newest validated message of the paired account says where.
     if (heard.service_url.is_some() && heard.service_url != stored_url) || link.dm.as_deref() != Some(heard.channel.as_str()) {
@@ -587,6 +587,9 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, heard: &Heard)
             app.runners.stop(chat).await;
         }
         say(Key::ChatAppStopped.into(), heard.channel.clone()).await;
+        return Ok(());
+    }
+    if crate::chatapp_guests::owner_said(app, &link, &heard.channel, text).await? {
         return Ok(());
     }
     if text.eq_ignore_ascii_case("!new") {

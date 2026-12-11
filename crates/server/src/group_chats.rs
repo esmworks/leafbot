@@ -568,6 +568,7 @@ async fn begin<'a>(app: &'a App, room: &ChatRow, open: &mut HashMap<String, Open
         archived: false,
         handoff: false,
         group: true,
+        guest: None,
     };
     // The agent is made again when its bot or session changed since it was opened.
     if open.get(&bot.id).is_some_and(|o| o.row.bot != row.bot || o.row.session_id != row.session_id) && let Some(mut old) = open.remove(&bot.id) {
@@ -603,7 +604,9 @@ fn label(author: &Author) -> Option<String> {
 }
 
 fn told(text: &str) -> String {
-    let text = text.trim();
+    // The others in the chat must not have the agent read pictures off the server's disk.
+    let text = engine::pictures::defused(text.trim());
+    let text = text.as_str();
     if text.chars().count() <= TOLD_MAX { text.to_owned() } else { format!("{}…", text.chars().take(TOLD_MAX).collect::<String>()) }
 }
 

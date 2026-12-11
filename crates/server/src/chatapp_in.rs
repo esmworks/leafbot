@@ -107,7 +107,7 @@ pub(crate) async fn seen(app: &App, chat: &str, nonce: &str) -> anyhow::Result<b
 
 /// A place's name as the platform gave it, made safe to show and to tell the bot: anyone there may have set it, so it
 /// is one short line, and it cannot close the bracket the bot is told it in.
-fn clean_name(name: &str) -> Option<String> {
+pub(crate) fn clean_name(name: &str) -> Option<String> {
     let words: Vec<&str> = name.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
     let line: String = words.join(" ").chars().map(|c| match c {
         '[' => '(',

@@ -245,6 +245,7 @@ mod tests {
             archived: false,
             handoff: false,
             group: false,
+            guest: None,
         }
     }
 

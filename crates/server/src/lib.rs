@@ -120,6 +120,7 @@ pub mod telegram;
 mod telegram_html;
 pub mod whatsapp;
 pub mod chatapp;
+mod chatapp_guests;
 mod chatapp_in;
 mod chatapp_out;
 pub mod chats;

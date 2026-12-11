@@ -579,5 +579,17 @@
   "profile_name_needed": "Bir ad yazın.",
   "profile_too_long": "Çok uzun: ad en çok 80, hitap 60, ne iş yaptığınız 200, kendiniz hakkında yazdıklarınız 2000 karakter olabilir.",
   "profile_photo_bad": "Fotoğraf PNG, JPEG, WebP ya da GIF bir resim olmalı.",
-  "profile_photo_large": "Fotoğraf çok büyük; 400 KB'tan küçük bir tane seçin."
+  "profile_photo_large": "Fotoğraf çok büyük; 400 KB'tan küçük bir tane seçin.",
+  "chat_app_guest_asked": "Bu bot yalnızca sahibinin izin verdiği kişilere cevap veriyor. İzin istemek için sahibine bu kodu verin: {code}",
+  "chat_app_guest_request": "{name}, {platform} üzerinden {bot} botuna yazdı ve onunla konuşmak istiyor. İzin vermek için buraya şunu yazın: !allow {code} — bot o kişiyle yalnızca konuşur: notlarınız, bağlantılarınız ve araçlarınız ona açılmaz. Kod bir saat geçerli.",
+  "chat_app_guest_allowed": "{name} artık {bot} ile konuşabilir; sohbeti uygulamada görünür. Durdurmak için şunu yazın: !remove {name}",
+  "chat_app_guest_welcome": "{bot} botunun sahibi size izin verdi. Mesajınızı yazın.",
+  "chat_app_guest_code_invalid": "Bu kodla bekleyen kimse yok; kodlar bir saat geçerli.",
+  "chat_app_guests_list": "Sizden başka {bot} ile konuşanlar: {names}. Birini durdurmak için şunu yazın: !remove <ad>",
+  "chat_app_guests_none": "Burada {bot} ile sizden başka konuşan yok.",
+  "chat_app_guest_removed": "{name} artık {bot} ile konuşamaz.",
+  "chat_app_guest_unknown": "{name} adında izinli kimse yok. Kimlerin izinli olduğunu görmek için !guests yazın.",
+  "chat_app_guest_slow": "Şimdilik çok fazla mesaj geldi; bir süre sonra yeniden yazın.",
+  "chat_app_guest_not_now": "Mesajınız şu an bota ulaşmadı; sonra yeniden deneyin.",
+  "guest_chat_not_forked": "Misafirle olan sohbet kopyalanamaz: kopya, misafirin yazdıklarıyla sizin araçlarınıza erişirdi."
 }

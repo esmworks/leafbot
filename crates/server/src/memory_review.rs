@@ -46,7 +46,8 @@ Use the ids from the notes. When nothing is worth changing, answer {\"operations
 /// Counts a turn a person started in `chat`, and asks for a review when enough have passed. Only the person's own
 /// chats with a bot count: not a routine's, a task's, a meeting's, a thread's, another bot's, or a group's.
 pub async fn turn_ended(app: &App, chat: &ChatRow) {
-    if chat.group {
+    // A guest's words are not the owner's to remember.
+    if chat.group || chat.guest.is_some() {
         return;
     }
     if let Err(e) = count(app, chat).await {
@@ -144,7 +145,7 @@ async fn notes_text(app: &App, owner: &str, bot: &str) -> anyhow::Result<String>
 /// ask the model, or got no answer it could read, leaves the span to the next one.
 pub async fn review_chat(app: &App, chat_id: &str) -> anyhow::Result<usize> {
     let Some(chat) = app.hub.chat(chat_id).await? else { return Ok(0) };
-    if chat.group || crate::memory_settings::read(app, &chat.owner).await?.review_every == 0 {
+    if chat.group || chat.guest.is_some() || crate::memory_settings::read(app, &chat.owner).await?.review_every == 0 {
         return Ok(0);
     }
     let Some((said, until)) = span(app, chat_id).await? else { return Ok(0) };
