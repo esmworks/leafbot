@@ -17,7 +17,7 @@
   "chatapps_pair_other": "Ghép nối tài khoản khác",
   "chatapps_paired": "Tài khoản đã ghép: {{who}}. Những gì bạn viết cho ứng dụng trong tin nhắn riêng (trong cuộc trò chuyện một-một trên Teams) đến được bot này, kể cả tệp; trong một kênh hay nhóm, hãy nhắc đến bot và bot trả lời ở đó trong luồng riêng. !new bắt đầu cuộc trò chuyện mới, !stop dừng công việc.",
   "chatapps_slack_app_token_label": "App token (xapp-)",
-  "chatapps_slack_intro": "Trò chuyện với bot từ Slack: tạo một ứng dụng tại api.slack.com/apps và bật Socket Mode. Trong Event Subscriptions thêm các sự kiện bot message.im, app_mention, message.channels, message.groups, message.mpim; trong OAuth & Permissions cấp cho bot các quyền chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write. Rồi dán Bot User OAuth Token (xoxb-) và App-Level Token (xapp-) có quyền connections:write vào đây.",
+  "chatapps_slack_intro": "Trò chuyện với bot từ Slack: tạo một ứng dụng tại api.slack.com/apps và bật Socket Mode. Trong Event Subscriptions thêm các sự kiện bot message.im, app_mention, message.channels, message.groups, message.mpim, reaction_added; trong OAuth & Permissions cấp cho bot các quyền chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write, reactions:read. Rồi dán Bot User OAuth Token (xoxb-) và App-Level Token (xapp-) có quyền connections:write vào đây.",
   "chatapps_slack_token_label": "Token của bot (xoxb-)",
   "chatapps_slack_tokens_first": "Hãy dán cả hai token của ứng dụng Slack trước.",
   "chatapps_state_off": "Chưa kết nối",

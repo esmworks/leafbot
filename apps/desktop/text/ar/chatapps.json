@@ -17,7 +17,7 @@
   "chatapps_pair_other": "اقتران حساب آخر",
   "chatapps_paired": "الحساب المقترن: {{who}}. ما تكتبه للتطبيق في رسالة مباشرة (في محادثة فردية على Teams) يصل إلى هذا البوت، مع الملفات؛ وفي قناة أو مجموعة اذكر البوت فيجيب هناك في سلسلة خاصة به. ‎!new يبدأ محادثة جديدة، و‎!stop يوقف العمل.",
   "chatapps_slack_app_token_label": "رمز التطبيق (xapp-)",
-  "chatapps_slack_intro": "تحدّث مع البوت من Slack: أنشئ تطبيقًا على api.slack.com/apps وفعّل Socket Mode. أضف تحت Event Subscriptions أحداث البوت message.im, app_mention, message.channels, message.groups, message.mpim؛ وامنح البوت تحت OAuth & Permissions الصلاحيات chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write. ثم الصق هنا Bot User OAuth Token (xoxb-) وApp-Level Token (xapp-) بصلاحية connections:write.",
+  "chatapps_slack_intro": "تحدّث مع البوت من Slack: أنشئ تطبيقًا على api.slack.com/apps وفعّل Socket Mode. أضف تحت Event Subscriptions أحداث البوت message.im, app_mention, message.channels, message.groups, message.mpim, reaction_added؛ وامنح البوت تحت OAuth & Permissions الصلاحيات chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write, reactions:read. ثم الصق هنا Bot User OAuth Token (xoxb-) وApp-Level Token (xapp-) بصلاحية connections:write.",
   "chatapps_slack_token_label": "رمز البوت (xoxb-)",
   "chatapps_slack_tokens_first": "الصق أولًا رمزَي تطبيق Slack.",
   "chatapps_state_off": "غير متصل",

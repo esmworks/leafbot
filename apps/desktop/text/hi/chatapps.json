@@ -17,7 +17,7 @@
   "chatapps_pair_other": "दूसरा खाता पेयर करें",
   "chatapps_paired": "जोड़ा गया खाता: {{who}}। ऐप को सीधे संदेश में (Teams पर आमने-सामने की चैट में) जो आप लिखते हैं, फ़ाइलों समेत इस बॉट तक पहुँचता है; किसी चैनल या समूह में बॉट का ज़िक्र करें और वह वहीं अपने थ्रेड में जवाब देता है। !new नई चैट शुरू करता है, !stop काम रोकता है।",
   "chatapps_slack_app_token_label": "ऐप टोकन (xapp-)",
-  "chatapps_slack_intro": "Slack से बॉट से बात करें: api.slack.com/apps पर एक ऐप बनाएँ और Socket Mode चालू करें। Event Subscriptions में बॉट इवेंट message.im, app_mention, message.channels, message.groups, message.mpim जोड़ें; OAuth & Permissions में बॉट को chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write अनुमतियाँ दें। फिर Bot User OAuth Token (xoxb-) और connections:write वाला App-Level Token (xapp-) यहाँ चिपकाएँ।",
+  "chatapps_slack_intro": "Slack से बॉट से बात करें: api.slack.com/apps पर एक ऐप बनाएँ और Socket Mode चालू करें। Event Subscriptions में बॉट इवेंट message.im, app_mention, message.channels, message.groups, message.mpim, reaction_added जोड़ें; OAuth & Permissions में बॉट को chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write, reactions:read अनुमतियाँ दें। फिर Bot User OAuth Token (xoxb-) और connections:write वाला App-Level Token (xapp-) यहाँ चिपकाएँ।",
   "chatapps_slack_token_label": "बॉट टोकन (xoxb-)",
   "chatapps_slack_tokens_first": "पहले Slack ऐप के दोनों टोकन चिपकाएँ।",
   "chatapps_state_off": "जुड़ा नहीं",

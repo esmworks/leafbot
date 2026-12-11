@@ -17,7 +17,7 @@
   "chatapps_pair_other": "Pasangkan akun lain",
   "chatapps_paired": "Akun yang ditautkan: {{who}}. Yang Anda tulis ke aplikasi lewat pesan langsung (di obrolan satu lawan satu di Teams) sampai ke bot ini, termasuk file; di kanal atau grup, sebut bot dan ia menjawab di sana dalam utasnya sendiri. !new memulai obrolan baru, !stop menghentikan pekerjaan.",
   "chatapps_slack_app_token_label": "Token aplikasi (xapp-)",
-  "chatapps_slack_intro": "Bicara dengan bot dari Slack: buat aplikasi di api.slack.com/apps dan nyalakan Socket Mode. Di Event Subscriptions tambahkan event bot message.im, app_mention, message.channels, message.groups, message.mpim; di OAuth & Permissions beri bot izin chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write. Lalu tempel Bot User OAuth Token (xoxb-) dan App-Level Token (xapp-) dengan connections:write di sini.",
+  "chatapps_slack_intro": "Bicara dengan bot dari Slack: buat aplikasi di api.slack.com/apps dan nyalakan Socket Mode. Di Event Subscriptions tambahkan event bot message.im, app_mention, message.channels, message.groups, message.mpim, reaction_added; di OAuth & Permissions beri bot izin chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write, reactions:read. Lalu tempel Bot User OAuth Token (xoxb-) dan App-Level Token (xapp-) dengan connections:write di sini.",
   "chatapps_slack_token_label": "Token bot (xoxb-)",
   "chatapps_slack_tokens_first": "Tempelkan dulu kedua token aplikasi Slack.",
   "chatapps_state_off": "Belum terhubung",

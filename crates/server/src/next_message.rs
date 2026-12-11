@@ -53,8 +53,15 @@ pub(crate) async fn post_next(State(app): State<AppState>, axum::Extension(me): 
         .collect();
     let user = format!("<chat>\n{}\n</chat>", one_shot::data(&within(said, TRANSCRIPT_CHARS)));
     let usage = format!("next-message-{chat}");
-    let answer = one_shot::ask(&app, &row, Model::Small, SYSTEM, &user, WAIT, Some(&usage), || "Go ahead with that.".into()).await?;
-    Ok(Json(NextMessage { text: suggestion(&answer.text) }))
+    // A bot on an engine with no side model, or over its spending limit, gets none; the app asks after every reply,
+    // so this is not an error to show.
+    match one_shot::ask(&app, &row, Model::Small, SYSTEM, &user, WAIT, Some(&usage), || "Go ahead with that.".into()).await {
+        Ok(answer) => Ok(Json(NextMessage { text: suggestion(&answer.text) })),
+        Err(e) => {
+            tracing::debug!(chat, "no next message: {e:#}");
+            Ok(Json(NextMessage { text: None }))
+        }
+    }
 }
 
 /// The lines, the oldest left out first while all of them are longer than `max` characters.

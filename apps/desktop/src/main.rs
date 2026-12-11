@@ -1066,7 +1066,6 @@ impl Host {
                     // A routine's trial answers in a chat of its own: its card shows how it ended.
                     if let ServerMsg::Message { message, .. } = &event {
                         self.trial_chat_moved(&message.chat);
-                        self.next_after(message);
                     }
                     // A message's emoji, a pin, a deletion or a turn starting changes what a message's buttons show.
                     if matches!(
@@ -1091,7 +1090,15 @@ impl Host {
                     // last, so the messages caught up on before them end none.
                     let ends_turn = matches!(&event, ServerMsg::Message { message, .. }
                         if matches!(message.author, Author::Bot { .. }) && self.store.live(&message.chat).is_some());
+                    // Asked after the store has it, so the message is the chat's last when it is.
+                    let arrived = match &event {
+                        ServerMsg::Message { message, .. } => Some(message.clone()),
+                        _ => None,
+                    };
                     self.store.apply(event);
+                    if let Some(message) = &arrived {
+                        self.next_after(message);
+                    }
                     if ends_turn {
                         self.restart_if_idle();
                     }

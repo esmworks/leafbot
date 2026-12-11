@@ -29,7 +29,7 @@ pub async fn keep(app: &App, note: &str, bot: &str, url: &str) -> anyhow::Result
         .filter(|u| matches!(u.scheme(), "http" | "https"))
         .ok_or_else(|| anyhow::anyhow!("source is an http(s) address, not {url}"))?
         .to_string();
-    if !crate::approvals::may_read_unasked(app, bot, &url).await? {
+    if !allowed(app, bot, &url).await? {
         return Ok(false);
     }
     let mut conn = app.hub.writer().await;
@@ -45,6 +45,20 @@ pub async fn keep(app: &App, note: &str, bot: &str, url: &str) -> anyhow::Result
     .execute(&mut *conn)
     .await?;
     Ok(true)
+}
+
+/// Whether the server may read `url` for `bot` with nobody asked: as the bot's own steps could. A private address
+/// (this computer, the local network) only for a bot with full access, which reaches them with its own commands; a
+/// bot that asks first may at most have its web fetches allowed, which this server cannot hold to public addresses.
+async fn allowed(app: &App, bot: &str, url: &str) -> anyhow::Result<bool> {
+    if !crate::approvals::may_read_unasked(app, bot, url).await? {
+        return Ok(false);
+    }
+    let public = reqwest::Url::parse(url).is_ok_and(|u| crate::outbound::Outbound::check(&u, false).is_ok());
+    if public {
+        return Ok(true);
+    }
+    Ok(app.hub.bot(bot).await?.is_some_and(|(_, b)| !matches!(b.approval.as_deref(), Some("ask") | Some("plan"))))
 }
 
 /// What the bot is told after a note with a source was saved.
@@ -139,7 +153,7 @@ pub async fn pass(app: &App, now: i64) -> anyhow::Result<usize> {
         let (note, bot, url, old, owner, text): (String, String, String, Option<String>, String, String) =
             (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5));
         // The bot's lists may have changed since the source was kept: a page it may no longer read unasked rests.
-        if !crate::approvals::may_read_unasked(app, &bot, &url).await? {
+        if !allowed(app, &bot, &url).await? {
             sqlx::query("UPDATE note_sources SET checked_at = ? WHERE note = ?").bind(now).bind(&note).execute(&mut *app.hub.writer().await).await?;
             continue;
         }

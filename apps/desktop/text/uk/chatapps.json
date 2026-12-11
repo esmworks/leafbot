@@ -17,7 +17,7 @@
   "chatapps_pair_other": "Зв’язати інший обліковий запис",
   "chatapps_paired": "Пов’язаний обліковий запис: {{who}}. Те, що ви пишете застосунку в особистому повідомленні (у Teams — в особистому чаті), доходить до цього бота разом із файлами; у каналі чи групі згадайте бота, і він відповість там у власній гілці. !new починає новий чат, !stop зупиняє роботу.",
   "chatapps_slack_app_token_label": "Токен застосунку (xapp-)",
-  "chatapps_slack_intro": "Спілкуйтеся з ботом зі Slack: створіть застосунок на api.slack.com/apps і ввімкніть Socket Mode. У Event Subscriptions додайте події бота message.im, app_mention, message.channels, message.groups, message.mpim; в OAuth & Permissions надайте боту права chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write. Потім вставте сюди Bot User OAuth Token (xoxb-) і App-Level Token (xapp-) з правом connections:write.",
+  "chatapps_slack_intro": "Спілкуйтеся з ботом зі Slack: створіть застосунок на api.slack.com/apps і ввімкніть Socket Mode. У Event Subscriptions додайте події бота message.im, app_mention, message.channels, message.groups, message.mpim, reaction_added; в OAuth & Permissions надайте боту права chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write, reactions:read. Потім вставте сюди Bot User OAuth Token (xoxb-) і App-Level Token (xapp-) з правом connections:write.",
   "chatapps_slack_token_label": "Токен бота (xoxb-)",
   "chatapps_slack_tokens_first": "Спершу вставте обидва токени застосунку Slack.",
   "chatapps_state_off": "Не під’єднано",

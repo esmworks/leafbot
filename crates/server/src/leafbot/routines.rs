@@ -336,18 +336,14 @@ fn settings(r: &Map<String, Value>, tables: &HashMap<&str, &Vec<String>>, lost: 
         }
     }
     if let Some(channel) = text("slackTrigger") {
-        // A reaction the routine waited for becomes the reactions trigger held to that emoji, which no message has.
-        let reaction = text("slackReaction").filter(|r| !r.trim().is_empty());
-        let mut filter = text("slackFilter").unwrap_or_default();
-        if let Some(r) = &reaction {
-            filter = [filter.trim(), &format!("emoji={}", r.trim())].iter().filter(|l| !l.is_empty()).copied().collect::<Vec<_>>().join("\n");
-        }
-        starts.slack = Some(SlackTrigger { channel, filter, reactions: reaction.is_some() }).filter(|t| alone(RoutineSettings { slack: Some(t.clone()), ..Default::default() }));
+        starts.slack = Some(SlackTrigger { channel, filter: text("slackFilter").unwrap_or_default(), reactions: false }).filter(|t| alone(RoutineSettings { slack: Some(t.clone()), ..Default::default() }));
         if starts.slack.is_none() {
             lost.push(Key::ImportLostTriggerFilter);
         }
-    } else if text("slackReaction").is_some_and(|r| !r.trim().is_empty()) {
-        // A reaction anywhere in the workspace has no channel to watch here.
+    }
+    // The person's own reaction anywhere in the workspace is not a trigger here: a reaction is watched in one channel,
+    // from anyone, and holding it to the emoji would stop the channel's messages starting the routine.
+    if text("slackReaction").is_some_and(|r| !r.trim().is_empty()) {
         lost.push(Key::ImportLostTriggerFilter);
     }
     if let Some(c) = r.get("calendarTrigger").and_then(Value::as_object) {

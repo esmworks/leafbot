@@ -17,7 +17,7 @@
   "chatapps_pair_other": "配对另一个账号",
   "chatapps_paired": "已配对账号：{{who}}。你在私信中（在 Teams 的一对一聊天中）写给应用的内容，连同文件，都会到达这个机器人；在频道或群组中提及机器人，它会在那里自己的话题中回答。!new 开始新聊天，!stop 停止工作。",
   "chatapps_slack_app_token_label": "App token (xapp-)",
-  "chatapps_slack_intro": "在 Slack 中与机器人交谈：在 api.slack.com/apps 创建一个应用并开启 Socket Mode。在 Event Subscriptions 中添加机器人事件 message.im, app_mention, message.channels, message.groups, message.mpim；在 OAuth & Permissions 中给机器人这些权限：chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write。然后把 Bot User OAuth Token（xoxb-）和带 connections:write 的 App-Level Token（xapp-）粘贴到这里。",
+  "chatapps_slack_intro": "在 Slack 中与机器人交谈：在 api.slack.com/apps 创建一个应用并开启 Socket Mode。在 Event Subscriptions 中添加机器人事件 message.im, app_mention, message.channels, message.groups, message.mpim, reaction_added；在 OAuth & Permissions 中给机器人这些权限：chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write, reactions:read。然后把 Bot User OAuth Token（xoxb-）和带 connections:write 的 App-Level Token（xapp-）粘贴到这里。",
   "chatapps_slack_token_label": "机器人 token (xoxb-)",
   "chatapps_slack_tokens_first": "请先粘贴 Slack 应用的两个 token。",
   "chatapps_state_off": "未连接",

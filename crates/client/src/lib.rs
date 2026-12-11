@@ -1431,11 +1431,27 @@ impl Api {
     }
 }
 
-/// Whether a request failed for want of reaching the server (no network, no answer in time) rather than by its
-/// answer: what failed that way may simply be sent again later.
+/// Whether a request failed for want of reaching the server (no network, no answer in time, or a proxy in front of it
+/// saying it is away, as while it is rebuilt) rather than by the server's answer: what failed that way may simply be
+/// sent again later.
 pub fn unreached(e: &anyhow::Error) -> bool {
-    e.chain().any(|c| c.downcast_ref::<reqwest::Error>().is_some_and(|r| r.is_connect() || r.is_timeout() || r.is_request()))
+    e.chain().any(|c| {
+        c.downcast_ref::<reqwest::Error>().is_some_and(|r| r.is_connect() || r.is_timeout() || r.is_request())
+            || c.downcast_ref::<Away>().is_some()
+    })
 }
+
+/// A gateway's answer with none of the server's own words (502, 503 or 504): the server behind it is away.
+#[derive(Debug)]
+struct Away(reqwest::StatusCode, String);
+
+impl std::fmt::Display for Away {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the server answered {} for {}", self.0, self.1)
+    }
+}
+
+impl std::error::Error for Away {}
 
 /// Why the server refused a request, in its own words when it gave any.
 async fn refusal(res: reqwest::Response) -> anyhow::Error {
@@ -1445,6 +1461,7 @@ async fn refusal(res: reqwest::Response) -> anyhow::Error {
     let path = res.url().path().to_owned();
     match res.json::<protocol::ApiError>().await {
         Ok(e) => anyhow::anyhow!("{} ({status})", e.message),
+        Err(_) if matches!(status.as_u16(), 502..=504) => anyhow::Error::new(Away(status, path)),
         Err(_) => anyhow::anyhow!("the server answered {status} for {path}"),
     }
 }

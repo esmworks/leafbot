@@ -17,7 +17,7 @@
   "chatapps_pair_other": "Vincular otra cuenta",
   "chatapps_paired": "Cuenta vinculada: {{who}}. Lo que escribes a la app en un mensaje directo (en un chat uno a uno en Teams) llega a este bot, archivos incluidos; en un canal o grupo, menciona al bot y responde allí en un hilo propio. !new empieza un chat nuevo, !stop detiene el trabajo.",
   "chatapps_slack_app_token_label": "Token de aplicación (xapp-)",
-  "chatapps_slack_intro": "Habla con el bot desde Slack: crea una app en api.slack.com/apps y activa Socket Mode. En Event Subscriptions añade los eventos del bot message.im, app_mention, message.channels, message.groups, message.mpim; en OAuth & Permissions dale al bot los permisos chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write. Luego pega aquí el Bot User OAuth Token (xoxb-) y un App-Level Token (xapp-) con connections:write.",
+  "chatapps_slack_intro": "Habla con el bot desde Slack: crea una app en api.slack.com/apps y activa Socket Mode. En Event Subscriptions añade los eventos del bot message.im, app_mention, message.channels, message.groups, message.mpim, reaction_added; en OAuth & Permissions dale al bot los permisos chat:write, im:history, app_mentions:read, channels:history, groups:history, mpim:history, channels:read, groups:read, files:read, files:write, reactions:read. Luego pega aquí el Bot User OAuth Token (xoxb-) y un App-Level Token (xapp-) con connections:write.",
   "chatapps_slack_token_label": "Token del bot (xoxb-)",
   "chatapps_slack_tokens_first": "Pega primero los dos tokens de la aplicación de Slack.",
   "chatapps_state_off": "Sin conectar",

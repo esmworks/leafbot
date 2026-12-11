@@ -35,6 +35,12 @@ async fn a_page_that_changed_asks_whether_its_note_still_holds() {
     set_approval(&s, &row.bot.id, "ask").await;
     let said = write(json!({ "text": "Prices start at 120 TL", "source": url })).await.unwrap();
     assert!(said.contains("not kept"), "{said}");
+    // Even with its web fetches allowed, it may not have this computer's own addresses read for it.
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "allowRules": ["WebFetch"] }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(server::approvals::may_read_unasked(&s.app, &row.bot.id, "https://example.com/hours").await.unwrap(), "a public page it may");
+    let said = write(json!({ "text": "Prices start at 130 TL", "source": url })).await.unwrap();
+    assert!(said.contains("not kept"), "{said}");
     set_approval(&s, &row.bot.id, "full").await;
     let said = write(json!({ "text": "The shop opens 9 to 18 on weekdays", "source": url })).await.unwrap();
     assert!(said.contains("looked at again"), "{said}");
