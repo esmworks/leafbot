@@ -111,6 +111,9 @@ pub(crate) async fn waits_on_someone(app: &App, chat: &str) -> bool {
     if app.runners.waits.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(chat) {
         return true;
     }
+    if crate::second_yes::waits(chat) {
+        return true;
+    }
     let pending: Result<Option<i64>, _> = sqlx::query_scalar("SELECT 1 FROM cards WHERE chat = ? AND state = 'pending' LIMIT 1").bind(chat).fetch_optional(&app.hub.read).await;
     // When it cannot be told, the turn is given the benefit of the doubt.
     pending.map_or(true, |p| p.is_some())

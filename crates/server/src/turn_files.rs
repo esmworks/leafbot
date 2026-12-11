@@ -4,7 +4,10 @@
 //! a message undoes, newest first, the turns that started from it on: each file a turn changed gets the content it had
 //! before, unless it changed again since (by another chat, or by hand), which is kept and said.
 //!
-//! Without git on the computer nothing is kept, and a rewind takes back only the messages, as before.
+//! Without git on the computer nothing is kept, and a rewind takes back only the messages, as before. What the
+//! server itself writes in the folder (mail, files the person sent, files made for them) is left out: it is not the
+//! turn's to take back. A turn another turn of the bot ran beside is not undone either, as what each did cannot be
+//! told apart; its files are said to be kept.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,7 +29,37 @@ const LOOK_MAX: Duration = Duration::from_secs(30);
 /// The most files one rewind puts back.
 const FILES_MAX: usize = 500;
 /// What is never kept, beside what the folder's `.gitignore` leaves out.
-const LEFT_OUT: &str = ".git/\nnode_modules/\ntarget/\n.venv/\nvenv/\n__pycache__/\n.next/\n.cache/\n.DS_Store\n";
+const LEFT_OUT: &str = ".git/\nnode_modules/\ntarget/\n.venv/\nvenv/\n__pycache__/\n.next/\n.cache/\n.DS_Store\n/mail/\n/attachments/\n";
+
+/// Whether git can be run here, asked once. A Mac without its developer tools has a `git` that asks to install
+/// them in a window each time it runs, so there it counts only once the tools are in.
+static GIT: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
+
+async fn git_here() -> bool {
+    *GIT.get_or_init(|| async {
+        let ok = |mut c: Command| async move {
+            c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
+            tokio::time::timeout(Duration::from_secs(10), c.status()).await.is_ok_and(|s| s.is_ok_and(|s| s.success()))
+        };
+        if cfg!(target_os = "macos")
+            && !ok({
+                let mut c = Command::new("xcode-select");
+                c.arg("-p");
+                c
+            })
+            .await
+        {
+            return false;
+        }
+        ok({
+            let mut c = Command::new("git");
+            c.arg("--version");
+            c
+        })
+        .await
+    })
+    .await
+}
 
 /// One look at a time in each repository: git keeps one index.
 static LOCKS: LazyLock<std::sync::Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
@@ -77,6 +110,8 @@ fn git(repo: &Path, folder: &Path) -> Command {
         .args(["-c", "core.autocrlf=false", "-c", "core.quotepath=off", "-c", "gc.auto=0", "-c", "core.fsmonitor=false"])
         .current_dir(folder)
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        // A path is a file's name, never a pattern: a file called `*` is that file alone.
+        .env("GIT_LITERAL_PATHSPECS", "1")
         .env("GIT_AUTHOR_NAME", "Leaf Bot")
         .env("GIT_AUTHOR_EMAIL", "turns@leafbot.invalid")
         .env("GIT_COMMITTER_NAME", "Leaf Bot")
@@ -107,9 +142,13 @@ async fn look(repo: &Path, folder: &Path, turn: &str, when: &str) -> anyhow::Res
             c
         })
         .await?;
-        std::fs::create_dir_all(repo.join("info"))?;
-        std::fs::write(repo.join("info").join("exclude"), LEFT_OUT)?;
     }
+    // Written each time, so a repository made before a folder was left out leaves it out too.
+    std::fs::create_dir_all(repo.join("info"))?;
+    std::fs::write(repo.join("info").join("exclude"), LEFT_OUT)?;
+    // A look cut short (a stop, the time limit) leaves git's lock behind; only this server writes here, under the
+    // repository's own lock, so a lock found now is such a one.
+    let _ = std::fs::remove_file(repo.join("index.lock"));
     run({
         let mut c = git(repo, folder);
         c.args(["add", "-A", "--ignore-errors", "--", "."]);
@@ -141,7 +180,7 @@ async fn look(repo: &Path, folder: &Path, turn: &str, when: &str) -> anyhow::Res
 /// Looks at the folder before a person's turn; the look is kept once the turn has its id ([`started`]).
 pub async fn before(app: &App, chat: &ChatRow) -> Option<(PathBuf, String)> {
     let folder = folder_of(app, chat)?;
-    if !folder.is_dir() || too_large(&folder) {
+    if !folder.is_dir() || too_large(&folder) || !git_here().await {
         return None;
     }
     let repo = repo_of(app, &folder);
@@ -184,7 +223,16 @@ pub async fn started(app: &App, chat: &ChatRow, turn: &str, (folder, commit): (P
     if let Err(e) = result {
         tracing::warn!(chat = chat.id, "cannot note the look before a turn: {e}");
     }
-    let _ = forget_old(app, &repo, &folder, now).await;
+    // Letting go of old looks may take a while; the turn does not wait for it.
+    if let Some(app) = app.runners.app() {
+        tokio::spawn(async move {
+            let lock = lock_of(&repo);
+            let _held = lock.lock().await;
+            if let Err(e) = forget_old(&app, &repo, &folder, now).await {
+                tracing::debug!("old looks were not let go of: {e:#}");
+            }
+        });
+    }
 }
 
 /// Looks at the folder again as a turn ends.
@@ -210,27 +258,48 @@ pub async fn ended(app: &App, chat: &str, turn: &str) {
     }
 }
 
-/// Lets go of the looks of turns past [`KEEP_MS`], so the repository does not grow without end.
+/// When each repository last let go of old looks: once a day is enough.
+static SWEPT: LazyLock<std::sync::Mutex<HashMap<PathBuf, i64>>> = LazyLock::new(Default::default);
+
+/// Lets go of the looks of turns past [`KEEP_MS`], and of those whose chat is gone, so the repository does not grow
+/// without end.
 async fn forget_old(app: &App, repo: &Path, folder: &Path, now: i64) -> anyhow::Result<()> {
-    let old: Vec<String> = sqlx::query_scalar("SELECT turn FROM turn_files WHERE folder = ? AND started_at < ?")
+    {
+        let mut swept = SWEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if swept.get(repo).is_some_and(|at| now - at < 86_400_000) {
+            return Ok(());
+        }
+        swept.insert(repo.to_owned(), now);
+    }
+    sqlx::query("DELETE FROM turn_files WHERE folder = ? AND started_at < ?")
         .bind(folder.to_string_lossy().as_ref())
         .bind(now - KEEP_MS)
-        .fetch_all(&app.hub.read)
+        .execute(&mut *app.hub.writer().await)
         .await?;
-    if old.is_empty() {
-        return Ok(());
-    }
-    for turn in &old {
-        for when in ["start", "end"] {
-            let _ = run({
-                let mut c = git(repo, folder);
-                c.args(["update-ref", "-d", &format!("refs/turns/{turn}-{when}")]);
-                c
-            })
-            .await;
+    let kept: std::collections::HashSet<String> =
+        sqlx::query_scalar("SELECT turn FROM turn_files WHERE folder = ?").bind(folder.to_string_lossy().as_ref()).fetch_all(&app.hub.read).await?.into_iter().collect();
+    let refs = run({
+        let mut c = git(repo, folder);
+        c.args(["for-each-ref", "--format=%(refname)", "refs/turns/"]);
+        c
+    })
+    .await?;
+    for name in String::from_utf8_lossy(&refs).lines() {
+        let Some(turn) = name.strip_prefix("refs/turns/").and_then(|n| n.strip_suffix("-start").or_else(|| n.strip_suffix("-end"))) else { continue };
+        if turn.starts_with("pending-") || kept.contains(turn) {
+            continue;
         }
-        sqlx::query("DELETE FROM turn_files WHERE turn = ?").bind(turn).execute(&mut *app.hub.writer().await).await?;
+        let _ = run({
+            let mut c = git(repo, folder);
+            c.args(["update-ref", "-d", name]);
+            c
+        })
+        .await;
     }
+    gc(repo, folder).await
+}
+
+async fn gc(repo: &Path, folder: &Path) -> anyhow::Result<()> {
     run({
         let mut c = git(repo, folder);
         c.args(["gc", "-q", "--prune=now"]);
@@ -238,6 +307,30 @@ async fn forget_old(app: &App, repo: &Path, folder: &Path, now: i64) -> anyhow::
     })
     .await?;
     Ok(())
+}
+
+/// Lets go of a turn's looks.
+async fn drop_refs(repo: &Path, folder: &Path, turn: &str) {
+    for when in ["start", "end"] {
+        let _ = run({
+            let mut c = git(repo, folder);
+            c.args(["update-ref", "-d", &format!("refs/turns/{turn}-{when}")]);
+            c
+        })
+        .await;
+    }
+}
+
+/// Whether another turn of the same bot ran while `turn` did; one that cannot be told counts as one.
+async fn ran_beside(app: &App, turn: &str) -> bool {
+    let found: Result<Option<i64>, _> = sqlx::query_scalar(
+        "SELECT 1 FROM turns o JOIN turns t ON t.id = ? WHERE o.bot = t.bot AND o.id != t.id
+           AND o.started_at < COALESCE(t.ended_at, 9223372036854775807) AND COALESCE(o.ended_at, 9223372036854775807) > t.started_at LIMIT 1",
+    )
+    .bind(turn)
+    .fetch_optional(&app.hub.read)
+    .await;
+    found.map_or(true, |f| f.is_some())
 }
 
 /// The object a path has in a commit, or none.
@@ -260,7 +353,7 @@ async fn object_now(repo: &Path, folder: &Path, path: &str) -> Option<String> {
     }
     let out = run({
         let mut c = git(repo, folder);
-        c.args(["hash-object", "--no-filters", "--"]).arg(&at);
+        c.args(["hash-object", "--"]).arg(&at);
         c
     })
     .await
@@ -302,6 +395,7 @@ pub async fn rewind(app: &App, chat: &str, since: i64) -> Vec<RewoundFile> {
         let repo = repo_of(app, &folder);
         let lock = lock_of(&repo);
         let _held = lock.lock().await;
+        let beside = ran_beside(app, &turn).await;
         let paths = match changed(&repo, &folder, &start, &end).await {
             Ok(p) => p,
             Err(e) => {
@@ -314,8 +408,8 @@ pub async fn rewind(app: &App, chat: &str, since: i64) -> Vec<RewoundFile> {
                 break;
             }
             let (was, left) = (object(&repo, &folder, &start, &path).await, object(&repo, &folder, &end, &path).await);
-            // Changed again since the turn: someone else's work, which stays.
-            if object_now(&repo, &folder, &path).await != left {
+            // Changed again since the turn, or perhaps by a turn beside it: someone else's work, which stays.
+            if beside || object_now(&repo, &folder, &path).await != left {
                 out.push(RewoundFile { path, how: "kept".into() });
                 continue;
             }
@@ -344,6 +438,7 @@ pub async fn rewind(app: &App, chat: &str, since: i64) -> Vec<RewoundFile> {
             out.push(RewoundFile { path, how: how.into() });
         }
         let _ = sqlx::query("DELETE FROM turn_files WHERE turn = ?").bind(&turn).execute(&mut *app.hub.writer().await).await;
+        drop_refs(&repo, &folder, &turn).await;
     }
     // A file several turns changed is said once, as it is left: what the oldest of them did to it.
     let mut seen = std::collections::HashSet::new();

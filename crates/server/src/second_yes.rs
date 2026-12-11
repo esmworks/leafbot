@@ -189,6 +189,11 @@ pub async fn waiting_for(app: &App, person: &str, role: protocol::account::Role)
         .collect())
 }
 
+/// Whether a chat's turn waits for a second yes: no hang, however long it is quiet.
+pub fn waits(chat: &str) -> bool {
+    WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).values().any(|(c, _)| c == chat)
+}
+
 /// Lets go of what a chat's turn waits for, as it stops: the step is refused, and nobody is asked any more.
 pub async fn stop_chat(app: &App, chat: &str) {
     let ids: Vec<String> = {

@@ -23,6 +23,7 @@ async fn a_rewind_puts_back_what_its_turns_changed_and_keeps_what_changed_since(
     std::fs::create_dir_all(folder.join("notes")).unwrap();
     std::fs::write(folder.join("notes/a.txt"), "one").unwrap();
     std::fs::write(folder.join("keep.txt"), "before").unwrap();
+    std::fs::write(folder.join("*"), "star before").unwrap();
     let mut feed = s.connect(None).await;
 
     let asked = s.send(&chat, "t1", "slow change the files please").await.message;
@@ -35,6 +36,10 @@ async fn a_rewind_puts_back_what_its_turns_changed_and_keeps_what_changed_since(
     std::fs::write(folder.join("notes/a.txt"), "two").unwrap();
     std::fs::write(folder.join("new.txt"), "fresh").unwrap();
     std::fs::write(folder.join("keep.txt"), "by the bot").unwrap();
+    std::fs::write(folder.join("*"), "star by the bot").unwrap();
+    // Mail the server takes in meanwhile is not the turn's.
+    std::fs::create_dir_all(folder.join("mail/m1")).unwrap();
+    std::fs::write(folder.join("mail/m1/1.pdf"), "%PDF").unwrap();
     feed.until_bot_message().await;
     // And what someone does after it.
     std::fs::write(folder.join("keep.txt"), "by hand").unwrap();
@@ -43,7 +48,9 @@ async fn a_rewind_puts_back_what_its_turns_changed_and_keeps_what_changed_since(
     assert_eq!(status, 200, "{body}");
     let back: Rewound = serde_json::from_str(&body).unwrap();
     let said: Vec<(&str, &str)> = back.files.iter().map(|f| (f.path.as_str(), f.how.as_str())).collect();
-    assert_eq!(said, [("keep.txt", "kept"), ("new.txt", "removed"), ("notes/a.txt", "restored")]);
+    assert_eq!(said, [("*", "restored"), ("keep.txt", "kept"), ("new.txt", "removed"), ("notes/a.txt", "restored")]);
+    assert_eq!(std::fs::read_to_string(folder.join("*")).unwrap(), "star before");
+    assert!(folder.join("mail/m1/1.pdf").exists(), "the server's own files stay");
     assert_eq!(std::fs::read_to_string(folder.join("notes/a.txt")).unwrap(), "one");
     assert!(!folder.join("new.txt").exists());
     assert_eq!(std::fs::read_to_string(folder.join("keep.txt")).unwrap(), "by hand");
