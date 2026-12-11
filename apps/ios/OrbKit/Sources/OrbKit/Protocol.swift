@@ -1461,6 +1461,9 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var checkUrl: String?
     /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads.
     public var checkHolds: String?
+    /// When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for
+    /// up to an hour after the time, before the next time comes; none: the time is skipped.
+    public var checkAgainMinutes: UInt32?
     /// Its runs only look and report: every step of its bot that would change something is refused.
     public var reportOnly: Bool?
     /// A time when every AI account of its bot waits for its limit to reset is skipped, rather than run once one
@@ -1490,7 +1493,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1500,6 +1503,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.watchUrl = watchUrl
         self.checkUrl = checkUrl
         self.checkHolds = checkHolds
+        self.checkAgainMinutes = checkAgainMinutes
         self.reportOnly = reportOnly
         self.skipAtLimit = skipAtLimit
         self.hookSecret = hookSecret

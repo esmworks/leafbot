@@ -2212,6 +2212,10 @@ pub struct RoutineSettings {
     /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_holds: Option<String>,
+    /// When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for
+    /// up to an hour after the time, before the next time comes; none: the time is skipped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_again_minutes: Option<u32>,
     /// Its runs only look and report: every step of its bot that would change something is refused.
     #[serde(default)]
     pub report_only: bool,

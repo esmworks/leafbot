@@ -2213,6 +2213,15 @@
           ],
           "description": "Words the checked page must hold, without regard to case, for the run to go; none: only that it reads."
         },
+        "checkAgainMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for\nup to an hour after the time, before the next time comes; none: the time is skipped."
+        },
         "reportOnly": {
           "type": "boolean",
           "description": "Its runs only look and report: every step of its bot that would change something is refused.",
