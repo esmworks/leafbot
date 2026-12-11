@@ -511,7 +511,7 @@ pub fn full_screen(s: &Host, p: &Pal, window: (f32, f32)) -> Option<El> {
     let c = state_of(s, &bot_id);
     let ph = phase(&c, &s.desk.viewer);
     let mine = ph == Phase::Mine;
-    let light = Pal { text: rune::Color::WHITE, muted: rune::Color::WHITE.alpha(0.7), ..p.clone() };
+    let light = Pal { text: rune::Color::WHITE, muted: rune::Color::WHITE.alpha(0.7), ..*p };
     let collapse = row()
         .key("collapse")
         .role("button")
