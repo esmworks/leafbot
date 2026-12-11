@@ -2203,10 +2203,12 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
 pub fn spawn_scheduler(app: Arc<App>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut stopping = app.stopping.subscribe();
+        let mut draining = app.draining.subscribe();
         run_at_startup(&app).await;
         let mut polled = crate::routine_triggers::Polled::default();
         loop {
-            if *stopping.borrow() {
+            // A server waiting for its turns to end before it stops starts no routine: the next start does.
+            if *stopping.borrow() || *draining.borrow() {
                 return;
             }
             let now = now_ms();
@@ -2233,6 +2235,7 @@ pub fn spawn_scheduler(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                 _ = tokio::time::sleep(Duration::from_millis(wait as u64)) => {}
                 _ = app.routines_changed.notified() => {}
                 _ = crate::stopped(&mut stopping) => return,
+                _ = draining.wait_for(|d| *d) => return,
             }
         }
     })

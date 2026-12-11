@@ -165,6 +165,10 @@ struct Args {
     /// Seconds an agent process may sit without a turn before it is closed.
     #[arg(long, default_value_t = 600)]
     idle_secs: u64,
+    /// Seconds the server, told to stop, waits for the turns running to end; 0 stops at once. A container's stop
+    /// grace period must be longer.
+    #[arg(long, env = "LEAFBOT_DRAIN_SECS", default_value_t = 0)]
+    drain_secs: u64,
     /// A `codezal` executable installed here, for bots that use a model with an API key. Without it the server
     /// installs the version it was tested with into the data folder.
     #[arg(long, env = "LEAFBOT_CODEZAL_BIN")]
@@ -404,7 +408,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
     // Fetched by the server program only, so tests and imports never reach the network for it.
     server::prices::spawn_refresh(app.clone());
     tracing::info!(file = %args.data_dir.join("access-key").display(), "access key");
-    server::serve(app).await
+    server::serve(app, std::time::Duration::from_secs(args.drain_secs)).await
 }
 
 /// Says so when a CLI installed here is a version known to break with this server.

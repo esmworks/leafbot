@@ -197,6 +197,9 @@ pub struct App {
     pub owner: protocol::Person,
     /// Set when the server stops; open WebSockets close on it, so the graceful shutdown does not wait on them.
     pub stopping: tokio::sync::watch::Sender<bool>,
+    /// Set when the server was told to stop and waits for the turns running to end ([`serve`]): no new turn starts
+    /// but a bot's question to another bot.
+    pub draining: tokio::sync::watch::Sender<bool>,
     /// The keys of the agent processes for `/mcp`.
     pub mcp_keys: mcp::Keys,
     /// Where the agents reach `/mcp`: the bound port on the loopback address. Set once the server listens.
@@ -308,6 +311,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         access_key,
         owner,
         stopping: tokio::sync::watch::Sender::new(false),
+        draining: tokio::sync::watch::Sender::new(false),
         mcp_keys: Default::default(),
         mcp_url: Default::default(),
         secrets,
@@ -345,11 +349,57 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
     Ok(app)
 }
 
-/// Serves until the process is told to stop, then closes every agent process.
-pub async fn serve(app: Arc<App>) -> anyhow::Result<()> {
+/// Serves until the process is told to stop, then waits up to `drain` for the turns running to end, then closes
+/// every agent process.
+pub async fn serve(app: Arc<App>, drain: std::time::Duration) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(app.config.listen).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
-    serve_on(app, listener, shutdown_signal()).await
+    let draining = app.clone();
+    serve_on(app, listener, async move {
+        shutdown_signal().await;
+        wait_for_turns(&draining, drain).await;
+    })
+    .await
+}
+
+/// Waits, once the server was told to stop, for the turns running to end, up to `max`: a turn cut by a restart, as
+/// an update brings, loses its work and the provider's cache of its conversation. Meanwhile no turn of a person, a
+/// routine or a task starts (the next start answers the words left waiting); a bot's question to another bot does,
+/// or the turn that asked could not end. The server goes on serving the apps, so people see the turns end. A second
+/// signal stops at once.
+async fn wait_for_turns(app: &App, max: std::time::Duration) {
+    if max.is_zero() {
+        return;
+    }
+    app.draining.send_replace(true);
+    let deadline = tokio::time::Instant::now() + max;
+    let again = shutdown_signal();
+    tokio::pin!(again);
+    let mut told = false;
+    loop {
+        let running: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM turns WHERE status = 'running'")
+            .fetch_one(&app.hub.read)
+            .await
+            .unwrap_or(0);
+        if running == 0 {
+            return;
+        }
+        if !told {
+            told = true;
+            tracing::info!(running, minutes = max.as_secs() / 60, "waiting for the running turns to end before stopping");
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(std::time::Duration::from_secs(2)) => {}
+            _ = tokio::time::sleep_until(deadline) => {
+                tracing::warn!(running, "stopping with turns still running: the wait for them is over");
+                return;
+            }
+            _ = &mut again => {
+                tracing::info!("told again to stop; stopping now");
+                return;
+            }
+        }
+    }
 }
 
 /// Serves on `listener` until `stop` completes, then closes every agent process.

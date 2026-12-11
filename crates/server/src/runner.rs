@@ -76,6 +76,16 @@ enum Origin {
     Thread(String),
 }
 
+/// The next turn to start from the queue: the first, or while the server waits to stop, the first question from
+/// another bot, which a running turn waits on; the rest wait for the next start.
+fn next_turn(queue: &mut VecDeque<(String, Origin)>, ids: &mut VecDeque<Option<String>>, draining: bool) -> Option<(String, Origin)> {
+    let at = if draining { queue.iter().position(|(_, from)| matches!(from, Origin::Bot(_)))? } else { 0 };
+    if at < ids.len() {
+        ids.remove(at);
+    }
+    queue.remove(at)
+}
+
 impl Origin {
     fn depth(&self) -> u32 {
         if let Origin::Bot(f) = self { f.depth } else { 0 }
@@ -377,8 +387,12 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 crate::turn_trouble::say(&app, &chat, &line.render(app.locale_of(&chat.owner))).await;
             }
         }
-        if !running && !paused && held.is_none() && let Some((mut text, from)) = queue.pop_front() {
-            queued_ids.pop_front();
+        let draining = *app.draining.borrow();
+        if !running
+            && !paused
+            && held.is_none()
+            && let Some((mut text, from)) = next_turn(&mut queue, &mut queued_ids, draining)
+        {
             told_held = false;
             // What the person wrote while the bot was busy is answered in one turn, as one would answer a few
             // messages read together, rather than one turn each.
@@ -1210,6 +1224,21 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
 mod tests {
     use super::*;
     use crate::tools::{SENDS_IN_ALL, SENDS_PER_TURN};
+
+    #[test]
+    fn a_server_waiting_to_stop_starts_only_a_bots_question() {
+        let bot = || {
+            Origin::Bot(Box::new(FromBot { bot: protocol::Bot::default(), chat: "c".into(), depth: 1, budget: Budget::default(), reply: Reply::None }))
+        };
+        let mut queue: VecDeque<(String, Origin)> = VecDeque::from([("hi".into(), Origin::Person), ("ask".into(), bot()), ("run".into(), Origin::Routine("r".into()))]);
+        let mut ids: VecDeque<Option<String>> = VecDeque::from([Some("m1".into()), None, None]);
+        let (text, from) = next_turn(&mut queue, &mut ids, true).unwrap();
+        assert_eq!((text.as_str(), matches!(from, Origin::Bot(_))), ("ask", true));
+        assert_eq!(ids, VecDeque::from([Some("m1".to_string()), None]));
+        assert!(next_turn(&mut queue, &mut ids, true).is_none(), "a person's words wait for the next start");
+        assert_eq!(next_turn(&mut queue, &mut ids, false).unwrap().0, "hi");
+        assert_eq!(ids, VecDeque::from([None]));
+    }
 
     #[test]
     fn the_preamble_names_the_bot_and_its_model_when_it_has_one() {

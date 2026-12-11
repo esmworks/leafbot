@@ -53,6 +53,7 @@ ENV LANG=C.UTF-8 \
     LEAFBOT_CLAUDE_SANDBOX=false \
     LEAFBOT_CODEX_SANDBOX=false \
     LEAFBOT_DATA_DIR=/data \
+    LEAFBOT_DRAIN_SECS=1500 \
     LEAFBOT_DOCKER=/usr/local/bin/orb-docker \
     LEAFBOT_COMPUTER_SOCKET=/run/orb-computer/sock \
     LEAFBOT_LISTEN=0.0.0.0:7420 \

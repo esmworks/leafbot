@@ -642,7 +642,8 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    stop_grace_period: 30s
+    # The server waits up to 25 minutes for the turns running to end before it stops; this has to be longer.
+    stop_grace_period: 30m
 ${environment}    # The loopback only: Caddy (or the machine's own proxy) brings the internet to it, so the server's plain HTTP
     # never faces the internet.
     ports:
