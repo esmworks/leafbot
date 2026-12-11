@@ -100,47 +100,47 @@
       }
     },
     "codezal": {
-      "version": "2.4.0",
+      "version": "2.5.0",
       "blocked": [],
       "artifacts": {
         "darwin-arm64": {
-          "url": "https://registry.npmjs.org/@esmworks/codezal-darwin-arm64/-/codezal-darwin-arm64-2.4.0.tgz",
-          "sha512": "ZppjObEJQ8dXyCutXPb6UBT+tmcPOFR0fI/7dVlq37oEiy5Yv6V29Hd9eJB+TEn/ffFB88UB0SqYc4Sm9dDvzg==",
+          "url": "https://registry.npmjs.org/@esmworks/codezal-darwin-arm64/-/codezal-darwin-arm64-2.5.0.tgz",
+          "sha512": "TFb7JwT97X2PSQE0qerDvjU4zt5zT+MpZDlfDLKxEMUJk0w+ggjoqezBwKOp2m1CejdnoGBwBRJqDF2C/FPWLQ==",
           "root": "package",
           "executable": "package/bin/codezal",
           "package": {
             "name": "@esmworks/codezal-darwin-arm64",
-            "version": "2.4.0"
+            "version": "2.5.0"
           }
         },
         "darwin-x64": {
-          "url": "https://registry.npmjs.org/@esmworks/codezal-darwin-x64/-/codezal-darwin-x64-2.4.0.tgz",
-          "sha512": "9YrZiN1PKJBanN/DOYP0iAgLDomOw1Mo7cYsFOrcX/QqagrW6r+WDrFDRU9xXoV6Uzf4h6M+DqBoQfIHVSvftw==",
+          "url": "https://registry.npmjs.org/@esmworks/codezal-darwin-x64/-/codezal-darwin-x64-2.5.0.tgz",
+          "sha512": "FJOy9UoQjFWEzf5iqWHZCtVBPPRRVF8/a4sm6LmjWQ1qWTHqoXJmh98301sdCB+zu5mHAxhZIi8UsqkNoA7haQ==",
           "root": "package",
           "executable": "package/bin/codezal",
           "package": {
             "name": "@esmworks/codezal-darwin-x64",
-            "version": "2.4.0"
+            "version": "2.5.0"
           }
         },
         "linux-x64": {
-          "url": "https://registry.npmjs.org/@esmworks/codezal-linux-x64/-/codezal-linux-x64-2.4.0.tgz",
-          "sha512": "WGlBfjCx8oDW0adjwYvC+o7u7xcTVefi2DBVwWAevheb1IcIwdKt0B0q6CY7PdF2+2O5wAppSvHPDa/dAmcTfA==",
+          "url": "https://registry.npmjs.org/@esmworks/codezal-linux-x64/-/codezal-linux-x64-2.5.0.tgz",
+          "sha512": "vVexUNY7Ew6sHkzCBdeglRg/Rqd5RWun3FsdBCat8tHWpJACsdZ0hk7FxZ4vgsRgb1u22zcDUuQ3+cSsjmWAOA==",
           "root": "package",
           "executable": "package/bin/codezal",
           "package": {
             "name": "@esmworks/codezal-linux-x64",
-            "version": "2.4.0"
+            "version": "2.5.0"
           }
         },
         "linux-arm64": {
-          "url": "https://registry.npmjs.org/@esmworks/codezal-linux-arm64/-/codezal-linux-arm64-2.4.0.tgz",
-          "sha512": "WvF8PV14s118PlnECnEzz/C2aV37flip1dGTsOd6pcL5u2yFAcAgk17Am+SAlkdgcMTSfPH8i0NgGFTgDtiyLA==",
+          "url": "https://registry.npmjs.org/@esmworks/codezal-linux-arm64/-/codezal-linux-arm64-2.5.0.tgz",
+          "sha512": "pB45/8yepNU0lOHFV7UAxvbEkcMKD0IxtCT8mGjgZQUo+NpmkJHsaoQ4FVvchH2xjfnWEQ7QLHRl3LDbPOrh/w==",
           "root": "package",
           "executable": "package/bin/codezal",
           "package": {
             "name": "@esmworks/codezal-linux-arm64",
-            "version": "2.4.0"
+            "version": "2.5.0"
           }
         }
       }
