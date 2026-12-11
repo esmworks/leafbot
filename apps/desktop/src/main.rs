@@ -2666,8 +2666,10 @@ fn main() {
     }
     if !headless {
         island::install(&mut app);
-        screen_ask::install(&mut app);
-        app = app.global_shortcut(screen_ask::SHORTCUT, screen_ask::pressed);
+        // Only a Mac reads the screen yet (`screen_native`).
+        if cfg!(target_os = "macos") {
+            app = screen_ask::install(app);
+        }
     }
     app.run();
     stop_started_server();

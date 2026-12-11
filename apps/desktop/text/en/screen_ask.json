@@ -9,6 +9,7 @@
   "screen_ask_from_app": "{{app}}",
   "screen_ask_no_bot": "No bots",
   "screen_ask_nothing_read": "no picture; Screen Recording permission needed",
+  "screen_ask_nothing_to_send": "Nothing could be read off the screen. Allow Leaf Bot Screen Recording or Accessibility in System Settings › Privacy & Security, then try again.",
   "screen_ask_offline": "Leaf Bot is not connected to the server; try again once it is.",
   "screen_ask_open": "Open in Leaf Bot",
   "screen_ask_picture_name": "screen.jpg",

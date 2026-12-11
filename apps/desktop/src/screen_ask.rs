@@ -79,7 +79,9 @@ thread_local! {
     static LAST: RefCell<Option<(Vec<Line>, bool)>> = const { RefCell::new(None) };
     /// The bot asked last, the panel's first choice the next time.
     static LAST_BOT: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// The app asked once already, this run, to read other apps' elements.
+    /// The app asked once already, this run, for the permission to take pictures of the screen, and to read other
+    /// apps' elements: the system asks only the first time, and later presses must still open the layer.
+    static ASKED_TO_CAPTURE: RefCell<bool> = const { RefCell::new(false) };
     static ASKED_TO_READ: RefCell<bool> = const { RefCell::new(false) };
 }
 
@@ -91,9 +93,10 @@ fn with_handle(f: impl FnOnce(&OverlayHandle<Ask>)) {
     });
 }
 
-/// Adds the layer and the panel to the app, both hidden.
-pub fn install(app: &mut rune::App<Host>) {
-    screen_pick::install(app);
+/// Adds the layer, the panel and the shortcut to the app, the first two hidden. A shortcut another app holds is noted;
+/// the menu bar icon's row still starts it.
+pub fn install(mut app: rune::App<Host>) -> rune::App<Host> {
+    screen_pick::install(&mut app);
     let spec = OverlaySpec::new("Leaf Bot", (W, H), view).options(OverlayOptions {
         placement: Some(OverlayPlacement::Rect { x: 0.0, y: 0.0, width: W, height: H }),
         display: DisplayTarget::Primary,
@@ -105,6 +108,14 @@ pub fn install(app: &mut rune::App<Host>) {
     let handle = app.overlay(spec.on_key(on_key), Ask::new(Some(app.handle())));
     HANDLE.with_borrow_mut(|h| *h = Some(handle));
     APP.with_borrow_mut(|a| *a = Some(app.handle()));
+    let app = app.global_shortcut(SHORTCUT, pressed);
+    let check = app.handle();
+    app.handle().update(move |_: &mut Host, _| {
+        for e in check.take_shortcut_errors() {
+            crate::tracing_note(&format!("screen shortcut {SHORTCUT}: {e}"));
+        }
+    });
+    app
 }
 
 /// The shortcut was pressed: the layer opens over the display under the pointer, or closes when it is open.
@@ -120,6 +131,8 @@ impl Host {
             return;
         }
         let Some(app) = APP.with_borrow(Clone::clone) else { return };
+        // An open panel would be in the next picture.
+        close_panel();
         let (px, py) = native::pointer().unwrap_or((0.0, 0.0));
         let displays: Vec<Frame> = rune::displays()
             .iter()
@@ -129,15 +142,22 @@ impl Host {
             })
             .collect();
         let Some(display) = displays.iter().copied().find(|d| d.contains(px, py)).or_else(|| displays.first().copied()) else { return };
+        // A permission not given is asked for once a run, and the layer then waits for the next press: over the
+        // system's request it would take the press meant for it. The next press opens it with what is allowed.
         let may_capture = native::may_capture();
-        if !may_capture {
-            // The system asks once; after that only its settings change it. The layer still opens, to pick what is
-            // read without a picture.
+        let mut asked = false;
+        if !may_capture && !ASKED_TO_CAPTURE.with_borrow(|a| *a) {
+            ASKED_TO_CAPTURE.with_borrow_mut(|a| *a = true);
             native::ask_to_capture();
+            asked = true;
         }
         if !native::may_read(false) && !ASKED_TO_READ.with_borrow(|a| *a) {
             ASKED_TO_READ.with_borrow_mut(|a| *a = true);
             native::may_read(true);
+            asked = true;
+        }
+        if asked {
+            return;
         }
         std::thread::spawn(move || {
             let shot = may_capture.then(|| native::capture(display).ok()).flatten().and_then(|png| image::load_from_memory(&png).ok()).map(|i| Arc::new(i.to_rgba8()));
@@ -148,10 +168,7 @@ impl Host {
     /// Sends the panel's question: in its chat, or in a new one with `bot`, made first.
     fn screen_ask_send(&mut self, bot: String, chat: Option<String>, title: String, words: String, files: Vec<Attachment>) {
         if self.me.is_none() {
-            tell(|st| {
-                st.making = false;
-                st.error = Some(t!("screen_ask_offline").into());
-            });
+            tell(|st| st.not_sent(t!("screen_ask_offline").into()));
             return;
         }
         LAST_BOT.with_borrow_mut(|b| *b = Some(bot.clone()));
@@ -181,10 +198,7 @@ impl Host {
                 });
                 self.screen_ask_out(id, words, files);
             }
-            Err(why) => tell(move |st| {
-                st.making = false;
-                st.error = Some(t!("screen_ask_failed", why = why));
-            }),
+            Err(why) => tell(move |st| st.not_sent(t!("screen_ask_failed", why = why))),
         }
     }
 
@@ -230,6 +244,16 @@ pub fn read(_: &mut Host, picture: Option<Attachment>, words: Option<String>) {
             tx.instant();
         });
     });
+}
+
+/// Closes the panel, when it is open.
+fn close_panel() {
+    with_handle(|h| h.update(|st: &mut Ask, tx: &mut Tx| {
+        if st.open {
+            st.close();
+            tx.instant();
+        }
+    }));
 }
 
 /// Hands the panel its chat's talk, when it changed since it was last given.
@@ -390,6 +414,11 @@ impl Ask {
             return false;
         }
         let first = self.chat.is_none();
+        // Nothing was read off the screen (no permission yet): the question would be about nothing the bot can see.
+        if first && self.picture.is_none() && self.words.is_none() {
+            self.error = Some(t!("screen_ask_nothing_to_send").into());
+            return false;
+        }
         let (words, files) = if first {
             (compose(&question, self.from.as_deref(), self.words.as_deref()), self.picture.iter().cloned().collect())
         } else {
@@ -409,6 +438,20 @@ impl Ask {
         self.edit.focused = true;
         self.ask(Out::Send { bot, chat: self.chat.clone(), title, words, files });
         true
+    }
+
+    /// The question did not go: it goes back into the box, with why.
+    fn not_sent(&mut self, why: String) {
+        self.making = false;
+        self.working = false;
+        if self.talk.last().is_some_and(|l| l.mine)
+            && let Some(line) = self.talk.pop()
+            && self.edit.text.trim().is_empty()
+        {
+            self.edit = TextEdit::new(&line.words);
+            self.edit.focused = true;
+        }
+        self.error = Some(why);
     }
 
     fn close(&mut self) {
@@ -713,6 +756,8 @@ mod tests {
         assert!(!st.send());
         assert!(st.send_when_ready && st.asked.is_empty());
         st.ready = true;
+        // Nothing read: it does not go.
+        assert!(!st.send() && st.error.is_some() && st.asked.is_empty());
         st.picture = Some(Attachment { mime: "image/jpeg".into(), name: "ekran.jpg".into(), bytes: Arc::from(&b"x"[..]), media: None });
         assert!(st.send());
         assert!(matches!(&st.asked[..], [Out::Send { bot, chat: None, files, .. }] if bot == "b" && files.len() == 1));
@@ -723,5 +768,9 @@ mod tests {
         st.edit = TextEdit::new("Peki ya yarın?");
         assert!(st.send());
         assert!(matches!(&st.asked[1], Out::Send { chat: Some(c), files, words, .. } if c == "c" && files.is_empty() && words == "Peki ya yarın?"));
+        // It did not go: the question comes back to the box and nothing says the bot is thinking.
+        st.not_sent("bağlı değil".into());
+        assert_eq!(st.edit.text, "Peki ya yarın?");
+        assert!(!st.working && st.talk.len() == 1);
     }
 }

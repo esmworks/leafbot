@@ -22,12 +22,13 @@ pub fn keep(tray: rune::Tray, items: Vec<TrayItem>) {
 
 /// The items for the open and quit rows alone.
 pub fn base() -> Vec<TrayItem> {
-    vec![
-        TrayItem::action("screen-ask", t!("screen_ask_tray")),
-        TrayItem::Separator,
-        TrayItem::action("open", t!("main_tray_open")),
-        TrayItem::action("quit", t!("main_tray_quit")),
-    ]
+    let mut items = Vec::new();
+    // Only a Mac reads the screen yet (`screen_native`).
+    if cfg!(target_os = "macos") {
+        items.extend([TrayItem::action("screen-ask", t!("screen_ask_tray")), TrayItem::Separator]);
+    }
+    items.extend([TrayItem::action("open", t!("main_tray_open")), TrayItem::action("quit", t!("main_tray_quit"))]);
+    items
 }
 
 impl Host {

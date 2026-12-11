@@ -9,6 +9,7 @@
   "screen_ask_from_app": "{{app}}",
   "screen_ask_no_bot": "Bot yok",
   "screen_ask_nothing_read": "görüntü alınamadı; Ekran Kaydı izni gerekiyor",
+  "screen_ask_nothing_to_send": "Ekrandan bir şey okunamadı. Sistem Ayarları › Gizlilik ve Güvenlik'te Leaf Bot'a Ekran Kaydı ya da Erişilebilirlik izni verin, sonra yeniden deneyin.",
   "screen_ask_offline": "Leaf Bot sunucuya bağlı değil; bağlanınca yeniden deneyin.",
   "screen_ask_open": "Leaf Bot'ta aç",
   "screen_ask_picture_name": "ekran.jpg",
