@@ -1058,3 +1058,56 @@ async fn a_group_the_list_leaves_unnamed_is_asked_its_name_a_few_at_a_time() {
     assert!(found.chats.is_empty(), "{:?}", found.chats);
     s.shutdown().await;
 }
+
+/// The person's own words in their chat with themselves.
+fn to_myself(id: &str, text: &str) -> Incoming {
+    Incoming { from_me: true, ..incoming("905321234567", id, "Ada", text, server::now_ms()) }
+}
+
+async fn sent_when(fake: &FakeLibrary, ready: impl Fn(&[(String, String)]) -> bool) -> Vec<(String, String)> {
+    for _ in 0..200 {
+        let sent = fake.sent();
+        if ready(&sent) {
+            return sent;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("never sent: {:?}", fake.sent());
+}
+
+#[tokio::test]
+async fn the_person_talks_to_a_bot_in_their_chat_with_themselves() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    connected(&s, &fake).await;
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    let name = state.bots[0].name.clone();
+
+    // Before a bot is picked the person is told how to pick one.
+    fake.message(to_myself("M1", "hello"));
+    let sent = sent_when(&fake, |s| s.len() == 1).await;
+    assert_eq!(sent[0].0, "905321234567");
+    assert!(sent[0].1.contains(&name), "{sent:?}");
+
+    fake.message(to_myself("M2", &format!("/bot {}", name.to_uppercase())));
+    sent_when(&fake, |s| s.len() == 2).await;
+    // What the server sent comes back as the person's own message, and is left alone.
+    fake.message(to_myself("SENT2", "an echo"));
+    fake.message(to_myself("M3", "how are you"));
+    let sent = sent_when(&fake, |s| s.iter().any(|(_, t)| t.contains("how are you"))).await;
+    let answer = sent.last().unwrap();
+    assert_eq!(answer.0, "905321234567");
+    assert!(answer.1.contains("You wrote: how are you"), "{sent:?}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!fake.sent().iter().any(|(_, t)| t.contains("an echo")), "the server's own words are not taken as the person's: {:?}", fake.sent());
+
+    // Someone else's chat, and the person's words in it, reach no bot.
+    let before = fake.sent().len();
+    fake.message(Incoming { from_me: true, ..incoming("905559998877", "O1", "Ada", "/bot x", server::now_ms()) });
+    fake.message(incoming("905559998877", "O2", "Ali", "/bot x", server::now_ms()));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fake.sent().len(), before);
+    s.shutdown().await;
+}

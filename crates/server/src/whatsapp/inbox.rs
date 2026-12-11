@@ -21,6 +21,11 @@ const TEXT_MAX: usize = 16_000;
 /// Takes one device's messages until it stops.
 pub async fn follow(app: Arc<App>, link: String, mut messages: mpsc::UnboundedReceiver<Incoming>) {
     while let Some(m) = messages.recv().await {
+        if let Some(said) = super::talk::mine(&m)
+            && super::talk::heard(&app, &link, &said).await
+        {
+            continue;
+        }
         match take(&app, &link, m).await {
             Ok(true) => crate::routine_whatsapp::nudge(&app, &link),
             Ok(false) => {}

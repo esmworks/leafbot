@@ -87,6 +87,7 @@ async fn say(app: &App, route: &Route, text: &str) -> Result<(), CallError> {
 }
 
 pub(crate) async fn on_event(app: &Arc<App>, msg: &ServerMsg) {
+    crate::whatsapp::talk::on_event(app, msg).await;
     match msg {
         ServerMsg::Message { message, .. } if matches!(message.author, Author::Bot { .. }) => {
             // Also for a chat the link has left (`!new` during a turn).
