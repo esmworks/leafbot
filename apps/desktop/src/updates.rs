@@ -364,6 +364,9 @@ fn relaunch(app: &Path) {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    // Only a Mac installs updates (`place` says so elsewhere), but the app is built for Windows too, which has no
+    // process groups.
+    #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let _ = command.spawn();
 }
