@@ -24,7 +24,7 @@ const KEEP_DAYS: i64 = 60;
 pub const MINUTES_MAX: u32 = 1440;
 
 pub const EMAIL_FIELDS: &[&str] = &["from", "to", "subject", "text"];
-pub const SLACK_FIELDS: &[&str] = &["from", "text"];
+pub const SLACK_FIELDS: &[&str] = &["from", "text", "emoji"];
 pub const CALENDAR_FIELDS: &[&str] = &["title", "guest", "organizer", "description"];
 pub const WHATSAPP_FIELDS: &[&str] = &["from", "chat", "text"];
 
@@ -75,7 +75,7 @@ pub(crate) fn checked(s: &RoutineSettings) -> Result<Kept, Error> {
             if !channel_id(channel) {
                 return Err(Error::Refused(Key::RoutineTriggerChannel.into()));
             }
-            Some(SlackTrigger { channel: channel.to_owned(), filter: filter_of(&t.filter, Some(SLACK_FIELDS))? })
+            Some(SlackTrigger { channel: channel.to_owned(), filter: filter_of(&t.filter, Some(SLACK_FIELDS))?, reactions: t.reactions })
         }
         None => None,
     };
@@ -330,6 +330,36 @@ pub async fn slack_message(app: &App, routines: &[(String, Routine)], post: &Sla
         let filter = routine.settings.slack.as_ref().map(|t| t.filter.as_str()).unwrap_or_default();
         if routine_filter::passes(filter, value) {
             fire(app, owner, routine, &format!("slackmsg:{}:{}", post.channel, post.ts), given.clone()).await;
+        }
+    }
+}
+
+/// A reaction someone added to a message of a Slack channel, as the trigger reads it.
+pub struct SlackReaction<'a> {
+    pub channel: &'a str,
+    /// Slack's timestamp of the message reacted to.
+    pub ts: &'a str,
+    /// Who reacted, by name, and their Slack id, which tells two people's same reaction apart.
+    pub from: &'a str,
+    pub user: &'a str,
+    pub emoji: &'a str,
+    /// The message reacted to, when it could be read.
+    pub text: &'a str,
+}
+
+/// Offers a reaction to the routines that watch the channel's reactions.
+pub async fn slack_reaction(app: &App, routines: &[(String, Routine)], r: &SlackReaction<'_>) {
+    let value = |field: &str| match field {
+        "from" => vec![r.from.to_owned()],
+        "text" => vec![r.text.to_owned()],
+        "emoji" => vec![r.emoji.to_owned()],
+        _ => vec![],
+    };
+    let given = cut(&format!("Reaction :{}: added in the Slack channel {}\nBy: {}\nTo the message {}:\n\n{}", r.emoji, r.channel, r.from, r.ts, r.text));
+    for (owner, routine) in routines.iter().filter(|(_, rt)| rt.settings.slack.as_ref().is_some_and(|t| t.reactions)) {
+        let filter = routine.settings.slack.as_ref().map(|t| t.filter.as_str()).unwrap_or_default();
+        if routine_filter::passes(filter, value) {
+            fire(app, owner, routine, &format!("slackreact:{}:{}:{}:{}", r.channel, r.ts, r.emoji, r.user), given.clone()).await;
         }
     }
 }

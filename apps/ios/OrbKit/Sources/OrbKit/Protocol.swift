@@ -1633,15 +1633,20 @@ public struct TableTrigger: Codable, Sendable, Equatable {
     }
 }
 
-/// A Slack message as the trigger. The filter's fields are `from` and `text`.
+/// A Slack message as the trigger. The filter's fields are `from`, `text` and, for a reaction, `emoji` (its name,
+/// such as `white_check_mark`).
 public struct SlackTrigger: Codable, Sendable, Equatable {
     /// The channel's id: `C…` for a channel, `G…` for a private one.
     public var channel: String
     public var filter: String?
+    /// It also runs when someone adds a reaction to a message of the channel; `from` is who reacted and `text` the
+    /// message. The Slack app needs the `reaction_added` event and the `reactions:read` permission.
+    public var reactions: Bool?
 
-    public init(channel: String, filter: String? = nil) {
+    public init(channel: String, filter: String? = nil, reactions: Bool? = nil) {
         self.channel = channel
         self.filter = filter
+        self.reactions = reactions
     }
 }
 

@@ -304,6 +304,11 @@ async fn session(app: &Arc<App>, link: &Link, stopping: &mut tokio::sync::watch:
                     offer_to_routines(app, link, &post).await;
                 }
                 if kind == Some("events_api")
+                    && let Some(r) = channel_reaction(v.pointer("/payload/event").unwrap_or(&Value::Null), bot_user(link))
+                {
+                    offer_reaction(app, link, &r).await;
+                }
+                if kind == Some("events_api")
                     && let Some(heard) = heard(v.pointer("/payload/event").unwrap_or(&Value::Null), bot_user(link))
                     && first_time(&mut seen, &heard)
                     && let Err(e) = handle(app, &link.bot, Kind::Slack, &heard).await
@@ -385,6 +390,63 @@ async fn offer_to_routines(app: &Arc<App>, link: &Link, post: &ChannelPost) {
     }
     let from = user_name(app, &link.token, &post.user).await;
     crate::routine_triggers::slack_message(app, &routines, &crate::routine_triggers::SlackPost { channel: &post.channel, ts: &post.ts, from: &from, text: &post.text }).await;
+}
+
+/// A reaction someone added to a message of a channel or private channel, as a routine's Slack trigger reads it.
+struct ChannelReaction {
+    channel: String,
+    ts: String,
+    user: String,
+    emoji: String,
+}
+
+/// A reaction added to a message of a channel or private channel, by anyone but the app itself.
+fn channel_reaction(event: &Value, bot: &str) -> Option<ChannelReaction> {
+    if event["type"].as_str()? != "reaction_added" || event.pointer("/item/type")?.as_str()? != "message" {
+        return None;
+    }
+    let user = event["user"].as_str()?;
+    let channel = event.pointer("/item/channel")?.as_str()?;
+    if user == bot || !channel.starts_with(['C', 'G']) {
+        return None;
+    }
+    Some(ChannelReaction {
+        channel: channel.to_owned(),
+        ts: event.pointer("/item/ts")?.as_str()?.to_owned(),
+        user: user.to_owned(),
+        emoji: event["reaction"].as_str()?.to_owned(),
+    })
+}
+
+/// Gives the reaction to the paired person's routines that watch its channel's reactions, with the message reacted to
+/// when the app may read it.
+async fn offer_reaction(app: &Arc<App>, link: &Link, r: &ChannelReaction) {
+    let routines: Vec<_> = crate::routine_triggers::for_slack(app, &link.person, &r.channel)
+        .await
+        .into_iter()
+        .filter(|(_, rt)| rt.settings.slack.as_ref().is_some_and(|t| t.reactions))
+        .collect();
+    if routines.is_empty() {
+        return;
+    }
+    let Ok(Some(now)) = load(app, &link.bot, Kind::Slack).await else { return };
+    if now.paired_user.is_none() {
+        return;
+    }
+    let from = user_name(app, &link.token, &r.user).await;
+    let form = [("channel", r.channel.as_str()), ("latest", r.ts.as_str()), ("oldest", r.ts.as_str()), ("inclusive", "true"), ("limit", "1")];
+    let text = match call(app, "conversations.history", &link.token, &form).await {
+        Ok(v) => v
+            .get("messages")
+            .and_then(Value::as_array)
+            .and_then(|m| m.iter().find(|m| m["ts"].as_str() == Some(r.ts.as_str())))
+            .and_then(|m| m["text"].as_str())
+            .map(|t| plain_text(t, bot_user(link)))
+            .unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    let reaction = crate::routine_triggers::SlackReaction { channel: &r.channel, ts: &r.ts, from: &from, user: &r.user, emoji: &r.emoji, text: &text };
+    crate::routine_triggers::slack_reaction(app, &routines, &reaction).await;
 }
 
 /// A person's message to the app: a direct message, or a line of a channel, private channel or group DM the app is

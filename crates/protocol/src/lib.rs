@@ -2488,7 +2488,8 @@ pub struct TableTrigger {
     pub filter: String,
 }
 
-/// A Slack message as the trigger. The filter's fields are `from` and `text`.
+/// A Slack message as the trigger. The filter's fields are `from`, `text` and, for a reaction, `emoji` (its name,
+/// such as `white_check_mark`).
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SlackTrigger {
@@ -2496,6 +2497,10 @@ pub struct SlackTrigger {
     pub channel: String,
     #[serde(default)]
     pub filter: String,
+    /// It also runs when someone adds a reaction to a message of the channel; `from` is who reacted and `text` the
+    /// message. The Slack app needs the `reaction_added` event and the `reactions:read` permission.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reactions: bool,
 }
 
 /// New WhatsApp messages as the trigger: a run starts once a chat the link reads has been quiet for `wait` seconds

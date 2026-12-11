@@ -677,3 +677,52 @@ async fn a_bot_posts_and_reads_only_where_it_talks() {
     assert!(read.find("Ada L: Deploy at five").unwrap() < read.find("the bot: Noted.").unwrap(), "oldest first: {read}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_reaction_in_a_watched_channel_starts_a_run_when_the_routine_asks_for_reactions() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    let make = |name: &str, reactions: bool| {
+        json!({ "name": name, "prompt": "Tepkiye bak.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+            "settings": { "slack": { "channel": "C0WATCH01", "filter": "emoji=white_check_mark", "reactions": reactions } } })
+        .to_string()
+    };
+    let (status, text) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&make("Onay", true)), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let watching: protocol::Routine = serde_json::from_str(&text).unwrap();
+    assert!(watching.settings.slack.as_ref().unwrap().reactions);
+    let (_, text) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&make("Mesaj", false)), &[]).await;
+    let not_watching: protocol::Routine = serde_json::from_str(&text).unwrap();
+
+    let reaction = |user: &str, channel: &str, emoji: &str| {
+        json!({ "type": "reaction_added", "user": user, "reaction": emoji, "item": { "type": "message", "channel": channel, "ts": "30.1" }, "item_user": "U_ADA" })
+    };
+    {
+        let mut f = fake.lock().unwrap();
+        // One that passes; the same delivered again; another emoji; another channel; the app's own.
+        f.queue.push_back(event("r1", reaction("U_ADA", "C0WATCH01", "white_check_mark")));
+        f.queue.push_back(event("r2", reaction("U_ADA", "C0WATCH01", "white_check_mark")));
+        f.queue.push_back(event("r3", reaction("U_ADA", "C0WATCH01", "eyes")));
+        f.queue.push_back(event("r4", reaction("U_ADA", "C0OTHER01", "white_check_mark")));
+        f.queue.push_back(event("r5", reaction("U_BOT", "C0WATCH01", "white_check_mark")));
+    }
+    for _ in 0..300 {
+        if fake.lock().unwrap().acks.iter().filter(|a| a.starts_with('r')).count() >= 5 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let runs = |id: String| {
+        let s = &s;
+        async move {
+            let (_, text) = s.http("GET", &format!("/api/routines/{id}/runs"), None, &[]).await;
+            serde_json::from_str::<protocol::RoutineRuns>(&text).unwrap().runs.len()
+        }
+    };
+    assert_eq!(runs(watching.id.clone()).await, 1);
+    assert_eq!(runs(not_watching.id.clone()).await, 0, "a routine that watches only messages");
+    let given: String = sqlx::query_scalar("SELECT given FROM routine_runs WHERE routine = ?").bind(&watching.id).fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(given.contains(":white_check_mark:") && given.contains("Ada L") && given.contains("Deploy at five"), "{given}");
+    s.shutdown().await;
+}

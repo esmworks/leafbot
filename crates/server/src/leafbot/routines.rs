@@ -336,10 +336,19 @@ fn settings(r: &Map<String, Value>, tables: &HashMap<&str, &Vec<String>>, lost: 
         }
     }
     if let Some(channel) = text("slackTrigger") {
-        starts.slack = Some(SlackTrigger { channel, filter: text("slackFilter").unwrap_or_default() }).filter(|t| alone(RoutineSettings { slack: Some(t.clone()), ..Default::default() }));
+        // A reaction the routine waited for becomes the reactions trigger held to that emoji, which no message has.
+        let reaction = text("slackReaction").filter(|r| !r.trim().is_empty());
+        let mut filter = text("slackFilter").unwrap_or_default();
+        if let Some(r) = &reaction {
+            filter = [filter.trim(), &format!("emoji={}", r.trim())].iter().filter(|l| !l.is_empty()).copied().collect::<Vec<_>>().join("\n");
+        }
+        starts.slack = Some(SlackTrigger { channel, filter, reactions: reaction.is_some() }).filter(|t| alone(RoutineSettings { slack: Some(t.clone()), ..Default::default() }));
         if starts.slack.is_none() {
             lost.push(Key::ImportLostTriggerFilter);
         }
+    } else if text("slackReaction").is_some_and(|r| !r.trim().is_empty()) {
+        // A reaction anywhere in the workspace has no channel to watch here.
+        lost.push(Key::ImportLostTriggerFilter);
     }
     if let Some(c) = r.get("calendarTrigger").and_then(Value::as_object) {
         let when = match c.get("when").and_then(Value::as_str) {
@@ -465,7 +474,7 @@ mod tests {
         );
         assert!(lost.is_empty(), "{lost:?}");
         assert_eq!(s.table, Some(TableTrigger { table: "tb-pay".into(), filter: "Durum=todo".into() }));
-        assert_eq!(s.slack, Some(SlackTrigger { channel: "C0123456789".into(), filter: "text~=down".into() }));
+        assert_eq!(s.slack, Some(SlackTrigger { channel: "C0123456789".into(), filter: "text~=down".into(), reactions: false }));
         assert_eq!(s.calendar, Some(CalendarTrigger { when: CalendarWhen::After, minutes: 10, filter: "title~=müşteri".into() }));
 
         // A table that did not come over, a column it lacks, a channel this server does not read and a filter field

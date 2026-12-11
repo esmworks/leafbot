@@ -30,6 +30,7 @@ pub struct Draft {
     slack: bool,
     slack_channel: TextEdit,
     slack_filter: TextEdit,
+    slack_reactions: bool,
     calendar: bool,
     when: CalendarWhen,
     when_open: bool,
@@ -71,6 +72,7 @@ impl Draft {
             slack: s.slack.is_some(),
             slack_channel: TextEdit::new(s.slack.as_ref().map_or("", |c| c.channel.as_str())),
             slack_filter: TextEdit::new(s.slack.as_ref().map_or("", |c| c.filter.as_str())),
+            slack_reactions: s.slack.as_ref().is_some_and(|c| c.reactions),
             calendar: s.calendar.is_some(),
             when: calendar.when,
             when_open: false,
@@ -105,7 +107,7 @@ impl Draft {
             if !shaped {
                 return Err(t!("routine_triggers_channel_format").into());
             }
-            out.slack = Some(SlackTrigger { channel: channel.to_owned(), filter: filter(&self.slack_filter) });
+            out.slack = Some(SlackTrigger { channel: channel.to_owned(), filter: filter(&self.slack_filter), reactions: self.slack_reactions });
         }
         out.calendar = None;
         if self.calendar {
@@ -229,6 +231,14 @@ pub fn section(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
             t!("routine_triggers_slack_filter_example"),
             &d.slack_filter,
             |s| &mut s.routine_page.set.triggers.slack_filter,
+        ));
+        out = out.child(switch_card(
+            p,
+            "trg-slack-reactions",
+            t!("routine_triggers_slack_reactions"),
+            t!("routine_triggers_slack_reactions_hint"),
+            d.slack_reactions,
+            |d: &mut Settings| d.triggers.slack_reactions = !d.triggers.slack_reactions,
         ));
     }
 

@@ -739,7 +739,7 @@ mod tests {
             run_in: RunPlace::Own,
             email: Some(protocol::EmailTrigger { filter: "from~=@example.com".into() }),
             table: Some(protocol::TableTrigger { table: "t1".into(), filter: "Status=new".into() }),
-            slack: Some(protocol::SlackTrigger { channel: "C0123ABCD".into(), filter: String::new() }),
+            slack: Some(protocol::SlackTrigger { channel: "C0123ABCD".into(), filter: String::new(), reactions: true }),
             calendar: Some(protocol::CalendarTrigger { when: protocol::CalendarWhen::After, minutes: 0, filter: "title~=sync".into() }),
             whatsapp: Some(protocol::WhatsAppTrigger { link: "l1".into(), chat: Some("905321234567".into()), filter: "text~=teklif".into(), answer: true, wait: 0 }),
         };

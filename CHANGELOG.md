@@ -45,6 +45,8 @@ start.
 - Settings › General can suggest your next message: after a bot answers, a small model writes what you are likely to
   send next, faded in the empty message box; Tab puts it there. Off unless turned on, as each is a model call.
 - The first steps include choosing the open bot's model, with what a larger or smaller one means.
+- A routine watching a Slack channel can also run when someone reacts to a message there, filtered by the emoji;
+  a routine imported with a reaction trigger keeps it. The Slack app needs the `reaction_added` event.
 
 ## 0.21.0 — 2026-12-12
 

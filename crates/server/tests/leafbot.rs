@@ -472,7 +472,7 @@ async fn the_owners_notes_skills_and_routines_come_over_and_routines_wait() {
     ]);
     assert_eq!((new.steps[2].command.as_str(), new.steps[2].timeout_seconds), ("wc -c", Some(30)));
     assert_eq!(new.settings.table, Some(protocol::TableTrigger { table: "tb-pay".into(), filter: "Durum=todo".into() }));
-    assert_eq!(new.settings.slack, Some(protocol::SlackTrigger { channel: "C0123456789".into(), filter: "text~=down".into() }));
+    assert_eq!(new.settings.slack, Some(protocol::SlackTrigger { channel: "C0123456789".into(), filter: "text~=down".into(), reactions: false }));
     assert_eq!(new.settings.calendar, Some(protocol::CalendarTrigger { when: protocol::CalendarWhen::Before, minutes: 10, filter: "title~=müşteri".into() }));
     assert_eq!(new.settings.email, None);
     let lost = &report.routines_changed.iter().find(|(n, _)| n == "Yeni adımlar").unwrap().1;

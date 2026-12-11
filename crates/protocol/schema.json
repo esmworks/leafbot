@@ -2442,12 +2442,16 @@
         "filter": {
           "type": "string",
           "default": ""
+        },
+        "reactions": {
+          "type": "boolean",
+          "description": "It also runs when someone adds a reaction to a message of the channel; `from` is who reacted and `text` the\nmessage. The Slack app needs the `reaction_added` event and the `reactions:read` permission."
         }
       },
       "required": [
         "channel"
       ],
-      "description": "A Slack message as the trigger. The filter's fields are `from` and `text`."
+      "description": "A Slack message as the trigger. The filter's fields are `from`, `text` and, for a reaction, `emoji` (its name,\nsuch as `white_check_mark`)."
     },
     "CalendarTrigger": {
       "type": "object",
