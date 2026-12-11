@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 pub const RUN_HERE: &[&str] = &["send_message", "reply", "forward", "create_draft", "update_draft", "send_draft"];
 
 const BODY_MAX: usize = 100_000;
+/// What of a draft's text the card shows: enough to read the mail, not a whole newsletter.
+const DRAFT_SHOWN: usize = 6000;
 const RECIPIENTS_MAX: usize = 50;
 
 fn mail_schema() -> Value {
@@ -62,6 +64,24 @@ pub fn tools() -> Vec<StoredTool> {
             description: Some("Saves an email as a draft in the person's Gmail, without sending it. The person sends it from Gmail.".into()),
             input_schema: mail_schema(),
             annotations: Some(json!({ "readOnlyHint": false, "openWorldHint": true })),
+            enabled: true,
+            here: true,
+        },
+        StoredTool {
+            name: "send_draft".into(),
+            title: Some("Send a draft".into()),
+            description: Some(
+                "Sends a draft from the person's Gmail by its id (create_draft or list_drafts gives it). A card shows the person \
+                 the draft as it stands, attachments named, and it goes only if they press Send; a draft changed after the card \
+                 was shown is not sent. Only works while the person reads this chat."
+                    .into(),
+            ),
+            input_schema: json!({
+                "type": "object",
+                "properties": { "draftId": { "type": "string", "description": "The draft's id." } },
+                "required": ["draftId"],
+            }),
+            annotations: Some(json!({ "destructiveHint": false, "openWorldHint": true })),
             enabled: true,
             here: true,
         },
@@ -120,6 +140,9 @@ fn mail(args: &Value) -> anyhow::Result<Mail> {
 
 /// Runs one of [`tools`].
 pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str, args: &Value) -> anyhow::Result<String> {
+    if name == "send_draft" {
+        return send_draft(app, caller, row, token, args).await;
+    }
     let m = mail(args)?;
     let api = app.connections.gmail().api;
     let client = app.connections.outbound.client(crate::connections::private_allowed(app, &row.owner));
@@ -171,6 +194,151 @@ pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str
         }
         other => bail!("no tool {other}"),
     }
+}
+
+/// Shows the person a draft as Gmail holds it and sends it when they press Send, unless it changed in between: the
+/// card is what they agreed to, and a bot (or anyone) editing the draft after it would send something unseen.
+async fn send_draft(app: &App, caller: &Caller, row: &Row, token: &str, args: &Value) -> anyhow::Result<String> {
+    let id = args.get("draftId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).context("draftId is needed")?;
+    if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        bail!("draftId is a Gmail draft id");
+    }
+    let api = app.connections.gmail().api;
+    let client = app.connections.outbound.client(crate::connections::private_allowed(app, &row.owner));
+    let draft = gmail(client, token, reqwest::Method::GET, &format!("{api}/drafts/{id}?format=full"), None).await?;
+    let shown = Draft::read(&draft).context("Gmail gave a draft that cannot be read")?;
+    let bot = app.hub.bot(&caller.bot).await?.map(|(_, b)| b.name).unwrap_or_default();
+    let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
+    let question = Text::with(Key::MailDraftConfirm, [("bot", bot), ("account", row.name.clone())]).render(locale);
+    let answer = match cards::confirm(app, caller, &question, &shown.detail(locale), Key::MailSend.into(), Key::MailDontSend.into()).await {
+        Ok(a) => a,
+        Err(e) => return Ok(not_sent(&format!("{e:#}"))),
+    };
+    match answer {
+        Confirmed::Yes => {
+            let now = gmail(client, token, reqwest::Method::GET, &format!("{api}/drafts/{id}?format=minimal"), None).await?;
+            if now.pointer("/message/id").and_then(Value::as_str) != Some(shown.message.as_str()) {
+                return Ok(not_sent("The draft changed after the person saw it. Call send_draft again so they see it as it is now."));
+            }
+            let v = gmail(client, token, reqwest::Method::POST, &format!("{api}/drafts/send"), Some(json!({ "id": id }))).await?;
+            Ok(json!({ "status": "sent", "messageId": v.get("id"), "threadId": v.get("threadId") }).to_string())
+        }
+        Confirmed::No => Ok(not_sent("The person pressed Don't send.")),
+        Confirmed::Expired => Ok(not_sent("Nobody answered the card in time; the draft stays in Gmail for the person to send.")),
+        Confirmed::Wrote(words) => Ok(not_sent(&format!(
+            "The person wrote in the chat instead of pressing Send: {words:?}. Words in the chat do not send mail; if they want it sent, call send_draft again for a new card."
+        ))),
+    }
+}
+
+/// A draft as the card shows it. Gmail gives a draft's message a new id whenever the draft is saved, so the id says
+/// whether it is still the one shown.
+struct Draft {
+    message: String,
+    headers: Vec<(&'static str, String)>,
+    attachments: Vec<String>,
+    text: String,
+}
+
+impl Draft {
+    fn read(draft: &Value) -> Option<Draft> {
+        let message = draft.get("message")?;
+        let id = message.get("id")?.as_str()?.to_owned();
+        let payload = message.get("payload").cloned().unwrap_or(Value::Null);
+        let header = |name: &str| {
+            payload.get("headers")
+                .and_then(Value::as_array)
+                .and_then(|h| h.iter().find(|x| x.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(name))))
+                .and_then(|x| x.get("value").and_then(Value::as_str))
+                .map(str::to_owned)
+                .filter(|v| !v.trim().is_empty())
+        };
+        let headers = ["From", "To", "Cc", "Bcc", "Subject"].into_iter().filter_map(|n| header(n).map(|v| (n, v))).collect();
+        let mut attachments = Vec::new();
+        let plain = part_text(&payload, "text/plain", &mut attachments);
+        let text = match plain {
+            Some(t) => t,
+            None => part_text(&payload, "text/html", &mut Vec::new())
+                .map(|h| html_text(&h))
+                .or_else(|| message.get("snippet").and_then(Value::as_str).map(str::to_owned))
+                .unwrap_or_default(),
+        };
+        Some(Draft { message: id, headers, attachments, text: text.replace("\r\n", "\n").trim().to_owned() })
+    }
+
+    fn detail(&self, locale: i18n::Locale) -> String {
+        let mut out: Vec<String> = self
+            .headers
+            .iter()
+            .map(|(name, value)| match *name {
+                "To" => format!("{}: {value}", Text::from(Key::MailTo).render(locale)),
+                "Subject" => format!("{}: {value}", Text::from(Key::MailSubject).render(locale)),
+                other => format!("{other}: {value}"),
+            })
+            .collect();
+        if !self.attachments.is_empty() {
+            out.push(format!("{}: {}", Text::from(Key::MailAttachments).render(locale), self.attachments.join(", ")));
+        }
+        let mut text: String = self.text.chars().take(DRAFT_SHOWN).collect();
+        if self.text.chars().count() > DRAFT_SHOWN {
+            text.push_str(" …");
+        }
+        format!("{}\n\n{text}", out.join("\n"))
+    }
+}
+
+/// The first part of `mime` in a message's parts, decoded; the names of attached files go to `attachments`.
+fn part_text(part: &Value, mime: &str, attachments: &mut Vec<String>) -> Option<String> {
+    if let Some(name) = part.get("filename").and_then(Value::as_str).filter(|n| !n.is_empty()) {
+        attachments.push(name.to_owned());
+        return None;
+    }
+    let mut found = None;
+    if part.get("mimeType").and_then(Value::as_str).is_some_and(|m| m.eq_ignore_ascii_case(mime))
+        && let Some(data) = part.pointer("/body/data").and_then(Value::as_str)
+    {
+        found = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(data.trim_end_matches('=')).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+    }
+    for child in part.get("parts").and_then(Value::as_array).into_iter().flatten() {
+        let text = part_text(child, mime, attachments);
+        if found.is_none() {
+            found = text;
+        }
+    }
+    found
+}
+
+/// An HTML body as plain text, enough to read what it says.
+fn html_text(html: &str) -> String {
+    let mut out = String::new();
+    let mut rest = html;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open..];
+        let Some(close) = after.find('>') else { break };
+        let tag = after[1..close].trim_start_matches('/').split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("").to_ascii_lowercase();
+        if matches!(tag.as_str(), "br" | "p" | "div" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+            out.push('\n');
+        }
+        rest = &after[close + 1..];
+        if (tag == "style" || tag == "script") && !after[1..].starts_with('/') {
+            let end = format!("</{tag}");
+            rest = rest.to_ascii_lowercase().find(&end).map(|i| &rest[i..]).unwrap_or("");
+        }
+    }
+    if !rest.contains('<') {
+        out.push_str(rest);
+    }
+    let out = out.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
+    let mut squeezed = String::new();
+    for line in out.lines().map(str::trim_end) {
+        if line.trim().is_empty() && squeezed.ends_with("\n\n") {
+            continue;
+        }
+        squeezed.push_str(line);
+        squeezed.push('\n');
+    }
+    squeezed.trim().to_owned()
 }
 
 fn not_sent(why: &str) -> String {
@@ -250,5 +418,24 @@ mod tests {
         assert!(mail(&json!({ "to": ["ada@example.com"], "body": "hi", "replyToMessageId": "../drafts" })).is_err());
         let m = mail(&json!({ "to": ["ada@example.com"], "subject": "a\r\nBcc: eve@example.com", "body": "hi" })).unwrap();
         assert!(!m.subject.unwrap().contains('\n'));
+    }
+
+    #[test]
+    fn a_draft_is_shown_with_its_text_and_the_names_of_its_attachments() {
+        let b64 = |s: &str| base64::engine::general_purpose::URL_SAFE.encode(s);
+        let draft = json!({ "id": "d1", "message": { "id": "m1", "payload": {
+            "mimeType": "multipart/mixed",
+            "headers": [{ "name": "To", "value": "ada@example.com" }, { "name": "Subject", "value": "Teklif" }, { "name": "Cc", "value": "" }],
+            "parts": [
+                { "mimeType": "multipart/alternative", "parts": [
+                    { "mimeType": "text/html", "body": { "data": b64("<p>Merhaba <b>Ada</b></p>") } },
+                ] },
+                { "mimeType": "application/pdf", "filename": "teklif.pdf", "body": { "attachmentId": "a1" } },
+            ] } } });
+        let d = Draft::read(&draft).unwrap();
+        assert_eq!((d.message.as_str(), d.text.as_str(), d.attachments.clone()), ("m1", "Merhaba Ada", vec!["teklif.pdf".to_owned()]));
+        let shown = d.detail(i18n::Locale::default());
+        assert!(shown.contains("ada@example.com") && shown.contains("teklif.pdf") && shown.ends_with("Merhaba Ada") && !shown.contains("Cc"), "{shown}");
+        assert_eq!(html_text("<style>p{color:red}</style><div>a &amp; b</div><script>x()</script>c"), "a & b\nc");
     }
 }

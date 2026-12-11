@@ -205,6 +205,8 @@
   "mail_to": "Kime",
   "mail_subject": "Konu",
   "mail_confirm": "{bot} bu e-postayı {account} hesabından göndermek istiyor.",
+  "mail_draft_confirm": "{bot} bu taslağı {account} hesabından göndermek istiyor.",
+  "mail_attachments": "Ekler",
   "mail_send": "Gönder",
   "mail_dont_send": "Gönderme",
   "task_delete_confirm": "{bot} #{number} “{title}” görevini silmek istiyor.",

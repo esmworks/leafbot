@@ -205,6 +205,8 @@
   "mail_to": "To",
   "mail_subject": "Subject",
   "mail_confirm": "{bot} wants to send this mail from {account}.",
+  "mail_draft_confirm": "{bot} wants to send this draft from {account}.",
+  "mail_attachments": "Attachments",
   "mail_send": "Send",
   "mail_dont_send": "Don't send",
   "task_delete_confirm": "{bot} wants to delete task #{number} “{title}”.",

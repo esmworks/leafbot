@@ -6,7 +6,7 @@
 
 mod common;
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -31,6 +31,9 @@ struct Fake {
     calls: Vec<Value>,
     sent: Vec<Value>,
     drafts: Vec<Value>,
+    /// The id of the message the saved draft `d1` holds now; a save gives it a new one.
+    draft_message: String,
+    drafts_sent: Vec<Value>,
     api_seen: Vec<(String, Option<String>)>,
 }
 
@@ -147,6 +150,23 @@ async fn gmail_draft(State(f): State<Shared>, axum::Json(v): axum::Json<Value>) 
     axum::Json(json!({ "id": "d1" }))
 }
 
+async fn gmail_saved_draft(State(f): State<Shared>, Path(id): Path<String>) -> Response {
+    let message = f.lock().unwrap().draft_message.clone();
+    if id != "d1" || message.is_empty() {
+        return (StatusCode::NOT_FOUND, axum::Json(json!({ "error": { "message": "Requested entity was not found." } }))).into_response();
+    }
+    let body = base64::engine::general_purpose::URL_SAFE.encode("Merhaba Ada, teklif ekte.");
+    axum::Json(json!({ "id": "d1", "message": { "id": message, "payload": { "mimeType": "multipart/mixed",
+        "headers": [{ "name": "To", "value": "ada@example.com" }, { "name": "Subject", "value": "Teklif" }],
+        "parts": [{ "mimeType": "text/plain", "body": { "data": body } }, { "mimeType": "application/pdf", "filename": "teklif.pdf", "body": {} }] } } }))
+    .into_response()
+}
+
+async fn gmail_send_draft(State(f): State<Shared>, axum::Json(v): axum::Json<Value>) -> axum::Json<Value> {
+    f.lock().unwrap().drafts_sent.push(v);
+    axum::Json(json!({ "id": "m10", "threadId": "t10" }))
+}
+
 async fn gmail_message() -> axum::Json<Value> {
     axum::Json(json!({ "id": "m1", "threadId": "t1", "payload": { "headers": [
         { "name": "Message-ID", "value": "<orig@example.com>" }, { "name": "Subject", "value": "Fiyat" } ] } }))
@@ -176,6 +196,8 @@ async fn fake() -> (Shared, String) {
         .route("/gmail/profile", get(gmail_profile))
         .route("/gmail/messages/send", post(gmail_send))
         .route("/gmail/drafts", post(gmail_draft))
+        .route("/gmail/drafts/send", post(gmail_send_draft))
+        .route("/gmail/drafts/{id}", get(gmail_saved_draft))
         .route("/gmail/messages/{id}", get(gmail_message))
         .route("/api/echo", get(api_echo).post(api_echo))
         .with_state(shared.clone());
@@ -419,7 +441,7 @@ async fn mail_goes_only_when_the_person_presses_send() {
     let listed = list_tools(&s, &key, "/mcp/c/gmail").await;
     let tools = listed["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["echo", "search_threads", "send_message", "create_draft"]);
+    assert_eq!(names, ["echo", "search_threads", "send_message", "create_draft", "send_draft"]);
     assert!(tools[2]["description"].as_str().unwrap().contains("press Send"), "ours, not Gmail's own");
 
     let mut feed = s.connect(None).await;
@@ -457,6 +479,26 @@ async fn mail_goes_only_when_the_person_presses_send() {
     assert_eq!(d["message"]["threadId"], "t1");
     let raw = String::from_utf8(base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(d["message"]["raw"].as_str().unwrap()).unwrap()).unwrap();
     assert!(raw.contains("In-Reply-To: <orig@example.com>") && raw.contains("Subject: Re: Fiyat"), "{raw}");
+
+    // A draft is sent as the person saw it, attachments named; one changed after the card is not.
+    f.lock().unwrap().draft_message = "dm1".into();
+    let sent = call_tool(&s, &key, "/mcp/c/gmail", "send_draft", json!({ "draftId": "d1" }));
+    let card = asked_card(&mut feed).await;
+    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
+    let detail = questions[0].detail.clone().unwrap();
+    assert!(detail.contains("ada@example.com") && detail.contains("teklif.pdf") && detail.contains("Merhaba Ada, teklif ekte."), "{detail}");
+    press(&s, &card, "confirm", "yes").await;
+    assert_eq!(sent.await.unwrap()["status"], "sent");
+    assert_eq!(f.lock().unwrap().drafts_sent, vec![json!({ "id": "d1" })]);
+    let sent = call_tool(&s, &key, "/mcp/c/gmail", "send_draft", json!({ "draftId": "d1" }));
+    let card = asked_card(&mut feed).await;
+    f.lock().unwrap().draft_message = "dm2".into();
+    press(&s, &card, "confirm", "yes").await;
+    let got = sent.await.unwrap();
+    assert!(got["status"] == "not sent" && got["note"].as_str().unwrap().contains("changed"), "{got}");
+    assert_eq!(f.lock().unwrap().drafts_sent.len(), 1);
+    let got = call_tool(&s, &key, "/mcp/c/gmail", "send_draft", json!({ "draftId": "../messages" })).await.unwrap();
+    assert!(got["error"].as_str().is_some_and(|e| e.contains("draft id")), "{got}");
 
     // With nobody reading the chat (a routine, another bot), nothing is sent.
     s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap();
