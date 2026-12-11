@@ -376,6 +376,8 @@ struct Host {
     flow_room: std::cell::Cell<(f32, f32)>,
     /// ⌘/: the list of keys.
     shortcuts_open: bool,
+    /// The chats opened last, the latest first, for ⌘K before anything is written.
+    recent_chats: Vec<String>,
     /// The page that makes a group chat or changes who is in one.
     group: group::Form,
     /// The `/` menu's highlighted line, and whether Escape closed it until the text changes.
@@ -560,6 +562,7 @@ impl Host {
             routine_page: Default::default(),
             flow_room: Default::default(),
             shortcuts_open: false,
+            recent_chats: Vec::new(),
             group: Default::default(),
             slash_pick: 0,
             slash_closed: false,
@@ -677,6 +680,9 @@ impl Host {
     /// Shows `chat`; a draft and its files belong to the chat they were written in, so they are kept with it and come
     /// back when it is opened again.
     pub(crate) fn select(&mut self, chat: &str) {
+        self.recent_chats.retain(|c| c != chat);
+        self.recent_chats.insert(0, chat.to_owned());
+        self.recent_chats.truncate(palette::RECENT);
         self.follow_chat_side(chat);
         self.chat_chosen = true;
         self.mark_seen();

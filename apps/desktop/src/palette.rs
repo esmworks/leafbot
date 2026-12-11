@@ -18,6 +18,8 @@ pub(crate) enum Command {
     Light,
     Dark,
     Settings(Tab),
+    StopAll,
+    CheckUpdates,
 }
 
 #[derive(Clone, PartialEq)]
@@ -45,6 +47,8 @@ fn fold(s: &str) -> String {
 /// How many found messages show, and the fewest letters that ask the server for them.
 const MESSAGE_ROWS: usize = 6;
 const MESSAGE_LETTERS: usize = 2;
+/// How many chats opened last show before anything is written.
+pub(crate) const RECENT: usize = 8;
 
 fn commands() -> Vec<(Command, String)> {
     let mut out = vec![
@@ -52,6 +56,8 @@ fn commands() -> Vec<(Command, String)> {
         (Command::Shortcuts, t!("palette_shortcuts").to_owned()),
         (Command::Light, t!("palette_theme_light").to_owned()),
         (Command::Dark, t!("palette_theme_dark").to_owned()),
+        (Command::StopAll, t!("menu_stop_all").to_owned()),
+        (Command::CheckUpdates, t!("menu_check_updates").trim_end_matches('…').to_owned()),
     ];
     out.extend(settings::SECTIONS.iter().map(|x| (Command::Settings(x.tab), t!("palette_settings", name = x.name))));
     out
@@ -62,7 +68,7 @@ impl Host {
     pub(crate) fn found(&self) -> Vec<Found> {
         let query = fold(self.finder.text.trim());
         if query.is_empty() {
-            return Vec::new();
+            return self.recent_found();
         }
         let hits = |words: &str| query.split_whitespace().all(|w| fold(words).contains(w));
         let mut out: Vec<Found> = commands()
@@ -128,6 +134,36 @@ impl Host {
         out
     }
 
+    /// Before anything is written: the chats opened last, not the one open now, and without those the bots as the
+    /// list orders them.
+    fn recent_found(&self) -> Vec<Found> {
+        let bot_of = |id: &str| self.store.bots().iter().find(|b| b.id == id && b.archived != Some(true));
+        let recent: Vec<Found> = self
+            .recent_chats
+            .iter()
+            .filter(|c| self.chat.as_deref() != Some(c.as_str()))
+            .filter_map(|id| {
+                let chat = self.store.chats().iter().find(|c| &c.id == id && !c.archived)?;
+                let bot = bot_of(&chat.bot);
+                // A chat of a bot gone is not offered; a group chat is with no one bot.
+                if bot.is_none() && chat.group.is_none() {
+                    return None;
+                }
+                let under = bot.filter(|b| chat.group.is_none() && chat.title != b.name).map(|b| t!("palette_chat_of", bot = b.name));
+                Some(Found { hit: Hit::Chat(chat.id.clone()), title: chat.title.clone(), under })
+            })
+            .collect();
+        if !recent.is_empty() {
+            return recent;
+        }
+        shell::bot_order(self)
+            .iter()
+            .filter_map(|id| bot_of(id))
+            .take(RECENT)
+            .map(|b| Found { hit: Hit::Bot(b.id.clone()), title: b.name.clone(), under: b.description.clone().filter(|d| !d.is_empty()) })
+            .collect()
+    }
+
     /// Asks the server for the messages holding what is written, once it is long enough to mean something.
     pub(crate) fn ask_message_hits(&mut self) {
         let query = self.finder.text.trim().to_owned();
@@ -167,6 +203,11 @@ impl Host {
             Hit::Command(Command::Shortcuts) => self.shortcuts_open = true,
             Hit::Command(Command::Light) => self.set_theme(false),
             Hit::Command(Command::Dark) => self.set_theme(true),
+            Hit::Command(Command::StopAll) => self.stop_all(),
+            Hit::Command(Command::CheckUpdates) => {
+                self.open_settings();
+                self.check_updates_now();
+            }
             Hit::Command(Command::Settings(tab)) => {
                 self.open_settings();
                 self.settings.tab = tab;
@@ -233,6 +274,8 @@ fn lead(s: &Host, p: &Pal, hit: &Hit) -> El {
         Hit::Command(Command::Shortcuts) => round(&shell::INFO),
         Hit::Command(Command::Light | Command::Dark) => round(&shell::SLIDERS),
         Hit::Command(Command::Settings(_)) => round(&shell::SETTINGS),
+        Hit::Command(Command::StopAll) => round(&shell::SQUARE),
+        Hit::Command(Command::CheckUpdates) => round(&shell::DOWNLOAD),
     }
 }
 
