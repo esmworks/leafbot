@@ -231,6 +231,8 @@ pub(crate) struct Session {
     /// new one never takes a number given before, even on another page, so a number from an earlier read finds its
     /// own element or is told as gone, never pressing another one.
     next_n: u64,
+    /// The colours the page is asked for and whether it is asked for less motion (`browser_view`).
+    pub(crate) media: (Option<String>, bool),
 }
 
 /// The sessions made so far, to number the next.
@@ -252,6 +254,7 @@ impl Session {
             dialogs: vec![],
             failed: vec![],
             tabs_before: None,
+            media: (None, false),
             chooser: None,
             hide: vec![],
             port,

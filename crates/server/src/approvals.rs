@@ -423,6 +423,7 @@ const READING_OWN: &[&str] = &[
     "browser_screenshot",
     "computer_screenshot",
     "browser_back",
+    "browser_view",
     "browser_scroll",
     "browser_hover",
     "browser_wait",

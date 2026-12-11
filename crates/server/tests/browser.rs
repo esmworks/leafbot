@@ -158,6 +158,18 @@ async fn site() -> String {
         .route("/suggest", get(|| async { "kettle" }))
         // A button that opens a window of the site's own, which asks the site something every moment while it is open.
         .route(
+            "/view",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>View</title><meta name="viewport" content="width=device-width"></head><body><p id="v"></p><script>
+                       const dark = matchMedia('(prefers-color-scheme: dark)');
+                       const show = () => document.getElementById('v').textContent = 'Width ' + innerWidth + ', ' + (dark.matches ? 'dark' : 'light');
+                       addEventListener('resize', show); dark.addEventListener('change', show); show();
+                       </script></body></html>"#,
+                )
+            }),
+        )
+        .route(
             "/typing",
             get(|| async {
                 Html(
@@ -668,6 +680,15 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(!failed && pressed.contains("Keys: 3") && pressed.contains("Value: abc"), "{pressed}");
     let (failed, more) = call(&s, &key, "browser_type", json!({ "text": "d" })).await;
     assert!(!failed && more.contains("Value: abcd"), "{more}");
+
+    // The page is seen as a phone would show it, in dark colours, and as the window again.
+    call(&s, &key, "browser_open", json!({ "url": format!("{base}/view") })).await;
+    let (failed, phone) = call(&s, &key, "browser_view", json!({ "size": "phone", "colors": "dark" })).await;
+    assert!(!failed && phone.contains("Width 390, dark"), "{phone}");
+    let (failed, window) = call(&s, &key, "browser_view", json!({ "size": "window" })).await;
+    assert!(!failed && window.contains(", dark") && !window.contains("Width 390"), "{window}");
+    let (failed, nothing) = call(&s, &key, "browser_view", json!({})).await;
+    assert!(failed, "{nothing}");
 
     // A page behind the browser's own sign-in box says so.
     let (_, private) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/private") })).await;

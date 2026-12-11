@@ -94,6 +94,21 @@ pub fn tools(local: bool) -> Vec<Tool> {
                           Use it when the layout, a chart, a picture or a canvas matters, which the page's words do not give.",
             input_schema: json!({ "type": "object", "properties": {} }),
         },
+        Tool {
+            name: "browser_view",
+            description: "See the page as another screen would: the size of a phone, a tablet or a desktop, or one you give, \
+                          in light or dark colours, with less motion. What is not given stays as it is. Returns the page.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "size": { "type": "string", "enum": ["window", "desktop", "tablet", "phone"], "description": "A screen's size; window is the browser's own." },
+                    "width": { "type": "integer", "minimum": 320, "maximum": 3840, "description": "Width in pixels, with height, instead of size." },
+                    "height": { "type": "integer", "minimum": 240, "maximum": 2160 },
+                    "colors": { "type": "string", "enum": ["light", "dark", "page"], "description": "The colours the page is asked for; page is its own choice." },
+                    "less_motion": { "type": "boolean", "description": "Ask the page for less motion." }
+                }
+            }),
+        },
     ]
     .into_iter()
     .chain(crate::browser_steps::tools())
@@ -274,6 +289,59 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
             .await
         }
         "browser_screenshot" => screenshot(app, caller).await.map(|(said, _)| said),
+        "browser_view" => {
+            let size = match (args.get("size").and_then(Value::as_str), args["width"].as_u64(), args["height"].as_u64()) {
+                (_, Some(w), Some(h)) => Some(Some((w.clamp(320, 3840), h.clamp(240, 2160), false))),
+                (Some("desktop"), ..) => Some(Some((1280, 800, false))),
+                (Some("tablet"), ..) => Some(Some((820, 1180, true))),
+                (Some("phone"), ..) => Some(Some((390, 844, true))),
+                (Some("window"), ..) => Some(None),
+                _ => None,
+            };
+            let colors = args.get("colors").and_then(Value::as_str).map(str::to_owned);
+            let less_motion = args.get("less_motion").and_then(Value::as_bool);
+            if size.is_none() && colors.is_none() && less_motion.is_none() {
+                bail!("Give a size, width and height, colors or less_motion.");
+            }
+            with_page(app, bot, async |s| {
+                match size {
+                    Some(Some((width, height, mobile))) => {
+                        let scale = if mobile { 2 } else { 1 };
+                        s.call(
+                            "Emulation.setDeviceMetricsOverride",
+                            json!({ "width": width, "height": height, "deviceScaleFactor": scale, "mobile": mobile, "screenWidth": width, "screenHeight": height }),
+                        )
+                        .await?;
+                        s.call("Emulation.setTouchEmulationEnabled", json!({ "enabled": mobile })).await?;
+                    }
+                    Some(None) => {
+                        s.call("Emulation.clearDeviceMetricsOverride", json!({})).await?;
+                        s.call("Emulation.setTouchEmulationEnabled", json!({ "enabled": false })).await?;
+                    }
+                    None => {}
+                }
+                if colors.is_some() || less_motion.is_some() {
+                    if let Some(c) = colors {
+                        s.media.0 = Some(c);
+                    }
+                    if let Some(m) = less_motion {
+                        s.media.1 = m;
+                    }
+                    let (colors, motion) = s.media.clone();
+                    let mut features = vec![];
+                    if let Some(c) = colors.filter(|c| c == "light" || c == "dark") {
+                        features.push(json!({ "name": "prefers-color-scheme", "value": c }));
+                    }
+                    if motion {
+                        features.push(json!({ "name": "prefers-reduced-motion", "value": "reduce" }));
+                    }
+                    s.call("Emulation.setEmulatedMedia", json!({ "features": features })).await?;
+                }
+                let loaded = s.settle(Duration::ZERO).await?;
+                page(s, loaded).await
+            })
+            .await
+        }
         other => crate::browser_steps::call(app, caller, other, args).await,
     }
 }
