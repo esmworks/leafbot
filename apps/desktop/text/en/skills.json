@@ -36,5 +36,8 @@
   "skills_copy": "Add to another bot",
   "skills_copied": "{{name}} is now a skill of {{bot}} too.",
   "skills_copy_exists": "{{bot}} already has a skill named {{name}}; it was left as it is.",
-  "skills_proposed_update": "Proposed by the bot as a new version of this skill"
+  "skills_proposed_update": "Proposed by the bot as a new version of this skill",
+  "skills_delete_all": "Delete all",
+  "skills_delete_all_words.one": "Delete the bot's {{count}} skill from its folder?",
+  "skills_delete_all_words.other": "Delete all {{count}} skills of the bot from its folder?"
 }

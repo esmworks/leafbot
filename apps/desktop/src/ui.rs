@@ -127,6 +127,8 @@ pub(crate) enum YesFor {
     DeleteVaultManager(String),
     RemovePhone(String),
     DeleteSkill(String, String),
+    /// Every skill of a bot, by their names.
+    DeleteSkills(String, Vec<String>),
     /// A bot's chats but the one written in last.
     DeleteOtherChats(String),
     DeleteTask(String),
@@ -418,6 +420,7 @@ impl Host {
             YesFor::DeleteVaultManager(id) => self.delete_vault_manager(id),
             YesFor::RemovePhone(id) => self.remove_phone(id),
             YesFor::DeleteSkill(bot, name) => self.delete_skill(bot, name),
+            YesFor::DeleteSkills(bot, names) => self.delete_skills(bot, names),
             YesFor::DeleteOtherChats(bot) => self.act(async move {
                 let deleted = api.delete_other_chats(&bot).await?;
                 Ok(Loaded::ChatsDeleted(bot, deleted.chats))

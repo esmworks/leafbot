@@ -36,5 +36,8 @@
   "skills_copy": "Başka bota ekle",
   "skills_copied": "{{name}} artık {{bot}} botunun da becerisi.",
   "skills_copy_exists": "{{bot}} botunda {{name}} adlı bir beceri zaten var; olduğu gibi bırakıldı.",
-  "skills_proposed_update": "Bot bu becerinin yeni sürümünü öneriyor"
+  "skills_proposed_update": "Bot bu becerinin yeni sürümünü öneriyor",
+  "skills_delete_all": "Hepsini sil",
+  "skills_delete_all_words.one": "Botun {{count}} becerisi klasöründen silinsin mi?",
+  "skills_delete_all_words.other": "Botun {{count}} becerisinin hepsi klasöründen silinsin mi?"
 }

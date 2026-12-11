@@ -153,6 +153,24 @@ impl Host {
         });
     }
 
+    /// Deletes several skills of a bot, one after another; the list is read again even when one fails.
+    pub(crate) fn delete_skills(&self, bot: String, names: Vec<String>) {
+        let api = self.api.clone();
+        self.act(async move {
+            let mut failed = None;
+            for name in &names {
+                if let Err(e) = api.delete_skill(&bot, name).await {
+                    failed.get_or_insert(e);
+                }
+            }
+            let list = api.skills(&bot).await?;
+            match failed {
+                Some(e) => Err(e),
+                None => Ok(Loaded::Skills(bot.clone(), list)),
+            }
+        });
+    }
+
     pub(crate) fn delete_skill(&self, bot: String, name: String) {
         let api = self.api.clone();
         self.act(async move {
@@ -366,9 +384,22 @@ pub(crate) fn dialog(s: &Host, p: &Pal) {
             }
         }
     }
+    // A bot taught many skills it no longer needs is cleared in one step rather than one by one.
+    let names: Vec<String> = s.panel_skills_of(&bot.id).unwrap_or_default().iter().map(|k| k.name.clone()).collect();
+    let delete_all = (names.len() > 1).then(|| {
+        let (bot_id, count) = (bot.id.clone(), names.len());
+        button(p, "skills-delete-all", t!("skills_delete_all"), Variant::Neutral, None, true).on_press(move |s: &mut Host| {
+            s.asking = Some(Ask::Yes {
+                title: t!("skills_delete_all").into(),
+                words: plural!("skills_delete_all_words", count),
+                yes: t!("skills_delete_yes"),
+                then: YesFor::DeleteSkills(bot_id.clone(), names.clone()),
+            });
+        })
+    });
     body = match &s.skill_form {
         Some(f) => body.child(form(p, f)),
-        None => body.child(row().key("skill-new-row").w_full().child(spacer()).child(
+        None => body.child(row().key("skill-new-row").w_full().gap(8.0).child(spacer()).children(delete_all).child(
             button(p, "skill-new", t!("skills_new"), Variant::Neutral, None, true).on_press_tx(
                 |s: &mut Host, tx: &mut Tx| {
                     s.skill_form = Some(SkillForm::default());
