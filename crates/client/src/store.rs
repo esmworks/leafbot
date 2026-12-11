@@ -169,6 +169,11 @@ impl ChatStore {
         self.live.get(chat)
     }
 
+    /// How many chats have a turn running.
+    pub fn working(&self) -> usize {
+        self.live.len()
+    }
+
     /// A card, as its last event left it; a `card` part names it.
     pub fn card(&self, id: &str) -> Option<&Card> {
         self.cards.get(id)

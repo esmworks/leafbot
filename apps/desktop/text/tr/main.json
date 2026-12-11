@@ -37,5 +37,10 @@
   "main_turn_cut": "Tur kesildi: sunucu yeniden başladı.",
   "main_turn_failed": "Tur başarısız oldu.",
   "main_turn_stopped": "Durduruldu.",
-  "os_notice_waits": "{{bot}} senden cevap bekliyor"
+  "os_notice_waits": "{{bot}} senden cevap bekliyor",
+  "main_quit_working_title.one": "{{count}} bot hâlâ çalışıyor",
+  "main_quit_working_title.other": "{{count}} bot hâlâ çalışıyor",
+  "main_quit_working_body": "Leaf Bot'tan çıkarsan bu bilgisayardaki sunucu ve onlar da durur. Bitirmeleri için açık bırak.",
+  "main_quit_working_quit": "Çık",
+  "main_quit_working_keep": "Açık Bırak"
 }

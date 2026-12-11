@@ -2051,6 +2051,23 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
 
 /// Stops the server the desktop app started; one started by hand goes on. A headless check leaves it running: it only
 /// joins the server the person's own app may be using, and must not cut that app off when it quits.
+impl Host {
+    /// Whether to quit: when the server this app started stops with it while bots are at work, the person is asked
+    /// first, since their turns would stop half done.
+    fn may_quit(&self) -> bool {
+        let working = self.store.working();
+        let stops = STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some();
+        if working == 0 || !stops {
+            return true;
+        }
+        let asked = rune::MessageDialog::warning(plural!("main_quit_working_title", working))
+            .detail(t!("main_quit_working_body"))
+            .buttons([rune::MessageButton::destructive(t!("main_quit_working_quit")), rune::MessageButton::cancel(t!("main_quit_working_keep"))])
+            .try_show();
+        !asked.is_supported() || asked.clicked() == Some(0)
+    }
+}
+
 fn stop_started_server() {
     if rune::is_headless() {
         return;
@@ -2537,8 +2554,13 @@ fn main() {
             rune::TrayEvent::Activate { .. } => handle.open(),
             rune::TrayEvent::Menu(id) if id == "open" => handle.open(),
             rune::TrayEvent::Menu(id) if id == "quit" => {
-                stop_started_server();
-                handle.quit()
+                let quitting = handle.clone();
+                handle.update(move |s: &mut Host, _| {
+                    if s.may_quit() {
+                        stop_started_server();
+                        quitting.quit()
+                    }
+                });
             }
             _ => {}
         }) {
