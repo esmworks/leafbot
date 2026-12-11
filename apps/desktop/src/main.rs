@@ -1044,6 +1044,7 @@ impl Host {
                     // A bot's model may be one whose list was not read yet: on connecting, or once it changed.
                     let models_moved = matches!(event, ServerMsg::Hello { .. } | ServerMsg::Bot { .. });
                     self.store.apply(event);
+                    self.restart_if_idle();
                     if self.store.take_stale_catalog() {
                         self.read_catalog_again();
                     }

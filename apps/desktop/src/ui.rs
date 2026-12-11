@@ -143,6 +143,8 @@ pub(crate) enum YesFor {
     RemovePerson(String),
     /// Quit and open the downloaded version of the app.
     RestartForUpdate,
+    /// Restart into the update once no bot is at work.
+    RestartWhenIdle,
     /// Starts this computer's server again, so it encrypts or decrypts its database.
     RestartForSeal,
     /// A message, by id.
@@ -434,6 +436,10 @@ impl Host {
             YesFor::StopHere => self.stop_here(),
             YesFor::RemovePerson(person) => self.remove_person(person),
             YesFor::RestartForUpdate => self.restart_for_update(),
+            YesFor::RestartWhenIdle => {
+                self.updates.when_idle = true;
+                self.restart_if_idle();
+            }
             YesFor::RestartForSeal => self.restart_for_seal(),
             YesFor::DeleteMessage(id) => self.act(async move {
                 api.delete_message(&id).await?;

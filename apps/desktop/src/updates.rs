@@ -86,6 +86,8 @@ pub struct Updates {
     pub stage: Stage,
     pub place: Option<Place>,
     started: bool,
+    /// The person chose to restart once no bot is at work.
+    pub when_idle: bool,
 }
 
 #[derive(Debug)]
@@ -479,17 +481,31 @@ impl Host {
         if self.asking.is_some() {
             return;
         }
-        let busy = self.store.chats().iter().any(|c| self.store.live(&c.id).is_some());
+        let busy = self.store.working() > 0;
         self.asking = Some(Ask::Yes {
             title: t!("updates_ready_title", version = version).into(),
             words: if busy { t!("updates_working_detail") } else { t!("updates_ready_detail") }.into(),
-            yes: t!("updates_restart"),
-            then: YesFor::RestartForUpdate,
+            // While bots are at work, the restart waits for them to finish.
+            yes: if busy { t!("updates_restart_when_idle") } else { t!("updates_restart") },
+            then: if busy { YesFor::RestartWhenIdle } else { YesFor::RestartForUpdate },
         });
     }
 
-    /// From the card's button: asks first when bots are at work, as the restart cuts them off.
+    /// Restarts into the update once no bot is at work, when the person chose to wait for that.
+    pub(crate) fn restart_if_idle(&mut self) {
+        if self.updates.when_idle && matches!(self.updates.stage, Stage::Ready(_)) && self.store.working() == 0 {
+            self.updates.when_idle = false;
+            self.restart_for_update();
+        }
+    }
+
+    /// From the card's button: asks first when bots are at work, as the restart cuts them off; once the person chose
+    /// to wait for them, the button restarts at once.
     pub(crate) fn restart_for_update_asked(&mut self) {
+        if self.updates.when_idle {
+            self.restart_for_update();
+            return;
+        }
         if let Stage::Ready(version) = self.updates.stage.clone() {
             self.ask_restart(&version);
             self.rebuild();
@@ -566,7 +582,7 @@ pub(crate) fn view(s: &Host, p: &Pal) -> El {
         (_, Stage::Downloading(v)) => (t!("updates_downloading", version = v).into(), None, vec![]),
         (_, Stage::Ready(v)) => (
             t!("updates_ready_title", version = v).into(),
-            Some(t!("updates_ready").into()),
+            Some(if s.updates.when_idle { t!("updates_waiting_idle") } else { t!("updates_ready") }.into()),
             vec![button(p, "updates-restart", t!("updates_restart"), Variant::Submit, None, true).on_press(Host::restart_for_update_asked)],
         ),
         (_, Stage::Installing(v)) => (t!("updates_installing", version = v).into(), None, vec![]),

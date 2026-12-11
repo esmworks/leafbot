@@ -24,5 +24,7 @@
   "updates_why_not_writable": "Leaf Bot bulunduğu klasöre yazamıyor; yeni sürümü indirme sayfasından kur ya da uygulamayı Uygulamalar klasörüne taşı.",
   "updates_why_transient": "Leaf Bot şu an bir disk görüntüsünden ya da macOS’in indirilen dosyadan yaptığı salt okunur kopyadan çalışıyor; macOS bu durumda uygulamanın kendini güncellemesine izin vermez. Uygulamalar klasörüne taşırsan güncellemeler kendiliğinden yüklenir.",
   "updates_why_unsigned": "Bu kopya imzasız; yeni sürümü denetleyemez. Yeni sürümü indirme sayfasından kur.",
-  "updates_working_detail": "Şimdi yeniden başlatırsan sunucu kapanır ve yarım kalan işler durur. Sonraya bırakırsan güncelleme Leaf Bot kapanırken yüklenir."
+  "updates_working_detail": "Şimdi yeniden başlatırsan sunucu kapanır ve yarım kalan işler durur. Sonraya bırakırsan güncelleme Leaf Bot kapanırken yüklenir.",
+  "updates_restart_when_idle": "Boşta Kalınca Yeniden Başlat",
+  "updates_waiting_idle": "Hiçbir bot çalışmadığında Leaf Bot yeniden başlayıp yüklenecek. Şimdi yeniden başlatırsan yarım kalan işler durur."
 }

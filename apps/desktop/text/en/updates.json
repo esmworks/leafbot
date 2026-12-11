@@ -24,5 +24,7 @@
   "updates_why_not_writable": "Leaf Bot cannot write to the folder it is in; install the new version from the download page, or move the app to the Applications folder.",
   "updates_why_transient": "Leaf Bot is running from a disk image or a read-only copy macOS made of a download, and macOS does not let an app update itself from there. Once it is moved to the Applications folder, updates install on their own.",
   "updates_why_unsigned": "This copy is not signed, so it cannot check a new version; install it from the download page.",
-  "updates_working_detail": "Restarting now stops the server, and the work in progress stops with it. If you wait, the update installs when Leaf Bot quits."
+  "updates_working_detail": "Restarting now stops the server, and the work in progress stops with it. If you wait, the update installs when Leaf Bot quits.",
+  "updates_restart_when_idle": "Restart When Idle",
+  "updates_waiting_idle": "Leaf Bot restarts into it once no bot is at work. Restart now stops the work in progress."
 }
