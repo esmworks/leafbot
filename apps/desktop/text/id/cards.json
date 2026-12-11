@@ -1,4 +1,5 @@
 {
+  "cards_checked": "Ya",
   "cards_choose": "Pilih",
   "cards_date_placeholder": "DD.MM.YYYY",
   "cards_expired": "Ditutup sebelum jawaban datang.",
@@ -14,5 +15,6 @@
   "cards_send": "Kirim",
   "cards_skip": "Lewati",
   "cards_skipped": "Dilewati.",
+  "cards_unchecked": "Tidak",
   "cards_unknown": "Kartu yang tidak dapat ditampilkan aplikasi ini."
 }

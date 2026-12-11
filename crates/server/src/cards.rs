@@ -36,6 +36,8 @@ impl Default for Waits {
 }
 /// The longest answer to a question or a field.
 pub const ANSWER_MAX: usize = 8000;
+/// The farthest a counter counts, either way.
+const COUNTER_MAX: i64 = 1_000_000;
 
 const QUESTIONS_MAX: usize = 3;
 const OPTIONS_MAX: usize = 10;
@@ -188,7 +190,9 @@ pub fn form_spec(args: &Value) -> anyhow::Result<CardSpec> {
             "select" => FieldKind::Select,
             "date" => FieldKind::Date,
             "number" => FieldKind::Number,
-            other => bail!("A field is text, textarea, select, date or number, not {other:?}."),
+            "checkbox" => FieldKind::Checkbox,
+            "counter" => FieldKind::Counter,
+            other => bail!("A field is text, textarea, select, date, number, checkbox or counter, not {other:?}."),
         };
         let label = text_arg(f, "label", "A field's label", LABEL_MAX, true)?.unwrap_or_default();
         let placeholder = text_arg(f, "placeholder", "A field's placeholder", TITLE_MAX, false)?;
@@ -206,6 +210,16 @@ pub fn form_spec(args: &Value) -> anyhow::Result<CardSpec> {
                 options.push(o.into());
             }
         }
+        let (min, max) = match kind {
+            FieldKind::Counter => {
+                let (min, max) = (f["min"].as_i64().unwrap_or(0), f["max"].as_i64().unwrap_or(COUNTER_MAX));
+                if min > max || min < -COUNTER_MAX || max > COUNTER_MAX {
+                    bail!("A counter's min is at most its max, both within ±{COUNTER_MAX}.");
+                }
+                (Some(min), Some(max))
+            }
+            _ => (None, None),
+        };
         let field = FormField {
             id,
             kind,
@@ -216,6 +230,8 @@ pub fn form_spec(args: &Value) -> anyhow::Result<CardSpec> {
             value: text_arg(f, "value", "A field's value", ANSWER_MAX, false)?,
             // A bot never asks a password on a form of its own: the server does, for a site's sign-in.
             secret: false,
+            min,
+            max,
         };
         if let Some(v) = &field.value
             && let Err(why) = check_field(&field, v)
@@ -273,6 +289,13 @@ fn check_field(field: &FormField, value: &str) -> Result<(), Text> {
             Err(label(Key::CardDate, &field.label))
         }
         FieldKind::Number if number_text(value).is_none() => Err(label(Key::CardNumber, &field.label)),
+        FieldKind::Checkbox if value != "yes" && value != "no" => Err(label(Key::CardNoSuchOption, &field.label)),
+        FieldKind::Checkbox if field.required && value != "yes" => Err(label(Key::CardRequired, &field.label)),
+        FieldKind::Counter
+            if value.parse::<i64>().map_or(true, |n| n < field.min.unwrap_or(i64::MIN) || n > field.max.unwrap_or(i64::MAX)) =>
+        {
+            Err(label(Key::CardNumber, &field.label))
+        }
         _ if value.chars().count() > ANSWER_MAX => Err(Text::with(
             Key::CardTooLong,
             [("label", field.label.clone()), ("max", ANSWER_MAX.to_string())],
@@ -645,6 +668,8 @@ pub async fn ask_login(app: &App, caller: &Caller, card: LoginCard, account: Opt
         options: vec![],
         value,
         secret,
+        min: None,
+        max: None,
     };
     let spec = CardSpec::Form {
         title: card.title.chars().take(TITLE_MAX).collect(),
@@ -838,5 +863,23 @@ mod tests {
         assert!(form_spec(&wrong).is_err(), "a total adds number fields only");
         assert!(form_spec(&json!({ "title": "t", "fields": [{ "id": "a", "kind": "date", "label": "A", "value": "soon" }] })).is_err());
         assert!(status_spec(&json!({ "title": "t", "progress": "maybe" })).is_err());
+    }
+
+    #[test]
+    fn a_checkbox_is_yes_or_no_and_a_counter_stays_in_its_bounds() {
+        let form = form_spec(&json!({ "title": "Booking", "fields": [
+            { "id": "terms", "kind": "checkbox", "label": "I agree", "required": true },
+            { "id": "news", "kind": "checkbox", "label": "Mail me" },
+            { "id": "guests", "kind": "counter", "label": "Guests", "min": 1, "max": 8 },
+        ]}))
+        .unwrap();
+        let CardSpec::Form { fields, .. } = &form else { unreachable!() };
+        assert_eq!((fields[2].min, fields[2].max), (Some(1), Some(8)));
+        assert!(check(&form, &[value("terms", &["yes"]), value("news", &["no"]), value("guests", &["3"])]).is_ok());
+        assert!(check(&form, &[value("terms", &["no"]), value("guests", &["3"])]).is_err(), "a required one must be ticked");
+        assert!(check(&form, &[value("terms", &["maybe"])]).is_err());
+        assert!(check(&form, &[value("terms", &["yes"]), value("guests", &["9"])]).is_err(), "over its max");
+        assert!(check(&form, &[value("terms", &["yes"]), value("guests", &["2.5"])]).is_err(), "a whole number");
+        assert!(form_spec(&json!({ "title": "t", "fields": [{ "id": "a", "kind": "counter", "label": "A", "min": 5, "max": 1 }] })).is_err());
     }
 }

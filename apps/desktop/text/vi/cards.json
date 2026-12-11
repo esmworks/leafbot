@@ -1,4 +1,5 @@
 {
+  "cards_checked": "Có",
   "cards_choose": "Chọn",
   "cards_date_placeholder": "DD.MM.YYYY",
   "cards_expired": "Đã đóng trước khi có câu trả lời.",
@@ -14,5 +15,6 @@
   "cards_send": "Gửi",
   "cards_skip": "Bỏ qua",
   "cards_skipped": "Đã bỏ qua.",
+  "cards_unchecked": "Không",
   "cards_unknown": "Một thẻ mà ứng dụng này không thể hiển thị."
 }

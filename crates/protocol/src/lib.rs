@@ -1799,6 +1799,11 @@ pub struct FormField {
     /// itself have one (a site's sign-in); an app that does not know it shows a plain field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret: bool,
+    /// A counter's bounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
@@ -1813,6 +1818,10 @@ pub enum FieldKind {
     Date,
     /// A number, with `.` or `,` before its decimals.
     Number,
+    /// Ticked or not: `yes` or `no`. A required one must be ticked (an agreement).
+    Checkbox,
+    /// A whole number counted up and down, within `min` and `max`.
+    Counter,
     #[serde(other)]
     #[schemars(skip)]
     Unknown,

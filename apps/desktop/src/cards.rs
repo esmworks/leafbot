@@ -105,7 +105,12 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
                             .find(|v| v.id == f.id)
                             .and_then(|v| v.values.first().cloned())
                             .or_else(|| f.value.clone().filter(|_| !f.secret))
-                            .map(|v| if f.kind == FieldKind::Date { shown_date(&v) } else { v })
+                            .map(|v| match f.kind {
+                                FieldKind::Date => shown_date(&v),
+                                FieldKind::Checkbox if v == "yes" => t!("cards_checked").into(),
+                                FieldKind::Checkbox => t!("cards_unchecked").into(),
+                                _ => v,
+                            })
                     };
                     field = field
                         .child(text(value.unwrap_or_else(|| "—".into())).font(style(15.0, 400.0)).color(p.text).wrap());
@@ -476,6 +481,36 @@ fn send_picks(s: &mut Host, card: &str) {
 /// A field of a waiting form: a list for a choice among options, else a box to write in.
 fn form_input(s: &Host, p: &Pal, card: &Card, f: &FormField) -> El {
     let at = format!("{}/{}", card.id, f.id);
+    if f.kind == FieldKind::Checkbox {
+        let on = form_value(s, &card.id, f) == "yes";
+        let (card_id, field) = (card.id.clone(), f.id.clone());
+        return row()
+            .key(format!("form-{}-{}-check", card.id, f.id))
+            .role("checkbox")
+            .label(f.label.clone())
+            .gap(10.0)
+            .center_y()
+            .child(crate::shell::switch(p, &format!("form-{}-{}-switch", card.id, f.id), on))
+            .child(text(if on { t!("cards_checked") } else { t!("cards_unchecked") }).color(p.muted))
+            .on_press(move |s: &mut Host| pick(s, &card_id, &field, if on { "no" } else { "yes" }, false));
+    }
+    if f.kind == FieldKind::Counter {
+        let n: i64 = form_value(s, &card.id, f).parse().unwrap_or(0);
+        let (lo, hi) = (f.min.unwrap_or(0), f.max.unwrap_or(i64::MAX));
+        let step = |delta: i64, key: &str, words: &str| {
+            let (card_id, field) = (card.id.clone(), f.id.clone());
+            let next = (n + delta).clamp(lo, hi);
+            session_view::dock::button(p, &format!("form-{}-{}-{key}", card.id, f.id), words, session_view::dock::Variant::Neutral, None, next != n)
+                .on_press(move |s: &mut Host| pick(s, &card_id, &field, &next.to_string(), false))
+        };
+        return row()
+            .key(format!("form-{}-{}-counter", card.id, f.id))
+            .gap(12.0)
+            .center_y()
+            .child(step(-1, "less", "−"))
+            .child(text(n.to_string()).font(style(17.0, 600.0)).color(p.text).min_w(32.0))
+            .child(step(1, "more", "+"));
+    }
     if f.kind == FieldKind::Select {
         // The list itself opens on the window's top layer (`form_menu`): this row is drawn apart from the frame.
         let mut away = Vec::new();
@@ -559,6 +594,13 @@ pub(crate) fn form_menu(s: &Host, p: &Pal) {
 /// What a form field holds now: what was written or chosen, else what it came filled with. A date goes as the
 /// server takes it.
 fn form_value(s: &Host, card: &str, f: &FormField) -> String {
+    if f.kind == FieldKind::Checkbox {
+        return picked(s, card, &f.id).into_iter().next().or_else(|| f.value.clone()).unwrap_or_else(|| "no".into());
+    }
+    if f.kind == FieldKind::Counter {
+        let start = f.value.clone().unwrap_or_else(|| f.min.unwrap_or(0).to_string());
+        return picked(s, card, &f.id).into_iter().next().unwrap_or(start);
+    }
     if f.kind == FieldKind::Select {
         let picks = picked(s, card, &f.id);
         return picks.into_iter().next().or_else(|| f.value.clone()).unwrap_or_default();

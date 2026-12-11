@@ -357,7 +357,9 @@ fn always() -> Vec<Tool> {
                       (an address, a booking). Returns JSON {\"status\":\"answered\",\"values\":{field id: value}} \
                       (empty optional fields are left out), or skipped, expired, waiting as ask_user does. A number \
                       field's value comes back as a plain number (1250.5); total shows the person the sum of the \
-                      number fields it names as they fill them in (an order, a budget).",
+                      number fields it names as they fill them in (an order, a budget). A checkbox comes back as yes or no (a \
+                      required one must be ticked, for an agreement); a counter is a whole number the person counts up and \
+                      down (guests, items), between min and max.",
         input_schema: json!({
             "type": "object",
             "properties": {
@@ -369,12 +371,14 @@ fn always() -> Vec<Tool> {
                         "type": "object",
                         "properties": {
                             "id": { "type": "string", "description": "Letters, digits, _ - . ; the key of its value." },
-                            "kind": { "type": "string", "enum": ["text", "textarea", "select", "date", "number"] },
+                            "kind": { "type": "string", "enum": ["text", "textarea", "select", "date", "number", "checkbox", "counter"] },
                             "label": { "type": "string" },
                             "required": { "type": "boolean" },
                             "placeholder": { "type": "string" },
                             "options": { "type": "array", "items": { "type": "string" }, "description": "For select." },
-                            "value": { "type": "string", "description": "Filled in already; a date is YYYY-MM-DD." }
+                            "value": { "type": "string", "description": "Filled in already; a date is YYYY-MM-DD, a checkbox yes or no." },
+                            "min": { "type": "integer", "description": "For counter: the least, 0 when left out." },
+                            "max": { "type": "integer", "description": "For counter: the most." }
                         },
                         "required": ["id", "label"]
                     }

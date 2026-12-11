@@ -1,4 +1,5 @@
 {
+  "cards_checked": "Да",
   "cards_choose": "Выбрать",
   "cards_date_placeholder": "ДД.ММ.ГГГГ",
   "cards_expired": "Закрыто до получения ответа.",
@@ -14,5 +15,6 @@
   "cards_send": "Отправить",
   "cards_skip": "Пропустить",
   "cards_skipped": "Пропущено.",
+  "cards_unchecked": "Нет",
   "cards_unknown": "Карточка, которую это приложение не может показать."
 }

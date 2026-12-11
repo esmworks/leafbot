@@ -1,4 +1,5 @@
 {
+  "cards_checked": "Sim",
   "cards_choose": "Escolher",
   "cards_date_placeholder": "DD.MM.AAAA",
   "cards_expired": "Fechado antes de chegar uma resposta.",
@@ -14,5 +15,6 @@
   "cards_send": "Enviar",
   "cards_skip": "Pular",
   "cards_skipped": "Ignorado.",
+  "cards_unchecked": "Não",
   "cards_unknown": "Um cartão que este app não consegue mostrar."
 }

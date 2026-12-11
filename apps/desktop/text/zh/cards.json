@@ -1,4 +1,5 @@
 {
+  "cards_checked": "是",
   "cards_choose": "选择",
   "cards_date_placeholder": "DD.MM.YYYY",
   "cards_expired": "在收到回答前已关闭。",
@@ -14,5 +15,6 @@
   "cards_send": "发送",
   "cards_skip": "跳过",
   "cards_skipped": "已跳过。",
+  "cards_unchecked": "否",
   "cards_unknown": "此应用无法显示的卡片。"
 }

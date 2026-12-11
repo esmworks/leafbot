@@ -1,4 +1,5 @@
 {
+  "cards_checked": "Evet",
   "cards_choose": "Seçin",
   "cards_date_placeholder": "GG.AA.YYYY",
   "cards_expired": "Cevap gelmeden kapandı.",
@@ -14,5 +15,6 @@
   "cards_send": "Gönder",
   "cards_skip": "Geç",
   "cards_skipped": "Geçildi.",
+  "cards_unchecked": "Hayır",
   "cards_unknown": "Bu uygulamanın gösteremediği bir kart."
 }

@@ -1998,8 +1998,11 @@ public struct FormField: Codable, Sendable, Equatable {
     /// A password: written masked, never shown back, and kept by the server only. Only forms the server asks
     /// itself have one (a site's sign-in); an app that does not know it shows a plain field.
     public var secret: Bool?
+    /// A counter's bounds.
+    public var min: Int64?
+    public var max: Int64?
 
-    public init(id: String, kind: FieldKind, label: String, required: Bool? = nil, placeholder: String? = nil, options: [String]? = nil, value: String? = nil, secret: Bool? = nil) {
+    public init(id: String, kind: FieldKind, label: String, required: Bool? = nil, placeholder: String? = nil, options: [String]? = nil, value: String? = nil, secret: Bool? = nil, min: Int64? = nil, max: Int64? = nil) {
         self.id = id
         self.kind = kind
         self.label = label
@@ -2008,6 +2011,8 @@ public struct FormField: Codable, Sendable, Equatable {
         self.options = options
         self.value = value
         self.secret = secret
+        self.min = min
+        self.max = max
     }
 }
 
@@ -2017,6 +2022,8 @@ public enum FieldKind: Codable, Sendable, Equatable {
     case select
     case date
     case number
+    case checkbox
+    case counter
     /// A value this app does not know yet.
     case unknown(String)
 
@@ -2028,6 +2035,8 @@ public enum FieldKind: Codable, Sendable, Equatable {
         case "select": self = .select
         case "date": self = .date
         case "number": self = .number
+        case "checkbox": self = .checkbox
+        case "counter": self = .counter
         default: self = .unknown(s)
         }
     }
@@ -2040,6 +2049,8 @@ public enum FieldKind: Codable, Sendable, Equatable {
         case .select: try c.encode("select")
         case .date: try c.encode("date")
         case .number: try c.encode("number")
+        case .checkbox: try c.encode("checkbox")
+        case .counter: try c.encode("counter")
         case .unknown(let s): try c.encode(s)
         }
     }

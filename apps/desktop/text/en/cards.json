@@ -1,4 +1,5 @@
 {
+  "cards_checked": "Yes",
   "cards_choose": "Choose",
   "cards_date_placeholder": "DD.MM.YYYY",
   "cards_expired": "Closed before an answer came.",
@@ -14,5 +15,6 @@
   "cards_send": "Send",
   "cards_skip": "Skip",
   "cards_skipped": "Skipped.",
+  "cards_unchecked": "No",
   "cards_unknown": "A card this app cannot show."
 }

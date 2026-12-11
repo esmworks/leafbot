@@ -1,4 +1,5 @@
 {
+  "cards_checked": "نعم",
   "cards_choose": "اختيار",
   "cards_date_placeholder": "DD.MM.YYYY",
   "cards_expired": "أُغلقت قبل وصول جواب.",
@@ -14,5 +15,6 @@
   "cards_send": "إرسال",
   "cards_skip": "تخطي",
   "cards_skipped": "تُجوزت.",
+  "cards_unchecked": "لا",
   "cards_unknown": "بطاقة لا يستطيع هذا التطبيق عرضها."
 }

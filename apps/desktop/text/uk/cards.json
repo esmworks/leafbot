@@ -1,4 +1,5 @@
 {
+  "cards_checked": "Так",
   "cards_choose": "Вибрати",
   "cards_date_placeholder": "ДД.ММ.РРРР",
   "cards_expired": "Закрито до отримання відповіді.",
@@ -14,5 +15,6 @@
   "cards_send": "Надіслати",
   "cards_skip": "Пропустити",
   "cards_skipped": "Пропущено.",
+  "cards_unchecked": "Ні",
   "cards_unknown": "Картка, яку цей застосунок не може показати."
 }

@@ -1,4 +1,5 @@
 {
+  "cards_checked": "हाँ",
   "cards_choose": "चुनें",
   "cards_date_placeholder": "DD.MM.YYYY",
   "cards_expired": "जवाब आने से पहले बंद हो गया।",
@@ -14,5 +15,6 @@
   "cards_send": "भेजें",
   "cards_skip": "छोड़ें",
   "cards_skipped": "छोड़ दिया गया।",
+  "cards_unchecked": "नहीं",
   "cards_unknown": "ऐसा कार्ड जिसे यह ऐप नहीं दिखा सकता।"
 }

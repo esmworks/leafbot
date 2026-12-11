@@ -1,4 +1,5 @@
 {
+  "cards_checked": "Sí",
   "cards_choose": "Elegir",
   "cards_date_placeholder": "DD.MM.AAAA",
   "cards_expired": "Se cerró antes de que llegara una respuesta.",
@@ -14,5 +15,6 @@
   "cards_send": "Enviar",
   "cards_skip": "Omitir",
   "cards_skipped": "Omitida.",
+  "cards_unchecked": "No",
   "cards_unknown": "Una tarjeta que esta aplicación no puede mostrar."
 }
