@@ -1100,6 +1100,7 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
                 ),
                 engine::Notice::Retrying { tries: None, .. } => i18n::Text::from(i18n::Key::ProviderRetryingOnce),
                 engine::Notice::ToolsFailed(names) => i18n::Text::with(i18n::Key::ToolServersFailed, [("names", names.join(", "))]),
+                engine::Notice::Compacted => i18n::Text::with(i18n::Key::ContextCompacted, [("bot", row.bot.name.trim().to_owned())]),
             };
             app.hub.add_system_message(chat, &line.render(app.locale_of(&row.owner))).await.map(|_| ())
         }

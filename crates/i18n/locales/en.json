@@ -523,6 +523,7 @@
   "provider_unreachable": "The model's service cannot be reached; it is being asked again (try {attempt} of {max}).",
   "provider_retrying_once": "The model's service failed to answer; it is being asked again.",
   "tool_servers_failed": "These tool servers of the bot did not start, so it works without their tools: {names}.",
+  "context_compacted": "The conversation grew long, so {bot} summed up its earlier part to go on; details from long ago may be missed.",
   "session_renewed_lost": "{bot}'s earlier session could not be found, so it went on in a new one and was told the recent conversation.",
   "session_renewed_full": "{bot}'s session had grown too long for the model, so it went on in a new one and was told the recent conversation.",
   "fallback_also_failed": "{why}\n\nThe fallback model {model} was tried and failed too: {fallback}",

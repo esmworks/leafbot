@@ -595,6 +595,9 @@ impl Parser {
                 self.tools_told = true;
                 vec![Output::Event(Event::Notice(crate::Notice::ToolsFailed(failed)))]
             }
+            "system" if v.get("subtype").and_then(Value::as_str) == Some("compact_boundary") => {
+                vec![Output::Event(Event::Notice(crate::Notice::Compacted))]
+            }
             "system" if v.get("subtype").and_then(Value::as_str) == Some("api_retry") => {
                 let (Some(attempt), Some(max)) = (v.get("attempt").and_then(Value::as_u64), v.get("max_retries").and_then(Value::as_u64)) else { return vec![] };
                 if self.retry_told {
@@ -1253,6 +1256,7 @@ mod tests {
         let retry = |attempt: u64| json!({ "type": "system", "subtype": "api_retry", "attempt": attempt, "max_retries": 10, "retry_delay_ms": 500, "error_status": 529 });
         assert_eq!(notices(&mut p, retry(1)), [crate::Notice::Retrying { tries: Some((1, 10)), reachable: true }]);
         assert!(notices(&mut p, retry(2)).is_empty());
+        assert_eq!(notices(&mut p, json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": "auto" } })), [crate::Notice::Compacted]);
         p.begin_turn();
         let unreachable = json!({ "type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "error_status": null });
         assert_eq!(notices(&mut p, unreachable), [crate::Notice::Retrying { tries: Some((1, 10)), reachable: false }]);

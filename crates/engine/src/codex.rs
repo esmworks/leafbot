@@ -180,6 +180,8 @@ pub struct Codex {
     named: Option<crate::trouble::Kind>,
     /// A retry of this turn was told; later ones are not.
     retry_told: bool,
+    /// The turn's summed-up history was told.
+    compaction_told: bool,
     /// The files a file change item names, by item, so its approval request can say which.
     edits: std::collections::HashMap<String, Vec<String>>,
 }
@@ -217,6 +219,7 @@ impl Codex {
             failure: None,
             named: None,
             retry_told: false,
+            compaction_told: false,
             edits: Default::default(),
         }
     }
@@ -241,6 +244,7 @@ impl Codex {
         self.failure = None;
         self.named = None;
         self.retry_told = false;
+        self.compaction_told = false;
         self.forget_exited();
         self.before = self.carried;
         if self.process.is_none() {
@@ -465,6 +469,16 @@ impl Codex {
             } else if p["turnId"].as_str() == self.turn.as_deref() && p["willRetry"].as_bool() == Some(true) && !self.retry_told {
                 self.retry_told = true;
                 self.queue.push_back(Event::Notice(crate::Notice::Retrying { tries: None, reachable: true }));
+            }
+            return;
+        }
+        // Codex tells of a summed-up history both ways, by version; one line in the chat is enough.
+        if method == "thread/compacted"
+            || (method == "item/completed" && p.pointer("/item/type").and_then(Value::as_str) == Some("contextCompaction"))
+        {
+            if p["threadId"].as_str() == self.thread.as_deref() && !self.compaction_told {
+                self.compaction_told = true;
+                self.queue.push_back(Event::Notice(crate::Notice::Compacted));
             }
             return;
         }
@@ -1242,5 +1256,9 @@ mod tests {
         assert_eq!(events, [Event::Notice(crate::Notice::Retrying { tries: None, reachable: true })]);
         c.notification("error", &error(false));
         assert_eq!(c.failure.as_deref(), Some("stream disconnected"));
+        c.notification("thread/compacted", &json!({ "threadId": "t", "turnId": "u" }));
+        c.notification("item/completed", &json!({ "threadId": "t", "turnId": "u", "item": { "type": "contextCompaction", "id": "c" } }));
+        let events: Vec<_> = c.queue.drain(..).collect();
+        assert_eq!(events, [Event::Notice(crate::Notice::Compacted)]);
     }
 }

@@ -57,6 +57,8 @@ pub enum Notice {
     Retrying { tries: Option<(u32, u32)>, reachable: bool },
     /// Tool servers the agent was given that did not start, by name: the bot works without their tools.
     ToolsFailed(Vec<String>),
+    /// The agent summed up the earlier conversation to make room, so details from long ago may be missed.
+    Compacted,
 }
 
 /// What one turn used, per model, as the engine reports it.
