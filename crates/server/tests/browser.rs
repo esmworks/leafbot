@@ -157,6 +157,7 @@ async fn site() -> String {
         )
         .route("/suggest", get(|| async { "kettle" }))
         // A button that opens a window of the site's own, which asks the site something every moment while it is open.
+        .route("/private", get(|| async { (axum::http::StatusCode::UNAUTHORIZED, [("www-authenticate", "Basic realm=\"admin\"")], "Sign in first") }))
         .route("/files", get(|| async { Html(r#"<html><head><title>Files</title></head><body><a href="/report.csv">Report</a></body></html>"#) }))
         .route("/report.csv", get(|| async { ([("content-type", "text/csv"), ("content-disposition", "attachment; filename=\"report.csv\"")], "a,b\n1,2\n") }))
         .route("/opens", get(|| async { Html(r#"<html><head><title>Opens</title></head><body><button onclick="window.open('/second')">Open window</button></body></html>"#) }))
@@ -645,6 +646,10 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(!failed && saved.contains(&format!("failed in this step:\n- POST {base}/broken: answered 500")), "{saved}");
     let (_, again) = call(&s, &key, "browser_read", json!({})).await;
     assert!(!again.contains("/broken"), "{again}");
+
+    // A page behind the browser's own sign-in box says so.
+    let (_, private) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/private") })).await;
+    assert!(private.contains("browser's own sign-in box"), "{private}");
 
     // A file the page offers is told; the server keeps none.
     let (_, files) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/files") })).await;

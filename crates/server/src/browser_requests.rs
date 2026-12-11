@@ -83,7 +83,15 @@ impl StepRequests {
                 if status >= 400
                     && let Some(asked) = p["requestId"].as_str().and_then(|id| self.asked.get(id))
                 {
-                    let words = format!("{asked}: answered {status}");
+                    // A site that signs in with the browser's own box (HTTP Basic or Digest) shows nothing to type into.
+                    let headers = p.pointer("/response/headers").and_then(Value::as_object);
+                    let asks_sign_in = status == 401
+                        && headers.is_some_and(|h| h.iter().any(|(k, v)| k.eq_ignore_ascii_case("www-authenticate") && v.as_str().is_some_and(|v| !v.trim().is_empty())));
+                    let words = if asks_sign_in {
+                        format!("{asked}: answered {status}; the site asks for a username and password in the browser's own sign-in box (HTTP sign-in), which cannot be filled in here")
+                    } else {
+                        format!("{asked}: answered {status}")
+                    };
                     self.fail(words);
                 }
             }
@@ -225,9 +233,13 @@ mod tests {
         r.note(&ev("Network.responseReceived", json!({ "requestId": "3", "response": { "status": 404 } })), t0);
         r.note(&asked("4", "Fetch", "GET", "https://x.test/api/search"), t0);
         r.note(&ev("Network.loadingFailed", json!({ "requestId": "4", "errorText": "net::ERR_ABORTED", "canceled": true })), t0);
+        r.note(&asked("6", "Document", "GET", "https://x.test/admin"), t0);
+        r.note(&ev("Network.responseReceived", json!({ "requestId": "6", "response": { "status": 401, "headers": { "WWW-Authenticate": "Basic realm=\"admin\"" } } })), t0);
         r.note(&asked("5", "Fetch", "GET", "https://x.test/api/ok"), t0);
         r.note(&ev("Network.responseReceived", json!({ "requestId": "5", "response": { "status": 200 } })), t0);
-        assert_eq!(r.failed, ["POST https://x.test/api/save: answered 500", "GET https://x.test/api/list: net::ERR_CONNECTION_REFUSED"]);
+        assert_eq!(r.failed[..2], ["POST https://x.test/api/save: answered 500", "GET https://x.test/api/list: net::ERR_CONNECTION_REFUSED"]);
+        assert!(r.failed[2].starts_with("GET https://x.test/admin: answered 401; the site asks for a username and password"), "{:?}", r.failed);
+        assert_eq!(r.failed.len(), 3);
         assert_eq!(r.wait(t0, Duration::ZERO, t0 + Duration::from_secs(5)), Wait::Requests);
     }
 
