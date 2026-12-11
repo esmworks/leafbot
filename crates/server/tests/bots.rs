@@ -353,6 +353,11 @@ async fn a_manager_changes_archives_and_gives_skills_with_the_persons_yes() {
     assert!(!failed, "{said}");
     assert!(!skills().contains(&"fact-check".to_owned()));
 
+    // A catalog skill the manager takes for itself needs no card.
+    let (failed, said) = call(&s, &key, "bot_skill", json!({ "bot": me.name, "skill": "fact-check", "on": true })).await;
+    assert!(!failed && said.contains("is on for you"), "{said}");
+    assert!(server::skills::list(&s.app.config.data_dir, &me.id).unwrap().iter().any(|k| k.name == "fact-check"));
+
     // Archiving: never a manager; another bot at once, and it can come back.
     let (failed, said) = call(&s, &key, "bot_archive", json!({ "bot": "Mira" })).await;
     assert!(failed && said.contains("manager cannot be archived"), "{said}");

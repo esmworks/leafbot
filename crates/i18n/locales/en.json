@@ -228,6 +228,8 @@
   "bot_change_allow": "Change it",
   "bot_change_deny": "Don't change",
   "bot_skill_confirm": "{bot} wants to give {target} the skill {skill}.",
+  "bot_skill_allow": "Give it",
+  "bot_skill_deny": "Don't give",
   "vault_key_name": "A key's name has 1 to 64 letters, digits, -, _ or .",
   "vault_key_origin": "The key's address cannot be used: {why}",
   "vault_key_param": "Give the name of the header or query parameter the key goes in.",

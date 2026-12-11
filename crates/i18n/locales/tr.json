@@ -228,6 +228,8 @@
   "bot_change_allow": "Değiştir",
   "bot_change_deny": "Değiştirme",
   "bot_skill_confirm": "{bot}, {target} botuna {skill} becerisini vermek istiyor.",
+  "bot_skill_allow": "Ver",
+  "bot_skill_deny": "Verme",
   "vault_key_name": "Anahtarın adı 1 ile 64 arası harf, rakam, -, _ ya da . olur.",
   "vault_key_origin": "Anahtarın adresi kullanılamaz: {why}",
   "vault_key_param": "Anahtarın gideceği başlığın ya da sorgu parametresinin adını gir.",

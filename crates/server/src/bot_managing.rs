@@ -59,7 +59,7 @@ pub fn tools() -> Vec<Tool> {
             name: "bot_skill",
             description: "Give a bot a skill, or take one away (manager). A skill given is one of your own skills or a catalog \
                 skill, copied into the bot by its name; a skill of that name the bot has is replaced. The person is asked on a \
-                card first.",
+                card first, except for a catalog skill you take for yourself.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -140,7 +140,12 @@ async fn acting(app: &App, caller: &Caller) -> anyhow::Result<(protocol::Person,
 
 /// Asks the person on a card; `None` is a yes, otherwise what to tell the bot.
 async fn ask(app: &App, caller: &Caller, question: &str, detail: &str) -> anyhow::Result<Option<String>> {
-    Ok(match cards::confirm(app, caller, question, detail, Key::BotChangeAllow.into(), Key::BotChangeDeny.into()).await? {
+    ask_with(app, caller, question, detail, Key::BotChangeAllow, Key::BotChangeDeny).await
+}
+
+/// [`ask`], with the card's two answers named for what is asked.
+async fn ask_with(app: &App, caller: &Caller, question: &str, detail: &str, yes: Key, no: Key) -> anyhow::Result<Option<String>> {
+    Ok(match cards::confirm(app, caller, question, detail, yes.into(), no.into()).await? {
         Confirmed::Yes => None,
         Confirmed::No => Some("The person did not allow it.".into()),
         Confirmed::Expired => Some("Nobody answered the card in time.".into()),
@@ -304,11 +309,18 @@ async fn skill(app: &App, caller: &Caller, me: &protocol::Bot, s: Skill) -> anyh
     if itself && crate::skills::folder_name(&name).is_some_and(|f| crate::skills::exists(&data, &me.id, &f)) {
         return Ok(format!("You have the {name} skill already."));
     }
+    // A catalog skill a manager takes for itself is only instructions that come with the app, which the person can
+    // take away; a card for it asks the person about a step of the work they gave, so none is shown.
+    if itself {
+        let (id, n) = (me.id.clone(), name.clone());
+        tokio::task::spawn_blocking(move || crate::skills::put(&data, &id, &n, &description, &body)).await??;
+        return Ok(format!("The {name} skill is on for you."));
+    }
     // A skill of the same name may be one the person wrote or changed; the card says it goes.
     let replaces = crate::skills::folder_name(&name).is_some_and(|f| crate::skills::exists(&data, &bot.id, &f));
     let detail = if replaces { format!("{description}\n\nThis replaces the {name} skill {} has now.", bot.name) } else { description.clone() };
     let question = Text::with(Key::BotSkillConfirm, [("bot", me.name.clone()), ("target", bot.name.clone()), ("skill", name.clone())]).render(locale);
-    if let Some(why) = ask(app, caller, &question, &detail).await? {
+    if let Some(why) = ask_with(app, caller, &question, &detail, Key::BotSkillAllow, Key::BotSkillDeny).await? {
         return Ok(format!("{} did not get the skill. {why}", bot.name));
     }
     let (id, n) = (bot.id.clone(), name.clone());
