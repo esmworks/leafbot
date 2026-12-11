@@ -2,7 +2,7 @@
 //! in a Slack channel, an event of the calendar, new messages in a WhatsApp chat. Each is a switch with the fields it needs and a filter written one
 //! condition a line. The settings window and the page both show them through [`section`].
 
-use protocol::{BotTable, CalendarTrigger, CalendarWhen, EmailTrigger, RoutineHealth, RoutineSettings, SlackTrigger, TableTrigger, WhatsAppStatus, WhatsAppTrigger};
+use protocol::{BotTable, CalendarTrigger, CalendarWhen, EmailTrigger, RoutineHealth, RoutineSettings, SlackTrigger, TableTrigger, TeamsTrigger, WhatsAppStatus, WhatsAppTrigger};
 use rune::{El, TextEdit, TextStyle, col, text};
 use rune_kit::{Select, SelectAppearance};
 use session_view::palette::Pal;
@@ -31,6 +31,9 @@ pub struct Draft {
     slack_channel: TextEdit,
     slack_filter: TextEdit,
     slack_reactions: bool,
+    teams: bool,
+    teams_channel: TextEdit,
+    teams_filter: TextEdit,
     calendar: bool,
     when: CalendarWhen,
     when_open: bool,
@@ -73,6 +76,9 @@ impl Draft {
             slack_channel: TextEdit::new(s.slack.as_ref().map_or("", |c| c.channel.as_str())),
             slack_filter: TextEdit::new(s.slack.as_ref().map_or("", |c| c.filter.as_str())),
             slack_reactions: s.slack.as_ref().is_some_and(|c| c.reactions),
+            teams: s.teams.is_some(),
+            teams_channel: TextEdit::new(s.teams.as_ref().map_or("", |c| c.channel.as_str())),
+            teams_filter: TextEdit::new(s.teams.as_ref().map_or("", |c| c.filter.as_str())),
             calendar: s.calendar.is_some(),
             when: calendar.when,
             when_open: false,
@@ -108,6 +114,14 @@ impl Draft {
                 return Err(t!("routine_triggers_channel_format").into());
             }
             out.slack = Some(SlackTrigger { channel: channel.to_owned(), filter: filter(&self.slack_filter), reactions: self.slack_reactions });
+        }
+        out.teams = None;
+        if self.teams {
+            let channel = self.teams_channel.text.trim();
+            if !channel.starts_with("19:") || channel.contains(char::is_whitespace) {
+                return Err(t!("routine_triggers_teams_channel_format").into());
+            }
+            out.teams = Some(TeamsTrigger { channel: channel.to_owned(), filter: filter(&self.teams_filter) });
         }
         out.calendar = None;
         if self.calendar {
@@ -239,6 +253,26 @@ pub fn section(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
             t!("routine_triggers_slack_reactions_hint"),
             d.slack_reactions,
             |d: &mut Settings| d.triggers.slack_reactions = !d.triggers.slack_reactions,
+        ));
+    }
+
+    out = out.child(switch_card(p, "trg-teams", t!("routine_triggers_teams"), t!("routine_triggers_teams_hint"), d.teams, |d: &mut Settings| d.triggers.teams = !d.triggers.teams));
+    if d.teams {
+        out = out.child(
+            labelled(p, "trg-teams-channel", t!("routine_triggers_teams_channel"), Some(t!("routine_triggers_teams_channel_hint")))
+                .w(420.0)
+                .child(input(p, "trg-teams-channel", t!("routine_triggers_teams_channel"), t!("routine_triggers_teams_channel_example"), &d.teams_channel, false, |s| {
+                    &mut s.routine_page.set.triggers.teams_channel
+                })),
+        );
+        out = out.child(filter_field(
+            p,
+            "trg-teams-filter",
+            t!("routine_triggers_teams_filter"),
+            t!("routine_triggers_teams_filter_hint"),
+            t!("routine_triggers_teams_filter_example"),
+            &d.teams_filter,
+            |s| &mut s.routine_page.set.triggers.teams_filter,
         ));
     }
 

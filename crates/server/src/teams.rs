@@ -312,10 +312,57 @@ pub(crate) async fn messages(State(app): State<Arc<App>>, Path(bot): Path<String
 /// A person's words: in a one-to-one chat, or in a group chat or channel thread when they mention the bot (Teams
 /// sends a bot only those, unless the app asks for more). Typing signs, edits and the bot's own are left.
 async fn take(app: &Arc<App>, bot: &str, a: &Value) -> anyhow::Result<()> {
+    if let Some(post) = channel_post(a) {
+        offer_to_routines(app, bot, &post).await;
+    }
     match heard(a) {
         Some(heard) => handle(app, bot, Kind::Teams, &heard).await,
         None => Ok(()),
     }
+}
+
+/// A message of a channel, from anyone but a bot, as a routine's Teams trigger reads it: whatever Teams sends the app
+/// there, a mention of it or (with the manifest's permission) any message.
+struct ChannelPost {
+    channel: String,
+    id: String,
+    from: String,
+    text: String,
+}
+
+fn channel_post(a: &Value) -> Option<ChannelPost> {
+    if a.get("type").and_then(Value::as_str) != Some("message") || a.pointer("/from/role").and_then(Value::as_str) == Some("bot") {
+        return None;
+    }
+    if a.pointer("/conversation/conversationType").and_then(Value::as_str) != Some("channel") {
+        return None;
+    }
+    let channel = crate::routine_triggers::base_conversation(a.pointer("/conversation/id").and_then(Value::as_str)?);
+    let mut text = a.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
+    // A mention is markup around a name: the name stays, its tags go.
+    for tag in ["<at>", "</at>"] {
+        text = text.replace(tag, "");
+    }
+    Some(ChannelPost {
+        channel: channel.to_owned(),
+        id: a.get("id").and_then(Value::as_str)?.to_owned(),
+        from: a.pointer("/from/name").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        text: text.trim().to_owned(),
+    })
+}
+
+/// Gives the message to the routines of the bot's paired person that watch its channel.
+async fn offer_to_routines(app: &Arc<App>, bot: &str, post: &ChannelPost) {
+    let Ok(Some(link)) = load(app, bot, Kind::Teams).await else { return };
+    if link.paired_user.is_none() {
+        return;
+    }
+    let routines = crate::routine_triggers::for_teams(app, &link.person, &post.channel).await;
+    if routines.is_empty() {
+        return;
+    }
+    let p = crate::routine_triggers::TeamsPost { channel: &post.channel, id: &post.id, from: &post.from, text: &post.text };
+    crate::routine_triggers::teams_message(app, &routines, &p).await;
 }
 
 fn heard(a: &Value) -> Option<Heard> {

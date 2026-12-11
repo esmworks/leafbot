@@ -1503,12 +1503,14 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var table: TableTrigger?
     /// It also runs for each new top-level message in a channel of the person's paired Slack workspace.
     public var slack: SlackTrigger?
+    /// It also runs for each new message in a Microsoft Teams channel the bot's Teams app reads.
+    public var teams: TeamsTrigger?
     /// It also runs shortly before or after an event of the person's primary Google Calendar.
     public var calendar: CalendarTrigger?
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, teams: TeamsTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1528,6 +1530,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.email = email
         self.table = table
         self.slack = slack
+        self.teams = teams
         self.calendar = calendar
         self.whatsapp = whatsapp
     }
@@ -1647,6 +1650,19 @@ public struct SlackTrigger: Codable, Sendable, Equatable {
         self.channel = channel
         self.filter = filter
         self.reactions = reactions
+    }
+}
+
+/// A Teams channel's message as the trigger. The filter's fields are `from` and `text`. Teams gives an app only the
+/// messages that mention it, unless its manifest asks for a team's channel messages (`ChannelMessage.Read.Group`).
+public struct TeamsTrigger: Codable, Sendable, Equatable {
+    /// The channel's conversation id, as Teams gives it (`19:…@thread.tacv2`); a reply in one of its threads counts.
+    public var channel: String
+    public var filter: String?
+
+    public init(channel: String, filter: String? = nil) {
+        self.channel = channel
+        self.filter = filter
     }
 }
 

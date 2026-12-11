@@ -2460,6 +2460,9 @@ pub struct RoutineSettings {
     /// It also runs for each new top-level message in a channel of the person's paired Slack workspace.
     #[serde(default)]
     pub slack: Option<SlackTrigger>,
+    /// It also runs for each new message in a Microsoft Teams channel the bot's Teams app reads.
+    #[serde(default)]
+    pub teams: Option<TeamsTrigger>,
     /// It also runs shortly before or after an event of the person's primary Google Calendar.
     #[serde(default)]
     pub calendar: Option<CalendarTrigger>,
@@ -2501,6 +2504,17 @@ pub struct SlackTrigger {
     /// message. The Slack app needs the `reaction_added` event and the `reactions:read` permission.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reactions: bool,
+}
+
+/// A Teams channel's message as the trigger. The filter's fields are `from` and `text`. Teams gives an app only the
+/// messages that mention it, unless its manifest asks for a team's channel messages (`ChannelMessage.Read.Group`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamsTrigger {
+    /// The channel's conversation id, as Teams gives it (`19:…@thread.tacv2`); a reply in one of its threads counts.
+    pub channel: String,
+    #[serde(default)]
+    pub filter: String,
 }
 
 /// New WhatsApp messages as the trigger: a run starts once a chat the link reads has been quiet for `wait` seconds

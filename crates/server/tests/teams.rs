@@ -448,3 +448,55 @@ async fn a_mention_in_a_channel_is_answered_in_its_thread() {
     until_said(&fake, thread, "chart.png is in the app").await;
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_message_in_a_watched_teams_channel_starts_one_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, _fake, service) = paired(&s).await;
+    let token = good(&service);
+    let watched = "19:watch@thread.tacv2";
+    let body = json!({ "name": "Kanal", "prompt": "Mesaja bak.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+        "settings": { "teams": { "channel": format!("{watched};messageid=1"), "filter": "text~=sipariş" } } });
+    let (status, text) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let routine: protocol::Routine = serde_json::from_str(&text).unwrap();
+    assert_eq!(routine.settings.teams.as_ref().unwrap().channel, watched, "kept without the thread it named");
+    let wrong = body.to_string().replace("19:watch", "General ");
+    assert_eq!(s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&wrong), &[]).await.0, 400);
+
+    let line = |id: &str, conversation: &str, text: &str| {
+        let mut m = message(&service, id, "aad-ada", conversation, text);
+        m["conversation"]["conversationType"] = json!("channel");
+        m
+    };
+    let mut from_bot = line("t5", watched, "sipariş from another bot");
+    from_bot["from"]["role"] = json!("bot");
+    // One that passes, in a thread of the channel; the same delivered again; another channel's; one without the word;
+    // a bot's.
+    for m in [
+        line("t1", &format!("{watched};messageid=900"), "Yeni <at>leafbot</at> sipariş geldi"),
+        line("t1", &format!("{watched};messageid=900"), "Yeni <at>leafbot</at> sipariş geldi"),
+        line("t2", "19:other@thread.tacv2", "sipariş başka kanalda"),
+        line("t3", watched, "merhaba"),
+        from_bot,
+    ] {
+        assert_eq!(call(&s, &bot, Some(&token), &m).await, 200);
+    }
+    let mut runs = 0;
+    for _ in 0..200 {
+        let (_, text) = s.http("GET", &format!("/api/routines/{}/runs", routine.id), None, &[]).await;
+        runs = serde_json::from_str::<protocol::RoutineRuns>(&text).unwrap().runs.len();
+        if runs > 0 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let (_, text) = s.http("GET", &format!("/api/routines/{}/runs", routine.id), None, &[]).await;
+            runs = serde_json::from_str::<protocol::RoutineRuns>(&text).unwrap().runs.len();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(runs, 1);
+    let given: String = sqlx::query_scalar("SELECT given FROM routine_runs WHERE routine = ?").bind(&routine.id).fetch_one(&s.app.hub.read).await.unwrap();
+    assert!(given.contains("Yeni leafbot sipariş geldi") && given.contains("Ada L") && given.contains(watched), "{given}");
+    s.shutdown().await;
+}

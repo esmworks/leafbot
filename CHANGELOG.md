@@ -47,6 +47,8 @@ start.
 - The first steps include choosing the open bot's model, with what a larger or smaller one means.
 - A routine watching a Slack channel can also run when someone reacts to a message there, filtered by the emoji;
   a routine imported with a reaction trigger keeps it. The Slack app needs the `reaction_added` event.
+- A routine can run for each message in a Microsoft Teams channel the bot's Teams app reads, with a filter on who
+  wrote it and what it says.
 
 ## 0.21.0 — 2026-12-12
 

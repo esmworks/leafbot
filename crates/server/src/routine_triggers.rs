@@ -15,7 +15,7 @@ use crate::routine_filter;
 use crate::routines::{COLUMNS, RUNNABLE, from_row};
 use crate::tables;
 use i18n::{Key, Text};
-use protocol::{BotTable, CalendarTrigger, CalendarWhen, EmailTrigger, Routine, RoutineSettings, SlackTrigger, TableTrigger, WhatsAppTrigger};
+use protocol::{BotTable, CalendarTrigger, CalendarWhen, EmailTrigger, Routine, RoutineSettings, SlackTrigger, TableTrigger, TeamsTrigger, WhatsAppTrigger};
 
 /// The most of an item's text a run is given.
 pub const TEXT_MAX: usize = 8000;
@@ -25,6 +25,7 @@ pub const MINUTES_MAX: u32 = 1440;
 
 pub const EMAIL_FIELDS: &[&str] = &["from", "to", "subject", "text"];
 pub const SLACK_FIELDS: &[&str] = &["from", "text", "emoji"];
+pub const TEAMS_FIELDS: &[&str] = &["from", "text"];
 pub const CALENDAR_FIELDS: &[&str] = &["title", "guest", "organizer", "description"];
 pub const WHATSAPP_FIELDS: &[&str] = &["from", "chat", "text"];
 
@@ -33,6 +34,7 @@ pub(crate) struct Kept {
     pub email: Option<EmailTrigger>,
     pub table: Option<TableTrigger>,
     pub slack: Option<SlackTrigger>,
+    pub teams: Option<TeamsTrigger>,
     pub calendar: Option<CalendarTrigger>,
     pub whatsapp: Option<WhatsAppTrigger>,
 }
@@ -79,6 +81,16 @@ pub(crate) fn checked(s: &RoutineSettings) -> Result<Kept, Error> {
         }
         None => None,
     };
+    let teams = match &s.teams {
+        Some(t) => {
+            let channel = base_conversation(t.channel.trim());
+            if !teams_channel(channel) {
+                return Err(Error::Refused(Key::RoutineTriggerChannel.into()));
+            }
+            Some(TeamsTrigger { channel: channel.to_owned(), filter: filter_of(&t.filter, Some(TEAMS_FIELDS))? })
+        }
+        None => None,
+    };
     let calendar = match &s.calendar {
         Some(t) => {
             if !matches!(t.when, CalendarWhen::Before | CalendarWhen::After) {
@@ -113,7 +125,7 @@ pub(crate) fn checked(s: &RoutineSettings) -> Result<Kept, Error> {
         }
         None => None,
     };
-    Ok(Kept { email, table, slack, calendar, whatsapp })
+    Ok(Kept { email, table, slack, teams, calendar, whatsapp })
 }
 
 /// The table trigger's table is one of the person's and holds the columns its filter names.
@@ -311,6 +323,46 @@ pub struct SlackPost<'a> {
     pub ts: &'a str,
     pub from: &'a str,
     pub text: &'a str,
+}
+
+/// A Teams conversation's id without the thread it names (`;messageid=…`): a reply belongs to its channel.
+pub fn base_conversation(id: &str) -> &str {
+    id.split(';').next().unwrap_or(id)
+}
+
+/// Whether `id` looks like a Teams channel's conversation id: `19:` and no spaces, within a length.
+fn teams_channel(id: &str) -> bool {
+    id.starts_with("19:") && (8..=200).contains(&id.len()) && !id.contains(char::is_whitespace)
+}
+
+/// A message of a Teams channel, as the trigger reads it.
+pub struct TeamsPost<'a> {
+    pub channel: &'a str,
+    /// Teams' id of the message.
+    pub id: &'a str,
+    pub from: &'a str,
+    pub text: &'a str,
+}
+
+/// The routines of `person` that watch the Teams channel.
+pub async fn for_teams(app: &App, person: &str, channel: &str) -> Vec<(String, Routine)> {
+    with(app, "teams", Some(person)).await.into_iter().filter(|(_, r)| r.settings.teams.as_ref().is_some_and(|t| t.channel == channel)).collect()
+}
+
+/// Offers a Teams channel's message to the routines that watch the channel.
+pub async fn teams_message(app: &App, routines: &[(String, Routine)], post: &TeamsPost<'_>) {
+    let value = |field: &str| match field {
+        "from" => vec![post.from.to_owned()],
+        "text" => vec![post.text.to_owned()],
+        _ => vec![],
+    };
+    let given = cut(&format!("New message in the Teams channel {}\nFrom: {}\n\n{}", post.channel, post.from, post.text));
+    for (owner, routine) in routines {
+        let filter = routine.settings.teams.as_ref().map(|t| t.filter.as_str()).unwrap_or_default();
+        if routine_filter::passes(filter, value) {
+            fire(app, owner, routine, &format!("teamsmsg:{}:{}", post.channel, post.id), given.clone()).await;
+        }
+    }
 }
 
 /// The routines of `person` that watch the Slack channel.
