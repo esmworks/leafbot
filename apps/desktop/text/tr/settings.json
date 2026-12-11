@@ -233,5 +233,6 @@
   "settings_access_settings": "Sunucu ayarları",
   "settings_access_connection_added": "Bir bağlantı eklendi",
   "settings_access_connection_deleted": "Bir bağlantı kaldırıldı",
-  "settings_access_other": "Bir değişiklik"
+  "settings_access_other": "Bir değişiklik",
+  "settings_access_mail": "Botların sormadan mail attığı adresler"
 }

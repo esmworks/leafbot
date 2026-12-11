@@ -597,7 +597,7 @@ async fn a_changed_vault_key_keeps_its_value_only_on_its_own_origin() {
 }
 
 #[tokio::test]
-async fn mail_goes_without_a_card_only_to_the_recipients_the_owner_listed() {
+async fn mail_goes_without_a_card_only_to_the_recipients_the_person_listed() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let (f, base) = fake().await;
@@ -619,13 +619,14 @@ async fn mail_goes_without_a_card_only_to_the_recipients_the_owner_listed() {
     s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap();
     let alone = s.app.mcp_keys.issue(server::mcp::Caller { chat: row.id.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
 
-    // The owner lists a domain; what is not an address or a domain is refused.
-    let (status, _) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "mailRecipients": ["@com"] }).to_string()), &[]).await;
+    // The person lists a domain once, in the settings; what is not an address or a domain is refused.
+    let (status, _) = s.http("PUT", "/api/mail", Some(&json!({ "recipients": ["@com"] }).to_string()), &[]).await;
     assert_eq!(status, 400);
-    let (status, text) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "mailRecipients": [" @Example.com "] }).to_string()), &[]).await;
+    let (status, text) = s.http("PUT", "/api/mail", Some(&json!({ "recipients": [" @Example.com "] }).to_string()), &[]).await;
     assert_eq!(status, 200, "{text}");
-    let bot: protocol::Bot = serde_json::from_str(&text).unwrap();
-    assert_eq!(bot.mail_recipients, ["@example.com"]);
+    let (_, text) = s.http("GET", "/api/mail", None, &[]).await;
+    let kept: protocol::MailSettings = serde_json::from_str(&text).unwrap();
+    assert_eq!(kept.recipients, ["@example.com"]);
 
     // Everyone on it is listed: it goes, and the bot is told no one approved it.
     let mail = json!({ "to": ["Ada <ada@example.com>"], "cc": ["bob@example.com"], "subject": "Termin", "body": "Merhaba" });
@@ -648,7 +649,7 @@ async fn mail_goes_without_a_card_only_to_the_recipients_the_owner_listed() {
     assert_eq!(f.lock().unwrap().drafts_sent, vec![json!({ "id": "d1" })]);
 
     // Taken off the list, it asks again.
-    let (status, _) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "mailRecipients": [] }).to_string()), &[]).await;
+    let (status, _) = s.http("PUT", "/api/mail", Some(&json!({ "recipients": [] }).to_string()), &[]).await;
     assert_eq!(status, 200);
     let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_draft", json!({ "draftId": "d1" })).await.unwrap();
     assert_eq!(got["status"], "not sent", "{got}");

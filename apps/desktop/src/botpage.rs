@@ -908,8 +908,6 @@ pub(crate) enum Rules {
     Ask,
     /// The folders it reads but changes nothing in.
     Locked,
-    /// The addresses and domains it mails without a card.
-    Mail,
 }
 
 /// What the bot's rules become when `rule` is added to or removed from one list; none when nothing changes.
@@ -919,7 +917,6 @@ pub(crate) fn rules_after(bot: &Bot, which: Rules, rule: &str, add: bool) -> Opt
         Rules::Allow => bot.allow_rules.clone(),
         Rules::Ask => bot.ask_rules.clone(),
         Rules::Locked => bot.locked_dirs.clone(),
-        Rules::Mail => bot.mail_recipients.clone(),
     };
     let before = list.len();
     if add {
@@ -943,7 +940,6 @@ impl Host {
             Rules::Allow => protocol::UpdateBot { allow_rules: Some(list), ..Default::default() },
             Rules::Ask => protocol::UpdateBot { ask_rules: Some(list), ..Default::default() },
             Rules::Locked => protocol::UpdateBot { locked_dirs: Some(list), ..Default::default() },
-            Rules::Mail => protocol::UpdateBot { mail_recipients: Some(list), ..Default::default() },
         };
         self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
     }

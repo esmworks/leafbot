@@ -3,8 +3,8 @@
 //! Reading, searching and labels come from Gmail's own MCP server through the connection. Sending is done here,
 //! with the connection's sign-in and Gmail's API, because here a card asks the person first: mail a bot read can
 //! hold words written to make it send mail. A mail goes without a card only when every one of its recipients is on
-//! the list the bot's owner keeps for it ([`crate::mail_recipients`]), so a routine's run, which nobody watches, can
-//! still mail the people the owner named and no one else. A draft sends nothing, so it is made without asking.
+//! the list the person keeps in their settings ([`crate::mail_recipients`]), so a routine's run, which nobody
+//! watches, can still mail the people they named and no one else. A draft sends nothing, so it is made without asking.
 
 use crate::App;
 use crate::cards::{self, Confirmed};
@@ -208,17 +208,17 @@ async fn send(client: &reqwest::Client, api: &str, token: &str, raw: String, thr
 /// What the bot learns of a mail sent without a card, so it does not say the person approved it.
 fn sent_unasked(mut sent: Value) -> String {
     if let Some(fields) = sent.as_object_mut() {
-        fields.insert("note".into(), json!("Sent without a card: the bot's owner lets it mail these recipients without asking."));
+        fields.insert("note".into(), json!("Sent without a card: the person lets their bots mail these recipients without asking."));
     }
     sent.to_string()
 }
 
-/// Whether the mail may go without a card: its bot's owner lists every one of `recipients` for the bot, and the
-/// account is the owner's own (someone the bot is shared with cannot have it mail from theirs on the owner's word).
-/// Never in a chat that may only look, such as a routine's trial: there nothing is sent at all.
+/// Whether the mail may go without a card: the account's owner lists every one of `recipients`, and the bot is theirs
+/// too (a bot someone shared with them answers to its own owner, who did not make that list). Never in a chat that
+/// may only look, such as a routine's trial: there nothing is sent at all.
 async fn unasked(app: &App, caller: &Caller, row: &Row, recipients: &[Mailbox]) -> anyhow::Result<bool> {
-    let Some((owner, bot)) = app.hub.bot(&caller.bot).await? else { return Ok(false) };
-    if owner != row.owner || !crate::mail_recipients::covers_all(&bot.mail_recipients, recipients) {
+    let Some((owner, _)) = app.hub.bot(&caller.bot).await? else { return Ok(false) };
+    if owner != row.owner || !crate::mail_recipients::covers_all(&crate::mail_recipients::of(app, &row.owner).await?, recipients) {
         return Ok(false);
     }
     Ok(crate::routine_trials::look_of_chat(app, &caller.chat).await?.is_none())

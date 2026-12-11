@@ -72,8 +72,6 @@ pub struct BotPanel {
     pub ask_rule: TextEdit,
     /// What is being written to add to the folders the bot keeps as they are.
     pub locked_dir: TextEdit,
-    /// What is being written to add to the addresses the bot mails without a card.
-    pub mail_recipient: TextEdit,
     /// Whether the server can run a computer, once read.
     pub computer_status: Option<protocol::ComputerStatus>,
     /// What the bot keeps for itself to come back to.
@@ -193,6 +191,10 @@ pub struct Settings {
     pub note: TextEdit,
     /// How the person's bots keep notes.
     pub memory: Option<protocol::MemorySettings>,
+    /// Whom the person's bots mail without a card; None until read.
+    pub mail: Option<protocol::MailSettings>,
+    /// What is being written to add to that list.
+    pub mail_recipient: TextEdit,
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
@@ -240,6 +242,7 @@ pub enum Loaded {
     /// The named browser profiles, with the one just made, for the page to pick.
     BrowserProfiles(Vec<protocol::BrowserProfile>, Option<String>),
     Memory(protocol::MemorySettings),
+    Mail(protocol::MailSettings),
     /// The person's profile; none from a server too old to keep one.
     Profile(Option<protocol::MyProfile>),
     ProfileSaved(protocol::MyProfile),
@@ -486,6 +489,7 @@ impl Host {
                 self.services_from_memory(&m);
                 self.settings.memory = Some(m);
             }
+            Loaded::Mail(m) => self.settings.mail = Some(m),
             Loaded::Voice(v) => {
                 self.services_from_voice(&v);
                 self.voice_loaded(v);
@@ -789,6 +793,7 @@ impl Host {
         self.load_notes(None);
         self.load_profile();
         self.load_memory_settings();
+        self.load_mail_settings();
         self.load_voice_settings();
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });

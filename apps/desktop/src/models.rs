@@ -537,7 +537,6 @@ mod tests {
             account: None,
             backup_accounts: vec![],
             locked_dirs: vec![],
-            mail_recipients: vec![],
         }
     }
 

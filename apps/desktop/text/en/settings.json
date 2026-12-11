@@ -233,5 +233,6 @@
   "settings_access_settings": "The server's settings",
   "settings_access_connection_added": "A connection added",
   "settings_access_connection_deleted": "A connection removed",
-  "settings_access_other": "A change"
+  "settings_access_other": "A change",
+  "settings_access_mail": "Who bots mail without asking"
 }

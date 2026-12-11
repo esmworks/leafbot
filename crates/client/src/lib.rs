@@ -240,6 +240,14 @@ impl Api {
         self.call(self.http.patch(self.url("/api/memory")).json(change)).await
     }
 
+    pub async fn mail_settings(&self) -> anyhow::Result<protocol::MailSettings> {
+        self.call(self.http.get(self.url("/api/mail"))).await
+    }
+
+    pub async fn put_mail_settings(&self, change: &protocol::MailSettings) -> anyhow::Result<protocol::MailSettings> {
+        self.call(self.http.put(self.url("/api/mail")).json(change)).await
+    }
+
     /// The person's name and what they tell their bots about themselves; none from a server too old to keep it.
     pub async fn profile(&self) -> anyhow::Result<Option<protocol::MyProfile>> {
         let res = self.sent(self.http.get(self.url("/api/profile"))).await?;

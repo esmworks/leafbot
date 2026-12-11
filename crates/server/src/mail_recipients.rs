@@ -1,16 +1,47 @@
-//! The addresses a bot may mail without a card, as its owner lists them on the bot's page: whole addresses
-//! (`saadet@example.com`) or every address of one domain (`@example.com`, not its subdomains).
+//! The addresses a person's bots may mail from the person's own Gmail without a card, as the person lists them once in
+//! the settings: whole addresses (`saadet@example.com`) or every address of one domain (`@example.com`, not its
+//! subdomains).
 //!
 //! A card stands between a bot and sending mail because mail or a page the bot read can hold words written to make it
 //! send. A routine's run has nobody to answer that card, so its mail could never go. The list lets it go to the
 //! people the owner named, and only to them: words that steer the bot still reach no one else, as a mail with any
 //! other recipient asks first.
 
+use crate::App;
+use crate::api::{Body, Failure, bad, body};
+use axum::Json;
+use axum::extract::State;
 use i18n::{Key, Text};
 use lettre::message::Mailbox;
+use protocol::{MailSettings, Person};
+use std::sync::Arc;
 
 /// The most entries a bot keeps.
 pub const MAX: usize = 50;
+
+/// The person's list.
+pub async fn of(app: &App, person: &str) -> anyhow::Result<Vec<String>> {
+    let kept: Option<String> = sqlx::query_scalar("SELECT mail_recipients FROM people WHERE id = ?").bind(person).fetch_optional(&app.hub.read).await?;
+    Ok(kept.and_then(|k| serde_json::from_str(&k).ok()).unwrap_or_default())
+}
+
+pub async fn get(State(app): State<Arc<App>>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<MailSettings>, Failure> {
+    Ok(Json(MailSettings { recipients: of(&app, &me.id).await? }))
+}
+
+/// Keeps the person's whole list, and notes the change with the others of who may do what.
+pub async fn put(State(app): State<Arc<App>>, axum::Extension(me): axum::Extension<Person>, b: Body<MailSettings>) -> Result<Json<MailSettings>, Failure> {
+    let recipients = clean(&body(b)?.recipients).map_err(bad)?;
+    keep(&app, &me.id, &recipients).await?;
+    crate::access_log::record(&app, Some(&me), "mail.recipients", "mail", None, &["recipients".into()]).await;
+    Ok(Json(MailSettings { recipients }))
+}
+
+async fn keep(app: &App, person: &str, recipients: &[String]) -> anyhow::Result<()> {
+    let mut w = app.hub.writer().await;
+    sqlx::query("UPDATE people SET mail_recipients = ? WHERE id = ?").bind(serde_json::to_string(recipients)?).bind(person).execute(&mut *w).await?;
+    Ok(())
+}
 
 /// The list as kept: each entry checked, written in lower case, each once. An empty line is dropped.
 pub fn clean(written: &[String]) -> Result<Vec<String>, Text> {

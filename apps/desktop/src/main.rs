@@ -98,6 +98,7 @@ mod models;
 mod panels;
 mod places;
 mod settings;
+mod mail_settings;
 mod memory_settings;
 mod person_invite;
 mod profile_page;
