@@ -57,5 +57,12 @@
   "menu_zoom_in": "Büyüt",
   "menu_zoom_out": "Küçült",
   "menu_zoom_reset": "Gerçek Boyut",
-  "menu_stop_all": "Tüm Botları Durdur"
+  "menu_stop_all": "Tüm Botları Durdur",
+  "whats_new_title": "{{from}} sürümünden bu yana yenilikler (şimdi {{to}})",
+  "whats_new_added": "Yeni",
+  "whats_new_changed": "İyileştirildi",
+  "whats_new_fixed": "Düzeltildi",
+  "whats_new_more.one": "… ve {{count}} tane daha",
+  "whats_new_more.other": "… ve {{count}} tane daha",
+  "whats_new_done": "Tamam"
 }

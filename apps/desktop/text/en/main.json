@@ -57,5 +57,12 @@
   "menu_zoom_in": "Zoom In",
   "menu_zoom_out": "Zoom Out",
   "menu_zoom_reset": "Actual Size",
-  "menu_stop_all": "Stop All Bots"
+  "menu_stop_all": "Stop All Bots",
+  "whats_new_title": "What's new since {{from}} (now {{to}})",
+  "whats_new_added": "New",
+  "whats_new_changed": "Improved",
+  "whats_new_fixed": "Fixed",
+  "whats_new_more.one": "… and {{count}} more",
+  "whats_new_more.other": "… and {{count}} more",
+  "whats_new_done": "Got It"
 }

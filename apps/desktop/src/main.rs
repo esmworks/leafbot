@@ -36,6 +36,7 @@
 
 mod browser_profiles;
 mod table_copy;
+mod whats_new;
 mod app_menu;
 mod tray_menu;
 mod computer;
@@ -2252,6 +2253,12 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
                 set_dock_icon();
             }
         });
+    }
+    {
+        static WHATS_NEW: std::sync::Once = std::sync::Once::new();
+        if !rune::is_headless() {
+            WHATS_NEW.call_once(|| s.whats_new_once());
+        }
     }
     s.clock = now;
     s.now_ms = now_ms();

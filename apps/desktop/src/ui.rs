@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use protocol::Bot;
 use rune::tok::type_;
-use rune::{El, PointerPress, TextEdit, Tx, col, el, row, spacer, text_input};
+use rune::{El, PointerPress, TextEdit, Tx, col, el, row, spacer, text, text_input};
 use rune_kit::{Dialog, Kit, Menu, MenuEntry, MenuItem, Toast, ToastRegion};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
@@ -162,6 +162,8 @@ pub(crate) enum YesFor {
 pub(crate) enum Ask {
     Name { title: &'static str, edit: TextEdit, then: NameFor },
     Yes { title: String, words: String, yes: &'static str, then: YesFor },
+    /// Words to read, with one button that closes them.
+    Note { title: String, words: String },
 }
 
 /// What the note's "Geri al" puts back.
@@ -707,6 +709,29 @@ fn asking(s: &Host, p: &Pal) {
                 .close_button(false)
                 .on_close(close)
                 .child(col().key("name-dialog-body").w_full().px(20.0).pb(20.0).gap(16.0).child(field).child(footer))
+        }
+        Ask::Note { title, words } => {
+            let footer = row()
+                .key("note-dialog-actions")
+                .w_full()
+                .child(spacer())
+                .child(button(p, "note-dialog-done", t!("whats_new_done"), Variant::Submit, None, true).on_press(close));
+            Dialog::new("note-dialog", title.clone())
+                .open(true)
+                .fit()
+                .width(520.0)
+                .close_button(false)
+                .on_close(close)
+                .child(
+                    col()
+                        .key("note-dialog-body")
+                        .w_full()
+                        .px(20.0)
+                        .pb(20.0)
+                        .gap(16.0)
+                        .child(text(words.clone()).font(type_::BODY).color(p.text).wrap())
+                        .child(footer),
+                )
         }
         Ask::Yes { title, words, yes, .. } => {
             let footer = row()

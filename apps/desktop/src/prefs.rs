@@ -72,6 +72,8 @@ pub struct Prefs {
     pub wallpaper_blur: bool,
     /// The strip at the top of the screen shows what the bots wait on the person for and who is at work (`island`).
     pub island: bool,
+    /// The app's version the person last opened, for what is new since (`whats_new`).
+    pub seen_version: Option<[u64; 3]>,
 }
 
 pub const SIDEBAR: f32 = 340.0;
@@ -80,7 +82,7 @@ pub const SIDEBAR_MAX: f32 = 480.0;
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false, wallpaper_dim: crate::wallpaper::DIM_DEFAULT, wallpaper_blur: true, island: true }
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false, wallpaper_dim: crate::wallpaper::DIM_DEFAULT, wallpaper_blur: true, island: true, seen_version: None }
     }
 }
 
@@ -116,6 +118,7 @@ impl Prefs {
                 }
                 ("notify", "needs") => prefs.notify = Notify::NeedsYou,
                 ("notify", "off") => prefs.notify = Notify::Off,
+                ("seen-version", v) => prefs.seen_version = crate::updates::version(v),
                 ("language", id) => prefs.language = crate::text::languages().iter().map(|l| l.id()).find(|l| *l == id),
                 ("zoom", z) => {
                     if let Some(z) = z.parse::<f32>().ok().filter(|z| ZOOMS.iter().any(|k| (k - z).abs() < 0.001)) {
@@ -161,6 +164,9 @@ impl Prefs {
         if !self.island {
             out.push_str("island=no\n");
         }
+        if let Some([a, b, c]) = self.seen_version {
+            out.push_str(&format!("seen-version={a}.{b}.{c}\n"));
+        }
         out
     }
 
@@ -197,7 +203,7 @@ mod tests {
 
     #[test]
     fn saved_choices_come_back_as_they_were_written() {
-        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true, wallpaper_dim: 75, wallpaper_blur: false, island: false };
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true, wallpaper_dim: 75, wallpaper_blur: false, island: false, seen_version: Some([0, 18, 0]) };
         assert_eq!(Prefs::parse(&prefs.render()), prefs);
         assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
     }
