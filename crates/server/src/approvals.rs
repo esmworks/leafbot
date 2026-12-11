@@ -688,8 +688,13 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     if let Some(r) = review {
         r.abort();
     }
-    let asked = app.hub.person(owner).await.ok().flatten();
-    let decision = match waited? {
+    let waited = waited?;
+    // Only the chat's owner answers its cards; a card nobody answered has nobody behind its no.
+    let answered = match &waited {
+        Outcome::Answered(_) => app.hub.person(owner).await.ok().flatten(),
+        _ => None,
+    };
+    let decision = match waited {
         Outcome::Answered(a) => match a.text {
             // Words are not a yes; the agent learns them, since they may say what to do instead.
             Some(t) => Decision::Deny(format!("The person did not allow it and wrote instead: {t:?}")),
@@ -720,7 +725,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
             Decision::Deny(format!("Nobody answered the approval card within {within}, so it was not allowed."))
         }
     };
-    let how = match (&decision, &asked) {
+    let how = match (&decision, &answered) {
         (Decision::Allow, Some(person)) => crate::bot_actions::How::Answer(person),
         (Decision::Allow, None) => crate::bot_actions::How::Free,
         (Decision::Deny(_), person) => crate::bot_actions::How::Refused(person.as_ref()),

@@ -86,3 +86,21 @@ async fn each_step_is_written_down_with_what_let_it_through() {
     assert_eq!(status, 404, "only a bot of the person's own");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_card_nobody_answered_is_written_down_as_nobody_s_no() {
+    let dir = tempfile::tempdir().unwrap();
+    let waits = server::cards::Waits { approval: std::time::Duration::from_millis(300), ..Default::default() };
+    let s = Server::start_with(dir.path(), |c| c.card_waits = waits).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{bot}"), Some(&json!({ "approval": "ask" }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "permit Edit \"src/a.rs\"").await;
+    feed.until_bot_message().await;
+    let list = actions(&s, &bot).await;
+    let a = &list.actions[0];
+    assert_eq!((a.how.as_str(), a.by_name.as_deref()), ("refused", None), "{a:?}");
+    s.shutdown().await;
+}
