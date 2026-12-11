@@ -31,6 +31,8 @@ struct ChatView: View {
     /// A chat between two bots was pushed on top of the one it was opened from; "Close chat" goes back.
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
+    /// The message the next one answers.
+    @State private var replying: ChatMessage?
     @State private var error: String?
     @State private var files: [Picked] = []
     @State private var importing = false
@@ -77,6 +79,9 @@ struct ChatView: View {
                         waitedEnough = true
                     }
             } else {
+                if let pinned = chat?.pinned {
+                    pinnedBar(pinned)
+                }
                 messageList
             }
             threadLines
@@ -158,7 +163,10 @@ struct ChatView: View {
                         } else {
                             let by: String? = if case .bot(let b) = m.author { b.id } else { nil }
                             MessageRow(message: m, me: me.id, group: store.openGroup, tint: tintHex, store: store, api: api, opened: $opened, showAll: showAll,
-                                       namesBot: by.map { Marks.namesBot(chat: chat, bot: $0, speakers: speakers) } ?? false)
+                                       namesBot: by.map { Marks.namesBot(chat: chat, bot: $0, speakers: speakers) } ?? false,
+                                       pinned: chat?.pinned?.id,
+                                       reply: { replying = $0; writing = true },
+                                       failed: { error = $0 })
                                 .id(m.id)
                                 .background(lit == m.id ? Palette.brand.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 16))
                                 .animation(.easeInOut(duration: 0.3), value: lit)
@@ -385,8 +393,39 @@ struct ChatView: View {
         draft = String(draft[..<at]) + "@\(bot.name) "
     }
 
+    /// The message pinned over the chat: a press shows it, and it can be unpinned here.
+    func pinnedBar(_ pinned: Quoted) -> some View {
+        HStack(spacing: 10) {
+            Glyph.pin.image(16).foregroundStyle(Palette.mutedText)
+            Button { store.jumpTo = pinned.id } label: {
+                Text(verbatim: pinned.text).font(.system(size: 15)).foregroundStyle(Palette.foreground).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button("Unpin", glyph: .x) {
+                if let chat = store.chat { run { try await api.pin(chat: chat, message: nil) } }
+            }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(Palette.mutedText)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Palette.card)
+    }
+
     var composer: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let replying {
+                HStack(spacing: 8) {
+                    Quote(text: plain(replying.parts))
+                    Spacer(minLength: 0)
+                    Button("Cancel", glyph: .x) { self.replying = nil }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(Palette.mutedText)
+                        .frame(width: 28, height: 28)
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 6)
+            }
             if !mentions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -560,8 +599,10 @@ struct ChatView: View {
         }
         guard !text.isEmpty || !files.isEmpty else { return }
         let sending = files
+        let answering = replying?.id
         draft = ""
         files = []
+        replying = nil
         var parts: [Part] = text.isEmpty ? [] : [.text(PartText(text: text))]
         parts += sending.map { .file(PartFile(id: "", name: $0.name, mime: $0.mime, size: UInt64($0.data.count))) }
         let nonce = UUID().uuidString
@@ -575,7 +616,7 @@ struct ChatView: View {
                 for f in sending {
                     ids.append(try await api.upload(name: f.name, mime: f.mime, data: f.data).id)
                 }
-                _ = try await api.send(chat: chat, nonce: nonce, text: text, files: ids)
+                _ = try await api.send(chat: chat, nonce: nonce, text: text, files: ids, replyTo: answering)
                 error = nil
                 let open = store.chats.first { $0.id == chat }
                 let bot = open.flatMap { c in store.bots.first { $0.id == c.bot } }

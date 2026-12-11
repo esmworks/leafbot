@@ -15,8 +15,59 @@ struct MessageRow: View {
     let showAll: Bool
     /// A bot's message names its bot where that is not plain from the chat (`Marks.namesBot`).
     var namesBot = false
+    /// The message pinned over the chat, if any.
+    var pinned: String? = nil
+    /// Answers the message: the composer shows it, and the next message names it.
+    var reply: (ChatMessage) -> Void = { _ in }
+    /// Says what went wrong with an action on the message.
+    var failed: (String) -> Void = { _ in }
+
+    /// The emoji offered on a bot's message.
+    static let reactions = ["👍", "❤️", "😂", "🎉", "🙏", "👎"]
 
     var body: some View {
+        content
+            .contextMenu { if message.event == nil && !message.id.hasPrefix("pending-") { actions } }
+    }
+
+    /// What can be done with the message: copy it, answer it, react to a bot's, pin it, and delete it.
+    @ViewBuilder var actions: some View {
+        let words = plain(message.parts)
+        if !words.isEmpty {
+            Button("Copy", glyph: .file) { UIPasteboard.general.string = words }
+        }
+        if case .system = message.author {} else {
+            Button("Reply", glyph: .messageCircle) { reply(message) }
+        }
+        if case .bot = message.author {
+            Menu("React") {
+                ForEach(Self.reactions, id: \.self) { emoji in
+                    Button(emoji) { act { try await api.react(message: message.id, emoji: emoji) } }
+                }
+                if message.reaction != nil {
+                    Button("Remove reaction", glyph: .x) { act { try await api.react(message: message.id, emoji: nil) } }
+                }
+            }
+        }
+        if case .system = message.author {} else {
+            if pinned == message.id {
+                Button("Unpin", glyph: .pinOff) { act { try await api.pin(chat: message.chat, message: nil) } }
+            } else {
+                Button("Pin", glyph: .pin) { act { try await api.pin(chat: message.chat, message: message.id) } }
+            }
+        }
+        if case .person(let who) = message.author, who.id == me {
+            Button("Delete", glyph: .trash, role: .destructive) { act { try await api.deleteMessage(message.id) } }
+        }
+    }
+
+    func act(_ work: @escaping @Sendable () async throws -> Void) {
+        Task {
+            do { try await work() } catch { failed(error.localizedDescription) }
+        }
+    }
+
+    @ViewBuilder var content: some View {
         switch message.author {
         case .person(let who) where who.id != me && group != nil:
             // Another person of the group: on the left, with their name.
@@ -25,17 +76,13 @@ struct MessageRow: View {
                 Bubble { Text(plain(message.parts)) }
             }
         case .person:
-            Text(plain(message.parts))
-                .font(.system(size: 17))
-                .lineSpacing(5)
-                .foregroundStyle(.white)
-                .textSelection(.enabled)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(darkened(hex: tint ?? "#4F6BED", keep: 0.82), in: RoundedRectangle(cornerRadius: 24))
-                .opacity(message.id.hasPrefix("pending-") ? 0.6 : 1)
-                .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.8 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 4) {
+                if let quoted = message.replyTo {
+                    Quote(text: quoted.text)
+                }
+                own
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         case .system:
             // The server's own line, such as why the bots stopped handing work to each other.
             Text(plain(message.parts))
@@ -51,6 +98,12 @@ struct MessageRow: View {
                     WhoLine(id: who.id, name: bot?.name ?? who.name, avatar: bot?.avatar ?? member?.avatar, color: bot?.color ?? member?.color)
                 }
                 PartsView(turn: message.turn ?? message.id, parts: message.parts, writing: false, store: store, api: api, opened: $opened, showAll: showAll)
+                if let emoji = message.reaction {
+                    Button { act { try await api.react(message: message.id, emoji: nil) } } label: {
+                        Text(verbatim: emoji).font(.system(size: 17)).padding(.horizontal, 10).frame(height: 30).background(Palette.muted, in: Capsule())
+                    }
+                    .accessibilityLabel(Text("Remove reaction"))
+                }
                 switch message.status {
                 case .interrupted: note(String(localized: "The reply was interrupted: the server restarted."))
                 case .stopped: note(String(localized: "Stopped."))
@@ -59,6 +112,21 @@ struct MessageRow: View {
                 }
             }
         }
+    }
+
+    /// The person's own words, in a bubble of the bot's colour.
+    var own: some View {
+        Text(plain(message.parts))
+            .font(.system(size: 17))
+            .lineSpacing(5)
+            .foregroundStyle(.white)
+            .textSelection(.enabled)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(darkened(hex: tint ?? "#4F6BED", keep: 0.82), in: RoundedRectangle(cornerRadius: 24))
+            .opacity(message.id.hasPrefix("pending-") ? 0.6 : 1)
+            .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.8 }
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     func note(_ text: String, failed: Bool = false) -> some View {
@@ -501,4 +569,18 @@ func plain(_ parts: [Part]) -> String {
         default: nil
         }
     }.joined(separator: "\n")
+}
+
+/// The start of another message's words, shown above the one that names it.
+struct Quote: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 1.5).fill(Palette.mutedText.opacity(0.5)).frame(width: 3)
+            Text(verbatim: text).font(.system(size: 14)).foregroundStyle(Palette.mutedText).lineLimit(2)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 4)
+    }
 }

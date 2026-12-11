@@ -76,9 +76,25 @@ public struct Api: Sendable {
         try await call("GET", "/api/state", body: Optional<SendMessage>.none)
     }
 
-    /// Sends a person's message; `files` are ids from `upload`, and with files the text may be empty.
-    public func send(chat: String, nonce: String, text: String, files: [String] = []) async throws -> Sent {
-        try await call("POST", "/api/chats/\(chat)/messages", body: SendMessage(clientNonce: nonce, text: text, files: files.isEmpty ? nil : files))
+    /// Sends a person's message; `files` are ids from `upload`, and with files the text may be empty. `replyTo` is the
+    /// message it answers, which the chat shows above it.
+    public func send(chat: String, nonce: String, text: String, files: [String] = [], replyTo: String? = nil) async throws -> Sent {
+        try await call("POST", "/api/chats/\(chat)/messages", body: SendMessage(clientNonce: nonce, text: text, files: files.isEmpty ? nil : files, replyTo: replyTo))
+    }
+
+    /// Puts one emoji on a bot's message, or with none takes it off.
+    public func react(message: String, emoji: String?) async throws {
+        _ = try await raw("PUT", "/api/messages/\(message)/reaction", body: try JSONEncoder().encode(Reaction(emoji: emoji)))
+    }
+
+    /// Pins a message over its chat, or with none unpins the one there.
+    public func pin(chat: String, message: String?) async throws {
+        _ = try await raw("PUT", "/api/chats/\(chat)/pin", body: try JSONEncoder().encode(Pin(message: message)))
+    }
+
+    /// Deletes a message; the bot does not read one deleted before it answered.
+    public func deleteMessage(_ id: String) async throws {
+        _ = try await raw("DELETE", "/api/messages/\(id)", body: nil)
     }
 
     /// Sends a file for a later message.
@@ -350,4 +366,12 @@ public final class Feed {
             return false
         }
     }
+}
+
+private struct Reaction: Encodable {
+    let emoji: String?
+}
+
+private struct Pin: Encodable {
+    let message: String?
 }
