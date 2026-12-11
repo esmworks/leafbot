@@ -58,6 +58,8 @@
   "main_server_restart_failed": "الخادم لا يستجيب وتعذّرت إعادة تشغيله: {{why}}",
   "main_server_restarted": "كان الخادم قد توقف على نحو غير متوقع؛ وأُعيد تشغيله.",
   "main_server_restarted_silent": "لم يكن الخادم يستجيب؛ فأُوقف وأُعيد تشغيله.",
+  "main_sort_table_by": "رتّب حسب {{column}}",
+  "main_sort_table_n_by": "رتّب الجدول {{n}} حسب {{column}}",
   "main_tray_more_working.few": "{{count}} بوتات أخرى تعمل",
   "main_tray_more_working.many": "{{count}} بوتًا آخر يعمل",
   "main_tray_more_working.one": "{{count}} بوت آخر يعمل",

@@ -42,6 +42,8 @@
   "main_server_restart_failed": "Il server non risponde e non è stato possibile riavviarlo: {{why}}",
   "main_server_restarted": "Il server si era fermato in modo imprevisto; è stato riavviato.",
   "main_server_restarted_silent": "Il server non rispondeva; è stato fermato e riavviato.",
+  "main_sort_table_by": "Ordina per {{column}}",
+  "main_sort_table_n_by": "Ordina la tabella {{n}} per {{column}}",
   "main_tray_more_working.one": "Ancora {{count}} bot al lavoro",
   "main_tray_more_working.other": "Ancora {{count}} bot al lavoro",
   "main_tray_open": "Apri la finestra",

@@ -42,6 +42,8 @@
   "main_server_restart_failed": "Le serveur ne répond pas et n’a pas pu être redémarré : {{why}}",
   "main_server_restarted": "Le serveur s’était arrêté de façon inattendue ; il a été redémarré.",
   "main_server_restarted_silent": "Le serveur ne répondait pas ; il a été arrêté puis redémarré.",
+  "main_sort_table_by": "Trier par {{column}}",
+  "main_sort_table_n_by": "Trier le tableau {{n}} par {{column}}",
   "main_tray_more_working.one": "{{count}} autre bot au travail",
   "main_tray_more_working.other": "{{count}} autres bots au travail",
   "main_tray_open": "Ouvrir la fenêtre",

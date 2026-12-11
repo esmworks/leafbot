@@ -50,6 +50,8 @@
   "main_server_restart_failed": "Serwer nie odpowiada i nie udało się go uruchomić ponownie: {{why}}",
   "main_server_restarted": "Serwer nieoczekiwanie się zatrzymał; został uruchomiony ponownie.",
   "main_server_restarted_silent": "Serwer nie odpowiadał; został zatrzymany i uruchomiony ponownie.",
+  "main_sort_table_by": "Sortuj według: {{column}}",
+  "main_sort_table_n_by": "Sortuj tabelę {{n}} według: {{column}}",
   "main_tray_more_working.few": "Jeszcze {{count}} boty pracują",
   "main_tray_more_working.many": "Jeszcze {{count}} botów pracuje",
   "main_tray_more_working.one": "Jeszcze {{count}} bot pracuje",

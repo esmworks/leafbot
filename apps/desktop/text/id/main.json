@@ -41,6 +41,8 @@
   "main_server_restart_failed": "Server tidak merespons dan tidak bisa dimulai ulang: {{why}}",
   "main_server_restarted": "Server berhenti secara tak terduga; server telah dimulai ulang.",
   "main_server_restarted_silent": "Server tidak merespons; server dihentikan lalu dimulai ulang.",
+  "main_sort_table_by": "Urutkan menurut {{column}}",
+  "main_sort_table_n_by": "Urutkan tabel {{n}} menurut {{column}}",
   "main_tray_more_working.one": "{{count}} bot lagi bekerja",
   "main_tray_more_working.other": "{{count}} bot lagi bekerja",
   "main_tray_open": "Buka jendela",

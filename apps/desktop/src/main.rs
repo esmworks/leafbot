@@ -1616,6 +1616,10 @@ fn plain(parts: &[protocol::Part]) -> String {
         .join("\n")
 }
 
+/// How many of a reply's tables, and of each table's columns, its menu offers to sort by.
+const SORTED_TABLES: usize = 3;
+const SORTED_COLUMNS: usize = 8;
+
 impl TimelineHost for Host {
     fn knobs(&self) -> &Knobs {
         &self.knobs
@@ -1641,12 +1645,44 @@ impl TimelineHost for Host {
         }
         let markdown = found.iter().map(|t| t.markdown.as_str()).collect::<Vec<_>>().join("\n\n");
         let csv = found.iter().map(|t| table_copy::csv(&t.rows)).collect::<Vec<_>>().join("\n\n");
-        let menu = rune::PopupMenu::new()
+        let mut menu = rune::PopupMenu::new()
             .item(rune::PopupItem::new("table-md", plural!("main_copy_table_markdown", found.len())))
             .item(rune::PopupItem::new("table-csv", plural!("main_copy_table_csv", found.len())));
-        tx.popup_menu(menu, press, move |_: &mut Host, picked, tx| match picked {
+        // Each table's columns to sort it by, where it is: its message, its text part and its place in that part.
+        let mut sorts: Vec<(String, usize, usize, usize)> = Vec::new();
+        let many = found.len() > 1;
+        for m in self.store.messages(chat).iter().filter(|m| m.id == id || m.turn.as_deref() == Some(id)) {
+            for (part, p) in m.parts.iter().enumerate() {
+                let protocol::Part::Text { text } = p else { continue };
+                for (at, table) in table_copy::tables(text).iter().enumerate() {
+                    let n = sorts.iter().map(|s| (&s.0, s.1, s.2)).collect::<std::collections::BTreeSet<_>>().len() + 1;
+                    if n > SORTED_TABLES {
+                        continue;
+                    }
+                    for (column, name) in table.rows.first().into_iter().flatten().enumerate().take(SORTED_COLUMNS) {
+                        let name = name.replace("**", "").replace('`', "");
+                        let words = if many { t!("main_sort_table_n_by", n = n, column = name) } else { t!("main_sort_table_by", column = name) };
+                        menu = menu.item(rune::PopupItem::new(format!("table-sort-{}", sorts.len()), words));
+                        sorts.push((m.id.clone(), part, at, column));
+                    }
+                }
+            }
+        }
+        let chat = chat.to_owned();
+        tx.popup_menu(menu, press, move |s: &mut Host, picked, tx| match picked {
             Some("table-md") => tx.copy(markdown.clone()),
             Some("table-csv") => tx.copy(csv.clone()),
+            Some(other) => {
+                let Some((message, part, at, column)) = other.strip_prefix("table-sort-").and_then(|i| i.parse::<usize>().ok()).and_then(|i| sorts.get(i)) else { return };
+                let text = s.store.messages(&chat).iter().find(|m| &m.id == message).and_then(|m| match m.parts.get(*part) {
+                    Some(protocol::Part::Text { text }) => Some(text.clone()),
+                    _ => None,
+                });
+                if let Some(sorted) = text.and_then(|t| table_copy::sorted(&t, *at, *column)) {
+                    s.store.reword(&chat, message, *part, sorted);
+                    s.rebuild();
+                }
+            }
             _ => {}
         });
     }

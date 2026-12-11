@@ -42,6 +42,8 @@
   "main_server_restart_failed": "The server isn't answering and couldn't be restarted: {{why}}",
   "main_server_restarted": "The server had stopped unexpectedly; it was restarted.",
   "main_server_restarted_silent": "The server wasn't answering; it was stopped and restarted.",
+  "main_sort_table_by": "Sort by {{column}}",
+  "main_sort_table_n_by": "Sort table {{n}} by {{column}}",
   "main_tray_more_working.one": "{{count}} more bot at work",
   "main_tray_more_working.other": "{{count}} more bots at work",
   "main_tray_open": "Open window",

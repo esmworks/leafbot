@@ -42,6 +42,8 @@
   "main_server_restart_failed": "सर्वर जवाब नहीं दे रहा और दोबारा शुरू नहीं हो सका: {{why}}",
   "main_server_restarted": "सर्वर अप्रत्याशित रूप से रुक गया था; उसे दोबारा शुरू कर दिया गया।",
   "main_server_restarted_silent": "सर्वर जवाब नहीं दे रहा था; उसे बंद करके दोबारा शुरू किया गया।",
+  "main_sort_table_by": "{{column}} के अनुसार क्रमबद्ध करें",
+  "main_sort_table_n_by": "तालिका {{n}} को {{column}} के अनुसार क्रमबद्ध करें",
   "main_tray_more_working.one": "{{count}} और बॉट काम में",
   "main_tray_more_working.other": "{{count}} और बॉट काम में",
   "main_tray_open": "विंडो खोलें",

@@ -42,6 +42,8 @@
   "main_server_restart_failed": "Sunucu yanıt vermiyor ve yeniden başlatılamadı: {{why}}",
   "main_server_restarted": "Sunucu beklenmedik biçimde durmuştu; yeniden başlatıldı.",
   "main_server_restarted_silent": "Sunucu yanıt vermiyordu; durdurulup yeniden başlatıldı.",
+  "main_sort_table_by": "{{column}} sütununa göre sırala",
+  "main_sort_table_n_by": "{{n}}. tabloyu {{column}} sütununa göre sırala",
   "main_tray_more_working.one": "{{count}} bot daha çalışıyor",
   "main_tray_more_working.other": "{{count}} bot daha çalışıyor",
   "main_tray_open": "Pencereyi aç",

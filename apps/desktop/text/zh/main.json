@@ -41,6 +41,8 @@
   "main_server_restart_failed": "服务器没有响应，且无法重启：{{why}}",
   "main_server_restarted": "服务器意外停止；已重新启动。",
   "main_server_restarted_silent": "服务器没有响应；已停止并重新启动。",
+  "main_sort_table_by": "按{{column}}排序",
+  "main_sort_table_n_by": "按{{column}}排序表格 {{n}}",
   "main_tray_more_working.one": "另有 {{count}} 个机器人在工作",
   "main_tray_more_working.other": "另有 {{count}} 个机器人在工作",
   "main_tray_open": "打开窗口",

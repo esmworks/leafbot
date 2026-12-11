@@ -203,6 +203,16 @@ impl ChatStore {
         self.pending.retain(|m| m.client_nonce.as_deref() != Some(nonce));
     }
 
+    /// Changes the words of a message's text part as shown here, as reading it asks (a table sorted by a column); the
+    /// server's copy stays as it was, and the next reading of the chat brings it back.
+    pub fn reword(&mut self, chat: &str, message: &str, part: usize, text: String) {
+        if let Some(Part::Text { text: old }) =
+            self.messages.get_mut(chat).and_then(|l| l.iter_mut().find(|m| m.id == message)).and_then(|m| m.parts.get_mut(part))
+        {
+            *old = text;
+        }
+    }
+
     pub fn apply(&mut self, event: ServerMsg) {
         if let Some(rev) = event.rev() {
             self.last_rev = Some(self.last_rev.map_or(rev, |r| r.max(rev)));

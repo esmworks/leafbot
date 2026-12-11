@@ -50,6 +50,8 @@
   "main_server_restart_failed": "Сервер не відповідає й не перезапустився: {{why}}",
   "main_server_restarted": "Сервер несподівано зупинився; його перезапущено.",
   "main_server_restarted_silent": "Сервер не відповідав; його було зупинено й перезапущено.",
+  "main_sort_table_by": "Сортувати за «{{column}}»",
+  "main_sort_table_n_by": "Сортувати таблицю {{n}} за «{{column}}»",
   "main_tray_more_working.few": "Ще {{count}} боти працюють",
   "main_tray_more_working.many": "Ще {{count}} ботів працюють",
   "main_tray_more_working.one": "Ще {{count}} бот працює",

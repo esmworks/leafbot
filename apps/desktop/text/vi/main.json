@@ -41,6 +41,8 @@
   "main_server_restart_failed": "Máy chủ không phản hồi và không thể khởi động lại: {{why}}",
   "main_server_restarted": "Máy chủ đã dừng bất ngờ; nó đã được khởi động lại.",
   "main_server_restarted_silent": "Máy chủ không phản hồi; nó đã được dừng và khởi động lại.",
+  "main_sort_table_by": "Sắp xếp theo {{column}}",
+  "main_sort_table_n_by": "Sắp xếp bảng {{n}} theo {{column}}",
   "main_tray_more_working.one": "Còn {{count}} bot đang làm việc",
   "main_tray_more_working.other": "Còn {{count}} bot đang làm việc",
   "main_tray_open": "Mở cửa sổ",

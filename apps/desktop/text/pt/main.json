@@ -42,6 +42,8 @@
   "main_server_restart_failed": "O servidor não está respondendo e não pôde ser reiniciado: {{why}}",
   "main_server_restarted": "O servidor tinha parado inesperadamente; foi reiniciado.",
   "main_server_restarted_silent": "O servidor não estava respondendo; foi parado e reiniciado.",
+  "main_sort_table_by": "Ordenar por {{column}}",
+  "main_sort_table_n_by": "Ordenar a tabela {{n}} por {{column}}",
   "main_tray_more_working.one": "Mais {{count}} bot trabalhando",
   "main_tray_more_working.other": "Mais {{count}} bots trabalhando",
   "main_tray_open": "Abrir janela",
