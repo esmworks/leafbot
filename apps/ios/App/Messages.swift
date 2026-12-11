@@ -25,9 +25,17 @@ struct MessageRow: View {
     /// The emoji offered on a bot's message.
     static let reactions = ["👍", "❤️", "😂", "🎉", "🙏", "👎"]
 
+    /// A delete is asked once more, since it cannot be undone.
+    @State private var deleting = false
+
     var body: some View {
         content
             .contextMenu { if message.event == nil && !message.id.hasPrefix("pending-") { actions } }
+            .confirmationDialog(String(localized: "Delete the message"), isPresented: $deleting, titleVisibility: .visible) {
+                Button(String(localized: "Delete"), role: .destructive) { act { try await api.deleteMessage(message.id) } }
+            } message: {
+                Text("Delete this message from the chat? The part the bot has already read stays with the bot.")
+            }
     }
 
     /// What can be done with the message: copy it, answer it, react to a bot's, pin it, and delete it.
@@ -36,10 +44,9 @@ struct MessageRow: View {
         if !words.isEmpty {
             Button("Copy", glyph: .copy) { UIPasteboard.general.string = words }
         }
-        if case .system = message.author {} else {
-            Button("Reply", glyph: .reply) { reply(message) }
-        }
+        // The server takes a reply to a bot's message only: it is the bot that is shown which words are answered.
         if case .bot = message.author {
+            Button("Reply", glyph: .reply) { reply(message) }
             Menu {
                 ForEach(Self.reactions, id: \.self) { emoji in
                     Button(emoji) { act { try await api.react(message: message.id, emoji: emoji) } }
@@ -59,7 +66,7 @@ struct MessageRow: View {
             }
         }
         if case .person(let who) = message.author, who.id == me {
-            Button("Delete", glyph: .trash, role: .destructive) { act { try await api.deleteMessage(message.id) } }
+            Button("Delete", glyph: .trash, role: .destructive) { deleting = true }
         }
     }
 

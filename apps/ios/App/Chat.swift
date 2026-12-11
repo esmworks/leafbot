@@ -216,7 +216,11 @@ struct ChatView: View {
                 draft = now.map(store.takeDraft) ?? ""
             }
             .onAppear { if draft.isEmpty, let chat = store.chat { draft = store.takeDraft(of: chat) } }
-            .onDisappear { if let chat = store.chat { store.keepDraft(draft, in: chat) } }
+            .onDisappear {
+                if let chat = store.chat { store.keepDraft(draft, in: chat) }
+                // A note left half recorded is thrown away, and the microphone let go.
+                voice.cancel()
+            }
             // A message that never shows up, such as one of a chat that did not open, does not wait for ever.
             .task(id: store.jumpTo) {
                 guard let target = store.jumpTo else { return }

@@ -53,7 +53,9 @@ final class VoiceNote {
 
     /// Stops recording and gives the note's name and bytes; none when it was too short to hold words.
     func finish() -> (name: String, data: Data)? {
-        let length = recorder?.currentTime ?? 0
+        // From the start rather than the recorder's own clock, which reads nought once it stopped by itself (at the
+        // longest note, or when a call took the microphone).
+        let length = started.map { Date().timeIntervalSince($0) } ?? 0
         recorder?.stop()
         defer { reset() }
         guard length >= 0.5, let file, let data = try? Data(contentsOf: file) else { return nil }

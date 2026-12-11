@@ -26,7 +26,6 @@ struct OrbApp: App {
                 }
             }
             .environment(phone)
-            .lockCover()
             .onOpenURL { url in
                 // A notice's or a Live Activity's chat.
                 if let chat = OrbKit.chat(fromLink: url) {

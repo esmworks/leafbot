@@ -182,10 +182,88 @@
     "NSMicrophoneUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يسجّل الميكروفون الملاحظات الصوتية التي ترسلها إلى روبوتاتك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Mikrofon nimmt die Sprachnotizen auf, die du deinen Bots sendest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El micrófono graba las notas de voz que envías a tus bots."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le micro enregistre les notes vocales que vous envoyez à vos bots."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "माइक्रोफ़ोन वे वॉइस नोट रिकॉर्ड करता है जो आप अपने बॉट्स को भेजते हैं।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon merekam catatan suara yang Anda kirim ke bot Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il microfono registra le note vocali che invii ai tuoi bot."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon nagrywa notatki głosowe, które wysyłasz swoim botom."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O microfone grava as notas de voz que você envia aos seus bots."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Микрофон записывает голосовые заметки, которые вы отправляете своим ботам."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mikrofon, botunuza gönderdiğiniz sesli notları kaydeder."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Мікрофон записує голосові нотатки, які ви надсилаєте своїм ботам."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Micrô ghi lại các ghi chú thoại bạn gửi cho bot của mình."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麦克风用于录制你发送给机器人的语音消息。"
           }
         }
       }
@@ -193,10 +271,88 @@
     "NSFaceIDUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يقفل Face ID تطبيق Leaf Bot، عند تفعيل ذلك، كي لا يقرأ محادثاتك أحد سواك."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID sperrt Leaf Bot, wenn du das einschaltest, damit nur du deine Chats liest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID bloquea Leaf Bot, si lo activas, para que solo tú leas tus chats."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID verrouille Leaf Bot, si vous l’activez, pour que vous seul lisiez vos discussions."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "जब आप इसे चालू करते हैं, Face ID Leaf Bot को लॉक करता है ताकि आपकी चैट केवल आप पढ़ें।"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID mengunci Leaf Bot, jika Anda mengaktifkannya, agar hanya Anda yang membaca obrolan Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID blocca Leaf Bot, se lo attivi, così solo tu leggi le tue chat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID blokuje Leaf Bot, gdy to włączysz, aby tylko Ty czytał swoje czaty."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Face ID bloqueia o Leaf Bot, quando você ativa isso, para que só você leia suas conversas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID блокирует Leaf Bot, если вы это включите, чтобы ваши чаты читали только вы."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Face ID, açtığınızda sohbetlerinizi yalnızca sizin görmeniz için Leaf Bot'u kilitler."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID блокує Leaf Bot, якщо ви це ввімкнете, щоб ваші чати читали лише ви."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Face ID khóa Leaf Bot khi bạn bật tính năng này, để chỉ bạn đọc được các cuộc trò chuyện."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启后，Face ID 会锁定 Leaf Bot，只有你能阅读你的聊天。"
           }
         }
       }

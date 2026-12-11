@@ -88,6 +88,8 @@ final class Phone {
     }
 
     private func remove(_ id: String) {
+        // The chats on the app's icon are the server's; the next one open puts its own there.
+        UIApplication.shared.shortcutItems = []
         var next = list
         next.remove(id)
         StoreCache.forget(server: id)
