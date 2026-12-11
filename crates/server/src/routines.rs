@@ -998,6 +998,46 @@ pub async fn run_now(app: &App, owner: &str, routine: &Routine, inputs: &[Routin
     }
 }
 
+/// Takes a failed run up again at the step that failed, with what the step before it gave, so the steps that went
+/// well are not run (nor their effects made) twice. Only the routine's latest run, when a step after its own prompt
+/// failed and no other run goes; the run's own prompt failing is a run to start again.
+pub async fn retry(app: &App, routine: &Routine, run: &str) -> Result<RoutineRun, Error> {
+    if matches!(app.hub.bot(&routine.bot).await?, Some((_, b)) if b.paused == Some(true)) {
+        return Err(Error::Refused(Key::BotPaused.into()));
+    }
+    let latest: Option<(String, String, i64)> = sqlx::query_as("SELECT id, status, position FROM routine_runs WHERE routine = ? ORDER BY started_at DESC, rowid DESC LIMIT 1")
+        .bind(&routine.id)
+        .fetch_optional(&app.hub.read)
+        .await?;
+    let position = match latest {
+        Some((id, status, position)) if id == run && status == "failed" && position >= 1 => position,
+        _ => return Err(Error::Refused(Key::RunNotRetried.into())),
+    };
+    // What reached the failed step: the output of the last step before it that gave one, else the run's own answer.
+    let input: Option<String> = sqlx::query_scalar(
+        "SELECT output FROM routine_step_runs WHERE run = ? AND position < ? AND status = 'done' AND output IS NOT NULL ORDER BY position DESC LIMIT 1",
+    )
+    .bind(run)
+    .bind(position)
+    .fetch_optional(&app.hub.read)
+    .await?;
+    let taken = sqlx::query(
+        "UPDATE routine_runs SET status = 'running', ended_at = NULL, outcome = NULL, reason = NULL WHERE id = ? AND status = 'failed'
+         AND NOT EXISTS (SELECT 1 FROM routine_runs WHERE routine = ? AND status IN ('running', 'waiting'))",
+    )
+    .bind(run)
+    .bind(&routine.id)
+    .execute(&mut *app.hub.writer().await)
+    .await?;
+    if taken.rows_affected() == 0 {
+        return Err(Error::Refused(Key::RunStillGoing.into()));
+    }
+    announce(app, &routine.id).await;
+    go_on_again(app, run, position as u32, input.unwrap_or_default()).await;
+    let latest = runs(app, &routine.id, 1).await?;
+    latest.into_iter().find(|r| r.id == run).ok_or_else(|| Error::Refused(Key::RunNotRetried.into()))
+}
+
 /// What a run starts with besides its routine.
 struct Start {
     /// The time it was due; none for a run started by hand, by a call or with the server.

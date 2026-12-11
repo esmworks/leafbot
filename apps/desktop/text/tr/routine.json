@@ -83,6 +83,8 @@
   "routine_new_title": "Yeni rutin",
   "routine_next_step": "Sıradaki adıma geç",
   "routine_not_run": "Henüz çalışmadı.",
+  "routine_run_retry": "Kaldığı adımdan sürdür",
+  "routine_run_retried": "Koşu, başarısız olan adımdan sürüyor.",
   "routine_notify_needs_text": "Bildirimde ne söyleneceğini yazın ya da önceki sonucu ekleyin.",
   "routine_ok": "Tamam",
   "routine_on_error": "Başarısız olursa (olmazsa)",

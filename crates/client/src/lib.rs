@@ -814,6 +814,11 @@ impl Api {
         self.call_empty(self.http.post(self.url(&format!("/api/routines/{routine}/waiting"))).json(&body)).await
     }
 
+    /// Takes the routine's failed run up again at the step that failed.
+    pub async fn retry_routine_run(&self, routine: &str, run: &str) -> anyhow::Result<protocol::RoutineRun> {
+        self.call(self.http.post(self.url(&format!("/api/routines/{routine}/runs/{run}/retry")))).await
+    }
+
     /// The address a calendar app subscribes to for the person's coming routine runs.
     pub async fn routine_feed(&self) -> anyhow::Result<protocol::RoutineFeed> {
         self.call(self.http.get(self.url("/api/routine-feed"))).await

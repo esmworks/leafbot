@@ -350,6 +350,7 @@
   "hook_too_long": "Çağrıyla gelen metin {max} karakterden uzun.",
   "hook_signature": "Çağrının imzası, rutinin webhook'una verilen sırla uyuşmuyor.",
   "routine_feed_name": "Leaf Bot rutinleri",
+  "run_not_retried": "Yalnızca rutinin son koşusu, kendi isteminden sonraki bir adımı başarısız olduysa yeniden sürdürülebilir.",
   "routine_step_url": "{step}. adımın adresi bir sunucusu olan http ya da https adresi olmalı; içine yazılan değerler ancak sunucudan sonra gelebilir.",
   "routine_step_fields": "{step}. adım bir ile yirmi arası ad=yol satırı ister; her ad bir kez.",
   "routine_step_minutes": "{step}. adım 1 dakika ile {max} gün arası bekler.",

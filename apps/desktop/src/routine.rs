@@ -527,6 +527,16 @@ impl Host {
         self.routine(id, "run");
     }
 
+    /// Takes the failed run up again at the step that failed; its steps move on the page as the server tells.
+    fn retry_run(&mut self, run: String) {
+        let Some(id) = self.routine_page.saved.as_ref().map(|r| r.id.clone()) else { return };
+        let api = self.api.clone();
+        self.act(async move {
+            api.retry_routine_run(&id, &run).await?;
+            Ok(Loaded::Told(t!("routine_run_retried").into()))
+        });
+    }
+
     /// Answers the run that waits; its steps move on the page as the server tells.
     fn answer_waiting(&mut self, yes: bool) {
         let Some(id) = self.routine_page.saved.as_ref().map(|r| r.id.clone()) else { return };
@@ -1498,8 +1508,10 @@ fn runs(s: &Host, p: &Pal) -> El {
         Some(_) => {}
     }
     let chat = f.saved.as_ref().map(|r| r.chat.clone()).unwrap_or_default();
-    for r in f.runs.iter().flatten().take(20) {
+    for (i, r) in f.runs.iter().flatten().take(20).enumerate() {
         let failed = matches!(r.status, RunStatus::Failed);
+        // The latest run, failed at a step after its own prompt, can go on from there.
+        let retried = i == 0 && failed && r.steps.iter().any(|st| st.position > 0 && st.status == protocol::StepStatus::Failed);
         let mut words = col().key("run-words").grow(1.0).min_w(0.0).gap(2.0).child(
             text(format!("{} · {}", shell::short_time(r.started_at, s.now_ms), status_words(r)))
                 .font(TextStyle::new(14.0, 500.0))
@@ -1510,16 +1522,18 @@ fn runs(s: &Host, p: &Pal) -> El {
         }
         // A run writes in the bot's main chat or the routine's own; one from before the choice, in the routine's.
         let chat = r.chat.clone().unwrap_or_else(|| chat.clone());
-        card = card.child(
-            panels::line(format!("run-{}", r.id))
-                .role("button")
-                .label(t!("routine_open_chat"))
-                .radius(12.0)
-                .hover(p.layer2)
-                .child(words)
-                .child(spacer())
-                .on_press(move |s: &mut Host| s.select(&chat)),
-        );
+        let mut line = panels::line(format!("run-{}", r.id))
+            .role("button")
+            .label(t!("routine_open_chat"))
+            .radius(12.0)
+            .hover(p.layer2)
+            .child(words)
+            .child(spacer());
+        if retried {
+            let run = r.id.clone();
+            line = line.child(settings::small_button(p, "run-retry", t!("routine_run_retry"), &shell::HISTORY, true).on_press(move |s: &mut Host| s.retry_run(run.clone())));
+        }
+        card = card.child(line.on_press(move |s: &mut Host| s.select(&chat)));
     }
     card
 }

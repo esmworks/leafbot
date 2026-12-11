@@ -71,6 +71,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}", axum::routing::patch(edit_routine).delete(delete_routine))
         .route("/api/routines/{routine}/run", post(run_routine))
         .route("/api/routines/{routine}/runs", get(routine_runs))
+        .route("/api/routines/{routine}/runs/{run}/retry", post(retry_routine_run))
         .route("/api/routines/{routine}/health", get(routine_health))
         .route("/api/routines/{routine}/versions", get(routine_versions))
         .route("/api/routines/{routine}/trials", get(routine_trials).post(start_routine_trial))
@@ -1954,6 +1955,19 @@ async fn routine_hook(
     match crate::routines::run_from_hook(&app, &owner, &routine, given).await {
         Ok(run) => Ok((StatusCode::ACCEPTED, Json(run)).into_response()),
         Err(crate::notes::Error::Refused(why)) => Err(Failure(StatusCode::TOO_MANY_REQUESTS, ErrorCode::Busy, why)),
+        Err(e) => Err(e.into()),
+    }
+}
+
+async fn retry_routine_run(
+    State(app): State<AppState>,
+    axum::Extension(me): axum::Extension<Person>,
+    Path((id, run)): Path<(String, String)>,
+) -> Result<Json<protocol::RoutineRun>, Failure> {
+    let routine = own_routine(&app, &me, &id).await?;
+    match crate::routines::retry(&app, &routine, &run).await {
+        Ok(run) => Ok(Json(run)),
+        Err(crate::notes::Error::Refused(why)) => Err(Failure(StatusCode::CONFLICT, ErrorCode::Conflict, why)),
         Err(e) => Err(e.into()),
     }
 }

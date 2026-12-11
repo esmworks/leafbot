@@ -409,9 +409,27 @@ async fn a_failed_step_goes_its_other_way_and_a_quiet_bot_ends_the_run_without_a
     assert!(run.steps[3].output.as_deref().unwrap().contains("Step 1 failed"), "{:?}", run.steps[3]);
 
     // Without a way on failure the run fails there.
-    let (_, run) = run_with(&s, &bot, "başla", json!([{ "id": "ask", "kind": "agent", "prompt": "yardım et", "bot": helper.id }, { "id": "x", "kind": "notify", "text": "y" }])).await;
+    let (failed_r, run) = run_with(&s, &bot, "başla", json!([{ "id": "ask", "kind": "agent", "prompt": "yardım et", "bot": helper.id }, { "id": "x", "kind": "notify", "text": "y" }])).await;
     assert_eq!((run.status, run.outcome), (RunStatus::Failed, Some(RunOutcome::Failed)), "{run:?}");
     assert_eq!(statuses(&run), vec![(0, Done), (1, Failed)]);
+
+    // Taken up again once the helper is back, it goes on at the step that failed; its own prompt is not run again.
+    let retry = format!("/api/routines/{}/runs/{}/retry", failed_r.id, run.id);
+    let (status, _) = s.http("PATCH", &format!("/api/bots/{}", helper.id), Some(r#"{"paused":false}"#), &[]).await;
+    assert_eq!(status, 200);
+    let first_step_started = run.steps[0].started_at;
+    let (status, body) = s.http("POST", &retry, None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    until_ended(&s, &failed_r.id, &run.id).await;
+    let again = runs(&s, &failed_r.id).await;
+    assert_eq!(again.len(), 1, "no new run: {again:?}");
+    assert_eq!((again[0].status, again[0].outcome), (RunStatus::Done, Some(RunOutcome::Ok)), "{again:?}");
+    assert_eq!(statuses(&again[0]), vec![(0, Done), (1, Done), (2, Done)]);
+    assert_eq!(again[0].steps[0].started_at, first_step_started, "its own prompt ran once");
+    // A run that went well is not taken up again.
+    assert_eq!(s.http("POST", &retry, None, &[]).await.0, 409);
+    let (status, _) = s.http("PATCH", &format!("/api/bots/{}", helper.id), Some(r#"{"paused":true}"#), &[]).await;
+    assert_eq!(status, 200);
 
     // A bot with nothing to report ends the run quietly; the steps after it do not run and the chat keeps nothing
     // of it, while what was there before stays.

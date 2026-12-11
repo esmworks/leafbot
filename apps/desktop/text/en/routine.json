@@ -83,6 +83,8 @@
   "routine_new_title": "New routine",
   "routine_next_step": "Go to the next step",
   "routine_not_run": "Has not run yet.",
+  "routine_run_retry": "Go on from the failed step",
+  "routine_run_retried": "The run goes on from the step that failed.",
   "routine_notify_needs_text": "Write what the notification says, or add the previous result.",
   "routine_ok": "Done",
   "routine_on_error": "If it fails (on error)",
