@@ -221,6 +221,8 @@ async fn a_review_writes_notes_but_never_changes_what_the_person_wrote_or_pinned
         op(json!({ "op": "forget", "id": pinned.id })),
         op(json!({ "op": "forget", "id": guess })),
         op(json!({ "op": "forget", "id": "no-such-note" })),
+        op(json!({ "op": "skill", "name": "weekly-report", "description": "Writing the weekly report", "body": "1. Read the week's mail.\n2. Write it in Turkish." })),
+        op(json!({ "op": "skill", "name": "second-skill", "description": "Only one is proposed", "body": "Nothing." })),
     ];
     for n in 0..10 {
         let text = asks.get(n).cloned().unwrap_or_else(|| format!("just talking {n}"));
@@ -246,6 +248,21 @@ async fn a_review_writes_notes_but_never_changes_what_the_person_wrote_or_pinned
     let own = person.iter().find(|n| n.id == theirs.id).expect("the person's note stays");
     assert_eq!((own.text.as_str(), own.origin.as_str()), ("Ada prefers short answers.", "person"));
     assert!(person.iter().any(|n| n.text == "Ada lives in Izmir." && n.origin == "bot"));
+
+    // A skill is only proposed, and one at most: the person decides.
+    let mut proposed: Vec<protocol::SkillSuggestion> = vec![];
+    for _ in 0..100 {
+        let (_, body) = s.http("GET", "/api/skill-suggestions", None, &[]).await;
+        proposed = serde_json::from_str(&body).unwrap();
+        if !proposed.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(proposed.iter().map(|p| (p.name.as_str(), p.chat.as_deref())).collect::<Vec<_>>(), [("weekly-report", Some(chat.as_str()))]);
+    assert!(proposed[0].body.contains("Write it in Turkish"));
+    let (_, body) = s.http("GET", &format!("/api/bots/{bot}/skills"), None, &[]).await;
+    assert!(!body.contains("weekly-report"), "not a skill before the person accepts it: {body}");
 
     // What was read is not read twice: the next ten turns have nothing in them to ask for.
     let reviewed: i64 = sqlx::query_scalar("SELECT reviewed_until FROM memory_reviews WHERE chat = ?").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
