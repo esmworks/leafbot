@@ -5,10 +5,13 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
-## Unreleased
+## 0.20.0 — 2026-12-11
 
 ### Added
 
+- Bots send mail from the person's Gmail without a card to the addresses listed once under Settings → General →
+  Mail without asking (`@domain` for every address of a domain), so a routine's mail goes out while nobody watches.
+  A mail with anyone else on it still asks first.
 - A routine whose last 10 runs all failed turns itself off and says so in its chat, rather than spending its bot's
   turns and filling the chat while nobody looks; it is turned on again once mended.
 - A server set up with `docker/install.sh` runs the bots' computers too, from a published image, where the machine has
