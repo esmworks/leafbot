@@ -35,6 +35,7 @@
   "internal": "Une erreur s’est produite sur le serveur.",
   "interval_range": "Un intervalle va de {min} minutes à une semaine.",
   "key_needed": "Une clé d’accès valide est nécessaire.",
+  "link_preview_failed": "Impossible d’afficher un aperçu du lien : {why}",
   "linked_already": "Le serveur est déjà lié ; dissociez-le d’abord.",
   "minute_range": "La minute va de 0 à 59.",
   "model_name": "Le modèle est un seul nom de 100 caractères au plus.",

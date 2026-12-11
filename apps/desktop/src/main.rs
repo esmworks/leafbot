@@ -75,6 +75,7 @@ mod vault_apis;
 mod vault_seal;
 mod vault_managers;
 mod leafbot_import;
+mod link_preview;
 mod links;
 mod updates;
 mod notices;
@@ -175,7 +176,7 @@ enum Incoming {
     /// The lists read again after the feed caught up, for the changes it passed over meanwhile.
     Catalog(protocol::ServerState),
     Update(Update),
-    /// A command failed; shown as a line in the chat.
+    /// A line shown in the chat: why a command failed, or what a link the person asked about leads to.
     Failed(String),
     /// A send failed; its pending copy goes away and it waits over the composer (`outbox`).
     /// `unreached`: the server never answered, so it may go again once connected.
@@ -1627,7 +1628,8 @@ impl TimelineHost for Host {
     fn knobs(&self) -> &Knobs {
         &self.knobs
     }
-    /// An image's menu, or on a reply with a table, copying its tables out as Markdown or as CSV.
+    /// An image's menu, or on a message with a table, copying its tables out as Markdown or as CSV and sorting them; on
+    /// one with links, previewing them.
     fn context_menu(&mut self, at: session_view::images::menu::MenuAt, press: rune::PointerPress, tx: &mut Tx) {
         if at.image.is_some() {
             return session_view::images::menu::open_default(self, at, press, tx);
@@ -1643,14 +1645,22 @@ impl TimelineHost for Host {
             .filter_map(|p| if let protocol::Part::Text { text } = p { Some(text.as_str()) } else { None })
             .collect();
         let found = table_copy::tables(&words.join("\n\n"));
-        if found.is_empty() {
+        let mut links = link_preview::links(&words.join("\n"));
+        links.truncate(link_preview::OFFERED);
+        if found.is_empty() && links.is_empty() {
             return;
         }
         let markdown = found.iter().map(|t| t.markdown.as_str()).collect::<Vec<_>>().join("\n\n");
         let csv = found.iter().map(|t| table_copy::csv(&t.rows)).collect::<Vec<_>>().join("\n\n");
-        let mut menu = rune::PopupMenu::new()
-            .item(rune::PopupItem::new("table-md", plural!("main_copy_table_markdown", found.len())))
-            .item(rune::PopupItem::new("table-csv", plural!("main_copy_table_csv", found.len())));
+        let mut menu = rune::PopupMenu::new();
+        if !found.is_empty() {
+            menu = menu
+                .item(rune::PopupItem::new("table-md", plural!("main_copy_table_markdown", found.len())))
+                .item(rune::PopupItem::new("table-csv", plural!("main_copy_table_csv", found.len())));
+        }
+        for (i, link) in links.iter().enumerate() {
+            menu = menu.item(rune::PopupItem::new(format!("link-preview-{i}"), t!("link_preview_menu", host = link_preview::host(link))));
+        }
         // Each table's columns to sort it by, where it is: its message, its text part and its place in that part.
         let mut sorts: Vec<(String, usize, usize, usize)> = Vec::new();
         let many = found.len() > 1;
@@ -1675,6 +1685,11 @@ impl TimelineHost for Host {
         tx.popup_menu(menu, press, move |s: &mut Host, picked, tx| match picked {
             Some("table-md") => tx.copy(markdown.clone()),
             Some("table-csv") => tx.copy(csv.clone()),
+            Some(other) if other.starts_with("link-preview-") => {
+                if let Some(link) = other.strip_prefix("link-preview-").and_then(|i| i.parse::<usize>().ok()).and_then(|i| links.get(i)) {
+                    s.preview_link(link.clone());
+                }
+            }
             Some(other) => {
                 let Some((message, part, at, column)) = other.strip_prefix("table-sort-").and_then(|i| i.parse::<usize>().ok()).and_then(|i| sorts.get(i)) else { return };
                 let text = s.store.messages(&chat).iter().find(|m| &m.id == message).and_then(|m| match m.parts.get(*part) {

@@ -35,6 +35,7 @@
   "internal": "Auf dem Server ist etwas schiefgelaufen.",
   "interval_range": "Ein Intervall reicht von {min} Minuten bis zu einer Woche.",
   "key_needed": "Ein gültiger Zugriffsschlüssel ist nötig.",
+  "link_preview_failed": "Für den Link gibt es keine Vorschau: {why}",
   "linked_already": "Der Server ist bereits verknüpft; löse die Verknüpfung zuerst.",
   "minute_range": "Die Minute liegt zwischen 0 und 59.",
   "model_name": "Das Modell ist ein einzelner Name mit höchstens 100 Zeichen.",

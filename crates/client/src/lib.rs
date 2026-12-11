@@ -454,7 +454,12 @@ impl Api {
         self.call(self.http.patch(self.url(&format!("/api/notes/{note}"))).json(change)).await
     }
 
-    pub async fn note_history(&self) -> anyhow::Result<protocol::NoteHistory> {
+    /// What a link leads to, read by the server from the page's head.
+    pub async fn link_preview(&self, url: &str) -> anyhow::Result<protocol::LinkPreview> {
+        self.call(self.http.get(self.url(&format!("/api/link-preview?url={}", query_name(url))))).await
+    }
+
+        pub async fn note_history(&self) -> anyhow::Result<protocol::NoteHistory> {
         self.call(self.http.get(self.url("/api/notes/history"))).await
     }
 

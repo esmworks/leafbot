@@ -35,6 +35,7 @@
   "internal": "Máy chủ đã xảy ra lỗi.",
   "interval_range": "Khoảng cách từ {min} phút đến một tuần.",
   "key_needed": "Cần có khóa truy cập hợp lệ.",
+  "link_preview_failed": "Không thể xem trước liên kết: {why}",
   "linked_already": "Máy chủ đã được liên kết; hãy hủy liên kết trước.",
   "minute_range": "Phút từ 0 đến 59.",
   "model_name": "Mô hình là một tên dài tối đa 100 ký tự.",

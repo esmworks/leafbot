@@ -53,6 +53,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/notes", get(bot_notes).post(new_bot_note))
         .route("/api/notes/{note}", axum::routing::patch(edit_note).delete(forget_note))
         .route("/api/notes/history", get(crate::note_history::get_history))
+        .route("/api/link-preview", get(crate::link_preview::get_preview))
         .route("/api/notes/history/{id}/restore", post(crate::note_history::post_restore))
         .route("/api/whatsapp", get(crate::whatsapp::get))
         .route("/api/whatsapp/links", post(crate::whatsapp::post_new))

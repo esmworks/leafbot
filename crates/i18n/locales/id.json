@@ -35,6 +35,7 @@
   "internal": "Terjadi kesalahan di server.",
   "interval_range": "Interval antara {min} menit sampai satu minggu.",
   "key_needed": "Diperlukan kunci akses yang valid.",
+  "link_preview_failed": "Pratinjau tautan tidak dapat ditampilkan: {why}",
   "linked_already": "Server ini sudah ditautkan; lepaskan dulu tautannya.",
   "minute_range": "Menit berkisar 0 sampai 59.",
   "model_name": "Model berupa satu nama paling banyak 100 karakter.",

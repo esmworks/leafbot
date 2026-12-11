@@ -3445,6 +3445,24 @@ public struct NoteChange: Codable, Sendable, Equatable {
     }
 }
 
+/// What a link leads to, read by the server from the page's head when the person asks (`GET /api/link-preview?url=`):
+/// the page's own words about itself, plain text. Any part may be missing.
+public struct LinkPreview: Codable, Sendable, Equatable {
+    /// The address read, after any redirect it was sent on by.
+    public var url: String
+    public var title: String?
+    public var description: String?
+    /// The site's name, as it gives it, or else its host.
+    public var site: String
+
+    public init(url: String, title: String? = nil, description: String? = nil, site: String) {
+        self.url = url
+        self.title = title
+        self.description = description
+        self.site = site
+    }
+}
+
 /// `GET /api/doctor`, for a manager: the server's check of its own data.
 public struct DoctorReport: Codable, Sendable, Equatable {
     public var checks: [DoctorCheck]

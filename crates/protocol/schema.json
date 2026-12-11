@@ -5097,6 +5097,36 @@
       ],
       "description": "`GET /api/notes/history`: a change to one of the person's notes, newest first."
     },
+    "LinkPreview": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "The address read, after any redirect it was sent on by."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "site": {
+          "type": "string",
+          "description": "The site's name, as it gives it, or else its host."
+        }
+      },
+      "required": [
+        "url",
+        "site"
+      ],
+      "description": "What a link leads to, read by the server from the page's head when the person asks (`GET /api/link-preview?url=`):\nthe page's own words about itself, plain text. Any part may be missing."
+    },
     "DoctorReport": {
       "type": "object",
       "properties": {

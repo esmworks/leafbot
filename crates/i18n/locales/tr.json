@@ -40,6 +40,7 @@
   "internal": "Sunucuda bir şey ters gitti.",
   "interval_range": "Aralık {min} dakika ile bir hafta arasında olmalı.",
   "key_needed": "Geçerli bir erişim anahtarı gerekli.",
+  "link_preview_failed": "Bağlantının önizlemesi alınamıyor: {why}",
   "linked_already": "Sunucu zaten bağlı; önce bağlantıyı kaldırın.",
   "minute_range": "Dakika 0 ile 59 arasında olmalı.",
   "model_name": "Model, en çok 100 karakterlik tek bir addır.",

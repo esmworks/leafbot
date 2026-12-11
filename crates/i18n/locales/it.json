@@ -35,6 +35,7 @@
   "internal": "Qualcosa è andato storto sul server.",
   "interval_range": "Un intervallo va da {min} minuti a una settimana.",
   "key_needed": "Serve una chiave di accesso valida.",
+  "link_preview_failed": "Impossibile mostrare l’anteprima del link: {why}",
   "linked_already": "Il server è già collegato; scollegalo prima.",
   "minute_range": "I minuti vanno da 0 a 59.",
   "model_name": "Il modello è un solo nome di al massimo 100 caratteri.",

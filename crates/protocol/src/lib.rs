@@ -1025,6 +1025,21 @@ pub struct NoteHistory {
     pub changes: Vec<NoteChange>,
 }
 
+/// What a link leads to, read by the server from the page's head when the person asks (`GET /api/link-preview?url=`):
+/// the page's own words about itself, plain text. Any part may be missing.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkPreview {
+    /// The address read, after any redirect it was sent on by.
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The site's name, as it gives it, or else its host.
+    pub site: String,
+}
+
 /// A note a bot keeps. With `bot` it is about that bot's work; without, about the person, for all their bots.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -1993,6 +2008,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<NewNote>();
     generator.subschema_for::<EditNote>();
     generator.subschema_for::<NoteHistory>();
+    generator.subschema_for::<LinkPreview>();
     generator.subschema_for::<DoctorReport>();
     generator.subschema_for::<DoctorRepair>();
     generator.subschema_for::<PersonRules>();

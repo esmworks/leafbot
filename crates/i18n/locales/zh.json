@@ -35,6 +35,7 @@
   "internal": "服务器出了点问题。",
   "interval_range": "间隔为 {min} 分钟到一周。",
   "key_needed": "需要有效的访问密钥。",
+  "link_preview_failed": "无法预览该链接：{why}",
   "linked_already": "服务器已关联；请先取消关联。",
   "minute_range": "分钟为 0 到 59。",
   "model_name": "模型是一个最多 100 个字符的名称。",

@@ -39,6 +39,9 @@ start.
 - A note a bot read from a page keeps the page; each week it is read again with no AI, and when it changed where the
   note reads it, the person is asked whether the note still holds, with the lines that went and came. Only a bot
   that may read pages without asking keeps one.
+- A message's menu previews its links (up to three): the server reads the page's head and the chat shows its site,
+  title and description. A link is never read by itself.
+- A message the server refused while the app was not connected shows the server's reason instead of waiting.
 
 ## 0.21.0 — 2026-12-12
 

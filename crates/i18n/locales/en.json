@@ -40,6 +40,7 @@
   "internal": "Something went wrong on the server.",
   "interval_range": "An interval is {min} minutes to a week.",
   "key_needed": "A valid access key is needed.",
+  "link_preview_failed": "The link cannot be previewed: {why}",
   "linked_already": "The server is linked already; unlink it first.",
   "minute_range": "The minute is 0 to 59.",
   "model_name": "The model is one name of at most 100 characters.",

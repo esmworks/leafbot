@@ -18,6 +18,15 @@ const HOPS: usize = 5;
 
 /// The text at `url`, read for `owner`; a page's words without its markup. Gives why there is none.
 pub async fn read(app: &App, owner: &str, url: &str) -> Result<String, String> {
+    let (kind, text, _) = read_raw(app, owner, url, BODY_MAX).await?;
+    let html = kind.contains("html") || (kind.is_empty() && text.trim_start().starts_with('<'));
+    let text = if html { page_text(&text) } else { text };
+    Ok(text.chars().take(TEXT_MAX).collect())
+}
+
+/// The body at `url` as it came, at most `max` bytes, with its content type in lower case and the address it came from
+/// after any redirect; text only, through the same guards as [`read`].
+pub async fn read_raw(app: &App, owner: &str, url: &str, max: usize) -> Result<(String, String, String), String> {
     let private = crate::connections::private_allowed(app, owner);
     let client = app.connections.outbound.client(private);
     let mut url = reqwest::Url::parse(url.trim()).map_err(|_| "The address is not one that can be read.".to_owned())?;
@@ -40,15 +49,12 @@ pub async fn read(app: &App, owner: &str, url: &str) -> Result<String, String> {
         let mut body = Vec::new();
         while let Some(chunk) = resp.chunk().await.map_err(outbound::why)? {
             body.extend_from_slice(&chunk);
-            if body.len() >= BODY_MAX {
-                body.truncate(BODY_MAX);
+            if body.len() >= max {
+                body.truncate(max);
                 break;
             }
         }
-        let text = String::from_utf8_lossy(&body).into_owned();
-        let html = kind.contains("html") || (kind.is_empty() && text.trim_start().starts_with('<'));
-        let text = if html { page_text(&text) } else { text };
-        return Ok(text.chars().take(TEXT_MAX).collect());
+        return Ok((kind, String::from_utf8_lossy(&body).into_owned(), url.to_string()));
     }
     Err("The address sent the request on too many times.".to_owned())
 }
@@ -111,7 +117,7 @@ pub fn page_text(html: &str) -> String {
 }
 
 /// The entities a page commonly has, written out.
-fn entities(text: &str) -> String {
+pub(crate) fn entities(text: &str) -> String {
     if !text.contains('&') {
         return text.to_owned();
     }

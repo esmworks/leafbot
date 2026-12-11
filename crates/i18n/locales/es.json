@@ -35,6 +35,7 @@
   "internal": "Algo salió mal en el servidor.",
   "interval_range": "Un intervalo va de {min} minutos a una semana.",
   "key_needed": "Se necesita una clave de acceso válida.",
+  "link_preview_failed": "No se puede previsualizar el enlace: {why}",
   "linked_already": "El servidor ya está vinculado; desvincúlalo primero.",
   "minute_range": "El minuto va de 0 a 59.",
   "model_name": "El modelo es un solo nombre de como máximo 100 caracteres.",

@@ -35,6 +35,7 @@
   "internal": "Coś poszło nie tak na serwerze.",
   "interval_range": "Odstęp to od {min} min do tygodnia.",
   "key_needed": "Potrzebny jest prawidłowy klucz dostępu.",
+  "link_preview_failed": "Nie można wyświetlić podglądu linku: {why}",
   "linked_already": "Serwer jest już połączony; najpierw go odłącz.",
   "minute_range": "Minuta to 0–59.",
   "model_name": "Model to jedna nazwa o długości do 100 znaków.",
