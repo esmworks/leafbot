@@ -1,0 +1,17 @@
+{
+  "keys_ask_create": "{{site}} chce dodać twój klucz bezpieczeństwa na komputerze bota {{bot}}.",
+  "keys_ask_get": "{{site}} chce zalogować się twoim kluczem bezpieczeństwa na komputerze bota {{bot}}.",
+  "keys_ask_hint": "Zezwól tylko wtedy, gdy ty lub bot logujecie się teraz do tej strony.",
+  "keys_cancel": "Anuluj",
+  "keys_deny": "Nie zezwalaj",
+  "keys_failed": "Żądanie klucza bezpieczeństwa od {{site}} nie powiodło się: {{why}}",
+  "keys_more": "Kolejne oczekujące żądania: {{count}}",
+  "keys_ok": "Kontynuuj",
+  "keys_pin": "Wpisz PIN swojego klucza bezpieczeństwa.",
+  "keys_pin_label": "PIN",
+  "keys_pin_tries": "Błędny PIN. Pozostało prób: {{tries}}.",
+  "keys_pin_wrong": "Błędny PIN. Spróbuj ponownie.",
+  "keys_title": "Klucz bezpieczeństwa",
+  "keys_touch": "Podłącz klucz bezpieczeństwa i dotknij go.",
+  "keys_use": "Użyj klucza"
+}

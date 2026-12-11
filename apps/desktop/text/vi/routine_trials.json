@@ -1,0 +1,22 @@
+{
+  "routine_health_cost": "Đã chi: {{cost}}",
+  "routine_health_cost_more": "Đã chi: ít nhất {{cost}} (chưa biết giá của một mô hình)",
+  "routine_settings_report_only": "Chỉ báo cho tôi",
+  "routine_settings_report_only_hint": "Bot của nó chỉ xem và báo cáo: bước nào sẽ thay đổi gì đó đều bị từ chối.",
+  "routine_trial_advice": "Gợi ý",
+  "routine_trial_advise": "Gợi ý cải thiện",
+  "routine_trial_advising": "Đang đọc các lần chạy gần nhất…",
+  "routine_trial_close": "Đóng",
+  "routine_trial_failed": "Lần chạy thử không hoàn tất: {{why}}",
+  "routine_trial_hint": "Hướng dẫn được chạy một lần mà không làm gì thật: mỗi bước sẽ thay đổi gì đó chỉ được ghi lại. Không có lần chạy nào được lưu.",
+  "routine_trial_keep": "Có thể giữ nguyên hướng dẫn.",
+  "routine_trial_looked": "Đã xem: {{what}}",
+  "routine_trial_no_changes": "Nó sẽ không thay đổi gì.",
+  "routine_trial_open_chat": "Mở cuộc trò chuyện của nó",
+  "routine_trial_rehearse": "Chạy thử",
+  "routine_trial_rehearsed": "Chạy thử",
+  "routine_trial_rehearsing": "Đang chạy thử…",
+  "routine_trial_take": "Dùng hướng dẫn này",
+  "routine_trial_taken": "Gợi ý đã nằm trong hướng dẫn; hãy lưu để giữ lại.",
+  "routine_trial_would": "Sẽ: {{what}}"
+}

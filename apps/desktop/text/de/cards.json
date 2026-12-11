@@ -6,6 +6,8 @@
   "cards_other": "Eine andere Antwort schreiben",
   "cards_other_placeholder": "Schreibe deine Antwort",
   "cards_refusal_words": "nein abbrechen überspringen ablehnen",
+  "cards_review": "Prüfer: {{note}}",
+  "cards_reviewer": "Prüfer",
   "cards_save_file": "{{name}} herunterladen",
   "cards_secret_given": "Geheime Antwort gegeben",
   "cards_secret_pending": "Schreibe die Antwort in das Feld unten; sie wird nicht als Nachricht gespeichert.",

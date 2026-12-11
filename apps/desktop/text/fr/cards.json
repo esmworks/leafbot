@@ -6,6 +6,8 @@
   "cards_other": "Écrire une autre réponse",
   "cards_other_placeholder": "Écrivez votre réponse",
   "cards_refusal_words": "non annuler ignorer refuser passer",
+  "cards_review": "Relecteur : {{note}}",
+  "cards_reviewer": "Relecteur",
   "cards_save_file": "Télécharger {{name}}",
   "cards_secret_given": "Réponse secrète fournie",
   "cards_secret_pending": "Écrivez la réponse dans le champ ci-dessous ; elle n’est pas enregistrée comme message.",

@@ -3,6 +3,7 @@
   "plan_meter_label": "Forfait Claude : {{percent}} % utilisé ({{window}})",
   "plan_meter_none": "Limite atteinte",
   "plan_meter_resets": "Réinitialisation {{time}}",
+  "plan_meter_seen": "Dernier signe de vie {{time}}",
   "plan_meter_seven_day": "Hebdomadaire",
   "plan_meter_seven_day_opus": "Hebdomadaire, Opus",
   "plan_meter_seven_day_sonnet": "Hebdomadaire, Sonnet",

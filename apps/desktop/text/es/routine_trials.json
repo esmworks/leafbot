@@ -1,0 +1,22 @@
+{
+  "routine_health_cost": "Gastado: {{cost}}",
+  "routine_health_cost_more": "Gastado: al menos {{cost}} (no se conoce el precio de un modelo)",
+  "routine_settings_report_only": "Solo avisarme",
+  "routine_settings_report_only_hint": "Su bot solo mira e informa: se rechaza un paso que cambiaría algo.",
+  "routine_trial_advice": "Sugerencia",
+  "routine_trial_advise": "Sugerir mejoras",
+  "routine_trial_advising": "Leyendo las últimas ejecuciones…",
+  "routine_trial_close": "Cerrar",
+  "routine_trial_failed": "La prueba no terminó: {{why}}",
+  "routine_trial_hint": "Las instrucciones se ejecutaron una vez sin hacer nada: cada paso que habría cambiado algo solo se anotó. No se registró ninguna ejecución.",
+  "routine_trial_keep": "Las instrucciones pueden quedarse como están.",
+  "routine_trial_looked": "Miró: {{what}}",
+  "routine_trial_no_changes": "No cambiaría nada.",
+  "routine_trial_open_chat": "Abrir su chat",
+  "routine_trial_rehearse": "Ensayar",
+  "routine_trial_rehearsed": "Ensayo",
+  "routine_trial_rehearsing": "Ensayando…",
+  "routine_trial_take": "Usar estas instrucciones",
+  "routine_trial_taken": "La sugerencia está en las instrucciones; guarda para conservarla.",
+  "routine_trial_would": "Haría: {{what}}"
+}

@@ -6,6 +6,8 @@
   "cards_other": "Написать другой ответ",
   "cards_other_placeholder": "Напишите ответ",
   "cards_refusal_words": "нет отмена отменить пропустить отклонить",
+  "cards_review": "Проверяющий: {{note}}",
+  "cards_reviewer": "Проверяющий",
   "cards_save_file": "Скачать {{name}}",
   "cards_secret_given": "Секретный ответ дан",
   "cards_secret_pending": "Напишите ответ в поле ниже; он не сохраняется как сообщение.",

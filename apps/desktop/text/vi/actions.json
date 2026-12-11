@@ -5,6 +5,7 @@
   "actions_delete": "Xóa",
   "actions_delete_title": "Xóa tin nhắn",
   "actions_delete_words": "Xóa tin nhắn này khỏi cuộc trò chuyện? Những gì bot đã đọc được vẫn ở lại với bot.",
+  "actions_edit_waiting": "Sửa trước khi bot đọc",
   "actions_failed": "Không thành công: {{error}}",
   "actions_fork": "Tạo cuộc trò chuyện mới từ đây",
   "actions_go_pinned": "Đến tin nhắn đã ghim: {{text}}",

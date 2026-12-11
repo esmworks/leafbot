@@ -16,6 +16,7 @@
   "group_delete_words": "Usunąć rozmowę i wszystkie jej wiadomości dla wszystkich? Tego nie można cofnąć.",
   "group_delete_yes": "Skasuj",
   "group_edit_members": "Edytuj członków",
+  "group_everyone_word": "everyone",
   "group_heading_edit": "Członkowie rozmowy grupowej",
   "group_leave": "Opuść rozmowę",
   "group_leave_words": "Jeśli opuścisz tę rozmowę grupową, nie będziesz jej już widzieć. Właściciel może dodać Cię ponownie.",
@@ -28,9 +29,12 @@
   "group_new": "Nowa rozmowa grupowa",
   "group_no_people": "Na serwerze nie ma nikogo innego; osoby dodasz w Ustawienia > Osoby. Możesz też założyć grupę tylko z botami.",
   "group_owner": "właściciel",
+  "group_panel_hint": "Napisz @Nazwa, a odpowie ten bot, @everyone, a odpowiedzą wszystkie boty. Jeśli nikogo nie wskażesz, odpowiadają tylko boty, które mają coś do powiedzenia; boty mogą też pytać się nawzajem przez @Nazwa.",
   "group_people": "Osoby",
   "group_people_hint": "Widzą rozmowę i piszą w niej; nie mogą dodawać ani usuwać botów.",
   "group_readonly": "Członków zmienia tylko osoba, która rozpoczęła rozmowę.",
   "group_save": "Zapisz",
-  "group_section_title": "Rozmowy grupowe"
+  "group_section_hint": "Rozmawiaj w jednej rozmowie z wybranymi botami; one też się nawzajem słyszą.",
+  "group_section_title": "Rozmowy grupowe",
+  "group_start_over_words": "Boty nie czytają już tego, co powiedziano przed tym miejscem, i zaczynają jak na nowym spotkaniu. Wiadomości zostają tutaj."
 }

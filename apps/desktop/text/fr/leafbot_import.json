@@ -1,0 +1,14 @@
+{
+  "import_failed": "L’importation n’a pas abouti",
+  "import_file_kind": "Sauvegarde Leaf Bot",
+  "import_hint": "Apporte sur ce serveur une sauvegarde de l’ancienne app Leaf Bot : bots, conversations, notes, compétences, routines, tâches, apps, tables et tableaux de bord. Créez la sauvegarde dans Réglages › Importer et sauvegarder de cette app. Les routines arrivent désactivées ; ce qui ne peut pas être repris est listé à la fin de l’importation.",
+  "import_no_file": "Aucune sauvegarde choisie",
+  "import_owner_only": "Seul le propriétaire du serveur importe une sauvegarde Leaf Bot.",
+  "import_password": "Mot de passe de la sauvegarde",
+  "import_pick": "Choisir une sauvegarde…",
+  "import_pick_failed": "Le fichier n’a pas pu être choisi : {{why}}",
+  "import_report": "Ce qu’a fait l’importation",
+  "import_start": "Importer",
+  "import_title": "Importer depuis Leaf Bot",
+  "import_working": "Envoi de la sauvegarde et importation ; cela peut prendre du temps pour une grosse sauvegarde."
+}

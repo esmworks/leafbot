@@ -1,0 +1,12 @@
+{
+  "settings_voice_model": "Model suara ke teks",
+  "settings_voice_model_hint": "Mengubah apa yang Anda dikte menjadi teks, dan membaca pesan suara untuk bot. Tulis penyedia dan model, seperti openai/gpt-4o-mini-transcribe, openai/whisper-1, atau custom/<model> untuk layanan yang kompatibel dengan OpenAI. Rekaman dikirim ke penyedia itu dengan kunci Anda. Kosong berarti mati.",
+  "settings_voice_model_placeholder": "penyedia/model, kosong berarti mati",
+  "settings_voice_title": "Suara",
+  "voice_dictate": "Dikte",
+  "voice_failed": "Rekaman gagal: {{why}}",
+  "voice_mic_denied": "Leaf Bot tidak bisa memakai mikrofon. Izinkan di Pengaturan Sistem > Privasi & Keamanan > Mikrofon, lalu coba lagi.",
+  "voice_note": "Pesan suara",
+  "voice_nothing_heard": "Tidak ada kata yang terdengar di rekaman.",
+  "voice_too_big": "Rekaman lebih besar dari {{mb}} MB."
+}

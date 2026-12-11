@@ -1,0 +1,16 @@
+{
+  "defaults_advisor": "Modèle conseiller (autres fournisseurs)",
+  "defaults_advisor_hint": "Les bots d’autres fournisseurs disposent d’un outil qui interroge ce modèle quand ils sont bloqués, trois fois au plus par tour, avec la clé du propriétaire du bot. Ses jetons sont facturés à ses propres tarifs.",
+  "defaults_claude_advisor": "Modèle conseiller (bots Claude)",
+  "defaults_claude_advisor_hint": "Un bot Claude sur une autre famille de modèles peut consulter ce modèle pendant son travail. Il est facturé à ses propres tarifs.",
+  "defaults_fallback": "Modèle de secours",
+  "defaults_fallback_hint": "Quand le compte ou le modèle d’un bot ne peut pas répondre (limite d’utilisation, panne), ce tour-là s’exécute sur ce modèle au lieu d’attendre, avec la clé du propriétaire du bot pour ce fournisseur. Désactivé, le tour attend.",
+  "defaults_loading": "Chargement des modèles…",
+  "defaults_new_bots": "Nouveaux bots",
+  "defaults_new_bots_hint": "L’IA avec laquelle démarre un bot créé sans IA propre. Les bots existants gardent la leur ; le modèle de chaque bot peut toujours être changé sur sa propre page.",
+  "defaults_not_kept": "Le serveur n’a pas retenu ce choix ; il est peut-être plus ancien que cette app. Mettez le serveur à jour et réessayez.",
+  "defaults_off": "Désactivé",
+  "defaults_pick_model": "Choisir un modèle",
+  "defaults_server_default": "Défaut du serveur",
+  "defaults_title": "Valeurs par défaut"
+}

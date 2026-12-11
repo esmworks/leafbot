@@ -1,0 +1,14 @@
+{
+  "import_failed": "Nhập không thành công",
+  "import_file_kind": "Bản sao lưu Leaf Bot",
+  "import_hint": "Đưa bản sao lưu của ứng dụng Leaf Bot trước đây vào máy chủ này: bot, cuộc trò chuyện, ghi chú, kỹ năng, quy trình, nhiệm vụ, ứng dụng, bảng và bảng điều khiển. Hãy tạo bản sao lưu trong Cài đặt › Nhập và sao lưu của ứng dụng đó. Các quy trình được nhập ở trạng thái tắt; những gì không thể chuyển sang được liệt kê khi nhập xong.",
+  "import_no_file": "Chưa chọn bản sao lưu",
+  "import_owner_only": "Chỉ chủ sở hữu máy chủ mới nhập được bản sao lưu Leaf Bot.",
+  "import_password": "Mật khẩu của bản sao lưu",
+  "import_pick": "Chọn bản sao lưu…",
+  "import_pick_failed": "Không chọn được tệp: {{why}}",
+  "import_report": "Kết quả nhập",
+  "import_start": "Nhập",
+  "import_title": "Nhập từ Leaf Bot",
+  "import_working": "Đang gửi bản sao lưu và nhập; với bản lớn việc này có thể mất một lúc."
+}

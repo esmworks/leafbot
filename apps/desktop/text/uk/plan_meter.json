@@ -3,6 +3,7 @@
   "plan_meter_label": "План Claude: використано {{percent}}% ({{window}})",
   "plan_meter_none": "Ліміт вичерпано",
   "plan_meter_resets": "Скидання {{time}}",
+  "plan_meter_seen": "Востаннє чули {{time}}",
   "plan_meter_seven_day": "Тижневе",
   "plan_meter_seven_day_opus": "Тижневе, Opus",
   "plan_meter_seven_day_sonnet": "Тижневе, Sonnet",

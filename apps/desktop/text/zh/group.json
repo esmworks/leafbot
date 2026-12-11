@@ -10,6 +10,7 @@
   "group_delete_words": "为所有人删除这个会话及其全部消息？此操作无法撤销。",
   "group_delete_yes": "删除",
   "group_edit_members": "编辑成员",
+  "group_everyone_word": "everyone",
   "group_heading_edit": "群聊成员",
   "group_leave": "退出会话",
   "group_leave_words": "退出这个群聊后，你将无法再看到它。所有者可以再次添加你。",
@@ -22,9 +23,12 @@
   "group_new": "新建群聊",
   "group_no_people": "服务器上没有其他人；可以在设置 > 成员中添加。你也可以自己建一个只有机器人的群。",
   "group_owner": "所有者",
+  "group_panel_hint": "写 @名称 则该机器人回答，写 @everyone 则每个机器人都回答。不指定任何人时，只有有话可说的机器人会回答；机器人之间也可以用 @名称 互相提问。",
   "group_people": "成员",
   "group_people_hint": "他们能看到这个会话并在其中发言；他们不能添加或移除机器人。",
   "group_readonly": "只有发起会话的人可以更改成员。",
   "group_save": "保存",
-  "group_section_title": "群聊"
+  "group_section_hint": "在一次对话中与你选择的机器人交谈；它们也能听到彼此。",
+  "group_section_title": "群聊",
+  "group_start_over_words": "机器人将不再读取此处之前的内容，像开新会议一样开始。消息会保留在这里。"
 }

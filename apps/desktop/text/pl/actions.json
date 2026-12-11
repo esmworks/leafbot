@@ -5,6 +5,7 @@
   "actions_delete": "Skasuj",
   "actions_delete_title": "Usuń wiadomość",
   "actions_delete_words": "Skasować tę wiadomość z rozmowy? To, co bot już z niej przeczytał, zostaje u bota.",
+  "actions_edit_waiting": "Edytuj, zanim bot to przeczyta",
   "actions_failed": "Nie udało się: {{error}}",
   "actions_fork": "Utwórz nową rozmowę od tego miejsca",
   "actions_go_pinned": "Przejdź do przypiętej wiadomości: {{text}}",

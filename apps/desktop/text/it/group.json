@@ -12,6 +12,7 @@
   "group_delete_words": "Eliminare la conversazione e tutti i suoi messaggi per tutti? L’operazione non può essere annullata.",
   "group_delete_yes": "Elimina",
   "group_edit_members": "Modifica i membri",
+  "group_everyone_word": "everyone",
   "group_heading_edit": "Membri della conversazione di gruppo",
   "group_leave": "Esci dalla conversazione",
   "group_leave_words": "Se esci da questa conversazione di gruppo non potrai più vederla. Il proprietario può aggiungerti di nuovo.",
@@ -24,9 +25,12 @@
   "group_new": "Nuova conversazione di gruppo",
   "group_no_people": "Sul server non c’è nessun altro; le persone si aggiungono in Impostazioni > Persone. Puoi anche creare un gruppo con soli bot.",
   "group_owner": "proprietario",
+  "group_panel_hint": "Scrivi @Nome e risponde quel bot, @everyone e rispondono tutti i bot. Se non nomini nessuno, rispondono solo i bot che hanno qualcosa da dire; i bot possono anche chiedersi qualcosa con @Nome.",
   "group_people": "Persone",
   "group_people_hint": "Vedono la conversazione e vi scrivono; non possono aggiungere né rimuovere bot.",
   "group_readonly": "Solo chi ha avviato la conversazione ne modifica i membri.",
   "group_save": "Salva",
-  "group_section_title": "Conversazioni di gruppo"
+  "group_section_hint": "Parla con i bot che scegli in un’unica conversazione; si sentono anche tra loro.",
+  "group_section_title": "Conversazioni di gruppo",
+  "group_start_over_words": "I bot non leggono più ciò che è stato detto prima di questo punto e ricominciano come in una nuova riunione. I messaggi restano qui."
 }

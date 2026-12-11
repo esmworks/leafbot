@@ -6,6 +6,8 @@
   "cards_other": "Napisz inną odpowiedź",
   "cards_other_placeholder": "Napisz odpowiedź",
   "cards_refusal_words": "nie anuluj pomiń odrzuć",
+  "cards_review": "Recenzent: {{note}}",
+  "cards_reviewer": "Recenzent",
   "cards_save_file": "Pobierz {{name}}",
   "cards_secret_given": "Podano tajną odpowiedź",
   "cards_secret_pending": "Wpisz odpowiedź w polu poniżej; nie jest zapisywana jako wiadomość.",

@@ -10,6 +10,7 @@
   "group_delete_words": "Xóa cuộc trò chuyện và mọi tin nhắn của nó với tất cả mọi người? Không thể hoàn tác.",
   "group_delete_yes": "Xóa",
   "group_edit_members": "Sửa thành viên",
+  "group_everyone_word": "everyone",
   "group_heading_edit": "Thành viên cuộc trò chuyện nhóm",
   "group_leave": "Rời cuộc trò chuyện",
   "group_leave_words": "Nếu bạn rời cuộc trò chuyện nhóm này, bạn sẽ không còn thấy nó. Chủ sở hữu có thể thêm bạn lại.",
@@ -22,9 +23,12 @@
   "group_new": "Cuộc trò chuyện nhóm mới",
   "group_no_people": "Không còn ai khác trên máy chủ; có thể thêm người trong Cài đặt > Mọi người. Bạn cũng có thể tự tạo nhóm chỉ có bot.",
   "group_owner": "chủ sở hữu",
+  "group_panel_hint": "Viết @Tên để bot đó trả lời, @everyone để mọi bot trả lời. Không nêu ai thì chỉ những bot có điều muốn nói trả lời; các bot cũng có thể hỏi nhau bằng @Tên.",
   "group_people": "Mọi người",
   "group_people_hint": "Họ thấy cuộc trò chuyện và viết trong đó; họ không thể thêm hoặc xóa bot.",
   "group_readonly": "Chỉ người bắt đầu cuộc trò chuyện mới thay đổi được thành viên.",
   "group_save": "Lưu",
-  "group_section_title": "Cuộc trò chuyện nhóm"
+  "group_section_hint": "Trò chuyện với các bot bạn chọn trong một cuộc trò chuyện; chúng cũng nghe nhau.",
+  "group_section_title": "Cuộc trò chuyện nhóm",
+  "group_start_over_words": "Các bot không còn đọc những gì đã nói trước thời điểm này và bắt đầu như một cuộc họp mới. Các tin nhắn vẫn còn ở đây."
 }

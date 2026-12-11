@@ -1,0 +1,14 @@
+{
+  "chat_marks_a_bot": "бот",
+  "chat_marks_answered_by": "Відповідь від",
+  "chat_marks_between": "{{from}} і {{to}}",
+  "chat_marks_came_from": "Повідомлення від",
+  "chat_marks_close": "Закрити чат",
+  "chat_marks_routine_created": "Рутину створено",
+  "chat_marks_routine_deleted": "Рутину видалено",
+  "chat_marks_routine_stopped": "Рутину вимкнено після повторних збоїв",
+  "chat_marks_routine_updated": "Рутину оновлено",
+  "chat_marks_run_done": "Рутину виконано",
+  "chat_marks_run_going": "Рутина виконується",
+  "chat_marks_sent_to": "Повідомлення надіслано для"
+}

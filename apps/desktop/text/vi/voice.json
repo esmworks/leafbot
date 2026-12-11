@@ -1,0 +1,12 @@
+{
+  "settings_voice_model": "Mô hình chuyển giọng nói thành văn bản",
+  "settings_voice_model_hint": "Biến những gì bạn đọc cho máy ghi thành văn bản, và đọc tin nhắn thoại cho bot. Hãy viết một nhà cung cấp và một mô hình, như openai/gpt-4o-mini-transcribe, openai/whisper-1, hoặc custom/<model> cho bất kỳ dịch vụ nào tương thích OpenAI. Bản ghi âm được gửi đến nhà cung cấp đó bằng khóa của bạn. Để trống là tắt.",
+  "settings_voice_model_placeholder": "nhà-cung-cấp/mô-hình, để trống là tắt",
+  "settings_voice_title": "Giọng nói",
+  "voice_dictate": "Đọc chính tả",
+  "voice_failed": "Ghi âm thất bại: {{why}}",
+  "voice_mic_denied": "Leaf Bot không dùng được micrô. Hãy cho phép trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Micrô, rồi thử lại.",
+  "voice_note": "Tin nhắn thoại",
+  "voice_nothing_heard": "Không nghe thấy lời nào trong bản ghi âm.",
+  "voice_too_big": "Bản ghi âm lớn hơn {{mb}} MB."
+}

@@ -1,0 +1,16 @@
+{
+  "defaults_advisor": "Modelo asesor (otros proveedores)",
+  "defaults_advisor_hint": "Los bots de otros proveedores reciben una herramienta que consulta a este modelo cuando se atascan, como máximo tres veces por turno, con la clave del propietario del bot. Sus tokens se facturan a sus propias tarifas.",
+  "defaults_claude_advisor": "Modelo asesor (bots de Claude)",
+  "defaults_claude_advisor_hint": "Un bot de Claude con otra familia de modelos puede consultar a este modelo mientras trabaja. Se factura a sus propias tarifas.",
+  "defaults_fallback": "Modelo de reserva",
+  "defaults_fallback_hint": "Cuando la cuenta o el modelo de un bot no puede responder (un límite de uso, una caída), ese turno se ejecuta con este modelo en lugar de esperar, con la clave del propietario del bot para el proveedor. Desactivado, el turno espera.",
+  "defaults_loading": "Cargando modelos…",
+  "defaults_new_bots": "Bots nuevos",
+  "defaults_new_bots_hint": "La IA con la que empieza un bot creado sin una propia. Los bots que ya existen conservan la suya; el modelo de cada bot se puede seguir cambiando en su propia página.",
+  "defaults_not_kept": "El servidor no guardó esta elección; puede ser más antiguo que esta app. Actualiza el servidor e inténtalo de nuevo.",
+  "defaults_off": "Desactivado",
+  "defaults_pick_model": "Elige un modelo",
+  "defaults_server_default": "Predeterminado del servidor",
+  "defaults_title": "Valores predeterminados"
+}

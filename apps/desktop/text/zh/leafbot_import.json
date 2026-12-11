@@ -1,0 +1,14 @@
+{
+  "import_failed": "导入未能完成",
+  "import_file_kind": "Leaf Bot 备份",
+  "import_hint": "把早期 Leaf Bot 应用的备份导入此服务器：机器人、会话、笔记、技能、例程、任务、应用、表格和仪表板。请在该应用的“设置 › 导入和备份”中制作备份。例程导入后为关闭状态；无法导入的内容会在导入结束时列出。",
+  "import_no_file": "未选择备份",
+  "import_owner_only": "只有服务器所有者可以导入 Leaf Bot 备份。",
+  "import_password": "备份的密码",
+  "import_pick": "选择备份…",
+  "import_pick_failed": "无法选择文件：{{why}}",
+  "import_report": "导入结果",
+  "import_start": "导入",
+  "import_title": "从 Leaf Bot 导入",
+  "import_working": "正在发送并导入备份；备份较大时可能需要一段时间。"
+}

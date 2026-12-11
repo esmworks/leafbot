@@ -6,6 +6,8 @@
   "cards_other": "اكتب جوابًا آخر",
   "cards_other_placeholder": "اكتب جوابك",
   "cards_refusal_words": "لا إلغاء تخطي رفض",
+  "cards_review": "المراجع: {{note}}",
+  "cards_reviewer": "المراجع",
   "cards_save_file": "تنزيل {{name}}",
   "cards_secret_given": "أُعطي الجواب السري",
   "cards_secret_pending": "اكتب الجواب في الحقل أدناه؛ ولا يُحفظ رسالةً.",

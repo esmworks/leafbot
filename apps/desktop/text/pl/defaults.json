@@ -1,0 +1,16 @@
+{
+  "defaults_advisor": "Model doradczy (inni dostawcy)",
+  "defaults_advisor_hint": "Boty innych dostawców dostają narzędzie, które pyta ten model, gdy utkną, najwyżej trzy razy na turę, z kluczem właściciela bota. Jego tokeny są rozliczane według jego własnych stawek.",
+  "defaults_claude_advisor": "Model doradczy (boty Claude)",
+  "defaults_claude_advisor_hint": "Bot Claude z innej rodziny modeli może podczas pracy zasięgnąć rady tego modelu. Jest rozliczany według własnych stawek.",
+  "defaults_fallback": "Model zapasowy",
+  "defaults_fallback_hint": "Gdy konto lub model bota nie może odpowiedzieć (limit użycia, awaria), ta jedna tura działa na tym modelu zamiast czekać, z kluczem właściciela bota dla danego dostawcy. Gdy wyłączony, tura czeka.",
+  "defaults_loading": "Wczytuję modele…",
+  "defaults_new_bots": "Nowe boty",
+  "defaults_new_bots_hint": "AI, na którym startuje bot utworzony bez własnego. Istniejące boty zachowują swoje; model każdego bota można nadal zmienić na jego stronie.",
+  "defaults_not_kept": "Serwer nie zachował tego wyboru; może być starszy niż ta aplikacja. Zaktualizuj serwer i spróbuj ponownie.",
+  "defaults_off": "Wyłączony",
+  "defaults_pick_model": "Wybierz model",
+  "defaults_server_default": "Domyślny serwera",
+  "defaults_title": "Domyślne"
+}

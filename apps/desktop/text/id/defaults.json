@@ -1,0 +1,16 @@
+{
+  "defaults_advisor": "Model penasihat (penyedia lain)",
+  "defaults_advisor_hint": "Bot pada penyedia lain mendapat alat untuk bertanya kepada model ini saat mereka buntu, paling banyak tiga kali per giliran, dengan kunci pemilik bot. Token-nya ditagih sesuai tarifnya sendiri.",
+  "defaults_claude_advisor": "Model penasihat (bot Claude)",
+  "defaults_claude_advisor_hint": "Bot Claude pada keluarga model lain dapat berkonsultasi dengan model ini saat bekerja. Ditagih sesuai tarifnya sendiri.",
+  "defaults_fallback": "Model cadangan",
+  "defaults_fallback_hint": "Saat akun atau model sebuah bot tidak bisa menjawab (batas pemakaian, gangguan), giliran itu dijalankan di model ini alih-alih menunggu, dengan kunci pemilik bot untuk penyedianya. Jika mati, giliran menunggu.",
+  "defaults_loading": "Memuat model…",
+  "defaults_new_bots": "Bot baru",
+  "defaults_new_bots_hint": "AI yang dipakai bot baru yang dibuat tanpa AI sendiri. Bot yang sudah ada tetap memakai miliknya; model tiap bot tetap bisa diubah sendiri.",
+  "defaults_not_kept": "Server tidak menyimpan pilihan ini; mungkin versinya lebih lama dari aplikasi ini. Perbarui server lalu coba lagi.",
+  "defaults_off": "Mati",
+  "defaults_pick_model": "Pilih model",
+  "defaults_server_default": "Default server",
+  "defaults_title": "Default"
+}

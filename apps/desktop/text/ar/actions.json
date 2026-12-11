@@ -5,6 +5,7 @@
   "actions_delete": "حذف",
   "actions_delete_title": "حذف الرسالة",
   "actions_delete_words": "حذف هذه الرسالة من المحادثة؟ ما قرأه البوت منها يبقى مع البوت.",
+  "actions_edit_waiting": "عدّل قبل أن يقرأه البوت",
   "actions_failed": "فشل: {{error}}",
   "actions_fork": "إنشاء محادثة جديدة من هنا",
   "actions_go_pinned": "الانتقال إلى الرسالة المثبّتة: {{text}}",

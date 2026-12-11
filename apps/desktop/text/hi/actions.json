@@ -5,6 +5,7 @@
   "actions_delete": "हटाएँ",
   "actions_delete_title": "संदेश हटाएँ",
   "actions_delete_words": "यह संदेश बातचीत से हटाएँ? बॉट ने इससे जो पहले पढ़ लिया, वह बॉट के पास रहेगा।",
+  "actions_edit_waiting": "बॉट के पढ़ने से पहले बदलें",
   "actions_failed": "विफल: {{error}}",
   "actions_fork": "यहाँ से नई बातचीत बनाएँ",
   "actions_go_pinned": "पिन किए गए संदेश पर जाएँ: {{text}}",

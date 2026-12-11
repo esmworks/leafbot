@@ -6,6 +6,8 @@
   "cards_other": "Написати іншу відповідь",
   "cards_other_placeholder": "Напишіть відповідь",
   "cards_refusal_words": "ні скасувати пропустити відхилити",
+  "cards_review": "Рецензент: {{note}}",
+  "cards_reviewer": "Рецензент",
   "cards_save_file": "Завантажити {{name}}",
   "cards_secret_given": "Секретну відповідь надано",
   "cards_secret_pending": "Напишіть відповідь у полі нижче; вона не зберігається як повідомлення.",

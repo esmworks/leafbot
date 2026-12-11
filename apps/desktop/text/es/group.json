@@ -12,6 +12,7 @@
   "group_delete_words": "¿Eliminar el chat y todos sus mensajes para todos? Esto no se puede deshacer.",
   "group_delete_yes": "Eliminar",
   "group_edit_members": "Editar miembros",
+  "group_everyone_word": "everyone",
   "group_heading_edit": "Miembros del chat de grupo",
   "group_leave": "Salir del chat",
   "group_leave_words": "Si sales de este chat de grupo, ya no podrás verlo. El propietario puede volver a añadirte.",
@@ -24,9 +25,12 @@
   "group_new": "Nuevo chat de grupo",
   "group_no_people": "No hay nadie más en el servidor; puedes añadir personas en Ajustes > Personas. También puedes crear un grupo solo con bots.",
   "group_owner": "propietario",
+  "group_panel_hint": "Escribe @Nombre y ese bot responde, @everyone y responden todos los bots. Sin nombrar a nadie, responden solo los bots que tengan algo que decir; los bots también pueden preguntarse entre sí con @Nombre.",
   "group_people": "Personas",
   "group_people_hint": "Ven el chat y escriben en él; no pueden añadir ni quitar bots.",
   "group_readonly": "Solo quien inició el chat cambia sus miembros.",
   "group_save": "Guardar",
-  "group_section_title": "Chats de grupo"
+  "group_section_hint": "Habla con los bots que elijas en una sola conversación; ellos también se oyen entre sí.",
+  "group_section_title": "Chats de grupo",
+  "group_start_over_words": "Los bots dejan de leer lo dicho antes de este punto y empiezan como en una reunión nueva. Los mensajes se quedan aquí."
 }

@@ -6,6 +6,8 @@
   "cards_other": "Viết câu trả lời khác",
   "cards_other_placeholder": "Viết câu trả lời của bạn",
   "cards_refusal_words": "không hủy bỏ",
+  "cards_review": "Người kiểm tra: {{note}}",
+  "cards_reviewer": "Người kiểm tra",
   "cards_save_file": "Tải {{name}}",
   "cards_secret_given": "Đã nhập câu trả lời bí mật",
   "cards_secret_pending": "Hãy viết câu trả lời vào ô bên dưới; nó không được lưu thành tin nhắn.",

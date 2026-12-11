@@ -5,6 +5,7 @@
   "actions_delete": "Hapus",
   "actions_delete_title": "Hapus pesan",
   "actions_delete_words": "Hapus pesan ini dari obrolan? Apa yang sudah dibaca bot tetap ada di bot.",
+  "actions_edit_waiting": "Ubah sebelum bot membacanya",
   "actions_failed": "Gagal: {{error}}",
   "actions_fork": "Buat obrolan baru dari sini",
   "actions_go_pinned": "Buka pesan yang disematkan: {{text}}",

@@ -1,0 +1,22 @@
+{
+  "routine_health_cost": "花费：{{cost}}",
+  "routine_health_cost_more": "花费：至少 {{cost}}（某个模型的价格未知）",
+  "routine_settings_report_only": "只告诉我",
+  "routine_settings_report_only_hint": "它的机器人只查看并汇报：会更改内容的步骤会被拒绝。",
+  "routine_trial_advice": "建议",
+  "routine_trial_advise": "建议改进",
+  "routine_trial_advising": "正在读取最近的运行…",
+  "routine_trial_close": "关闭",
+  "routine_trial_failed": "试运行未完成：{{why}}",
+  "routine_trial_hint": "说明运行了一次，但什么也没有做：每个会更改内容的步骤都只是记录下来。没有记录任何运行。",
+  "routine_trial_keep": "说明可以保持原样。",
+  "routine_trial_looked": "查看了：{{what}}",
+  "routine_trial_no_changes": "它不会更改任何内容。",
+  "routine_trial_open_chat": "打开它的会话",
+  "routine_trial_rehearse": "预演",
+  "routine_trial_rehearsed": "预演",
+  "routine_trial_rehearsing": "正在预演…",
+  "routine_trial_take": "采用这些说明",
+  "routine_trial_taken": "建议已写入说明；保存后才会保留。",
+  "routine_trial_would": "将会：{{what}}"
+}

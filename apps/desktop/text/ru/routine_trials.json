@@ -1,0 +1,22 @@
+{
+  "routine_health_cost": "Потрачено: {{cost}}",
+  "routine_health_cost_more": "Потрачено: не меньше {{cost}} (цена модели неизвестна)",
+  "routine_settings_report_only": "Только сообщать",
+  "routine_settings_report_only_hint": "Её бот только смотрит и сообщает: шаг, который что-то изменил бы, отклоняется.",
+  "routine_trial_advice": "Предложение",
+  "routine_trial_advise": "Предложить улучшения",
+  "routine_trial_advising": "Чтение последних запусков…",
+  "routine_trial_close": "Закрыть",
+  "routine_trial_failed": "Проба не завершилась: {{why}}",
+  "routine_trial_hint": "Инструкции выполнились один раз без каких-либо действий: каждый шаг, который что-то изменил бы, был лишь записан. Запуск не записан.",
+  "routine_trial_keep": "Инструкции можно оставить как есть.",
+  "routine_trial_looked": "Просмотрено: {{what}}",
+  "routine_trial_no_changes": "Ничего не изменилось бы.",
+  "routine_trial_open_chat": "Открыть её чат",
+  "routine_trial_rehearse": "Репетиция",
+  "routine_trial_rehearsed": "Репетиция",
+  "routine_trial_rehearsing": "Репетиция…",
+  "routine_trial_take": "Использовать эти инструкции",
+  "routine_trial_taken": "Предложение внесено в инструкции; сохраните, чтобы оставить его.",
+  "routine_trial_would": "Сделал бы: {{what}}"
+}

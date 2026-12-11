@@ -5,6 +5,7 @@
   "actions_delete": "Löschen",
   "actions_delete_title": "Die Nachricht löschen",
   "actions_delete_words": "Diese Nachricht aus dem Chat löschen? Was der Bot davon schon gelesen hat, bleibt beim Bot.",
+  "actions_edit_waiting": "Bearbeiten, bevor der Bot es liest",
   "actions_failed": "Fehlgeschlagen: {{error}}",
   "actions_fork": "Ab hier einen neuen Chat abzweigen",
   "actions_go_pinned": "Zur angehefteten Nachricht: {{text}}",

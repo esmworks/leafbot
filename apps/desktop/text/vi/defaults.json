@@ -1,0 +1,16 @@
+{
+  "defaults_advisor": "Mô hình cố vấn (nhà cung cấp khác)",
+  "defaults_advisor_hint": "Bot của các nhà cung cấp khác có một công cụ hỏi mô hình này khi bị kẹt, tối đa ba lần mỗi lượt, bằng khóa của chủ bot. Token của nó được tính theo giá riêng.",
+  "defaults_claude_advisor": "Mô hình cố vấn (bot Claude)",
+  "defaults_claude_advisor_hint": "Một bot Claude chạy trên dòng mô hình khác có thể hỏi ý kiến mô hình này khi làm việc. Nó được tính theo giá riêng.",
+  "defaults_fallback": "Mô hình dự phòng",
+  "defaults_fallback_hint": "Khi tài khoản hoặc mô hình của bot không trả lời được (hết hạn mức, sự cố), riêng lượt đó chạy trên mô hình này thay vì chờ, bằng khóa của chủ bot cho nhà cung cấp. Khi tắt, lượt đó chờ.",
+  "defaults_loading": "Đang tải mô hình…",
+  "defaults_new_bots": "Bot mới",
+  "defaults_new_bots_hint": "AI mà một bot được tạo mà không có AI riêng sẽ bắt đầu với. Các bot đã có giữ nguyên AI của chúng; mô hình của từng bot vẫn có thể đổi ở trang riêng.",
+  "defaults_not_kept": "Máy chủ không lưu lựa chọn này; có thể nó cũ hơn ứng dụng. Hãy cập nhật máy chủ và thử lại.",
+  "defaults_off": "Tắt",
+  "defaults_pick_model": "Chọn một mô hình",
+  "defaults_server_default": "Mặc định của máy chủ",
+  "defaults_title": "Mặc định"
+}

@@ -1,0 +1,12 @@
+{
+  "settings_voice_model": "نموذج تحويل الكلام إلى نص",
+  "settings_voice_model_hint": "يحوّل ما تمليه إلى نص، ويقرأ الملاحظات الصوتية للبوت. اكتب مزوّدًا ونموذجًا، مثل openai/gpt-4o-mini-transcribe أو openai/whisper-1 أو custom/<model> لأي خدمة متوافقة مع OpenAI. يُرسل التسجيل إلى ذلك المزوّد بمفتاحك. وإن تُرك فارغًا فهو متوقف.",
+  "settings_voice_model_placeholder": "provider/model، الفراغ يعني متوقف",
+  "settings_voice_title": "الصوت",
+  "voice_dictate": "إملاء",
+  "voice_failed": "فشل التسجيل: {{why}}",
+  "voice_mic_denied": "لا يستطيع Leaf Bot استخدام الميكروفون. اسمح به من إعدادات النظام > الخصوصية والأمان > الميكروفون، ثم حاول مرة أخرى.",
+  "voice_note": "ملاحظة صوتية",
+  "voice_nothing_heard": "لم تُسمع أي كلمات في التسجيل.",
+  "voice_too_big": "التسجيل أكبر من {{mb}} ميغابايت."
+}

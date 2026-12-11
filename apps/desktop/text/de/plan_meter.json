@@ -3,6 +3,7 @@
   "plan_meter_label": "Claude-Tarif: {{percent}} % genutzt ({{window}})",
   "plan_meter_none": "Limit erreicht",
   "plan_meter_resets": "Wird zurückgesetzt {{time}}",
+  "plan_meter_seen": "Zuletzt gehört {{time}}",
   "plan_meter_seven_day": "Wöchentlich",
   "plan_meter_seven_day_opus": "Wöchentlich, Opus",
   "plan_meter_seven_day_sonnet": "Wöchentlich, Sonnet",
