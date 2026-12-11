@@ -169,6 +169,16 @@ async fn bots_read_open_and_change_tasks_and_a_task_opened_from_a_task_waits() {
     let first = tasks(&s, None).await.remove(0);
     assert_eq!(first.created_by_bot.as_deref(), Some(row.bot.id.as_str()));
     let first = settled(&s, &first.id).await;
+    // The chat that asked is told what came of it, in a turn of its bot.
+    let mut told = vec![];
+    for _ in 0..300 {
+        told = sqlx::query_scalar::<_, String>("SELECT text FROM messages WHERE chat = ? AND author_kind = 'bot'").bind(&chat).fetch_all(&s.app.hub.read).await.unwrap();
+        if told.iter().any(|t| t.contains("Task #1 \"Bak\"")) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(told.iter().any(|t| t.contains("Task #1 \"Bak\"") && t.contains("is done")), "{told:?}");
 
     // From the task's own chat, a new task for a bot waits for the person.
     let task_chat = first.chat.clone().unwrap();
@@ -207,7 +217,9 @@ async fn a_task_is_deleted_only_when_the_person_presses_delete() {
     // the card can be answered.
     s.app.hub.start_turn(&row).await.unwrap();
 
-    let (failed, said) = call(&chat, "task_create", json!({ "title": "Bak", "description": "Haftalık rapor", "bot": row.bot.name })).await;
+    // Opened from another chat, which is told what came of it, so this one's turn is left alone.
+    let asking = s.app.hub.create_bot(&row.owner, &protocol::CreateBot { name: "Ada".into(), ..Default::default() }, "script").await.unwrap().chat.id;
+    let (failed, said) = call(&asking, "task_create", json!({ "title": "Bak", "description": "Haftalık rapor", "bot": row.bot.name })).await;
     assert!(!failed && said.contains("started"), "{said}");
     let first = tasks(&s, None).await.remove(0);
     let first = settled(&s, &first.id).await;

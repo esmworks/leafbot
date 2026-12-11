@@ -947,6 +947,10 @@ async fn task_create(app: &App, caller: &Caller, args: &Value) -> anyhow::Result
     };
     let start = may_start(app, caller).await;
     let task = crate::tasks::create(app, &caller.person, &new, Some(&caller.bot), start).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    // The bot that asked hears what came of it in the chat it asked from.
+    if bot.is_some() && !crate::tasks::is_task_chat(app, &caller.chat).await {
+        crate::tasks::asked_from(app, &task.id, &caller.chat).await?;
+    }
     Ok(match (&bot, task.status) {
         (Some(b), protocol::TaskStatus::InProgress) => format!("Opened task #{} and started {} on it.", task.number, b.name),
         (Some(b), _) => format!("Opened task #{} for {}; it waits for the person to start it.", task.number, b.name),
