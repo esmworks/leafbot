@@ -549,6 +549,9 @@ pub struct Parser {
     /// What each model call of this turn used, by the call's message id: the CLI can repeat a message, with its
     /// usage, once for each of its blocks.
     spent: std::collections::HashMap<String, ModelUsage>,
+    /// The title each sub-agent call of this turn was given, by the call's id, so its row can show what the
+    /// sub-agent does now and go back to its own title when the call ends.
+    agents: std::collections::HashMap<String, String>,
 }
 
 impl Parser {
@@ -556,6 +559,7 @@ impl Parser {
         self.turns += 1;
         self.stop_requested = false;
         self.spent.clear();
+        self.agents.clear();
         self.refused = None;
         self.named = None;
         self.retry_told = false;
@@ -572,7 +576,20 @@ impl Parser {
         let top_level = v.get("parent_tool_use_id").is_none_or(Value::is_null);
         match v.get("type").and_then(Value::as_str).unwrap_or("") {
             "stream_event" if top_level => self.stream_event(v.get("event").unwrap_or(&Value::Null)),
-            "user" if top_level => tool_results(&v),
+            "user" if top_level => {
+                let ended = tool_results(&v);
+                // A sub-agent's call ends under its own title, not the last step its agent took.
+                let mut out = vec![];
+                for o in &ended {
+                    if let Output::Event(Event::ToolEnded { id, .. }) = o
+                        && let Some(title) = self.agents.remove(id)
+                    {
+                        out.push(Output::Event(Event::ToolTitled { id: id.clone(), title }));
+                    }
+                }
+                out.extend(ended);
+                out
+            }
             // A sub-agent's calls cost the turn too.
             "assistant" => {
                 if let Some(kind) = v.get("error").and_then(Value::as_str).and_then(named_trouble) {
@@ -580,8 +597,18 @@ impl Parser {
                 }
                 let mut out = self.spending(v.get("message").unwrap_or(&Value::Null));
                 if top_level {
-                    out.extend(tool_titles(&v));
+                    let titles = tool_titles(&v);
+                    for (id, title) in agent_calls(&v, &titles) {
+                        self.agents.insert(id, title);
+                    }
+                    out.extend(titles);
                     out.extend(skill_loads(&v));
+                } else if let Some(parent) = v.get("parent_tool_use_id").and_then(Value::as_str)
+                    && let Some(own) = self.agents.get(parent)
+                    && let Some(step) = agent_step(&v)
+                {
+                    // The sub-agent works out of sight; its call's row says what it does now.
+                    out.push(Output::Event(Event::ToolTitled { id: parent.to_owned(), title: format!("{own} · {step}") }));
                 }
                 out
             }
@@ -801,6 +828,50 @@ fn tool_titles(v: &Value) -> Vec<Output> {
             Some(Output::Event(Event::ToolTitled { id: id.into(), title: title.into() }))
         })
         .collect()
+}
+
+/// The sub-agent calls of a finished message with the titles `titles` gave them (or the agent's kind).
+fn agent_calls(v: &Value, titles: &[Output]) -> Vec<(String, String)> {
+    let Some(blocks) = v.pointer("/message/content").and_then(Value::as_array) else { return vec![] };
+    blocks
+        .iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("tool_use") && matches!(b.get("name").and_then(Value::as_str), Some("Task" | "Agent")))
+        .filter_map(|b| {
+            let id = b["id"].as_str().filter(|i| !i.is_empty())?;
+            let titled = titles.iter().find_map(|o| match o {
+                Output::Event(Event::ToolTitled { id: t, title }) if t == id => Some(title.clone()),
+                _ => None,
+            });
+            let title = titled.or_else(|| b.pointer("/input/subagent_type").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| "Task".into());
+            Some((id.to_owned(), title))
+        })
+        .collect()
+}
+
+/// What a sub-agent's message does, in a few words: the last tool call's own description, or the tool and what it
+/// works on (a file's name, a pattern, an address).
+fn agent_step(v: &Value) -> Option<String> {
+    let blocks = v.pointer("/message/content").and_then(Value::as_array)?;
+    let call = blocks.iter().rev().find(|b| b.get("type").and_then(Value::as_str) == Some("tool_use"))?;
+    let input = call.get("input").unwrap_or(&Value::Null);
+    if let Some(d) = input.get("description").and_then(Value::as_str).map(str::trim).filter(|d| !d.is_empty()) {
+        return Some(cut_step(d));
+    }
+    let name = call.get("name").and_then(Value::as_str).unwrap_or("tool");
+    let on = ["file_path", "path", "pattern", "url", "query", "command"]
+        .iter()
+        .find_map(|k| input.get(*k).and_then(Value::as_str))
+        .map(|s| if s.contains('/') && !s.contains(' ') { s.rsplit('/').find(|p| !p.is_empty()).unwrap_or(s).to_owned() } else { s.to_owned() });
+    Some(cut_step(&match on {
+        Some(on) => format!("{name} {on}"),
+        None => name.to_owned(),
+    }))
+}
+
+/// A step's words on one short line.
+fn cut_step(s: &str) -> String {
+    let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() > 60 { format!("{}…", line.chars().take(59).collect::<String>()) } else { line }
 }
 
 /// The skills the model's tool calls load: the Skill tool by name, a `SKILL.md` read or shown by a command.
@@ -1233,6 +1304,38 @@ mod tests {
             })
             .collect();
         assert_eq!(loads, [("pdf".to_owned(), None), ("xlsx".to_owned(), Some("/w/.claude/skills/xlsx/SKILL.md".to_owned()))]);
+    }
+
+    #[test]
+    fn a_sub_agents_steps_show_on_its_call_until_it_ends() {
+        let mut parser = Parser::default();
+        parser.begin_turn();
+        let titles = |out: Vec<Output>| -> Vec<(String, String)> {
+            out.into_iter()
+                .filter_map(|o| match o {
+                    Output::Event(Event::ToolTitled { id, title }) => Some((id, title)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let line = |v: Value| v.to_string();
+        let called = line(json!({ "type": "assistant", "parent_tool_use_id": null, "message": { "id": "m1", "content": [
+            { "type": "tool_use", "id": "t1", "name": "Task", "input": { "description": "Look for the config", "subagent_type": "general-purpose" } },
+        ] } }));
+        assert_eq!(titles(parser.feed(&called)), [("t1".to_owned(), "Look for the config".to_owned())]);
+        let step = |id: &str, call: Value| line(json!({ "type": "assistant", "parent_tool_use_id": "t1", "message": { "id": id, "content": [call] } }));
+        let read = step("m2", json!({ "type": "tool_use", "id": "s1", "name": "Read", "input": { "file_path": "/w/app/config.toml" } }));
+        assert_eq!(titles(parser.feed(&read)), [("t1".to_owned(), "Look for the config · Read config.toml".to_owned())]);
+        let ran = step("m3", json!({ "type": "tool_use", "id": "s2", "name": "Bash", "input": { "command": "ls", "description": "Listing the folder" } }));
+        assert_eq!(titles(parser.feed(&ran)), [("t1".to_owned(), "Look for the config · Listing the folder".to_owned())]);
+        // Words of the sub-agent, with no call, change nothing; nor does a step of a call not known.
+        let said = line(json!({ "type": "assistant", "parent_tool_use_id": "t1", "message": { "id": "m4", "content": [{ "type": "text", "text": "Found it." }] } }));
+        assert!(titles(parser.feed(&said)).is_empty());
+        let stray = line(json!({ "type": "assistant", "parent_tool_use_id": "t9", "message": { "id": "m5", "content": [{ "type": "tool_use", "id": "s3", "name": "Read", "input": {} }] } }));
+        assert!(titles(parser.feed(&stray)).is_empty());
+        let ended = line(json!({ "type": "user", "parent_tool_use_id": null, "message": { "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "done" }] } }));
+        let out = parser.feed(&ended);
+        assert!(matches!(out.as_slice(), [Output::Event(Event::ToolTitled { title, .. }), Output::Event(Event::ToolEnded { .. })] if title == "Look for the config"));
     }
 
     #[test]
