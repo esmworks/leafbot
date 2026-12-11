@@ -70,5 +70,12 @@
   "outbox_edit": "Düzenle",
   "outbox_remove": "Kaldır",
   "outbox_composer_busy": "Önce yazdığını gönder ya da temizle, sonra gönderilmeyen mesajı düzenle.",
-  "main_attach_wait": "Biraz bekle: bir dosya hâlâ yükleniyor."
+  "main_attach_wait": "Biraz bekle: bir dosya hâlâ yükleniyor.",
+  "selection_label": "Seçili metin için eylemler",
+  "selection_shown": "“{{text}}”",
+  "selection_quote": "Alıntıla",
+  "selection_explain": "Açıkla",
+  "selection_copy": "Kopyala",
+  "selection_close": "Kapat",
+  "selection_explain_prompt": "Seçtiğim bu metni açıkla."
 }

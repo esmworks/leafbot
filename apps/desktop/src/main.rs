@@ -38,6 +38,7 @@ mod browser_profiles;
 mod table_copy;
 mod outbox;
 mod early_upload;
+mod selection_bar;
 mod whats_new;
 mod app_menu;
 mod tray_menu;
@@ -390,6 +391,8 @@ struct Host {
     outbox: Vec<outbox::Unsent>,
     /// Attached files on their way to the server, or there (`early_upload`).
     uploads: std::collections::HashMap<u64, early_upload::Up>,
+    /// Text of the chat selected, for the bar over the composer (`selection_bar`).
+    selected: Option<String>,
     /// The page that makes a group chat or changes who is in one.
     group: group::Form,
     /// The `/` menu's highlighted line, and whether Escape closed it until the text changes.
@@ -577,6 +580,7 @@ impl Host {
             recent_chats: Vec::new(),
             outbox: Vec::new(),
             uploads: Default::default(),
+            selected: None,
             group: Default::default(),
             slash_pick: 0,
             slash_closed: false,
@@ -2435,7 +2439,8 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
             let body = shell::empty_chat(s, p, &chat).unwrap_or_else(|| {
                 s.with_transcript(&chat, |t| session_view::timeline_area(s, p, &chat, Some(t), Vec::new(), None))
                     .unwrap_or_else(|| session_view::timeline_area(s, p, &chat, None, Vec::new(), None))
-            });
+            })
+            .on_selection_change(selection_bar::follow);
             let column = col()
                 .key("chat")
                 .w_full()
@@ -2446,6 +2451,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .children(shell::paused_bar(s, p))
                 .children(shell::threads_bar(s, p))
                 .children(outbox::bar(s, p))
+                .children(selection_bar::bar(s, p))
                 .children(actions::reply_bar(s, p))
                 // A chat between two bots is read, not written in.
                 .child(chat_marks::pair_bar(s, p).unwrap_or_else(|| composer_dock(s, p)));

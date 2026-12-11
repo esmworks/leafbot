@@ -70,5 +70,12 @@
   "outbox_edit": "Edit",
   "outbox_remove": "Remove",
   "outbox_composer_busy": "Send or clear what you are writing first, then edit the message that did not go.",
-  "main_attach_wait": "Wait a moment: a file is still uploading."
+  "main_attach_wait": "Wait a moment: a file is still uploading.",
+  "selection_label": "Actions for selected text",
+  "selection_shown": "“{{text}}”",
+  "selection_quote": "Quote",
+  "selection_explain": "Explain",
+  "selection_copy": "Copy",
+  "selection_close": "Close",
+  "selection_explain_prompt": "Explain this selected text."
 }
