@@ -76,6 +76,15 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                     _ = crate::stopped(&mut stopping) => {}
                 }
             });
+            // The pages notes were read from are looked at again a week after their last look.
+            let pages = app.clone();
+            tokio::spawn(async move {
+                let mut stopping = pages.stopping.subscribe();
+                tokio::select! {
+                    _ = crate::note_sources::check_due(&pages) => {}
+                    _ = crate::stopped(&mut stopping) => {}
+                }
+            });
         }
     })
 }
