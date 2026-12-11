@@ -91,6 +91,7 @@ pub(crate) async fn on_event(app: &Arc<App>, msg: &ServerMsg) {
         ServerMsg::Message { message, .. } if matches!(message.author, Author::Bot { .. }) => {
             // Also for a chat the link has left (`!new` during a turn).
             app.chatapps.stop_typing(&message.chat);
+            crate::slack::answered(app, &message.chat, message.status == MessageStatus::Failed).await;
             if let Some(route) = route_of(app, &message.chat).await {
                 flush(app, route).await;
             }

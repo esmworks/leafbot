@@ -49,6 +49,8 @@ struct Fake {
     /// Bytes put at the upload address, and `files.completeUploadExternal`: the channel, the thread and the files.
     uploaded: Vec<usize>,
     shared: Vec<(String, Option<String>, String)>,
+    /// `reactions.add` and `reactions.remove`: "+name" or "-name" on a message's time.
+    reactions: Vec<(String, String)>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -87,6 +89,11 @@ fn answer(fake: Shared, method: String, headers: HeaderMap, form: HashMap<String
             if let Some(ts) = form.get("thread_ts") {
                 f.threaded.push((form["channel"].clone(), ts.clone(), form["text"].clone()));
             }
+            json!({ "ok": true })
+        }
+        "reactions.add" | "reactions.remove" => {
+            let sign = if method == "reactions.add" { "+" } else { "-" };
+            f.reactions.push((form["timestamp"].clone(), format!("{sign}{}", form["name"])));
             json!({ "ok": true })
         }
         "conversations.info" => json!({ "ok": true, "channel": { "name": "general", "is_mpim": false } }),
@@ -258,6 +265,15 @@ async fn the_paired_account_talks_to_the_bot_and_nobody_else_does() {
     fake.lock().unwrap().queue.push_back(dm("e5", "2.0", ME, MY_DM, "hello"));
     until_said(&fake, MY_DM, "You wrote: hello").await;
     let chat = link(&s, &bot).await.unwrap().chat.unwrap();
+    // The message was marked as seen while the bot worked, and as answered after.
+    for _ in 0..100 {
+        if fake.lock().unwrap().reactions.len() >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let marks: Vec<String> = fake.lock().unwrap().reactions.iter().filter(|(ts, _)| ts == "2.0").map(|(_, m)| m.clone()).collect();
+    assert_eq!(marks, ["+eyes", "-eyes", "+white_check_mark"]);
     assert_ne!(chat, first, "the link writes into a chat of its own");
 
     // The same message sent again (Slack retries) starts no second turn, but is acknowledged; a stranger is not read.

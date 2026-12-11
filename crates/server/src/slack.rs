@@ -40,6 +40,32 @@ async fn call(app: &App, method: &str, token: &str, form: &[(&str, &str)]) -> Re
     })
 }
 
+/// Marks a Slack message a turn now answers with 👀, as a person sees their message was taken; the mark becomes ✅ or ❌
+/// when the answer comes. The app may lack the `reactions:write` permission, so the marks are a courtesy and their
+/// failure is only logged.
+pub(crate) async fn seen(app: &App, link: &Link, chat: &str, channel: &str, ts: &str) {
+    if link.kind != Kind::Slack {
+        return;
+    }
+    if let Err(e) = call(app, "reactions.add", &link.token, &[("channel", channel), ("timestamp", ts), ("name", "eyes")]).await {
+        tracing::debug!(bot = link.bot, "cannot mark a Slack message as seen: {e}");
+        return;
+    }
+    app.chatapps.reacted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.to_owned(), (channel.to_owned(), ts.to_owned()));
+}
+
+/// Turns the 👀 on the message `chat`'s turn answered into ✅, or ❌ when the turn failed.
+pub(crate) async fn answered(app: &App, chat: &str, failed: bool) {
+    let Some((channel, ts)) = app.chatapps.reacted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(chat) else { return };
+    let Some(route) = crate::chatapp_out::route_of(app, chat).await else { return };
+    let token = &route.link.token;
+    let _ = call(app, "reactions.remove", token, &[("channel", &channel), ("timestamp", &ts), ("name", "eyes")]).await;
+    let mark = if failed { "x" } else { "white_check_mark" };
+    if let Err(e) = call(app, "reactions.add", token, &[("channel", &channel), ("timestamp", &ts), ("name", mark)]).await {
+        tracing::debug!(bot = route.link.bot, "cannot mark a Slack message as answered: {e}");
+    }
+}
+
 /// Checks both tokens and names the bot user they belong to.
 pub(crate) async fn probe(app: &App, token: &str, app_token: &str) -> Result<Account, CallError> {
     let who = call(app, "auth.test", token, &[]).await?;

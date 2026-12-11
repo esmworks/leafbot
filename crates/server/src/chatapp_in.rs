@@ -83,8 +83,9 @@ pub(crate) async fn in_channel(app: &Arc<App>, link: &Link, heard: &Heard, place
         return Ok(());
     }
     let aside = where_said(kind, name.as_deref());
-    if let Err(crate::api::Failure(_, _, why)) = crate::api::deliver_with(app, &person, &chat, &nonce, text, files, None, Some(&aside)).await {
-        say(why).await;
+    match crate::api::deliver_with(app, &person, &chat, &nonce, text, files, None, Some(&aside)).await {
+        Ok(_) => crate::slack::seen(app, link, &chat.id, &heard.channel, &heard.id).await,
+        Err(crate::api::Failure(_, _, why)) => say(why).await,
     }
     Ok(())
 }

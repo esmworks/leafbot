@@ -83,6 +83,8 @@ pub struct ChatApps {
     apis: RwLock<HashMap<Kind, String>>,
     listeners: Mutex<HashMap<(String, Kind), AbortHandle>>,
     typing: Mutex<HashMap<String, AbortHandle>>,
+    /// Slack: by chat, the message (channel, time) a turn now answers, marked as seen until its answer comes.
+    pub(crate) reacted: Mutex<HashMap<String, (String, String)>>,
     /// Teams' sign-in keys of the Bot Framework and the tokens the server asked for.
     pub(crate) teams: crate::teams::Teams,
 }
@@ -615,8 +617,9 @@ pub(crate) async fn handle(app: &Arc<App>, bot: &str, kind: Kind, heard: &Heard)
     if text.is_empty() && files.is_empty() {
         return Ok(());
     }
-    if let Err(Failure(_, _, why)) = crate::api::deliver(app, &person, &chat, &nonce, text, files, None).await {
-        say(why, heard.channel.clone()).await;
+    match crate::api::deliver(app, &person, &chat, &nonce, text, files, None).await {
+        Ok(_) => crate::slack::seen(app, &link, &chat.id, &heard.channel, &heard.id).await,
+        Err(Failure(_, _, why)) => say(why, heard.channel.clone()).await,
     }
     Ok(())
 }
