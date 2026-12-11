@@ -25,6 +25,21 @@ use tokio::time::Instant;
 /// on a 1M window a long history would cost several dollars a turn before the bot does anything.
 const CONTEXT_LIMIT: u64 = 400_000;
 
+/// Minutes codezal keeps the provider's cache of a person's turn alive after it, so an answer within them reads the
+/// conversation from the cache rather than writing it all again. A turn nobody waits on (a routine's, a task's)
+/// keeps none: nobody answers it soon.
+pub const KEEP_WARM_MINUTES: u64 = 30;
+
+/// A `session/prompt` for `text`, asking codezal to keep the cache alive `keep` minutes after it; a codezal from
+/// before that ignores the ask.
+fn prompt_params(session: &str, text: &str, keep: u64) -> Value {
+    json!({
+        "sessionId": session,
+        "prompt": [{ "type": "text", "text": text }],
+        "_meta": { "codezal": { "keepCacheWarm": keep } },
+    })
+}
+
 /// Codezal's settings for a chat's home: the file is codezal's own `config.json`, which nothing else writes there.
 fn home_config() -> String {
     json!({ "compaction": { "limitTokens": CONTEXT_LIMIT } }).to_string()
@@ -161,6 +176,8 @@ pub struct Codezal {
     stream: Stream,
     /// The session's cost as codezal reports it: its total, so a turn's cost is the difference.
     spend: Spend,
+    /// The coming or last turn is a person's, whose cache is kept alive after it ([`KEEP_WARM_MINUTES`]).
+    person: bool,
 }
 
 impl Codezal {
@@ -179,7 +196,19 @@ impl Codezal {
             waiting: None,
             stream: Stream::default(),
             spend: Spend::default(),
+            person: false,
         }
+    }
+
+    /// Says whether the coming turn is a person's.
+    pub fn set_person(&mut self, person: bool) {
+        self.person = person;
+    }
+
+    /// How long the process may stay open with no turn: past the time its cache is kept alive after a person's
+    /// turn, which it does, and `idle` otherwise.
+    pub fn idle_close(&self, idle: Duration) -> Duration {
+        if self.person { idle.max(Duration::from_secs((KEEP_WARM_MINUTES + 1) * 60)) } else { idle }
     }
 
     pub fn is_open(&self) -> bool {
@@ -523,7 +552,8 @@ impl Codezal {
             return;
         };
         self.spend.prompt();
-        let id = self.request("session/prompt", json!({ "sessionId": session, "prompt": [{ "type": "text", "text": text }] }));
+        let keep = if self.person { KEEP_WARM_MINUTES } else { 0 };
+        let id = self.request("session/prompt", prompt_params(&session, text, keep));
         self.phase = Phase::Ready { prompt: Some(id) };
     }
 
@@ -638,6 +668,17 @@ mod tests {
         assert_eq!(meta["codezal"]["instructions"], "Be brief.");
         assert_eq!(meta["codezal"]["directTools"], json!(["mcp__openrustbot__*"]));
         assert!(session_meta(Some("  ".into()))["codezal"]["instructions"].is_null());
+    }
+
+    #[test]
+    fn only_a_persons_turn_keeps_its_cache_and_its_process_after_it() {
+        let mut c = Codezal::new(CodezalConfig::default(), ChatSetup::default(), Provider { id: "anthropic".into(), api_key: "k".into(), base_url: None });
+        let idle = Duration::from_secs(600);
+        assert_eq!(c.idle_close(idle), idle);
+        c.set_person(true);
+        assert_eq!(c.idle_close(idle), Duration::from_secs(31 * 60));
+        assert_eq!(prompt_params("s", "hi", 30)["_meta"]["codezal"]["keepCacheWarm"], 30);
+        assert_eq!(prompt_params("s", "hi", 0)["prompt"][0]["text"], "hi");
     }
 
     #[test]

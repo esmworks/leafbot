@@ -389,6 +389,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             if matches!(driver, Driver::Agent(_)) && !driver.is_open() {
                 driver.set_recap(recap(&app, &chat.id, person, HANDOFF_MESSAGES).await);
             }
+            driver.set_person(person);
             match start(&app, &chat, &mut driver, &text).await {
                 Ok(()) => {
                     running = true;
@@ -417,6 +418,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             }
         }
         app.runners.note_idle(&chat.id, !running && driver.is_open()).await;
+        // Codezal keeps a person's turn's cache alive for a while after it, and needs its process for that.
+        let idle_for = driver.idle_close(idle);
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(Command::Message(text)) => queue.push_back((text, Origin::Person)),
@@ -522,6 +525,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                             chat.session_started = false;
                             session_saved = false;
                             (driver, _key) = make_driver_with(&app, &chat, &Plan { account: on.clone(), ..Plan::default() }).await;
+                            driver.set_person(attempt.person);
                             let text = with_handoff(&app, &chat.id, attempt.person, &attempt.plain).await;
                             let key = match trouble {
                                 crate::turn_trouble::SessionTrouble::Lost => i18n::Key::SessionRenewedLost,
@@ -565,6 +569,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                             driver.close().await;
                             (driver, _key) = make_driver_with(&app, &with_session(&chat, started), &Plan { account: Some(next.clone()), ..Plan::default() }).await;
                             on = Some(next);
+                            driver.set_person(attempt.person);
                             match driver.start_turn(&text).await {
                                 Ok(()) => None,
                                 Err(e) => Some(Event::Ended(End::Failed(format!("{e:#}")))),
@@ -576,6 +581,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                             parked = Some(std::mem::replace(&mut driver, own));
                             _fallback_key = key;
                             fallback_row = Some(*row);
+                            driver.set_person(attempt.person);
                             match driver.start_turn(&text).await {
                                 Ok(()) => {
                                     crate::turn_trouble::say(&app, &chat, &line).await;
@@ -639,7 +645,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             _ = tokio::time::sleep_until(held.unwrap_or_else(tokio::time::Instant::now)), if held.is_some() => {
                 held = None;
             }
-            _ = tokio::time::sleep(idle), if !running && driver.is_open() => {
+            _ = tokio::time::sleep(idle_for), if !running && driver.is_open() => {
                 tracing::info!(chat = chat.id, "closing idle agent");
                 driver.close().await;
             }
