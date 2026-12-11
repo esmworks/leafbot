@@ -1254,6 +1254,12 @@ async fn a_routine_held_back_by_its_page_looks_again_a_little_later() {
     assert!(first.status == RunStatus::Skipped && first.reason.as_deref().unwrap().contains("It looks again at"), "{first:?}");
     let again = routine(&s, &r.id).await.next_run_at.unwrap();
     assert_eq!(again, now + 5 * 60_000);
+    // A second look that still finds the page lacking tells on the same line.
+    server::routines::tick(&s.app, again).await.unwrap();
+    let lines = runs(&s, &r.id).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let again = routine(&s, &r.id).await.next_run_at.unwrap();
+    assert_eq!(again, now + 10 * 60_000);
 
     // The page holds by the second look: the time runs then, and the schedule goes on to its next day.
     version.store(2, Ordering::SeqCst);

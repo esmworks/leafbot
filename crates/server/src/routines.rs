@@ -2082,6 +2082,24 @@ async fn spending_limit(app: &App, routine: &Routine) -> Option<String> {
     }
 }
 
+/// Writes what the latest look at the page found on the skipped line of the time it was first due.
+async fn record_look(app: &App, routine: &str, first: i64, reason: &str) -> anyhow::Result<()> {
+    let now = now_ms();
+    sqlx::query(
+        "INSERT INTO routine_runs (id, routine, slot, started_at, ended_at, status, reason) VALUES (?, ?, ?, ?, ?, 'skipped', ?)
+         ON CONFLICT (routine, slot) DO UPDATE SET reason = excluded.reason, ended_at = excluded.ended_at WHERE status = 'skipped'",
+    )
+    .bind(new_id())
+    .bind(routine)
+    .bind(first)
+    .bind(now)
+    .bind(now)
+    .bind(reason)
+    .execute(&mut *app.hub.writer().await)
+    .await?;
+    Ok(())
+}
+
 async fn record_skip(app: &App, routine: &str, slot: i64, reason: &str) -> anyhow::Result<()> {
     let now = now_ms();
     sqlx::query(
@@ -2116,6 +2134,7 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
         let tz = schedule::time_zone(&routine.timezone).ok();
         let regular = tz.as_ref().and_then(|tz| next_within(&routine.schedule, tz, now.max(slot), Some(first), routine.settings.ends_on.as_deref()));
         let mut again = None;
+        let mut by_check = false;
         let bot = app.hub.bot(&routine.bot).await?.map(|(_, b)| b);
         let outcome = if bot.as_ref().is_some_and(|b| b.archived == Some(true)) {
             record_skip(app, &routine.id, slot, "The bot is archived.").await.map(|_| false)
@@ -2155,6 +2174,7 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
                 None => match checked_before(app, &owner, &routine.settings).await {
                     None => None,
                     Some(why) => {
+                        by_check = true;
                         again = look_again(routine.settings.check_again_minutes, first, now, regular);
                         match (again, tz.as_ref()) {
                             (Some(at), Some(tz)) => {
@@ -2171,7 +2191,12 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
                 other => other,
             };
             if let Some(why) = held_back {
-                record_skip(app, &routine.id, slot, &why).await.map(|_| false)
+                if by_check && first != slot {
+                    // A later look tells on the line of the time it was due, rather than a line of its own each.
+                    record_look(app, &routine.id, first, &why).await.map(|_| false)
+                } else {
+                    record_skip(app, &routine.id, slot, &why).await.map(|_| false)
+                }
             } else {
             match start(app, &owner, &routine, with).await {
                 Ok(Started::Run(_)) => {

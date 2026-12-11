@@ -1,25 +1,21 @@
-//! What each routine's runs cost, for the usage report, and the report's turns as CSV. A run is not tied to its
-//! turns by id: a turn belongs to it when it started in the run's chat between the run's start and its end, which
-//! holds for a run in a chat of its own and, but for a person writing at that very time, in the bot's chat too.
+//! What each routine's runs cost, for the usage report, and the report's turns as CSV. Each turn's usage keeps the
+//! routine run it belonged to (`turn_usage.routine`, `run`), written when the turn ends, so the count holds however
+//! many of the routine's runs its history has kept.
 
 use crate::App;
 use protocol::RoutineUsage;
 use sqlx::Row;
 
-/// The routines whose runs started since `since`, the costliest first: of `only`'s routines, or everyone's.
+/// The routines whose turns used a model since `since`, the costliest first: of `only`'s, or everyone's.
 pub async fn by_routine(app: &App, only: Option<&str>, bot: Option<&str>, since: i64) -> anyhow::Result<Vec<RoutineUsage>> {
     let rows = sqlx::query(
-        "SELECT r.id, r.name, r.bot, COUNT(DISTINCT rr.id), COALESCE(SUM(u.cost_usd), 0),
-                COUNT(DISTINCT CASE WHEN u.turn IS NOT NULL AND u.cost_usd IS NULL THEN u.turn END)
-         FROM routine_runs rr
-         JOIN routines r ON r.id = rr.routine
-         LEFT JOIN turns t ON t.chat = COALESCE(rr.chat, r.chat) AND t.started_at >= rr.started_at AND t.started_at <= COALESCE(rr.ended_at, ?1)
-         LEFT JOIN turn_usage u ON u.turn = t.id
-         WHERE rr.started_at >= ?2 AND rr.status != 'skipped' AND (?3 IS NULL OR r.owner = ?3) AND (?4 IS NULL OR r.bot = ?4)
-         GROUP BY r.id
+        "SELECT u.routine, r.name, r.bot, COUNT(DISTINCT u.run), COALESCE(SUM(u.cost_usd), 0),
+                COUNT(DISTINCT CASE WHEN u.cost_usd IS NULL THEN u.turn END)
+         FROM turn_usage u JOIN routines r ON r.id = u.routine
+         WHERE u.routine IS NOT NULL AND u.at >= ?1 AND (?2 IS NULL OR u.person = ?2) AND (?3 IS NULL OR u.bot = ?3)
+         GROUP BY u.routine
          ORDER BY 5 DESC, 4 DESC, r.name",
     )
-    .bind(crate::now_ms())
     .bind(since)
     .bind(only)
     .bind(bot)
@@ -49,16 +45,11 @@ type Sums = ([i64; 4], f64, bool);
 pub async fn csv(app: &App, only: Option<&str>, bot: Option<&str>, since: i64, tz: &jiff::tz::TimeZone) -> anyhow::Result<String> {
     use crate::table_routes::{quoted, safe};
     let rows = sqlx::query(
-        "SELECT u.at, b.name,
-                (SELECT r.name FROM routine_runs rr JOIN routines r ON r.id = rr.routine
-                  WHERE COALESCE(rr.chat, r.chat) = t.chat AND t.started_at >= rr.started_at AND t.started_at <= COALESCE(rr.ended_at, ?1)
-                  ORDER BY rr.started_at DESC LIMIT 1),
-                u.model, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens, u.cost_usd
-         FROM turn_usage u JOIN turns t ON t.id = u.turn JOIN bots b ON b.id = u.bot
-         WHERE u.at >= ?2 AND (?3 IS NULL OR u.person = ?3) AND (?4 IS NULL OR u.bot = ?4)
+        "SELECT u.at, b.name, r.name, u.model, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens, u.cost_usd
+         FROM turn_usage u JOIN bots b ON b.id = u.bot LEFT JOIN routines r ON r.id = u.routine
+         WHERE u.at >= ?1 AND (?2 IS NULL OR u.person = ?2) AND (?3 IS NULL OR u.bot = ?3)
          ORDER BY u.at",
     )
-    .bind(crate::now_ms())
     .bind(since)
     .bind(only)
     .bind(bot)

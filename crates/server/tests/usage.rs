@@ -283,6 +283,13 @@ async fn a_routine_s_runs_are_counted_on_their_own_and_the_days_come_as_csv() {
     let used = &r.routines[0];
     assert_eq!((used.routine.as_str(), used.runs, used.unpriced), (routine.id.as_str(), 1, 0));
     assert!(close(used.cost_usd, 0.25), "only the run's turn, not the chat's other one: {used:?}");
+    // The routine's run history is cut to its latest runs; what its turns cost stays counted.
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(dir.path().join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("DELETE FROM routine_runs").execute(&mut conn).await.unwrap();
+    let r: UsageReport = get(&s, "/api/usage?days=7", None).await;
+    assert_eq!((r.routines.len(), r.routines[0].runs), (1, 1), "{r:?}");
+    assert!(close(r.routines[0].cost_usd, 0.25));
 
     let (status, csv) = call(&s, "GET", "/api/usage/csv?days=7", None, None).await;
     assert_eq!(status, 200, "{csv}");
