@@ -44,7 +44,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: DONE,
-            description: "Close a promise the person kept (or one that no longer stands), by the id promise_track gave.",
+            description: "Close a promise the person kept (or one that no longer stands), by the id promise_track or today_read gave.",
             input_schema: json!({ "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }),
         },
     ]

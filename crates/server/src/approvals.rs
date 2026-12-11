@@ -573,6 +573,7 @@ const READING_OWN: &[&str] = &[
     "advisor",
     "thread_list",
     "followup_list",
+    "today_read",
     "tasks_list",
     "show_status",
     "show_card",

@@ -41,7 +41,11 @@ async fn a_promise_is_kept_reminded_and_closed() {
     assert_eq!(s.http("POST", &format!("/api/promises/{}/done", open[0].id), None, &[]).await.0, 204);
     assert!(server::followups::list(&s.app, &row.owner, &row.bot.id).await.unwrap().is_empty());
     // Closed by the bot.
+    // A bot reads the day, with the ids it closes promises by from another chat.
+    let day = call("today_read", json!({})).await.unwrap();
+    assert!(day.contains(&format!("[{}]", open[1].id)) && day.contains("Mehmet"), "{day}");
     call("promise_done", json!({ "id": open[1].id })).await.unwrap();
+    assert!(call("today_read", json!({})).await.unwrap().contains("No open promises."));
     assert!(call("promise_done", json!({ "id": open[1].id })).await.is_err(), "closed already");
     let (_, body) = s.http("GET", "/api/promises", None, &[]).await;
     assert!(serde_json::from_str::<Promises>(&body).unwrap().promises.is_empty());
