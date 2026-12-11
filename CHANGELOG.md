@@ -5,6 +5,13 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Added
+
+- The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
+  face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
+
 ## 0.21.0 — 2026-12-12
 
 ### Added
