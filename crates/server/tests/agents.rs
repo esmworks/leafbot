@@ -27,8 +27,9 @@ while IFS= read -r line; do
       out '{"jsonrpc":"2.0","id":'$id',"result":{"configOptions":'"$OPTIONS"'}}' ;;
     *'"method":"session/prompt"'*)
       reply=merhaba
-      # A prompt asking to echo is answered with what the agent was sent.
-      case "$line" in *echo*) reply=$(printf '%s' "$line" | sed 's/.*"text":"\(.*\)"}\]}}$/\1/') ;; esac
+      # A prompt asking to echo is answered with what the agent was sent, past the bot's instructions: those end
+      # with its private line, which a reply may not carry.
+      case "$line" in *echo*) reply=$(printf '%s' "$line" | sed 's/.*"text":"\(.*\)"}\]}}$/\1/; s/.*<\/instructions>\\n\\n//') ;; esac
       out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"'"$reply"'"}}}}'
       out '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn","usage":{"inputTokens":1000,"outputTokens":5,"cachedReadTokens":600}}}' ;;
   esac
