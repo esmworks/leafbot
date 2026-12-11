@@ -1116,6 +1116,11 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             if let Some(account) = account_now(app, row) {
                 app.plan.refresh(app, &account);
             }
+            // A failure carries the agent's own words, which may hold a key it printed.
+            let end = match end {
+                End::Failed(why) => &End::Failed(engine::output::without_secrets(why)),
+                other => other,
+            };
             return Some(app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
                 tracing::error!(chat, "cannot save the end of a turn: {e:#}");
                 None

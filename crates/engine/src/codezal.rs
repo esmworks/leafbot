@@ -234,7 +234,7 @@ impl Codezal {
                     let Some(link) = self.link.take() else { continue };
                     let exit = link.exited().await;
                     self.phase = Phase::Ready { prompt: None };
-                    tracing::warn!(status = %exit.status, stderr = %exit.stderr.join("\n"), "codezal exited during a turn");
+                    tracing::warn!(status = %exit.status, stderr = %crate::output::logged(&exit.stderr), "codezal exited during a turn");
                     // A process that ends after it was told to stop has stopped as asked.
                     let end = if self.stop_requested { End::Stopped } else { End::Failed(exit.reason()) };
                     self.queue.push_back(Event::Ended(end));
@@ -462,7 +462,7 @@ impl Codezal {
     fn forget_exited(&mut self) {
         let Some(link) = self.link.as_mut() else { return };
         let Some(exit) = link.try_exited() else { return };
-        tracing::warn!(status = %exit.status, stderr = %exit.stderr.join("\n"), "codezal exited between turns; starting it again");
+        tracing::warn!(status = %exit.status, stderr = %crate::output::logged(&exit.stderr), "codezal exited between turns; starting it again");
         self.link = None;
         self.phase = Phase::Ready { prompt: None };
     }

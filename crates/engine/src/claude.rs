@@ -206,7 +206,7 @@ impl Claude {
                         }
                         continue;
                     }
-                    tracing::warn!(?status, stderr = %tail.join("\n"), "claude exited during a turn");
+                    tracing::warn!(?status, stderr = %crate::output::logged(&tail), "claude exited during a turn");
                     // A process that ends after it was told to stop has stopped as asked.
                     let end = if self.parser.stop_requested { End::Stopped } else { End::Failed(crate::output::stopped_unexpectedly(&tail)) };
                     self.queue.push_back(Event::Ended(end));
@@ -222,7 +222,7 @@ impl Claude {
         let Some(process) = self.process.as_mut() else { return };
         let Ok(Some(status)) = process.child.try_wait() else { return };
         let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
-        tracing::warn!(?status, stderr = %tail.join("\n"), "claude exited between turns; starting it again");
+        tracing::warn!(?status, stderr = %crate::output::logged(&tail), "claude exited between turns; starting it again");
         self.process = None;
     }
 

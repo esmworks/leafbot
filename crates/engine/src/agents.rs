@@ -354,7 +354,7 @@ impl Agent {
                     let Some(link) = self.link.take() else { continue };
                     let exit = link.exited().await;
                     self.phase = Phase::Ready { prompt: None };
-                    tracing::warn!(agent = self.spec.id, status = %exit.status, stderr = %exit.stderr.join("\n"), "agent exited during a turn");
+                    tracing::warn!(agent = self.spec.id, status = %exit.status, stderr = %crate::output::logged(&exit.stderr), "agent exited during a turn");
                     // A process that ends after it was told to stop has stopped as asked.
                     let end = if self.stop_requested { End::Stopped } else { End::Failed(exit.reason()) };
                     self.queue.push_back(Event::Ended(end));
@@ -677,7 +677,7 @@ impl Agent {
     fn forget_exited(&mut self) {
         let Some(link) = self.link.as_mut() else { return };
         let Some(exit) = link.try_exited() else { return };
-        tracing::warn!(agent = self.spec.id, status = %exit.status, stderr = %exit.stderr.join("\n"), "agent exited between turns; starting it again");
+        tracing::warn!(agent = self.spec.id, status = %exit.status, stderr = %crate::output::logged(&exit.stderr), "agent exited between turns; starting it again");
         self.link = None;
         self.phase = Phase::Ready { prompt: None };
     }

@@ -73,17 +73,33 @@ fn says_something(line: &str) -> bool {
     })
 }
 
+/// `text` with what looks like an API key, a bearer token or a `key=` value replaced by stars, line by line: for what
+/// an agent printed or failed with before it is shown or written to the log.
+pub fn without_secrets(text: &str) -> String {
+    text.split('\n').map(hide_secrets).collect::<Vec<_>>().join("\n")
+}
+
+/// An agent's last lines of error output, as they are written to the log.
+pub fn logged(lines: &[String]) -> String {
+    without_secrets(&lines.join("\n"))
+}
+
 /// `line` with what looks like an API key, a bearer token or a `key=` value replaced by stars.
 fn hide_secrets(line: &str) -> String {
     let mut words: Vec<String> = vec![];
     let mut hide_next = false;
     for word in line.split(' ') {
+        let lower = word.to_ascii_lowercase();
         if hide_next {
+            // `Authorization: Bearer <token>`: the scheme stays, the token after it is hidden.
+            if ["bearer", "basic", "token", "digest"].contains(&lower.as_str()) {
+                words.push(word.to_owned());
+                continue;
+            }
             hide_next = false;
             words.push("***".into());
             continue;
         }
-        let lower = word.to_ascii_lowercase();
         if lower == "bearer" || lower == "authorization:" {
             hide_next = true;
             words.push(word.to_owned());
@@ -159,5 +175,12 @@ mod tests {
         assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("\u{fffd}\u{fffd}bad"));
         assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("three"));
         assert_eq!(next_line(&mut reader, &mut buf).await, None);
+    }
+
+    #[test]
+    fn a_failure_or_a_log_line_never_carries_a_key() {
+        let said = without_secrets("Request failed: 401\nAuthorization: Bearer abc.def\nused sk-ant-api03-0123456789abcdef");
+        assert_eq!(said, "Request failed: 401\nAuthorization: Bearer ***\nused ***");
+        assert_eq!(logged(&lines(&["token=xyz123 rejected"])), "token=*** rejected");
     }
 }

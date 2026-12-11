@@ -303,7 +303,7 @@ impl Codex {
                     self.carried = None;
                     let status = tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await;
                     let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
-                    tracing::warn!(?status, stderr = %tail.join("\n"), "codex exited during a turn");
+                    tracing::warn!(?status, stderr = %crate::output::logged(&tail), "codex exited during a turn");
                     let reason = crate::output::stopped_unexpectedly(&tail);
                     self.queue.push_back(Event::Ended(if self.stop_requested { End::Stopped } else { End::Failed(reason) }));
                 }
@@ -778,7 +778,7 @@ impl Codex {
         let Some(process) = self.process.as_mut() else { return };
         let Ok(Some(status)) = process.child.try_wait() else { return };
         let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
-        tracing::warn!(?status, stderr = %tail.join("\n"), "codex exited between turns; starting it again");
+        tracing::warn!(?status, stderr = %crate::output::logged(&tail), "codex exited between turns; starting it again");
         self.process = None;
         self.phase = Phase::Ready { start: None };
         self.carried = None;
