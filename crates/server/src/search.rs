@@ -92,6 +92,8 @@ pub struct PersonHit {
     /// The first matched words as the message writes them.
     pub matched: Option<String>,
     pub created_at: i64,
+    /// The id of the file the hit is, when it is a file sent with the message.
+    pub file: Option<String>,
 }
 
 /// Messages of the chats `person` can see (the ones they own and the group chats they are in) that hold every word
@@ -120,7 +122,50 @@ pub async fn for_person(read: &SqlitePool, query: &str, person: &str, limit: i64
             message,
             author_kind,
             created_at,
+            file: None,
         })
+        .collect())
+}
+
+/// How many of the newest files sent in the person's chats a search of file names looks through.
+const FILES_LOOKED_AT: i64 = 2000;
+
+/// Files sent in the chats `person` can see whose name holds every word of `query` (each word may begin a longer
+/// one), the newest first.
+pub async fn files_for_person(read: &SqlitePool, query: &str, person: &str, limit: usize) -> anyhow::Result<Vec<PersonHit>> {
+    let words: Vec<String> = loose(query).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect();
+    if words.is_empty() {
+        return Ok(vec![]);
+    }
+    let rows: Vec<(String, String, String, Option<String>, Option<String>, i64)> = sqlx::query_as(
+        "SELECT m.chat, m.id, m.author_kind, json_extract(j.value, '$.id'), json_extract(j.value, '$.name'), m.created_at
+         FROM messages m JOIN chats c ON c.id = m.chat, json_each(m.parts) j
+         WHERE m.parts LIKE '%\"file\"%' AND json_extract(j.value, '$.kind') = 'file'
+           AND (c.owner = ? OR c.id IN (SELECT chat FROM group_chat_members WHERE person = ?))
+         ORDER BY m.created_at DESC LIMIT ?",
+    )
+    .bind(person)
+    .bind(person)
+    .bind(FILES_LOOKED_AT)
+    .fetch_all(read)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(chat, message, author_kind, id, name, created_at)| {
+            let (id, name) = (id.filter(|i| !i.is_empty())?, name?);
+            let folded = loose(&name);
+            let names: Vec<&str> = folded.split(|c: char| !c.is_alphanumeric()).collect();
+            words.iter().all(|w| names.iter().any(|n| n.starts_with(w.as_str()))).then_some(PersonHit {
+                chat,
+                message,
+                author_kind,
+                snippet: name,
+                matched: None,
+                created_at,
+                file: Some(id),
+            })
+        })
+        .take(limit)
         .collect())
 }
 

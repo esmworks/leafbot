@@ -4279,14 +4279,17 @@ public struct MessageHit: Codable, Sendable, Equatable {
     public var matched: String?
     /// Unix milliseconds.
     public var createdAt: Int64
+    /// A file sent with the message whose name holds the words, by its id; `snippet` is then its name.
+    public var file: String?
 
-    public init(chat: String, message: String, authorKind: String, snippet: String, matched: String? = nil, createdAt: Int64) {
+    public init(chat: String, message: String, authorKind: String, snippet: String, matched: String? = nil, createdAt: Int64, file: String? = nil) {
         self.chat = chat
         self.message = message
         self.authorKind = authorKind
         self.snippet = snippet
         self.matched = matched
         self.createdAt = createdAt
+        self.file = file
     }
 }
 

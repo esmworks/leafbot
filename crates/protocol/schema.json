@@ -6508,6 +6508,13 @@
           "type": "integer",
           "format": "int64",
           "description": "Unix milliseconds."
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A file sent with the message whose name holds the words, by its id; `snippet` is then its name."
         }
       },
       "required": [

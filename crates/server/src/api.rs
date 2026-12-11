@@ -2148,17 +2148,30 @@ struct SearchQuery {
 /// The most hits one search sends back.
 const SEARCH_MAX: i64 = 50;
 
+/// The most files a search gives besides its messages.
+const FILE_HITS: usize = 5;
+
 async fn search_messages(
     State(app): State<AppState>,
     axum::Extension(caller): axum::Extension<Caller>,
     axum::extract::Query(q): axum::extract::Query<SearchQuery>,
 ) -> Result<Json<protocol::MessageHits>, Failure> {
     let limit = q.limit.unwrap_or(20).clamp(1, SEARCH_MAX);
-    let hits = crate::search::for_person(&app.hub.read, &q.q, &caller.person.id, limit).await?;
+    let mut hits = crate::search::for_person(&app.hub.read, &q.q, &caller.person.id, limit).await?;
+    // Files sent in the chats, by name: a file is often remembered by its name rather than by what was said with it.
+    hits.extend(crate::search::files_for_person(&app.hub.read, &q.q, &caller.person.id, (limit as usize).min(FILE_HITS)).await?);
     Ok(Json(protocol::MessageHits {
         hits: hits
             .into_iter()
-            .map(|h| protocol::MessageHit { chat: h.chat, message: h.message, author_kind: h.author_kind, snippet: h.snippet, matched: h.matched, created_at: h.created_at })
+            .map(|h| protocol::MessageHit {
+                chat: h.chat,
+                message: h.message,
+                author_kind: h.author_kind,
+                snippet: h.snippet,
+                matched: h.matched,
+                created_at: h.created_at,
+                file: h.file,
+            })
             .collect(),
     }))
 }

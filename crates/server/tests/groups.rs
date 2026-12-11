@@ -412,6 +412,17 @@ async fn a_search_finds_words_in_the_chats_a_person_can_see_and_no_others() {
     assert!(search_as(&s, Some(BO), "kombi").await.hits.is_empty());
     // A query with no word finds nothing rather than failing.
     assert!(search_as(&s, None, "\" *").await.hits.is_empty());
+
+    // A file sent in a chat is found by its name, by the people who see that chat only.
+    let url = format!("http://127.0.0.1:{}/api/files?name=Teklif-%C4%B0zmir.pdf", s.addr.port());
+    let res = reqwest::Client::new().post(url).bearer_auth(KEY).header("Content-Type", "application/pdf").body("%PDF-1.4").send().await.unwrap();
+    let file = serde_json::from_str::<protocol::FileInfo>(&res.text().await.unwrap()).unwrap();
+    let send = json!({ "clientNonce": "n3", "text": "ek", "files": [file.id] }).to_string();
+    assert_eq!(s.http("POST", &format!("/api/chats/{own}/messages"), Some(&send), &[]).await.0, 200);
+    let found = search_as(&s, None, "izm tekl").await;
+    let hit = found.hits.iter().find(|h| h.file.is_some()).unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!((hit.file.as_deref(), hit.snippet.as_str(), hit.chat.as_str()), (Some(file.id.as_str()), "Teklif-İzmir.pdf", own.as_str()));
+    assert!(search_as(&s, Some(ADA), "teklif").await.hits.is_empty(), "not a chat Ada sees");
 }
 
 #[tokio::test]

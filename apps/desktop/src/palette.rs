@@ -30,6 +30,8 @@ pub(crate) enum Hit {
     Chat(String),
     /// A message the server found, and the words it found in it as written there.
     Message { chat: String, message: String, matched: Option<String> },
+    /// A file sent in a chat, found by its name: it opens as a press on it in the chat would.
+    File { id: String, name: String },
 }
 
 /// A row of the results: what it opens, its words and the line under them.
@@ -112,9 +114,12 @@ impl Host {
         // Found messages show only while they answer what is written now.
         if self.message_hits.0 == self.finder.text.trim() {
             out.extend(
+                // Files first: the server gives them after its messages, which could fill the rows.
                 self.message_hits
                     .1
                     .iter()
+                    .filter(|h| h.file.is_some())
+                    .chain(self.message_hits.1.iter().filter(|h| h.file.is_none()))
                     .filter_map(|h| {
                         let chat = self.store.chats().iter().find(|c| c.id == h.chat)?;
                         let place = match live(&chat.bot) {
@@ -122,8 +127,12 @@ impl Host {
                             Some(b) if chat.group.is_none() => b.name.clone(),
                             _ => chat.title.clone(),
                         };
+                        let hit = match &h.file {
+                            Some(id) => Hit::File { id: id.clone(), name: h.snippet.clone() },
+                            None => Hit::Message { chat: h.chat.clone(), message: h.message.clone(), matched: h.matched.clone() },
+                        };
                         Some(Found {
-                            hit: Hit::Message { chat: h.chat.clone(), message: h.message.clone(), matched: h.matched.clone() },
+                            hit,
                             title: h.snippet.clone(),
                             under: Some(place),
                         })
@@ -218,6 +227,7 @@ impl Host {
                 self.open_routine(Some(&id), &bot);
             }
             Hit::Chat(id) => self.select(&id),
+            Hit::File { id, name } => self.open_file(crate::file_preview::Source::Sent(id), name),
             Hit::Message { chat, message, matched } => {
                 // The chat's own Find opens on the words as the message writes them, at that message.
                 let words = matched.unwrap_or_else(|| self.finder.text.trim().to_owned());
@@ -270,6 +280,7 @@ fn lead(s: &Host, p: &Pal, hit: &Hit) -> El {
         Hit::Routine(_) => round(&shell::CLOCK),
         Hit::Chat(_) => round(&shell::MESSAGE_SQUARE_PLUS),
         Hit::Message { .. } => round(&shell::MESSAGE_SQUARE_TEXT),
+        Hit::File { .. } => round(&shell::FILE),
         Hit::Command(Command::NewBot) => round(&shell::PLUS),
         Hit::Command(Command::Shortcuts) => round(&shell::INFO),
         Hit::Command(Command::Light | Command::Dark) => round(&shell::SLIDERS),

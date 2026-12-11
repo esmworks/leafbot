@@ -3399,6 +3399,9 @@ pub struct MessageHit {
     pub matched: Option<String>,
     /// Unix milliseconds.
     pub created_at: i64,
+    /// A file sent with the message whose name holds the words, by its id; `snippet` is then its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 /// `GET /api/usage?days=7|30|90&bot=…`: what turns used and cost. The owner and the admins see the whole server
