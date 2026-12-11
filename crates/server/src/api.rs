@@ -2159,7 +2159,11 @@ async fn search_messages(
     let limit = q.limit.unwrap_or(20).clamp(1, SEARCH_MAX);
     let mut hits = crate::search::for_person(&app.hub.read, &q.q, &caller.person.id, limit).await?;
     // Files sent in the chats, by name: a file is often remembered by its name rather than by what was said with it.
-    hits.extend(crate::search::files_for_person(&app.hub.read, &q.q, &caller.person.id, (limit as usize).min(FILE_HITS)).await?);
+    // Files by name are an extra: when they cannot be read, the messages found still come back.
+    match crate::search::files_for_person(&app.hub.read, &q.q, &caller.person.id, (limit as usize).min(FILE_HITS)).await {
+        Ok(files) => hits.extend(files),
+        Err(e) => tracing::warn!("cannot search files by name: {e:#}"),
+    }
     Ok(Json(protocol::MessageHits {
         hits: hits
             .into_iter()
