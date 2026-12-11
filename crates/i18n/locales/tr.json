@@ -314,6 +314,7 @@
   "computer_reset_failed": "Bilgisayar sıfırlanamadı: {why}",
   "computer_bad_image": "{image} bir imaj adı değil.",
   "computer_off": "Bu botun bilgisayarı yok; botun sayfasından açabilirsiniz.",
+  "browser_screen_on_computer": "Bu bot bilgisayarının masaüstünde geziniyor; tarayıcısını görmek için bilgisayarı açın.",
   "computer_asleep": "Bilgisayar uykuda; önce uyandırın.",
   "computer_no_screen": "Bu bilgisayarın ekranı yok: sunucunun masaüstünden değil, sizin seçtiğiniz bir imajdan yapıldı.",
   "computer_open_screen": "Önce bilgisayarın ekranını açın.",

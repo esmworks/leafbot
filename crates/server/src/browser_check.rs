@@ -490,8 +490,8 @@ pub(crate) fn note(outcome: &Outcome, on_desktop: bool) -> Option<String> {
         "Ask the person to take control of your computer's screen in the app and pass it; your steps on the computer \
          wait while they have it. Go on when they hand it back."
     } else {
-        "Tell the person; you cannot pass it in this browser. With a computer turned on for you, the person could pass \
-         it on its screen."
+        "Ask the person to open your browser in the app, from your panel, and pass it there; your browser \
+         steps wait while they have it open. Go on when they close it."
     };
     let (status, text) = match outcome.now {
         Wall::Clear if outcome.was == Wall::Clear => return None,

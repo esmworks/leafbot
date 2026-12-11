@@ -314,6 +314,7 @@
   "computer_reset_failed": "The computer could not be reset: {why}",
   "computer_bad_image": "{image} is not an image name.",
   "computer_off": "This bot has no computer; turn one on in the bot's page.",
+  "browser_screen_on_computer": "This bot browses on its computer's desktop; open the computer to see its browser.",
   "computer_asleep": "The computer is asleep; wake it first.",
   "computer_no_screen": "This computer has no screen: it is made from an image of your choosing, not the server's desktop.",
   "computer_open_screen": "Open the computer's screen first.",

@@ -490,10 +490,27 @@ impl Api {
         &self,
         bot: &str,
         viewer: &str,
-        mut input: mpsc::UnboundedReceiver<Vec<u8>>,
-        mut on: impl FnMut(Screen<'_>) + Send,
+        input: mpsc::UnboundedReceiver<Vec<u8>>,
+        on: impl FnMut(Screen<'_>) + Send,
     ) -> anyhow::Result<()> {
-        let (mut tx, mut rx) = self.open_screen(bot, viewer).await?.split();
+        let ws = self.open_screen(bot, viewer).await?;
+        Self::show_screen(ws, input, on).await
+    }
+
+    /// Shows the bot's own browser on the server, for a bot whose computer shows no desktop, as [`Api::watch_screen`]
+    /// shows the computer's screen; while it is open its mouse and keyboard are this app's, and the bot's browser
+    /// steps wait.
+    pub async fn watch_browser(&self, bot: &str, input: mpsc::UnboundedReceiver<Vec<u8>>, on: impl FnMut(Screen<'_>) + Send) -> anyhow::Result<()> {
+        let endpoint = self.endpoint();
+        let base = endpoint.base.replacen("http", "ws", 1);
+        let mut req = format!("{base}{}", protocol::computer::browser_screen_path(bot)).into_client_request()?;
+        req.headers_mut().insert("Authorization", format!("Bearer {}", endpoint.key).parse()?);
+        let (ws, _) = tokio_tungstenite::connect_async(req).await?;
+        Self::show_screen(ws, input, on).await
+    }
+
+    async fn show_screen(ws: ScreenSocket, mut input: mpsc::UnboundedReceiver<Vec<u8>>, mut on: impl FnMut(Screen<'_>) + Send) -> anyhow::Result<()> {
+        let (mut tx, mut rx) = ws.split();
         let mut screen = rfb::Viewer::default();
         loop {
             tokio::select! {

@@ -63,6 +63,12 @@ pub fn screen_path(bot: &str) -> String {
     format!("/api/bots/{bot}/computer/screen")
 }
 
+/// The bot's own browser on the server as a live screen its owner uses, for a bot whose computer shows no desktop:
+/// RFB as on the computer's screen, with the mouse and keyboard always the owner's while it is open.
+pub fn browser_screen_path(bot: &str) -> String {
+    format!("/api/bots/{bot}/browser/screen")
+}
+
 /// A viewer's id as the server takes it.
 pub fn valid_viewer(viewer: &str) -> bool {
     (8..=64).contains(&viewer.len()) && viewer.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')

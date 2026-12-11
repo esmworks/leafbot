@@ -69,6 +69,8 @@ struct Link {
     local_pointer: Cell<bool>,
     /// The pointer's picture as this Mac's pointer, once the computer sent one.
     pointer: Arc<Mutex<Option<rune::Cursor>>>,
+    /// The screen is the bot's own browser on the server, not its computer's (see [`Desk::browser`]).
+    browser: bool,
 }
 
 impl Drop for Link {
@@ -85,6 +87,10 @@ pub struct Desk {
     viewer: String,
     /// The bot whose screen fills the window.
     pub full: Option<String>,
+    /// What fills the window is the bot's own browser on the server, for a bot whose computer shows no desktop
+    /// (where the server runs no computers): while it is open its mouse and keyboard are this window's, and the
+    /// bot's browser steps wait until it is closed.
+    pub browser: bool,
     /// Opened from the view while it is drawn, so a card shown starts its screen without waiting for a change.
     link: RefCell<Option<Link>>,
     /// A wake or a change of control is on its way.
@@ -113,6 +119,7 @@ impl Default for Desk {
         Desk {
             viewer: format!("desk-{}-{nanos:x}", std::process::id()),
             full: None,
+            browser: false,
             link: RefCell::new(None),
             pending: false,
             took: None,
@@ -190,12 +197,15 @@ impl Host {
     /// Opens the bot's screen unless it is open, once its computer is on. Called while drawing, so the card shows its
     /// screen without waiting for a change.
     fn watch_screen(&self, bot: &str) {
-        if !screen_on(&state_of(self, bot)) {
+        let browser = self.desk.browser && self.desk.full.as_deref() == Some(bot);
+        if !browser && !screen_on(&state_of(self, bot)) {
             return;
         }
         let mut slot = self.desk.link.borrow_mut();
-        if let Some(link) = slot.as_ref().filter(|l| l.bot == bot) {
-            self.ask_pointer(link);
+        if let Some(link) = slot.as_ref().filter(|l| l.bot == bot && l.browser == browser) {
+            if !browser {
+                self.ask_pointer(link);
+            }
             return;
         }
         let (Some(rt), Some(waker)) = (&self.runtime, self.waker.clone()) else { return };
@@ -212,16 +222,15 @@ impl Host {
         };
         let task = rt.spawn(async move {
             let live = tell.clone();
-            let done = api
-                .watch_screen(&bot_id, &viewer, rx, move |screen| match screen {
-                    Screen::Live => live(LinkState::Live),
-                    Screen::Frame(frame) => drawn.set(frame.width, frame.height, frame.rgba.clone()),
-                    Screen::Pointer(shape) => {
-                        *shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pointer_cursor(&shape));
-                        redraw();
-                    }
-                })
-                .await;
+            let on = move |screen: Screen<'_>| match screen {
+                Screen::Live => live(LinkState::Live),
+                Screen::Frame(frame) => drawn.set(frame.width, frame.height, frame.rgba.clone()),
+                Screen::Pointer(shape) => {
+                    *shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pointer_cursor(&shape));
+                    redraw();
+                }
+            };
+            let done = if browser { api.watch_browser(&bot_id, rx, on).await } else { api.watch_screen(&bot_id, &viewer, rx, on).await };
             if let Err(e) = done {
                 eprintln!("the computer's screen closed: {e:#}");
             }
@@ -236,6 +245,7 @@ impl Host {
             task: Some(task),
             local_pointer: Cell::new(false),
             pointer,
+            browser,
         });
     }
 
@@ -259,7 +269,9 @@ impl Host {
     pub(crate) fn desk_sync(&mut self) {
         let wanted = self.desk_wanted();
         let drop_it = self.desk.link.borrow().as_ref().is_some_and(|l| {
-            Some(l.bot.as_str()) != wanted.as_deref() || (l.state == LinkState::Lost && !screen_on(&state_of(self, &l.bot)))
+            Some(l.bot.as_str()) != wanted.as_deref()
+                || l.browser != self.desk.browser
+                || (!l.browser && l.state == LinkState::Lost && !screen_on(&state_of(self, &l.bot)))
         });
         if drop_it {
             *self.desk.link.borrow_mut() = None;
@@ -283,7 +295,10 @@ impl Host {
     pub(crate) fn screen_link(&mut self, id: u64, state: LinkState) {
         let mut check = None;
         if let Some(link) = self.desk.link.borrow_mut().as_mut().filter(|l| l.id == id) {
-            if state == LinkState::Lost {
+            if state == LinkState::Lost && link.browser {
+                // The browser was let go (held too long, or the server stopped): there is no computer to ask after.
+                link.state = LinkState::Lost;
+            } else if state == LinkState::Lost {
                 // A screen also drops when its computer goes to sleep, and the word of that on the live feed can come
                 // late or not at all, so the server is asked how the computer is before the drop is shown. One that
                 // was live shows as connecting meanwhile: it is opened again if the computer still runs.
@@ -336,6 +351,14 @@ impl Host {
 
     pub(crate) fn open_computer(&mut self, bot: &str) {
         self.desk.full = Some(bot.to_owned());
+        self.desk.browser = false;
+        self.desk_sync();
+    }
+
+    /// Opens the bot's own browser on the server filling the window, its mouse and keyboard this window's.
+    fn open_browser(&mut self, bot: &str) {
+        self.desk.full = Some(bot.to_owned());
+        self.desk.browser = true;
         self.desk_sync();
     }
 
@@ -345,6 +368,7 @@ impl Host {
             self.control(&bot, false);
         }
         self.desk.full = None;
+        self.desk.browser = false;
         self.desk.buttons = 0;
         self.desk_sync();
     }
@@ -385,6 +409,9 @@ impl Host {
     }
 
     fn in_control(&self) -> bool {
+        if self.desk.full.is_some() && self.desk.browser {
+            return true;
+        }
         self.desk.full.as_deref().is_some_and(|bot| state_of(self, bot).controller.as_deref() == Some(self.desk.viewer.as_str()))
     }
 
@@ -412,6 +439,9 @@ pub fn card(s: &Host, p: &Pal, bot: &Bot) -> Option<El> {
     if s.desk.asked.get().is_none_or(|at| at.elapsed() >= ASK_AGAIN_AFTER) {
         s.desk.asked.set(Some(std::time::Instant::now()));
         s.load_computer_status(String::new());
+    }
+    if s.desk.available.get() == Some(false) {
+        return browser_card(p, bot);
     }
     if s.desk.available.get() != Some(true) {
         return None;
@@ -502,6 +532,50 @@ pub fn card(s: &Host, p: &Pal, bot: &Bot) -> Option<El> {
     )
 }
 
+fn browses(s: &Host, bot: &str) -> bool {
+    s.store.bots().iter().any(|b| b.id == bot && b.browser == Some(true))
+}
+
+/// Where the server runs no computers, the bot browses in a browser of its own on the server that nobody sees: the
+/// card opens it filling the window, where the person sees it and uses it, as when a page asks for a person.
+fn browser_card(p: &Pal, bot: &Bot) -> Option<El> {
+    if bot.browser != Some(true) {
+        return None;
+    }
+    let open = bot.id.clone();
+    Some(
+        col()
+            .key("computer")
+            .w_full()
+            .gap(10.0)
+            .child(row().key("computer-head").w_full().h(32.0).center_y().child(text(t!("browser_title")).font(rune::TextStyle::new(14.0, 600.0)).color(p.text)))
+            .child(
+                row()
+                    .key("browser-card")
+                    .role("button")
+                    .label(t!("browser_open"))
+                    .w_full()
+                    .px(16.0)
+                    .py(12.0)
+                    .gap(12.0)
+                    .center_y()
+                    .radius(16.0)
+                    .fill(shell::soft(p))
+                    .hover(p.layer2)
+                    .child(
+                        col()
+                            .key("browser-words")
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .child(text(t!("browser_open")).font(rune::TextStyle::new(14.0, 500.0)).color(p.text).truncate())
+                            .child(text(t!("browser_hint")).font(rune::TextStyle::new(13.0, 400.0)).color(p.muted).wrap()),
+                    )
+                    .child(icon(&MONITOR, 18.0).color(p.muted))
+                    .on_press(move |s: &mut Host| s.open_browser(&open)),
+            ),
+    )
+}
+
 // ---- The full screen -----------------------------------------------------------------------------------------------
 
 /// The bot's computer filling the window, while it is open.
@@ -527,7 +601,9 @@ pub fn full_screen(s: &Host, p: &Pal, window: (f32, f32)) -> Option<El> {
         .child(icon(&MINIMIZE, 16.0).color(rune::Color::WHITE))
         .child(text(t!("computer_collapse")).font(type_::LABEL).color(rune::Color::WHITE))
         .on_press(|s: &mut Host| s.close_computer());
-    let body = if screen_on(&c) {
+    let body = if s.desk.browser {
+        browser_stage(s, &light, &bot_id, window)
+    } else if screen_on(&c) {
         screen_stage(s, &light, &bot_id, &c, mine, window)
     } else {
         let (glyph, hint) = match c.status {
@@ -549,6 +625,11 @@ pub fn full_screen(s: &Host, p: &Pal, window: (f32, f32)) -> Option<El> {
             }))
             .children((c.status == ComputerPhase::Off).then(|| {
                 button(p, "wake", t!("computer_wake"), Variant::Submit, None, !s.desk.pending).on_press(move |s: &mut Host| s.wake_computer(&wake))
+            }))
+            // A computer with no desktop leaves the bot's browser on the server, where the person can still see it.
+            .children((c.status == ComputerPhase::Running && !c.desktop && browses(s, &bot_id)).then(|| {
+                let open = bot_id.clone();
+                button(p, "open-browser", t!("browser_open"), Variant::Submit, None, true).on_press(move |s: &mut Host| s.open_browser(&open))
             }))
     };
     Some(
@@ -574,8 +655,11 @@ pub fn paste(s: &mut Host, words: &str, tx: &mut Tx) {
     }
     if words.chars().all(|c| (c as u32) < 256) {
         s.send_input(rfb::clipboard(words));
-        for bytes in press(&[CONTROL], keysym('v')) {
-            s.send_input(bytes);
+        // The bot's browser types what it is given where the cursor is; a computer pastes it on ⌘V.
+        if !s.desk.browser {
+            for bytes in press(&[CONTROL], keysym('v')) {
+                s.send_input(bytes);
+            }
         }
     } else {
         for c in words.chars().take(TYPED_MAX) {
@@ -593,14 +677,14 @@ pub fn paste(s: &mut Host, words: &str, tx: &mut Tx) {
     tx.live_only();
 }
 
-fn screen_stage(s: &Host, p: &Pal, bot: &str, c: &ComputerState, mine: bool, window: (f32, f32)) -> El {
+/// The screen drawn as large as the window allows, with the mouse and keyboard on it when `mine`.
+fn screen_el(s: &Host, p: &Pal, bot: &str, mine: bool, ring: rune::Color, window: (f32, f32)) -> El {
     let room = (window.0 - 48.0, window.1 - 140.0);
     let scale = (room.0 / SCREEN_W).min(room.1 / SCREEN_H).max(0.1);
     let (w, h) = (SCREEN_W * scale, SCREEN_H * scale);
     s.desk.drawn.set((w, h));
     let link = s.desk.link.borrow();
     let link = link.as_ref().filter(|l| l.bot == bot);
-    let ring = if mine { hex("#f59e0b") } else if c.busy { p.accent.alpha(0.6) } else { rune::Color::WHITE.alpha(0.08) };
     let mut screen = el().key("screen").w(w).h(h).radius(8.0).clip_rounded(8.0).border(if mine { 2.0 } else { 1.0 }, ring).fill(rune::Color::BLACK);
     match link.map(|l| (l.state, l)) {
         Some((LinkState::Live, link)) => {
@@ -627,6 +711,27 @@ fn screen_stage(s: &Host, p: &Pal, bot: &str, c: &ComputerState, mine: bool, win
             );
         }
     }
+    screen
+}
+
+/// The bot's own browser filling the window: always the person's while it is open, with what that means for the bot.
+fn browser_stage(s: &Host, p: &Pal, bot: &str, window: (f32, f32)) -> El {
+    let screen = screen_el(s, p, bot, true, hex("#f59e0b"), window);
+    let bar = row()
+        .key("control")
+        .h(40.0)
+        .gap(12.0)
+        .center_y()
+        .child(row().key("in-control").gap(6.0).center_y().child(dot(p, Phase::Mine)).child(text(t!("browser_in_use")).font(type_::LABEL).color(p.text)))
+        .child(button(p, "release", t!("browser_done"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.close_computer()));
+    col().key("stage").items_center().gap(16.0).child(screen).child(bar)
+}
+
+fn screen_stage(s: &Host, p: &Pal, bot: &str, c: &ComputerState, mine: bool, window: (f32, f32)) -> El {
+    let ring = if mine { hex("#f59e0b") } else if c.busy { p.accent.alpha(0.6) } else { rune::Color::WHITE.alpha(0.08) };
+    let screen = screen_el(s, p, bot, mine, ring, window);
+    let link = s.desk.link.borrow();
+    let link = link.as_ref().filter(|l| l.bot == bot);
     let (take, give) = (bot.to_owned(), bot.to_owned());
     let mut bar = row().key("control").h(40.0).gap(12.0).center_y();
     if mine {

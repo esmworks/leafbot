@@ -40,6 +40,7 @@ pub mod db;
 pub mod db_seal;
 mod browser_exit;
 mod browser_frames;
+pub mod browser_screen;
 mod browser_profiles;
 mod browser_sync;
 mod exit_link;

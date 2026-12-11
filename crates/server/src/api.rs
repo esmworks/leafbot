@@ -109,6 +109,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/bots/{bot}/computer/wake", post(crate::computer::screen::wake))
         .route("/api/bots/{bot}/computer/control", post(crate::computer::screen::control))
         .route("/api/bots/{bot}/computer/screen", get(crate::computer::screen::screen))
+        .route(&protocol::computer::browser_screen_path("{bot}"), get(crate::browser_screen::screen))
         .route("/api/bots/{bot}/computer/keys", get(crate::computer::keys::keys))
         .route(crate::exit_link::PATH, get(crate::exit_link::socket))
         .route("/api/bots/{bot}/limits", get(bot_limits).put(set_bot_limits))

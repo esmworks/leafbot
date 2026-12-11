@@ -82,7 +82,7 @@ impl RfbFilter {
 }
 
 /// The whole length of the message at the start of `b`; none when more bytes are needed to tell.
-fn length(b: &[u8]) -> Result<Option<usize>, Refused> {
+pub(crate) fn length(b: &[u8]) -> Result<Option<usize>, Refused> {
     let Some(&kind) = b.first() else { return Ok(None) };
     Ok(match kind {
         0 => Some(20),

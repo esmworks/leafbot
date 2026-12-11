@@ -258,6 +258,23 @@ async fn site() -> String {
         )
         .route("/own-frame", get(|| async { Html(r#"<html><body><p>Own frame words</p><button onclick="this.textContent = 'Confirmed'">Confirm</button></body></html>"#) }))
         .route("/hidden-frame", get(|| async { Html("<html><body><p>Hidden frame words</p><button>Hidden button</button></body></html>") }))
+        // A page the person works by hand while they hold the browser.
+        .route(
+            "/by-hand",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>By hand</title></head><body style="margin:0;background:#fff">
+                       <button style="position:absolute;left:100px;top:100px;width:200px;height:60px" onclick="document.getElementById('p').textContent = 'Pressed by hand'">Hand button</button>
+                       <p id="p" style="position:absolute;left:100px;top:350px"></p>
+                       <form onsubmit="event.preventDefault(); document.getElementById('o').textContent = 'Sent ' + this.a.value + ' ' + this.b.value">
+                       <input name="a" aria-label="Words" style="position:absolute;left:100px;top:200px;width:200px;height:30px">
+                       <input name="b" aria-label="More words" style="position:absolute;left:400px;top:200px;width:200px;height:30px">
+                       <button style="position:absolute;left:650px;top:200px">Send</button>
+                       </form>
+                       <p id="o" style="position:absolute;left:100px;top:300px">Not yet</p></body></html>"#,
+                )
+            }),
+        )
         .route("/opens", get(|| async { Html(r#"<html><head><title>Opens</title></head><body><button onclick="window.open('/second')">Open window</button></body></html>"#) }))
         .route("/opener", get(|| async { Html(r#"<html><head><title>Opener</title></head><body><button onclick="window.open('/beacon')">Open window</button></body></html>"#) }))
         .route(
@@ -563,6 +580,78 @@ async fn the_bot_works_the_frames_a_person_sees_on_a_page_whatever_their_site() 
     assert!(!failed, "{page}");
     let (failed, said) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Confirm") })).await;
     assert!(failed && said.contains("covered by div \"Chat with us\""), "{said}");
+    s.shutdown().await;
+}
+
+/// The owner opens the bot's headless browser in the app: they see it, press and type in it, and the bot's step that
+/// came meanwhile waits until they close it, then finds what they did.
+#[tokio::test]
+async fn the_owner_takes_over_the_headless_browser_and_the_bot_waits_for_them() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/by-hand") })).await;
+    assert!(!failed && page.contains("Not yet"), "{page}");
+
+    let mut req = format!("ws://127.0.0.1:{}/api/bots/{bot}/browser/screen", s.addr.port()).into_client_request().unwrap();
+    req.headers_mut().insert("Authorization", format!("Bearer {KEY}").parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+    let (mut tx, mut rx) = ws.split();
+    let (held, holding) = tokio::sync::oneshot::channel::<()>();
+    let hand = async {
+        let mut viewer = client::rfb::Viewer::default();
+        let mut seen = false;
+        while !seen {
+            let msg = tokio::time::timeout(std::time::Duration::from_secs(20), rx.next()).await.expect("a picture of the page comes").unwrap().unwrap();
+            let tungstenite::Message::Binary(data) = msg else { continue };
+            let (events, out) = viewer.push(&data).unwrap();
+            if !out.is_empty() {
+                tx.send(tungstenite::Message::Binary(out.into())).await.unwrap();
+            }
+            // The page's own dark button is in the picture.
+            seen = events.iter().any(|e| matches!(e, client::rfb::Event::Drawn))
+                && (viewer.frame.width, viewer.frame.height) == (1280, 800)
+                && viewer.frame.rgba.chunks_exact(4).any(|p| p[0] < 200);
+        }
+        held.send(()).unwrap();
+        let tap = |sym: u32| [client::rfb::key(true, sym), client::rfb::key(false, sym)];
+        let mut input = vec![client::rfb::pointer(0, 200, 130), client::rfb::pointer(1, 200, 130), client::rfb::pointer(0, 200, 130)];
+        input.extend([client::rfb::pointer(1, 150, 215), client::rfb::pointer(0, 150, 215)]);
+        // A slip mended with Backspace, Tab to the next field, and Enter sends the form.
+        for sym in ['h' as u32, 'i' as u32, 'x' as u32, 0xff08, 0xff09, 'o' as u32, 'k' as u32] {
+            input.extend(tap(sym));
+        }
+        for bytes in input {
+            tx.send(tungstenite::Message::Binary(bytes.into())).await.unwrap();
+        }
+        // The page shows what was typed before the form is sent; Enter goes last, once the person has looked.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        for bytes in tap(0xff0d) {
+            tx.send(tungstenite::Message::Binary(bytes.into())).await.unwrap();
+        }
+        // The bot's step waits while the person holds the browser.
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let closed = std::time::Instant::now();
+        // The app lets go by dropping the connection, with no word of closing.
+        drop((tx, rx));
+        closed
+    };
+    let step = async {
+        holding.await.unwrap();
+        let read = call(&s, &key, "browser_read", json!({})).await;
+        (std::time::Instant::now(), read)
+    };
+    let (closed, (read_at, (failed, page))) = tokio::join!(hand, step);
+    assert!(read_at >= closed, "the bot's step came only once the person let go");
+    assert!(!failed && page.contains("Pressed by hand") && page.contains("Sent hi ok"), "{page}");
     s.shutdown().await;
 }
 

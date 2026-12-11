@@ -1,4 +1,9 @@
 {
+  "browser_done": "Bitti",
+  "browser_hint": "Botun açık sayfasını görün ve kendiniz kullanın; sayfa bir insan istediğinde olduğu gibi. Siz kapatana kadar bot bekler.",
+  "browser_in_use": "Botun tarayıcısını siz kullanıyorsunuz; işiniz bitene kadar bot bekler.",
+  "browser_open": "Botun tarayıcısını aç",
+  "browser_title": "Tarayıcı",
   "computer_asleep": "Uykuda",
   "computer_asleep_hint": "Bot'un bilgisayarı uykuda. Bot ihtiyaç duyunca kendiliğinden uyanır; isterseniz şimdi uyandırabilirsiniz.",
   "computer_busy": "Bot kullanıyor",
@@ -20,7 +25,7 @@
   "computer_take": "Kontrolü al",
   "computer_title": "Bot'un bilgisayarı",
   "computer_user": "Kontrol sizde",
+  "computer_waiting": "Bot sizi bekliyor; kontrolü bırakınca kaldığı yerden sürer.",
   "computer_wake": "Uyandır",
-  "computer_wake_failed": "Bilgisayar uyandırılamadı: {{error}}",
-  "computer_waiting": "Bot sizi bekliyor; kontrolü bırakınca kaldığı yerden sürer."
+  "computer_wake_failed": "Bilgisayar uyandırılamadı: {{error}}"
 }

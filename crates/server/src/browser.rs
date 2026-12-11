@@ -523,6 +523,12 @@ impl Session {
     }
 
 
+    /// The next event the page sends before `end`, after the session has taken note of it; none when `end` comes
+    /// first. For a step that waits on events of its own, such as pictures of the page (`browser_screen`).
+    pub(crate) async fn next_event(&mut self, end: tokio::time::Instant) -> anyhow::Result<Option<Value>> {
+        self.recv(end.into_std()).await
+    }
+
     /// Reads whatever the page has sent for `span`.
     pub(crate) async fn pump(&mut self, span: Duration) -> anyhow::Result<()> {
         let end = Instant::now() + span;
@@ -877,7 +883,16 @@ pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&m
     // On the computer the owner sees the bot at work, and the computer is not put to sleep under it.
     let _busy = desktop.then(|| app.computers.hold(app, bot));
     let slot = app.browsers.slot(bot).await;
-    let mut slot = slot.lock().await;
+    // The browser is held by the step before this one, or by the person who opened it in the app
+    // (`browser_screen`), who can keep it long: the wait ends within the engines' limit on one tool call, so the step
+    // ends with words of ours.
+    let Ok(mut slot) = tokio::time::timeout(crate::computer::desk::CONTROL_WAIT, slot.lock()).await else {
+        anyhow::bail!(
+            "The browser stayed busy for {} minutes; the person may have it open in the app. Ask them to close it when \
+             they are done, then try again.",
+            crate::computer::desk::CONTROL_WAIT.as_secs() / 60
+        );
+    };
     // A session on a computer that went to sleep since is gone with it, though nothing has failed on it yet.
     let dead = slot.session.as_mut().is_some_and(|s| s.dead() || s.desktop() != desktop || (s.desktop() && !app.computers.is_running(bot)));
     if dead && let Some(session) = slot.session.take() {
