@@ -11,6 +11,31 @@ start.
 
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
+- Every change to a note is kept for 90 days, by whom (the bot, the weekly review, the tidy, the person), and
+  Settings › Memory lists them with a way to take one back.
+- A manager checks the server's own data from Settings › General: turns and cards left running by a crash, folders
+  of bots and chats that are gone, the database and the disk. A repair ends what is stuck as a restart would and
+  moves folders aside into `doctor-trash`, never deleting them.
+- A person writes rules once for all their bots that ask first (never, always ask, always allow), read before each
+  bot's own.
+- A bot flags what it needed but could not find in its notes, or a note it found wrong; the person answers it in
+  Settings › Memory, and the answer becomes a note.
+- A bot keeps the promises the person makes to others, with a day when one was said; Today lists them, the late
+  ones in red, and the bot reminds the person that morning.
+- "Always allow" lets through the bot's other waiting cards it covers, unless an always-ask or never rule holds them.
+- Forms have a checkbox (yes or no; a required one must be ticked) and a counter between a min and a max.
+- The command palette opens Today, Tasks, Meetings, Apps and Discover; `/today` in a chat opens Today.
+- Today counts the questions answered, meeting minutes written and mail to the bots over the last seven days, and
+  says how many gaps in the bots' knowledge wait for an answer.
+- A bot reads the person's day with `today_read` (waiting cards, open promises with their ids, failing routines),
+  which the daily brief skill now uses.
+- Routine filters compare numbers (`price<100`, `amount>=500`), and the page a routine checks first is read by its
+  JSON fields when it answers JSON, with no AI.
+- Messages written while the app was not connected go by themselves once it is, in the order written.
+- The task board has a search box over titles, descriptions, labels, bots and `#numbers`.
+- A reply's menu sorts its tables by a column, numbers as numbers.
+- Replies can be read aloud slow, normal, fast or faster.
+- Settings › Routines shows the next two weeks of routine runs, day by day.
 
 ## 0.21.0 — 2026-12-12
 
