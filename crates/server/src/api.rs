@@ -1172,11 +1172,9 @@ async fn delete_message(State(app): State<AppState>, axum::Extension(me): axum::
     let (message, chat) = visible_message(&app, &me, &id).await?;
     // A message waiting in the queue (behind a turn, or while the bot's accounts rest) is taken out of it, so the
     // bot does not answer words that are gone.
-    if matches!(message.author, Author::Person { .. }) && !app.hub.answered(&chat.id, &id).await? {
-        let taken = app.runners.unqueue(&chat.id, &id).await;
-        if !taken && app.hub.running(&chat.id).await {
-            return Err(busy(Key::MessageUnanswered));
-        }
+    // A newer bot message does not mean this one was read: it may wait behind a routine's run.
+    if matches!(message.author, Author::Person { .. }) && !app.runners.unqueue(&chat.id, &id).await && app.hub.running(&chat.id).await && !app.hub.answered(&chat.id, &id).await? {
+        return Err(busy(Key::MessageUnanswered));
     }
     app.hub.delete_messages(&chat.id, &[id]).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -1234,13 +1232,12 @@ async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extensio
     if !matches!(&message.author, Author::Person { id, .. } if *id == me.id) {
         return Err(bad(Key::OwnMessageOnly));
     }
-    if app.hub.running(&chat.id).await {
-        // A message still waiting for its turn comes back to be written again, alone: the turn running and what
-        // was written after it go on.
-        if app.hub.answered(&chat.id, &id).await? || !app.runners.unqueue(&chat.id, &id).await {
-            return Err(busy(Key::ChatBusy));
-        }
+    // A message still waiting for its turn comes back to be written again, alone: the turn running and what was
+    // written after it go on.
+    if app.runners.unqueue(&chat.id, &id).await {
         app.hub.delete_messages(&chat.id, std::slice::from_ref(&id)).await?;
+    } else if app.hub.running(&chat.id).await {
+        return Err(busy(Key::ChatBusy));
     } else {
         app.hub.rewind(&chat.id, &id).await?;
         if let Some(row) = app.hub.chat(&chat.id).await? {

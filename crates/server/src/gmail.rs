@@ -238,6 +238,8 @@ struct Draft {
     headers: Vec<(&'static str, String)>,
     attachments: Vec<String>,
     text: String,
+    /// The plain-text part, when it says something else than the text shown.
+    plain: Option<String>,
 }
 
 impl Draft {
@@ -255,15 +257,18 @@ impl Draft {
         };
         let headers = ["From", "To", "Cc", "Bcc", "Subject"].into_iter().filter_map(|n| header(n).map(|v| (n, v))).collect();
         let mut attachments = Vec::new();
-        let plain = part_text(&payload, "text/plain", &mut attachments);
-        let text = match plain {
-            Some(t) => t,
-            None => part_text(&payload, "text/html", &mut Vec::new())
-                .map(|h| html_text(&h))
-                .or_else(|| message.get("snippet").and_then(Value::as_str).map(str::to_owned))
-                .unwrap_or_default(),
+        let plain = part_text(&payload, "text/plain", &mut attachments).map(|t| t.replace("\r\n", "\n").trim().to_owned());
+        // A mail program shows the HTML part when there is one, so that is what the person is asked about; a plain
+        // part that says something else goes too, as some receivers read only that.
+        let html = part_text(&payload, "text/html", &mut Vec::new()).map(|h| html_text(&h).trim().to_owned());
+        let words = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (text, plain) = match (html, plain) {
+            (Some(h), Some(p)) if words(&h) != words(&p) => (h, Some(p)),
+            (Some(h), _) => (h, None),
+            (None, Some(p)) => (p, None),
+            (None, None) => (message.get("snippet").and_then(Value::as_str).unwrap_or_default().trim().to_owned(), None),
         };
-        Some(Draft { message: id, headers, attachments, text: text.replace("\r\n", "\n").trim().to_owned() })
+        Some(Draft { message: id, headers, attachments, text, plain })
     }
 
     fn detail(&self, locale: i18n::Locale) -> String {
@@ -283,7 +288,15 @@ impl Draft {
         if self.text.chars().count() > DRAFT_SHOWN {
             text.push_str(" …");
         }
-        format!("{}\n\n{text}", out.join("\n"))
+        let mut shown = format!("{}\n\n{text}", out.join("\n"));
+        if let Some(plain) = &self.plain {
+            let mut plain: String = plain.chars().take(DRAFT_SHOWN).collect();
+            if self.plain.as_ref().is_some_and(|p| p.chars().count() > DRAFT_SHOWN) {
+                plain.push_str(" …");
+            }
+            shown.push_str(&format!("\n\n{}:\n{plain}", Text::from(Key::MailPlainDiffers).render(locale)));
+        }
+        shown
     }
 }
 
@@ -436,6 +449,17 @@ mod tests {
         assert_eq!((d.message.as_str(), d.text.as_str(), d.attachments.clone()), ("m1", "Merhaba Ada", vec!["teklif.pdf".to_owned()]));
         let shown = d.detail(i18n::Locale::default());
         assert!(shown.contains("ada@example.com") && shown.contains("teklif.pdf") && shown.ends_with("Merhaba Ada") && !shown.contains("Cc"), "{shown}");
+        let both = json!({ "id": "d2", "message": { "id": "m2", "payload": { "mimeType": "multipart/alternative", "parts": [
+            { "mimeType": "text/plain", "body": { "data": b64("Old words") } },
+            { "mimeType": "text/html", "body": { "data": b64("<p>New words</p>") } },
+        ] } } });
+        let shown = Draft::read(&both).unwrap().detail(i18n::Locale::default());
+        assert!(shown.find("New words").unwrap() < shown.find("Old words").unwrap(), "the HTML part leads, the differing plain part follows: {shown}");
+        let same = json!({ "id": "d3", "message": { "id": "m3", "payload": { "mimeType": "multipart/alternative", "parts": [
+            { "mimeType": "text/plain", "body": { "data": b64("Same  words") } },
+            { "mimeType": "text/html", "body": { "data": b64("<p>Same words</p>") } },
+        ] } } });
+        assert_eq!(Draft::read(&same).unwrap().plain, None);
         assert_eq!(html_text("<style>p{color:red}</style><div>a &amp; b</div><script>x()</script>c"), "a & b\nc");
     }
 }

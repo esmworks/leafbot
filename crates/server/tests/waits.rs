@@ -62,6 +62,21 @@ async fn a_wait_is_told_to_the_routine_runs_until_the_bot_closes_it() {
     let (_, listed) = call("list_waits", json!({})).await;
     assert!(listed.contains("deploy the site and tell me when it is up") && listed.contains("the deploy to finish"), "{listed}");
     let wait: String = serde_json::from_str::<Value>(listed.lines().next().unwrap()).unwrap()["id"].as_str().unwrap().to_owned();
+    // Another person the bot is shared with sees none of it and cannot close it.
+    let other = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: "someone-else".into() });
+    let as_other = |tool: &'static str, args: Value| {
+        let (s, key) = (&s, other.clone());
+        async move {
+            let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+            let auth = format!("Bearer {key}");
+            let (_, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+            let v: Value = serde_json::from_str(&text).unwrap();
+            v.pointer("/result/content/0/text").and_then(Value::as_str).unwrap_or_default().to_owned()
+        }
+    };
+    assert_eq!(as_other("list_waits", json!({})).await, "You have no open waits.");
+    as_other("close_wait", json!({ "wait": wait })).await;
+    assert!(call("list_waits", json!({})).await.1.contains(&wait), "the owner's wait stays");
 
     let body = json!({ "name": "Check", "prompt": "Look at what is going on.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC" }).to_string();
     let (status, made) = s.http("POST", &format!("/api/bots/{}/routines", row.bot.id), Some(&body), &[]).await;

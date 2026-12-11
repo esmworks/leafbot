@@ -1185,7 +1185,11 @@ async fn hand_over(
     // The prompt is the person's, who set the routine up; clients show it as the run starting.
     let event = protocol::ChatEvent::RoutineRun { routine: routine.id.clone(), run: run.id.clone(), name: routine.name.clone() };
     app.hub.add_run_prompt(&chat.id, person, &nonce(&run.id, 0), &filled, event).await?;
-    let prompt = run_words(app, routine, &filled, &run.id, with.given.as_deref(), chat.id != routine.chat).await?;
+    let mut prompt = run_words(app, routine, &filled, &run.id, with.given.as_deref(), chat.id != routine.chat).await?;
+    // Told to a real run only: a rehearsal of the routine must not take a wait for its own.
+    if let Some(waits) = crate::waits::for_run(app, &routine.bot, &routine.id).await? {
+        prompt.push_str(&format!("\n\n{waits}"));
+    }
     app.runners.send(chat, crate::runner::Command::Routine { prompt, run: run.id.clone() }).await;
     Ok(())
 }
@@ -1212,9 +1216,6 @@ pub(crate) async fn run_words(app: &App, routine: &Routine, filled: &str, this_r
         prompt.push_str(&format!(" {REPORT_ONLY_NOTE}"));
     }
     prompt.push_str(&format!("\n\n{filled}"));
-    if let Some(waits) = crate::waits::for_run(app, &routine.bot, &routine.id).await? {
-        prompt.push_str(&format!("\n\n{waits}"));
-    }
     if let Some(skipped) = skipped_since_last(app, &routine.id, this_run).await? {
         prompt.push_str(&format!("\n\n{skipped}"));
     }

@@ -1,7 +1,9 @@
 //! Work a bot stopped before it was done because it waits for something outside the turn: a build, a deploy, an
 //! answer by mail that a routine will read. The bot opens a wait with `await_event`, saying what it waits for; each
 //! run of its routines (or of the one routine named) is told of its open waits, with the request each serves, so the
-//! run can finish that work and close the wait with `close_wait`. A closed wait is gone.
+//! run can finish that work and close the wait with `close_wait`. A closed wait is gone. A bot shared with several
+//! people keeps each person's waits apart: a wait is seen, listed and closed only for the person whose request it
+//! serves, and told only to that person's routines.
 
 use crate::App;
 use crate::mcp::{Caller, Tool};
@@ -56,12 +58,16 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             let note: String = note.chars().take(NOTE_MAX).collect();
             let routine = args.get("routine").and_then(Value::as_str).map(str::trim).filter(|r| !r.is_empty());
             if let Some(r) = routine {
-                let of: Option<String> = sqlx::query_scalar("SELECT bot FROM routines WHERE id = ?").bind(r).fetch_optional(&app.hub.read).await?;
-                if of.as_deref() != Some(caller.bot.as_str()) {
+                let of: Option<(String, String)> = sqlx::query_as("SELECT bot, owner FROM routines WHERE id = ?").bind(r).fetch_optional(&app.hub.read).await?;
+                if of.as_ref().is_none_or(|(bot, owner)| *bot != caller.bot || *owner != caller.person) {
                     bail!("{r} is not one of your routines");
                 }
             }
-            let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_waits WHERE bot = ?").bind(&caller.bot).fetch_one(&app.hub.read).await?;
+            let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_waits WHERE bot = ? AND person = ?")
+                .bind(&caller.bot)
+                .bind(&caller.person)
+                .fetch_one(&app.hub.read)
+                .await?;
             if open >= MAX_OPEN {
                 bail!("you have {open} open waits already; close those that are done first (list_waits)");
             }
@@ -83,8 +89,9 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             Ok(format!("Wait {id} is open; {seen_by} are told of it until you close it with close_wait."))
         }
         "list_waits" => {
-            let rows = sqlx::query("SELECT id, note, request, routine, created_at, woken_at FROM bot_waits WHERE bot = ? ORDER BY created_at")
+            let rows = sqlx::query("SELECT id, note, request, routine, created_at, woken_at FROM bot_waits WHERE bot = ? AND person = ? ORDER BY created_at")
                 .bind(&caller.bot)
+                .bind(&caller.person)
                 .fetch_all(&app.hub.read)
                 .await?;
             if rows.is_empty() {
@@ -111,7 +118,13 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
         "close_wait" => {
             let wait = args.get("wait").and_then(Value::as_str).context("name the wait to close")?;
             let mut w = app.hub.writer().await;
-            let gone = sqlx::query("DELETE FROM bot_waits WHERE id = ? AND bot = ?").bind(wait).bind(&caller.bot).execute(&mut *w).await?.rows_affected();
+            let gone = sqlx::query("DELETE FROM bot_waits WHERE id = ? AND bot = ? AND person = ?")
+                .bind(wait)
+                .bind(&caller.bot)
+                .bind(&caller.person)
+                .execute(&mut *w)
+                .await?
+                .rows_affected();
             if gone == 0 {
                 bail!("no open wait of yours is {wait}");
             }
@@ -121,11 +134,17 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
     }
 }
 
-/// What a run of `routine` of `bot` is told of the bot's open waits it sees, marking them seen; none without any.
+/// What a run of `routine` of `bot` is told of the open waits it sees (the bot's, for the routine's owner), marking
+/// them seen; none without any.
 pub async fn for_run(app: &App, bot: &str, routine: &str) -> anyhow::Result<Option<String>> {
-    let rows = sqlx::query("SELECT id, note, request FROM bot_waits WHERE bot = ? AND (routine IS NULL OR routine = ?) ORDER BY created_at")
-        .bind(bot)
-        .bind(routine)
+    let rows = sqlx::query(
+        "SELECT id, note, request FROM bot_waits
+          WHERE bot = ? AND person = (SELECT owner FROM routines WHERE id = ?) AND (routine IS NULL OR routine = ?)
+          ORDER BY created_at",
+    )
+    .bind(bot)
+    .bind(routine)
+    .bind(routine)
         .fetch_all(&app.hub.read)
         .await?;
     if rows.is_empty() {
