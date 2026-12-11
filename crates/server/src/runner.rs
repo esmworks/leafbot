@@ -1238,8 +1238,14 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
         }
         Event::Text(t) => app.hub.text(chat, t).await,
         Event::Thought(t) => app.hub.thought(chat, t).await,
-        Event::ToolStarted { id, name } => app.hub.tool(chat, id, Some(name), ToolStatus::Running).await,
-        Event::ToolTitled { id, title } => app.hub.tool_title(chat, id, title).await,
+        Event::ToolStarted { id, name } => {
+            note_free_step(app, row, id, name).await;
+            app.hub.tool(chat, id, Some(name), ToolStatus::Running).await
+        }
+        Event::ToolTitled { id, title } => {
+            crate::bot_actions::titled(app, chat, id, title).await;
+            app.hub.tool_title(chat, id, title).await
+        }
         Event::ToolEnded { id, failed } => {
             let status = if *failed { ToolStatus::Failed } else { ToolStatus::Completed };
             app.hub.tool(chat, id, None, status).await
@@ -1265,6 +1271,21 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
         tracing::error!(chat, "cannot save a turn event: {e:#}");
     }
     None
+}
+
+/// A step of a bot nothing decides (full access, or a plan already approved) is written down as it starts; a bot that
+/// asks first, and the plan itself, are written down where they are decided. A guest's chat takes no step, and a
+/// chat that may only look takes none of its own.
+async fn note_free_step(app: &App, row: &ChatRow, step: &str, tool: &str) {
+    let decided = row.bot.approval.as_deref() == Some("ask") || tool == engine::claude::PLAN_TOOL;
+    if decided || row.guest.is_some() || crate::approvals::only_reads(tool) {
+        return;
+    }
+    if !matches!(crate::routine_trials::look_of_chat(app, &row.id).await, Ok(None)) {
+        return;
+    }
+    let what = crate::bot_actions::Step { bot: &row.bot.id, chat: Some(&row.id), step: Some(step), tool, what: None, how: crate::bot_actions::How::Free };
+    crate::bot_actions::record(app, what).await;
 }
 
 #[cfg(test)]

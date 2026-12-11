@@ -85,6 +85,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/meetings/{id}/minutes", post(rewrite_meeting))
         .route("/api/meetings/{id}/tasks", post(meeting_tasks))
         .route("/api/bots/{bot}/followups", get(bot_followups))
+        .route("/api/bots/{bot}/actions", get(crate::bot_actions::page))
+        .route("/api/bots/{bot}/actions/csv", get(crate::bot_actions::page_csv))
         .route("/api/bots/{bot}/library", get(crate::library::list))
         .route("/api/bots/{bot}/library/file", get(crate::library::file))
         .route("/api/bots/{bot}/library/folders", post(crate::library::change_folders))

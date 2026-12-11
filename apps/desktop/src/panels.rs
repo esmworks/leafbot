@@ -78,6 +78,8 @@ pub struct BotPanel {
     pub computer_status: Option<protocol::ComputerStatus>,
     /// What the bot keeps for itself to come back to.
     pub follow_ups: Option<Vec<protocol::FollowUp>>,
+    /// What the bot did, as far as it was read.
+    pub actions: Option<protocol::BotActions>,
     /// The tables the bot keeps its data in, and the one open under them.
     pub tables: Option<Vec<protocol::BotTable>>,
     pub table_open: Option<crate::tables::TableOpen>,
@@ -414,6 +416,8 @@ pub enum Loaded {
     SubscriptionFailed(String),
     /// A bot's open follow-ups.
     FollowUps(String, Vec<protocol::FollowUp>),
+    /// A page of what a bot did; `true` for an older page, which goes under the first.
+    BotActions(String, protocol::BotActions, bool),
     /// A bot's tables.
     BotTables(String, Vec<protocol::BotTable>),
     /// The tables of the routine's bot, for its table trigger to choose from.
@@ -664,6 +668,7 @@ impl Host {
                     self.bot_panel.follow_ups = Some(list);
                 }
             }
+            Loaded::BotActions(bot, page, older) => self.bot_actions_loaded(bot, page, older),
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
             Loaded::RoutineTables(bot, list) => self.routine_tables_loaded(bot, list),
             Loaded::RoutineWhatsApp(links) => self.routine_whatsapp_loaded(links),
@@ -740,6 +745,7 @@ impl Host {
         self.load_computer_status(id.to_owned());
         self.read_form_models();
         self.load_follow_ups(id.to_owned());
+        self.load_bot_actions(id.to_owned(), None);
         self.load_tables(id.to_owned());
         for app in crate::chatapps::App::ALL {
             self.load_chat_app(id.to_owned(), app);

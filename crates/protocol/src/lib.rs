@@ -2814,6 +2814,35 @@ pub struct AccessChanges {
     pub more: bool,
 }
 
+/// A step a bot took that changes something, and what let it through or held it. Kept ninety days.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BotAction {
+    pub id: i64,
+    /// Milliseconds since the epoch.
+    pub at: i64,
+    pub chat: Option<String>,
+    /// The tool's name, as the engine gives it (`Bash`, `Edit`, `mcp__github__create_issue`).
+    pub tool: String,
+    /// What the step was, in a line; none when the engine never said.
+    pub what: Option<String>,
+    /// `free` (full access, or one of the server's own tools), `rule` (an allow rule), `answer` (a person's yes),
+    /// `refused` (a person's no, or nobody answered) or `blocked` (a block rule).
+    pub how: String,
+    /// The rule that decided it, for `rule` and `blocked`.
+    pub rule: Option<String>,
+    /// Who said yes or no, for `answer` and `refused`.
+    pub by_name: Option<String>,
+}
+
+/// A page of [`BotAction`]s, newest first; `more` when older ones follow (ask with `before` = the last id).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BotActions {
+    pub actions: Vec<BotAction>,
+    pub more: bool,
+}
+
 /// Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is
 /// not a routine and does not show among them.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]

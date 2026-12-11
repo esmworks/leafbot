@@ -867,6 +867,20 @@ impl Api {
         self.call(self.http.post(self.url(&format!("/api/routines/{routine}/runs/{run}/retry")))).await
     }
 
+    /// What the person's own bot did, newest first, older than `before` when given.
+    pub async fn bot_actions(&self, bot: &str, before: Option<i64>) -> anyhow::Result<protocol::BotActions> {
+        let path = match before {
+            Some(id) => format!("/api/bots/{bot}/actions?before={id}"),
+            None => format!("/api/bots/{bot}/actions"),
+        };
+        self.call(self.http.get(self.url(&path))).await
+    }
+
+    /// The same, the oldest first, as CSV.
+    pub async fn bot_actions_csv(&self, bot: &str) -> anyhow::Result<String> {
+        Ok(self.checked(self.http.get(self.url(&format!("/api/bots/{bot}/actions/csv")))).await?.text().await?)
+    }
+
     /// Changes to who may do what on the server, newest first; for its managers.
     pub async fn access_changes(&self, before: Option<i64>) -> anyhow::Result<protocol::AccessChanges> {
         let path = match before {

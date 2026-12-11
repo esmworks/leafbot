@@ -8,6 +8,7 @@ pub mod api_documents;
 pub mod approvals;
 pub mod background_work;
 pub mod backup;
+pub mod bot_actions;
 pub mod bot_making;
 mod bot_managing;
 mod memory_meaning;
