@@ -201,6 +201,9 @@ pub struct App {
     /// Set when the server was told to stop and waits for the turns running to end ([`serve`]): no new turn starts
     /// but a bot's question to another bot.
     pub draining: tokio::sync::watch::Sender<bool>,
+    /// False while the server program installs the agents it pins ([`App::wait_for_installs`]); a turn started
+    /// meanwhile would find no agent to run.
+    pub installed: tokio::sync::watch::Sender<bool>,
     /// The keys of the agent processes for `/mcp`.
     pub mcp_keys: mcp::Keys,
     /// Where the agents reach `/mcp`: the bound port on the loopback address. Set once the server listens.
@@ -256,6 +259,20 @@ pub struct App {
 }
 
 impl App {
+    /// Waits, up to ten minutes, until the agents the server installs are in place: words left unanswered when the
+    /// server restarted after an update are answered at once, before the new version of an agent is downloaded.
+    pub async fn wait_for_installs(&self) {
+        let mut installed = self.installed.subscribe();
+        if *installed.borrow() {
+            return;
+        }
+        tracing::info!("waiting for the agents being installed before starting a turn");
+        let wait = installed.wait_for(|done| *done);
+        if tokio::time::timeout(std::time::Duration::from_secs(600), wait).await.is_err() {
+            tracing::warn!("the agents are still being installed; starting the turn anyway");
+        }
+    }
+
     /// The language a person's app last asked for.
     pub fn locale_of(&self, person: &str) -> i18n::Locale {
         self.known_locale_of(person).unwrap_or_default()
@@ -313,6 +330,7 @@ pub async fn open(config: Config) -> anyhow::Result<Arc<App>> {
         owner,
         stopping: tokio::sync::watch::Sender::new(false),
         draining: tokio::sync::watch::Sender::new(false),
+        installed: tokio::sync::watch::Sender::new(true),
         mcp_keys: Default::default(),
         mcp_url: Default::default(),
         secrets,

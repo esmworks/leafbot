@@ -393,16 +393,21 @@ async fn serve(args: Args) -> anyhow::Result<()> {
     }
     // After the server has made its data folder, and only once it starts.
     if !install.is_empty() {
+        // Turns wait for this, so one started at once does not find the new version of its agent missing.
+        app.installed.send_replace(false);
+        let installed = app.installed.clone();
         tokio::spawn(async move {
-            let client = match runtimes::client() {
-                Ok(c) => c,
-                Err(e) => return tracing::error!("{e:#}"),
-            };
-            for pinned in install {
-                if let Err(e) = runtimes::ensure(&client, &pinned, runtimes::Limits::default()).await {
-                    tracing::error!("{e:#}; the server tries again when it next starts");
+            match runtimes::client() {
+                Ok(client) => {
+                    for pinned in install {
+                        if let Err(e) = runtimes::ensure(&client, &pinned, runtimes::Limits::default()).await {
+                            tracing::error!("{e:#}; the server tries again when it next starts");
+                        }
+                    }
                 }
+                Err(e) => tracing::error!("{e:#}"),
             }
+            installed.send_replace(true);
         });
     }
     // Fetched by the server program only, so tests and imports never reach the network for it.
