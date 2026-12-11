@@ -35,6 +35,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod browser_profiles;
+mod table_copy;
 mod computer;
 mod wallpaper;
 mod island;
@@ -1575,6 +1576,36 @@ fn plain(parts: &[protocol::Part]) -> String {
 impl TimelineHost for Host {
     fn knobs(&self) -> &Knobs {
         &self.knobs
+    }
+    /// An image's menu, or on a reply with a table, copying its tables out as Markdown or as CSV.
+    fn context_menu(&mut self, at: session_view::images::menu::MenuAt, press: rune::PointerPress, tx: &mut Tx) {
+        if at.image.is_some() {
+            return session_view::images::menu::open_default(self, at, press, tx);
+        }
+        let (Some(chat), Some(id)) = (at.session.as_deref(), at.message.as_deref()) else { return };
+        // A bot's reply is named by its turn.
+        let words: Vec<&str> = self
+            .store
+            .messages(chat)
+            .iter()
+            .filter(|m| m.id == id || m.turn.as_deref() == Some(id))
+            .flat_map(|m| m.parts.iter())
+            .filter_map(|p| if let protocol::Part::Text { text } = p { Some(text.as_str()) } else { None })
+            .collect();
+        let found = table_copy::tables(&words.join("\n\n"));
+        if found.is_empty() {
+            return;
+        }
+        let markdown = found.iter().map(|t| t.markdown.as_str()).collect::<Vec<_>>().join("\n\n");
+        let csv = found.iter().map(|t| table_copy::csv(&t.rows)).collect::<Vec<_>>().join("\n\n");
+        let menu = rune::PopupMenu::new()
+            .item(rune::PopupItem::new("table-md", plural!("main_copy_table_markdown", found.len())))
+            .item(rune::PopupItem::new("table-csv", plural!("main_copy_table_csv", found.len())));
+        tx.popup_menu(menu, press, move |_: &mut Host, picked, tx| match picked {
+            Some("table-md") => tx.copy(markdown.clone()),
+            Some("table-csv") => tx.copy(csv.clone()),
+            _ => {}
+        });
     }
     /// A chat's address, from its menu's copied link, opens that chat; other links open nothing here.
     fn open_link(&mut self, url: &str, _tx: &mut Tx) {

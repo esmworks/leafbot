@@ -42,5 +42,9 @@
   "main_quit_working_title.other": "{{count}} bots are still working",
   "main_quit_working_body": "If you quit Leaf Bot, the server on this computer stops and so do they. Keep it running to let them finish.",
   "main_quit_working_quit": "Quit",
-  "main_quit_working_keep": "Keep Running"
+  "main_quit_working_keep": "Keep Running",
+  "main_copy_table_markdown.one": "Copy Table as Markdown",
+  "main_copy_table_markdown.other": "Copy {{count}} Tables as Markdown",
+  "main_copy_table_csv.one": "Copy Table as CSV",
+  "main_copy_table_csv.other": "Copy {{count}} Tables as CSV"
 }

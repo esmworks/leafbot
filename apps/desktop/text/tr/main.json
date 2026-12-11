@@ -42,5 +42,9 @@
   "main_quit_working_title.other": "{{count}} bot hâlâ çalışıyor",
   "main_quit_working_body": "Leaf Bot'tan çıkarsan bu bilgisayardaki sunucu ve onlar da durur. Bitirmeleri için açık bırak.",
   "main_quit_working_quit": "Çık",
-  "main_quit_working_keep": "Açık Bırak"
+  "main_quit_working_keep": "Açık Bırak",
+  "main_copy_table_markdown.one": "Tabloyu Markdown Olarak Kopyala",
+  "main_copy_table_markdown.other": "{{count}} Tabloyu Markdown Olarak Kopyala",
+  "main_copy_table_csv.one": "Tabloyu CSV Olarak Kopyala",
+  "main_copy_table_csv.other": "{{count}} Tabloyu CSV Olarak Kopyala"
 }
