@@ -5,7 +5,6 @@
   "usage_by_person": "Theo người (tháng này)",
   "usage_by_person_hint": "Mọi công việc trong các cuộc trò chuyện của một người đều tính cho người đó, kể cả quy trình và yêu cầu từ các bot khác.",
   "usage_by_routine": "Theo quy trình",
-  "usage_by_routine_hint": "Các lượt của một lần chạy là các lượt trong cuộc trò chuyện của nó khi đang chạy.",
   "usage_by_skill": "Kỹ năng",
   "usage_by_skill_hint": "Số lần các bot đã nạp từng kỹ năng. Token là kích thước hướng dẫn của nó, chỉ là ước tính; kỹ năng không tìm thấy tệp thì không tính.",
   "usage_cancel": "Hủy",

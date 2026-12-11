@@ -6,7 +6,6 @@
   "usage_by_person": "Par personne (ce mois-ci)",
   "usage_by_person_hint": "Tout le travail effectué dans les conversations d’une personne est compté pour elle, y compris les routines et les demandes d’autres bots.",
   "usage_by_routine": "Par routine",
-  "usage_by_routine_hint": "Les tours d'une exécution sont ceux de son chat pendant qu'elle tournait.",
   "usage_by_skill": "Compétences",
   "usage_by_skill_hint": "Combien de fois les bots ont chargé chaque compétence. Les jetons correspondent à la taille de ses instructions, une estimation ; une compétence dont le fichier est introuvable ne compte aucun jeton.",
   "usage_cancel": "Annuler",

@@ -31,7 +31,7 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
         tools.push(crate::pdf_read::tool());
     }
     tools.push(crate::files_search::tool());
-    tools.extend(crate::bot_mail::offered(app, &caller.bot).await);
+    tools.extend(crate::bot_mail::offered(app, caller).await);
     tools.push(crate::slides::tool());
     if crate::image_create::offered(app, caller).await {
         tools.push(crate::image_create::tool());

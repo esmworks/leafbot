@@ -6,7 +6,6 @@
   "usage_by_person": "By person (this month)",
   "usage_by_person_hint": "All work in a person's chats counts toward them, including routines and requests from other bots.",
   "usage_by_routine": "By routine",
-  "usage_by_routine_hint": "A run's turns are those in its chat while it ran.",
   "usage_by_skill": "Skills",
   "usage_by_skill_hint": "How often the bots loaded each skill. The tokens are its instructions' size, an estimate; a skill whose file was not found counts none.",
   "usage_cancel": "Cancel",

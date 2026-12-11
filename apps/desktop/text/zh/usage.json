@@ -5,7 +5,6 @@
   "usage_by_person": "按人员（本月）",
   "usage_by_person_hint": "某人会话中的所有工作都计入此人，包括例程和来自其他机器人的请求。",
   "usage_by_routine": "按例程",
-  "usage_by_routine_hint": "一次运行的轮次是它运行期间其对话中的轮次。",
   "usage_by_skill": "技能",
   "usage_by_skill_hint": "机器人加载每个技能的次数。令牌数是其说明的大小，为估算值；找不到文件的技能不计。",
   "usage_cancel": "取消",

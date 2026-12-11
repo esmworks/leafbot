@@ -1,7 +1,7 @@
 //! Mail addresses of bots. The server runs no mail server: a relay that receives mail for a domain (a Cloudflare email
 //! worker, a mail provider's inbound webhook, a small script) posts each message to [`IN_PATH`] with the relay's
 //! secret, and the message is kept in the inbox of the bot whose name is before the `@`. The bot reads its inbox with
-//! `email_inbox` and `email_read` when it needs to (a sign-up code, a reply it waits for); a mail starts nothing on
+//! `email_inbox` and `email_read`, in its owner's chats, when it needs to (a sign-up code, a reply it waits for); a mail starts nothing on
 //! its own, since anyone can write any sender on a mail, and what it says is outside data.
 //!
 //! A name, once given, is never another bot's: mail meant for a bot that gave its name up is dropped, not handed to a
@@ -30,8 +30,9 @@ const READ_MAX: usize = 30_000;
 /// The files of a mail kept, and the most one may take: the rest are named in the mail but not saved.
 const FILES_MAX: usize = 20;
 const FILE_MAX: usize = 15 * 1024 * 1024;
-/// The mails a bot keeps; older ones go as new ones come.
+/// The mails a bot keeps, and the bytes they may take with their files; older ones go as new ones come.
 const KEPT: i64 = 500;
+const BYTES_KEPT: i64 = 500 * 1024 * 1024;
 /// What the sealed secret is bound to, so it opens only as the relay's.
 const SEALED_FOR: &[u8] = b"mail relay secret";
 
@@ -129,12 +130,20 @@ async fn claim(app: &App, bot: &str, given: &str) -> Result<BotMailbox, Failure>
         return Err(bad(Key::MailName));
     }
     let mut w = app.hub.writer().await;
-    let taken: Option<Option<String>> = sqlx::query_scalar("SELECT bot FROM bot_mail_names WHERE name = ?").bind(&name).fetch_optional(&mut *w).await.map_err(anyhow::Error::from)?;
+    let taken: Option<(Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT bot, last_bot FROM bot_mail_names WHERE name = ?").bind(&name).fetch_optional(&mut *w).await.map_err(anyhow::Error::from)?;
+    // The bot's name before, if any, stays taken but reaches it no more.
+    const FREE: &str = "UPDATE bot_mail_names SET bot = NULL, last_bot = bot WHERE bot = ?";
     match taken {
-        Some(Some(b)) if b == bot => {}
+        Some((Some(b), _)) if b == bot => {}
+        // A bot that gave its name up may take it back; no other bot ever may.
+        Some((None, Some(last))) if last == bot => {
+            sqlx::query(FREE).bind(bot).execute(&mut *w).await.map_err(anyhow::Error::from)?;
+            sqlx::query("UPDATE bot_mail_names SET bot = ? WHERE name = ?").bind(bot).bind(&name).execute(&mut *w).await.map_err(anyhow::Error::from)?;
+        }
         Some(_) => return Err(Failure(axum::http::StatusCode::CONFLICT, protocol::ErrorCode::Conflict, Key::MailNameTaken.into())),
         None => {
-            sqlx::query("UPDATE bot_mail_names SET bot = NULL WHERE bot = ?").bind(bot).execute(&mut *w).await.map_err(anyhow::Error::from)?;
+            sqlx::query(FREE).bind(bot).execute(&mut *w).await.map_err(anyhow::Error::from)?;
             if !name.is_empty() {
                 sqlx::query("INSERT INTO bot_mail_names (name, bot, created_at) VALUES (?, ?, ?)")
                     .bind(&name)
@@ -177,36 +186,22 @@ async fn recipient(app: &App, to: &str) -> anyhow::Result<Option<String>> {
     }
 }
 
-/// An HTML mail as plain words: no tags, styles or scripts, the commonest entities read, blank runs closed.
-pub fn html_text(html: &str) -> String {
-    let mut out = String::new();
-    let mut rest = html;
-    while let Some(open) = rest.find('<') {
-        out.push_str(&rest[..open]);
-        let after = &rest[open..];
-        let lower = after.get(..10).unwrap_or(after).to_ascii_lowercase();
-        let skip_to = ["script", "style", "head"].into_iter().find(|t| lower.starts_with(&format!("<{t}"))).and_then(|t| {
-            let close = format!("</{t}");
-            after.to_ascii_lowercase().find(&close).map(|i| i + close.len())
-        });
-        let from = skip_to.unwrap_or(0);
-        let Some(end) = after[from..].find('>') else { break };
-        let tag = after[..from + end].to_ascii_lowercase();
-        if ["<br", "</p", "</div", "</tr", "</li", "</h", "</table"].iter().any(|t| tag.starts_with(t)) {
-            out.push('\n');
-        }
-        rest = &after[from + end + 1..];
+/// A header's words on one line: no control characters, so a subject cannot open a line of its own in what the bot
+/// is shown.
+fn one_line(words: &str, most: usize) -> String {
+    words.chars().map(|c| if c.is_control() { ' ' } else { c }).take(most).collect::<String>().trim().to_owned()
+}
+
+/// An attached file's name in the bot's folder: its number and, when it has a plain one, its extension. The sender
+/// picks the name, and a name a coding agent reads as its own instructions (`CLAUDE.md`, `AGENTS.md`) must not land
+/// beside the bot's files; the name the sender gave is only shown.
+fn stored_name(n: usize, given: &str) -> String {
+    let ext = given.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).filter(|e| (1..=8).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()));
+    match ext {
+        Some(e) if e != "md" => format!("{n}.{e}"),
+        Some(_) => format!("{n}.md.txt"),
+        None => format!("{n}.bin"),
     }
-    out.push_str(rest);
-    let out = out.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
-    let mut lines: Vec<&str> = Vec::new();
-    for line in out.lines().map(str::trim) {
-        if line.is_empty() && lines.last().is_none_or(|l| l.is_empty()) {
-            continue;
-        }
-        lines.push(line);
-    }
-    lines.join("\n").trim().to_owned()
 }
 
 /// Keeps a message the relay handed over for `to`.
@@ -214,11 +209,8 @@ pub async fn receive(app: &App, to: &str, raw: &[u8]) -> anyhow::Result<Kept> {
     let Some(bot) = recipient(app, to).await? else { return Ok(Kept::Dropped) };
     let Some(mail) = MessageParser::default().parse(raw) else { return Ok(Kept::Dropped) };
     let from = mail.from().and_then(|a| a.first());
-    let text = match mail.body_text(0) {
-        Some(t) if !t.trim().is_empty() => t.trim().to_owned(),
-        _ => mail.body_html(0).map(|h| html_text(&h)).unwrap_or_default(),
-    };
-    let text: String = text.chars().take(TEXT_MAX).collect();
+    // An HTML-only mail is given as its words: the parser turns it to text.
+    let text: String = mail.body_text(0).map(|t| t.trim().to_owned()).unwrap_or_default().chars().take(TEXT_MAX).collect();
     let id = crate::new_id();
     let at = to.trim().to_ascii_lowercase();
     let message_id = mail.message_id().map(|m| m.chars().take(500).collect::<String>());
@@ -229,9 +221,9 @@ pub async fn receive(app: &App, to: &str, raw: &[u8]) -> anyhow::Result<Kept> {
     .bind(&id)
     .bind(&bot)
     .bind(&at)
-    .bind(from.and_then(|f| f.address()).unwrap_or_default().to_ascii_lowercase().chars().take(320).collect::<String>())
-    .bind(from.and_then(|f| f.name()).unwrap_or_default().chars().take(200).collect::<String>())
-    .bind(mail.subject().unwrap_or_default().chars().take(1000).collect::<String>())
+    .bind(one_line(&from.and_then(|f| f.address()).unwrap_or_default().to_ascii_lowercase(), 320))
+    .bind(one_line(from.and_then(|f| f.name()).unwrap_or_default(), 200))
+    .bind(one_line(mail.subject().unwrap_or_default(), 1000))
     .bind(&text)
     .bind(&message_id)
     .bind(crate::now_ms())
@@ -243,28 +235,38 @@ pub async fn receive(app: &App, to: &str, raw: &[u8]) -> anyhow::Result<Kept> {
     // Attached files go in the bot's own folder, where its file tools read them.
     let dir = crate::project_dir::bot_dir(&app.config.data_dir, &bot).join("mail").join(&id);
     let mut files: Vec<Value> = Vec::new();
+    let mut bytes = raw.len();
     for (n, part) in mail.attachments().enumerate() {
         let size = part.contents().len();
-        let shown = part.attachment_name().and_then(crate::files::clean_name).unwrap_or_else(|| format!("{}.bin", n + 1));
+        let shown = one_line(&part.attachment_name().and_then(crate::files::clean_name).unwrap_or_else(|| format!("{}", n + 1)), 200);
         if files.len() >= FILES_MAX || size > FILE_MAX {
-            files.push(json!({ "name": shown, "size": size, "kept": false }));
+            files.push(json!({ "name": shown, "size": size }));
             continue;
         }
-        let mut name = shown.clone();
-        let mut i = 2;
-        while files.iter().any(|f| f["name"] == name.as_str()) {
-            name = format!("{i}-{shown}");
-            i += 1;
-        }
+        let file = stored_name(n + 1, &shown);
         std::fs::create_dir_all(&dir).with_context(|| format!("make {}", dir.display()))?;
-        std::fs::write(dir.join(&name), part.contents()).with_context(|| format!("write {name}"))?;
-        files.push(json!({ "name": name, "size": size, "kept": true }));
+        std::fs::write(dir.join(&file), part.contents()).with_context(|| format!("write {file}"))?;
+        bytes += size;
+        files.push(json!({ "name": shown, "size": size, "file": file }));
     }
     let mut w = app.hub.writer().await;
-    if !files.is_empty() {
-        sqlx::query("UPDATE bot_mails SET attachments = ? WHERE id = ?").bind(Value::Array(files).to_string()).bind(&id).execute(&mut *w).await?;
-    }
-    let gone: Vec<String> = sqlx::query_scalar("SELECT id FROM bot_mails WHERE bot = ? ORDER BY received_at DESC LIMIT -1 OFFSET ?").bind(&bot).bind(KEPT).fetch_all(&mut *w).await?;
+    sqlx::query("UPDATE bot_mails SET attachments = ?, bytes = ? WHERE id = ?")
+        .bind(Value::Array(files).to_string())
+        .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
+        .bind(&id)
+        .execute(&mut *w)
+        .await?;
+    // The oldest go past so many mails, or past so many bytes in all: anyone can write to the address.
+    let gone: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY received_at DESC) AS n,
+                SUM(bytes) OVER (ORDER BY received_at DESC ROWS UNBOUNDED PRECEDING) AS upto
+                FROM bot_mails WHERE bot = ?) WHERE n > ? OR (n > 1 AND upto > ?)",
+    )
+    .bind(&bot)
+    .bind(KEPT)
+    .bind(BYTES_KEPT)
+    .fetch_all(&mut *w)
+    .await?;
     for old in &gone {
         sqlx::query("DELETE FROM bot_mails WHERE id = ?").bind(old).execute(&mut *w).await?;
     }
@@ -282,8 +284,8 @@ pub fn is_tool(name: &str) -> bool {
 }
 
 /// The inbox tools, for a bot that has an address.
-pub async fn offered(app: &App, bot: &str) -> Vec<crate::mcp::Tool> {
-    if !matches!(address_of(app, bot).await, Ok(Some(_))) {
+pub async fn offered(app: &App, caller: &crate::mcp::Caller) -> Vec<crate::mcp::Tool> {
+    if !owner_speaks(app, caller).await || !matches!(address_of(app, &caller.bot).await, Ok(Some(_))) {
         return Vec::new();
     }
     vec![
@@ -308,7 +310,13 @@ pub async fn offered(app: &App, bot: &str) -> Vec<crate::mcp::Tool> {
     ]
 }
 
+/// The inbox is the owner's to have read: a chat of the bot with someone else, or a group chat, gets no tools for it.
+async fn owner_speaks(app: &App, caller: &crate::mcp::Caller) -> bool {
+    !app.hub.is_group_chat(&caller.chat) && app.hub.bot(&caller.bot).await.ok().flatten().is_some_and(|(owner, _)| owner == caller.person)
+}
+
 pub async fn call(app: &App, caller: &crate::mcp::Caller, name: &str, args: &Value) -> anyhow::Result<String> {
+    anyhow::ensure!(owner_speaks(app, caller).await, "Your mail is read only in your owner's chats.");
     let Some(address) = address_of(app, &caller.bot).await? else { anyhow::bail!("You have no mail address.") };
     match name {
         "email_inbox" => {
@@ -374,7 +382,10 @@ pub async fn call(app: &App, caller: &crate::mcp::Caller, name: &str, args: &Val
                     .iter()
                     .map(|f| {
                         let name = f["name"].as_str().unwrap_or_default();
-                        if f["kept"].as_bool() == Some(true) { dir.join(name).display().to_string() } else { format!("{name} (too large or too many; not saved)") }
+                        match f["file"].as_str() {
+                            Some(file) => format!("{name:?} saved as {}", dir.join(file).display()),
+                            None => format!("{name:?} (too large or too many; not saved)"),
+                        }
                     })
                     .collect();
                 out.push_str(&format!("Files: {}\n", names.join(", ")));
@@ -496,9 +507,12 @@ mod tests {
     }
 
     #[test]
-    fn an_html_mail_reads_as_its_words() {
-        let html = "<html><head><title>t</title><style>p{}</style></head><body><p>Merhaba &amp; ho&#39;s</p><script>x()</script><br>Kod: <b>482913</b></body></html>";
-        assert_eq!(html_text(html), "Merhaba & ho's\n\nKod: 482913", "a run of blank lines closes to one");
+    fn a_file_is_kept_under_a_name_no_agent_reads_as_instructions() {
+        assert_eq!(stored_name(1, "fatura.PDF"), "1.pdf");
+        assert_eq!(stored_name(2, "CLAUDE.md"), "2.md.txt");
+        assert_eq!(stored_name(3, "AGENTS"), "3.bin");
+        assert_eq!(stored_name(4, "x.tar.gz"), "4.gz");
+        assert_eq!(one_line("Kod\r\nFrom: forged", 100), "Kod  From: forged");
     }
 
     #[test]
@@ -512,8 +526,9 @@ mod tests {
         assert_eq!((from.name(), from.address()), (Some("Ayşe"), Some("ayse@example.com")));
         assert_eq!(mail.subject(), Some("Ödeme"));
         assert_eq!(mail.message_id(), Some("1@example.com"));
-        assert_eq!(html_text(&mail.body_html(0).unwrap()), "Tutar: 40 TL");
+        assert_eq!(mail.body_text(0).as_deref().map(str::trim), Some("Tutar: 40 TL"), "an HTML-only body is given as its words");
         let file = mail.attachments().next().unwrap();
         assert_eq!((file.attachment_name(), file.contents()), (Some("fatura.pdf"), &b"%PDF-1"[..]));
     }
 }
+

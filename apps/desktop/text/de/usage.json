@@ -6,7 +6,6 @@
   "usage_by_person": "Nach Person (diesen Monat)",
   "usage_by_person_hint": "Alle Arbeit in den Chats einer Person zählt für sie, auch Routinen und Anfragen anderer Bots.",
   "usage_by_routine": "Nach Routine",
-  "usage_by_routine_hint": "Die Züge eines Laufs sind die in seinem Chat, während er lief.",
   "usage_by_skill": "Skills",
   "usage_by_skill_hint": "Wie oft die Bots jeden Skill geladen haben. Die Tokens sind die Größe seiner Anweisungen, eine Schätzung; ein Skill, dessen Datei nicht gefunden wurde, zählt keine.",
   "usage_cancel": "Abbrechen",

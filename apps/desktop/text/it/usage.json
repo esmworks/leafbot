@@ -6,7 +6,6 @@
   "usage_by_person": "Per persona (questo mese)",
   "usage_by_person_hint": "Tutto il lavoro nelle conversazioni di una persona conta per lei, comprese le routine e le richieste di altri bot.",
   "usage_by_routine": "Per routine",
-  "usage_by_routine_hint": "I turni di un'esecuzione sono quelli della sua chat mentre era in corso.",
   "usage_by_skill": "Competenze",
   "usage_by_skill_hint": "Quante volte i bot hanno caricato ciascuna competenza. I token sono la dimensione delle sue istruzioni, una stima; una competenza il cui file non è stato trovato non ne conta.",
   "usage_cancel": "Annulla",

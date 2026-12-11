@@ -344,7 +344,7 @@ fn by_routine(s: &Host, p: &Pal, r: &UsageReport) -> El {
             share_row(p, format!("usage-routine-{}", u.routine), bot.map(|x| shell::avatar(x, 28.0)), u.name.clone(), detail, u.cost_usd, share(u.cost_usd, r.total.cost_usd))
         })
         .collect();
-    card(p, "usage-routines", t!("usage_by_routine"), Some(t!("usage_by_routine_hint")), rows)
+    card(p, "usage-routines", t!("usage_by_routine"), None, rows)
 }
 
 impl Host {

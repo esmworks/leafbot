@@ -8,7 +8,6 @@
   "usage_by_person": "Według osób (ten miesiąc)",
   "usage_by_person_hint": "Cała praca w rozmowach danej osoby liczy się na jej konto, łącznie z rutynami i prośbami od innych botów.",
   "usage_by_routine": "Według rutyny",
-  "usage_by_routine_hint": "Tury uruchomienia to te z jego czatu w czasie, gdy trwało.",
   "usage_by_skill": "Umiejętności",
   "usage_by_skill_hint": "Ile razy boty wczytały każdą umiejętność. Tokeny to rozmiar jej instrukcji, szacunkowy; umiejętność, której pliku nie znaleziono, nie liczy żadnych.",
   "usage_cancel": "Anuluj",

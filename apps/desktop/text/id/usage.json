@@ -5,7 +5,6 @@
   "usage_by_person": "Per orang (bulan ini)",
   "usage_by_person_hint": "Semua pekerjaan dalam obrolan seseorang dihitung untuk orang itu, termasuk rutin dan permintaan dari bot lain.",
   "usage_by_routine": "Menurut rutinitas",
-  "usage_by_routine_hint": "Giliran sebuah jalankan adalah giliran di obrolannya selama ia berjalan.",
   "usage_by_skill": "Keterampilan",
   "usage_by_skill_hint": "Seberapa sering bot memuat setiap keterampilan. Token adalah ukuran instruksinya, berupa perkiraan; keterampilan yang filenya tidak ditemukan dihitung nol.",
   "usage_cancel": "Batal",

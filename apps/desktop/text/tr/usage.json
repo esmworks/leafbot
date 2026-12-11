@@ -6,7 +6,6 @@
   "usage_by_person": "Kişilere göre (bu ay)",
   "usage_by_person_hint": "Bir kişinin sohbetlerindeki bütün işler ona sayılır; rutinler ve başka botların istekleri de.",
   "usage_by_routine": "Rutine göre",
-  "usage_by_routine_hint": "Bir çalışmanın turları, o çalışırken sohbetindeki turlardır.",
   "usage_by_skill": "Beceriler",
   "usage_by_skill_hint": "Botların her beceriyi ne sıklıkla yüklediği. Token sayısı talimatlarının boyutundan tahmindir; dosyası bulunamayan beceri sayılmaz.",
   "usage_cancel": "Vazgeç",

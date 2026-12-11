@@ -6,7 +6,6 @@
   "usage_by_person": "Por persona (este mes)",
   "usage_by_person_hint": "Todo el trabajo en los chats de una persona cuenta para ella, incluidas las rutinas y las peticiones de otros bots.",
   "usage_by_routine": "Por rutina",
-  "usage_by_routine_hint": "Los turnos de una ejecución son los de su chat mientras corría.",
   "usage_by_skill": "Habilidades",
   "usage_by_skill_hint": "Cuántas veces cargaron los bots cada habilidad. Los tokens son el tamaño de sus instrucciones, una estimación; una habilidad cuyo archivo no se encontró no cuenta ninguno.",
   "usage_cancel": "Cancelar",
