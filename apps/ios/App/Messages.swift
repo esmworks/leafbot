@@ -229,7 +229,8 @@ struct PartsView: View {
                     if let card = store.cards[c.id] {
                         CardView(card: card, api: api)
                     }
-                case .unknown:
+                case .replies, .unknown:
+                    // The phone does not offer a bot's quick answers yet; the person writes theirs.
                     EmptyView()
                 }
             }

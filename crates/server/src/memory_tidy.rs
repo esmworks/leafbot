@@ -101,6 +101,10 @@ async fn pass(app: &App, all: bool) -> anyhow::Result<Tidied> {
     let mut sum = Tidied::default();
     for r in rows {
         let set = Set { owner: r.get("owner"), bot: r.get("bot") };
+        // A person who turned the bots' reviews of their notes off has them tidied by no one either.
+        if crate::memory_settings::read(app, &set.owner).await.is_ok_and(|m| m.review_every == 0) {
+            continue;
+        }
         let changed: i64 = r.get("changed");
         let tidied: Option<i64> = r.get("tidied_at");
         let due = tidied.is_none_or(|t| t <= now - EVERY_MS && changed > t);
@@ -202,7 +206,7 @@ fn day(ms: i64) -> String {
 
 /// Applies what the model asked, as far as the rules allow; an operation that breaks one is skipped, not the rest.
 async fn apply(app: &App, chat: &ChatRow, owner: &str, changeable: &HashSet<String>, budget: usize, operations: &[Value]) -> Tidied {
-    let who = || Reviewer { owner, bot: &chat.bot.id };
+    let who = || Reviewer { owner, bot: &chat.bot.id, by: "tidy" };
     let mut done = Tidied::default();
     let mut deleted = 0;
     let mut touched: HashSet<String> = HashSet::new();

@@ -66,6 +66,7 @@
   "outbox_retry": "फिर भेजें",
   "queued_label": "बॉट के लिए इंतज़ार में संदेश",
   "queued_waiting": "इंतज़ार में: {{words}}",
+  "replies_label": "त्वरित जवाब",
   "selection_close": "बंद करें",
   "selection_copy": "कॉपी करें",
   "selection_explain": "समझाएँ",

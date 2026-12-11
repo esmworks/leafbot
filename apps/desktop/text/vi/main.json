@@ -65,6 +65,7 @@
   "outbox_retry": "Gửi lại",
   "queued_label": "Tin nhắn đang chờ bot",
   "queued_waiting": "Đang chờ: {{words}}",
+  "replies_label": "Trả lời nhanh",
   "selection_close": "Đóng",
   "selection_copy": "Sao chép",
   "selection_explain": "Giải thích",

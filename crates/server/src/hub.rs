@@ -1813,6 +1813,20 @@ impl Hub {
         Ok(card)
     }
 
+    /// Puts the answers the bot offers under its reply in the chat's running turn, in place of any it offered before;
+    /// false when no turn runs there.
+    pub async fn set_replies(&self, chat: &str, options: Vec<String>) -> anyhow::Result<bool> {
+        let mut inner = self.inner.lock().await;
+        let Inner { live, conn, .. } = &mut *inner;
+        let Some(l) = live.get_mut(chat) else { return Ok(false) };
+        let mut parts: Vec<Part> = l.parts.iter().filter(|p| !matches!(p, Part::Replies { .. })).cloned().collect();
+        parts.push(Part::Replies { options });
+        sqlx::query("UPDATE turns SET parts = ? WHERE id = ?").bind(serde_json::to_string(&parts)?).bind(&l.turn).execute(&mut *conn).await?;
+        l.parts = parts;
+        l.saved_at = Instant::now();
+        Ok(true)
+    }
+
     /// Changes what a status card of the chat says.
     pub async fn update_status_card(&self, chat: &str, id: &str, spec: protocol::CardSpec) -> anyhow::Result<protocol::Card> {
         let mut inner = self.inner.lock().await;

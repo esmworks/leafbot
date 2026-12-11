@@ -73,6 +73,11 @@ async fn a_trap_key_stops_a_bot_that_reaches_for_it() {
     let (status, body) = s.http("POST", "/api/vault/keys", Some(&key), &[]).await;
     assert_eq!(status, 200, "{body}");
     assert!(body.contains("\"trap\":true"), "{body}");
+    // Kept again by a client that does not know of traps, it stays one.
+    let again = json!({ "name": "billing", "origin": "https://api.billing-vault.example", "secret": "sk_real_looking" }).to_string();
+    let (status, body) = s.http("POST", "/api/vault/keys", Some(&again), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"trap\":true"), "{body}");
     patch_bot(&s, &row.bot.id, json!({ "approval": "ask", "allowRules": ["Bash(curl *)"] })).await;
     let mut feed = s.connect(None).await;
 

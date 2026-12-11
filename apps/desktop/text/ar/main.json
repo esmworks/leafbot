@@ -90,6 +90,7 @@
   "outbox_retry": "إرسال مرة أخرى",
   "queued_label": "رسائل تنتظر البوت",
   "queued_waiting": "في الانتظار: {{words}}",
+  "replies_label": "ردود سريعة",
   "selection_close": "إغلاق",
   "selection_copy": "نسخ",
   "selection_explain": "شرح",

@@ -11,6 +11,7 @@
 //! and stays in the list for the person.
 
 use crate::hub::Hub;
+use crate::note_history::Entry;
 use crate::search::fold;
 use i18n::{Key, Locale, Text};
 use protocol::Note;
@@ -197,8 +198,43 @@ pub async fn create(hub: &Hub, owner: &str, scope: Scope<'_>, text: &str, essent
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(fold(&note.text)).bind(&note.id).execute(&mut *tx).await?;
+    let entry = Entry { note: &note.id, owner, bot: note.bot.as_deref(), action: "write", before: None, after: Some(&note.text), by: origin };
+    crate::note_history::record(&mut tx, entry).await?;
     tx.commit().await?;
     Ok((note, true))
+}
+
+/// Brings back a forgotten note under its own id, as the person's, so what pointed at it points at it again.
+pub async fn bring_back(hub: &Hub, owner: &str, scope: Scope<'_>, id: &str, text: &str) -> Result<Note> {
+    let text = clean(text)?;
+    let mut conn = hub.writer().await;
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notes WHERE owner = ? AND bot IS ?").bind(owner).bind(scope.bot()).fetch_one(&mut *tx).await?;
+    if count >= PER_SCOPE {
+        return Err(Error::Refused(Text::with(Key::NotesFull, [("max", PER_SCOPE.to_string())])));
+    }
+    if let Some(bot) = scope.bot() {
+        let here: Option<i64> = sqlx::query_scalar("SELECT 1 FROM bots WHERE id = ?").bind(bot).fetch_optional(&mut *tx).await?;
+        if here.is_none() {
+            return Err(Error::Refused(Key::NoteChangedSince.into()));
+        }
+    }
+    let now = crate::now_ms();
+    let note = Note { id: id.into(), bot: scope.bot().map(Into::into), text, essential: false, origin: "person".into(), updated_at: now, expires_at: None };
+    sqlx::query("INSERT INTO notes (id, owner, bot, text, essential, origin, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 'person', ?, ?)")
+        .bind(&note.id)
+        .bind(owner)
+        .bind(&note.bot)
+        .bind(&note.text)
+        .bind(now)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(fold(&note.text)).bind(&note.id).execute(&mut *tx).await?;
+    let entry = Entry { note: &note.id, owner, bot: note.bot.as_deref(), action: "write", before: None, after: Some(&note.text), by: "person" };
+    crate::note_history::record(&mut tx, entry).await?;
+    tx.commit().await?;
+    Ok(note)
 }
 
 /// Changes a note's text, whether it is always given, or when it ends (`Some(None)` removes the end).
@@ -212,6 +248,8 @@ pub async fn update(hub: &Hub, id: &str, text: Option<&str>, essential: Option<b
 pub struct Reviewer<'a> {
     pub owner: &'a str,
     pub bot: &'a str,
+    /// Who the note's history names: `review` or `tidy`.
+    pub by: &'a str,
 }
 
 impl Reviewer<'_> {
@@ -238,6 +276,7 @@ async fn change(hub: &Hub, id: &str, text: Option<&str>, essential: Option<bool>
     if guard.is_some_and(|g| !g.may(&owner, &note)) {
         return Err(Error::Refused(Key::NoSuchNote.into()));
     }
+    let before = note.text.clone();
     let scope = match note.bot.as_deref() {
         Some(b) => Scope::Bot(b),
         None => Scope::Person,
@@ -267,21 +306,26 @@ async fn change(hub: &Hub, id: &str, text: Option<&str>, essential: Option<bool>
         .await?;
     sqlx::query("DELETE FROM notes_fts WHERE note = ?").bind(id).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(fold(&note.text)).bind(id).execute(&mut *tx).await?;
+    if before != note.text {
+        let by = guard.map_or(origin, |g| g.by);
+        let entry = Entry { note: id, owner: &owner, bot: note.bot.as_deref(), action: "update", before: Some(&before), after: Some(&note.text), by };
+        crate::note_history::record(&mut tx, entry).await?;
+    }
     tx.commit().await?;
     Ok(note)
 }
 
-/// Forgets a note; returns it, or `None` when there was none.
-pub async fn delete(hub: &Hub, id: &str) -> anyhow::Result<Option<Note>> {
-    remove(hub, id, None).await
+/// Forgets a note; returns it, or `None` when there was none. `by` is who the history names: `person` or `bot`.
+pub async fn delete(hub: &Hub, id: &str, by: &str) -> anyhow::Result<Option<Note>> {
+    remove(hub, id, None, by).await
 }
 
 /// Forgets a note a review may forget; `None` when there is none, or it is the person's own or pinned.
 pub async fn delete_for_review(hub: &Hub, who: Reviewer<'_>, id: &str) -> anyhow::Result<Option<Note>> {
-    remove(hub, id, Some(who)).await
+    remove(hub, id, Some(who), who.by).await
 }
 
-async fn remove(hub: &Hub, id: &str, guard: Option<Reviewer<'_>>) -> anyhow::Result<Option<Note>> {
+async fn remove(hub: &Hub, id: &str, guard: Option<Reviewer<'_>>, by: &str) -> anyhow::Result<Option<Note>> {
     let mut conn = hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
     let Some(row) = sqlx::query(&format!("SELECT owner, {COLUMNS} FROM notes WHERE id = ?")).bind(id).fetch_optional(&mut *tx).await? else {
@@ -292,8 +336,12 @@ async fn remove(hub: &Hub, id: &str, guard: Option<Reviewer<'_>>) -> anyhow::Res
     }
     sqlx::query("DELETE FROM notes WHERE id = ?").bind(id).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM notes_fts WHERE note = ?").bind(id).execute(&mut *tx).await?;
+    let note = note_from(&row);
+    let owner: String = row.get("owner");
+    let entry = Entry { note: id, owner: &owner, bot: note.bot.as_deref(), action: "forget", before: Some(&note.text), after: None, by };
+    crate::note_history::record(&mut tx, entry).await?;
     tx.commit().await?;
-    Ok(Some(note_from(&row)))
+    Ok(Some(note))
 }
 
 /// The FTS5 query: any word of `query`, words of six letters or more also by their stem. `None` without a word.

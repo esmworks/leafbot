@@ -282,6 +282,10 @@ pub enum Part {
     /// Where a card of the turn shows; the `card` event carries it.
     #[serde(rename = "card")]
     Card { id: String },
+    /// Short answers the bot offers under its reply (`quick_replies`): while its message is the chat's last, each is
+    /// a button that sends those words as the person's next message.
+    #[serde(rename = "replies")]
+    Replies { options: Vec<String> },
     #[serde(other)]
     #[schemars(skip)]
     Unknown,
@@ -871,6 +875,34 @@ pub struct EditChat {
     /// Puts the chat out of the list until this time, in milliseconds since the epoch; 0 brings it back now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snoozed_until: Option<i64>,
+}
+
+/// `GET /api/notes/history`: a change to one of the person's notes, newest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteChange {
+    pub id: String,
+    pub note: String,
+    /// The bot whose notes it is in; none for the person's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    /// `write`, `update` or `forget`.
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// `person`, `bot`, `review` (a bot going over a chat) or `tidy` (the weekly tidy-up).
+    pub by: String,
+    pub at: i64,
+    /// Whether `POST /api/notes/history/{id}/restore` can take it back now: nothing changed the note since.
+    pub restorable: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteHistory {
+    pub changes: Vec<NoteChange>,
 }
 
 /// A note a bot keeps. With `bot` it is about that bot's work; without, about the person, for all their bots.

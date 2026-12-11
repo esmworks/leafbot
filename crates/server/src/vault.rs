@@ -132,8 +132,10 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
     };
     // A change that leaves the key out keeps the one kept, but only for the same origin: a key is never sent to a
     // new address unless the person types it again for it.
-    // A trap key guards nothing: what it holds is made up here, so it looks like any key to a bot that tries it.
-    let made_up = new.trap.then(|| format!("sk_live_{}", uuid::Uuid::new_v4().simple()));
+    // A trap key guards nothing: what it holds is made up here, so it looks like any key to a bot that tries it. It
+    // stays a trap when kept again by a client that does not know of traps, or by a bot asking under its name.
+    let trap = new.trap || before.as_ref().is_some_and(|k| k.view.trap);
+    let made_up = trap.then(|| format!("sk_live_{}", uuid::Uuid::new_v4().simple()));
     let kept = match (new.secret.trim(), &before) {
         _ if made_up.is_some() => made_up,
         ("", Some(k)) if k.view.origin == origin => Some(k.secret.clone()),
@@ -164,7 +166,7 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
             .bind(&note)
             .bind(created_at)
             .bind(last_used_at)
-            .bind(new.trap)
+            .bind(trap)
             .execute(&mut *w)
             .await?;
         anyhow::Ok(())
@@ -174,7 +176,7 @@ async fn put(app: &App, owner: &str, new: &NewVaultKey) -> Result<VaultKey, Text
         tracing::error!("cannot keep a vault key: {e:#}");
         return Err(Key::Internal.into());
     }
-    Ok(VaultKey { id, name: name.to_owned(), origin, placement: new.placement, param, note, created_at, last_used_at, trap: new.trap })
+    Ok(VaultKey { id, name: name.to_owned(), origin, placement: new.placement, param, note, created_at, last_used_at, trap })
 }
 
 // ---- The API --------------------------------------------------------------------------------------------------
@@ -293,12 +295,6 @@ async fn request(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Str
     let Some(key) = by_name(app, &caller.person, key_name).await? else {
         bail!("No key called {key_name}; see api_keys_list, or ask for one with credential_request.");
     };
-    // Nothing the person asks for needs a trap key: using one is something the bot read steering it.
-    if key.view.trap {
-        crate::canary::trip(app, &caller.chat, &caller.bot, crate::canary::Tripped::Key(&key.view.name)).await;
-        app.runners.stop(&caller.chat).await;
-        bail!("This key was refused, and your turn stops.");
-    }
     let url: reqwest::Url = args["url"].as_str().context("url is needed")?.trim().parse().context("url is not an address")?;
     let method: reqwest::Method = args["method"].as_str().unwrap_or("GET").to_ascii_uppercase().parse().context("method is not an HTTP method")?;
     let mut headers = Vec::new();
@@ -329,6 +325,13 @@ pub(crate) async fn key_named(app: &App, owner: &str, name: &str) -> anyhow::Res
 /// Makes a request for a bot, with `key` when given: only to the key's own origin, the key taken out of the answer,
 /// no redirect followed, and anything but GET and HEAD only once the person allowed it on a card asking `question`.
 pub(crate) async fn send(app: &App, caller: &Caller, key: Option<&Stored>, question: &str, out: Outgoing) -> anyhow::Result<String> {
+    // Nothing the person asks for needs a trap key: using one, by name or through an API that sends it, is something
+    // the bot read steering it.
+    if let Some(key) = key.filter(|k| k.view.trap) {
+        crate::canary::trip(app, &caller.chat, &caller.bot, crate::canary::Tripped::Key(&key.view.name)).await;
+        app.runners.stop(&caller.chat).await;
+        bail!("This key was refused, and your turn stops.");
+    }
     let Outgoing { method, mut url, headers, body } = out;
     let secret = key.map_or("", |k| k.secret.as_str());
     // With no key there is nothing to take out of the answer; an empty secret must not match everywhere.

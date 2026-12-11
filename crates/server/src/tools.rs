@@ -303,6 +303,17 @@ fn always() -> Vec<Tool> {
         }),
     },
     Tool {
+        name: "quick_replies",
+        description: "Put up to 6 short answers under your reply, a few words each, that the person can pick with one tap; the picked \
+                      words arrive as their next message. Still write the question in your reply. A convenience, not a wait: when \
+                      you need the answer, use ask_user. Calling it again replaces the answers.",
+        input_schema: json!({
+            "type": "object",
+            "properties": { "options": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 6 } },
+            "required": ["options"]
+        }),
+    },
+    Tool {
         name: "ask_user",
         description: "Ask the person 1 to 3 short questions in a card and wait for the answers. Use it, not a question \
                       in your reply, when you need a choice or a detail to go on. A question with options is answered \
@@ -509,6 +520,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         n if crate::chatapp_tools::names().contains(&n) => crate::chatapp_tools::call(app, caller, n, &args).await,
         n if crate::waits::names().contains(&n) => crate::waits::call(app, caller, n, &args).await,
         "ask_user" => crate::cards::ask(app, caller, crate::cards::question_spec(&args)?).await,
+        "quick_replies" => quick_replies(app, caller, &args).await,
         "ask_form" => crate::cards::ask(app, caller, crate::cards::form_spec(&args)?).await,
         "wait_for_card" => crate::cards::wait(app, caller, args.get("card").and_then(Value::as_str).context("card is needed")?).await,
         "show_status" => {
@@ -625,7 +637,7 @@ async fn memory_write(app: &App, caller: &Caller, args: &Value) -> anyhow::Resul
 async fn memory_forget(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
     let id = args["id"].as_str().context("id is needed")?;
     let (owner, _) = visible_note(app, caller, id).await?;
-    if let Some(note) = notes::delete(&app.hub, id).await?
+    if let Some(note) = notes::delete(&app.hub, id, "bot").await?
         && note.essential
     {
         notes::restart_agents(app, &owner, note.bot.as_deref()).await?;
@@ -1064,6 +1076,29 @@ pub fn civil(days: i64) -> (i64, u32, u32) {
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// Words longer than this are a sentence, not a tap.
+const REPLY_CHARS: usize = 80;
+
+async fn quick_replies(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let mut options: Vec<String> = Vec::new();
+    for o in args["options"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        let o = o.split_whitespace().collect::<Vec<_>>().join(" ");
+        if o.is_empty() || o.chars().count() > REPLY_CHARS {
+            bail!("each answer is a few words, at most {REPLY_CHARS} characters");
+        }
+        if !options.contains(&o) {
+            options.push(o);
+        }
+    }
+    if options.is_empty() || options.len() > 6 {
+        bail!("give 1 to 6 answers");
+    }
+    if !app.hub.set_replies(&caller.chat, options).await? {
+        bail!("No turn of yours is running in this chat.");
+    }
+    Ok("The answers show under your reply.".into())
 }
 
 #[cfg(test)]

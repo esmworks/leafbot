@@ -553,6 +553,14 @@ public struct PartCard: Codable, Sendable, Equatable {
     }
 }
 
+public struct PartReplies: Codable, Sendable, Equatable {
+    public var options: [String]
+
+    public init(options: [String]) {
+        self.options = options
+    }
+}
+
 /// A part of a message or of a running turn.
 public enum Part: Codable, Sendable, Equatable {
     case text(PartText)
@@ -564,6 +572,9 @@ public enum Part: Codable, Sendable, Equatable {
     case file(PartFile)
     /// Where a card of the turn shows; the `card` event carries it.
     case card(PartCard)
+    /// Short answers the bot offers under its reply (`quick_replies`): while its message is the chat's last, each is
+    /// a button that sends those words as the person's next message.
+    case replies(PartReplies)
     /// A `kind` this app does not know yet.
     case unknown(String)
 
@@ -577,6 +588,7 @@ public enum Part: Codable, Sendable, Equatable {
         case "thought": self = .thought(try PartThought(from: decoder))
         case "file": self = .file(try PartFile(from: decoder))
         case "card": self = .card(try PartCard(from: decoder))
+        case "replies": self = .replies(try PartReplies(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -589,6 +601,7 @@ public enum Part: Codable, Sendable, Equatable {
         case .thought(let v): try c.encode("thought", forKey: .tag); try v.encode(to: encoder)
         case .file(let v): try c.encode("file", forKey: .tag); try v.encode(to: encoder)
         case .card(let v): try c.encode("card", forKey: .tag); try v.encode(to: encoder)
+        case .replies(let v): try c.encode("replies", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }
