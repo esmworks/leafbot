@@ -1,8 +1,10 @@
-//! Talking to a bot in WhatsApp's "Message yourself" chat: what the person writes there goes to the bot they picked
-//! with `/bot <name>`, and its answers come back there. Only the linked account's own chat with itself, so nobody
-//! else reaches a bot this way. What the server sends there comes back as the person's own message too; those are
-//! known by their ids and left alone, and a run of messages too fast for a person to write (another bot answering
-//! on the same number) pauses the talk for a while.
+//! Talking to a bot in WhatsApp's "Message yourself" chat: once the person picks a bot there with `/bot <name>`, what
+//! they write there goes to it and its answers come back there; `/bot off` ends it, and before a pick the chat is the
+//! person's own notes as it was. Only the linked account's own chat with itself, so nobody else reaches a bot this
+//! way. What the server sends there comes back as the person's own message too; those are known by their words while
+//! on their way and by their ids after, and left alone. Messages older than a little while (a history WhatsApp sends
+//! again after a reconnect) are not taken, nor one taken before, and a run of messages too fast for a person to write
+//! (another bot answering on the same number) pauses the talk for a while.
 
 use crate::App;
 use anyhow::Context;
@@ -18,10 +20,14 @@ const LIMITS: [(i64, usize); 2] = [(60_000, 8), (600_000, 30)];
 const PAUSE_MS: i64 = 10 * 60_000;
 /// How many of the server's own messages are remembered, per link.
 const SENT_KEPT: usize = 200;
+/// The oldest a message may be and still be taken for a bot: older ones come from a history sent again.
+const FRESH_MS: i64 = 2 * 60_000;
 
 #[derive(Default)]
 struct Talk {
     sent: VecDeque<String>,
+    /// The words of messages on their way, which may come back before WhatsApp gives their id.
+    sending: VecDeque<String>,
     asked: VecDeque<i64>,
     paused_until: i64,
 }
@@ -38,11 +44,29 @@ pub struct Said {
     chat: String,
     id: String,
     text: String,
+    at: i64,
 }
 
 /// The message as one the person wrote themselves in a direct chat, or none.
 pub fn mine(m: &Incoming) -> Option<Said> {
-    (m.from_me && !m.group).then(|| Said { chat: m.chat.clone(), id: m.id.clone(), text: m.text.clone() })
+    (m.from_me && !m.group).then(|| Said { chat: m.chat.clone(), id: m.id.clone(), text: m.text.clone(), at: m.at })
+}
+
+/// Whether the message is one the server sent: by its id, or by its words while it is on its way (taken off then).
+fn ours(link: &str, m: &Said) -> bool {
+    with(link, |t| {
+        if t.sent.contains(&m.id) {
+            return true;
+        }
+        let words = m.text.trim();
+        match t.sending.iter().position(|s| s.trim() == words) {
+            Some(at) => {
+                t.sending.remove(at);
+                true
+            }
+            None => false,
+        }
+    })
 }
 
 /// Whether the message is one to a bot (the person's own words in their chat with themselves), which is then taken
@@ -52,7 +76,15 @@ pub async fn heard(app: &App, link: &str, m: &Said) -> bool {
     if row.number.as_deref() != Some(m.chat.as_str()) {
         return false;
     }
-    if with(link, |t| t.sent.contains(&m.id)) {
+    if ours(link, m) {
+        return true;
+    }
+    let talking: Option<String> = sqlx::query_scalar("SELECT bot FROM whatsapp_talk WHERE link = ?").bind(link).fetch_optional(&app.hub.read).await.ok().flatten();
+    // Before a bot is picked, the chat stays the person's notes; only `/bot` speaks to the server there.
+    if talking.is_none() && !is_command(&m.text) {
+        return false;
+    }
+    if crate::now_ms() - m.at > FRESH_MS {
         return true;
     }
     if let Err(e) = take(app, link, &row.person, m).await {
@@ -61,11 +93,23 @@ pub async fn heard(app: &App, link: &str, m: &Said) -> bool {
     true
 }
 
+/// `/bot`, alone or with words after it.
+fn is_command(text: &str) -> bool {
+    text.trim().strip_prefix("/bot").is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+}
+
 async fn take(app: &App, link: &str, person: &str, m: &Said) -> anyhow::Result<()> {
     let locale = app.locale_of(person);
     let text = m.text.trim();
-    if let Some(rest) = text.strip_prefix("/bot").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
-        let words = pick(app, link, person, rest.trim()).await?;
+    if is_command(text) {
+        let rest = text.get(4..).unwrap_or_default().trim();
+        let words = if rest.eq_ignore_ascii_case("off") {
+            let mut w = app.hub.writer().await;
+            sqlx::query("DELETE FROM whatsapp_talk WHERE link = ?").bind(link).execute(&mut *w).await?;
+            Text::from(Key::WhatsappTalkOff)
+        } else {
+            pick(app, link, person, rest).await?
+        };
         return say(app, link, &m.chat, &words.render(locale)).await;
     }
     if text.is_empty() {
@@ -108,6 +152,10 @@ async fn take(app: &App, link: &str, person: &str, m: &Said) -> anyhow::Result<(
         }
     };
     let nonce = format!("whatsapp:{}:{}", m.chat, m.id);
+    // Taken before (WhatsApp gave it again): its turn started then.
+    if crate::chatapp_in::seen(app, &row.id, &nonce).await? {
+        return Ok(());
+    }
     if let Err(crate::api::Failure(_, _, why)) = crate::api::deliver(app, &me, &row, &nonce, text, vec![], None).await {
         say(app, link, &m.chat, &why.render(locale)).await?;
     }
@@ -149,14 +197,27 @@ async fn own_bots(app: &App, person: &str) -> anyhow::Result<Vec<(String, String
 /// Sends words to the chat with oneself, remembering them so they are not read back as the person's.
 async fn say(app: &App, link: &str, chat: &str, text: &str) -> anyhow::Result<()> {
     let session = app.whatsapp.session(link).context("WhatsApp is not connected")?;
-    let id = session.send_text(chat, text).await?;
+    // Known by its words until WhatsApp gives its id, as its copy may come back first.
     with(link, |t| {
-        t.sent.push_back(id);
-        while t.sent.len() > SENT_KEPT {
-            t.sent.pop_front();
+        t.sending.push_back(text.to_owned());
+        while t.sending.len() > SENT_KEPT {
+            t.sending.pop_front();
         }
     });
-    Ok(())
+    let sent = session.send_text(chat, text).await;
+    with(link, |t| {
+        if let Ok(id) = &sent {
+            t.sent.push_back(id.clone());
+            while t.sent.len() > SENT_KEPT {
+                t.sent.pop_front();
+            }
+        }
+        // Back already, or not sent at all: either way not awaited by its words any more.
+        if sent.is_err() && let Some(at) = t.sending.iter().position(|s| s == text) {
+            t.sending.remove(at);
+        }
+    });
+    sent.map(|_| ())
 }
 
 /// A bot's finished answer in a chat someone talks to over WhatsApp goes back to their chat with themselves.
@@ -183,12 +244,11 @@ async fn answer(app: &App, link: &str, message: &ChatMessage) -> anyhow::Result<
         let why = Text::with(Key::ChatAppFailed, [("why", message.error.clone().unwrap_or_default())]).render(app.locale_of(&row.person));
         text = if text.trim().is_empty() { why } else { format!("{text}\n\n{why}") };
     }
-    {
-        let mut w = app.hub.writer().await;
-        sqlx::query("UPDATE whatsapp_talk SET delivered_at = MAX(delivered_at, ?) WHERE link = ?").bind(message.created_at).bind(link).execute(&mut *w).await?;
+    if !text.trim().is_empty() {
+        say(app, link, &number, text.trim()).await?;
     }
-    if text.trim().is_empty() {
-        return Ok(());
-    }
-    say(app, link, &number, text.trim()).await
+    // Marked once sent, so an answer that did not go is not marked as gone.
+    let mut w = app.hub.writer().await;
+    sqlx::query("UPDATE whatsapp_talk SET delivered_at = MAX(delivered_at, ?) WHERE link = ?").bind(message.created_at).bind(link).execute(&mut *w).await?;
+    Ok(())
 }

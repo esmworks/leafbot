@@ -185,6 +185,7 @@
   "chat_app_card_secret": "{bot} is waiting for your answer: {question} It asks for a secret, so answer it in the app only, not here.",
   "whatsapp_talk_pick": "Write /bot and a bot's name to talk to it here. Your bots: {bots}",
   "whatsapp_talk_picked": "What you write here now goes to {bot}. /bot and another name changes it.",
+  "whatsapp_talk_off": "Done: what you write here stays your own notes again. /bot and a bot's name starts again.",
   "whatsapp_talk_paused": "Messages came here faster than a person writes, as when another bot answers on this number, so passing them on is paused for ten minutes.",
   "chat_app_failed": "The bot could not finish: {why}",
   "chat_app_file_too_large": "{name} is too large to take here (25 MB at most, 10 files a message); send it in the app.",

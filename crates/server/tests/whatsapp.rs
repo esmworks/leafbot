@@ -1085,23 +1085,36 @@ async fn the_person_talks_to_a_bot_in_their_chat_with_themselves() {
     let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
     let name = state.bots[0].name.clone();
 
-    // Before a bot is picked the person is told how to pick one.
-    fake.message(to_myself("M1", "hello"));
+    // Before a bot is picked the chat is the person's notes: nothing answers them.
+    fake.message(to_myself("M0", "buy milk"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(fake.sent().is_empty(), "{:?}", fake.sent());
+    // `/bot` alone names the bots.
+    fake.message(to_myself("M1", "/bot"));
     let sent = sent_when(&fake, |s| s.len() == 1).await;
     assert_eq!(sent[0].0, "905321234567");
     assert!(sent[0].1.contains(&name), "{sent:?}");
 
     fake.message(to_myself("M2", &format!("/bot {}", name.to_uppercase())));
-    sent_when(&fake, |s| s.len() == 2).await;
-    // What the server sent comes back as the person's own message, and is left alone.
+    let sent = sent_when(&fake, |s| s.len() == 2).await;
+    // What the server sent comes back as the person's own message, by its id or, before that is known, its words.
     fake.message(to_myself("SENT2", "an echo"));
+    fake.message(to_myself("OTHER-ID", &sent[1].1));
+    // A message from long ago, sent again after a reconnect, starts nothing.
+    fake.message(Incoming { from_me: true, ..incoming("905321234567", "OLD", "Ada", "an old one", server::now_ms() - 3_600_000) });
     fake.message(to_myself("M3", "how are you"));
     let sent = sent_when(&fake, |s| s.iter().any(|(_, t)| t.contains("how are you"))).await;
     let answer = sent.last().unwrap();
     assert_eq!(answer.0, "905321234567");
     assert!(answer.1.contains("You wrote: how are you"), "{sent:?}");
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(!fake.sent().iter().any(|(_, t)| t.contains("an echo")), "the server's own words are not taken as the person's: {:?}", fake.sent());
+    // The same message again is not taken twice.
+    fake.message(to_myself("M3", "how are you"));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let all = fake.sent();
+    for gone in ["an echo", "an old one", "What you write here now goes"] {
+        assert!(!all.iter().any(|(_, t)| t.contains(&format!("You wrote: {gone}"))), "{gone} was taken: {all:?}");
+    }
+    assert_eq!(all.iter().filter(|(_, t)| t.contains("You wrote: how are you")).count(), 1, "{all:?}");
 
     // Someone else's chat, and the person's words in it, reach no bot.
     let before = fake.sent().len();
@@ -1109,5 +1122,12 @@ async fn the_person_talks_to_a_bot_in_their_chat_with_themselves() {
     fake.message(incoming("905559998877", "O2", "Ali", "/bot x", server::now_ms()));
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(fake.sent().len(), before);
+
+    // `/bot off` makes the chat notes again.
+    fake.message(to_myself("M4", "/bot off"));
+    sent_when(&fake, |s| s.len() == before + 1).await;
+    fake.message(to_myself("M5", "a note"));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fake.sent().len(), before + 1, "{:?}", fake.sent());
     s.shutdown().await;
 }
