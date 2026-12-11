@@ -10,7 +10,7 @@
 use crate::panels::Loaded;
 use crate::screen_native::{self as native, Frame};
 use crate::screen_pick::{self, Picked};
-use crate::shell::{self, ARROW_UP, CHEVRON_DOWN, X};
+use crate::shell::{self, ARROW_UP, CHEVRON_DOWN, MINUS, X};
 use crate::text::t;
 use crate::{Host, Incoming};
 use opencode_kit::model::Attachment;
@@ -24,6 +24,8 @@ use std::sync::Arc;
 
 /// The shortcut that starts it, anywhere.
 pub const SHORTCUT: &str = "alt+space";
+/// The small panel's room: the round button and its shadow.
+const BUBBLE: f32 = 72.0;
 /// The panel's room: its width, and the most height it grows to as the answer comes.
 const W: f32 = 460.0;
 const H: f32 = 520.0;
@@ -69,6 +71,14 @@ pub struct Ask {
     talk: Vec<Line>,
     working: bool,
     error: Option<String>,
+    /// Where the panel is, its top-left in global points: where it opened, then wherever the person dragged it.
+    at: (f32, f32),
+    /// The display it opened on, in global points: the small panel waits in its lower right corner.
+    display: Frame,
+    /// Made small to a round button with the bot's face, out of the way of what the person is doing.
+    small: bool,
+    /// The bot said something while the panel was small.
+    unseen: bool,
 }
 
 thread_local! {
@@ -232,8 +242,9 @@ pub fn picked(s: &mut Host, picked: Picked) {
     with_handle(|h| {
         h.set_display(DisplayTarget::Primary);
         h.set_placement(Some(OverlayPlacement::Rect { x, y, width: W, height: H }));
+        let display = picked.display;
         h.update(move |st: &mut Ask, tx: &mut Tx| {
-            st.start(from, bots, bot, above);
+            st.start(from, bots, bot, above, (x, y), display);
             tx.instant();
         });
         h.show();
@@ -277,6 +288,9 @@ pub fn feed(s: &Host) {
     with_handle(|h| {
         h.update(move |st: &mut Ask, tx: &mut Tx| {
             if st.chat.as_deref() == Some(chat.as_str()) {
+                if st.small && talk.0.len() > st.talk.len() {
+                    st.unseen = true;
+                }
                 (st.talk, st.working) = talk;
                 tx.instant();
             }
@@ -358,6 +372,12 @@ fn place(picked: Frame, display: Frame) -> (f32, f32, bool) {
     (x as f32, y as f32, above)
 }
 
+/// Where the small panel goes on `display`: its lower right corner, clear of the edge.
+fn corner(display: Frame) -> (f32, f32) {
+    let b = f64::from(BUBBLE);
+    ((display.x + display.w - b - GAP) as f32, (display.y + display.h - b - GAP) as f32)
+}
+
 impl Ask {
     fn new(app: Option<AppHandle<Host>>) -> Self {
         Ask {
@@ -380,12 +400,16 @@ impl Ask {
             talk: Vec::new(),
             working: false,
             error: None,
+            at: (0.0, 0.0),
+            display: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+            small: false,
+            unseen: false,
         }
     }
 
-    fn start(&mut self, from: Option<String>, bots: Vec<Bot>, bot: Option<String>, above: bool) {
+    fn start(&mut self, from: Option<String>, bots: Vec<Bot>, bot: Option<String>, above: bool, at: (f32, f32), display: Frame) {
         let app = self.app.take();
-        *self = Ask { open: true, from, bots, bot, above, ..Ask::new(app) };
+        *self = Ask { open: true, from, bots, bot, above, at, display, ..Ask::new(app) };
         self.edit.focused = true;
     }
 
@@ -464,8 +488,33 @@ impl Ask {
         self.error = Some(why);
     }
 
+    /// Makes the panel a round button in the lower right corner of its display; the question being written stays.
+    fn shrink(&mut self) {
+        self.small = true;
+        self.unseen = false;
+        self.choosing = false;
+        let (x, y) = corner(self.display);
+        with_handle(|h| {
+            h.release_keys();
+            h.set_placement(Some(OverlayPlacement::Rect { x, y, width: BUBBLE, height: BUBBLE }));
+        });
+    }
+
+    /// Brings the panel back where it was.
+    fn grow(&mut self) {
+        self.small = false;
+        self.unseen = false;
+        self.edit.focused = true;
+        let (x, y) = self.at;
+        with_handle(|h| {
+            h.set_placement(Some(OverlayPlacement::Rect { x, y, width: W, height: H }));
+            h.request_keys();
+        });
+    }
+
     fn close(&mut self) {
         self.open = false;
+        self.small = false;
         CHAT.with_borrow_mut(|c| *c = None);
         with_handle(|h| {
             h.release_keys();
@@ -530,13 +579,17 @@ fn head(st: &Ask) -> El {
             .child(icon(&CHEVRON_DOWN, 13.0).color(p.icon_muted))
             .on_press(|st: &mut Ask| st.choosing = !st.choosing);
     }
+    // The head moves the panel: a press on it, outside the buttons, drags the panel's window.
     row()
         .key("screen-ask-head")
         .w_full()
         .gap(6.0)
         .center_y()
+        .hit()
+        .window_drag()
         .child(pick)
         .child(spacer())
+        .child(round_button("screen-ask-shrink", &MINUS, t!("screen_ask_shrink").into()).on_press(|st: &mut Ask| st.shrink()))
         .child(round_button("screen-ask-close", &X, t!("screen_ask_close").into()).on_press(|st: &mut Ask| st.close()))
 }
 
@@ -674,9 +727,46 @@ fn composer(st: &Ask) -> El {
         .child(send)
 }
 
+/// The small panel: the bot's face, with a dot when it said something since; a press brings the panel back.
+fn bubble(st: &Ask) -> El {
+    let p = pal();
+    let face = match st.the_bot() {
+        Some(bot) => shell::avatar(bot, 34.0),
+        None => icon(&ARROW_UP, 18.0).color(p.icon),
+    };
+    let mut button = el()
+        .key("screen-ask-bubble")
+        .role("button")
+        .label(t!("screen_ask_grow"))
+        .hit()
+        .w(52.0)
+        .h(52.0)
+        .radius(26.0)
+        .center()
+        .fill(p.bg_base)
+        .border(1.0, p.border)
+        .shadow(6.0, 18.0, Color::BLACK.alpha(0.35))
+        .hover(p.hover)
+        .child(face)
+        .on_press(|st: &mut Ask| st.grow());
+    if st.unseen || st.working {
+        let dot = if st.unseen { shell::hex("#3b82f6") } else { p.muted };
+        button = button.child(el().key("screen-ask-bubble-dot").absolute(38.0, 4.0).w(10.0).h(10.0).radius(5.0).fill(dot).border(2.0, p.bg_base));
+    }
+    col().key("screen-ask").w_full().h_full().center().child(button)
+}
+
 fn view(st: &Ask, _: &mut Cx<Ask>) -> El {
     let p = pal();
-    let root = col().key("screen-ask").w_full().h_full();
+    if st.open && st.small {
+        return bubble(st);
+    }
+    // Where the panel's window is, once drawn and after each drag, so a small panel comes back there.
+    let root = col().key("screen-ask").w_full().h_full().on_screen_layout(|st: &mut Ask, r: [f32; 4]| {
+        if st.open && !st.small {
+            st.at = (r[0], r[1]);
+        }
+    });
     let root = if st.above { root.justify_end() } else { root.justify_start() };
     if !st.open {
         return root;
@@ -761,7 +851,7 @@ mod tests {
     #[test]
     fn the_first_question_waits_for_what_is_read_and_goes_with_the_picture() {
         let mut st = Ask::new(None);
-        st.start(Some("Takvim".into()), vec![bot("a"), bot("b")], Some("b".into()), false);
+        st.start(Some("Takvim".into()), vec![bot("a"), bot("b")], Some("b".into()), false, (100.0, 100.0), f(0.0, 0.0, 1440.0, 900.0));
         st.edit = TextEdit::new("Ne değişti?");
         assert!(!st.send());
         assert!(st.send_when_ready && st.asked.is_empty());
@@ -782,5 +872,19 @@ mod tests {
         st.not_sent("bağlı değil".into());
         assert_eq!(st.edit.text, "Peki ya yarın?");
         assert!(!st.working && st.talk.len() == 1);
+    }
+
+    #[test]
+    fn a_small_panel_waits_in_the_corner_and_comes_back_where_it_was() {
+        assert_eq!(corner(f(0.0, 0.0, 1440.0, 900.0)), (1356.0, 816.0));
+        assert_eq!(corner(f(1440.0, -200.0, 1920.0, 1080.0)), (3276.0, 796.0));
+        let mut st = Ask::new(None);
+        st.start(None, vec![bot("a")], Some("a".into()), false, (300.0, 200.0), f(0.0, 0.0, 1440.0, 900.0));
+        st.edit = TextEdit::new("yarım soru");
+        st.shrink();
+        assert!(st.small && st.open);
+        st.at = (40.0, 60.0);
+        st.grow();
+        assert!(!st.small && st.at == (40.0, 60.0) && st.edit.text == "yarım soru");
     }
 }
