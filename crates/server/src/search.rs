@@ -127,6 +127,9 @@ pub async fn for_person(read: &SqlitePool, query: &str, person: &str, limit: i64
         .collect())
 }
 
+/// A file part of a message: its chat, message, author kind, file id and name, and when it was sent.
+type FileRow = (String, String, String, Option<String>, Option<String>, i64);
+
 /// How many of the newest files sent in the person's chats a search of file names looks through.
 const FILES_LOOKED_AT: i64 = 2000;
 
@@ -137,7 +140,7 @@ pub async fn files_for_person(read: &SqlitePool, query: &str, person: &str, limi
     if words.is_empty() {
         return Ok(vec![]);
     }
-    let rows: Vec<(String, String, String, Option<String>, Option<String>, i64)> = sqlx::query_as(
+    let rows: Vec<FileRow> = sqlx::query_as(
         "SELECT m.chat, m.id, m.author_kind, json_extract(j.value, '$.id'), json_extract(j.value, '$.name'), m.created_at
          FROM messages m JOIN chats c ON c.id = m.chat, json_each(m.parts) j
          WHERE m.parts LIKE '%\"file\"%' AND json_extract(j.value, '$.kind') = 'file'
