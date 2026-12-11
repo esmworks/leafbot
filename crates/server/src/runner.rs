@@ -1053,6 +1053,17 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
         }
         // Read by the runner before it gets here.
         Event::Trouble(_) => Ok(()),
+        Event::Notice(notice) => {
+            let line = match notice {
+                engine::Notice::Retrying { tries: Some((attempt, max)), reachable } => i18n::Text::with(
+                    if *reachable { i18n::Key::ProviderRetrying } else { i18n::Key::ProviderUnreachable },
+                    [("attempt", attempt.to_string()), ("max", max.to_string())],
+                ),
+                engine::Notice::Retrying { tries: None, .. } => i18n::Text::from(i18n::Key::ProviderRetryingOnce),
+                engine::Notice::ToolsFailed(names) => i18n::Text::with(i18n::Key::ToolServersFailed, [("names", names.join(", "))]),
+            };
+            app.hub.add_system_message(chat, &line.render(app.locale_of(&row.owner))).await.map(|_| ())
+        }
         Event::Text(t) => app.hub.text(chat, t).await,
         Event::Thought(t) => app.hub.thought(chat, t).await,
         Event::ToolStarted { id, name } => app.hub.tool(chat, id, Some(name), ToolStatus::Running).await,

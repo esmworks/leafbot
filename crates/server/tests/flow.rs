@@ -410,3 +410,26 @@ async fn a_turn_whose_same_step_keeps_failing_is_stopped_and_says_why() {
     assert!(error.contains("(Bash make test) failed 5 times in a row"), "{error}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_retry_of_the_models_service_is_told_in_the_chat_apart_from_the_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    s.send(&chat, "1", "retrying then answer").await;
+    for _ in 0..300 {
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT author_kind, text FROM messages WHERE chat = ? ORDER BY created_at")
+            .bind(&chat)
+            .fetch_all(&s.app.hub.read)
+            .await
+            .unwrap();
+        let told = rows.iter().any(|(k, t)| k == "system" && t.contains("being asked again (try 1 of 10)"));
+        let answered = rows.iter().any(|(k, t)| k == "bot" && t.contains("You wrote") && !t.contains("asked again"));
+        if told && answered {
+            s.shutdown().await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the retry was not told apart from the answer");
+}

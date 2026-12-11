@@ -517,6 +517,10 @@ pub struct Parser {
     /// What kind of trouble the CLI named on an answer of this turn (its `error` field), which says it more surely
     /// than the words of the failure.
     named: Option<crate::trouble::Kind>,
+    /// A retry of this turn was told; later ones of it are not, so the chat is not filled with them.
+    retry_told: bool,
+    /// The tool servers that did not start were told, once for the process.
+    tools_told: bool,
     turns: u64,
     text_blocks: u32,
     separate_next: bool,
@@ -535,6 +539,7 @@ impl Parser {
         self.spent.clear();
         self.refused = None;
         self.named = None;
+        self.retry_told = false;
         self.text_blocks = 0;
         self.separate_next = false;
     }
@@ -567,7 +572,28 @@ impl Parser {
             },
             "system" if v.get("subtype").and_then(Value::as_str) == Some("init") => {
                 self.session_reported = true;
-                vec![]
+                let failed: Vec<String> = v
+                    .get("mcp_servers")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter(|s| s.get("status").and_then(Value::as_str) == Some("failed"))
+                    .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
+                    .collect();
+                if failed.is_empty() || self.tools_told {
+                    return vec![];
+                }
+                self.tools_told = true;
+                vec![Output::Event(Event::Notice(crate::Notice::ToolsFailed(failed)))]
+            }
+            "system" if v.get("subtype").and_then(Value::as_str) == Some("api_retry") => {
+                let (Some(attempt), Some(max)) = (v.get("attempt").and_then(Value::as_u64), v.get("max_retries").and_then(Value::as_u64)) else { return vec![] };
+                if self.retry_told {
+                    return vec![];
+                }
+                self.retry_told = true;
+                let reachable = v.get("error_status").is_some_and(|e| !e.is_null());
+                vec![Output::Event(Event::Notice(crate::Notice::Retrying { tries: Some((attempt as u32, max as u32)), reachable }))]
             }
             // The event does not end the turn; the `result` after it does, and says whether it failed. It also tells
             // how much of the plan's limits is used.
@@ -1199,5 +1225,27 @@ mod tests {
             _ => None,
         });
         assert_eq!(windows.map(|w| w.len()), Some(2));
+    }
+
+    #[test]
+    fn a_retry_and_tool_servers_that_did_not_start_are_told_once() {
+        let mut p = Parser::default();
+        let notices = |p: &mut Parser, line: serde_json::Value| -> Vec<crate::Notice> {
+            p.feed(&line.to_string()).into_iter().filter_map(|o| match o {
+                Output::Event(Event::Notice(n)) => Some(n),
+                _ => None,
+            }).collect()
+        };
+        let init = json!({ "type": "system", "subtype": "init", "session_id": "s",
+                           "mcp_servers": [{ "name": "leafbot", "status": "connected" }, { "name": "github", "status": "failed" }] });
+        assert_eq!(notices(&mut p, init.clone()), [crate::Notice::ToolsFailed(vec!["github".into()])]);
+        assert!(notices(&mut p, init).is_empty());
+        p.begin_turn();
+        let retry = |attempt: u64| json!({ "type": "system", "subtype": "api_retry", "attempt": attempt, "max_retries": 10, "retry_delay_ms": 500, "error_status": 529 });
+        assert_eq!(notices(&mut p, retry(1)), [crate::Notice::Retrying { tries: Some((1, 10)), reachable: true }]);
+        assert!(notices(&mut p, retry(2)).is_empty());
+        p.begin_turn();
+        let unreachable = json!({ "type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "error_status": null });
+        assert_eq!(notices(&mut p, unreachable), [crate::Notice::Retrying { tries: Some((1, 10)), reachable: false }]);
     }
 }

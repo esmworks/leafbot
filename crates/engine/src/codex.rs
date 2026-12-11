@@ -178,6 +178,8 @@ pub struct Codex {
     failure: Option<String>,
     /// The kind of trouble Codex named on the turn's error, which says it more surely than its words.
     named: Option<crate::trouble::Kind>,
+    /// A retry of this turn was told; later ones are not.
+    retry_told: bool,
     /// The files a file change item names, by item, so its approval request can say which.
     edits: std::collections::HashMap<String, Vec<String>>,
 }
@@ -214,6 +216,7 @@ impl Codex {
             carried: None,
             failure: None,
             named: None,
+            retry_told: false,
             edits: Default::default(),
         }
     }
@@ -237,6 +240,7 @@ impl Codex {
         self.ours = None;
         self.failure = None;
         self.named = None;
+        self.retry_told = false;
         self.forget_exited();
         self.before = self.carried;
         if self.process.is_none() {
@@ -458,6 +462,9 @@ impl Codex {
             if p["turnId"].as_str() == self.turn.as_deref() && p["willRetry"].as_bool() == Some(false) {
                 self.failure = Some(error_text(&p["error"]));
                 self.named = named_trouble(p.pointer("/error/codexErrorInfo").unwrap_or(&Value::Null));
+            } else if p["turnId"].as_str() == self.turn.as_deref() && p["willRetry"].as_bool() == Some(true) && !self.retry_told {
+                self.retry_told = true;
+                self.queue.push_back(Event::Notice(crate::Notice::Retrying { tries: None, reachable: true }));
             }
             return;
         }
@@ -1212,5 +1219,21 @@ mod tests {
                 Event::Text("\n\nDone.".into()),
             ]
         );
+    }
+
+    #[test]
+    fn a_retry_codex_makes_is_told_once_and_the_one_it_gives_up_on_fails_the_turn() {
+        let mut c = Codex::new(CodexConfig::default(), ChatSetup::default());
+        c.phase = Phase::Ready { start: None };
+        c.thread = Some("t".into());
+        c.running = true;
+        c.turn_known(Some("u"));
+        let error = |retry: bool| json!({ "threadId": "t", "turnId": "u", "willRetry": retry, "error": { "message": "stream disconnected" } });
+        c.notification("error", &error(true));
+        c.notification("error", &error(true));
+        let events: Vec<_> = c.queue.drain(..).collect();
+        assert_eq!(events, [Event::Notice(crate::Notice::Retrying { tries: None, reachable: true })]);
+        c.notification("error", &error(false));
+        assert_eq!(c.failure.as_deref(), Some("stream disconnected"));
     }
 }

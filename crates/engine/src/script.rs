@@ -130,6 +130,10 @@ impl Script {
             self.queue.push_back(Event::ToolStarted { id: "permit-1".into(), name });
             self.queue.len()
         });
+        // `retrying`: the model's service was asked again, as Claude tells it.
+        if text.contains("retrying") {
+            self.queue.push_back(Event::Notice(crate::Notice::Retrying { tries: Some((1, 10)), reachable: true }));
+        }
         // `failing 6`: the same command failing the same way six times in a row.
         if let Some(times) = text.split_once("failing ").and_then(|(_, rest)| rest.split_whitespace().next()?.parse::<usize>().ok()) {
             for i in 0..times {
@@ -250,7 +254,7 @@ mod tests {
             match s.next_event().await.unwrap() {
                 Event::Text(t) => text.push_str(&t),
                 Event::ToolStarted { .. } => tools += 1,
-                Event::ToolEnded { .. } | Event::ToolTitled { .. } | Event::Thought(_) | Event::Spent(_) | Event::Trouble(_) | Event::Plan(_) => {}
+                Event::ToolEnded { .. } | Event::ToolTitled { .. } | Event::Thought(_) | Event::Spent(_) | Event::Trouble(_) | Event::Plan(_) | Event::Notice(_) => {}
                 Event::Usage(u) => assert_eq!(u.models[0].cost_usd, Some(0.01)),
                 Event::Ended(end) => {
                     assert_eq!(end, End::Done);

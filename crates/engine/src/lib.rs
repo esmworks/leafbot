@@ -42,8 +42,20 @@ pub enum Event {
     /// What the engine knows of why the turn is about to fail, sent just before `Ended(Failed)` when it knows more
     /// than the text says (Claude names the limit and when it resets).
     Trouble(trouble::Trouble),
+    /// Something the person should know while the turn goes on, which is not part of the answer.
+    Notice(Notice),
     /// The turn is over; no more events follow for it.
     Ended(End),
+}
+
+/// What an engine tells of itself during a turn, for the chat to show apart from the answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Notice {
+    /// The model's service did not answer and is asked again: `reachable` false when nothing came back at all. The
+    /// try and how many there may be, when the engine says.
+    Retrying { tries: Option<(u32, u32)>, reachable: bool },
+    /// Tool servers the agent was given that did not start, by name: the bot works without their tools.
+    ToolsFailed(Vec<String>),
 }
 
 /// What one turn used, per model, as the engine reports it.
