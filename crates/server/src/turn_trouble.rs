@@ -19,11 +19,19 @@ const REST_GRACE_MS: i64 = 30 * 1000;
 /// The accounts that hit a limit lately, by id, and until when each rests. Kept in memory: after a restart an
 /// account is tried again and rests again when it still cannot answer.
 #[derive(Default)]
-pub struct Resting(std::sync::Mutex<HashMap<String, i64>>);
+pub struct Resting(std::sync::Mutex<HashMap<String, i64>>, std::sync::Mutex<std::collections::HashSet<String>>);
 
 impl Resting {
+    /// `account` rests until the time its provider named.
     pub fn rest(&self, account: &str, until_ms: i64) {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(account.to_owned(), until_ms);
+        self.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(account);
+    }
+
+    /// `account` rests for a while guessed, its provider having named no time: it may answer before.
+    pub fn rest_guessed(&self, account: &str, until_ms: i64) {
+        self.rest(account, until_ms);
+        self.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(account.to_owned());
     }
 
     pub fn is_resting(&self, account: &str, now_ms: i64) -> bool {
@@ -37,6 +45,21 @@ impl Resting {
             None => false,
         }
     }
+}
+
+impl Resting {
+    /// When `account` may answer again, while it rests until a time its provider named.
+    pub fn until(&self, account: &str, now_ms: i64) -> Option<i64> {
+        if self.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(account) {
+            return None;
+        }
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(account).copied().filter(|u| *u > now_ms)
+    }
+}
+
+/// When the first account of `bot` may answer again, while every one of them rests until a time its provider named.
+pub fn all_rest_until(resting: &Resting, bot: &protocol::Bot, now_ms: i64) -> Option<i64> {
+    chain(bot).iter().map(|a| resting.until(a, now_ms)).collect::<Option<Vec<_>>>()?.into_iter().min()
 }
 
 /// When an account that failed at `now_ms` may be tried again: its reset time (Unix seconds) and a little more, or an
@@ -207,7 +230,12 @@ pub async fn recover(app: &App, chat: &ChatRow, a: &mut Attempt, why: &str, cut:
     let now = crate::now_ms();
     let claude = chat.engine == "claude";
     if claude && seen.kind.is_about_account() && let Some(current) = &a.current {
-        app.runners.resting.rest(current, rest_until(now, seen.resets_at));
+        let until = rest_until(now, seen.resets_at);
+        if seen.resets_at.is_some_and(|t| t.saturating_mul(1000) > now) {
+            app.runners.resting.rest(current, until);
+        } else {
+            app.runners.resting.rest_guessed(current, until);
+        }
         tracing::info!(chat = chat.id, account = current, kind = ?seen.kind, "an AI account rests");
     }
     let accounts = claude.then(|| chain(&chat.bot));

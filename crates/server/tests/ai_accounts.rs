@@ -278,3 +278,26 @@ async fn the_fallback_model_runs_once_beside_the_chat_and_leaves_its_engine_and_
     assert_eq!(text_of(&answer(&mut feed, &chat).await), "account: default, credential: sign-in");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn while_every_account_rests_a_message_waits_and_is_answered_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = claude_bot(&s).await;
+    let backup = add(&s, "Backup A", "token", "tok-a").await;
+    assert_eq!(set_bot(&s, &bot, json!({ "backupAccounts": [backup.id] })).await.0, 200);
+    let now = server::now_ms();
+    s.app.runners.resting.rest("default", now + 1500);
+    s.app.runners.resting.rest(&backup.id, now + 3000);
+    let mut feed = s.connect(None).await;
+
+    s.send(&chat, "n1", "which account").await;
+    let answered = answer(&mut feed, &chat).await;
+    assert_eq!(answered.status, MessageStatus::Done, "{answered:?}");
+    // It ran once the first account could answer again, on that account, and the chat was told it waited.
+    assert!(server::now_ms() >= now + 1500);
+    assert!(text_of(&answered).contains("account: default"), "{answered:?}");
+    let notes = notes(&s, &chat).await;
+    assert!(notes.iter().any(|n| n.contains("Every AI account") && n.contains("about 1 minutes")), "{notes:?}");
+    s.shutdown().await;
+}

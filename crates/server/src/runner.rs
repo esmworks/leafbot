@@ -326,6 +326,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     // The same step failing again and again: the turn is stopped, and ends saying why.
     let mut streak = crate::runner_watch::FailStreak::default();
     let mut looped: Option<String> = None;
+    // Every account of the bot rests: what is written waits until the first may answer again, rather than fail.
+    let mut held: Option<tokio::time::Instant> = None;
+    let mut told_held = false;
     loop {
         if !running && let Some(mut changed) = reload.take() {
             driver.close().await;
@@ -342,7 +345,19 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
         }
         // A paused bot keeps what is written to it until it is resumed, which reloads the chat.
         let paused = chat.bot.paused == Some(true);
-        if !running && !paused && let Some((mut text, from)) = queue.pop_front() {
+        if !running && !paused && held.is_none() && !queue.is_empty()
+            && let Some(wait) = hold_for(&app, &chat).await
+        {
+            held = Some(tokio::time::Instant::now() + wait);
+            if !told_held {
+                told_held = true;
+                let minutes = wait.as_secs().div_ceil(60).max(1);
+                let line = i18n::Text::with(i18n::Key::AccountsAllResting, [("bot", chat.bot.name.trim().to_owned()), ("minutes", minutes.to_string())]);
+                crate::turn_trouble::say(&app, &chat, &line.render(app.locale_of(&chat.owner))).await;
+            }
+        }
+        if !running && !paused && held.is_none() && let Some((mut text, from)) = queue.pop_front() {
+            told_held = false;
             // What the person wrote while the bot was busy is answered in one turn, as one would answer a few
             // messages read together, rather than one turn each.
             if matches!(from, Origin::Person) && text != CONTINUE_PROMPT {
@@ -621,6 +636,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
                 ended(&app, &chat, std::mem::take(&mut answering), message).await;
             }
+            _ = tokio::time::sleep_until(held.unwrap_or_else(tokio::time::Instant::now)), if held.is_some() => {
+                held = None;
+            }
             _ = tokio::time::sleep(idle), if !running && driver.is_open() => {
                 tracing::info!(chat = chat.id, "closing idle agent");
                 driver.close().await;
@@ -632,6 +650,21 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
 /// The account a chat's Claude agent should run on now: the first of the bot's accounts that does not rest.
 fn account_now(app: &App, chat: &ChatRow) -> Option<String> {
     (chat.engine == "claude").then(|| crate::turn_trouble::start_account(&app.runners.resting, &chat.bot, crate::now_ms()))
+}
+
+/// How long what is written to `chat` waits: while every account of its Claude bot rests and no fallback model would
+/// answer instead.
+async fn hold_for(app: &App, chat: &ChatRow) -> Option<std::time::Duration> {
+    if chat.engine != "claude" {
+        return None;
+    }
+    let now = crate::now_ms();
+    let until = crate::turn_trouble::all_rest_until(&app.runners.resting, &chat.bot, now)?;
+    let fallback = crate::usage::setting(app, "fallback_model").await.ok().flatten().unwrap_or_default();
+    if !fallback.trim().is_empty() {
+        return None;
+    }
+    Some(std::time::Duration::from_millis(u64::try_from(until - now).unwrap_or(0)))
 }
 
 /// `chat` with its session known to have started, for an agent made again while the session goes on.
