@@ -42,6 +42,10 @@ pub struct Draft {
     pub hook_secret: TextEdit,
     /// Which webhook calls start a run.
     pub hook_filter: TextEdit,
+    /// The chat app its answers also go to (`slack`, `discord`, `teams`), empty for none, and the channel there.
+    pub send_app: String,
+    pub send_app_open: bool,
+    pub send_channel: TextEdit,
     /// Its runs write in its own chat rather than the bot's main chat.
     pub apart: bool,
     pub model: TextEdit,
@@ -68,6 +72,9 @@ impl Draft {
             skip_at_limit: s.skip_at_limit,
             hook_secret: TextEdit::new(s.hook_secret.as_deref().unwrap_or("")),
             hook_filter: TextEdit::new(s.hook_filter.as_deref().unwrap_or("")),
+            send_app: s.send_to.as_ref().map(|p| p.app.clone()).unwrap_or_default(),
+            send_app_open: false,
+            send_channel: TextEdit::new(s.send_to.as_ref().map_or("", |p| p.channel.as_str())),
             apart: s.run_in == RunPlace::Own,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
@@ -127,6 +134,9 @@ impl Draft {
             skip_at_limit: self.skip_at_limit,
             hook_secret: Some(self.hook_secret.text.trim().to_owned()).filter(|k| !k.is_empty()),
             hook_filter: Some(self.hook_filter.text.trim().to_owned()).filter(|k| !k.is_empty()),
+            send_to: Some(self.send_channel.text.trim())
+                .filter(|c| !c.is_empty() && !self.send_app.is_empty())
+                .map(|c| protocol::ResultPlace { app: self.send_app.clone(), channel: c.to_owned() }),
             run_in: if self.apart { RunPlace::Own } else { RunPlace::Chat },
             ..Default::default()
         };
@@ -389,6 +399,8 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
         out = out.child(labelled(p, "set-missed-field", t!("routine_settings_missed"), None).child(select.build(ui::kit(p), popups)));
     }
 
+    out = out.child(send_to(p, d, popups));
+
     out = out
         .child(switch_card(p, "set-report-only", t!("routine_settings_report_only"), t!("routine_settings_report_only_hint"), d.report_only, |d| {
             d.report_only = !d.report_only
@@ -470,6 +482,33 @@ fn inputs(s: &Host, p: &Pal) -> El {
         buttons = buttons.child(small_button(p, "set-run-with", t!("routine_settings_run_with"), &shell::PLAY, true).on_press(|s: &mut Host| s.run_with_inputs()));
     }
     c.child(buttons.child(spacer()))
+}
+
+/// The chat app channel the answers also go to.
+fn send_to(p: &Pal, d: &Draft, popups: &mut Vec<El>) -> El {
+    const APPS: [(&str, &str); 3] = [("slack", "Slack"), ("discord", "Discord"), ("teams", "Teams")];
+    let none = t!("routine_settings_send_none");
+    let labels: Vec<&str> = std::iter::once(none).chain(APPS.iter().map(|(_, l)| *l)).collect();
+    let current = APPS.iter().find(|(k, _)| *k == d.send_app).map_or(none, |(_, l)| *l);
+    let select = Select::new("set-send-app", &labels)
+        .label(t!("routine_settings_send"))
+        .current(Some(current))
+        .appearance(SelectAppearance::Field)
+        .width(320.0)
+        .menu_width(320.0)
+        .open(d.send_app_open)
+        .on_toggle(|s: &mut Host| s.routine_page.set.send_app_open = !s.routine_page.set.send_app_open)
+        .on_close(|s: &mut Host| s.routine_page.set.send_app_open = false)
+        .on_choose(|s: &mut Host, chosen: &str, _: &mut Tx| {
+            let set = &mut s.routine_page.set;
+            set.send_app = APPS.iter().find(|(_, l)| *l == chosen).map(|(k, _)| (*k).to_owned()).unwrap_or_default();
+            set.send_app_open = false;
+        });
+    let mut out = labelled(p, "set-send", t!("routine_settings_send"), Some(t!("routine_settings_send_hint"))).child(select.build(ui::kit(p), popups));
+    if !d.send_app.is_empty() {
+        out = out.child(input(p, "set-send-channel", t!("routine_settings_send_channel"), "C0123ABCD", &d.send_channel, false, |s| &mut s.routine_page.set.send_channel));
+    }
+    out
 }
 
 /// The address that starts a run from outside, and the command that starts one from a terminal; a saved routine's.
@@ -653,6 +692,7 @@ mod tests {
             skip_at_limit: true,
             hook_secret: Some("whsec_abc".into()),
             hook_filter: Some("action=opened".into()),
+            send_to: Some(protocol::ResultPlace { app: "slack".into(), channel: "C1".into() }),
             run_in: RunPlace::Own,
             email: Some(protocol::EmailTrigger { filter: "from~=@example.com".into() }),
             table: Some(protocol::TableTrigger { table: "t1".into(), filter: "Status=new".into() }),

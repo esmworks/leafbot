@@ -1458,6 +1458,9 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// fields of a JSON body by their dotted path (`pull_request.base.ref`), or `body` for a body of plain words. A
     /// call it turns away is answered and runs nothing. None: every call runs.
     public var hookFilter: String?
+    /// A channel its answers also go to, of a chat app its bot is connected to; tried again for a while when the
+    /// app does not take them.
+    public var sendTo: ResultPlace?
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
     /// this says, as both hold for its chat.
     public var runIn: RunPlace?
@@ -1472,7 +1475,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1486,6 +1489,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.skipAtLimit = skipAtLimit
         self.hookSecret = hookSecret
         self.hookFilter = hookFilter
+        self.sendTo = sendTo
         self.runIn = runIn
         self.email = email
         self.table = table
@@ -1529,6 +1533,19 @@ public enum Missed: Codable, Sendable, Equatable {
         case .skip: try c.encode("skip")
         case .unknown(let s): try c.encode(s)
         }
+    }
+}
+
+/// A channel of a chat app a routine's answers go to.
+public struct ResultPlace: Codable, Sendable, Equatable {
+    /// `slack`, `discord` or `teams`.
+    public var app: String
+    /// The channel's id there (Slack `C0123…`, a Discord channel's number, a Teams conversation id).
+    public var channel: String
+
+    public init(app: String, channel: String) {
+        self.app = app
+        self.channel = channel
     }
 }
 

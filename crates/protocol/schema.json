@@ -2198,6 +2198,17 @@
           ],
           "description": "Which webhook calls start a run, as a trigger's filter reads (`action=opened`, one condition a line), over the\nfields of a JSON body by their dotted path (`pull_request.base.ref`), or `body` for a body of plain words. A\ncall it turns away is answered and runs nothing. None: every call runs."
         },
+        "sendTo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResultPlace"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A channel its answers also go to, of a chat app its bot is connected to; tried again for a while when the\napp does not take them."
+        },
         "runIn": {
           "$ref": "#/$defs/RunPlace",
           "description": "Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever\nthis says, as both hold for its chat.",
@@ -2300,6 +2311,24 @@
         }
       ],
       "description": "What a routine does when its time came while the server was off."
+    },
+    "ResultPlace": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "description": "`slack`, `discord` or `teams`."
+        },
+        "channel": {
+          "type": "string",
+          "description": "The channel's id there (Slack `C0123…`, a Discord channel's number, a Teams conversation id)."
+        }
+      },
+      "required": [
+        "app",
+        "channel"
+      ],
+      "description": "A channel of a chat app a routine's answers go to."
     },
     "RunPlace": {
       "type": "string",

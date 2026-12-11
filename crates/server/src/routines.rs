@@ -331,6 +331,16 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         return Err(Error::Refused(Text::with(Key::RoutineModelLength, [("max", MODEL_MAX.to_string())])));
     }
     let triggers = crate::routine_triggers::checked(s)?;
+    let send_to = match &s.send_to {
+        None => None,
+        Some(place) => {
+            let channel = place.channel.trim();
+            if crate::chatapp::Kind::parse(&place.app).is_none() || channel.is_empty() || channel.len() > 200 || channel.contains(char::is_whitespace) {
+                return Err(Error::Refused(Key::RoutineSendTo.into()));
+            }
+            Some(protocol::ResultPlace { app: place.app.clone(), channel: channel.to_owned() })
+        }
+    };
     let hook_filter = s.hook_filter.as_deref().map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned);
     if let Some(filter) = &hook_filter {
         crate::routine_filter::check(filter, |_| true).map_err(|why| Error::Refused(Text::with(Key::RoutineTriggerFilter, [("why", why)])))?;
@@ -348,6 +358,7 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         report_only: s.report_only,
         skip_at_limit: s.skip_at_limit,
         hook_filter,
+        send_to,
         hook_secret: s.hook_secret.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(|k| k.chars().take(300).collect()),
         run_in: match s.run_in {
             protocol::RunPlace::Own => protocol::RunPlace::Own,
@@ -1771,12 +1782,61 @@ async fn end_run(app: &App, run: &str, status: RunStatus, outcome: Option<RunOut
         .await?;
     // A step's own model does not outlive its run.
     crate::routine_model::release(app, run).await;
+    if outcome == Some("ok")
+        && let Some(app) = app.runners.app()
+    {
+        let run = run.to_owned();
+        tokio::spawn(async move { send_result(&app, &run).await });
+    }
     if outcome == Some("failed")
         && let Err(e) = stop_if_failing(app, run).await
     {
         tracing::warn!(run, "cannot tell whether the routine keeps failing: {e:#}");
     }
     Ok(())
+}
+
+/// Sends the answer of a run that went well to the channel its routine names, trying again a few times while the
+/// chat app does not take it; a run's chat is told when it could not go.
+async fn send_result(app: &Arc<App>, run: &str) {
+    let row: Option<(String, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT o.id, o.bot, o.settings, COALESCE(r.chat, o.chat), (SELECT output FROM routine_step_runs s WHERE s.run = r.id AND s.status = 'done'
+         AND s.output IS NOT NULL ORDER BY s.position DESC LIMIT 1) FROM routine_runs r JOIN routines o ON o.id = r.routine WHERE r.id = ?",
+    )
+    .bind(run)
+    .fetch_optional(&app.hub.read)
+    .await
+    .ok()
+    .flatten();
+    let Some((_, bot, settings, chat, Some(text))) = row else { return };
+    let Some(place) = serde_json::from_str::<RoutineSettings>(&settings).ok().and_then(|s| s.send_to) else { return };
+    let Some(kind) = crate::chatapp::Kind::parse(&place.app) else { return };
+    let mut why = String::new();
+    for wait in [0u64, 30, 120, 600] {
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        let link = match crate::chatapp::load(app, &bot, kind).await {
+            Ok(Some(link)) => link,
+            _ => {
+                why = format!("the bot is not connected to {}", kind.label());
+                break;
+            }
+        };
+        match crate::chatapp_out::say_in(app, &link, &place.channel, None, &text).await {
+            Ok(()) => return,
+            Err(crate::chatapp::CallError::Gone(e)) => {
+                why = e;
+                break;
+            }
+            Err(e) => why = e.to_string(),
+        }
+    }
+    tracing::warn!(run, "cannot send a routine's answer to {}: {why}", kind.label());
+    let owner: Option<String> = sqlx::query_scalar("SELECT owner FROM routines WHERE id = (SELECT routine FROM routine_runs WHERE id = ?)").bind(run).fetch_optional(&app.hub.read).await.ok().flatten();
+    let locale = app.locale_of(owner.as_deref().unwrap_or_default());
+    let words = Text::with(Key::RoutineNotSent, [("app", kind.label().to_owned()), ("why", why)]).render(locale);
+    if let Err(e) = app.hub.add_system_message(&chat, &words).await {
+        tracing::warn!(run, "cannot say a routine's answer was not sent: {e:#}");
+    }
 }
 
 /// Turns off the routine of `run` when its last [`STOP_AFTER_FAILURES`] runs all failed, and says so in its chat. A

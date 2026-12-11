@@ -2191,6 +2191,10 @@ pub struct RoutineSettings {
     /// call it turns away is answered and runs nothing. None: every call runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook_filter: Option<String>,
+    /// A channel its answers also go to, of a chat app its bot is connected to; tried again for a while when the
+    /// app does not take them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_to: Option<ResultPlace>,
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
     /// this says, as both hold for its chat.
     #[serde(default)]
@@ -2733,6 +2737,16 @@ pub struct RoutineHealth {
 #[serde(rename_all = "camelCase")]
 pub struct RoutineRuns {
     pub runs: Vec<RoutineRun>,
+}
+
+/// A channel of a chat app a routine's answers go to.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ResultPlace {
+    /// `slack`, `discord` or `teams`.
+    pub app: String,
+    /// The channel's id there (Slack `C0123…`, a Discord channel's number, a Teams conversation id).
+    pub channel: String,
 }
 
 /// The address a calendar app subscribes to, to show the person's coming routine runs: the path on the server, its

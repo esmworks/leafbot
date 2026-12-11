@@ -560,3 +560,21 @@ async fn a_message_in_a_watched_channel_starts_one_run_unless_it_is_the_apps_own
     assert!(given.contains("Yeni sipariş geldi") && given.contains("Ada L") && given.contains("C0WATCH01"), "{given}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_routines_answer_also_goes_to_the_channel_it_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    // A channel for answers needs a chat app the server knows and an id.
+    let make = |send_to: Value| json!({ "name": "Rapor", "prompt": "Günün raporu", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC", "settings": { "sendTo": send_to } }).to_string();
+    let (status, _) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&make(json!({ "app": "irc", "channel": "C1" }))), &[]).await;
+    assert_eq!(status, 400);
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&make(json!({ "app": "slack", "channel": "C_REPORTS" }))), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: protocol::Routine = serde_json::from_str(&body).unwrap();
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), Some("{}"), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    until_said(&fake, "C_REPORTS", "Günün raporu").await;
+    s.shutdown().await;
+}
