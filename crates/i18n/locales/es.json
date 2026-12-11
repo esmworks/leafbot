@@ -606,5 +606,10 @@
   "chat_app_guest_unknown": "Ninguna persona permitida se llama {name}. Responde !guests para ver quiénes son.",
   "chat_app_guest_slow": "Demasiados mensajes por ahora; escribe de nuevo dentro de un rato.",
   "chat_app_guest_not_now": "Tu mensaje no llegó al bot hace un momento; inténtalo de nuevo más tarde.",
-  "guest_chat_not_forked": "Un chat con un invitado no se copia: la copia tendría tus herramientas, sobre lo que escribió el invitado."
+  "guest_chat_not_forked": "Un chat con un invitado no se copia: la copia tendría tus herramientas, sobre lo que escribió el invitado.",
+  "mail_domain": "Un dominio de correo es como bots.example.com: minúsculas, dígitos y guiones, con un punto.",
+  "mail_name": "Un nombre de dirección tiene de 1 a 64 minúsculas, dígitos, puntos, guiones o guiones bajos, y empieza y termina con una letra o un dígito.",
+  "mail_name_taken": "Esa dirección está ocupada: un nombre dado se queda con el bot que lo tuvo.",
+  "mail_secret": "El secreto del relé de correo es incorrecto o no está configurado.",
+  "mail_too_large": "El mensaje supera los 25 MB."
 }

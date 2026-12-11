@@ -240,6 +240,34 @@ impl Api {
         self.call(self.http.patch(self.url("/api/memory")).json(change)).await
     }
 
+    /// The server's mail relay; refused to anyone but a manager.
+    pub async fn mail_relay(&self) -> anyhow::Result<protocol::MailRelay> {
+        self.call(self.http.get(self.url("/api/mail-relay"))).await
+    }
+
+    pub async fn set_mail_domain(&self, domain: &str) -> anyhow::Result<protocol::MailRelay> {
+        self.call(self.http.put(self.url("/api/mail-relay")).json(&protocol::SetMailDomain { domain: domain.to_owned() })).await
+    }
+
+    /// A new secret for the mail relay; the one before stops working.
+    pub async fn new_mail_secret(&self) -> anyhow::Result<protocol::MailSecret> {
+        self.call(self.http.post(self.url("/api/mail-relay/secret"))).await
+    }
+
+    pub async fn bot_mailbox(&self, bot: &str) -> anyhow::Result<protocol::BotMailbox> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/mail")))).await
+    }
+
+    /// Gives the bot the name before the `@`; an empty one gives its address up.
+    pub async fn set_bot_mail_name(&self, bot: &str, name: &str) -> anyhow::Result<protocol::BotMailbox> {
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/mail"))).json(&protocol::ClaimMailName { name: name.to_owned() })).await
+    }
+
+    /// `path` on the server this client talks to, as a whole address.
+    pub fn address_of(&self, path: &str) -> String {
+        self.url(path)
+    }
+
     pub async fn mail_settings(&self) -> anyhow::Result<protocol::MailSettings> {
         self.call(self.http.get(self.url("/api/mail"))).await
     }

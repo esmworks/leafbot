@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "Le courrier envoyé à cette adresse attend dans la boîte du bot qu'il le lise ; il ne déclenche rien de lui-même. Un nom donné reste à ce bot.",
+  "bot_mail_none": "Pas encore d'adresse.",
+  "bot_mail_placeholder": "nom",
+  "bot_mail_title": "Adresse e-mail",
+  "bot_mail_unread.one": "{{count}} non lu",
+  "bot_mail_unread.other": "{{count}} non lus",
+  "mail_relay_copy": "Copier",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Les bots reçoivent des adresses sous un de vos domaines. Un relais qui reçoit le courrier du domaine (comme un worker e-mail Cloudflare) envoie chaque message à ce serveur avec le secret ; le courrier pour un nom qu'aucun bot n'a est écarté.",
+  "mail_relay_save": "Enregistrer",
+  "mail_relay_secret": "Secret du relais",
+  "mail_relay_secret_make": "Créer",
+  "mail_relay_secret_none": "Pas encore créé : aucun courrier n'est accepté.",
+  "mail_relay_secret_once": "Affiché seulement maintenant : donnez-le au relais sous la forme Authorization: Bearer <secret>.",
+  "mail_relay_secret_renew": "En créer un nouveau",
+  "mail_relay_secret_set": "Défini. En créer un nouveau arrête l'ancien aussitôt.",
+  "mail_relay_title": "Adresses e-mail des bots",
+  "mail_relay_url_hint": "Le relais envoie ici chaque message brut, en ajoutant ?to=<destinataire>."
+}

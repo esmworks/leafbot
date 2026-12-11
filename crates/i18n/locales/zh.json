@@ -606,5 +606,10 @@
   "chat_app_guest_unknown": "没有名为 {name} 的已允许的人。回复 !guests 可查看有哪些人。",
   "chat_app_guest_slow": "消息太多了；请过一会儿再写。",
   "chat_app_guest_not_now": "你的消息刚才没有送达机器人；请稍后再试。",
-  "guest_chat_not_forked": "与访客的对话不会被复制：副本会带有你的工具，却处理访客写的内容。"
+  "guest_chat_not_forked": "与访客的对话不会被复制：副本会带有你的工具，却处理访客写的内容。",
+  "mail_domain": "邮件域名形如 bots.example.com：小写字母、数字和连字符，中间有点。",
+  "mail_name": "地址名称为 1 到 64 个小写字母、数字、点、连字符或下划线，以字母或数字开头和结尾。",
+  "mail_name_taken": "该地址已被占用：名称一经分配，就一直归原来的机器人所有。",
+  "mail_secret": "邮件中继的密钥错误或未设置。",
+  "mail_too_large": "邮件大于 25 MB。"
 }

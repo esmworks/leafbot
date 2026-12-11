@@ -81,6 +81,7 @@ pub(crate) fn view(s: &Host, p: &Pal) -> Vec<El> {
     let mut out = vec![look(s, p), background(s, p), typing(s, p), start(s, p)];
     out.extend(clock(s, p));
     out.extend(crate::mail_settings::card_of(s, p));
+    out.extend(crate::bot_mail::relay_card(s, p));
     out.push(advanced(s, p));
     out
 }

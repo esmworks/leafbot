@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "Mail to this address waits in the bot's inbox for it to read; it starts nothing on its own. A name once given stays this bot's.",
+  "bot_mail_none": "No address yet.",
+  "bot_mail_placeholder": "name",
+  "bot_mail_title": "Mail address",
+  "bot_mail_unread.one": "{{count}} unread",
+  "bot_mail_unread.other": "{{count}} unread",
+  "mail_relay_copy": "Copy",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Bots get addresses under a domain of yours. A relay that receives the domain's mail (such as a Cloudflare email worker) posts each message to this server with the secret; mail for a name no bot has is dropped.",
+  "mail_relay_save": "Save",
+  "mail_relay_secret": "Relay secret",
+  "mail_relay_secret_make": "Make",
+  "mail_relay_secret_none": "Not made yet: no mail is taken.",
+  "mail_relay_secret_once": "Shown only now: give it to the relay as Authorization: Bearer <secret>.",
+  "mail_relay_secret_renew": "Make a new one",
+  "mail_relay_secret_set": "Set. Making a new one stops the old one at once.",
+  "mail_relay_title": "Bot mail addresses",
+  "mail_relay_url_hint": "The relay posts each raw message here, adding ?to=<recipient>."
+}

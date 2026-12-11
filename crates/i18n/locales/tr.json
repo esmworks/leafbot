@@ -606,5 +606,10 @@
   "review_csv_time": "Zaman",
   "review_csv_guest": "Misafir",
   "review_invalid": "En fazla 20 soru ve 20 alan olabilir; her biri en çok 300 karakterlik bir metin içermeli.",
-  "time_window": "Saat aralığında hem başlangıç hem bitiş olmalı ve başlangıç önce gelmeli."
+  "time_window": "Saat aralığında hem başlangıç hem bitiş olmalı ve başlangıç önce gelmeli.",
+  "mail_domain": "Posta alan adı bots.example.com gibidir: küçük harf, rakam ve tire, arada nokta.",
+  "mail_name": "Adres adı 1–64 küçük harf, rakam, nokta, tire ya da alt çizgidir; harf ya da rakamla başlar ve biter.",
+  "mail_name_taken": "Bu adres alınmış: bir kez verilen ad, onu almış botta kalır.",
+  "mail_secret": "Posta aktarıcısının sırrı yanlış ya da ayarlı değil.",
+  "mail_too_large": "İleti 25 MB'tan büyük."
 }

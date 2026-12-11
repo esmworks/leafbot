@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "发到此地址的邮件会在机器人的收件箱中等待它读取；邮件本身不会启动任何事情。名称一经分配就一直属于此机器人。",
+  "bot_mail_none": "还没有地址。",
+  "bot_mail_placeholder": "名称",
+  "bot_mail_title": "邮件地址",
+  "bot_mail_unread.one": "{{count}} 封未读",
+  "bot_mail_unread.other": "{{count}} 封未读",
+  "mail_relay_copy": "复制",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "机器人会获得你某个域名下的地址。接收该域名邮件的中继（如 Cloudflare 邮件 worker）会带上密钥把每封邮件发送到此服务器；发往没有机器人使用的名称的邮件会被丢弃。",
+  "mail_relay_save": "保存",
+  "mail_relay_secret": "中继密钥",
+  "mail_relay_secret_make": "创建",
+  "mail_relay_secret_none": "尚未创建：不接收任何邮件。",
+  "mail_relay_secret_once": "仅此时显示：以 Authorization: Bearer <密钥> 的形式交给中继。",
+  "mail_relay_secret_renew": "新建一个",
+  "mail_relay_secret_set": "已设置。新建一个会立即停用旧的。",
+  "mail_relay_title": "机器人邮件地址",
+  "mail_relay_url_hint": "中继会把每封原始邮件发送到这里，并附加 ?to=<收件人>。"
+}

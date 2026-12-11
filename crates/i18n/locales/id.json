@@ -606,5 +606,10 @@
   "chat_app_guest_unknown": "Tidak ada orang yang diizinkan bernama {name}. Balas !guests untuk melihat siapa saja.",
   "chat_app_guest_slow": "Terlalu banyak pesan untuk saat ini; tulis lagi sebentar lagi.",
   "chat_app_guest_not_now": "Pesan Anda tidak sampai ke bot barusan; coba lagi nanti.",
-  "guest_chat_not_forked": "Obrolan dengan tamu tidak disalin: salinannya akan memiliki alat Anda, atas apa yang ditulis tamu."
+  "guest_chat_not_forked": "Obrolan dengan tamu tidak disalin: salinannya akan memiliki alat Anda, atas apa yang ditulis tamu.",
+  "mail_domain": "Domain surel seperti bots.example.com: huruf kecil, angka, dan tanda hubung, dengan titik.",
+  "mail_name": "Nama alamat terdiri dari 1 sampai 64 huruf kecil, angka, titik, tanda hubung, atau garis bawah, diawali dan diakhiri huruf atau angka.",
+  "mail_name_taken": "Alamat itu sudah dipakai: nama yang pernah diberikan tetap milik bot yang memilikinya.",
+  "mail_secret": "Rahasia relai surel salah atau belum diatur.",
+  "mail_too_large": "Pesan lebih besar dari 25 MB."
 }

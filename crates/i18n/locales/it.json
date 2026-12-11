@@ -606,5 +606,10 @@
   "chat_app_guest_unknown": "Nessuna persona autorizzata si chiama {name}. Rispondi !guests per vedere chi lo è.",
   "chat_app_guest_slow": "Troppi messaggi per ora; riscrivi tra un po’.",
   "chat_app_guest_not_now": "Il tuo messaggio non è arrivato al bot proprio ora; riprova più tardi.",
-  "guest_chat_not_forked": "Una conversazione con un ospite non viene copiata: la copia avrebbe i tuoi strumenti, su ciò che ha scritto l’ospite."
+  "guest_chat_not_forked": "Una conversazione con un ospite non viene copiata: la copia avrebbe i tuoi strumenti, su ciò che ha scritto l’ospite.",
+  "mail_domain": "Un dominio di posta è come bots.example.com: lettere minuscole, cifre e trattini, con un punto.",
+  "mail_name": "Un nome di indirizzo ha da 1 a 64 lettere minuscole, cifre, punti, trattini o trattini bassi, e inizia e finisce con una lettera o una cifra.",
+  "mail_name_taken": "Questo indirizzo è già preso: un nome dato resta al bot che lo aveva.",
+  "mail_secret": "Il segreto del relay di posta è errato o non impostato.",
+  "mail_too_large": "Il messaggio supera i 25 MB."
 }

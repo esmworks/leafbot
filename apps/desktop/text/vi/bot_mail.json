@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "Thư gửi tới địa chỉ này chờ trong hộp thư của bot cho đến khi bot đọc; tự nó không khởi động gì. Tên đã cấp sẽ ở lại với bot này.",
+  "bot_mail_none": "Chưa có địa chỉ.",
+  "bot_mail_placeholder": "tên",
+  "bot_mail_title": "Địa chỉ thư",
+  "bot_mail_unread.one": "{{count}} chưa đọc",
+  "bot_mail_unread.other": "{{count}} chưa đọc",
+  "mail_relay_copy": "Sao chép",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Bot nhận địa chỉ dưới một tên miền của bạn. Bộ chuyển tiếp nhận thư của tên miền (như một worker email của Cloudflare) gửi từng thư đến máy chủ này kèm bí mật; thư gửi tới tên không bot nào có sẽ bị bỏ.",
+  "mail_relay_save": "Lưu",
+  "mail_relay_secret": "Bí mật bộ chuyển tiếp",
+  "mail_relay_secret_make": "Tạo",
+  "mail_relay_secret_none": "Chưa tạo: không nhận thư nào.",
+  "mail_relay_secret_once": "Chỉ hiện lúc này: đưa nó cho bộ chuyển tiếp dưới dạng Authorization: Bearer <bí mật>.",
+  "mail_relay_secret_renew": "Tạo cái mới",
+  "mail_relay_secret_set": "Đã đặt. Tạo cái mới sẽ dừng cái cũ ngay.",
+  "mail_relay_title": "Địa chỉ thư của bot",
+  "mail_relay_url_hint": "Bộ chuyển tiếp gửi từng thư thô tới đây, thêm ?to=<người nhận>."
+}

@@ -85,6 +85,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/meetings/{id}/minutes", post(rewrite_meeting))
         .route("/api/meetings/{id}/tasks", post(meeting_tasks))
         .route("/api/bots/{bot}/followups", get(bot_followups))
+        .route("/api/bots/{bot}/mail", get(crate::bot_mail::get_mailbox).put(crate::bot_mail::put_mailbox))
+        .route("/api/mail-relay", get(crate::bot_mail::get_settings).put(crate::bot_mail::put_settings))
+        .route("/api/mail-relay/secret", post(crate::bot_mail::post_secret))
         .route("/api/bots/{bot}/actions", get(crate::bot_actions::page))
         .route("/api/bots/{bot}/actions/csv", get(crate::bot_actions::page_csv))
         .route("/api/bots/{bot}/review", get(crate::conversation_reviews::asked).put(crate::conversation_reviews::ask))
@@ -201,6 +204,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/teams/{bot}/messages", post(crate::teams::messages))
         // The token in the path stands for the access key, for one routine only.
         .route("/api/hooks/routines/{routine}/{token}", post(routine_hook))
+        // A mail relay cannot send the access key: its own secret stands for it, for handing over mail only.
+        .route(crate::bot_mail::IN_PATH, post(crate::bot_mail::inbound).layer(axum::extract::DefaultBodyLimit::max(crate::bot_mail::MESSAGE_MAX)))
         // A calendar app cannot send the access key: the secret in the path stands for the person's routine calendar.
         .route("/api/feeds/routines/{file}", get(routine_feed_file))
         .route(crate::mcp::PATH, post(crate::mcp::handle))

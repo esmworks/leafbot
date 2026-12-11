@@ -1,0 +1,22 @@
+{
+  "bot_mail_hint": "Письма на этот адрес ждут во входящих бота, пока он их не прочтёт; сами они ничего не запускают. Выданное имя остаётся за этим ботом.",
+  "bot_mail_none": "Адреса пока нет.",
+  "bot_mail_placeholder": "имя",
+  "bot_mail_title": "Почтовый адрес",
+  "bot_mail_unread.few": "{{count}} непрочитанных",
+  "bot_mail_unread.many": "{{count}} непрочитанных",
+  "bot_mail_unread.one": "{{count}} непрочитанное",
+  "bot_mail_unread.other": "{{count}} непрочитанного",
+  "mail_relay_copy": "Копировать",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Боты получают адреса в вашем домене. Ретранслятор, принимающий почту домена (например, почтовый worker Cloudflare), отправляет каждое письмо на этот сервер с секретом; письма на имя, которого нет ни у одного бота, отбрасываются.",
+  "mail_relay_save": "Сохранить",
+  "mail_relay_secret": "Секрет ретранслятора",
+  "mail_relay_secret_make": "Создать",
+  "mail_relay_secret_none": "Ещё не создан: почта не принимается.",
+  "mail_relay_secret_once": "Показан только сейчас: передайте его ретранслятору как Authorization: Bearer <секрет>.",
+  "mail_relay_secret_renew": "Создать новый",
+  "mail_relay_secret_set": "Задан. Новый сразу отключает старый.",
+  "mail_relay_title": "Почтовые адреса ботов",
+  "mail_relay_url_hint": "Ретранслятор отправляет сюда каждое исходное письмо, добавляя ?to=<получатель>."
+}

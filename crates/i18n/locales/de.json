@@ -606,5 +606,10 @@
   "chat_app_guest_unknown": "Keine zugelassene Person heißt {name}. Antworte !guests, um zu sehen, wer es ist.",
   "chat_app_guest_slow": "Im Moment zu viele Nachrichten; schreibe in einer Weile erneut.",
   "chat_app_guest_not_now": "Deine Nachricht hat den Bot eben nicht erreicht; versuche es später erneut.",
-  "guest_chat_not_forked": "Ein Chat mit einem Gast wird nicht kopiert: Die Kopie hätte deine Werkzeuge, auf dem, was der Gast geschrieben hat."
+  "guest_chat_not_forked": "Ein Chat mit einem Gast wird nicht kopiert: Die Kopie hätte deine Werkzeuge, auf dem, was der Gast geschrieben hat.",
+  "mail_domain": "Eine Mail-Domain sieht aus wie bots.example.com: Kleinbuchstaben, Ziffern und Bindestriche, mit einem Punkt.",
+  "mail_name": "Ein Adressname hat 1 bis 64 Kleinbuchstaben, Ziffern, Punkte, Bindestriche oder Unterstriche und beginnt und endet mit einem Buchstaben oder einer Ziffer.",
+  "mail_name_taken": "Diese Adresse ist vergeben: Ein einmal vergebener Name bleibt beim Bot, der ihn hatte.",
+  "mail_secret": "Das Geheimnis des Mail-Relays ist falsch oder nicht gesetzt.",
+  "mail_too_large": "Die Nachricht ist größer als 25 MB."
 }

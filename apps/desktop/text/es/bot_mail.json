@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "El correo a esta dirección espera en la bandeja del bot hasta que lo lea; no inicia nada por sí solo. Un nombre dado se queda con este bot.",
+  "bot_mail_none": "Aún no tiene dirección.",
+  "bot_mail_placeholder": "nombre",
+  "bot_mail_title": "Dirección de correo",
+  "bot_mail_unread.one": "{{count}} sin leer",
+  "bot_mail_unread.other": "{{count}} sin leer",
+  "mail_relay_copy": "Copiar",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Los bots reciben direcciones bajo un dominio tuyo. Un relé que recibe el correo del dominio (como un worker de correo de Cloudflare) envía cada mensaje a este servidor con el secreto; el correo para un nombre que ningún bot tiene se descarta.",
+  "mail_relay_save": "Guardar",
+  "mail_relay_secret": "Secreto del relé",
+  "mail_relay_secret_make": "Crear",
+  "mail_relay_secret_none": "Aún no creado: no se recibe correo.",
+  "mail_relay_secret_once": "Solo se muestra ahora: dáselo al relé como Authorization: Bearer <secreto>.",
+  "mail_relay_secret_renew": "Crear uno nuevo",
+  "mail_relay_secret_set": "Configurado. Crear uno nuevo detiene el anterior al instante.",
+  "mail_relay_title": "Direcciones de correo de los bots",
+  "mail_relay_url_hint": "El relé envía aquí cada mensaje en bruto, añadiendo ?to=<destinatario>."
+}

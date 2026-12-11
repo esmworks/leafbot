@@ -506,6 +506,8 @@ const READING_TOOLS: &[&str] = &["Read", "Glob", "Grep", "LS", "NotebookRead", "
 const READING_OWN: &[&str] = &[
     "search_chats",
     "memory_search",
+    "email_inbox",
+    "email_read",
     "bots_list",
     "bot_chats_read",
     "models_list",

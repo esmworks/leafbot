@@ -606,5 +606,10 @@
   "chat_app_guest_unknown": "Żadna dozwolona osoba nie nazywa się {name}. Odpowiedz !guests, aby zobaczyć, kto jest.",
   "chat_app_guest_slow": "Za dużo wiadomości na teraz; napisz ponownie za jakiś czas.",
   "chat_app_guest_not_now": "Twoja wiadomość nie dotarła teraz do bota; spróbuj później.",
-  "guest_chat_not_forked": "Czat z gościem nie jest kopiowany: kopia miałaby twoje narzędzia, działając na tym, co napisał gość."
+  "guest_chat_not_forked": "Czat z gościem nie jest kopiowany: kopia miałaby twoje narzędzia, działając na tym, co napisał gość.",
+  "mail_domain": "Domena poczty wygląda jak bots.example.com: małe litery, cyfry i myślniki, z kropką.",
+  "mail_name": "Nazwa adresu ma od 1 do 64 małych liter, cyfr, kropek, myślników lub podkreśleń i zaczyna się oraz kończy literą lub cyfrą.",
+  "mail_name_taken": "Ten adres jest zajęty: raz nadana nazwa zostaje przy bocie, który ją miał.",
+  "mail_secret": "Sekret przekaźnika poczty jest błędny lub nieustawiony.",
+  "mail_too_large": "Wiadomość jest większa niż 25 MB."
 }

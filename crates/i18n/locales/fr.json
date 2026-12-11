@@ -606,5 +606,10 @@
   "chat_app_guest_unknown": "Aucune personne autorisée ne s’appelle {name}. Répondez !guests pour voir qui l’est.",
   "chat_app_guest_slow": "Trop de messages pour l’instant ; réécrivez dans un moment.",
   "chat_app_guest_not_now": "Votre message n’est pas parvenu au bot à l’instant ; réessayez plus tard.",
-  "guest_chat_not_forked": "Une conversation avec un invité n’est pas copiée : la copie aurait vos outils, sur ce que l’invité a écrit."
+  "guest_chat_not_forked": "Une conversation avec un invité n’est pas copiée : la copie aurait vos outils, sur ce que l’invité a écrit.",
+  "mail_domain": "Un domaine de messagerie ressemble à bots.example.com : minuscules, chiffres et tirets, avec un point.",
+  "mail_name": "Un nom d'adresse compte 1 à 64 minuscules, chiffres, points, tirets ou tirets bas, et commence et finit par une lettre ou un chiffre.",
+  "mail_name_taken": "Cette adresse est prise : un nom donné reste au bot qui l'avait.",
+  "mail_secret": "Le secret du relais de messagerie est faux ou n'est pas défini.",
+  "mail_too_large": "Le message dépasse 25 Mo."
 }

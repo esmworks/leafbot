@@ -60,6 +60,7 @@ psl = "2.1.273"
 # before. It encrypts with the system's crypto: CommonCrypto on Apple, libcrypto elsewhere.
 libsqlite3-sys = { version = "0.30", features = ["bundled-sqlcipher"] }
 whatsapp-rust = { version = "0.8", default-features = false, features = ["tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "sqlite-storage"] }
+mail-parser = "0.11.9"
 
 [dev-dependencies]
 client = { path = "../client" }

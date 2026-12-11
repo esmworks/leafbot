@@ -606,5 +606,10 @@
   "chat_app_guest_unknown": "Không có người được phép nào tên {name}. Hãy trả lời !guests để xem ai được phép.",
   "chat_app_guest_slow": "Hiện có quá nhiều tin nhắn; hãy viết lại sau một lúc.",
   "chat_app_guest_not_now": "Tin nhắn của bạn chưa đến được bot lúc này; hãy thử lại sau.",
-  "guest_chat_not_forked": "Cuộc trò chuyện với khách không được sao chép: bản sao sẽ có công cụ của bạn, trên những gì khách đã viết."
+  "guest_chat_not_forked": "Cuộc trò chuyện với khách không được sao chép: bản sao sẽ có công cụ của bạn, trên những gì khách đã viết.",
+  "mail_domain": "Tên miền thư có dạng bots.example.com: chữ thường, chữ số và dấu gạch ngang, có dấu chấm.",
+  "mail_name": "Tên địa chỉ gồm 1 đến 64 chữ thường, chữ số, dấu chấm, gạch ngang hoặc gạch dưới, bắt đầu và kết thúc bằng chữ hoặc số.",
+  "mail_name_taken": "Địa chỉ đó đã có người dùng: tên đã cấp sẽ ở lại với bot từng có nó.",
+  "mail_secret": "Bí mật của bộ chuyển tiếp thư sai hoặc chưa được đặt.",
+  "mail_too_large": "Thư lớn hơn 25 MB."
 }

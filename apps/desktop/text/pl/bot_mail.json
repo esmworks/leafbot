@@ -1,0 +1,22 @@
+{
+  "bot_mail_hint": "Poczta na ten adres czeka w skrzynce bota, aż ją przeczyta; sama niczego nie uruchamia. Raz nadana nazwa zostaje przy tym bocie.",
+  "bot_mail_none": "Brak adresu.",
+  "bot_mail_placeholder": "nazwa",
+  "bot_mail_title": "Adres e-mail",
+  "bot_mail_unread.few": "{{count}} nieprzeczytane",
+  "bot_mail_unread.many": "{{count}} nieprzeczytanych",
+  "bot_mail_unread.one": "{{count}} nieprzeczytana",
+  "bot_mail_unread.other": "{{count}} nieprzeczytanej",
+  "mail_relay_copy": "Kopiuj",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Boty dostają adresy w Twojej domenie. Przekaźnik odbierający pocztę domeny (np. worker e-mail Cloudflare) wysyła każdą wiadomość na ten serwer z sekretem; poczta do nazwy, której nie ma żaden bot, jest odrzucana.",
+  "mail_relay_save": "Zapisz",
+  "mail_relay_secret": "Sekret przekaźnika",
+  "mail_relay_secret_make": "Utwórz",
+  "mail_relay_secret_none": "Jeszcze nieutworzony: poczta nie jest przyjmowana.",
+  "mail_relay_secret_once": "Widoczny tylko teraz: przekaż go przekaźnikowi jako Authorization: Bearer <sekret>.",
+  "mail_relay_secret_renew": "Utwórz nowy",
+  "mail_relay_secret_set": "Ustawiony. Utworzenie nowego od razu wyłącza stary.",
+  "mail_relay_title": "Adresy e-mail botów",
+  "mail_relay_url_hint": "Przekaźnik wysyła tu każdą surową wiadomość, dodając ?to=<odbiorca>."
+}

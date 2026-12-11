@@ -1,0 +1,20 @@
+{
+  "bot_mail_hint": "Surel ke alamat ini menunggu di kotak masuk bot sampai dibaca; surel tidak memulai apa pun sendiri. Nama yang pernah diberikan tetap milik bot ini.",
+  "bot_mail_none": "Belum ada alamat.",
+  "bot_mail_placeholder": "nama",
+  "bot_mail_title": "Alamat surel",
+  "bot_mail_unread.one": "{{count}} belum dibaca",
+  "bot_mail_unread.other": "{{count}} belum dibaca",
+  "mail_relay_copy": "Salin",
+  "mail_relay_domain_placeholder": "bots.example.com",
+  "mail_relay_hint": "Bot mendapat alamat di bawah domain Anda. Relai yang menerima surel domain (seperti worker surel Cloudflare) mengirim setiap pesan ke server ini dengan rahasia; surel untuk nama yang tidak dimiliki bot mana pun dibuang.",
+  "mail_relay_save": "Simpan",
+  "mail_relay_secret": "Rahasia relai",
+  "mail_relay_secret_make": "Buat",
+  "mail_relay_secret_none": "Belum dibuat: tidak ada surel yang diterima.",
+  "mail_relay_secret_once": "Hanya ditampilkan sekarang: berikan ke relai sebagai Authorization: Bearer <rahasia>.",
+  "mail_relay_secret_renew": "Buat yang baru",
+  "mail_relay_secret_set": "Sudah diatur. Membuat yang baru langsung menghentikan yang lama.",
+  "mail_relay_title": "Alamat surel bot",
+  "mail_relay_url_hint": "Relai mengirim setiap pesan mentah ke sini, dengan menambahkan ?to=<penerima>."
+}
