@@ -1138,7 +1138,7 @@ pub(crate) async fn deliver_with(
                 None => said,
             };
             let said = format!("{}{said}", aside.unwrap_or_default());
-            app.runners.send(chat, Command::Message(said)).await;
+            app.runners.send(chat, Command::Said { text: said, message: sent.message.id.clone() }).await;
         }
     }
     Ok(sent)
@@ -1167,11 +1167,16 @@ pub(crate) fn busy(key: Key) -> Failure {
 }
 
 /// Deletes a message from the chat. The bot's session keeps what it already read; the person's message the
-/// running turn is still answering stays until it is answered.
+/// running turn is still answering stays until it is answered, and one still waiting for its turn is taken back.
 async fn delete_message(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
     let (message, chat) = visible_message(&app, &me, &id).await?;
-    if matches!(message.author, Author::Person { .. }) && app.hub.running(&chat.id).await && !app.hub.answered(&chat.id, &id).await? {
-        return Err(busy(Key::MessageUnanswered));
+    // A message waiting in the queue (behind a turn, or while the bot's accounts rest) is taken out of it, so the
+    // bot does not answer words that are gone.
+    if matches!(message.author, Author::Person { .. }) && !app.hub.answered(&chat.id, &id).await? {
+        let taken = app.runners.unqueue(&chat.id, &id).await;
+        if !taken && app.hub.running(&chat.id).await {
+            return Err(busy(Key::MessageUnanswered));
+        }
     }
     app.hub.delete_messages(&chat.id, &[id]).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -1230,11 +1235,17 @@ async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extensio
         return Err(bad(Key::OwnMessageOnly));
     }
     if app.hub.running(&chat.id).await {
-        return Err(busy(Key::ChatBusy));
-    }
-    app.hub.rewind(&chat.id, &id).await?;
-    if let Some(row) = app.hub.chat(&chat.id).await? {
-        app.runners.reload(&row).await;
+        // A message still waiting for its turn comes back to be written again, alone: the turn running and what
+        // was written after it go on.
+        if app.hub.answered(&chat.id, &id).await? || !app.runners.unqueue(&chat.id, &id).await {
+            return Err(busy(Key::ChatBusy));
+        }
+        app.hub.delete_messages(&chat.id, std::slice::from_ref(&id)).await?;
+    } else {
+        app.hub.rewind(&chat.id, &id).await?;
+        if let Some(row) = app.hub.chat(&chat.id).await? {
+            app.runners.reload(&row).await;
+        }
     }
     let text = message.parts.iter().filter_map(|p| match p {
         Part::Text { text } => Some(text.as_str()),

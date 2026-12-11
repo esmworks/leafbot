@@ -27,5 +27,6 @@
   "actions_speech_failed": "Could not read aloud: {{error}}",
   "actions_stop_reading": "Stop reading",
   "actions_unpin": "Unpin",
-  "actions_whole": "Whole conversation"
+  "actions_whole": "Whole conversation",
+  "actions_edit_waiting": "Edit before the bot reads it"
 }

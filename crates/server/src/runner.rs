@@ -25,6 +25,10 @@ const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished.
 pub enum Command {
     /// A person's message, already saved.
     Message(String),
+    /// A person's message, already saved as `message`: until a turn takes it, deleting it takes it back.
+    Said { text: String, message: String },
+    /// Takes the saved message back from the queue, if no turn took it yet; `done` learns whether it did.
+    Unqueue { message: String, done: tokio::sync::oneshot::Sender<bool> },
     /// Another bot's message, already saved; `prompt` is what the agent reads.
     FromBot { prompt: String, from: Box<FromBot> },
     /// A run of a routine, its prompt already saved; the run learns how the turn ended.
@@ -246,6 +250,20 @@ impl Runners {
         map.insert(chat.id.clone(), (tx, task));
     }
 
+    /// Takes a saved person's message back from the chat's queue before a turn takes it; false when one did, or the
+    /// chat has no runner.
+    pub async fn unqueue(&self, chat: &str, message: &str) -> bool {
+        let (done, told) = tokio::sync::oneshot::channel();
+        {
+            let map = self.map.lock().await;
+            let Some((tx, _)) = map.get(chat).filter(|(_, task)| !task.is_finished()) else { return false };
+            if tx.send(Command::Unqueue { message: message.to_owned(), done }).is_err() {
+                return false;
+            }
+        }
+        told.await.unwrap_or(false)
+    }
+
     /// Stops the turn running in a chat, if it has a runner; a chat without one runs nothing.
     pub async fn stop(&self, chat: &str) {
         let map = self.map.lock().await;
@@ -312,6 +330,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     let mut fallback_row: Option<ChatRow> = None;
     let mut _fallback_key: Option<McpKey> = None;
     let mut queue: VecDeque<(String, Origin)> = VecDeque::new();
+    // The saved person's message each queued item came from, where it is one, lined up with the front of `queue`:
+    // items queued without one may be missing at its end, which is filled in before an id is added or looked for.
+    let mut queued_ids: VecDeque<Option<String>> = VecDeque::new();
     // Who learns how the running turn ends.
     let mut answering = Origin::Person;
     let mut running = false;
@@ -357,6 +378,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             }
         }
         if !running && !paused && held.is_none() && let Some((mut text, from)) = queue.pop_front() {
+            queued_ids.pop_front();
             told_held = false;
             // What the person wrote while the bot was busy is answered in one turn, as one would answer a few
             // messages read together, rather than one turn each.
@@ -366,6 +388,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 {
                     text = format!("{text}\n\n{next}");
                     queue.pop_front();
+                    queued_ids.pop_front();
                 }
             }
             let info = TurnInfo { person: matches!(from, Origin::Person), ..TurnInfo::new(from.depth(), from.budget()) };
@@ -423,6 +446,20 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(Command::Message(text)) => queue.push_back((text, Origin::Person)),
+                Some(Command::Said { text, message }) => {
+                    queued_ids.resize(queue.len(), None);
+                    queue.push_back((text, Origin::Person));
+                    queued_ids.push_back(Some(message));
+                }
+                Some(Command::Unqueue { message, done }) => {
+                    queued_ids.resize(queue.len(), None);
+                    let at = queued_ids.iter().position(|m| m.as_deref() == Some(message.as_str()));
+                    if let Some(at) = at {
+                        queue.remove(at);
+                        queued_ids.remove(at);
+                    }
+                    let _ = done.send(at.is_some());
+                }
                 Some(Command::FromBot { prompt, from }) => queue.push_back((prompt, Origin::Bot(from))),
                 Some(Command::Routine { prompt, run }) => queue.push_back((prompt, Origin::Routine(run))),
                 Some(Command::Task { prompt, task }) => queue.push_back((prompt, Origin::Task(task))),

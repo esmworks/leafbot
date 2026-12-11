@@ -173,6 +173,27 @@ async fn while_a_turn_runs_its_prompt_stays_and_nothing_is_taken_back() {
     // A prompt already answered can go.
     let (status, body) = s.http("DELETE", &format!("/api/messages/{}", earlier.id), None, &[]).await;
     assert_eq!(status, 204, "{body}");
+    // Words waiting for their turn are taken back, deleted or to be written again, and the bot never reads them.
+    let dropped = s.send(&chat, "n3", "kiraz").await.message;
+    let edited = s.send(&chat, "n4", "erik").await.message;
+    s.send(&chat, "n5", "üzüm").await;
+    let (status, body) = s.http("DELETE", &format!("/api/messages/{}", dropped.id), None, &[]).await;
+    assert_eq!(status, 204, "{body}");
+    let (status, body) = s.http("POST", &format!("/api/messages/{}/rewind", edited.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(serde_json::from_str::<protocol::Rewound>(&body).unwrap().text, "erik");
+    let (status, _) = s.http("DELETE", &format!("/api/messages/{}", dropped.id), None, &[]).await;
+    assert_eq!(status, 404, "gone once");
     s.http("POST", &format!("/api/chats/{chat}/stop"), None, &[]).await;
+    loop {
+        let (_, m) = feed.until_bot_message().await;
+        let said = text_of(&m);
+        if said.contains("üzüm") {
+            assert_eq!(said, "You wrote: üzüm", "only the words still waiting are answered");
+            break;
+        }
+    }
+    let left: Vec<String> = sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? AND author_kind = 'person' ORDER BY created_at, id").bind(&chat).fetch_all(&s.app.hub.read).await.unwrap();
+    assert_eq!(left, vec!["slowest please".to_owned(), "üzüm".to_owned()]);
     s.shutdown().await;
 }

@@ -27,5 +27,6 @@
   "actions_speech_failed": "Sesli okunamadı: {{error}}",
   "actions_stop_reading": "Okumayı durdur",
   "actions_unpin": "Sabitlemeyi kaldır",
-  "actions_whole": "Tüm konuşma"
+  "actions_whole": "Tüm konuşma",
+  "actions_edit_waiting": "Bot okumadan düzenle"
 }
