@@ -76,6 +76,7 @@
   "outbox_not_sent": "Nie wysłano: {{words}}",
   "outbox_remove": "Usuń",
   "outbox_retry": "Wyślij ponownie",
+  "outbox_waits_for_connection": "Brak połączenia: wyśle się sama, gdy aplikacja się połączy.",
   "queued_label": "Wiadomości czekające na bota",
   "queued_waiting": "Czeka: {{words}}",
   "replies_label": "Szybkie odpowiedzi",

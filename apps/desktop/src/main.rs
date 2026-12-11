@@ -650,7 +650,8 @@ impl Host {
                     words: typed,
                     files,
                     reply: reply.map(|r| protocol::Quoted { id: r.message, text: r.text }),
-                    error: Some(t!("main_send_offline").into()),
+                    error: Some(t!("outbox_waits_for_connection").into()),
+                    offline: true,
                 });
             }
             self.rebuild();
@@ -680,6 +681,7 @@ impl Host {
             files,
             reply: reply.map(|r| protocol::Quoted { id: r.message, text: r.text }),
             error: None,
+            offline: false,
         });
         self.rebuild();
     }
@@ -866,6 +868,7 @@ impl Host {
                         self.chat_chosen = true;
                     }
                     self.me = Some(state.me);
+                    self.send_written_offline();
                     // The chat shown on arriving is not opened through `select`, so its bot's list is read here.
                     self.read_open_bot_models();
                     self.arrived();

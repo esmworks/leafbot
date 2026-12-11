@@ -64,6 +64,7 @@
   "outbox_not_sent": "Gönderilmedi: {{words}}",
   "outbox_remove": "Kaldır",
   "outbox_retry": "Yeniden gönder",
+  "outbox_waits_for_connection": "Bağlantı yok: bağlanınca kendiliğinden gider.",
   "queued_label": "Botu bekleyen mesajlar",
   "queued_waiting": "Sırada: {{words}}",
   "replies_label": "Hızlı cevaplar",

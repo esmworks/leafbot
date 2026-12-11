@@ -63,6 +63,7 @@
   "outbox_not_sent": "Chưa gửi: {{words}}",
   "outbox_remove": "Gỡ",
   "outbox_retry": "Gửi lại",
+  "outbox_waits_for_connection": "Chưa kết nối: sẽ tự gửi khi ứng dụng kết nối.",
   "queued_label": "Tin nhắn đang chờ bot",
   "queued_waiting": "Đang chờ: {{words}}",
   "replies_label": "Trả lời nhanh",
