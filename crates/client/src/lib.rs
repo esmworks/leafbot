@@ -1421,6 +1421,12 @@ impl Api {
     }
 }
 
+/// Whether a request failed for want of reaching the server (no network, no answer in time) rather than by its
+/// answer: what failed that way may simply be sent again later.
+pub fn unreached(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.downcast_ref::<reqwest::Error>().is_some_and(|r| r.is_connect() || r.is_timeout() || r.is_request()))
+}
+
 /// Why the server refused a request, in its own words when it gave any.
 async fn refusal(res: reqwest::Response) -> anyhow::Error {
     let status = res.status();

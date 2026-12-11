@@ -178,7 +178,8 @@ enum Incoming {
     /// A command failed; shown as a line in the chat.
     Failed(String),
     /// A send failed; its pending copy goes away and it waits over the composer (`outbox`).
-    SendFailed { nonce: String, error: String },
+    /// `unreached`: the server never answered, so it may go again once connected.
+    SendFailed { nonce: String, error: String, unreached: bool },
     /// The server took the message with this nonce.
     Sent(String),
     /// An attached file went further on its way (`early_upload`).
@@ -1130,7 +1131,7 @@ impl Host {
                     }
                 }
                 Incoming::Failed(e) => self.note_here(e),
-                Incoming::SendFailed { nonce, error } => self.send_failed(&nonce, &error),
+                Incoming::SendFailed { nonce, error, unreached } => self.send_failed(&nonce, &error, unreached),
                 Incoming::Sent(nonce) => self.sent(&nonce),
                 Incoming::Uploading => self.rebuild(),
                 Incoming::Uploaded { key, name, result } => self.uploaded(key, &name, result),

@@ -64,12 +64,12 @@ impl Host {
                 }
                 match api.upload(&f.name, &f.mime, f.bytes.to_vec()).await {
                     Ok(info) => ids.push(info.id),
-                    Err(e) => return Some(Incoming::SendFailed { nonce, error: format!("{}: {e:#}", f.name) }),
+                    Err(e) => return Some(Incoming::SendFailed { nonce, unreached: client::unreached(&e), error: format!("{}: {e:#}", f.name) }),
                 }
             }
             match api.send_with_files(&chat, &nonce, &words, ids, reply_to).await {
                 Ok(_) => Some(Incoming::Sent(nonce)),
-                Err(e) => Some(Incoming::SendFailed { nonce, error: format!("{e:#}") }),
+                Err(e) => Some(Incoming::SendFailed { nonce, unreached: client::unreached(&e), error: format!("{e:#}") }),
             }
         });
     }
@@ -87,10 +87,11 @@ impl Host {
     }
 
     /// The message did not go: its copy leaves the chat, and it waits over the composer with why.
-    pub(crate) fn send_failed(&mut self, nonce: &str, error: &str) {
+    pub(crate) fn send_failed(&mut self, nonce: &str, error: &str, unreached: bool) {
         self.store.drop_pending(nonce);
-        // With the feed cut, it did not go for want of the server: it goes again once the feed is back.
-        let offline = !self.connected;
+        // With the feed cut and no answer from the server, it did not go for want of the server: it goes again once
+        // the feed is back. A refusal the server gave is its own, and is shown as it said it.
+        let offline = !self.connected && unreached;
         if let Some(u) = self.outbox.iter_mut().find(|u| u.nonce == nonce) {
             u.error = Some(if offline { t!("outbox_waits_for_connection").to_owned() } else { error.to_owned() });
             u.offline = offline;
