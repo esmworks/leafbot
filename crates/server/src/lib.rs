@@ -128,6 +128,7 @@ mod hook_signature;
 pub mod routine_feed;
 pub mod access_log;
 mod chatapp_tools;
+mod waits;
 mod teams;
 pub mod instructions_doc;
 pub mod library;
