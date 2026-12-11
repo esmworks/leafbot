@@ -203,6 +203,8 @@ pub struct Settings {
     pub note: TextEdit,
     /// How the person's bots keep notes.
     pub memory: Option<protocol::MemorySettings>,
+    /// The latest changes to the person's notes, read with the Memory page.
+    pub note_history: Option<protocol::NoteHistory>,
     /// Whom the person's bots mail without a card; None until read.
     pub mail: Option<protocol::MailSettings>,
     /// What is being written to add to that list.
@@ -261,6 +263,7 @@ pub enum Loaded {
     /// The named browser profiles, with the one just made, for the page to pick.
     BrowserProfiles(Vec<protocol::BrowserProfile>, Option<String>),
     Memory(protocol::MemorySettings),
+    NoteHistory(protocol::NoteHistory),
     Mail(protocol::MailSettings),
     /// The person's profile; none from a server too old to keep one.
     Profile(Option<protocol::MyProfile>),
@@ -519,6 +522,7 @@ impl Host {
                 self.settings.memory = Some(m);
             }
             Loaded::Mail(m) => self.settings.mail = Some(m),
+            Loaded::NoteHistory(h) => self.settings.note_history = Some(h),
             Loaded::Voice(v) => {
                 self.services_from_voice(&v);
                 self.voice_loaded(v);

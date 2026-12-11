@@ -41,6 +41,7 @@ impl Host {
     pub(crate) fn load_memory_settings(&self) {
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Memory(api.memory_settings().await?)) });
+        crate::note_history::load(self);
     }
 
     /// Saves what changed; the server's words answer a model it cannot use.

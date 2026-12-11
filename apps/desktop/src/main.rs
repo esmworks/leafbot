@@ -43,6 +43,7 @@ mod table_copy;
 mod outbox;
 mod queued_bar;
 mod replies_bar;
+mod note_history;
 mod early_upload;
 mod selection_bar;
 mod whats_new;
