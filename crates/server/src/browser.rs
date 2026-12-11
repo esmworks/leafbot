@@ -917,7 +917,7 @@ const READ: &str = r#"(() => {
     if (hiddenOf.has(e)) return hiddenOf.get(e);
     let h = e.hidden || e.inert || e.getAttribute('aria-hidden') === 'true' || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(e.tagName);
     if (!h) { const s = getComputedStyle(e); h = s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || s.contentVisibility === 'hidden'; }
-    h = h || hidden(e.parentElement);
+    h = h || hidden(e.parentElement || (e.getRootNode && e.getRootNode().host) || null);
     hiddenOf.set(e, h);
     return h;
   };
@@ -929,8 +929,11 @@ const READ: &str = r#"(() => {
     const title = e.querySelector && e.querySelector('svg title');
     return title ? clean(title.textContent) : '';
   };
+  // Parts of a page drawn inside components (open shadow roots) are read as the page shows them.
+  const roots = [document];
+  for (let i = 0; i < roots.length && roots.length < 500; i++) for (const e of roots[i].querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot);
   // On a page with more than MAX, the ones nearest the part in view are numbered, so scrolling brings others.
-  let found = [...document.querySelectorAll(selector)].filter(shown);
+  let found = roots.flatMap(r => [...r.querySelectorAll(selector)]).filter(shown);
   if (found.length > MAX) {
     const away = e => { const r = e.getBoundingClientRect(); return r.bottom < 0 ? -r.bottom : r.top > innerHeight ? r.top - innerHeight : 0; };
     const near = new Set(found.map(e => [e, away(e)]).sort((a, b) => a[1] - b[1]).slice(0, MAX).map(p => p[0]));
@@ -982,16 +985,24 @@ const READ: &str = r#"(() => {
     while (at && at !== document.body) {
       if (!blockOf.has(at)) { const d = getComputedStyle(at).display; blockOf.set(at, !d.startsWith('inline') && d !== 'contents'); }
       if (blockOf.get(at)) return at;
-      at = at.parentElement;
+      at = at.parentElement || (at.getRootNode && at.getRootNode().host) || null;
     }
     return document.body;
   };
+  // The text nodes in the order the page draws them: a component's shadow tree in place of its children, and what a
+  // slot shows in place of the slot.
+  function* drawn(node) {
+    if (node.nodeType === Node.TEXT_NODE) { yield node; return; }
+    if (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return;
+    const kids = node.shadowRoot ? node.shadowRoot.childNodes : node.localName === 'slot' && node.assignedNodes({ flatten: true }).length ? node.assignedNodes({ flatten: true }) : node.childNodes;
+    for (const kid of kids) yield* drawn(kid);
+  }
   const lines = [];
   let line = '', last = null, count = 0;
   if (document.body) {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const walker = drawn(document.body);
     const range = document.createRange();
-    for (let node = walker.nextNode(); node && count < 40000; node = walker.nextNode(), count++) {
+    for (let node = walker.next().value; node && count < 40000; node = walker.next().value, count++) {
       const words = node.data.replace(/\s+/g, ' ');
       if (!words.trim() || hidden(node.parentElement)) continue;
       range.selectNodeContents(node);

@@ -173,6 +173,18 @@ async fn site() -> String {
             }),
         )
         .route(
+            "/shadow",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Shadow</title></head><body><p>Before the widget</p><x-widget>Slotted words</x-widget><p>After the widget</p>
+                       <script>customElements.define('x-widget', class extends HTMLElement { constructor() { super();
+                         const root = this.attachShadow({ mode: 'open' });
+                         root.innerHTML = '<p>Inside the widget</p><slot></slot><button>Widget button</button>';
+                         root.querySelector('button').onclick = () => { root.querySelector('p').textContent = 'Widget pressed'; }; } });</script></body></html>"#,
+                )
+            }),
+        )
+        .route(
             "/words",
             get(|| async {
                 Html(
@@ -715,6 +727,13 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(!failed && pressed.contains("Pressed draft"), "{pressed}");
     let (failed, many) = call(&s, &key, "browser_click", json!({ "target": "sav" })).await;
     assert!(failed && many.contains("More than one element") && many.contains("Save draft"), "{many}");
+
+    // A component's own parts are read in the order they are drawn, and its button pressed like any other.
+    let (_, shadow) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/shadow") })).await;
+    let order = ["Before the widget", "Inside the widget", "Slotted words", "After the widget"].map(|w| shadow.find(w));
+    assert!(order.iter().all(Option::is_some) && order.windows(2).all(|p| p[0] < p[1]), "{shadow}");
+    let (failed, pressed) = call(&s, &key, "browser_click", json!({ "target": "Widget button" })).await;
+    assert!(!failed && pressed.contains("Widget pressed"), "{pressed}");
 
     // Several steps go in one call, and only the page after the last comes back; the first that fails stops it.
     call(&s, &key, "browser_open", json!({ "url": format!("{base}/words") })).await;
