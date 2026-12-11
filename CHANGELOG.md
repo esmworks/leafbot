@@ -5,7 +5,7 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
-## Unreleased
+## 0.21.0 — 2026-12-12
 
 ### Added
 
@@ -15,6 +15,42 @@ start.
   what was picked and the words it shows; the answer comes into the panel, and the chat is in the app's list. It needs
   the Screen Recording permission for the picture and the Accessibility one for elements; without the latter whole
   windows are picked. macOS only for now.
+- Bots have mail addresses of their own. A manager sets a domain and a relay secret; a relay that receives the
+  domain's mail posts each message to the server, and a bot's owner gives it a name before the @. The bot reads its
+  inbox in its owner's chats; attachments are kept under plain names, and a bot's mail is held to 500 mails and
+  500 MB.
+- A bot's owner lists steps that need a second manager's yes: after the person in the chat allows one, another
+  manager answers it on their day page within an hour. A bot with full access on an engine that cannot hold such a
+  step does not run until it moves to one that can or asks first.
+- Rewinding a chat puts back the files the rewound turns changed in the bot's folder; a file changed again since is
+  kept, and the app lists what happened to each.
+- A bot's page keeps a 90-day record of each step that changed something and what let it through or held it back,
+  fifty at a time and as CSV.
+- An owner who lets guests talk with a bot on Slack, Discord or Teams writes yes/no questions and pieces of
+  information to take out; once a guest's conversation is quiet for 30 minutes a small model answers them, and a yes
+  can send the owner a notice.
+- The usage page shows what each routine costs, counted from its turns, and saves the usage days as CSV.
+- An interval routine runs only on chosen weekdays and between chosen hours.
+- A routine that reads a page before it runs may look again every 5 to 60 minutes, for up to an hour, when the page
+  is not ready yet.
+- Webhook routines check the signatures of GitLab, Shopify, Linear, Sentry, PagerDuty, Calendly and Typeform, and
+  run a delivery sent again once.
+- A bot's instructions end with a private line it is told never to repeat; a step, a step's title or a reply that
+  carries it, as written or encoded, is refused and the turn stops, the owner gets a notice, and a bot with full
+  access is moved to asking first (a guest's or a group's chat, which takes no steps, keeps its mode).
+- A step that opens an address imitating a known site (look-alike letters, a letter doubled, dropped or swapped, the
+  name inside another domain or joined to a word such as "login") is always asked about, and the card says which
+  site it copies.
+- A person keeps trap keys: made-up keys with a real-looking name and address that guard nothing; a bot that uses one
+  or reaches its address is stopped as if it had copied its instructions out.
+- Once a week each set of notes that changed (five or more) is gone over whole: what repeats is merged and what
+  disagrees is settled in favour of the newer note.
+- The desktop app and the server's messages read in all fifteen languages; thirteen of them lacked about a thousand
+  texts.
+
+### Fixed
+
+- A card that timed out or was stopped is no longer written in a bot's record as its owner's no.
 
 ## 0.20.1 — 2026-12-11
 
