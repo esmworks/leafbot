@@ -19,6 +19,7 @@ pub mod seatbelt;
 pub mod sign_in;
 pub mod skill_loads;
 pub mod trouble;
+pub mod walls;
 
 use std::path::PathBuf;
 

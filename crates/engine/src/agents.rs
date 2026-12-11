@@ -769,6 +769,7 @@ impl Agent {
             env: &env,
             transcript: self.config.transcript.as_deref(),
             hide: None,
+            walls: None,
         })?;
         tracing::info!(agent = self.spec.id, pid = link.pid(), "agent started");
         Ok(link)
@@ -914,7 +915,7 @@ pub async fn models(config: &AgentsConfig, spec: &'static AgentSpec, scratch: &P
     let env = agent_env(spec);
     let args = agent_args(spec);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let mut link = Link::spawn(Launch { bin: &bin, args: &args, cwd: scratch, env: &env, transcript: None, hide: None })?;
+    let mut link = Link::spawn(Launch { bin: &bin, args: &args, cwd: scratch, env: &env, transcript: None, hide: None, walls: None })?;
     let result = read_models(&mut link, spec, scratch).await;
     link.close().await;
     result

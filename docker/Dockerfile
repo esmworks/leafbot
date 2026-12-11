@@ -30,7 +30,8 @@ RUN apt-get update \
        bash ca-certificates curl git less procps ripgrep tini unzip xz-utils poppler-utils libssl3t64 \
        chromium fonts-liberation fonts-noto-color-emoji fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
-# The server and the agents run as one user; the container is the boundary.
+# The server and the agents run as one user; the container is the boundary. Codezal, which runs its tools in its own
+# process, is kept out of /data but for the chat's folders by Landlock, which needs no privilege here.
 # /data starts empty (no shell profile files), so `restore` can fill a new volume.
 RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /bin/bash leafbot \
     && install -d -o leafbot -g leafbot -m 0700 /data /run/orb-computer

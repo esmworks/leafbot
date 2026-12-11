@@ -43,6 +43,7 @@ async fn opencode_reports_the_capabilities_this_driver_counts_on() {
         env: &[("OPENCODE_DISABLE_AUTOUPDATE", "1".into())],
         transcript: None,
         hide: None,
+        walls: None,
     })
     .unwrap();
     let id = link.request("initialize", json!({ "protocolVersion": 1, "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false } }));

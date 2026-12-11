@@ -169,6 +169,12 @@ struct Args {
     /// installs the version it was tested with into the data folder.
     #[arg(long, env = "LEAFBOT_CODEZAL_BIN")]
     codezal_bin: Option<PathBuf>,
+    /// Whether a codezal bot, which runs its tools in its own process as the server's user, is kept out of the data
+    /// folder but for its own folders: Landlock on Linux, the system's sandbox on macOS. A codezal chat does not start
+    /// where those cannot be put up; turn it off only where something else keeps bots from the data, which the
+    /// container alone does not: the server and its bots share its user there.
+    #[arg(long, env = "LEAFBOT_CODEZAL_SANDBOX", default_value_t = true, action = clap::ArgAction::Set)]
+    codezal_sandbox: bool,
     /// The `codex` executable for bots on the Codex engine. Installed into the data folder at the pinned version when
     /// not given.
     #[arg(long, env = "LEAFBOT_CODEX_BIN")]
@@ -346,6 +352,14 @@ async fn serve(args: Args) -> anyhow::Result<()> {
             },
         }),
     };
+    let codezal_hidden = match (args.codezal_sandbox, engine::walls::SUPPORTED) {
+        (true, true) => vec![std::path::absolute(&args.data_dir)?],
+        (true, false) => {
+            tracing::warn!("this system has no sandbox for codezal bots: their tools can read the server's data folder");
+            vec![]
+        }
+        (false, _) => vec![],
+    };
     let listen = match (args.listen, std::env::var("PORT").ok()) {
         (Some(addr), _) => addr,
         (None, Some(port)) => SocketAddr::from(([0, 0, 0, 0], port.parse::<u16>()?)),
@@ -358,7 +372,7 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         extra_hosts: args.allow_hosts,
         idle_close: std::time::Duration::from_secs(args.idle_secs),
         access_key: None,
-        codezal: engine::codezal::CodezalConfig { bin: codezal_bin, transcript: None },
+        codezal: engine::codezal::CodezalConfig { bin: codezal_bin, transcript: None, hidden: codezal_hidden },
         codex: engine::codex::CodexConfig { bin: codex_bin, login_home: args.codex_home, transcript: None, own_sandbox: args.codex_sandbox },
         agents: engine::agents::AgentsConfig { bins: agent_bins, ..Default::default() },
         secret_key: args.secret_key,

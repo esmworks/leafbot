@@ -28,6 +28,8 @@ pub struct Launch<'a> {
     pub transcript: Option<&'a Path>,
     /// A method whose request carries a secret: only its shape is recorded.
     pub hide: Option<&'static str>,
+    /// What the process and the commands it starts are kept out of; none starts it as the server's user is.
+    pub walls: Option<&'a crate::walls::Walls>,
 }
 
 /// One agent process with the lines to and from it.
@@ -62,7 +64,10 @@ impl Exit {
 
 impl Link {
     pub fn spawn(l: Launch<'_>) -> anyhow::Result<Link> {
-        let mut cmd = crate::platform::command(l.bin);
+        let mut cmd = match l.walls {
+            Some(walls) => crate::walls::command(l.bin, walls).map_err(|e| crate::cannot_start(l.bin, e))?,
+            None => crate::platform::command(l.bin),
+        };
         cmd.env_clear();
         for key in PASSED_ENV {
             if let Some(v) = std::env::var_os(key) {
