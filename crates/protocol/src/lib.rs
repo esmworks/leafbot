@@ -877,6 +877,34 @@ pub struct EditChat {
     pub snoozed_until: Option<i64>,
 }
 
+/// `GET /api/notes/history`: a change to one of the person's notes, newest first.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteChange {
+    pub id: String,
+    pub note: String,
+    /// The bot whose notes it is in; none for the person's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    /// `write`, `update` or `forget`.
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// `person`, `bot`, `review` (a bot going over a chat) or `tidy` (the weekly tidy-up).
+    pub by: String,
+    pub at: i64,
+    /// Whether `POST /api/notes/history/{id}/restore` can take it back now: nothing changed the note since.
+    pub restorable: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteHistory {
+    pub changes: Vec<NoteChange>,
+}
+
 /// A note a bot keeps. With `bot` it is about that bot's work; without, about the person, for all their bots.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]

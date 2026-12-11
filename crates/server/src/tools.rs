@@ -637,7 +637,7 @@ async fn memory_write(app: &App, caller: &Caller, args: &Value) -> anyhow::Resul
 async fn memory_forget(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
     let id = args["id"].as_str().context("id is needed")?;
     let (owner, _) = visible_note(app, caller, id).await?;
-    if let Some(note) = notes::delete(&app.hub, id).await?
+    if let Some(note) = notes::delete(&app.hub, id, "bot").await?
         && note.essential
     {
         notes::restart_agents(app, &owner, note.bot.as_deref()).await?;
