@@ -40,6 +40,8 @@ pub struct Draft {
     pub skip_at_limit: bool,
     /// The secret its webhook's sender signs with.
     pub hook_secret: TextEdit,
+    /// Which webhook calls start a run.
+    pub hook_filter: TextEdit,
     /// Its runs write in its own chat rather than the bot's main chat.
     pub apart: bool,
     pub model: TextEdit,
@@ -65,6 +67,7 @@ impl Draft {
             report_only: s.report_only,
             skip_at_limit: s.skip_at_limit,
             hook_secret: TextEdit::new(s.hook_secret.as_deref().unwrap_or("")),
+            hook_filter: TextEdit::new(s.hook_filter.as_deref().unwrap_or("")),
             apart: s.run_in == RunPlace::Own,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
@@ -123,6 +126,7 @@ impl Draft {
             report_only: self.report_only,
             skip_at_limit: self.skip_at_limit,
             hook_secret: Some(self.hook_secret.text.trim().to_owned()).filter(|k| !k.is_empty()),
+            hook_filter: Some(self.hook_filter.text.trim().to_owned()).filter(|k| !k.is_empty()),
             run_in: if self.apart { RunPlace::Own } else { RunPlace::Chat },
             ..Default::default()
         };
@@ -512,6 +516,17 @@ pub fn outside(s: &Host, p: &Pal) -> Option<El> {
                     )),
                 )
                 .child(
+                    crate::botpage::labelled(p, "set-hook-filter", t!("routine_settings_hook_filter"), Some(t!("routine_settings_hook_filter_hint"))).child(crate::botpage::input(
+                        p,
+                        "set-hook-filter",
+                        t!("routine_settings_hook_filter"),
+                        "action=opened",
+                        &s.routine_page.set.hook_filter,
+                        true,
+                        |s| &mut s.routine_page.set.hook_filter,
+                    )),
+                )
+                .child(
                     row()
                         .key("set-hook-buttons")
                         .w_full()
@@ -637,6 +652,7 @@ mod tests {
             report_only: true,
             skip_at_limit: true,
             hook_secret: Some("whsec_abc".into()),
+            hook_filter: Some("action=opened".into()),
             run_in: RunPlace::Own,
             email: Some(protocol::EmailTrigger { filter: "from~=@example.com".into() }),
             table: Some(protocol::TableTrigger { table: "t1".into(), filter: "Status=new".into() }),

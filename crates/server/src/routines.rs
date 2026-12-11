@@ -331,6 +331,10 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         return Err(Error::Refused(Text::with(Key::RoutineModelLength, [("max", MODEL_MAX.to_string())])));
     }
     let triggers = crate::routine_triggers::checked(s)?;
+    let hook_filter = s.hook_filter.as_deref().map(str::trim).filter(|f| !f.is_empty()).map(str::to_owned);
+    if let Some(filter) = &hook_filter {
+        crate::routine_filter::check(filter, |_| true).map_err(|why| Error::Refused(Text::with(Key::RoutineTriggerFilter, [("why", why)])))?;
+    }
     Ok(RoutineSettings {
         ends_on,
         inputs: checked_inputs(&s.inputs)?,
@@ -343,6 +347,7 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         check_holds,
         report_only: s.report_only,
         skip_at_limit: s.skip_at_limit,
+        hook_filter,
         hook_secret: s.hook_secret.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(|k| k.chars().take(300).collect()),
         run_in: match s.run_in {
             protocol::RunPlace::Own => protocol::RunPlace::Own,

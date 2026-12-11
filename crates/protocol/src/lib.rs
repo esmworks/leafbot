@@ -2186,6 +2186,11 @@ pub struct RoutineSettings {
     /// the body): a call whose signature does not hold is refused. None: the address alone lets a call in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook_secret: Option<String>,
+    /// Which webhook calls start a run, as a trigger's filter reads (`action=opened`, one condition a line), over the
+    /// fields of a JSON body by their dotted path (`pull_request.base.ref`), or `body` for a body of plain words. A
+    /// call it turns away is answered and runs nothing. None: every call runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook_filter: Option<String>,
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
     /// this says, as both hold for its chat.
     #[serde(default)]

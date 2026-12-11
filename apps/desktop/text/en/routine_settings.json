@@ -38,6 +38,8 @@
   "routine_settings_hook_body": "Call it with POST. Text sent in the body reaches the run as words from outside. The address is written with this server's current address; if the server opens on another, use that one.",
   "routine_settings_hook_secret": "Signing secret",
   "routine_settings_hook_secret_hint": "When the sender signs its calls (GitHub, Stripe and others), give the secret it signs with; a call without a matching signature is refused. Saved with the routine.",
+  "routine_settings_hook_filter": "Only calls that match",
+  "routine_settings_hook_filter_hint": "One condition a line, all of which must hold, over the call's JSON fields by their path: action=opened, pull_request.base.ref=main, ref~=release. Plain words are body. Empty: every call runs.",
   "routine_settings_hook_example_body": "text",
   "routine_settings_copy": "Copy",
   "routine_settings_copy_example": "Copy example",

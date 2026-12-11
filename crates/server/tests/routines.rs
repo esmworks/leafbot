@@ -549,6 +549,16 @@ async fn inputs_fill_a_run_and_a_run_by_hand_or_by_call_brings_its_own_words() {
     let (status, body) = s.http("POST", &hook(&token), Some("imzalı"), &headers).await;
     assert!(status == 200 && body.contains("repeated"), "{status} {body}");
     assert_eq!(runs(&s, &r.id).await.len(), before, "a delivery sent again is not run twice");
+    // A filter over the body's fields turns away the calls that do not match, and a wrong one is refused.
+    let (status, _) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"settings":{"hookSecret":"s3cret","hookFilter":"=opened"}}"#), &[]).await;
+    assert_eq!(status, 400);
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"settings":{"hookSecret":"s3cret","hookFilter":"action=opened"}}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let closed = r#"{"action":"closed"}"#;
+    let sig = signed(closed);
+    let (status, body) = s.http("POST", &hook(&token), Some(closed), &[("Authorization", ""), ("X-Hub-Signature-256", sig.as_str())]).await;
+    assert!(status == 200 && body.contains("filtered"), "{status} {body}");
+    assert_eq!(runs(&s, &r.id).await.len(), before, "a call the filter turns away runs nothing");
     // Switched off, the routine takes no run from outside either.
     let (status, _) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"enabled":false}"#), &[]).await;
     assert_eq!(status, 200);

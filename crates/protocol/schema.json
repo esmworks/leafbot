@@ -2191,6 +2191,13 @@
           ],
           "description": "The secret its webhook's sender signs calls with (GitHub, Stripe, Standard Webhooks or a plain HMAC-SHA256 of\nthe body): a call whose signature does not hold is refused. None: the address alone lets a call in."
         },
+        "hookFilter": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Which webhook calls start a run, as a trigger's filter reads (`action=opened`, one condition a line), over the\nfields of a JSON body by their dotted path (`pull_request.base.ref`), or `body` for a body of plain words. A\ncall it turns away is answered and runs nothing. None: every call runs."
+        },
         "runIn": {
           "$ref": "#/$defs/RunPlace",
           "description": "Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever\nthis says, as both hold for its chat.",

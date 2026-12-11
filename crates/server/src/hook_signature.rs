@@ -87,6 +87,41 @@ pub fn delivery(headers: &HeaderMap, body: &[u8]) -> Option<String> {
     None
 }
 
+/// The values of a webhook body's field for a filter: by dotted path in a JSON body (every item of a list on the way),
+/// or the whole body as `body` when it is not JSON.
+pub fn values(body: &[u8], field: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return if field == "body" { vec![String::from_utf8_lossy(body).into_owned()] } else { vec![] };
+    };
+    // A filter's fields are in small letters, so a key is found whatever its letters.
+    let mut at = vec![&v];
+    for part in field.split('.') {
+        at = at
+            .into_iter()
+            .flat_map(|x| match x {
+                serde_json::Value::Array(items) => items.iter().filter_map(|i| get(i, part)).collect::<Vec<_>>(),
+                other => get(other, part).into_iter().collect(),
+            })
+            .collect();
+    }
+    at.into_iter()
+        .flat_map(|x| match x {
+            serde_json::Value::Array(items) => items.iter().collect::<Vec<_>>(),
+            other => vec![other],
+        })
+        .filter_map(|x| match x {
+            serde_json::Value::Null => None,
+            serde_json::Value::String(s) => Some(s.clone()),
+            other => Some(other.to_string()),
+        })
+        .collect()
+}
+
+/// A key of `x`, whatever its letters.
+fn get<'a>(x: &'a serde_json::Value, part: &str) -> Option<&'a serde_json::Value> {
+    x.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(part)).map(|(_, v)| v)
+}
+
 /// The deliveries seen lately, by routine and id.
 #[derive(Default)]
 pub struct Seen(Mutex<HashMap<(String, String), i64>>);
@@ -146,6 +181,18 @@ mod tests {
         assert_eq!(delivery(&standard, body).as_deref(), Some("msg_1"));
         assert_eq!(delivery(&stripe, body).as_deref(), Some("evt_1"));
         assert!(!holds("s3cret", &HeaderMap::new(), body, now), "an unsigned call does not hold");
+    }
+
+    #[test]
+    fn a_filter_reads_a_json_body_by_dotted_path_and_plain_words_as_body() {
+        let body = br#"{"action":"opened","pull_request":{"base":{"ref":"main"},"labels":[{"name":"bug"},{"name":"ui"}]},"n":3}"#;
+        let pass = |f: &str| crate::routine_filter::passes(f, |field| values(body, field));
+        assert!(pass("action=opened\npull_request.base.ref=main"));
+        assert!(!pass("action=closed"));
+        assert!(pass("pull_request.labels.name=ui") && !pass("pull_request.labels.name!=bug"));
+        assert!(pass("n=3") && !pass("missing"));
+        assert!(crate::routine_filter::passes("data.object.status=paid", |f| values(br#"{"data":{"Object":{"Status":"paid"}}}"#, f)));
+        assert!(crate::routine_filter::passes("body~=deploy", |f| values(b"deploy finished", f)));
     }
 
     #[test]

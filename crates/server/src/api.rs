@@ -1938,6 +1938,12 @@ async fn routine_hook(
     {
         return Err(Failure(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, Key::HookSignature.into()));
     }
+    // A call the routine's filter turns away is answered, so its sender does not send it again, and runs nothing.
+    if let Some(filter) = routine.settings.hook_filter.as_deref()
+        && !crate::routine_filter::passes(filter, |field| crate::hook_signature::values(&bytes, field))
+    {
+        return Ok((StatusCode::OK, Json(serde_json::json!({ "filtered": true }))).into_response());
+    }
     // A delivery sent again (the sender did not hear the first answer) is answered as taken, and not run twice.
     if let Some(delivery) = crate::hook_signature::delivery(&headers, &bytes)
         && !HOOK_DELIVERIES.first(&routine.id, &delivery, crate::now_ms())

@@ -1454,6 +1454,10 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// The secret its webhook's sender signs calls with (GitHub, Stripe, Standard Webhooks or a plain HMAC-SHA256 of
     /// the body): a call whose signature does not hold is refused. None: the address alone lets a call in.
     public var hookSecret: String?
+    /// Which webhook calls start a run, as a trigger's filter reads (`action=opened`, one condition a line), over the
+    /// fields of a JSON body by their dotted path (`pull_request.base.ref`), or `body` for a body of plain words. A
+    /// call it turns away is answered and runs nothing. None: every call runs.
+    public var hookFilter: String?
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
     /// this says, as both hold for its chat.
     public var runIn: RunPlace?
@@ -1468,7 +1472,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1481,6 +1485,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.reportOnly = reportOnly
         self.skipAtLimit = skipAtLimit
         self.hookSecret = hookSecret
+        self.hookFilter = hookFilter
         self.runIn = runIn
         self.email = email
         self.table = table
