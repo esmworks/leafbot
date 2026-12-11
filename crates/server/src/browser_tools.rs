@@ -202,7 +202,8 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
     match name {
         "browser_open" => {
             let url = check_url(args["url"].as_str().context("url is needed")?)?;
-            with_page(app, bot, async |s| {
+            let site = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_owned()));
+            let read = with_page(app, bot, async |s| {
                 s.quiet().await?;
                 let r = s.call("Page.navigate", json!({ "url": url })).await?;
                 if let Some(e) = r.get("errorText").and_then(Value::as_str) {
@@ -217,7 +218,11 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
                 let shown = s.settle(Duration::ZERO).await?;
                 page(s, shown).await
             })
-            .await
+            .await?;
+            Ok(match site_notes(app, caller, site.as_deref()).await {
+                Some(notes) => format!("{notes}\n\n{read}"),
+                None => read,
+            })
         }
         "browser_read" => with_page(app, bot, async |s| page(s, true).await).await,
         "browser_click" => {
@@ -410,6 +415,18 @@ async fn press_keys(s: &mut Session, text: &str) -> anyhow::Result<()> {
         s.call("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": key, "windowsVirtualKeyCode": vk })).await?;
     }
     Ok(())
+}
+
+/// The bot's notes that name the site it opened, for what it learnt there before (where a button hides, what a form
+/// needs); none when it has none.
+async fn site_notes(app: &App, caller: &Caller, site: Option<&str>) -> Option<String> {
+    let site = site.filter(|s| s.contains('.'))?;
+    let notes = crate::notes::naming(&app.hub.read, &caller.person, &caller.bot, site, 5).await.ok()?;
+    if notes.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = notes.iter().map(|n| format!("- {} (note {})", n.text, n.id)).collect();
+    Some(format!("Your notes that name {site}, from earlier visits:\n{}", lines.join("\n")))
 }
 
 pub(crate) fn gone(n: u64) -> String {

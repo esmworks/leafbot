@@ -330,6 +330,23 @@ pub async fn search(read: &SqlitePool, person: &str, bot: &str, query: &str, lim
     Ok(rows.iter().map(note_from).collect())
 }
 
+/// The notes `person` sees with `bot` that name `site` (a host like example.com), newest first, those given always
+/// left out as the bot has them already.
+pub async fn naming(read: &SqlitePool, person: &str, bot: &str, site: &str, limit: i64) -> anyhow::Result<Vec<Note>> {
+    let rows = sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM notes WHERE instr(lower(text), ?) > 0 AND essential = 0 AND (bot = ? OR bot IS NULL) AND owner = ?
+         AND (expires_at IS NULL OR expires_at > ?) ORDER BY updated_at DESC LIMIT ?"
+    ))
+    .bind(site.to_lowercase())
+    .bind(bot)
+    .bind(person)
+    .bind(crate::now_ms())
+    .bind(limit)
+    .fetch_all(read)
+    .await?;
+    Ok(rows.iter().map(note_from).collect())
+}
+
 /// Records that a search returned these notes.
 pub async fn mark_used(hub: &Hub, ids: &[&str]) -> anyhow::Result<()> {
     if ids.is_empty() {

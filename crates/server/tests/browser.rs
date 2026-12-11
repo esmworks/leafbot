@@ -681,6 +681,12 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     let (failed, more) = call(&s, &key, "browser_type", json!({ "text": "d" })).await;
     assert!(!failed && more.contains("Value: abcd"), "{more}");
 
+    // What the bot noted of a site before is given when it opens the site again.
+    let (failed, said) = call(&s, &key, "memory_write", json!({ "text": "On 127.0.0.1 the Save button is at the bottom." })).await;
+    assert!(!failed, "{said}");
+    let (_, noted) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/view") })).await;
+    assert!(noted.starts_with("Your notes that name 127.0.0.1") && noted.contains("Save button is at the bottom"), "{noted}");
+
     // The page is seen as a phone would show it, in dark colours, and as the window again.
     call(&s, &key, "browser_open", json!({ "url": format!("{base}/view") })).await;
     let (failed, phone) = call(&s, &key, "browser_view", json!({ "size": "phone", "colors": "dark" })).await;
