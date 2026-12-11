@@ -129,6 +129,30 @@ impl Host {
         self.accept_suggestion(&found, Some(edited));
     }
 
+    /// The bots a skill can be added to: the person's others that they may change, not archived.
+    fn other_bots(&self, from: &str) -> Vec<(String, String)> {
+        self.store
+            .bots()
+            .iter()
+            .filter(|b| b.id != from && b.archived != Some(true) && self.can_change(b))
+            .map(|b| (b.id.clone(), b.name.clone()))
+            .collect()
+    }
+
+    /// Copies a skill of `from` into `to`, unless `to` has one of that name already: the person's own skill there is
+    /// not written over.
+    fn copy_skill(&self, from: String, name: String, to: String, to_name: String) {
+        let api = self.api.clone();
+        self.act(async move {
+            if api.skills(&to).await?.iter().any(|s| s.name == name) {
+                return Ok(Loaded::Said(t!("skills_copy_exists", name = name, bot = to_name)));
+            }
+            let skill = api.skill(&from, &name).await?;
+            api.put_skill(&to, &skill.name, &skill.description, &skill.body).await?;
+            Ok(Loaded::Said(t!("skills_copied", name = name, bot = to_name)))
+        });
+    }
+
     pub(crate) fn delete_skill(&self, bot: String, name: String) {
         let api = self.api.clone();
         self.act(async move {
@@ -261,6 +285,33 @@ pub(crate) fn dialog(s: &Host, p: &Pal) {
         Some(list) => {
             for skill in list {
                 let (bot_id, name) = (bot.id.clone(), skill.name.clone());
+                let others = s.other_bots(&bot.id);
+                let (copy_from, copy_name) = (bot.id.clone(), skill.name.clone());
+                let copy_key = format!("skill-copy-{}", skill.name);
+                let copy = (!others.is_empty()).then(|| {
+                    el().key(copy_key.clone())
+                        .role("button")
+                        .label(t!("skills_copy"))
+                        .help(t!("skills_copy").to_owned())
+                        .w(32.0)
+                        .h(32.0)
+                        .radius(16.0)
+                        .center()
+                        .hover(shell::soft(p))
+                        .child(icon(&shell::COPY, 16.0).color(p.muted))
+                        .on_press_tx(move |_: &mut Host, tx: &mut Tx| {
+                            let mut menu = rune::PopupMenu::new();
+                            for (id, name) in &others {
+                                menu = menu.item(rune::PopupItem::new(id.clone(), name.clone()));
+                            }
+                            let (from, skill, names) = (copy_from.clone(), copy_name.clone(), others.clone());
+                            tx.popup_menu(menu, copy_key.clone(), move |s: &mut Host, picked, _| {
+                                if let Some((to, to_name)) = picked.and_then(|id| names.iter().find(|(b, _)| b == id)) {
+                                    s.copy_skill(from, skill, to.clone(), to_name.clone());
+                                }
+                            });
+                        })
+                });
                 body = body.child(
                     row()
                         .key(format!("skill-{}", skill.name))
@@ -291,6 +342,7 @@ pub(crate) fn dialog(s: &Host, p: &Pal) {
                                         .max_lines(2),
                                 ),
                         )
+                        .children(copy)
                         .child(
                             el().key("skill-delete")
                                 .role("button")
