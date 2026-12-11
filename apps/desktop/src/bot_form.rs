@@ -258,7 +258,7 @@ pub(crate) fn voice(p: &Pal, f: &BotPanel) -> Option<El> {
                 .map(|v| v.sample.clone())
                 .filter(|w| !w.is_empty())
                 .unwrap_or_else(|| t!("bot_form_voice_sample").to_owned());
-            if let Err(e) = s.actions.toggle_speech("voice-sample", &sample, voice.as_deref()) {
+            if let Err(e) = s.actions.toggle_speech("voice-sample", &sample, voice.as_deref(), s.prefs.speech) {
                 s.say(e, None);
             }
             tx.instant();

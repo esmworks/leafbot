@@ -92,9 +92,14 @@ impl Actions {
     }
 
     /// Plays an audio file for reply `id`; the file is removed once it is done or stopped.
-    pub(crate) fn play(&mut self, id: &str, file: std::path::PathBuf) -> std::io::Result<()> {
+    pub(crate) fn play(&mut self, id: &str, file: std::path::PathBuf, pace: crate::prefs::Speech) -> std::io::Result<()> {
         self.stop_speech();
-        let child = Command::new("/usr/bin/afplay").arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        let mut player = Command::new("/usr/bin/afplay");
+        if let Some(rate) = pace.playback() {
+            // The best quality keeps a voice's pitch as it is played faster or slower.
+            player.args(["-r", &rate.to_string(), "-q", "1"]);
+        }
+        let child = player.arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         let child = match child {
             Ok(c) => c,
             Err(e) => {
@@ -110,13 +115,13 @@ impl Actions {
 
     /// Reads `words` aloud for reply `id` in `voice` (the bot's), or stops when that reply is the one being read.
     /// Another reply being read stops first.
-    pub(crate) fn toggle_speech(&mut self, id: &str, words: &str, voice: Option<&str>) -> Result<(), String> {
+    pub(crate) fn toggle_speech(&mut self, id: &str, words: &str, voice: Option<&str>, pace: crate::prefs::Speech) -> Result<(), String> {
         let again = self.speaking(id);
         self.stop_speech();
         if again {
             return Ok(());
         }
-        let child = speak(&spoken(words), reading_voice(voice).as_deref()).map_err(|e| t!("actions_speech_failed", error = e))?;
+        let child = speak(&spoken(words), reading_voice(voice).as_deref(), pace.rate()).map_err(|e| t!("actions_speech_failed", error = e))?;
         self.speaking = Some((id.to_owned(), child));
         self.version += 1;
         Ok(())
@@ -629,11 +634,14 @@ fn on_path(name: &str) -> bool {
 
 /// Starts reading `words`, in `voice` when one is given. The words go in on standard input, so a long reply is not
 /// bound by the length of a command line.
-fn speak(words: &str, voice: Option<&str>) -> std::io::Result<Child> {
+fn speak(words: &str, voice: Option<&str>, rate: Option<(u32, i32)>) -> std::io::Result<Child> {
     let mut cmd = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/say");
         if let Some(v) = voice {
             c.args(["-v", v]);
+        }
+        if let Some((words_a_minute, _)) = rate {
+            c.args(["-r", &words_a_minute.to_string()]);
         }
         c.args(["-f", "-"]);
         c
@@ -641,6 +649,9 @@ fn speak(words: &str, voice: Option<&str>) -> std::io::Result<Child> {
         let mut c = Command::new("spd-say");
         if let Some(v) = voice {
             c.args(["-l", v]);
+        }
+        if let Some((_, pace)) = rate {
+            c.args(["-r", &pace.to_string()]);
         }
         c.args(["-w", "-e"]);
         c

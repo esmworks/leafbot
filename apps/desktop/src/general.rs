@@ -177,12 +177,22 @@ fn typing(s: &Host, p: &Pal) -> El {
         s.prefs.send = if chosen == t!("settings_send_mod") { SendKey::Mod } else { SendKey::Enter };
         s.save_prefs();
     });
+    let paces = [t!("general_speech_slow"), t!("general_speech_normal"), t!("general_speech_fast"), t!("general_speech_faster")];
+    let at = crate::prefs::Speech::ALL.iter().position(|x| *x == s.prefs.speech).unwrap_or(1);
+    let speech = choose(s, p, "speech", t!("general_speech"), &paces, label_at(&paces, at), move |s, chosen| {
+        let at = paces.iter().position(|x| *x == chosen).unwrap_or(1);
+        s.prefs.speech = crate::prefs::Speech::ALL.get(at).copied().unwrap_or_default();
+        s.save_prefs();
+    });
     card(
         p,
         "general-typing",
         Some(t!("settings_typing")),
         None,
-        vec![item(p, "send-key", None, t!("settings_send"), Some(t!("settings_send_hint").into()), vec![send])],
+        vec![
+            item(p, "send-key", None, t!("settings_send"), Some(t!("settings_send_hint").into()), vec![send]),
+            item(p, "speech", None, t!("general_speech"), Some(t!("general_speech_hint").into()), vec![speech]),
+        ],
     )
 }
 

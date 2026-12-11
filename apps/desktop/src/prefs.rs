@@ -46,6 +46,50 @@ pub enum Notify {
     Off,
 }
 
+/// How fast a reply is read aloud.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Speech {
+    Slow,
+    /// The computer's own pace.
+    #[default]
+    Normal,
+    Fast,
+    Faster,
+}
+
+impl Speech {
+    pub const ALL: [Speech; 4] = [Speech::Slow, Speech::Normal, Speech::Fast, Speech::Faster];
+
+    /// Words a minute for macOS's `say`, and the rate from -100 to 100 for `spd-say`; none at the computer's pace.
+    pub fn rate(self) -> Option<(u32, i32)> {
+        match self {
+            Speech::Slow => Some((140, -35)),
+            Speech::Normal => None,
+            Speech::Fast => Some((240, 35)),
+            Speech::Faster => Some((300, 65)),
+        }
+    }
+
+    /// How much faster than recorded a reading the server made is played.
+    pub fn playback(self) -> Option<f32> {
+        match self {
+            Speech::Slow => Some(0.8),
+            Speech::Normal => None,
+            Speech::Fast => Some(1.25),
+            Speech::Faster => Some(1.5),
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Speech::Slow => "slow",
+            Speech::Normal => "normal",
+            Speech::Fast => "fast",
+            Speech::Faster => "faster",
+        }
+    }
+}
+
 /// The sizes the whole window can draw at, as a browser's page zoom offers them.
 pub const ZOOMS: [f32; 9] = [0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
@@ -76,6 +120,7 @@ pub struct Prefs {
     pub seen_version: Option<[u64; 3]>,
     /// The first steps show in an empty chat (`first_steps`): on a computer the app has not run on, until closed.
     pub guide: bool,
+    pub speech: Speech,
 }
 
 pub const SIDEBAR: f32 = 340.0;
@@ -84,7 +129,7 @@ pub const SIDEBAR_MAX: f32 = 480.0;
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false, wallpaper_dim: crate::wallpaper::DIM_DEFAULT, wallpaper_blur: true, island: true, seen_version: None, guide: true }
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false, wallpaper_dim: crate::wallpaper::DIM_DEFAULT, wallpaper_blur: true, island: true, seen_version: None, guide: true, speech: Speech::Normal }
     }
 }
 
@@ -123,6 +168,7 @@ impl Prefs {
                 ("notify", "off") => prefs.notify = Notify::Off,
                 ("seen-version", v) => prefs.seen_version = crate::updates::version(v),
                 ("guide", "yes") => prefs.guide = true,
+                ("speech", v) => prefs.speech = Speech::ALL.into_iter().find(|s| s.key() == v).unwrap_or_default(),
                 ("language", id) => prefs.language = crate::text::languages().iter().map(|l| l.id()).find(|l| *l == id),
                 ("zoom", z) => {
                     if let Some(z) = z.parse::<f32>().ok().filter(|z| ZOOMS.iter().any(|k| (k - z).abs() < 0.001)) {
@@ -171,6 +217,9 @@ impl Prefs {
         if self.guide {
             out.push_str("guide=yes\n");
         }
+        if self.speech != Speech::Normal {
+            out.push_str(&format!("speech={}\n", self.speech.key()));
+        }
         if let Some([a, b, c]) = self.seen_version {
             out.push_str(&format!("seen-version={a}.{b}.{c}\n"));
         }
@@ -210,7 +259,7 @@ mod tests {
 
     #[test]
     fn saved_choices_come_back_as_they_were_written() {
-        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true, wallpaper_dim: 75, wallpaper_blur: false, island: false, seen_version: Some([0, 18, 0]), guide: false };
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true, wallpaper_dim: 75, wallpaper_blur: false, island: false, seen_version: Some([0, 18, 0]), guide: false, speech: Speech::Faster };
         assert_eq!(Prefs::parse(&prefs.render()), prefs);
         assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
     }

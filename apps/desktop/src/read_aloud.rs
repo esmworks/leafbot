@@ -23,7 +23,7 @@ impl Host {
     /// device voice, used when the person has no model of their own.
     pub(crate) fn read_aloud(&mut self, id: &str, words: &str, voice: Option<&str>) {
         if !through_server(self) {
-            if let Err(e) = self.actions.toggle_speech(id, words, voice) {
+            if let Err(e) = self.actions.toggle_speech(id, words, voice, self.prefs.speech) {
                 self.say(e, None);
             }
             return;
@@ -57,7 +57,7 @@ impl Host {
         }
         self.actions.fetching = None;
         self.actions.version += 1;
-        let played = made.and_then(|file| self.actions.play(&id, file).map_err(|e| e.to_string()));
+        let played = made.and_then(|file| self.actions.play(&id, file, self.prefs.speech).map_err(|e| e.to_string()));
         if let Err(e) = played {
             self.say(t!("actions_speech_failed", error = e), None);
         }
