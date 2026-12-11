@@ -147,8 +147,16 @@ async fn the_scheduler_runs_each_slot_once_and_skips_rather_than_piles_up() {
     server::routines::tick(&s.app, now).await.unwrap();
     let list = runs(&s, &r.id).await;
     assert!(list[0].status == RunStatus::Skipped && list[0].reason.as_deref().unwrap().contains("server was off"), "{list:?}");
+    // The times it missed after that one are counted, and the next run is told of the skipped times.
+    assert!(list[0].reason.as_deref().unwrap().contains("more of its times after it"), "{list:?}");
     let next = routine(&s, &r.id).await.next_run_at.unwrap();
     assert!(next > now && next <= now + 30 * 60_000);
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", r.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let by_hand = runs(&s, &r.id).await.remove(0);
+    until_ended(&s, &r.id, &by_hand.id).await;
+    let said = chat_texts(&s, by_hand.chat.as_deref().unwrap()).await;
+    assert!(said.iter().any(|t| t.contains("Since it last ran, it skipped 1 of its times") && t.contains("still going")), "{said:?}");
 
     // A schedule this version does not know (brought over from elsewhere) is listed and never runs.
     {

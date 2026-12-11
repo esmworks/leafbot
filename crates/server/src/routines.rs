@@ -471,6 +471,43 @@ fn next_within(s: &Schedule, tz: &jiff::tz::TimeZone, after: i64, last: Option<i
     }
 }
 
+/// How many more times of `routine` came after `slot` and before `now`, counted up to a thousand.
+fn missed_since(routine: &Routine, slot: i64, now: i64) -> u32 {
+    let Ok(tz) = schedule::time_zone(&routine.timezone) else { return 0 };
+    let mut count = 0;
+    let mut at = slot;
+    while count < 1000 {
+        match next_within(&routine.schedule, &tz, at, Some(at), routine.settings.ends_on.as_deref()) {
+            Some(next) if next < now - LATE_GRACE => {
+                count += 1;
+                at = next;
+            }
+            _ => break,
+        }
+    }
+    count
+}
+
+/// What a run is told of the times skipped since the routine last ran: how many, and the last one's reason.
+async fn skipped_since_last(app: &App, routine: &str, this_run: &str) -> anyhow::Result<Option<String>> {
+    let row: Option<(i64, Option<String>)> = sqlx::query_as(
+        "SELECT COUNT(*), (SELECT reason FROM routine_runs WHERE routine = ?1 AND status = 'skipped' ORDER BY slot DESC LIMIT 1)
+         FROM routine_runs WHERE routine = ?1 AND status = 'skipped'
+         AND slot > COALESCE((SELECT MAX(slot) FROM routine_runs WHERE routine = ?1 AND status != 'skipped' AND id != ?2), 0)",
+    )
+    .bind(routine)
+    .bind(this_run)
+    .fetch_optional(&app.hub.read)
+    .await?;
+    Ok(match row {
+        Some((count, reason)) if count > 0 => {
+            let reason = reason.unwrap_or_default();
+            Some(format!("Since it last ran, it skipped {count} of its times; the last one because: {reason} Cover what those runs would have, if it matters."))
+        }
+        _ => None,
+    })
+}
+
 /// Puts each `{{name}}` in `text` with its value; a name with no value stays as written.
 pub fn fill(text: &str, inputs: &[RoutineInput]) -> String {
     let mut out = String::with_capacity(text.len());
@@ -1118,6 +1155,9 @@ pub(crate) async fn run_words(app: &App, routine: &Routine, filled: &str, this_r
         prompt.push_str(&format!(" {REPORT_ONLY_NOTE}"));
     }
     prompt.push_str(&format!("\n\n{filled}"));
+    if let Some(skipped) = skipped_since_last(app, &routine.id, this_run).await? {
+        prompt.push_str(&format!("\n\n{skipped}"));
+    }
     if routine.settings.carry_report
         && let Some(last) = last_report(app, &routine.id, this_run).await?
     {
@@ -1951,7 +1991,11 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
         } else if bot.as_ref().is_some_and(|b| b.paused == Some(true)) {
             record_skip(app, &routine.id, slot, "The bot is paused.").await.map(|_| false)
         } else if now - slot > LATE_GRACE && routine.settings.missed != Missed::Run {
-            record_skip(app, &routine.id, slot, "The server was off at that time.").await.map(|_| false)
+            let why = match missed_since(&routine, slot, now) {
+                0 => "The server was off at that time.".to_owned(),
+                more => format!("The server was off at that time, and at {more} more of its times after it."),
+            };
+            record_skip(app, &routine.id, slot, &why).await.map(|_| false)
         } else if let Some(why) = spending_limit(app, &routine).await {
             // A run would fail at once on the limit; skipping the slot says why without counting against the
             // routine as a failure.
