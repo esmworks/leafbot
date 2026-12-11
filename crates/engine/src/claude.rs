@@ -139,7 +139,7 @@ impl Claude {
         self.stop_by = None;
         self.turn_text = text.to_owned();
         self.resent = false;
-        self.send(user_line(text));
+        self.send(user_line(text, &self.setup.workdir));
         Ok(())
     }
 
@@ -200,7 +200,7 @@ impl Claude {
                                 self.process = Some(p);
                                 self.parser.new_process();
                                 let text = self.turn_text.clone();
-                                self.send(user_line(&text));
+                                self.send(user_line(&text, &self.setup.workdir));
                             }
                             Err(e) => self.queue.push_back(Event::Ended(End::Failed(format!("{e:#}")))),
                         }
@@ -469,10 +469,19 @@ impl Claude {
 }
 
 /// A person's message as the CLI reads it on stdin.
-fn user_line(text: &str) -> Value {
+/// A person's message, with the pictures they sent given as pictures.
+fn user_line(text: &str, workdir: &std::path::Path) -> Value {
+    use base64::Engine as _;
+    let mut content = vec![json!({ "type": "text", "text": text })];
+    for picture in crate::pictures::in_text(text, workdir) {
+        if let Some(bytes) = crate::pictures::read(&picture) {
+            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+            content.push(json!({ "type": "image", "source": { "type": "base64", "media_type": picture.mime, "data": data } }));
+        }
+    }
     json!({
         "type": "user", "session_id": "", "parent_tool_use_id": null,
-        "message": { "role": "user", "content": [{ "type": "text", "text": text }] }
+        "message": { "role": "user", "content": content }
     })
 }
 
@@ -1247,5 +1256,18 @@ mod tests {
         p.begin_turn();
         let unreachable = json!({ "type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "error_status": null });
         assert_eq!(notices(&mut p, unreachable), [crate::Notice::Retrying { tries: Some((1, 10)), reachable: false }]);
+    }
+
+    #[test]
+    fn a_picture_sent_with_a_message_is_given_as_a_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("attachments")).unwrap();
+        std::fs::write(dir.path().join("attachments/a.png"), b"\x89PNG").unwrap();
+        let text = "See\n\nFiles sent with this message, in your working folder:\n- attachments/a.png (image/png, 4 bytes)\n- attachments/gone.png (image/png, 4 bytes)";
+        let line = user_line(text, dir.path());
+        let content = line.pointer("/message/content").and_then(Value::as_array).unwrap();
+        assert_eq!(content.len(), 2, "{content:?}");
+        assert_eq!(content[1]["source"]["media_type"], "image/png");
+        assert_eq!(content[1]["source"]["data"], "iVBORw==");
     }
 }

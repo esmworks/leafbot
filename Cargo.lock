@@ -1228,6 +1228,7 @@ name = "engine"
 version = "0.18.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "jiff",
  "libc",
  "serde",

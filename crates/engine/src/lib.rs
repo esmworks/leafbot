@@ -9,6 +9,7 @@ pub mod codex;
 pub mod codezal;
 pub mod complete;
 pub mod output;
+pub mod pictures;
 pub mod plan;
 pub mod platform;
 pub mod safety;

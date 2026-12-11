@@ -830,7 +830,14 @@ impl Codex {
             self.queue.push_back(Event::Ended(End::Failed("The agent has no thread.".into())));
             return;
         };
-        let mut params = json!({ "threadId": thread, "input": [{ "type": "text", "text": text }] });
+        let mut input = vec![json!({ "type": "text", "text": text })];
+        // The pictures sent with the message, for the model to see, not only to open.
+        for picture in crate::pictures::in_text(text, &self.setup.workdir) {
+            if std::fs::metadata(&picture.path).is_ok_and(|m| m.len() > 0 && m.len() <= crate::pictures::MAX_BYTES) {
+                input.push(json!({ "type": "localImage", "path": picture.path }));
+            }
+        }
+        let mut params = json!({ "threadId": thread, "input": input });
         if let Some(effort) = self.setup.effort.as_deref().filter(|e| !e.is_empty()) {
             put(&mut params, "effort", json!(effort));
         }

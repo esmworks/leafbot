@@ -160,7 +160,7 @@ pub async fn hand_to_agent(app: &App, chat: &crate::hub::ChatRow, owner: &str, f
         lines.push(format!("- {} ({}, {} bytes)", shown.display(), info.mime, info.size));
     }
     let where_ = if working { ", in your working folder" } else { "" };
-    Ok(format!("\n\nFiles sent with this message{where_}:\n{}", lines.join("\n")))
+    Ok(format!("\n\n{}{where_}:\n{}", engine::pictures::FILES_HEADER, lines.join("\n")))
 }
 
 /// Copies the files into `home`, each under `attachments/<owner>/<id>/<name>`, and gives those paths: a folder may be
