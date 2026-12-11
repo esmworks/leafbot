@@ -9,7 +9,7 @@ start.
 
 ### Added
 
-- The desktop app asks a bot about anything on the screen without leaving the app it is in: ⌥⇧Space (or "Ask about
+- The desktop app asks a bot about anything on the screen without leaving the app it is in: ⌥Space (or "Ask about
   the screen…" in the menu bar icon's menu) frames the element under the pointer as it moves, a press picks it and a
   drag picks an area, and a small panel opens beside it to ask a bot. The question goes in a new chat with a picture of
   what was picked and the words it shows; the answer comes into the panel, and the chat is in the app's list. It needs

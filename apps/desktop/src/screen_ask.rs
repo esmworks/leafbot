@@ -23,7 +23,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 /// The shortcut that starts it, anywhere.
-pub const SHORTCUT: &str = "alt+shift+space";
+pub const SHORTCUT: &str = "alt+space";
 /// The panel's room: its width, and the most height it grows to as the answer comes.
 const W: f32 = 460.0;
 const H: f32 = 520.0;
