@@ -256,6 +256,8 @@ struct MainView: View {
 
     /// Writes what the phone keeps of this server.
     func keep() {
+        // A server the phone just left closes this view, which would otherwise write back what leaving it removed.
+        guard phone.list.servers.contains(where: { $0.id == server.id }) else { return }
         if let snapshot = store.snapshot(me: me, people: people) {
             StoreCache.save(snapshot, server: server.id)
         }
