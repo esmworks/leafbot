@@ -331,13 +331,23 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
     // The server keeps a prompt the running turn still answers and takes back nothing else while a turn runs, but
     // words still waiting for their turn can be written again or let go.
     if own && waiting {
-        // Only this message comes back, and nothing else changes: no need to ask first.
+        // Only this message comes back, and nothing else changes: no need to ask first. It is deleted, not rewound,
+        // so a turn that ended meanwhile cannot turn the click into taking the chat back to it.
+        let words: String = message
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                protocol::Part::Text { text } if !text.starts_with(session_view::HOST_PART) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
         let (m, chat) = (id.to_owned(), chat.clone());
         out.push(button(p, format!("edit-waiting-{id}"), t!("actions_edit_waiting"), &shell::PENCIL).on_press(move |s: &mut Host| {
-            let (api, m, chat) = (s.api.clone(), m.clone(), chat.clone());
+            let (api, m, chat, words) = (s.api.clone(), m.clone(), chat.clone(), words.clone());
             s.act(async move {
-                let back = api.rewind(&m).await?;
-                Ok(crate::panels::Loaded::Rewound(chat, back.text))
+                api.delete_message(&m).await?;
+                Ok(crate::panels::Loaded::Rewound(chat, words))
             });
         }));
     } else if own && !running {

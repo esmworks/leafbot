@@ -81,6 +81,9 @@ impl Host {
         self.store.drop_pending(nonce);
         if let Some(u) = self.outbox.iter_mut().find(|u| u.nonce == nonce) {
             u.error = Some(error.to_owned());
+            // The server may no longer have a file that went up early (or be another server): a retry sends it again.
+            let gone: Vec<u64> = u.files.iter().map(crate::early_upload::key).collect();
+            self.uploads.retain(|k, up| !(gone.contains(k) && matches!(up, crate::early_upload::Up::Done(_))));
         }
         self.rebuild();
     }
