@@ -1,7 +1,11 @@
-//! A manager bot looking after the person's bots once they are made: changing one, archiving one, giving one a skill,
-//! and seeing which models a bot can be given. Every change goes through the same checks as the app's own bot page,
-//! and a change to a bot's instructions, engine, model or skills is shown to the person on a card first, the
-//! manager's own included, as those change what the bot does. Another manager is left to the person.
+//! A bot changing its own settings and skills, and a manager bot looking after the person's other bots once they are
+//! made: changing one, archiving one, giving one a skill, and seeing which models a bot can be given. Every change goes
+//! through the same checks as the app's own bot page. A bot asked by the person to change something should not have to
+//! send them to that page, so a change is made at once in a turn the person's own message started. New instructions
+//! are the exception: they change what the bot does for good, and words it read elsewhere could have asked for them, so
+//! the person sees them on a card first. In a turn a routine, a task or another bot started, nobody reads the chat, so
+//! a change of what the bot runs on, whom it reports to or its skills waits for a card as well. Another manager is left
+//! to the person.
 
 use crate::App;
 use crate::cards::{self, Confirmed};
@@ -17,8 +21,8 @@ const INSTRUCTIONS_SHOWN: usize = 600;
 /// At most this many models of one provider are listed, so the answer stays readable.
 const MODELS_LISTED: usize = 40;
 
-pub fn tools() -> Vec<Tool> {
-    vec![
+pub fn tools(manager: bool) -> Vec<Tool> {
+    let mut tools = vec![
         Tool {
             name: "models_list",
             description: "List the engines and models a bot can be given, for bot_update.",
@@ -26,13 +30,14 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "bot_update",
-            description: "Change one of the person's bots (manager). Give only the fields to change; an empty string \
-                clears description, model, effort or reports_to. Changing another bot's instructions, engine, model, effort or \
-                manager asks the person on a card first, for yourself too. Another manager cannot be changed.",
+            description: "Change your own settings when the person asks: name, description, model, effort, engine, \
+                color; a manager changes another of the person's bots too. Give only the fields to change; an empty string \
+                clears description, model, effort or reports_to. New instructions are shown to the person on a card first. \
+                Another manager cannot be changed. Call models_list before you change a model.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "bot": {"type": "string", "description": "The bot's name or id, from bots_list; your own name for yourself."},
+                    "bot": {"type": "string", "description": "Your own name for yourself; for a manager, another bot's name or id from bots_list."},
                     "name": {"type": "string", "maxLength": 80},
                     "description": {"type": "string", "maxLength": 500},
                     "instructions": {"type": "string", "maxLength": 20000, "description": "The whole new instructions; they replace the old."},
@@ -40,12 +45,29 @@ pub fn tools() -> Vec<Tool> {
                     "model": {"type": "string", "description": "A model from models_list; for codezal, provider/model."},
                     "effort": {"type": "string", "enum": protocol::EFFORTS},
                     "color": {"type": "string", "description": "#rrggbb"},
-                    "reports_to": {"type": "string", "description": "The manager bot it reports to, by name or id; empty for none."}
+                    "reports_to": {"type": "string", "description": "Manager only: the manager bot it reports to, by name or id; empty for none."}
                 },
                 "required": ["bot"]
             }),
         },
         Tool {
+            name: "bot_skill",
+            description: "Take a catalog skill for yourself, or drop one of yours; a manager gives another bot one of its \
+                own skills or a catalog skill, or takes one away. A skill given is copied into the bot by its name; a skill \
+                of that name the bot has is replaced.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "bot": {"type": "string", "description": "Your own name for yourself; for a manager, another bot's name or id."},
+                    "skill": {"type": "string", "description": "The skill's name, as in your skills or the catalog."},
+                    "on": {"type": "boolean", "description": "true gives it, false takes it away."}
+                },
+                "required": ["bot", "skill", "on"]
+            }),
+        },
+    ];
+    if manager {
+        tools.push(Tool {
             name: "bot_archive",
             description: "Archive one of the person's bots (manager): it takes no more messages and its routines stop. The \
                 person can bring it back from the archive. A manager cannot be archived.",
@@ -54,23 +76,9 @@ pub fn tools() -> Vec<Tool> {
                 "properties": {"bot": {"type": "string", "description": "The bot's name or id, from bots_list."}},
                 "required": ["bot"]
             }),
-        },
-        Tool {
-            name: "bot_skill",
-            description: "Give a bot a skill, or take one away (manager). A skill given is one of your own skills or a catalog \
-                skill, copied into the bot by its name; a skill of that name the bot has is replaced. The person is asked on a \
-                card first, except for a catalog skill you take for yourself.",
-            input_schema: json!({
-                "type": "object",
-                "properties": {
-                    "bot": {"type": "string", "description": "The bot's name or id; your own name for yourself."},
-                    "skill": {"type": "string", "description": "The skill's name, as in your skills or the catalog."},
-                    "on": {"type": "boolean", "description": "true gives it, false takes it away."}
-                },
-                "required": ["bot", "skill", "on"]
-            }),
-        },
-    ]
+        });
+    }
+    tools
 }
 
 pub fn is_tool(name: &str) -> bool {
@@ -99,8 +107,8 @@ struct Skill {
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
     let (_, me) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
-    if me.manager != Some(true) {
-        bail!("Only a manager bot looks after other bots; the person can make this bot one.");
+    if me.manager != Some(true) && name == "bot_archive" {
+        bail!("Only a manager bot archives other bots; the person can make this bot one.");
     }
     let given = |e: serde_json::Error| anyhow::anyhow!("The arguments are not as the tool asks: {e}");
     match name {
@@ -190,6 +198,12 @@ async fn update(app: &App, caller: &Caller, me: &protocol::Bot, c: Change) -> an
     let refused = |f: crate::api::Failure| anyhow::anyhow!(f.2.render(locale));
     let bot = target(app, caller, &c.bot).await?;
     let itself = bot.id == me.id;
+    if !itself && me.manager != Some(true) {
+        bail!("Only a manager bot changes another bot; give your own name to change yourself, or ask {} with bot_ask.", bot.name);
+    }
+    if c.reports_to.is_some() && me.manager != Some(true) {
+        bail!("Only a manager sets whom a bot reports to; the person does it on the bot's page.");
+    }
     if !itself && bot.manager == Some(true) {
         bail!("{} is a manager too; only the person changes another manager.", bot.name);
     }
@@ -226,10 +240,9 @@ async fn update(app: &App, caller: &Caller, me: &protocol::Bot, c: Change) -> an
     if change == protocol::UpdateBot::default() {
         bail!("Give at least one field to change.");
     }
-    // What a bot does, what it runs on and whom it answers to are the person's to approve, the manager's own too: it
-    // reads other bots' chats, and words there must not be able to rewrite it unseen.
-    let weighty = change.instructions.is_some() || change.engine.is_some() || change.model.is_some() || change.effort.is_some() || change.reports_to.is_some();
-    if weighty {
+    // See the module's notes for when a change waits for a card.
+    let runs_on = change.engine.is_some() || change.model.is_some() || change.effort.is_some() || change.reports_to.is_some();
+    if change.instructions.is_some() || (runs_on && !cards::person_here(app, caller).await) {
         let mut lines = vec![];
         if let Some(n) = &change.name {
             lines.push(format!("Name: {n}"));
@@ -276,6 +289,11 @@ async fn skill(app: &App, caller: &Caller, me: &protocol::Bot, s: Skill) -> anyh
     if !itself && bot.manager == Some(true) {
         bail!("{} is a manager too; only the person changes another manager.", bot.name);
     }
+    if !itself && me.manager != Some(true) {
+        bail!("Only a manager bot gives another bot a skill; give your own name for yourself.");
+    }
+    // See the module's notes for when a change waits for a card; only taking a catalog skill for itself never does.
+    let card = !cards::person_here(app, caller).await;
     let (person, _) = acting(app, caller).await?;
     crate::api::usable_bot(app, &person, &bot.id, crate::hub::Use::Edit).await.map_err(|f| anyhow::anyhow!(f.2.render(locale)))?;
     let data = app.config.data_dir.clone();
@@ -286,7 +304,7 @@ async fn skill(app: &App, caller: &Caller, me: &protocol::Bot, s: Skill) -> anyh
             bail!("{} has no skill {wanted}.", bot.name);
         }
         let question = Text::with(Key::BotChangeConfirm, [("bot", me.name.clone()), ("target", bot.name.clone())]).render(locale);
-        if let Some(why) = ask(app, caller, &question, &format!("Take away the skill {wanted}")).await? {
+        if card && let Some(why) = ask(app, caller, &question, &format!("Take away the skill {wanted}")).await? {
             return Ok(format!("{} keeps the skill. {why}", bot.name));
         }
         let (d, id, n) = (app.config.data_dir.clone(), bot.id.clone(), wanted.clone());
@@ -309,8 +327,8 @@ async fn skill(app: &App, caller: &Caller, me: &protocol::Bot, s: Skill) -> anyh
     if itself && crate::skills::folder_name(&name).is_some_and(|f| crate::skills::exists(&data, &me.id, &f)) {
         return Ok(format!("You have the {name} skill already."));
     }
-    // A catalog skill a manager takes for itself is only instructions that come with the app, which the person can
-    // take away; a card for it asks the person about a step of the work they gave, so none is shown.
+    // A catalog skill a bot takes for itself is only instructions that come with the app, which the person can take
+    // away; a card for it asks the person about a step of the work they gave, so none is shown.
     if itself {
         let (id, n) = (me.id.clone(), name.clone());
         tokio::task::spawn_blocking(move || crate::skills::put(&data, &id, &n, &description, &body)).await??;
@@ -320,7 +338,7 @@ async fn skill(app: &App, caller: &Caller, me: &protocol::Bot, s: Skill) -> anyh
     let replaces = crate::skills::folder_name(&name).is_some_and(|f| crate::skills::exists(&data, &bot.id, &f));
     let detail = if replaces { format!("{description}\n\nThis replaces the {name} skill {} has now.", bot.name) } else { description.clone() };
     let question = Text::with(Key::BotSkillConfirm, [("bot", me.name.clone()), ("target", bot.name.clone()), ("skill", name.clone())]).render(locale);
-    if let Some(why) = ask_with(app, caller, &question, &detail, Key::BotSkillAllow, Key::BotSkillDeny).await? {
+    if card && let Some(why) = ask_with(app, caller, &question, &detail, Key::BotSkillAllow, Key::BotSkillDeny).await? {
         return Ok(format!("{} did not get the skill. {why}", bot.name));
     }
     let (id, n) = (bot.id.clone(), name.clone());

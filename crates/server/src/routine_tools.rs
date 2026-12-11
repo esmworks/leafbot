@@ -40,8 +40,16 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "routines_list",
-            description: "List your routines: prompts you run on a schedule. A manager lists another bot's with bot.",
-            input_schema: json!({ "type": "object", "properties": { "bot": bot_schema() } }),
+            description: "List your routines: prompts you run on a schedule. A manager lists another bot's with bot. \
+                          The list shows each prompt's first line; give id for one routine's whole prompt, before you \
+                          change it, as routine_update replaces the whole prompt.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "bot": bot_schema(),
+                    "id": { "type": "string", "description": "One routine's id, for its whole prompt." }
+                }
+            }),
         },
         Tool {
             name: "routine_create",
@@ -115,7 +123,7 @@ async fn routines_of(app: &App, caller: &Caller, bot: &str) -> anyhow::Result<Ve
 
 /// The bot a call works on the routines of: the caller itself, or the bot it names. Only a manager names another, and
 /// it needs no card for it: the person made it a manager to look after the other bots, and each change still leaves its
-/// line in the manager's chat.
+/// line in the manager's chat. Another manager's routines are left to the person, as its settings are.
 async fn whose(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Whose> {
     let (_, me) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
     let Some(name) = text_of(args, "bot") else { return Ok(Whose { bot: me, other: false }) };
@@ -125,6 +133,9 @@ async fn whose(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Whose
     }
     if me.manager != Some(true) {
         bail!("Only a manager bot works on another bot's routines; leave bot out for your own, or ask {} with bot_ask.", bot.name);
+    }
+    if bot.manager == Some(true) {
+        bail!("{} is a manager too; only the person changes another manager's routines.", bot.name);
     }
     Ok(Whose { bot, other: true })
 }
@@ -165,6 +176,18 @@ async fn mark(app: &App, caller: &Caller, whose: &Whose, routine: &Routine, chan
 
 pub async fn list(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
     let whose = whose(app, caller, args).await?;
+    if args.get("id").and_then(Value::as_str).is_some() {
+        let r = routine_of(app, caller, &whose, args).await?;
+        let state = match (r.enabled, r.next_run_at) {
+            (false, _) => "off".to_owned(),
+            (true, Some(at)) => format!("next {}", iso(at)),
+            (true, None) => "nothing due".to_owned(),
+        };
+        // Steps are kept on the routine's page; the prompt is what these tools change.
+        let steps = r.steps.len();
+        let steps = if steps == 0 { String::new() } else { format!("\nIt has {steps} steps after the prompt; they are changed on the routine's page, not here.") };
+        return Ok(format!("{} (id {}): {} in {}; {state}\nPrompt:\n{}{steps}", r.name, r.id, crate::schedule::describe(&r.schedule), r.timezone, r.prompt));
+    }
     let lines: Vec<String> = routines_of(app, caller, &whose.bot.id)
         .await?
         .into_iter()

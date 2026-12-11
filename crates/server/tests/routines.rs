@@ -344,6 +344,21 @@ async fn a_manager_fixes_another_bots_routines_itself_and_no_other_bot_may() {
     assert!(failed && said.contains("Paşa has no routine"), "{said}");
     let (failed, said) = mcp_call(&s, &key, "routines_list", json!({ "bot": "Kimse" })).await;
     assert!(failed && said.contains("There is no bot"), "{said}");
+
+    // The whole prompt comes by id, before the manager replaces it.
+    let long = "Siparişleri eşitle.\nSonra termin listesini güncelle.";
+    let (_, made) = mcp_call(&s, &key, "routine_create", json!({ "bot": "Paşa", "name": "Uzun", "prompt": long, "schedule": { "type": "manual" } })).await;
+    let uzun = made.split("(id ").nth(1).unwrap().split(')').next().unwrap().to_owned();
+    let (_, list) = mcp_call(&s, &key, "routines_list", json!({ "bot": "Paşa" })).await;
+    assert!(!list.contains("termin listesi"), "{list}");
+    let (failed, one) = mcp_call(&s, &key, "routines_list", json!({ "bot": "Paşa", "id": uzun })).await;
+    assert!(!failed && one.ends_with(long), "{one}");
+
+    // Another manager's routines are the person's.
+    let mira = new_bot(&s, "Mira").await;
+    s.app.hub.update_bot(&mira.id, &protocol::UpdateBot { manager: Some(true), ..Default::default() }).await.unwrap();
+    let (failed, said) = mcp_call(&s, &key, "routines_list", json!({ "bot": "Mira" })).await;
+    assert!(failed && said.contains("manager too"), "{said}");
     s.shutdown().await;
 }
 

@@ -12,7 +12,15 @@ start.
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
 - A manager bot lists, makes, changes, runs and deletes the routines of the person's other bots itself, naming the bot,
-  instead of asking that bot to; each change leaves its line in the manager's chat. Other bots keep to their own.
+  instead of asking that bot to; each change leaves its line in the manager's chat. Other bots keep to their own, and
+  another manager's routines stay the person's. A routine's whole prompt is listed by its id.
+
+### Changed
+
+- Every bot changes its own name, description, color, engine, model and effort, and takes a catalog skill, when the
+  person asks it, without a card; a manager changes the other bots the same way. Only new instructions still ask on a
+  card. In a turn a routine, a task or another bot started, a change of what a bot runs on, or a skill given or taken
+  away, still waits for a card.
 
 ## 0.21.0 — 2026-12-12
 

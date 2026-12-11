@@ -49,9 +49,10 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     if !app.hub.is_group_chat(&caller.chat) {
         tools.extend(crate::waits::offered());
     }
-    if app.hub.bot(&caller.bot).await.ok().flatten().is_some_and(|(_, b)| b.manager == Some(true)) {
+    let manager = app.hub.bot(&caller.bot).await.ok().flatten().is_some_and(|(_, b)| b.manager == Some(true));
+    tools.extend(crate::bot_managing::tools(manager));
+    if manager {
         tools.extend(crate::bot_making::tools());
-        tools.extend(crate::bot_managing::tools());
         if crate::team::has_team(app, &caller.bot).await {
             tools.extend(crate::team::tools());
         }
