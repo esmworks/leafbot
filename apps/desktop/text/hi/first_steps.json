@@ -9,6 +9,9 @@
   "first_steps_close": "बंद करें",
   "first_steps_language": "भाषा",
   "first_steps_language_words": "ऐप {{language}} में है। सेटिंग में दूसरी भाषा चुनें।",
+  "first_steps_model": "एक मॉडल चुनें",
+  "first_steps_model_open": "चुनें",
+  "first_steps_model_words": "{{bot}} {{model}} के साथ काम करता है। बड़ा मॉडल ज़्यादा सोचता है; छोटा मॉडल जल्दी जवाब देता है और कम खर्च करता है।",
   "first_steps_title": "पहले कदम",
   "first_steps_write": "अपना पहला संदेश लिखें",
   "first_steps_write_words": "नीचे लिखें कि आपको क्या चाहिए; बॉट यहीं जवाब देता है।"

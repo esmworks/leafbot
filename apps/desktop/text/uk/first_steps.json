@@ -9,6 +9,9 @@
   "first_steps_close": "Закрити",
   "first_steps_language": "Мова",
   "first_steps_language_words": "Застосунок працює мовою: {{language}}. Іншу можна вибрати в налаштуваннях.",
+  "first_steps_model": "Виберіть модель",
+  "first_steps_model_open": "Вибрати",
+  "first_steps_model_words": "{{bot}} працює з {{model}}. Більша модель думає більше, менша відповідає швидше й коштує менше.",
   "first_steps_title": "Перші кроки",
   "first_steps_write": "Напишіть перше повідомлення",
   "first_steps_write_words": "Напишіть нижче, що вам потрібно; бот відповість тут."

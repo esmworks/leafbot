@@ -9,6 +9,9 @@
   "first_steps_close": "Cerrar",
   "first_steps_language": "Idioma",
   "first_steps_language_words": "La app está en {{language}}. Elige otro en Ajustes.",
+  "first_steps_model": "Elige un modelo",
+  "first_steps_model_open": "Elegir",
+  "first_steps_model_words": "{{bot}} trabaja con {{model}}. Un modelo mayor piensa más; uno menor responde antes y cuesta menos.",
   "first_steps_title": "Primeros pasos",
   "first_steps_write": "Escribe tu primer mensaje",
   "first_steps_write_words": "Escribe abajo lo que necesitas; el bot responde aquí."

@@ -9,6 +9,9 @@
   "first_steps_close": "Đóng",
   "first_steps_language": "Ngôn ngữ",
   "first_steps_language_words": "Ứng dụng đang dùng {{language}}. Chọn ngôn ngữ khác trong Cài đặt.",
+  "first_steps_model": "Chọn một mô hình",
+  "first_steps_model_open": "Chọn",
+  "first_steps_model_words": "{{bot}} làm việc với {{model}}. Mô hình lớn hơn suy nghĩ nhiều hơn; mô hình nhỏ hơn trả lời nhanh hơn và rẻ hơn.",
   "first_steps_title": "Bước đầu tiên",
   "first_steps_write": "Viết tin nhắn đầu tiên",
   "first_steps_write_words": "Viết bên dưới việc bạn cần; bot trả lời tại đây."

@@ -44,6 +44,7 @@ start.
 - A message the server refused while the app was not connected shows the server's reason instead of waiting.
 - Settings › General can suggest your next message: after a bot answers, a small model writes what you are likely to
   send next, faded in the empty message box; Tab puts it there. Off unless turned on, as each is a model call.
+- The first steps include choosing the open bot's model, with what a larger or smaller one means.
 
 ## 0.21.0 — 2026-12-12
 

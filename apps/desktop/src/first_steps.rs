@@ -1,5 +1,5 @@
 //! The first steps a new person is shown in an empty chat: the language, an AI account for the bots to work with,
-//! the ready-made bots, and the first message. Shown only on a computer the app has not run on before (see
+//! the model the open bot works with, the ready-made bots, and the first message. Shown only on a computer the app has not run on before (see
 //! `Prefs::guide`), closed with one press or by sending a message, and never in the way of the chat: each step only
 //! opens the place where it is done.
 
@@ -65,26 +65,41 @@ pub(crate) fn card(s: &Host, p: &Pal) -> Option<El> {
     }
     let language = crate::text::current().label();
     let more_bots = s.store.bots().len() > 1;
+    let bot = s.open_bot_id().and_then(|id| s.store.bots().iter().find(|b| b.id == id)).cloned();
+    // With no bot open there is no model step, and the steps after it move up.
+    let after = if bot.is_some() { 4 } else { 3 };
     let steps = [
-        step(
+        Some(step(
             p,
             1,
             t!("first_steps_language"),
             t!("first_steps_language_words", language = language),
             s.prefs.language.is_some(),
             Some(button(p, "first-steps-language", t!("first_steps_change"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.open_settings_on(Tab::General))),
-        ),
-        step(
+        )),
+        Some(step(
             p,
             2,
             t!("first_steps_ai"),
             t!("first_steps_ai_words").to_owned(),
             false,
             Some(button(p, "first-steps-ai", t!("first_steps_ai_open"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.open_settings_on(Tab::Providers))),
-        ),
-        step(
+        )),
+        bot.map(|bot| {
+            let chosen = bot.model.as_deref().is_some_and(|m| !m.is_empty());
+            let words = t!("first_steps_model_words", bot = bot.name, model = crate::models::label(s, &bot));
+            step(
+                p,
+                3,
+                t!("first_steps_model"),
+                words,
+                chosen,
+                Some(button(p, "first-steps-model", t!("first_steps_model_open"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.open_model_menu(&bot))),
+            )
+        }),
+        Some(step(
             p,
-            3,
+            after,
             t!("first_steps_bots"),
             t!("first_steps_bots_words").to_owned(),
             more_bots,
@@ -92,8 +107,8 @@ pub(crate) fn card(s: &Host, p: &Pal) -> Option<El> {
                 s.open_tool(Tool::Discover);
                 s.open_discover(Part::Bots);
             })),
-        ),
-        step(p, 4, t!("first_steps_write"), t!("first_steps_write_words").to_owned(), false, None),
+        )),
+        Some(step(p, after + 1, t!("first_steps_write"), t!("first_steps_write_words").to_owned(), false, None)),
     ];
     Some(
         col()
@@ -113,6 +128,6 @@ pub(crate) fn card(s: &Host, p: &Pal) -> Option<El> {
                     .child(text(t!("first_steps_title")).font(type_::LABEL).color(p.muted).grow(1.0))
                     .child(button(p, "first-steps-close", t!("first_steps_close"), Variant::GhostMuted, None, true).on_press(|s: &mut Host| s.close_first_steps())),
             )
-            .children(steps),
+            .children(steps.into_iter().flatten()),
     )
 }

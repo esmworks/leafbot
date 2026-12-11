@@ -9,6 +9,9 @@
   "first_steps_close": "إغلاق",
   "first_steps_language": "اللغة",
   "first_steps_language_words": "التطبيق بلغة {{language}}. اختر لغة أخرى من الإعدادات.",
+  "first_steps_model": "اختر نموذجًا",
+  "first_steps_model_open": "اختر",
+  "first_steps_model_words": "يعمل {{bot}} مع {{model}}. النموذج الأكبر يفكّر أكثر، والأصغر يجيب أسرع وبكلفة أقل.",
   "first_steps_title": "الخطوات الأولى",
   "first_steps_write": "اكتب رسالتك الأولى",
   "first_steps_write_words": "اكتب في الأسفل ما تحتاج إليه؛ ويجيب البوت هنا."

@@ -9,6 +9,9 @@
   "first_steps_close": "Kapat",
   "first_steps_language": "Dil",
   "first_steps_language_words": "Uygulama {{language}}. Başka bir dili Ayarlar'dan seçebilirsiniz.",
+  "first_steps_model": "Bir model seç",
+  "first_steps_model_open": "Seç",
+  "first_steps_model_words": "{{bot}} şu an {{model}} ile çalışıyor. Büyük model daha çok düşünür; küçük model daha hızlı yanıtlar ve daha az tutar.",
   "first_steps_title": "İlk adımlar",
   "first_steps_write": "İlk mesajınızı yazın",
   "first_steps_write_words": "Ne istediğinizi aşağıya yazın; bot burada cevaplar."
