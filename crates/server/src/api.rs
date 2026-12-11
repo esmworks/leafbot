@@ -21,7 +21,7 @@ use crate::hub::Use;
 use std::sync::Arc;
 use std::time::Duration;
 
-type AppState = Arc<App>;
+pub(crate) type AppState = Arc<App>;
 
 pub fn router(app: AppState) -> Router {
     let api = Router::new()
@@ -52,8 +52,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/notes", get(person_notes).post(new_person_note))
         .route("/api/bots/{bot}/notes", get(bot_notes).post(new_bot_note))
         .route("/api/notes/{note}", axum::routing::patch(edit_note).delete(forget_note))
-        .route("/api/notes/history", get(note_history))
-        .route("/api/notes/history/{id}/restore", post(restore_note_change))
+        .route("/api/notes/history", get(crate::note_history::get_history))
+        .route("/api/notes/history/{id}/restore", post(crate::note_history::post_restore))
         .route("/api/whatsapp", get(crate::whatsapp::get))
         .route("/api/whatsapp/links", post(crate::whatsapp::post_new))
         .route("/api/whatsapp/links/{id}", axum::routing::patch(crate::whatsapp::patch).delete(crate::whatsapp::delete))
@@ -92,8 +92,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/second-yes", get(crate::second_yes::get_waiting))
         .route("/api/second-yes/{id}", post(crate::second_yes::post_answer))
         .route("/api/mail-relay", get(crate::bot_mail::get_settings).put(crate::bot_mail::put_settings))
-        .route("/api/doctor", get(doctor_report))
-        .route("/api/doctor/repair", post(doctor_repair))
+        .route("/api/doctor", get(crate::doctor::get_report))
+        .route("/api/doctor/repair", post(crate::doctor::post_repair))
         .route("/api/mail-relay/secret", post(crate::bot_mail::post_secret))
         .route("/api/bots/{bot}/actions", get(crate::bot_actions::page))
         .route("/api/bots/{bot}/actions/csv", get(crate::bot_actions::page_csv))
@@ -1821,18 +1821,6 @@ async fn edit_note(
     Ok(Json(note))
 }
 
-async fn note_history(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::NoteHistory>, Failure> {
-    Ok(Json(crate::note_history::list(&app, &me.id).await?))
-}
-
-/// Takes a change to one of the person's notes back; the bots it reaches see it from their next turn.
-async fn restore_note_change(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
-    if let Some(bot) = crate::note_history::restore(&app, &me.id, &id).await? {
-        crate::notes::restart_agents(&app, &me.id, bot.as_deref()).await?;
-    }
-    Ok(StatusCode::NO_CONTENT)
-}
-
 async fn forget_note(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
     own_note(&app, &me, &id).await?;
     if let Some(note) = crate::notes::delete(&app.hub, &id, "person").await?
@@ -2179,28 +2167,7 @@ async fn today(
     Ok(Json(day))
 }
 
-async fn doctor_report(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<protocol::DoctorReport>, Failure> {
-    if !is_manager(&caller) {
-        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
-    }
-    Ok(Json(crate::doctor::report(&app).await?))
-}
-
-async fn doctor_repair(
-    State(app): State<AppState>,
-    axum::Extension(caller): axum::Extension<Caller>,
-    b: Body<protocol::DoctorRepair>,
-) -> Result<Json<protocol::DoctorReport>, Failure> {
-    let asked = body(b)?;
-    if !is_manager(&caller) {
-        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
-    }
-    let report = crate::doctor::repair(&app, &asked.checks).await?;
-    crate::access_log::record(&app, Some(&who_is(&caller.person)), "doctor.repaired", "server", report.moved_to.as_deref(), &asked.checks).await;
-    Ok(Json(report))
-}
-
-fn is_manager(caller: &Caller) -> bool {
+pub(crate) fn is_manager(caller: &Caller) -> bool {
     matches!(caller.role, protocol::account::Role::Owner | protocol::account::Role::Admin)
 }
 
@@ -2514,7 +2481,7 @@ async fn set_bot_shares(
     Ok(Json(updated))
 }
 
-fn who_is(me: &Person) -> protocol::Person {
+pub(crate) fn who_is(me: &Person) -> protocol::Person {
     protocol::Person { id: me.id.clone(), name: me.name.clone() }
 }
 

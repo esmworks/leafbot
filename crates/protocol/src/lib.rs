@@ -1905,6 +1905,9 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<Notes>();
     generator.subschema_for::<NewNote>();
     generator.subschema_for::<EditNote>();
+    generator.subschema_for::<NoteHistory>();
+    generator.subschema_for::<DoctorReport>();
+    generator.subschema_for::<DoctorRepair>();
     generator.subschema_for::<MemorySettings>();
     generator.subschema_for::<MyProfile>();
     generator.subschema_for::<EditProfile>();

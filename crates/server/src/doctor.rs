@@ -12,7 +12,14 @@
 //! Nothing runs on a timer: a manager asks, and a repair is written to the access log.
 
 use crate::App;
-use protocol::{DoctorCheck, DoctorReport, DoctorStatus};
+use crate::hub::Unheld;
+use crate::access::Caller;
+use crate::api::{AppState, Body, Failure, body, is_manager, who_is};
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use i18n::Key;
+use protocol::{DoctorCheck, DoctorRepair, DoctorReport, DoctorStatus, ErrorCode};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -118,7 +125,7 @@ fn free_space(dir: &Path) -> Option<u64> {
 
 /// Looks without changing anything.
 pub async fn report(app: &App) -> anyhow::Result<DoctorReport> {
-    let (turns, cards) = app.hub.unheld(false).await?;
+    let (turns, cards) = app.hub.unheld(Unheld::Count).await?;
     let strays = strays(app).await?;
     let quick: String = sqlx::query_scalar("PRAGMA quick_check").fetch_one(&app.hub.read).await.unwrap_or_else(|e| e.to_string());
     let free = free_space(&app.config.data_dir);
@@ -138,10 +145,19 @@ pub async fn report(app: &App) -> anyhow::Result<DoctorReport> {
 }
 
 /// Repairs what `ids` name, of the checks that can be: turns and cards ended, folders moved aside. Then looks again.
-pub async fn repair(app: &App, ids: &[String]) -> anyhow::Result<DoctorReport> {
+/// Returns the report and what was done, as `check:count`, for the access log.
+pub async fn repair(app: &App, ids: &[String]) -> anyhow::Result<(DoctorReport, Vec<String>)> {
     let wants = |id: &str| ids.iter().any(|i| i == id);
+    let mut done = vec![];
     if wants("stuck_turns") || wants("stale_cards") {
-        app.hub.unheld(true).await?;
+        let (turns, cards) = app.hub.unheld(Unheld::End).await?;
+        // Both go together: a card is ended with the turn it waited in.
+        if turns > 0 {
+            done.push(format!("stuck_turns:{turns}"));
+        }
+        if cards > 0 {
+            done.push(format!("stale_cards:{cards}"));
+        }
     }
     let mut moved_to = None;
     if wants("stray_folders") {
@@ -151,26 +167,48 @@ pub async fn repair(app: &App, ids: &[String]) -> anyhow::Result<DoctorReport> {
             let data = app.config.data_dir.clone();
             let trash = data.join(TRASH).join(&stamp);
             let to = trash.clone();
-            tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            let moved = tokio::task::spawn_blocking(move || -> anyhow::Result<usize> {
+                let mut moved = 0;
                 for (path, _) in found {
                     let Ok(rel) = path.strip_prefix(&data) else { continue };
                     let target = to.join(rel);
                     if let Some(parent) = target.parent() {
                         std::fs::create_dir_all(parent)?;
                     }
-                    if let Err(e) = std::fs::rename(&path, &target) {
-                        tracing::warn!(path = %path.display(), "cannot move a folder left behind: {e}");
+                    match std::fs::rename(&path, &target) {
+                        Ok(()) => moved += 1,
+                        Err(e) => tracing::warn!(path = %path.display(), "cannot move a folder left behind: {e}"),
                     }
                 }
-                Ok(())
+                Ok(moved)
             })
             .await??;
-            moved_to = Some(format!("{TRASH}/{stamp}"));
+            if moved > 0 {
+                moved_to = Some(format!("{TRASH}/{stamp}"));
+                done.push(format!("stray_folders:{moved}"));
+            }
         }
     }
     let mut out = report(app).await?;
     out.moved_to = moved_to;
-    Ok(out)
+    Ok((out, done))
+}
+
+pub(crate) async fn get_report(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<DoctorReport>, Failure> {
+    if !is_manager(&caller) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
+    }
+    Ok(Json(report(&app).await?))
+}
+
+pub(crate) async fn post_repair(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, b: Body<DoctorRepair>) -> Result<Json<DoctorReport>, Failure> {
+    let asked = body(b)?;
+    if !is_manager(&caller) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
+    }
+    let (out, done) = repair(&app, &asked.checks).await?;
+    crate::access_log::record(&app, Some(&who_is(&caller.person)), "doctor.repaired", "server", out.moved_to.as_deref(), &done).await;
+    Ok(Json(out))
 }
 
 #[cfg(test)]

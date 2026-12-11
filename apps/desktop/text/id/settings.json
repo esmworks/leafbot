@@ -11,6 +11,7 @@
   "doctor_disk_low": "Hanya {{size}} kosong; server mungkin segera tidak bisa menyimpan",
   "doctor_disk_ok": "{{size}} kosong",
   "doctor_disk_unknown": "Tidak bisa dibaca di sistem ini",
+  "doctor_failed": "Pemeriksaan tidak memberi hasil: {{why}}",
   "doctor_folders": "Folder yang tertinggal",
   "doctor_folders_found": "{{count}} folder bot atau obrolan yang sudah tidak ada, {{size}}",
   "doctor_folders_ok": "Tidak ada",

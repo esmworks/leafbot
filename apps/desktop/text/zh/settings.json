@@ -11,6 +11,7 @@
   "doctor_disk_low": "仅剩 {{size}} 可用；服务器可能很快无法保存",
   "doctor_disk_ok": "可用 {{size}}",
   "doctor_disk_unknown": "在此系统上无法读取",
+  "doctor_failed": "检查没有返回结果：{{why}}",
   "doctor_folders": "遗留的文件夹",
   "doctor_folders_found": "{{count}} 个已不存在的机器人或对话的文件夹，{{size}}",
   "doctor_folders_ok": "无",

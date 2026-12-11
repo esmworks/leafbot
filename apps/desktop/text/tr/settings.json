@@ -11,6 +11,7 @@
   "doctor_disk_low": "Yalnızca {{size}} boş; sunucu yakında kaydedemez hâle gelebilir",
   "doctor_disk_ok": "{{size}} boş",
   "doctor_disk_unknown": "Bu sistemde okunamıyor",
+  "doctor_failed": "Denetim sonuç vermedi: {{why}}",
   "doctor_folders": "Geride kalmış klasörler",
   "doctor_folders_found": "Artık olmayan bot ya da sohbetlerin {{count}} klasörü, {{size}}",
   "doctor_folders_ok": "Yok",

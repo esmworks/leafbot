@@ -11,6 +11,7 @@
   "doctor_disk_low": "Свободно только {{size}}; сервер скоро может перестать сохранять",
   "doctor_disk_ok": "Свободно {{size}}",
   "doctor_disk_unknown": "Невозможно прочитать в этой системе",
+  "doctor_failed": "Проверка не вернула результат: {{why}}",
   "doctor_folders": "Оставшиеся папки",
   "doctor_folders_found": "{{count}} папок ботов или чатов, которых больше нет, {{size}}",
   "doctor_folders_ok": "Нет",

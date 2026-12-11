@@ -11,6 +11,7 @@
   "doctor_disk_low": "Only {{size}} free; the server may stop saving soon",
   "doctor_disk_ok": "{{size}} free",
   "doctor_disk_unknown": "Cannot be read on this system",
+  "doctor_failed": "The check did not come back: {{why}}",
   "doctor_folders": "Folders left behind",
   "doctor_folders_found": "{{count}} folder(s) of bots or chats that are gone, {{size}}",
   "doctor_folders_ok": "None",

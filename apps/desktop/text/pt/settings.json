@@ -11,6 +11,7 @@
   "doctor_disk_low": "Só {{size}} livres; o servidor pode deixar de salvar em breve",
   "doctor_disk_ok": "{{size}} livres",
   "doctor_disk_unknown": "Não pode ser lido neste sistema",
+  "doctor_failed": "A verificação não respondeu: {{why}}",
   "doctor_folders": "Pastas que ficaram",
   "doctor_folders_found": "{{count}} pasta(s) de bots ou conversas que não existem mais, {{size}}",
   "doctor_folders_ok": "Nenhuma",

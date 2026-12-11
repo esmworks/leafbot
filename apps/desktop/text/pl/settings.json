@@ -11,6 +11,7 @@
   "doctor_disk_low": "Tylko {{size}} wolne; serwer może wkrótce przestać zapisywać",
   "doctor_disk_ok": "{{size}} wolne",
   "doctor_disk_unknown": "Nie można odczytać w tym systemie",
+  "doctor_failed": "Sprawdzenie nie zwróciło wyniku: {{why}}",
   "doctor_folders": "Pozostawione foldery",
   "doctor_folders_found": "{{count}} folderów botów lub czatów, których już nie ma, {{size}}",
   "doctor_folders_ok": "Brak",

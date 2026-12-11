@@ -11,6 +11,7 @@
   "doctor_disk_low": "Вільно лише {{size}}; сервер незабаром може перестати зберігати",
   "doctor_disk_ok": "Вільно {{size}}",
   "doctor_disk_unknown": "Неможливо прочитати в цій системі",
+  "doctor_failed": "Перевірка не повернула результат: {{why}}",
   "doctor_folders": "Залишені теки",
   "doctor_folders_found": "{{count}} тек ботів або чатів, яких більше немає, {{size}}",
   "doctor_folders_ok": "Немає",

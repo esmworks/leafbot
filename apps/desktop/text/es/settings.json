@@ -11,6 +11,7 @@
   "doctor_disk_low": "Solo {{size}} libres; el servidor podría dejar de guardar pronto",
   "doctor_disk_ok": "{{size}} libres",
   "doctor_disk_unknown": "No se puede leer en este sistema",
+  "doctor_failed": "La revisión no respondió: {{why}}",
   "doctor_folders": "Carpetas que quedaron",
   "doctor_folders_found": "{{count}} carpeta(s) de bots o chats que ya no existen, {{size}}",
   "doctor_folders_ok": "Ninguna",

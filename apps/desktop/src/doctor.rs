@@ -51,7 +51,7 @@ pub(crate) fn card(s: &Host, p: &Pal) -> Option<El> {
     }
     let busy = s.settings.doctor_busy;
     let check = button(p, "doctor-check", if busy { t!("doctor_checking") } else { t!("doctor_check") }, Variant::Neutral, None, !busy).on_press(|s: &mut Host| s.run_doctor(None));
-    let mut rows = vec![item(p, "doctor-run", None, t!("doctor_run"), None, vec![check])];
+    let mut rows = vec![item(p, "doctor-run", None, t!("doctor_run"), s.settings.doctor_error.as_ref().map(|why| t!("doctor_failed", why = why)), vec![check])];
     if let Some(report) = &s.settings.doctor {
         for c in &report.checks {
             let (title, hint) = words(c);
@@ -80,7 +80,7 @@ impl Host {
                 Some(id) => api.doctor_repair(vec![id]).await,
                 None => api.doctor().await,
             };
-            Ok(Loaded::Doctor(report.ok()))
+            Ok(Loaded::Doctor(report.map_err(|e| format!("{e:#}"))))
         });
     }
 }

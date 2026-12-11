@@ -6,7 +6,7 @@
 mod common;
 
 use common::*;
-use protocol::{DoctorReport, DoctorStatus};
+use protocol::{DoctorReport, DoctorStatus, MessageStatus, ServerMsg};
 
 fn count(r: &DoctorReport, id: &str) -> u64 {
     r.checks.iter().find(|c| c.id == id).map(|c| c.count).expect(id)
@@ -40,12 +40,22 @@ async fn a_turn_left_running_is_found_and_ended() {
     assert_eq!(status, 200, "{body}");
     let report: DoctorReport = serde_json::from_str(&body).unwrap();
     assert_eq!((count(&report, "stuck_turns"), count(&report, "stale_cards")), (1, 1));
+    // A desktop that is open sees the turn end.
+    let mut feed = s.connect(None).await;
     assert!(report.checks.iter().any(|c| c.id == "database" && c.status == DoctorStatus::Ok));
 
     let (status, body) = s.http("POST", "/api/doctor/repair", Some(r#"{"checks":["stuck_turns","stale_cards"]}"#), &[]).await;
     assert_eq!(status, 200, "{body}");
     let report: DoctorReport = serde_json::from_str(&body).unwrap();
     assert_eq!((count(&report, "stuck_turns"), count(&report, "stale_cards")), (0, 0));
+    loop {
+        if let ServerMsg::Message { message, .. } = feed.next().await
+            && message.turn.as_deref() == Some("t-left")
+        {
+            assert_eq!(message.status, MessageStatus::Interrupted);
+            break;
+        }
+    }
     let state = |id: &'static str| {
         let read = s.app.hub.read.clone();
         async move { sqlx::query_scalar::<_, String>("SELECT state FROM cards WHERE id = ?").bind(id).fetch_one(&read).await.unwrap() }
@@ -68,5 +78,37 @@ async fn a_turn_left_running_is_found_and_ended() {
     let member = [("Authorization", "Bearer d-ada.ada-secret")];
     assert_eq!(s.http("GET", "/api/doctor", None, &member).await.0, 403);
     assert_eq!(s.http("POST", "/api/doctor/repair", Some(r#"{"checks":["stray_folders"]}"#), &member).await.0, 403);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_folder_of_a_gone_bot_is_moved_aside_not_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let gone = uuid::Uuid::now_v7().to_string();
+    let workspaces = dir.path().join("workspaces");
+    for id in [&gone, &bot] {
+        std::fs::create_dir_all(workspaces.join(id)).unwrap();
+        std::fs::write(workspaces.join(id).join("notes.txt"), "kept").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 3600);
+        std::fs::File::open(workspaces.join(id)).unwrap().set_modified(old).unwrap();
+    }
+    let (_, body) = s.http("GET", "/api/doctor", None, &[]).await;
+    let report: DoctorReport = serde_json::from_str(&body).unwrap();
+    assert_eq!(count(&report, "stray_folders"), 1);
+
+    let (status, body) = s.http("POST", "/api/doctor/repair", Some(r#"{"checks":["stray_folders"]}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let report: DoctorReport = serde_json::from_str(&body).unwrap();
+    assert_eq!(count(&report, "stray_folders"), 0);
+    let moved = dir.path().join(report.moved_to.expect("where they went")).join("workspaces").join(&gone).join("notes.txt");
+    assert_eq!(std::fs::read_to_string(moved).unwrap(), "kept");
+    assert!(!workspaces.join(&gone).exists());
+    assert!(workspaces.join(&bot).join("notes.txt").exists());
+    // Nothing left to move: no place is named.
+    let (_, body) = s.http("POST", "/api/doctor/repair", Some(r#"{"checks":["stray_folders"]}"#), &[]).await;
+    assert!(serde_json::from_str::<DoctorReport>(&body).unwrap().moved_to.is_none());
     s.shutdown().await;
 }

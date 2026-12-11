@@ -11,6 +11,7 @@
   "doctor_disk_low": "Seulement {{size}} libres ; le serveur pourrait bientôt ne plus enregistrer",
   "doctor_disk_ok": "{{size}} libres",
   "doctor_disk_unknown": "Illisible sur ce système",
+  "doctor_failed": "La vérification n'a pas abouti : {{why}}",
   "doctor_folders": "Dossiers laissés",
   "doctor_folders_found": "{{count}} dossier(s) de bots ou de conversations qui n'existent plus, {{size}}",
   "doctor_folders_ok": "Aucun",

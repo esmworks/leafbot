@@ -11,6 +11,7 @@
   "doctor_disk_low": "Chỉ còn trống {{size}}; máy chủ có thể sớm không lưu được",
   "doctor_disk_ok": "Còn trống {{size}}",
   "doctor_disk_unknown": "Không đọc được trên hệ thống này",
+  "doctor_failed": "Kiểm tra không trả về kết quả: {{why}}",
   "doctor_folders": "Thư mục bị bỏ lại",
   "doctor_folders_found": "{{count}} thư mục của bot hoặc cuộc trò chuyện không còn nữa, {{size}}",
   "doctor_folders_ok": "Không có",

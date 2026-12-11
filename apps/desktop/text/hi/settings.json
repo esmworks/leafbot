@@ -11,6 +11,7 @@
   "doctor_disk_low": "केवल {{size}} खाली; सर्वर जल्द सहेजना बंद कर सकता है",
   "doctor_disk_ok": "{{size}} खाली",
   "doctor_disk_unknown": "इस सिस्टम पर पढ़ा नहीं जा सकता",
+  "doctor_failed": "जाँच का नतीजा नहीं आया: {{why}}",
   "doctor_folders": "पीछे छूटे फ़ोल्डर",
   "doctor_folders_found": "अब न रहे बॉट या चैट के {{count}} फ़ोल्डर, {{size}}",
   "doctor_folders_ok": "कोई नहीं",
