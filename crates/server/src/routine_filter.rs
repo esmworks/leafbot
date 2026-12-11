@@ -44,7 +44,8 @@ pub fn parse(filter: &str) -> Result<Vec<Condition>, String> {
     }
     let mut out = Vec::new();
     for line in filter.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        if let Some(at) = line.find(['<', '>']) {
+        // The first of `=`, `<` and `>` is the condition's: a value may hold the others (`from=Ada <ada@example.com>`).
+        if let Some(at) = line.find(['=', '<', '>']).filter(|&at| line[at..].starts_with(['<', '>'])) {
             let (more, rest) = (line[at..].starts_with('>'), &line[at + 1..]);
             let (op, value) = match (more, rest.strip_prefix('=')) {
                 (true, Some(v)) => (Op::AtLeast, v),
@@ -122,9 +123,31 @@ pub fn passes(filter: &str, values: impl Fn(&str) -> Vec<String>) -> bool {
     }
 }
 
+/// Whether a page checked first lets a run go: a JSON answer against conditions on its fields (`price<100`,
+/// `status=open`) when every line is one, else any page that holds the words.
+pub fn page_holds(text: &str, holds: &str) -> bool {
+    let conditions = holds.lines().map(str::trim).filter(|l| !l.is_empty()).all(|l| l.contains(['=', '<', '>']));
+    if conditions && parse(holds).is_ok() && serde_json::from_str::<serde_json::Value>(text.trim()).is_ok() {
+        return passes(holds, |field| crate::hook_signature::values(text.as_bytes(), field));
+    }
+    text.to_lowercase().contains(&holds.to_lowercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_json_page_is_checked_by_its_fields_and_any_other_by_its_words() {
+        let json = r#"{"price": 89.5, "status": "Open", "items": [{"stock": 0}, {"stock": 4}]}"#;
+        assert!(page_holds(json, "price<100"));
+        assert!(!page_holds(json, "price<50"));
+        assert!(page_holds(json, "status=open\nitems.stock>3"));
+        assert!(!page_holds(json, "status=closed"));
+        assert!(page_holds(json, "89.5"), "words are looked for in a JSON page too");
+        assert!(page_holds("Price: 120 TL, in stock", "IN STOCK"));
+        assert!(!page_holds("price<100 is the deal", "price<50"), "a page that is not JSON is read for the words");
+    }
 
     fn mail(field: &str) -> Vec<String> {
         match field {
@@ -172,6 +195,14 @@ mod tests {
         assert!(!passes("missing<1", page));
         assert!(parse("price<cheap").is_err());
         assert!(parse("<5").is_err());
+        let mail = |field: &str| match field {
+            "from" => vec!["Ada <ada@example.com>".into()],
+            "text" => vec!["hi <@U123>, a > b".into()],
+            _ => vec![],
+        };
+        assert!(passes("from=Ada <ada@example.com>", mail), "a value may hold < and >");
+        assert!(passes("text~=<@U123>", mail));
+        assert!(passes("text~=a > b", mail));
     }
 
     #[test]

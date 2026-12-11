@@ -15,26 +15,20 @@ pub const DAYS_MAX: u32 = 31;
 const EACH_MAX: usize = 24;
 const ALL_MAX: usize = 400;
 
+/// The times of the person's switched-on routines of bots not archived, as their calendar feed has them.
 pub async fn upcoming(app: &App, owner: &str, days: u32) -> anyhow::Result<UpcomingRuns> {
-    let until = crate::now_ms() + i64::from(days.clamp(1, DAYS_MAX)) * 86_400_000;
+    let now = crate::now_ms();
+    let until = now + i64::from(days.clamp(1, DAYS_MAX)) * 86_400_000;
     let mut out = UpcomingRuns::default();
     for r in crate::routines::list(app, owner).await? {
-        let (Some(first), true) = (r.next_run_at, r.enabled) else { continue };
-        let Ok(tz) = crate::schedule::time_zone(&r.timezone) else { continue };
-        let mut at = first;
-        let mut times = 0;
-        while at <= until {
-            if times == EACH_MAX {
-                out.more.push(r.id.clone());
-                break;
-            }
-            out.runs.push(UpcomingRun { routine: r.id.clone(), name: r.name.clone(), bot: r.bot.clone(), at });
-            times += 1;
-            match crate::routines::next_within(&r.schedule, &tz, at, Some(at), r.settings.ends_on.as_deref()) {
-                Some(next) if next > at => at = next,
-                _ => break,
-            }
+        if !r.enabled || matches!(app.hub.bot(&r.bot).await?, Some((_, b)) if b.archived == Some(true)) {
+            continue;
         }
+        let times = crate::routine_feed::times(&r, now, until);
+        if times.len() > EACH_MAX {
+            out.more.push(r.id.clone());
+        }
+        out.runs.extend(times.into_iter().take(EACH_MAX).map(|at| UpcomingRun { routine: r.id.clone(), name: r.name.clone(), bot: r.bot.clone(), at }));
     }
     out.runs.sort_by_key(|r| r.at);
     out.runs.truncate(ALL_MAX);

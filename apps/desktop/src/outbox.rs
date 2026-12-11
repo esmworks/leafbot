@@ -74,16 +74,26 @@ impl Host {
         });
     }
 
-    /// The server took the message.
+    /// The server took the message; the next one written offline in its chat goes after it.
     pub(crate) fn sent(&mut self, nonce: &str) {
         self.outbox.retain(|u| u.nonce != nonce);
+        self.send_written_offline();
+    }
+
+    /// Whether waiting messages hold off: before the app has read the server, or while its feed is cut. A message
+    /// written meanwhile is still tried when the app has read the server, as the feed may be cut where requests go.
+    fn offline(&self) -> bool {
+        self.me.is_none() || !self.connected
     }
 
     /// The message did not go: its copy leaves the chat, and it waits over the composer with why.
     pub(crate) fn send_failed(&mut self, nonce: &str, error: &str) {
         self.store.drop_pending(nonce);
+        // With the feed cut, it did not go for want of the server: it goes again once the feed is back.
+        let offline = !self.connected;
         if let Some(u) = self.outbox.iter_mut().find(|u| u.nonce == nonce) {
-            u.error = Some(error.to_owned());
+            u.error = Some(if offline { t!("outbox_waits_for_connection").to_owned() } else { error.to_owned() });
+            u.offline = offline;
             // The server may no longer have a file that went up early (or be another server): a retry sends it again.
             let gone: Vec<u64> = u.files.iter().map(crate::early_upload::key).collect();
             self.uploads.retain(|k, up| !(gone.contains(k) && matches!(up, crate::early_upload::Up::Done(_))));
@@ -91,16 +101,20 @@ impl Host {
         self.rebuild();
     }
 
-    /// Once connected: the messages written while it was not go, in the order they were written, each to a chat
-    /// this server has (after a switch to another server, one of the last stays to be sent or let go by hand).
+    /// Once connected: the messages written while it was not go, one at a time in each chat in the order they were
+    /// written, each next one once the server took the one before; only to a chat this server has.
     pub(crate) fn send_written_offline(&mut self) {
-        let waiting: Vec<Unsent> = self
-            .outbox
-            .iter()
-            .filter(|u| u.offline && self.store.chats().iter().any(|c| c.id == u.chat))
-            .cloned()
-            .collect();
-        for u in waiting {
+        if self.offline() {
+            return;
+        }
+        let mut next: Vec<Unsent> = Vec::new();
+        for u in &self.outbox {
+            let on_its_way = |c: &str| self.outbox.iter().any(|o| o.chat == c && !o.offline && o.error.is_none());
+            if u.offline && !next.iter().any(|n| n.chat == u.chat) && !on_its_way(&u.chat) && self.store.chats().iter().any(|c| c.id == u.chat) {
+                next.push(u.clone());
+            }
+        }
+        for u in next {
             self.send_out(u);
         }
     }

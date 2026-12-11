@@ -70,7 +70,7 @@ pub async fn calendar(app: &App, person: &str, now: i64, name: &str) -> anyhow::
 }
 
 /// The routine's times from `from` to `to`.
-fn times(routine: &Routine, from: i64, to: i64) -> Vec<i64> {
+pub(crate) fn times(routine: &Routine, from: i64, to: i64) -> Vec<i64> {
     let Ok(tz) = crate::schedule::time_zone(&routine.timezone) else { return vec![] };
     if matches!(routine.schedule, Schedule::Manual {} | Schedule::Unknown) {
         return vec![];

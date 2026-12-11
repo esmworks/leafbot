@@ -993,6 +993,7 @@ impl Host {
                 }
                 Incoming::Update(Update::Connected) => {
                     self.connected = true;
+                    self.send_written_offline();
                     if let Some(note) = self.disconnected.take() {
                         self.notes.retain(|n| *n != note);
                     }

@@ -469,20 +469,10 @@ async fn checked_before(app: &App, owner: &str, s: &RoutineSettings) -> Option<S
     match crate::fetch::read(app, owner, url).await {
         Err(why) => Some(format!("The page checked first could not be read: {why}")),
         Ok(text) => match s.check_holds.as_deref() {
-            Some(words) if !page_holds(&text, words) => Some(format!("The page checked first does not hold {words:?}.")),
+            Some(words) if !crate::routine_filter::page_holds(&text, words) => Some(format!("The page checked first does not hold {words:?}.")),
             _ => None,
         },
     }
-}
-
-/// Whether a page checked first lets a run go: a JSON answer against conditions on its fields (`price<100`,
-/// `status=open`) when every line is one, else any page that holds the words.
-fn page_holds(text: &str, holds: &str) -> bool {
-    let conditions = holds.lines().map(str::trim).filter(|l| !l.is_empty()).all(|l| l.contains(['=', '<', '>']));
-    if conditions && serde_json::from_str::<serde_json::Value>(text.trim()).is_ok() {
-        return crate::routine_filter::passes(holds, |field| crate::hook_signature::values(text.as_bytes(), field));
-    }
-    text.to_lowercase().contains(&holds.to_lowercase())
 }
 
 /// The next run of a schedule after now, or why it cannot be saved.
@@ -2313,18 +2303,6 @@ pub fn spawn_scheduler(app: Arc<App>) -> tokio::task::JoinHandle<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_json_page_is_checked_by_its_fields_and_any_other_by_its_words() {
-        let json = r#"{"price": 89.5, "status": "Open", "items": [{"stock": 0}, {"stock": 4}]}"#;
-        assert!(page_holds(json, "price<100"));
-        assert!(!page_holds(json, "price<50"));
-        assert!(page_holds(json, "status=open\nitems.stock>3"));
-        assert!(!page_holds(json, "status=closed"));
-        assert!(page_holds(json, "89.5"), "words are looked for in a JSON page too");
-        assert!(page_holds("Price: 120 TL, in stock", "IN STOCK"));
-        assert!(!page_holds("price<100 is the deal", "price<50"), "a page that is not JSON is read for the words");
-    }
 
     #[test]
     fn a_held_back_time_is_looked_at_again_within_the_hour_and_before_the_next_time() {
