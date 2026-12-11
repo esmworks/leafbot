@@ -539,12 +539,18 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     event = match crate::turn_trouble::recover(&app, &chat, &mut attempt, &why, watch.was_cut(), &model).await {
                         Recovery::Pass => event,
                         Recovery::Failed(text) => Some(Event::Ended(End::Failed(text))),
-                        Recovery::Account(next) => {
+                        recovery @ (Recovery::Account(_) | Recovery::Continue(..)) => {
+                            // Run again from the start, or carry on with what the turn did kept.
+                            let (next, text) = match recovery {
+                                Recovery::Continue(next, text) => (next, text),
+                                Recovery::Account(next) => (next, attempt.sent.clone()),
+                                Recovery::Pass | Recovery::Failed(_) | Recovery::Fallback { .. } => unreachable!("matched above"),
+                            };
                             let started = session_saved || driver.session_started();
                             driver.close().await;
                             (driver, _key) = make_driver_with(&app, &with_session(&chat, started), &Plan { account: Some(next.clone()), ..Plan::default() }).await;
                             on = Some(next);
-                            match driver.start_turn(&attempt.sent).await {
+                            match driver.start_turn(&text).await {
                                 Ok(()) => None,
                                 Err(e) => Some(Event::Ended(End::Failed(format!("{e:#}")))),
                             }

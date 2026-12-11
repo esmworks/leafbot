@@ -197,7 +197,7 @@ async fn a_limited_turn_that_did_nothing_runs_again_on_the_backup_and_the_restin
 }
 
 #[tokio::test]
-async fn a_limited_turn_that_acted_is_never_run_again() {
+async fn a_limited_turn_that_acted_carries_on_on_the_next_account_and_is_never_run_again() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let (chat, bot) = claude_bot(&s).await;
@@ -205,16 +205,22 @@ async fn a_limited_turn_that_acted_is_never_run_again() {
     assert_eq!(set_bot(&s, &bot, json!({ "backupAccounts": [backup.id] })).await.0, 200);
     let mut feed = s.connect(None).await;
 
-    // The turn called a tool before the limit: running it again could do that twice.
+    // The turn called a tool before the limit: it is not run again, which could do that twice, but told on the next
+    // account to carry on, with what it wrote kept.
     s.send(&chat, "n1", "which account tool limit-on:default").await;
-    let failed = answer(&mut feed, &chat).await;
-    assert_eq!(failed.status, MessageStatus::Failed, "{failed:?}");
-    assert!(failed.error.as_deref().unwrap().contains("hit your limit"), "{failed:?}");
-    assert!(notes(&s, &chat).await.is_empty());
+    let carried = answer(&mut feed, &chat).await;
+    assert_eq!(carried.status, MessageStatus::Done, "{carried:?}");
+    let text = text_of(&carried);
+    assert!(text.contains("account: default") && text.contains("Carry on from where you stopped"), "{text}");
+    let notes = notes(&s, &chat).await;
+    assert!(notes.iter().any(|n| n.contains("in the middle of its work") && n.contains("Backup A")), "{notes:?}");
     // The limit still counts against the account.
     assert!(s.app.runners.resting.is_resting("default", server::now_ms()));
-    // Nothing else was said: no second answer follows.
-    assert!(tokio::time::timeout(std::time::Duration::from_millis(600), feed.until_bot_message()).await.is_err());
+
+    // With no account left the turn fails as it stopped.
+    s.send(&chat, "n2", &format!("tool limit-on:default limit-on:{}", backup.id)).await;
+    let failed = answer(&mut feed, &chat).await;
+    assert_eq!(failed.status, MessageStatus::Failed, "{failed:?}");
     s.shutdown().await;
 }
 

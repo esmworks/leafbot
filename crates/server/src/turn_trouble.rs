@@ -116,7 +116,14 @@ pub enum Step {
     Account(String),
     /// Run it once on the fallback model.
     Fallback,
+    /// Carry on on this account, in the same session, from where the turn stopped: it had taken steps already, which
+    /// running it again could take twice.
+    Continue(String),
 }
+
+/// What a turn that stopped at its account's limit, after taking steps, is told on the next account.
+pub const CARRY_ON: &str = "The AI account you were running on reached its limit in the middle of your work, so you now run on \
+     another one. Carry on from where you stopped: check what is done already and do not do any step a second time.";
 
 /// What the decision besides the turn's own record depends on.
 pub struct Options<'a> {
@@ -134,11 +141,18 @@ pub struct Options<'a> {
 
 /// Decides from what is known.
 pub fn decide(a: &Attempt, kind: Kind, o: &Options) -> Step {
-    if a.acted || a.stopped || o.cut {
+    if a.stopped || o.cut {
         return Step::Fail;
     }
+    let next = || o.chain.and_then(|c| c.iter().find(|k| !a.tried.contains(k) && !o.resting.is_resting(k, o.now_ms)));
+    if a.acted {
+        return match next() {
+            Some(next) if kind.is_about_account() => Step::Continue(next.clone()),
+            _ => Step::Fail,
+        };
+    }
     if kind.is_about_account()
-        && let Some(next) = o.chain.and_then(|c| c.iter().find(|k| !a.tried.contains(k) && !o.resting.is_resting(k, o.now_ms)))
+        && let Some(next) = next()
     {
         return Step::Account(next.clone());
     }
@@ -156,6 +170,8 @@ pub enum Recovery {
     Failed(String),
     /// Run the prompt again on this account.
     Account(String),
+    /// Carry on on this account with what the turn did kept: send it this text.
+    Continue(String, String),
     /// Run it on the fallback model: the chat as that run sees it (another engine and session), and its prompt.
     Fallback { row: Box<ChatRow>, text: String, line: String },
 }
@@ -208,6 +224,15 @@ pub async fn recover(app: &App, chat: &ChatRow, a: &mut Attempt, why: &str, cut:
             a.current = Some(next.clone());
             drop_partial_and_say(app, chat, &line).await;
             Recovery::Account(next)
+        }
+        Step::Continue(next) => {
+            let label = crate::ai_accounts::label_of(app, &next, locale).await;
+            let bot = chat.bot.name.trim().to_owned();
+            let line = Text::with(Key::AccountCarriesOn, [("bot", bot), ("label", label), ("reason", reason(seen.kind, locale))]).render(locale);
+            a.tried.push(next.clone());
+            a.current = Some(next.clone());
+            say(app, chat, &line).await;
+            Recovery::Continue(next, CARRY_ON.to_owned())
         }
         Step::Fallback => {
             let Some(fallback) = fallback else { return Recovery::Pass };
@@ -334,7 +359,13 @@ mod tests {
         let chain = accounts(&["default", "a"]);
         let mut acted = attempt("default");
         acted.see(&Event::ToolStarted { id: "1".into(), name: "Bash".into() });
+        // It carries on on another account with what it did kept, but never starts again on another model.
+        assert_eq!(decide(&acted, Kind::Limit, &opts(Some(&chain), &resting, 0, Some("openai/gpt"), false)), Step::Continue("a".into()));
+        acted.tried.push("a".into());
         assert_eq!(decide(&acted, Kind::Limit, &opts(Some(&chain), &resting, 0, Some("openai/gpt"), false)), Step::Fail);
+        let mut acted = attempt("default");
+        acted.see(&Event::ToolStarted { id: "1".into(), name: "Bash".into() });
+        assert_eq!(decide(&acted, Kind::Overloaded, &opts(Some(&chain), &resting, 0, Some("openai/gpt"), false)), Step::Fail);
         let mut stopped = attempt("default");
         stopped.stopped = true;
         assert_eq!(decide(&stopped, Kind::Limit, &opts(Some(&chain), &resting, 0, Some("openai/gpt"), false)), Step::Fail);

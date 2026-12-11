@@ -509,6 +509,7 @@
   "bot_accounts_repeated": "An account is named twice for this bot.",
   "account_default_label": "the default sign-in",
   "account_moved": "{bot} moved to the account \"{label}\" because {reason}.",
+  "account_carries_on": "{bot} moved to the account \"{label}\" in the middle of its work because {reason}; it carries on from where it stopped, with what it did kept.",
   "fallback_used": "This answer came from the fallback model {model} because {reason}.",
   "trouble_limit": "the account hit a limit",
   "trouble_auth": "the account's sign-in was refused",
