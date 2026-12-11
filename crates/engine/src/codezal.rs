@@ -9,6 +9,12 @@
 //! asking; what it still asks about (a removal outside the bot's folder, its key file) is refused, since nobody
 //! is there to answer.
 //!
+//! **Walls.** Codezal runs its tools in its own process, as the server's user, so the whole process is put behind
+//! [`crate::walls`] when the server names folders to hide (its data): the bot's own folders, the chat's codezal home
+//! and codezal's program are opened again, and nothing else there, neither the database, the access key, nor the
+//! other chats' and people's folders, is read or written. Where the home is inside a hidden folder (the container's
+//! is the data folder) the tools get one of the chat's own, so what they keep in it (caches, settings) still works.
+//!
 //! Codezal names a session itself. The chat keeps that name in its private folder and resumes the session with it
 //! in the next process; a session that is gone is started again.
 
@@ -52,11 +58,15 @@ pub struct CodezalConfig {
     /// When set, every line read from the agent, and the lines written to it apart from the provider's key, are
     /// appended here as JSON (`{"dir":"in"|"out","line":…}`), for recording fixtures.
     pub transcript: Option<PathBuf>,
+    /// Folders a chat's process may not open, such as the server's data, which holds every person's chats and the
+    /// owner's key; the chat's own folders inside them are opened again. Empty runs codezal as the server's user is,
+    /// for tests and for a place where something else is the boundary.
+    pub hidden: Vec<PathBuf>,
 }
 
 impl Default for CodezalConfig {
     fn default() -> Self {
-        CodezalConfig { bin: "codezal".into(), transcript: None }
+        CodezalConfig { bin: "codezal".into(), transcript: None, hidden: vec![] }
     }
 }
 
@@ -575,18 +585,52 @@ impl Codezal {
         // Written at every start, so chats begun before a change of it get it too.
         write_private(&home.join("config.json"), &home_config())?;
         std::fs::create_dir_all(&self.setup.workdir)?;
+        let mut env = vec![("CODEZAL_HOME", home.clone().into_os_string())];
+        let walls = self.walls(&home)?;
+        if let Some(user_home) = walls.as_ref().and_then(|_| moved_home(&self.config.hidden, crate::platform::home().as_deref(), private)) {
+            std::fs::create_dir_all(&user_home)?;
+            env.push(("HOME", user_home.into_os_string()));
+        }
         let link = Link::spawn(Launch {
             bin: &self.config.bin,
             args: &["acp"],
             cwd: &self.setup.workdir,
-            env: &[("CODEZAL_HOME", home.into_os_string())],
+            env: &env,
             transcript: self.config.transcript.as_deref(),
             // The provider's line carries the key; only its shape is recorded.
             hide: Some("providers/set"),
+            walls: walls.as_ref(),
         })?;
-        tracing::info!(pid = link.pid(), "codezal started");
+        tracing::info!(pid = link.pid(), walled = walls.is_some(), "codezal started");
         Ok(link)
     }
+
+    /// What the chat's process is kept from (see the module), or `None` when the server hides nothing. The folders
+    /// opened again are made first, as one made later inside a hidden folder could not be reached.
+    fn walls(&self, codezal_home: &std::path::Path) -> anyhow::Result<Option<crate::walls::Walls>> {
+        if self.config.hidden.is_empty() {
+            return Ok(None);
+        }
+        let private = &self.setup.private_dir;
+        let mut open: Vec<PathBuf> = std::iter::once(&self.setup.workdir).chain(&self.setup.extra_dirs).cloned().collect();
+        open.push(codezal_home.to_path_buf());
+        open.extend(moved_home(&self.config.hidden, crate::platform::home().as_deref(), private));
+        for dir in &open {
+            std::fs::create_dir_all(dir)?;
+        }
+        // The program may be inside a hidden folder (the server installs it in its data); it is run, never changed.
+        let program = crate::walls::program(&self.config.bin).ok_or_else(|| crate::cannot_start(&self.config.bin, std::io::ErrorKind::NotFound.into()))?;
+        let readable = program.parent().map(std::path::Path::to_path_buf).into_iter().collect();
+        Ok(Some(crate::walls::Walls { hidden: self.config.hidden.clone(), open, readable }))
+    }
+}
+
+/// The home a walled process gets in place of `home` when that is inside a hidden folder: one in the chat's private
+/// folder, which the process alone uses.
+fn moved_home(hidden: &[PathBuf], home: Option<&std::path::Path>, private: &std::path::Path) -> Option<PathBuf> {
+    let real = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let home = real(home?);
+    hidden.iter().any(|h| home.starts_with(real(h))).then(|| private.join("home"))
 }
 
 /// What codezal gets with a session besides its folder and servers: the bot's instructions, and the tools it declares
@@ -685,6 +729,15 @@ mod tests {
     fn a_chat_compacts_long_before_a_large_window_fills() {
         let config: Value = serde_json::from_str(&home_config()).unwrap();
         assert_eq!(config, json!({ "compaction": { "limitTokens": 400_000 } }));
+    }
+
+    #[test]
+    fn a_home_inside_the_hidden_data_is_one_of_the_chats_own() {
+        let private = std::path::Path::new("/data/private/c");
+        let hidden = [PathBuf::from("/data")];
+        assert_eq!(moved_home(&hidden, Some("/data".as_ref()), private), Some(private.join("home")), "the container's home");
+        assert_eq!(moved_home(&hidden, Some("/home/me".as_ref()), private), None);
+        assert_eq!(moved_home(&[], Some("/data".as_ref()), private), None);
     }
 
     #[test]

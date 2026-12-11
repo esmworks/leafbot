@@ -15,6 +15,7 @@ pub mod safety;
 pub mod script;
 pub mod sign_in;
 pub mod trouble;
+pub mod walls;
 
 use std::path::PathBuf;
 

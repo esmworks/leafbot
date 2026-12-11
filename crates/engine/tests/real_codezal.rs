@@ -176,10 +176,12 @@ async fn mcp(conn: &mut TcpStream, auth: &str, msg: &Value, seen: &Mutex<Seen>) 
     let _ = conn.write_all(reply("200 OK", body.to_string()).as_bytes()).await;
 }
 
-fn config() -> CodezalConfig {
+/// Codezal as the server runs it: behind walls around the test's folder, where this system has them.
+fn config(dir: &std::path::Path) -> CodezalConfig {
     CodezalConfig {
         bin: std::env::var_os("ORB_CODEZAL_BIN").map(Into::into).unwrap_or_else(|| "codezal".into()),
         transcript: std::env::var_os("ORB_RECORD").map(Into::into),
+        hidden: if engine::walls::SUPPORTED { vec![dir.to_path_buf()] } else { vec![] },
     }
 }
 
@@ -228,7 +230,7 @@ async fn own_endpoint_answers_uses_tools_fails_on_a_bad_key_and_stops() {
     // A key with characters a shell would read as a variable and a command.
     let key = "!mock-$HOME-key";
     let provider = Provider { id: "custom".into(), api_key: key.into(), base_url: Some(format!("http://127.0.0.1:{port}/v1")) };
-    let mut driver = Driver::Codezal(Box::new(Codezal::new(config(), setup(dir.path(), "custom/mock", port), provider)));
+    let mut driver = Driver::Codezal(Box::new(Codezal::new(config(dir.path()), setup(dir.path(), "custom/mock", port), provider)));
 
     let (said, _, end) = turn(&mut driver, "hello one", None).await;
     assert_eq!(end, End::Done);
@@ -275,13 +277,13 @@ async fn the_bots_effort_reaches_the_model() {
     let dir = tempfile::tempdir().unwrap();
     let (port, seen) = serve().await;
     let provider = || Provider { id: "custom".into(), api_key: "k".into(), base_url: Some(format!("http://127.0.0.1:{port}/v1")) };
-    let mut plain = Driver::Codezal(Box::new(Codezal::new(config(), setup(dir.path(), "custom/mock", port), provider())));
+    let mut plain = Driver::Codezal(Box::new(Codezal::new(config(dir.path()), setup(dir.path(), "custom/mock", port), provider())));
     let (_, _, end) = turn(&mut plain, "plain", None).await;
     assert_eq!(end, End::Done);
     plain.close().await;
     let resumed = ChatSetup { effort: Some("medium".into()), resume: true, ..setup(dir.path(), "custom/mock", port) };
     let resumed = ChatSetup { session_id: std::fs::read_to_string(dir.path().join("private/codezal-session")).unwrap().split(' ').next().unwrap().into(), ..resumed };
-    let mut thinking = Driver::Codezal(Box::new(Codezal::new(config(), resumed, provider())));
+    let mut thinking = Driver::Codezal(Box::new(Codezal::new(config(dir.path()), resumed, provider())));
     let (said, _, end) = turn(&mut thinking, "thinking", None).await;
     assert_eq!((said.as_str(), end), ("ok: thinking", End::Done));
     thinking.close().await;
@@ -295,7 +297,7 @@ async fn a_known_provider_takes_the_key_from_memory() {
     let dir = tempfile::tempdir().unwrap();
     let (port, seen) = serve().await;
     let provider = Provider { id: "deepseek".into(), api_key: "ds-test-key".into(), base_url: Some(format!("http://127.0.0.1:{port}/v1")) };
-    let mut driver = Driver::Codezal(Box::new(Codezal::new(config(), setup(dir.path(), "deepseek/deepseek-flash", port), provider)));
+    let mut driver = Driver::Codezal(Box::new(Codezal::new(config(dir.path()), setup(dir.path(), "deepseek/deepseek-flash", port), provider)));
     let (said, _, end) = turn(&mut driver, "hello", None).await;
     println!("deepseek -> {end:?} {said:?}");
     assert_eq!(end, End::Done);
@@ -317,7 +319,7 @@ async fn other_apis_get_the_key_in_their_own_header() {
         let (port, seen) = serve().await;
         let key = format!("{provider}-test-key");
         let provider_ = Provider { id: provider.into(), api_key: key.clone(), base_url: Some(format!("http://127.0.0.1:{port}{base}")) };
-        let mut driver = Driver::Codezal(Box::new(Codezal::new(config(), setup(dir.path(), model, port), provider_)));
+        let mut driver = Driver::Codezal(Box::new(Codezal::new(config(dir.path()), setup(dir.path(), model, port), provider_)));
         let (_, _, end) = turn(&mut driver, "hello", None).await;
         println!("{provider} -> {end:?}");
         assert!(matches!(&end, End::Failed(why) if why.contains("401")), "{provider}: {end:?}");

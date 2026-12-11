@@ -81,6 +81,13 @@ need bubblewrap, which a container's default limits do not let run. The containe
 passes the CLIs no secrets in their environment. On a Linux host without Docker, install bubblewrap and socat instead:
 a Claude chat does not start without them.
 
+A codezal bot runs its tools in its own process, which is kept out of the server's data folder wherever the server
+runs, the image included: Landlock on Linux, which a container's default limits allow, and the system's sandbox on
+macOS. It reads and writes its own folders, its owner's shared folder and its chat's codezal home, and nothing else
+there; in the image, where the home is the data folder, its tools get a home of the chat's own. A codezal chat does
+not start where Landlock is missing (a Linux kernel before 5.13, or one that leaves it out); turn the walls off with
+`LEAFBOT_CODEZAL_SANDBOX=false` only where something else keeps bots from the data.
+
 The image carries Chromium for the bots' own browser, which runs without its own sandbox there
 (`LEAFBOT_BROWSER_SANDBOX=false`) for the same reason, and without `/dev/shm`, which a container keeps small.
 

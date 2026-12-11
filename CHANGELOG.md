@@ -150,6 +150,12 @@ start.
 
 ### Fixed
 
+- A codezal bot no longer reads the server's data folder. Its tools ran as the server's user, so a bot's commands
+  could read the database (every person's chats) and the owner's access key, and with that key reach the whole API.
+  Codezal now runs behind walls the system puts up (Landlock on Linux, the sandbox on macOS): it reads and writes its
+  own folders, its owner's shared folder and its chat's codezal home, and nothing else of the data. Where those walls
+  cannot be put up a codezal chat does not start; `LEAFBOT_CODEZAL_SANDBOX=false` turns them off where something
+  else keeps bots from the data.
 - A file sent in a group chat reaches the bots: it was copied into the bot's own folder, which a group chat's agent
   does not reach, and is now copied into the chat's folder. In a project the bot is told the file's full path, since a
   path relative to its working folder pointed into the project.
