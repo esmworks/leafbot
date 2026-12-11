@@ -117,9 +117,15 @@ async fn the_day_shows_what_waits_what_bots_did_and_how_routines_ran_to_its_pers
     let ada = another_person(&s, dir.path()).await;
     assert_eq!(today(&s, 0, Some(&ada)).await, Today::default());
 
-    // Once the turn ends, the question waits for nobody.
-    asked.abort();
+    // Answered, it no longer waits and counts for the week.
+    assert_eq!(today(&s, start, None).await.week.cards_answered, 0);
+    let answer = json!({ "values": [{ "id": "q1", "values": ["Pazartesi"] }] }).to_string();
+    let (status, body) = s.http("POST", &format!("/api/cards/{}/answer", card.id), Some(&answer), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let day = today(&s, start, None).await;
+    assert!(day.waiting.is_empty());
+    assert_eq!(day.week.cards_answered, 1);
+    asked.await.unwrap().unwrap();
     s.app.hub.end_turn(&chat, &engine::End::Done).await.unwrap();
-    assert!(today(&s, start, None).await.waiting.is_empty());
     s.shutdown().await;
 }

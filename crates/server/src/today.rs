@@ -68,7 +68,11 @@ pub async fn of(app: &App, person: &str, since: i64) -> anyhow::Result<Today> {
 
     let week = week(app, person, since - 6 * 24 * 3600 * 1000).await?;
     let promises = crate::promises::open(app, person).await?;
-    Ok(Today { waiting, bots, runs, failing, cost_usd, week, second: Vec::new(), promises })
+    let open_flags: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM memory_flags WHERE owner = ? AND state = 'open'")
+        .bind(person)
+        .fetch_one(read)
+        .await?;
+    Ok(Today { waiting, bots, runs, failing, cost_usd, week, second: Vec::new(), promises, open_flags: open_flags as u32 })
 }
 
 /// The person's turns that ended, their routines' runs that ended done or failed, and what their turns cost, since
@@ -91,10 +95,23 @@ async fn week(app: &App, person: &str, since: i64) -> anyhow::Result<Week> {
     .fetch_one(read)
     .await?;
     let (cost_usd, _) = crate::usage::person_costs(app, person, since).await?;
+    let count = |sql: &'static str| async move {
+        sqlx::query_scalar::<_, i64>(sql).bind(person).bind(since).fetch_one(read).await.map(|n| n as u32)
+    };
+    let cards_answered = count(
+        "SELECT COUNT(*) FROM cards k JOIN chats c ON c.id = k.chat WHERE c.owner = ? AND k.answered_at >= ? AND k.state = 'answered'",
+    )
+    .await?;
+    let minutes = count("SELECT COUNT(*) FROM meetings WHERE owner = ? AND updated_at >= ? AND status = 'ready'").await?;
+    let mails_received =
+        count("SELECT COUNT(*) FROM bot_mails m JOIN bots b ON b.id = m.bot WHERE b.owner = ? AND m.received_at >= ?").await?;
     Ok(Week {
         turns: turns as u32,
         runs_done: runs.get::<Option<i64>, _>(0).unwrap_or(0) as u32,
         runs_failed: runs.get::<Option<i64>, _>(1).unwrap_or(0) as u32,
         cost_usd,
+        cards_answered,
+        minutes,
+        mails_received,
     })
 }

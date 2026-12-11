@@ -25,6 +25,7 @@
   "today_nothing": "Hôm nay chưa có gì xảy ra.",
   "today_open_bot_chat": "Mở cuộc trò chuyện của bot",
   "today_open_chat": "Mở trong cuộc trò chuyện",
+  "today_open_flags.other": "Các bot của bạn thấy {{count}} điều chúng chưa biết",
   "today_open_routine": "Mở quy trình",
   "today_open_settings": "Mở trong Cài đặt",
   "today_promise_done": "Đã giữ",
@@ -54,6 +55,9 @@
   "today_waiting": "Đang chờ bạn",
   "today_waiting_none": "Không có gì đang chờ bạn.",
   "today_week": "7 ngày qua",
+  "today_week_cards.other": "Đã trả lời {{count}} câu hỏi",
+  "today_week_mails.other": "{{count}} thư gửi các bot của bạn",
+  "today_week_minutes.other": "Đã viết biên bản {{count}} cuộc họp",
   "today_week_runs_done.other": "{{count}} lần chạy quy trình đã hoàn tất",
   "today_week_runs_failed.other": "{{count}} lần chạy quy trình thất bại",
   "today_week_turns.other": "Các bot của bạn đã chạy {{count}} lượt"

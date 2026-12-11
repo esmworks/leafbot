@@ -6737,7 +6737,10 @@
             "turns": 0,
             "runsDone": 0,
             "runsFailed": 0,
-            "costUsd": 0.0
+            "costUsd": 0.0,
+            "cardsAnswered": 0,
+            "minutes": 0,
+            "mailsReceived": 0
           }
         },
         "second": {
@@ -6755,6 +6758,13 @@
           },
           "description": "The person's open promises to others, the soonest due first.",
           "default": []
+        },
+        "openFlags": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many gaps in their knowledge the person's bots flagged and nobody answered yet.",
+          "default": 0
         }
       },
       "description": "`GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may\nkeep another clock), and what waits for them now. Only the person's own chats and routines are counted."
@@ -6810,6 +6820,27 @@
         "costUsd": {
           "type": "number",
           "format": "double"
+        },
+        "cardsAnswered": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Questions and forms of bots the person answered.",
+          "default": 0
+        },
+        "minutes": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Meetings whose minutes were written.",
+          "default": 0
+        },
+        "mailsReceived": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Mails that came to the person's bots' own addresses.",
+          "default": 0
         }
       },
       "required": [

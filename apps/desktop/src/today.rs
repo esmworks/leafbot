@@ -174,6 +174,21 @@ fn day(s: &Host, p: &Pal) -> Vec<El> {
         out.push(section_title(p, "today-promises-title", t!("today_promises")));
         out.push(promises(s, p, d));
     }
+    if d.open_flags > 0 {
+        // What the bots found missing waits on the person as a question does: the answers are in Memory.
+        let line = panels::line("today-flags".into())
+            .role("button")
+            .label(t!("today_open_settings"))
+            .radius(12.0)
+            .hover(p.layer2)
+            .child(text(plural!("today_open_flags", d.open_flags)).color(p.text))
+            .child(spacer())
+            .on_press(|s: &mut Host| {
+                s.open_settings();
+                s.open_tab(crate::panels::Tab::Memory);
+            });
+        out.push(boxed("today-flags-box", p).child(line));
+    }
     out.push(section_title(p, "today-bots-title", t!("today_bots")));
     out.push(bots(s, p, d));
     out.push(section_title(p, "today-runs-title", t!("today_routines")));
@@ -197,6 +212,15 @@ fn week(p: &Pal, d: &Today) -> Option<El> {
     }
     if w.runs_failed > 0 {
         lines.push(("week-runs-failed".into(), plural!("today_week_runs_failed", w.runs_failed), Some(crate::panels::Tab::Routines)));
+    }
+    if w.cards_answered > 0 {
+        lines.push(("week-cards".into(), plural!("today_week_cards", w.cards_answered), None));
+    }
+    if w.minutes > 0 {
+        lines.push(("week-minutes".into(), plural!("today_week_minutes", w.minutes), None));
+    }
+    if w.mails_received > 0 {
+        lines.push(("week-mails".into(), plural!("today_week_mails", w.mails_received), None));
     }
     if w.cost_usd > 0.0 {
         lines.push(("week-cost".into(), t!("today_spent", cost = crate::usage::dollars(w.cost_usd)), Some(crate::panels::Tab::Usage)));

@@ -3426,6 +3426,9 @@ pub struct Today {
     /// The person's open promises to others, the soonest due first.
     #[serde(default)]
     pub promises: Vec<Promise>,
+    /// How many gaps in their knowledge the person's bots flagged and nobody answered yet.
+    #[serde(default)]
+    pub open_flags: u32,
 }
 
 /// A step of a bot that its owner allowed and that waits for another manager's yes (`GET /api/second-yes`).
@@ -3739,6 +3742,15 @@ pub struct Week {
     pub runs_done: u32,
     pub runs_failed: u32,
     pub cost_usd: f64,
+    /// Questions and forms of bots the person answered.
+    #[serde(default)]
+    pub cards_answered: u32,
+    /// Meetings whose minutes were written.
+    #[serde(default)]
+    pub minutes: u32,
+    /// Mails that came to the person's bots' own addresses.
+    #[serde(default)]
+    pub mails_received: u32,
 }
 
 /// `GET /api/search?q=…&limit=…`: messages holding every word looked for, best match first, from the chats the

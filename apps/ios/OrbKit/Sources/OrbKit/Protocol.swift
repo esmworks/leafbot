@@ -4455,8 +4455,10 @@ public struct Today: Codable, Sendable, Equatable {
     public var second: [SecondYes]?
     /// The person's open promises to others, the soonest due first.
     public var promises: [Promise]?
+    /// How many gaps in their knowledge the person's bots flagged and nobody answered yet.
+    public var openFlags: UInt32?
 
-    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil, costUsd: Double? = nil, week: Week? = nil, second: [SecondYes]? = nil, promises: [Promise]? = nil) {
+    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil, costUsd: Double? = nil, week: Week? = nil, second: [SecondYes]? = nil, promises: [Promise]? = nil, openFlags: UInt32? = nil) {
         self.waiting = waiting
         self.bots = bots
         self.runs = runs
@@ -4465,6 +4467,7 @@ public struct Today: Codable, Sendable, Equatable {
         self.week = week
         self.second = second
         self.promises = promises
+        self.openFlags = openFlags
     }
 }
 
@@ -4490,12 +4493,21 @@ public struct Week: Codable, Sendable, Equatable {
     public var runsDone: UInt32
     public var runsFailed: UInt32
     public var costUsd: Double
+    /// Questions and forms of bots the person answered.
+    public var cardsAnswered: UInt32?
+    /// Meetings whose minutes were written.
+    public var minutes: UInt32?
+    /// Mails that came to the person's bots' own addresses.
+    public var mailsReceived: UInt32?
 
-    public init(turns: UInt32, runsDone: UInt32, runsFailed: UInt32, costUsd: Double) {
+    public init(turns: UInt32, runsDone: UInt32, runsFailed: UInt32, costUsd: Double, cardsAnswered: UInt32? = nil, minutes: UInt32? = nil, mailsReceived: UInt32? = nil) {
         self.turns = turns
         self.runsDone = runsDone
         self.runsFailed = runsFailed
         self.costUsd = costUsd
+        self.cardsAnswered = cardsAnswered
+        self.minutes = minutes
+        self.mailsReceived = mailsReceived
     }
 }
 

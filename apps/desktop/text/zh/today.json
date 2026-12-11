@@ -25,6 +25,7 @@
   "today_nothing": "今天还没有发生任何事。",
   "today_open_bot_chat": "打开机器人的会话",
   "today_open_chat": "在聊天中打开",
+  "today_open_flags.other": "你的机器人发现 {{count}} 件它们不知道的事",
   "today_open_routine": "打开例程",
   "today_open_settings": "在设置中打开",
   "today_promise_done": "已兑现",
@@ -54,6 +55,9 @@
   "today_waiting": "等待你处理",
   "today_waiting_none": "没有等你处理的事项。",
   "today_week": "最近 7 天",
+  "today_week_cards.other": "已回答 {{count}} 个问题",
+  "today_week_mails.other": "你的机器人收到 {{count}} 封邮件",
+  "today_week_minutes.other": "已写好 {{count}} 场会议的纪要",
   "today_week_runs_done.other": "{{count}} 次例程运行已完成",
   "today_week_runs_failed.other": "{{count}} 次例程运行失败",
   "today_week_turns.other": "你的机器人运行了 {{count}} 轮"

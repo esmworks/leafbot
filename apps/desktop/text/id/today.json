@@ -25,6 +25,7 @@
   "today_nothing": "Belum ada kejadian hari ini.",
   "today_open_bot_chat": "Buka obrolan bot",
   "today_open_chat": "Buka di obrolan",
+  "today_open_flags.other": "Bot Anda menemukan {{count}} hal yang tidak mereka ketahui",
   "today_open_routine": "Buka rutin",
   "today_open_settings": "Buka di Pengaturan",
   "today_promise_done": "Ditepati",
@@ -54,6 +55,9 @@
   "today_waiting": "Menunggu Anda",
   "today_waiting_none": "Tidak ada yang menunggu Anda.",
   "today_week": "7 hari terakhir",
+  "today_week_cards.other": "{{count}} pertanyaan dijawab",
+  "today_week_mails.other": "{{count}} surel ke bot Anda",
+  "today_week_minutes.other": "Notulen {{count}} rapat ditulis",
   "today_week_runs_done.other": "{{count}} eksekusi rutin selesai",
   "today_week_runs_failed.other": "{{count}} eksekusi rutin gagal",
   "today_week_turns.other": "Bot Anda berjalan {{count}} kali"
