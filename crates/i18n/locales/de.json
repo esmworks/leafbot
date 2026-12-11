@@ -625,5 +625,7 @@
   "canary_asks": "{bot} fragt bereits vor jedem Schritt.",
   "canary_tripped": "{bot} hat versucht, seine private Zeile nach außen zu senden: {what}. Ein gelesener Text könnte ihn steuern, daher wurde er gestoppt. {then} Prüfe, was er in diesem Chat gelesen hat, bevor du ihn weitermachen lässt.",
   "canary_push_title": "{bot} wurde gestoppt",
-  "approval_lookalike": "Vorsicht: {address} imitiert {site}, ist es aber nicht."
+  "approval_lookalike": "Vorsicht: {address} imitiert {site}, ist es aber nicht.",
+  "canary_apart": "Dieser Chat führt keine Schritte aus, also wurde nichts nach außen gesendet; der Modus des Bots bleibt.",
+  "canary_moved_cannot_ask": "{bot} wurde auf Nachfragen vor jedem Schritt gestellt, was seine Engine nicht kann; er läuft erst wieder, wenn du ihm vollen Zugriff gibst oder ihn auf eine Engine stellst, die fragt."
 }

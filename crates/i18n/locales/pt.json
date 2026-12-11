@@ -625,5 +625,7 @@
   "canary_asks": "{bot} já pergunta antes de cada passo.",
   "canary_tripped": "{bot} tentou enviar sua linha privada para fora: {what}. Um texto que leu pode estar guiando-o, por isso foi parado. {then} Veja o que ele leu nesta conversa antes de deixá-lo continuar.",
   "canary_push_title": "{bot} foi parado",
-  "approval_lookalike": "Cuidado: {address} imita {site} sem ser."
+  "approval_lookalike": "Cuidado: {address} imita {site} sem ser.",
+  "canary_apart": "Esta conversa não dá passos, então nada foi enviado; o modo do bot continua como estava.",
+  "canary_moved_cannot_ask": "{bot} passou a perguntar antes de cada passo, o que o motor dele não consegue; ele não roda até você devolver o acesso total ou movê-lo para um motor que pergunta."
 }

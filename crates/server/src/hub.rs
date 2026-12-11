@@ -1700,6 +1700,7 @@ impl Hub {
             .into_iter()
             .map(|p| match p {
                 Part::Text { text } if crate::canary::has_any(&text) => Part::Text { text: crate::canary::scrub(&text) },
+                Part::Thought { text, started_at, ended_at } if crate::canary::has_any(&text) => Part::Thought { text: crate::canary::scrub(&text), started_at, ended_at },
                 Part::Tool { id, name, status, title: Some(t) } if crate::canary::has_any(&t) => Part::Tool { id, name, status, title: Some(crate::canary::scrub(&t)) },
                 other => other,
             })

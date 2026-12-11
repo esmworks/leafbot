@@ -625,5 +625,7 @@
   "canary_asks": "{bot} 本来就在每一步前询问。",
   "canary_tripped": "{bot} 试图把它的私密行发送出去：{what}。它读到的文本可能在操控它，因此已被停止。{then} 在让它继续之前，请查看它在此对话中读了什么。",
   "canary_push_title": "{bot} 已被停止",
-  "approval_lookalike": "注意：{address} 冒充 {site}，但并不是它。"
+  "approval_lookalike": "注意：{address} 冒充 {site}，但并不是它。",
+  "canary_apart": "此对话不执行步骤，因此没有发送任何内容；机器人的模式保持不变。",
+  "canary_moved_cannot_ask": "{bot} 已设为每一步前询问，而它的引擎做不到；在你恢复它的完全访问或把它移到会询问的引擎之前，它不会运行。"
 }
