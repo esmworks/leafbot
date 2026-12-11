@@ -96,6 +96,31 @@ pub fn tools(local: bool) -> Vec<Tool> {
             input_schema: json!({ "type": "object", "properties": {} }),
         },
         Tool {
+            name: "browser_steps",
+            description: "Take several steps on the page in one call when you know them all ahead (fill a form, then \
+                          send it): each is a browser tool's name without browser_ and its arguments, taken in order. \
+                          It stops at the first step that fails and says which. Only the page after the last step is \
+                          returned, which saves reading every page between.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "tool": { "type": "string", "enum": SEQUENCE_TOOLS },
+                                "args": { "type": "object", "description": "What that tool takes." }
+                            },
+                            "required": ["tool"]
+                        }
+                    }
+                },
+                "required": ["steps"]
+            }),
+        },
+        Tool {
             name: "browser_evaluate",
             description: "Run JavaScript on the page and get the value of its last expression back as JSON, for what the \
                           page's words and elements do not give (adding up a table, a computed style, data the page \
@@ -322,6 +347,30 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
             .await
         }
         "browser_screenshot" => screenshot(app, caller).await.map(|(said, _)| said),
+        "browser_steps" => {
+            let steps = args.get("steps").and_then(Value::as_array).context("steps is needed")?;
+            anyhow::ensure!(!steps.is_empty() && steps.len() <= 20, "Give between 1 and 20 steps.");
+            let mut last = String::new();
+            for (i, step) in steps.iter().enumerate() {
+                let tool = step.get("tool").and_then(Value::as_str).unwrap_or_default();
+                if !SEQUENCE_TOOLS.contains(&tool) {
+                    bail!("Step {} names {tool:?}, which is not one of: {}.", i + 1, SEQUENCE_TOOLS.join(", "));
+                }
+                let given = step.get("args").cloned().unwrap_or_else(|| json!({}));
+                match Box::pin(run(app, caller, &format!("browser_{tool}"), &numbers_read(&given))).await {
+                    Ok(page) => last = page,
+                    Err(e) => {
+                        let done = match i {
+                            0 => String::new(),
+                            1 => " Step 1 was taken.".to_owned(),
+                            _ => format!(" Steps 1 to {i} were taken."),
+                        };
+                        bail!("Step {} ({tool}) failed: {e:#}.{done} Read the page with browser_read before going on.", i + 1);
+                    }
+                }
+            }
+            Ok(format!("All {} steps were taken. The page after the last one:\n\n{last}", steps.len()))
+        }
         "browser_evaluate" => {
             let script = args["script"].as_str().context("script is needed")?;
             anyhow::ensure!(script.len() <= 20_000, "The script is longer than 20000 characters.");
@@ -484,6 +533,9 @@ async fn site_notes(app: &App, caller: &Caller, site: Option<&str>) -> Option<St
     let lines: Vec<String> = notes.iter().map(|n| format!("- {} (note {})", n.text, n.id)).collect();
     Some(format!("Your notes that name {site}, from earlier visits:\n{}", lines.join("\n")))
 }
+
+/// The steps `browser_steps` takes: those that act on the page in front of the bot.
+const SEQUENCE_TOOLS: [&str; 8] = ["click", "type", "press", "hover", "scroll", "wait", "drag", "back"];
 
 /// The words of an element to find it by, for a tool that takes a number.
 pub(crate) fn target_schema() -> Value {

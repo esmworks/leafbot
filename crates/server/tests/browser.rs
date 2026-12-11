@@ -716,6 +716,15 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     let (failed, many) = call(&s, &key, "browser_click", json!({ "target": "sav" })).await;
     assert!(failed && many.contains("More than one element") && many.contains("Save draft"), "{many}");
 
+    // Several steps go in one call, and only the page after the last comes back; the first that fails stops it.
+    call(&s, &key, "browser_open", json!({ "url": format!("{base}/words") })).await;
+    let (failed, after) = call(&s, &key, "browser_steps", json!({ "steps": [
+        { "tool": "click", "args": { "target": "Save draft" } }, { "tool": "click", "args": { "target": "Save" } } ] })).await;
+    assert!(!failed && after.starts_with("All 2 steps were taken") && after.contains("Pressed save"), "{after}");
+    let (failed, stopped) = call(&s, &key, "browser_steps", json!({ "steps": [
+        { "tool": "click", "args": { "target": "Save" } }, { "tool": "click", "args": { "target": "Nowhere" } } ] })).await;
+    assert!(failed && stopped.contains("Step 2 (click) failed") && stopped.contains("Step 1 was taken"), "{stopped}");
+
     // A drag the page runs itself is dropped where asked, and one made of pointer moves follows the mouse.
     call(&s, &key, "browser_open", json!({ "url": format!("{base}/drag") })).await;
     let (failed, dropped) = call(&s, &key, "browser_drag", json!({ "target": "Card", "to_target": "Done column" })).await;
