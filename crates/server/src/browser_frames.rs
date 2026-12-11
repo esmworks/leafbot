@@ -9,7 +9,8 @@
 //! bot words the person never sees. A frame that asks whether a person is there is left out: passing it is the
 //! browser's own work (`browser_check`) or the person's, never the bot's.
 
-use crate::browser::Session;
+use crate::browser::{Session, gone, text_of};
+use anyhow::{Context, bail};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -26,8 +27,60 @@ pub(crate) struct Frame {
     pub id: String,
     /// Where its document is, as the browser said when the page was read.
     pub url: String,
-    /// Where its top left corner is in the tab's window, so what is inside is pressed at its place there.
-    pub offset: (f64, f64),
+    /// The way in from the tab's document, outermost first: each frame's element in the document around it. Where it
+    /// is in the window is found along it again for each press, since a scroll moves it.
+    pub way: Vec<Hop>,
+}
+
+/// One step of the way into a frame: frame `frame`'s element in the document of frame `parent`, which runs in
+/// `session` (none: with the tab).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Hop {
+    pub session: Option<String>,
+    pub parent: String,
+    pub frame: String,
+}
+
+impl Session {
+    /// [`Session::evaluate`] in `frame`'s document, in the server's own world there; none is the tab's own document.
+    /// A handle it gives is kept as the frame's, so calls on it go there (see [`Session::call`]).
+    pub(crate) async fn evaluate_in(&mut self, frame: Option<&Frame>, params: Value) -> anyhow::Result<Value> {
+        let Some(frame) = frame else { return self.evaluate(params).await };
+        let session = frame.session.clone();
+        // The same name in the same document gives the same world, so nothing of it is kept here.
+        let made = self.call_in(session.as_deref(), "Page.createIsolatedWorld", json!({ "frameId": frame.id, "worldName": "orb" })).await?;
+        let world = made.get("executionContextId").and_then(Value::as_i64).context("The frame gave no world for the server's scripts.")?;
+        let mut params = params;
+        if let Some(o) = params.as_object_mut() {
+            o.insert("contextId".to_owned(), json!(world));
+        }
+        let r = self.call_in(session.as_deref(), "Runtime.evaluate", params).await?;
+        if let Some(object) = r.pointer("/result/objectId").and_then(Value::as_str) {
+            self.objects.insert(object.to_owned(), frame.clone());
+        }
+        Ok(r)
+    }
+
+    /// [`Session::evaluate`] where element `n` of the last read is: in its frame, or in the tab's own document. A
+    /// frame gone since tells the element as gone.
+    pub(crate) async fn evaluate_at(&mut self, n: u64, params: Value) -> anyhow::Result<Value> {
+        let frame = self.placed.get(&n).cloned();
+        let done = self.evaluate_in(frame.as_ref(), params).await;
+        if frame.is_some() { done.with_context(|| gone(n)) } else { done }
+    }
+
+    /// [`Session::eval`] in `frame`'s document; none is the tab's own.
+    pub(crate) async fn eval_in(&mut self, frame: Option<&Frame>, expression: &str) -> anyhow::Result<String> {
+        let r = self.evaluate_in(frame, json!({ "expression": expression, "returnByValue": true, "awaitPromise": true })).await?;
+        text_of(&r)
+    }
+
+    /// [`Session::eval`] where element `n` of the last read is (see [`Session::evaluate_at`]).
+    pub(crate) async fn eval_at(&mut self, n: u64, expression: &str) -> anyhow::Result<String> {
+        let frame = self.placed.get(&n).cloned();
+        let done = self.eval_in(frame.as_ref(), expression).await;
+        if frame.is_some() { done.with_context(|| gone(n)) } else { done }
+    }
 }
 
 /// The session of a frame the browser runs apart, and whether the frames inside it are asked for too.
@@ -71,9 +124,74 @@ pub(crate) fn note(s: &mut Session, event: &Value) -> bool {
     }
 }
 
-/// Where element `n` of the last read is in the tab's window, against where its own document has it.
-pub(crate) fn offset(s: &Session, n: u64) -> (f64, f64) {
-    s.placed.get(&n).map(|f| f.offset).unwrap_or((0.0, 0.0))
+/// Where point `at` of element `n`'s own document is in the tab's window, found along the way into its frame just
+/// before the press: each frame's element is brought into view in the document around it where the point is out of
+/// sight there, and something of that document lying over the frame at the point fails the press, named.
+pub(crate) async fn to_window(s: &mut Session, n: u64, at: (f64, f64)) -> anyhow::Result<(f64, f64)> {
+    let Some(frame) = s.placed.get(&n).cloned() else { return Ok(at) };
+    let mut at = at;
+    for hop in frame.way.iter().rev() {
+        let v = through(s, hop, at).await.with_context(|| gone(n))?;
+        if let Some(cover) = v.get("cover").and_then(Value::as_str) {
+            bail!("{}", crate::browser_press::covered(n, cover));
+        }
+        at = v.get("x").and_then(Value::as_f64).zip(v.get("y").and_then(Value::as_f64)).with_context(|| gone(n))?;
+    }
+    Ok(at)
+}
+
+/// Runs `function` on frame `hop.frame`'s element in the server's own world of the document around it, with `args`.
+async fn on_owner(s: &mut Session, hop: &Hop, function: &str, args: Value) -> anyhow::Result<Value> {
+    let session = hop.session.as_deref();
+    let owner = s.call_in(session, "DOM.getFrameOwner", json!({ "frameId": hop.frame })).await?;
+    let node = owner.get("backendNodeId").and_then(Value::as_i64).context("The frame has no element.")?;
+    let made = s.call_in(session, "Page.createIsolatedWorld", json!({ "frameId": hop.parent, "worldName": "orb" })).await?;
+    let world = made.get("executionContextId").and_then(Value::as_i64).context("The frame gave no world.")?;
+    let resolved = s.call_in(session, "DOM.resolveNode", json!({ "backendNodeId": node, "executionContextId": world })).await?;
+    let object = resolved.pointer("/object/objectId").and_then(Value::as_str).context("The frame's element is gone.")?.to_owned();
+    let r = s.call_in(session, "Runtime.callFunctionOn", json!({ "objectId": object, "returnByValue": true, "functionDeclaration": function, "arguments": args })).await;
+    let _ = s.call_in(session, "Runtime.releaseObject", json!({ "objectId": object })).await;
+    Ok(r?.pointer("/result/value").cloned().unwrap_or(Value::Null))
+}
+
+/// Point `at` of the frame's document as a point of the document around it (see [`to_window`]).
+async fn through(s: &mut Session, hop: &Hop, at: (f64, f64)) -> anyhow::Result<Value> {
+    on_owner(s, hop, THROUGH, json!([{ "value": at.0 }, { "value": at.1 }])).await
+}
+
+/// Run on a frame's element with a point of the frame's document: the point in this document, the frame brought into
+/// view first where it is not; or `{ cover }`, naming the outermost part of this document over the frame there.
+const THROUGH: &str = "function (x, y) {
+    const inside = () => { const r = this.getBoundingClientRect(); const s = getComputedStyle(this);
+        return [r.left + this.clientLeft + (parseFloat(s.paddingLeft) || 0) + x, r.top + this.clientTop + (parseFloat(s.paddingTop) || 0) + y]; };
+    let [px, py] = inside();
+    if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) {
+        scrollBy({ left: px - innerWidth / 2, top: py - innerHeight / 2, behavior: 'instant' });
+        [px, py] = inside();
+    }
+    let hit = document.elementFromPoint(px, py);
+    while (hit && hit.shadowRoot) { const inner = hit.shadowRoot.elementFromPoint(px, py); if (!inner || inner === hit) break; hit = inner; }
+    if (hit === this) return { x: px, y: py };
+    if (!hit) return { cover: 'the edge of the window' };
+    let outer = hit;
+    while (outer.parentElement && !outer.parentElement.contains(this)) outer = outer.parentElement;
+    const words = (outer.getAttribute('aria-label') || outer.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+    return { cover: outer.tagName.toLowerCase() + (words ? ' \"' + words + '\"' : '') };
+}";
+
+/// The origins (scheme, host and port) of the frames elements `numbers` of the last read are in, each once; the
+/// page's own elements give none.
+pub(crate) fn origins(s: &Session, numbers: impl IntoIterator<Item = u64>) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for n in numbers {
+        if let Some(f) = s.placed.get(&n) {
+            let origin = url::Url::parse(&f.url).map(|u| u.origin().ascii_serialization()).unwrap_or_else(|_| f.url.clone());
+            if !out.contains(&origin) {
+                out.push(origin);
+            }
+        }
+    }
+    out
 }
 
 /// The frames whose elements the last read numbered, each once.
@@ -150,10 +268,10 @@ pub(crate) async fn shown(s: &mut Session) -> Vec<Frame> {
     }
     let Some(top) = top else { return vec![] };
     let mut out: Vec<Frame> = vec![];
-    let mut around: Vec<(String, Option<String>, (f64, f64))> = vec![(top, None, (0.0, 0.0))];
+    let mut around: Vec<(String, Option<String>, Vec<Hop>)> = vec![(top, None, vec![])];
     for _ in 0..DEPTH_MAX {
         let mut inner = vec![];
-        for (parent, parent_session, at) in &around {
+        for (parent, parent_session, way) in &around {
             let children: Vec<(Option<String>, String, String)> =
                 all.iter().filter(|f| f.parent.as_deref() == Some(parent.as_str())).map(|f| (f.session.clone(), f.id.clone(), f.url.clone())).collect();
             for (session, id, url) in children {
@@ -163,9 +281,14 @@ pub(crate) async fn shown(s: &mut Session) -> Vec<Frame> {
                 if !readable(&url) {
                     continue;
                 }
-                let Some((x, y)) = in_sight(s, parent_session.as_deref(), parent, &id).await else { continue };
-                let frame = Frame { session, id, url, offset: (at.0 + x, at.1 + y) };
-                inner.push((frame.id.clone(), frame.session.clone(), frame.offset));
+                let hop = Hop { session: parent_session.clone(), parent: parent.clone(), frame: id.clone() };
+                if on_owner(s, &hop, IN_SIGHT, json!([])).await.ok().is_none_or(|v| v != Value::Bool(true)) {
+                    continue;
+                }
+                let mut way = way.clone();
+                way.push(hop);
+                let frame = Frame { session, id, url, way };
+                inner.push((frame.id.clone(), frame.session.clone(), frame.way.clone()));
                 out.push(frame);
             }
         }
@@ -174,32 +297,16 @@ pub(crate) async fn shown(s: &mut Session) -> Vec<Frame> {
     out
 }
 
-/// Where the inside of frame `id`'s element begins in the document around it (`parent`, run in `session`); none
-/// when a person cannot see it: hidden, see-through, or with no room.
-async fn in_sight(s: &mut Session, session: Option<&str>, parent: &str, id: &str) -> Option<(f64, f64)> {
-    let owner = s.call_in(session, "DOM.getFrameOwner", json!({ "frameId": id })).await.ok()?;
-    let node = owner.get("backendNodeId")?.as_i64()?;
-    let made = s.call_in(session, "Page.createIsolatedWorld", json!({ "frameId": parent, "worldName": "orb" })).await.ok()?;
-    let world = made.get("executionContextId")?.as_i64()?;
-    let resolved = s.call_in(session, "DOM.resolveNode", json!({ "backendNodeId": node, "executionContextId": world })).await.ok()?;
-    let object = resolved.pointer("/object/objectId")?.as_str()?.to_owned();
-    let r = s.call_in(session, "Runtime.callFunctionOn", json!({ "objectId": object, "returnByValue": true, "functionDeclaration": IN_SIGHT })).await;
-    let _ = s.call_in(session, "Runtime.releaseObject", json!({ "objectId": object })).await;
-    let v = r.ok()?.pointer("/result/value").cloned()?;
-    Some((v.get(0)?.as_f64()?, v.get(1)?.as_f64()?))
-}
-
-/// A frame's element in sight gives where its inside begins (past its border and padding); one hidden gives null.
+/// Run on a frame's element: whether a person can see it, neither hidden nor see-through and with room.
 const IN_SIGHT: &str = "function () {
     const r = this.getBoundingClientRect();
-    if (!this.isConnected || r.width < 2 || r.height < 2) return null;
+    if (!this.isConnected || r.width < 2 || r.height < 2) return false;
     for (let e = this; e && e.nodeType === 1; e = e.parentElement || (e.getRootNode && e.getRootNode().host) || null) {
-        if (e.hidden || e.inert || e.getAttribute('aria-hidden') === 'true') return null;
+        if (e.hidden || e.inert || e.getAttribute('aria-hidden') === 'true') return false;
         const s = getComputedStyle(e);
-        if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || s.contentVisibility === 'hidden') return null;
+        if (s.display === 'none' || s.visibility === 'hidden' || s.visibility === 'collapse' || s.opacity === '0' || s.contentVisibility === 'hidden') return false;
     }
-    const s = getComputedStyle(this);
-    return [r.left + this.clientLeft + (parseFloat(s.paddingLeft) || 0), r.top + this.clientTop + (parseFloat(s.paddingTop) || 0)];
+    return true;
 }";
 
 /// Whether a frame at `url` is read: a web page or a document the page wrote itself, and not a check whether a

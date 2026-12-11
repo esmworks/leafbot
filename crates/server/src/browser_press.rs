@@ -27,10 +27,12 @@ pub(crate) async fn aim(s: &mut Session, n: u64) -> anyhow::Result<Option<(f64, 
     if let Some(cover) = at.get("cover").and_then(Value::as_str) {
         bail!("{}", covered(n, cover));
     }
-    // An element inside a frame is pressed at its place in the tab's window.
-    let (dx, dy) = crate::browser_frames::offset(s, n);
+    // An element inside a frame is pressed at its place in the tab's window, as it is now.
     let coordinate = |key: &str| at.get(key).and_then(Value::as_f64);
-    Ok(coordinate("x").zip(coordinate("y")).map(|(x, y)| (x + dx, y + dy)))
+    match coordinate("x").zip(coordinate("y")) {
+        Some(point) => Ok(Some(crate::browser_frames::to_window(s, n, point).await?)),
+        None => Ok(None),
+    }
 }
 
 /// Presses element `n` at `at`, where [`aim`] found it. A press that reached something else did nothing; it is aimed
@@ -120,7 +122,7 @@ async fn press(s: &mut Session, x: f64, y: f64, how: How) -> anyhow::Result<()> 
     Ok(())
 }
 
-fn covered(n: u64, cover: &str) -> String {
+pub(crate) fn covered(n: u64, cover: &str) -> String {
     format!(
         "Nothing was clicked: element {n} is covered by {cover}, which would get the click. Close or move what covers \
          it (a chat box, a banner, a menu), or scroll, then call browser_read for the current numbers."

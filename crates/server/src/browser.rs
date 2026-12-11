@@ -516,57 +516,12 @@ impl Session {
         bail!("The page's world for the server's scripts could not be had.")
     }
 
-    /// [`Session::evaluate`] in `frame`'s document, in the server's own world there; none is the tab's own document.
-    /// A handle it gives is kept as the frame's, so calls on it go there (see [`Session::call`]).
-    pub(crate) async fn evaluate_in(&mut self, frame: Option<&crate::browser_frames::Frame>, params: Value) -> anyhow::Result<Value> {
-        let Some(frame) = frame else { return self.evaluate(params).await };
-        let session = frame.session.clone();
-        // The same name in the same document gives the same world, so nothing of it is kept here.
-        let made = self.call_in(session.as_deref(), "Page.createIsolatedWorld", json!({ "frameId": frame.id, "worldName": "orb" })).await?;
-        let world = made.get("executionContextId").and_then(Value::as_i64).context("The frame gave no world for the server's scripts.")?;
-        let mut params = params;
-        if let Some(o) = params.as_object_mut() {
-            o.insert("contextId".to_owned(), json!(world));
-        }
-        let r = self.call_in(session.as_deref(), "Runtime.evaluate", params).await?;
-        if let Some(object) = r.pointer("/result/objectId").and_then(Value::as_str) {
-            self.objects.insert(object.to_owned(), frame.clone());
-        }
-        Ok(r)
-    }
-
-    /// [`Session::evaluate`] where element `n` of the last read is: in its frame, or in the tab's own document. A
-    /// frame gone since tells the element as gone.
-    pub(crate) async fn evaluate_at(&mut self, n: u64, params: Value) -> anyhow::Result<Value> {
-        let frame = self.placed.get(&n).cloned();
-        let done = self.evaluate_in(frame.as_ref(), params).await;
-        if frame.is_some() { done.with_context(|| gone(n)) } else { done }
-    }
-
     /// Runs `expression` in the page and gives what it returns as text.
     pub(crate) async fn eval(&mut self, expression: &str) -> anyhow::Result<String> {
-        self.eval_in(None, expression).await
+        let r = self.evaluate(json!({ "expression": expression, "returnByValue": true, "awaitPromise": true })).await?;
+        text_of(&r)
     }
 
-    /// [`Session::eval`] where element `n` of the last read is (see [`Session::evaluate_at`]).
-    pub(crate) async fn eval_at(&mut self, n: u64, expression: &str) -> anyhow::Result<String> {
-        let frame = self.placed.get(&n).cloned();
-        let done = self.eval_in(frame.as_ref(), expression).await;
-        if frame.is_some() { done.with_context(|| gone(n)) } else { done }
-    }
-
-    /// [`Session::eval`] in `frame`'s document; none is the tab's own.
-    pub(crate) async fn eval_in(&mut self, frame: Option<&crate::browser_frames::Frame>, expression: &str) -> anyhow::Result<String> {
-        let r = self.evaluate_in(frame, json!({ "expression": expression, "returnByValue": true, "awaitPromise": true })).await?;
-        if let Some(e) = r.get("exceptionDetails") {
-            bail!("The page script failed: {}", e.pointer("/exception/description").and_then(Value::as_str).or(e.get("text").and_then(Value::as_str)).unwrap_or("error"));
-        }
-        Ok(match r.pointer("/result/value").unwrap_or(&Value::Null) {
-            Value::String(s) => s.clone(),
-            Value::Null => String::new(),
-            other => other.to_string(),
-        })
-    }
 
     /// Reads whatever the page has sent for `span`.
     pub(crate) async fn pump(&mut self, span: Duration) -> anyhow::Result<()> {
@@ -933,6 +888,8 @@ pub(crate) async fn with_page<T>(app: &App, bot: &str, work: impl AsyncFnOnce(&m
     }
     let Some(session) = slot.session.as_mut() else { bail!("The browser did not start.") };
     session.last_used = Instant::now();
+    // A handle lasts the step it was taken in.
+    session.objects.clear();
     // The sign-ins the bot's profile shares come in before the step, and what the step signed in to goes out after.
     if let Err(e) = crate::browser_sync::sync(app, bot, session).await {
         tracing::warn!(bot, "the browser's sign-ins could not be brought into step: {e:#}");
@@ -973,6 +930,18 @@ pub(crate) use crate::browser_tools::{gone, locate, prepare_field};
 
 /// What turns down a site's optional cookies when its notice asks; the computer's Chrome runs it as an extension.
 const CONSENT: &str = include_str!("../computer-image/rootfs/opt/orb/consent/consent.js");
+
+/// What a `Runtime.evaluate` gave, as text; a script that threw fails.
+pub(crate) fn text_of(r: &Value) -> anyhow::Result<String> {
+    if let Some(e) = r.get("exceptionDetails") {
+        bail!("The page script failed: {}", e.pointer("/exception/description").and_then(Value::as_str).or(e.get("text").and_then(Value::as_str)).unwrap_or("error"));
+    }
+    Ok(match r.pointer("/result/value").unwrap_or(&Value::Null) {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    })
+}
 
 /// A script that runs in the page with `find(n)` at hand: the element the last read gave that number. It is a
 /// function of its own, since what a script declares at the top level stays for the next.

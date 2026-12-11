@@ -310,8 +310,10 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
                 let ready = match n {
                     Some(n) => prepare_field(s, n, &text).await?,
                     None => {
-                        let focused = s.eval(FOCUSED_EDITABLE).await?;
-                        if focused != "true" {
+                        // A field in focus inside a frame leaves the frame's element in focus in the page.
+                        let focused = s.eval(FOCUSED_EDITABLE).await? == "true"
+                            || crate::browser_frames::eval_everywhere(s, &format!("document.hasFocus() && {FOCUSED_EDITABLE}")).await?.iter().skip(1).any(|v| v == "true");
+                        if !focused {
                             bail!("Nothing on the page takes typing now; give the field's number as n.");
                         }
                         true
@@ -475,9 +477,11 @@ pub(crate) async fn locate(s: &mut Session, n: u64) -> anyhow::Result<Option<(f6
         bail!("{}", gone(n));
     }
     let at: Value = serde_json::from_str(&found)?;
-    let (dx, dy) = crate::browser_frames::offset(s, n);
     let coordinate = |key: &str| at.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-    Ok((at.get("empty") != Some(&Value::Bool(true))).then(|| (coordinate("x") + dx, coordinate("y") + dy)))
+    if at.get("empty") == Some(&Value::Bool(true)) {
+        return Ok(None);
+    }
+    Ok(Some(crate::browser_frames::to_window(s, n, (coordinate("x"), coordinate("y"))).await?))
 }
 
 /// Gets field `n` ready to be written in: in view, focused, what it holds selected. A select is set to the option

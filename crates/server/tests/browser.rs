@@ -228,7 +228,7 @@ async fn site() -> String {
             "/framed",
             get(|| async {
                 Html(
-                    r#"<html><head><title>Framed</title></head><body><h1>Checkout</h1>
+                    r#"<html><head><title>Framed</title></head><body><h1>Checkout</h1><div style="height:2500px">Scroll down to pay</div>
                        <iframe id="pay" style="width:420px;height:220px;border:4px solid #ccc;padding:6px"></iframe>
                        <iframe src="/own-frame" style="width:300px;height:120px"></iframe>
                        <iframe src="/hidden-frame" style="width:300px;height:120px;visibility:hidden"></iframe>
@@ -243,6 +243,16 @@ async fn site() -> String {
                     r#"<html><body><p>Pay frame words</p><input autocomplete="cc-number" aria-label="Card number">
                        <input id="zip" aria-label="Postal code"><button onclick="document.getElementById('said').textContent = 'Card checked ' + document.getElementById('zip').value">Check card</button>
                        <p id="said"></p></body></html>"#,
+                )
+            }),
+        )
+        .route(
+            "/covered-frame",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Covered</title></head><body><div style="position:relative;width:320px;height:140px">
+                       <iframe src="/own-frame" style="width:300px;height:120px;border:0"></iframe>
+                       <div style="position:absolute;left:0;top:0;width:320px;height:140px;background:#fff">Chat with us</div></div></body></html>"#,
                 )
             }),
         )
@@ -547,6 +557,12 @@ async fn the_bot_works_the_frames_a_person_sees_on_a_page_whatever_their_site() 
     let (failed, page) = call(&s, &key, "browser_click", json!({ "target": "Confirm" })).await;
     assert!(!failed, "{page}");
     assert!(page.contains("Confirmed"), "the press landed in the page's own frame: {page}");
+
+    // Something of the page lying over a frame takes the press: nothing is pressed, and the bot is told what.
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/covered-frame") })).await;
+    assert!(!failed, "{page}");
+    let (failed, said) = call(&s, &key, "browser_click", json!({ "n": number_of(&page, "Confirm") })).await;
+    assert!(failed && said.contains("covered by div \"Chat with us\""), "{said}");
     s.shutdown().await;
 }
 

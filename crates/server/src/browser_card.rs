@@ -235,6 +235,18 @@ async fn field(s: &mut Session, n: u64, part: &str) -> anyhow::Result<(String, F
     Ok((handle, info))
 }
 
+/// The origin of the frames the card's fields are in, none when they are all of the page itself. A card goes into the
+/// frames of one site only: a payment provider splits its fields over frames of its own, and a field of another
+/// site's frame beside them (an advert, a widget) is no part of that form.
+fn one_provider(s: &Session, given: &[(&str, u64)]) -> anyhow::Result<Option<String>> {
+    let origins = crate::browser_frames::origins(s, given.iter().map(|(_, n)| *n));
+    match origins.as_slice() {
+        [] => Ok(None),
+        [one] => Ok(Some(one.clone())),
+        many => bail!("The card's fields are in frames of different sites ({}), so nothing was filled; give the fields of one form.", many.join(", ")),
+    }
+}
+
 /// A card's expiry written as its field asks: in the form its placeholder shows (`MM/YY`, `MM / YYYY`, `MMYY`, an
 /// example such as `12/25`), else by the length the field takes (4 `MMYY`, 6 `MMYYYY`, 7 or more `MM/YYYY`).
 fn expiry_text(placeholder: &str, max_length: i64, mm: &str, yyyy: &str) -> String {
@@ -331,6 +343,7 @@ async fn fill(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String
         for (part, n) in &given {
             field(s, *n, part).await?;
         }
+        one_provider(s, &given)?;
         anyhow::Ok(())
     })
     .await?;
@@ -356,6 +369,7 @@ async fn fill(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String
         if let Some(cvc) = &secret.cvc {
             s.hide.push((cvc.clone(), CARD_HIDDEN));
         }
+        let provider = one_provider(s, &given)?;
         for (part, n) in &given {
             let (handle, info) = field(s, *n, part).await?;
             if info.tag == "SELECT" {
@@ -377,7 +391,8 @@ async fn fill(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String
             type_into_provider(s, &handle, &value, &site).await?;
         }
         let parts: Vec<&str> = given.iter().map(|(p, _)| *p).collect();
-        finish(s, false, format!("Filled {} on {site}: {}. Ask the person before you pay or place the order.", name_of(&c), parts.join(", "))).await
+        let inside = provider.map(|p| format!(" (in a frame of {})", crate::browser_frames::site(&p))).unwrap_or_default();
+        finish(s, false, format!("Filled {} on {site}{inside}: {}. Ask the person before you pay or place the order.", name_of(&c), parts.join(", "))).await
     })
     .await?;
     payment_cards::used(app, &c.id).await;
