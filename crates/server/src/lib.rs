@@ -126,6 +126,7 @@ mod slack;
 mod slack_text;
 mod hook_signature;
 pub mod routine_feed;
+pub mod access_log;
 mod chatapp_tools;
 mod teams;
 pub mod instructions_doc;

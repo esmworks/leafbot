@@ -5374,6 +5374,81 @@
       },
       "description": "The address a calendar app subscribes to, to show the person's coming routine runs: the path on the server, its\nsecret in it standing for the person. None until made."
     },
+    "AccessChanges": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccessChange"
+          }
+        },
+        "more": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "changes",
+        "more"
+      ],
+      "description": "A page of [`AccessChange`]s, newest first; `more` when older ones follow (ask with `before` = the last id)."
+    },
+    "AccessChange": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "at": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Milliseconds since the epoch."
+        },
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The person who made it; none for the server itself."
+        },
+        "actorName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "description": "What changed, as `bot.access`, `bot.sharing`, `person.role`, `person.removed`, `person.invited`,\n`invite.revoked`, `person.limits`, `settings.changed`, `connection.added`, `connection.deleted`."
+        },
+        "target": {
+          "type": "string",
+          "description": "The id of what it changed."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What it is called, when it has a name."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "action",
+        "target"
+      ],
+      "description": "One change to who may do what on the server (`GET /api/access-log`, for its managers): who made it, when, on\nwhat, and the names of the fields it changed, never their values."
+    },
     "FollowUps": {
       "type": "object",
       "properties": {

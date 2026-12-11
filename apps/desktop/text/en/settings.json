@@ -217,5 +217,21 @@
   "settings_memory_review_hint": "After this many of your turns in a chat, the bot goes over what was said and updates the notes it wrote. Notes you wrote or pinned are never changed.",
   "settings_memory_review_off": "Off",
   "settings_memory_review_every": "Every {{n}} turns",
-  "settings_note_ended": "ended, no longer given or found"
+  "settings_note_ended": "ended, no longer given or found",
+  "settings_access_title": "Access changes",
+  "settings_access_hint": "Who changed who may do what, and when. Only the names of the changed fields are kept, never their values.",
+  "settings_access_none": "Nothing has changed yet.",
+  "settings_access_older": "Show older",
+  "settings_access_server": "The server",
+  "settings_access_bot_access": "A bot's access",
+  "settings_access_bot_sharing": "A bot's sharing",
+  "settings_access_person_role": "A person's role",
+  "settings_access_person_removed": "A person removed",
+  "settings_access_person_invited": "A person invited",
+  "settings_access_invite_revoked": "An invite taken back",
+  "settings_access_person_limits": "A person's limits",
+  "settings_access_settings": "The server's settings",
+  "settings_access_connection_added": "A connection added",
+  "settings_access_connection_deleted": "A connection removed",
+  "settings_access_other": "A change"
 }

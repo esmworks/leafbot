@@ -1811,6 +1811,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();
     generator.subschema_for::<RoutineFeed>();
+    generator.subschema_for::<AccessChanges>();
     generator.subschema_for::<FollowUps>();
     generator.subschema_for::<Thread>();
     generator.subschema_for::<Threads>();
@@ -2762,6 +2763,36 @@ pub struct ResultPlace {
 #[serde(rename_all = "camelCase")]
 pub struct RoutineFeed {
     pub path: Option<String>,
+}
+
+/// One change to who may do what on the server (`GET /api/access-log`, for its managers): who made it, when, on
+/// what, and the names of the fields it changed, never their values.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessChange {
+    pub id: i64,
+    /// Milliseconds since the epoch.
+    pub at: i64,
+    /// The person who made it; none for the server itself.
+    pub actor: Option<String>,
+    pub actor_name: Option<String>,
+    /// What changed, as `bot.access`, `bot.sharing`, `person.role`, `person.removed`, `person.invited`,
+    /// `invite.revoked`, `person.limits`, `settings.changed`, `connection.added`, `connection.deleted`.
+    pub action: String,
+    /// The id of what it changed.
+    pub target: String,
+    /// What it is called, when it has a name.
+    pub name: Option<String>,
+    #[serde(default)]
+    pub fields: Vec<String>,
+}
+
+/// A page of [`AccessChange`]s, newest first; `more` when older ones follow (ask with `before` = the last id).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessChanges {
+    pub changes: Vec<AccessChange>,
+    pub more: bool,
 }
 
 /// Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is

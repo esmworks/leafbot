@@ -166,6 +166,8 @@ pub struct Settings {
     pub tab: Tab,
     /// The address a calendar app reads the coming routine runs from; None until loaded.
     pub routine_feed: Option<protocol::RoutineFeed>,
+    /// The changes to who may do what, for a manager of the server; None until read (or for one who may not).
+    pub access_changes: Option<protocol::AccessChanges>,
     /// Bringing a backup of the earlier Leaf Bot app over.
     pub import: crate::leafbot_import::Import,
     /// The person's name, picture and what they tell their bots.
@@ -357,6 +359,8 @@ pub enum Loaded {
     Webhook(protocol::Routine),
     /// The routine calendar's address, made, renewed or taken away.
     RoutineFeed(protocol::RoutineFeed),
+    /// Changes to who may do what; added after those shown when `true` (older ones asked for).
+    AccessChanges(protocol::AccessChanges, bool),
     /// A routine's saved versions, the newest first.
     Versions(String, Vec<protocol::RoutineVersion>),
     RoutineGone(String),
@@ -588,6 +592,13 @@ impl Host {
             Loaded::RoutineSaved(r) => self.routine_saved(r),
             Loaded::Webhook(r) => self.webhook_changed(r),
             Loaded::RoutineFeed(feed) => self.settings.routine_feed = Some(feed),
+            Loaded::AccessChanges(page, older) => match (&mut self.settings.access_changes, older) {
+                (Some(shown), true) => {
+                    shown.changes.extend(page.changes);
+                    shown.more = page.more;
+                }
+                _ => self.settings.access_changes = Some(page),
+            },
             Loaded::Versions(id, list) => self.versions_loaded(id, list),
             Loaded::RoutineGone(id) => self.routine_gone(id),
             Loaded::Skills(bot, list) => self.skills_loaded(bot, list),
@@ -781,6 +792,13 @@ impl Host {
         self.load_usage();
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::RoutineFeed(api.routine_feed().await?)) });
+        self.load_access_changes(None);
+    }
+
+    /// Read quietly: only the server's managers may, and the others have nothing to be told.
+    pub(crate) fn load_access_changes(&self, before: Option<i64>) {
+        let api = self.api.clone();
+        self.spawn(async move { api.access_changes(before).await.ok().map(|page| Incoming::Panel(Loaded::AccessChanges(page, before.is_some()))) });
     }
 
     /// A new address for the routine calendar (the old one stops working), or none.

@@ -77,6 +77,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/trials", get(routine_trials).post(start_routine_trial))
         .route("/api/routines/{routine}/waiting", post(answer_routine))
         .route("/api/routines/{routine}/webhook", post(new_routine_webhook).delete(drop_routine_webhook))
+        .route("/api/access-log", get(access_log))
         .route("/api/routine-feed", get(routine_feed).post(new_routine_feed).delete(drop_routine_feed))
         .route("/api/meetings", get(list_meetings).post(new_meeting))
         .route("/api/meetings/{id}", get(get_meeting).delete(delete_meeting))
@@ -639,6 +640,28 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
         for chat in app.hub.bot_chats(&bot).await? {
             app.runners.stop(&chat).await;
         }
+    }
+    let access: Vec<String> = [
+        ("approval", change.approval.is_some()),
+        ("allowRules", change.allow_rules.is_some()),
+        ("askRules", change.ask_rules.is_some()),
+        ("projectDir", change.project_dir.is_some()),
+        ("lockedDirs", change.locked_dirs.is_some()),
+        ("manager", change.manager.is_some()),
+        ("reportsTo", change.reports_to.is_some()),
+        ("reviewer", change.reviewer.is_some()),
+        ("account", change.account.is_some()),
+        ("backupAccounts", change.backup_accounts.is_some()),
+        ("browserProfile", change.browser_profile.is_some()),
+        ("archived", change.archived.is_some()),
+    ]
+    .into_iter()
+    .filter(|(_, changed)| *changed)
+    .map(|(f, _)| f.to_owned())
+    .collect();
+    if !access.is_empty() {
+        let who = protocol::Person { id: me.id.clone(), name: me.name.clone() };
+        crate::access_log::record(app, Some(&who), "bot.access", &bot, Some(&updated.name), &access).await;
     }
     if restarts || change.name.is_some() || paused.is_some() {
         for chat in app.hub.bot_chats(&bot).await? {
@@ -2163,7 +2186,10 @@ async fn edit_server_settings(
     if !is_manager(&caller) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
     }
-    Ok(Json(crate::usage::edit_settings(&app, edit).await?))
+    let fields = crate::access_log::fields_of(&edit);
+    let saved = crate::usage::edit_settings(&app, edit).await?;
+    crate::access_log::record(&app, Some(&who_is(&caller.person)), "settings.changed", "settings", None, &fields).await;
+    Ok(Json(saved))
 }
 
 /// A bot's limits are for its owner, and for the server's owner and admins, who answer for what it spends.
@@ -2319,7 +2345,11 @@ async fn set_person_limits(
     if !is_manager(&caller) {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
     }
-    Ok(Json(crate::usage::set_person(&app, &person, limits).await?))
+    let fields = crate::access_log::fields_of(&limits);
+    let saved = crate::usage::set_person(&app, &person, limits).await?;
+    let name = app.hub.person(&person).await.ok().flatten().map(|p| p.name);
+    crate::access_log::record(&app, Some(&who_is(&caller.person)), "person.limits", &person, name.as_deref(), &fields).await;
+    Ok(Json(saved))
 }
 
 #[derive(serde::Deserialize)]
@@ -2359,7 +2389,28 @@ async fn set_bot_shares(
             None => shares.push((person, share.level)),
         }
     }
-    Ok(Json(app.hub.set_shares(&bot, &shares).await?))
+    let updated = app.hub.set_shares(&bot, &shares).await?;
+    let fields: Vec<String> = shares.iter().map(|(p, level)| format!("{}:{}", if p == "*" { "everyone" } else { p }, serde_json::to_value(level).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default())).collect();
+    crate::access_log::record(&app, Some(&who_is(&me)), "bot.sharing", &bot, Some(&updated.name), &fields).await;
+    Ok(Json(updated))
+}
+
+fn who_is(me: &Person) -> protocol::Person {
+    protocol::Person { id: me.id.clone(), name: me.name.clone() }
+}
+
+/// The record of changes to who may do what, for the server's managers.
+async fn access_log(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, axum::extract::Query(q): axum::extract::Query<BeforeQuery>) -> Result<Json<protocol::AccessChanges>, Failure> {
+    if !is_manager(&caller) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
+    }
+    Ok(Json(crate::access_log::list(&app, q.before).await?))
+}
+
+#[derive(serde::Deserialize)]
+struct BeforeQuery {
+    #[serde(default)]
+    before: Option<i64>,
 }
 
 async fn list_people(State(app): State<AppState>) -> Result<Json<Vec<protocol::PersonInfo>>, Failure> {
@@ -2415,11 +2466,14 @@ async fn new_invite(
     b: Body<protocol::account::NewInvite>,
 ) -> Result<(StatusCode, Json<protocol::account::HostInviteMade>), Failure> {
     let lang = headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()).map(|v| if v.trim_start().starts_with("tr") { "tr" } else { "en" });
-    Ok((StatusCode::CREATED, Json(crate::hosted::invite(&app, &caller, &body(b)?, lang).await?)))
+    let made = crate::hosted::invite(&app, &caller, &body(b)?, lang).await?;
+    crate::access_log::record(&app, Some(&who_is(&caller.person)), "person.invited", "invite", None, &[]).await;
+    Ok((StatusCode::CREATED, Json(made)))
 }
 
 async fn revoke_invite(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(invite): Path<String>) -> Result<StatusCode, Failure> {
     crate::hosted::revoke_invite(&app, &caller, &invite).await?;
+    crate::access_log::record(&app, Some(&who_is(&caller.person)), "invite.revoked", &invite, None, &[]).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -2429,12 +2483,18 @@ async fn set_member_role(
     Path(person): Path<String>,
     b: Body<protocol::account::EditMember>,
 ) -> Result<StatusCode, Failure> {
-    crate::hosted::set_role(&app, &caller, &person, &body(b)?).await?;
+    let edit = body(b)?;
+    crate::hosted::set_role(&app, &caller, &person, &edit).await?;
+    let name = app.hub.person(&person).await.ok().flatten().map(|p| p.name);
+    let role = serde_json::to_value(edit.role).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+    crate::access_log::record(&app, Some(&who_is(&caller.person)), "person.role", &person, name.as_deref(), &[format!("role:{role}")]).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn remove_member(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, Path(person): Path<String>) -> Result<StatusCode, Failure> {
+    let name = app.hub.person(&person).await.ok().flatten().map(|p| p.name);
     crate::hosted::remove(&app, &caller, &person).await?;
+    crate::access_log::record(&app, Some(&who_is(&caller.person)), "person.removed", &person, name.as_deref(), &[]).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -2453,7 +2513,9 @@ async fn new_connection(
     axum::Extension(me): axum::Extension<Person>,
     b: Body<protocol::NewConnection>,
 ) -> Result<Json<protocol::Connection>, Failure> {
-    Ok(Json(crate::connections::create(&app, &me, body(b)?).await?))
+    let made = crate::connections::create(&app, &me, body(b)?).await?;
+    crate::access_log::record(&app, Some(&who_is(&me)), "connection.added", &made.id, Some(&made.name), &[]).await;
+    Ok(Json(made))
 }
 
 async fn edit_connection(
@@ -2467,6 +2529,7 @@ async fn edit_connection(
 
 async fn delete_connection(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
     crate::connections::delete(&app, &me, &id).await?;
+    crate::access_log::record(&app, Some(&who_is(&me)), "connection.deleted", &id, None, &[]).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

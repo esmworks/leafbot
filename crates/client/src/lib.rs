@@ -819,6 +819,15 @@ impl Api {
         self.call(self.http.post(self.url(&format!("/api/routines/{routine}/runs/{run}/retry")))).await
     }
 
+    /// Changes to who may do what on the server, newest first; for its managers.
+    pub async fn access_changes(&self, before: Option<i64>) -> anyhow::Result<protocol::AccessChanges> {
+        let path = match before {
+            Some(id) => format!("/api/access-log?before={id}"),
+            None => "/api/access-log".to_owned(),
+        };
+        self.call(self.http.get(self.url(&path))).await
+    }
+
     /// The address a calendar app subscribes to for the person's coming routine runs.
     pub async fn routine_feed(&self) -> anyhow::Result<protocol::RoutineFeed> {
         self.call(self.http.get(self.url("/api/routine-feed"))).await

@@ -217,5 +217,21 @@
   "settings_memory_review_hint": "Bir sohbette bu kadar turunun ardından bot konuşulanlara bakıp yazdığı notları günceller. Senin yazdığın ya da sabitlediğin notlar asla değişmez.",
   "settings_memory_review_off": "Kapalı",
   "settings_memory_review_every": "Her {{n}} turda bir",
-  "settings_note_ended": "süresi doldu, artık verilmiyor ve bulunmuyor"
+  "settings_note_ended": "süresi doldu, artık verilmiyor ve bulunmuyor",
+  "settings_access_title": "Erişim değişiklikleri",
+  "settings_access_hint": "Kimin neye erişebileceğini kim, ne zaman değiştirdi. Yalnızca değişen alanların adları tutulur, değerleri asla.",
+  "settings_access_none": "Henüz bir şey değişmedi.",
+  "settings_access_older": "Eskileri göster",
+  "settings_access_server": "Sunucu",
+  "settings_access_bot_access": "Botun erişimi",
+  "settings_access_bot_sharing": "Botun paylaşımı",
+  "settings_access_person_role": "Bir kişinin rolü",
+  "settings_access_person_removed": "Bir kişi çıkarıldı",
+  "settings_access_person_invited": "Bir kişi davet edildi",
+  "settings_access_invite_revoked": "Bir davet geri alındı",
+  "settings_access_person_limits": "Bir kişinin sınırları",
+  "settings_access_settings": "Sunucu ayarları",
+  "settings_access_connection_added": "Bir bağlantı eklendi",
+  "settings_access_connection_deleted": "Bir bağlantı kaldırıldı",
+  "settings_access_other": "Bir değişiklik"
 }

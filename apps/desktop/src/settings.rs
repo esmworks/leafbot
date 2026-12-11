@@ -794,13 +794,61 @@ fn people(s: &Host, p: &Pal) -> Vec<El> {
                 .flatten()
         })
         .collect();
-    vec![
+    let mut out = vec![
         card(p, "people", None, Some(t!("settings_people_hint").into()), rows),
         panels::faint(
             p,
             t!("settings_people_invite"),
         ),
-    ]
+    ];
+    out.extend(access_changes(s, p));
+    out
+}
+
+/// Who changed who may do what, newest first: for the server's managers, who alone are given it.
+fn access_changes(s: &Host, p: &Pal) -> Option<El> {
+    let page = s.settings.access_changes.as_ref()?;
+    let mut rows: Vec<El> = page
+        .changes
+        .iter()
+        .map(|c| {
+            let what = access_words(&c.action);
+            let label = match &c.name {
+                Some(name) => format!("{what}: {name}"),
+                None => what.to_owned(),
+            };
+            let who = c.actor_name.clone().unwrap_or_else(|| t!("settings_access_server").to_owned());
+            let mut hint = format!("{who} · {}", crate::routine::when_words(c.at));
+            if !c.fields.is_empty() {
+                hint.push_str(&format!(" · {}", c.fields.join(", ")));
+            }
+            item(p, &format!("access-{}", c.id), None, label, Some(hint), vec![])
+        })
+        .collect();
+    if rows.is_empty() {
+        rows.push(empty(p, "access-none", t!("settings_access_none")));
+    }
+    if let Some(last) = page.changes.last().filter(|_| page.more) {
+        let before = last.id;
+        rows.push(crate::routine_settings::small_button(p, "access-older", t!("settings_access_older"), &shell::HISTORY, true).on_press(move |s: &mut Host| s.load_access_changes(Some(before))));
+    }
+    Some(card(p, "access-log", Some(t!("settings_access_title")), Some(t!("settings_access_hint").into()), rows))
+}
+
+fn access_words(action: &str) -> &'static str {
+    match action {
+        "bot.access" => t!("settings_access_bot_access"),
+        "bot.sharing" => t!("settings_access_bot_sharing"),
+        "person.role" => t!("settings_access_person_role"),
+        "person.removed" => t!("settings_access_person_removed"),
+        "person.invited" => t!("settings_access_person_invited"),
+        "invite.revoked" => t!("settings_access_invite_revoked"),
+        "person.limits" => t!("settings_access_person_limits"),
+        "settings.changed" => t!("settings_access_settings"),
+        "connection.added" => t!("settings_access_connection_added"),
+        "connection.deleted" => t!("settings_access_connection_deleted"),
+        _ => t!("settings_access_other"),
+    }
 }
 
 /// The servers this app can open, with this computer's first; the open one is marked and the others open with a

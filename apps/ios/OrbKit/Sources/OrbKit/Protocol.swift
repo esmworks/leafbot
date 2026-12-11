@@ -3629,6 +3629,47 @@ public struct RoutineFeed: Codable, Sendable, Equatable {
     }
 }
 
+/// A page of [`AccessChange`]s, newest first; `more` when older ones follow (ask with `before` = the last id).
+public struct AccessChanges: Codable, Sendable, Equatable {
+    public var changes: [AccessChange]
+    public var more: Bool
+
+    public init(changes: [AccessChange], more: Bool) {
+        self.changes = changes
+        self.more = more
+    }
+}
+
+/// One change to who may do what on the server (`GET /api/access-log`, for its managers): who made it, when, on
+/// what, and the names of the fields it changed, never their values.
+public struct AccessChange: Codable, Sendable, Equatable {
+    public var id: Int64
+    /// Milliseconds since the epoch.
+    public var at: Int64
+    /// The person who made it; none for the server itself.
+    public var actor: String?
+    public var actorName: String?
+    /// What changed, as `bot.access`, `bot.sharing`, `person.role`, `person.removed`, `person.invited`,
+    /// `invite.revoked`, `person.limits`, `settings.changed`, `connection.added`, `connection.deleted`.
+    public var action: String
+    /// The id of what it changed.
+    public var target: String
+    /// What it is called, when it has a name.
+    public var name: String?
+    public var fields: [String]?
+
+    public init(id: Int64, at: Int64, actor: String? = nil, actorName: String? = nil, action: String, target: String, name: String? = nil, fields: [String]? = nil) {
+        self.id = id
+        self.at = at
+        self.actor = actor
+        self.actorName = actorName
+        self.action = action
+        self.target = target
+        self.name = name
+        self.fields = fields
+    }
+}
+
 /// `GET /api/bots/{bot}/followups`: the bot's open follow-ups, the soonest first.
 public struct FollowUps: Codable, Sendable, Equatable {
     public var followUps: [FollowUp]

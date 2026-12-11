@@ -137,3 +137,30 @@ async fn the_owner_keeps_folders_as_they_are_and_only_the_owner_sees_them() {
     assert!(serde_json::from_str::<protocol::Bot>(&body).unwrap().locked_dirs.is_empty());
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn changes_to_who_may_do_what_are_kept_for_the_managers_without_their_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    ada(&s, dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (status, body) = patch(&s, &bot, json!({ "lockedDirs": ["/srv/vendor"], "approval": "ask", "description": "not access" }), None).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = s.http("PUT", &format!("/api/bots/{bot}/shares"), Some(&json!({ "shares": [{ "person": "p-ada", "level": "talk" }] }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+
+    let (status, body) = s.http("GET", "/api/access-log", None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let log: protocol::AccessChanges = serde_json::from_str(&body).unwrap();
+    let actions: Vec<&str> = log.changes.iter().map(|c| c.action.as_str()).collect();
+    assert_eq!(actions, ["bot.sharing", "bot.access"], "newest first");
+    assert_eq!(log.changes[0].fields, ["p-ada:talk"]);
+    assert_eq!(log.changes[1].fields, ["approval", "lockedDirs"], "the names of what changed");
+    assert!(!body.contains("/srv/vendor"), "never a value: {body}");
+    assert!(log.changes.iter().all(|c| c.target == bot && c.actor.is_some()));
+
+    let (status, body) = s.http("GET", "/api/access-log", None, &[("Authorization", ADA)]).await;
+    assert_eq!(status, 403, "a member does not read it: {body}");
+    s.shutdown().await;
+}
