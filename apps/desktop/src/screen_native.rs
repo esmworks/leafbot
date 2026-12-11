@@ -31,6 +31,8 @@ pub struct Window {
     pub frame: Frame,
     /// The app's name, as the system lists it.
     pub app: String,
+    /// One of this app's own windows: framed whole, as its elements would be asked of the app the layer is in.
+    pub own: bool,
 }
 
 /// The longest text read out of an element.
@@ -64,6 +66,7 @@ mod other {
     pub fn may_read(_: bool) -> bool {
         false
     }
+    pub fn open_up(_: i32) {}
     pub fn element_at(_: i32, _: f64, _: f64) -> Option<Element> {
         None
     }
@@ -76,6 +79,9 @@ mod other {
         }
         pub fn is_window(&self) -> bool {
             true
+        }
+        pub fn role(&self) -> Option<String> {
+            None
         }
         pub fn text(&self) -> String {
             String::new()
@@ -168,6 +174,7 @@ mod mac {
         fn AXUIElementCopyElementAtPosition(app: Ref, x: f32, y: f32, out: *mut Ref) -> i32;
         fn AXUIElementCopyAttributeValue(el: Ref, attribute: Ref, out: *mut Ref) -> i32;
         fn AXUIElementSetMessagingTimeout(el: Ref, seconds: f32) -> i32;
+        fn AXUIElementSetAttributeValue(el: Ref, attribute: Ref, value: Ref) -> i32;
         fn AXValueGetTypeID() -> usize;
         fn AXValueGetValue(value: Ref, kind: u32, out: *mut c_void) -> u8;
     }
@@ -265,8 +272,8 @@ mod mac {
         read.map_err(|e| e.to_string())
     }
 
-    /// The other apps' windows on screen, the frontmost first. The app's own windows, the menu bar, the Dock and
-    /// other layers above ordinary windows are left out.
+    /// The apps' windows on screen, the frontmost first, this app's own marked. The menu bar, the Dock and other
+    /// layers above ordinary windows, the layer the person picks on among them, are left out.
     pub fn windows() -> Vec<Window> {
         let me = std::process::id() as i32;
         // SAFETY: the list is owned and released by `Owned`; each entry and value is read with its documented type.
@@ -283,7 +290,7 @@ mod mac {
                 let (Some(pid), Some(layer)) = (number(CFDictionaryGetValue(d, kCGWindowOwnerPID)), number(CFDictionaryGetValue(d, kCGWindowLayer))) else {
                     continue;
                 };
-                if pid == me || layer != 0 {
+                if layer != 0 {
                     continue;
                 }
                 let bounds = CFDictionaryGetValue(d, kCGWindowBounds);
@@ -296,7 +303,7 @@ mod mac {
                     continue;
                 }
                 let app = rust_string(CFDictionaryGetValue(d, kCGWindowOwnerName)).unwrap_or_default();
-                out.push(Window { pid, frame, app });
+                out.push(Window { pid, frame, app, own: pid == me });
             }
         }
         out
@@ -320,6 +327,19 @@ mod mac {
                 &raw const kCFTypeDictionaryValueCallBacks,
             ));
             AXIsProcessTrustedWithOptions(options.as_ref().map_or(std::ptr::null(), |o| o.0)) != 0
+        }
+    }
+
+    /// Asks app `pid` to show its elements to the accessibility API. Apps built on Chromium (browsers, Slack, VS Code
+    /// and other Electron apps) keep their pages' elements to themselves until asked, and the whole page is then one
+    /// element; once asked they build them, which takes a moment. Other apps ignore it.
+    pub fn open_up(pid: i32) {
+        let key = cf_string("AXManualAccessibility");
+        // SAFETY: the app element is owned and released by `Owned`; the value is the shared true constant.
+        unsafe {
+            let Some(app) = Owned::new(AXUIElementCreateApplication(pid)) else { return };
+            AXUIElementSetMessagingTimeout(app.0, AX_WAIT);
+            AXUIElementSetAttributeValue(app.0, key.0, kCFBooleanTrue);
         }
     }
 
@@ -385,7 +405,7 @@ mod mac {
             Some(Element(p))
         }
 
-        fn role(&self) -> Option<String> {
+        pub fn role(&self) -> Option<String> {
             self.words("AXRole")
         }
 

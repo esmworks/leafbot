@@ -23,6 +23,6 @@
   "screen_ask_tray": "Ekrandakini sor… (⌥⇧Boşluk)",
   "screen_ask_with_picture": "görüntü",
   "screen_ask_with_words": "metin",
-  "screen_pick_hint": "Sormak istediğiniz yere tıklayın · alan için sürükleyin · ↑ ↓ çerçeveyi büyütür, küçültür · Esc kapatır",
-  "screen_pick_hint_windows": "Bir pencereye tıklayın ya da alan için sürükleyin · öğe seçmek için Erişilebilirlik izni verin · Esc kapatır"
+  "screen_pick_hint": "Tıklayarak seçin · sürükleyerek alan seçin · ↑ ↓ büyüt, küçült · Esc",
+  "screen_pick_hint_windows": "Pencereye tıklayın ya da alan için sürükleyin · öğeler için Erişilebilirlik izni gerekli · Esc"
 }

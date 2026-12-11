@@ -18,8 +18,16 @@ use std::sync::Arc;
 
 /// Smaller than this, an element is a word or a mark inside something the person means: the frame goes to what holds
 /// it.
-const MIN_W: f64 = 80.0;
-const MIN_H: f64 = 22.0;
+const MIN_W: f64 = 100.0;
+const MIN_H: f64 = 26.0;
+/// Larger than this share of its window, what holds an element is the page or a pane around it, not the thing the
+/// person points at: the frame stays below it unless ↑ widens it.
+const BIG: f64 = 0.55;
+/// Roles that are a part of something rather than the thing: a line of text, a picture, an element with no role.
+const PARTS: [&str; 3] = ["AXStaticText", "AXImage", "AXUnknown"];
+/// After this long, in seconds, what is under the pointer is looked for again: an app asked to show its elements
+/// (`native::open_up`) has built them by then.
+const LOOK_AGAIN: f64 = 0.5;
 /// The most steps taken up from the element under the pointer.
 const CLIMB_MAX: usize = 12;
 /// How often the element under the pointer is looked for while it moves, in seconds: each look asks another app.
@@ -64,6 +72,7 @@ pub struct Pick {
     widen: usize,
     drag: Option<((f32, f32), (f32, f32))>,
     opened_at: Option<f64>,
+    looked_again: bool,
     open: bool,
 }
 
@@ -107,7 +116,7 @@ fn set_open(open: bool) {
 }
 
 /// Covers the display in `shot` (or `display`, without a picture) for the person to pick on.
-pub fn begin(display: Frame, shot: Option<Arc<image::RgbaImage>>) {
+pub fn begin(display: Frame, shot: Option<Arc<image::RgbaImage>>, windows: Vec<Window>) {
     let target = rune::displays()
         .into_iter()
         .find(|d| {
@@ -116,7 +125,6 @@ pub fn begin(display: Frame, shot: Option<Arc<image::RgbaImage>>) {
         })
         .and_then(|d| d.id)
         .map_or(DisplayTarget::UnderPointer, DisplayTarget::Id);
-    let windows = native::windows();
     let readable = native::may_read(false);
     set_open(true);
     with_handle(|h| {
@@ -155,6 +163,7 @@ impl Pick {
             widen: 0,
             drag: None,
             opened_at: None,
+            looked_again: false,
             open: false,
         }
     }
@@ -195,11 +204,11 @@ impl Pick {
             return;
         };
         let whole = Target { frame: window.frame, pid: Some(window.pid), app: Some(window.app.clone()), element: None };
-        if !self.readable {
+        if !self.readable || window.own {
             self.hover = Some(whole);
             return;
         }
-        let Some((frame, steps)) = climb(window.pid, x, y, self.widen) else {
+        let Some((frame, steps)) = climb(window.pid, x, y, self.widen, window.frame) else {
             self.hover = Some(whole);
             return;
         };
@@ -242,24 +251,45 @@ impl Pick {
     }
 }
 
-/// The element of app `pid` at the point, taken up past what is too small to mean anything and then `widen` steps
-/// more, short of the window: its frame, and how many steps up it is.
-fn climb(pid: i32, x: f64, y: f64, widen: usize) -> Option<(Frame, usize)> {
+/// The element of app `pid` at the point, taken up to the thing the person points at, and then `widen` steps more:
+/// its frame, and how many steps up it is. A line of text, a picture or anything too small to mean much goes to what
+/// holds it, but not to a holder that fills most of the `window`; each step of `widen` goes to the next holder that
+/// is larger, short of the window.
+fn climb(pid: i32, x: f64, y: f64, widen: usize, window: Frame) -> Option<(Frame, usize)> {
+    let area = |f: Frame| f.w * f.h;
+    let big = area(window) * BIG;
     let mut el = native::element_at(pid, x, y)?;
     let mut frame = el.frame()?;
     let mut steps = 0;
-    while steps < CLIMB_MAX && (frame.w < MIN_W || frame.h < MIN_H) && !el.is_window() {
-        let Some(up) = el.parent() else { break };
-        let Some(f) = up.frame() else { break };
-        (el, frame, steps) = (up, f, steps + 1);
-    }
-    for _ in 0..widen {
-        if el.is_window() || steps >= CLIMB_MAX {
+    while steps < CLIMB_MAX && !el.is_window() {
+        let small = frame.w < MIN_W || frame.h < MIN_H;
+        let part = el.role().is_some_and(|r| PARTS.contains(&r.as_str()));
+        if !small && !part {
             break;
         }
         let Some(up) = el.parent() else { break };
         let Some(f) = up.frame() else { break };
+        if !small && area(f) > big {
+            break;
+        }
         (el, frame, steps) = (up, f, steps + 1);
+    }
+    for _ in 0..widen {
+        let mut next = None;
+        let (mut at, mut n) = (el.parent(), steps + 1);
+        while let Some(up) = at {
+            if up.is_window() || n > CLIMB_MAX {
+                break;
+            }
+            let Some(f) = up.frame() else { break };
+            if area(f) > area(frame) + 1.0 {
+                next = Some((up, f, n));
+                break;
+            }
+            (at, n) = (up.parent(), n + 1);
+        }
+        let Some(found) = next else { break };
+        (el, frame, steps) = found;
     }
     Some((frame, steps))
 }
@@ -330,6 +360,14 @@ fn poll(st: &mut Pick, now: f64, tx: &mut Tx) -> bool {
         return true;
     }
     tx.wake_at(opened + OPEN_MAX);
+    if !st.looked_again {
+        if now - opened >= LOOK_AGAIN {
+            st.looked_again = true;
+            st.moved = true;
+        } else {
+            tx.wake_at(opened + LOOK_AGAIN);
+        }
+    }
     if !st.moved || st.drag.is_some() {
         return false;
     }
@@ -402,21 +440,20 @@ fn outline(st: &Pick, key: &str, f: Frame, label: Option<String>) -> El {
     out
 }
 
-fn hint(st: &Pick) -> El {
+/// A short line beside the pointer saying what a press does.
+fn hint(st: &Pick) -> Option<El> {
+    let (x, y) = st.pointer?;
     let words = if st.readable { t!("screen_pick_hint") } else { t!("screen_pick_hint_windows") };
-    el().key("screen-pick-hint")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .pt(56.0)
-        .items_center()
-        .child(
-            el().px(16.0)
-                .py(9.0)
-                .radius(12.0)
-                .fill(Color::BLACK.alpha(0.78))
-                .border(1.0, white(0.12))
-                .child(text(words).font(style(13.0, 500.0)).color(white(0.92))),
-        )
+    Some(
+        el().key("screen-pick-hint")
+            .absolute(x + 18.0, y + 22.0)
+            .px(10.0)
+            .py(6.0)
+            .radius(8.0)
+            .fill(Color::BLACK.alpha(0.82))
+            .border(1.0, white(0.14))
+            .child(text(words).font(style(12.0, 500.0)).color(white(0.95))),
+    )
 }
 
 fn view(st: &Pick, _: &mut Cx<Pick>) -> El {
@@ -425,7 +462,8 @@ fn view(st: &Pick, _: &mut Cx<Pick>) -> El {
         .w_full()
         .h_full()
         .hit()
-        .fill(Color::BLACK.alpha(0.06))
+        // Nearly clear: the screen stays as it is, and a fill keeps every point of the layer taking the pointer.
+        .fill(Color::BLACK.alpha(0.01))
         .cursor(Cursor::Crosshair)
         .on_pointer_move_local(|st: &mut Pick, p, tx: &mut Tx| {
             st.pointer = Some((p.x, p.y));
@@ -478,7 +516,7 @@ fn view(st: &Pick, _: &mut Cx<Pick>) -> El {
             }
         }
     }
-    root.child(hint(st))
+    root.children(hint(st))
 }
 
 #[cfg(test)]
@@ -528,8 +566,8 @@ mod tests {
         let mut st = Pick::new(None);
         st.display = f(0.0, 0.0, 1000.0, 800.0);
         st.windows = vec![
-            Window { pid: 2, frame: f(100.0, 100.0, 200.0, 200.0), app: "Front".into() },
-            Window { pid: 3, frame: f(0.0, 0.0, 1000.0, 800.0), app: "Back".into() },
+            Window { pid: 2, frame: f(100.0, 100.0, 200.0, 200.0), app: "Front".into(), own: false },
+            Window { pid: 3, frame: f(0.0, 0.0, 1000.0, 800.0), app: "Back".into(), own: false },
         ];
         st.pointer = Some((150.0, 150.0));
         st.look();

@@ -161,7 +161,17 @@ impl Host {
         }
         std::thread::spawn(move || {
             let shot = may_capture.then(|| native::capture(display).ok()).flatten().and_then(|png| image::load_from_memory(&png).ok()).map(|i| Arc::new(i.to_rgba8()));
-            app.update(move |_: &mut Host, _| screen_pick::begin(display, shot));
+            let windows = native::windows();
+            // Apps built on Chromium show their pages' elements only once asked; asked here, off the window's
+            // thread, they have built them by the time the layer looks again.
+            let mut asked: Vec<i32> = Vec::new();
+            for w in windows.iter().filter(|w| !w.own) {
+                if !asked.contains(&w.pid) {
+                    asked.push(w.pid);
+                    native::open_up(w.pid);
+                }
+            }
+            app.update(move |_: &mut Host, _| screen_pick::begin(display, shot, windows));
         });
     }
 

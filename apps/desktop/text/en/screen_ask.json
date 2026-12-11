@@ -23,6 +23,6 @@
   "screen_ask_tray": "Ask about the screen… (⌥⇧Space)",
   "screen_ask_with_picture": "picture",
   "screen_ask_with_words": "text",
-  "screen_pick_hint": "Click what to ask about · drag for an area · ↑ ↓ widen or narrow the frame · Esc closes",
-  "screen_pick_hint_windows": "Click a window or drag for an area · allow Accessibility to pick elements · Esc closes"
+  "screen_pick_hint": "Click to pick · drag for an area · ↑ ↓ wider, narrower · Esc",
+  "screen_pick_hint_windows": "Click a window or drag for an area · elements need Accessibility · Esc"
 }
