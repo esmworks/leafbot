@@ -42,6 +42,7 @@ mod browser_profiles;
 mod table_copy;
 mod outbox;
 mod queued_bar;
+mod replies_bar;
 mod early_upload;
 mod selection_bar;
 mod whats_new;
@@ -1490,7 +1491,8 @@ fn parts(parts: &[protocol::Part], store: &ChatStore, ended: Option<i64>, open: 
             // Drawn as cards of their own (`cards::part`); their lines are what a copy of the reply takes.
             protocol::Part::File { id, name, size, .. } => Some(Part::Text { text: cards::file_body(id, name, *size) }),
             protocol::Part::Card { id } => store.card(id).map(|c| Part::Text { text: cards::card_body(c, card_lines(c)) }),
-            protocol::Part::Unknown => None,
+            // Shown over the composer while the message is the chat's last (`replies_bar`).
+            protocol::Part::Replies { .. } | protocol::Part::Unknown => None,
         })
         .collect()
 }
@@ -2466,6 +2468,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .children(shell::threads_bar(s, p))
                 .children(outbox::bar(s, p))
                 .children(queued_bar::bar(s, p))
+                .children(replies_bar::bar(s, p))
                 .children(selection_bar::bar(s, p))
                 .children(actions::reply_bar(s, p))
                 // A chat between two bots is read, not written in.

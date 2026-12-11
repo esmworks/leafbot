@@ -66,6 +66,7 @@
   "outbox_retry": "Erneut senden",
   "queued_label": "Nachrichten, die auf den Bot warten",
   "queued_waiting": "Wartet: {{words}}",
+  "replies_label": "Schnelle Antworten",
   "selection_close": "Schließen",
   "selection_copy": "Kopieren",
   "selection_explain": "Erklären",

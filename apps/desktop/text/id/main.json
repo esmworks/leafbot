@@ -65,6 +65,7 @@
   "outbox_retry": "Kirim lagi",
   "queued_label": "Pesan menunggu bot",
   "queued_waiting": "Menunggu: {{words}}",
+  "replies_label": "Jawaban cepat",
   "selection_close": "Tutup",
   "selection_copy": "Salin",
   "selection_explain": "Jelaskan",

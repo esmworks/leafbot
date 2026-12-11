@@ -78,6 +78,7 @@
   "outbox_retry": "Отправить снова",
   "queued_label": "Сообщения, ожидающие бота",
   "queued_waiting": "Ожидает: {{words}}",
+  "replies_label": "Быстрые ответы",
   "selection_close": "Закрыть",
   "selection_copy": "Копировать",
   "selection_explain": "Объяснить",

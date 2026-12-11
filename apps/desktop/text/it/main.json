@@ -66,6 +66,7 @@
   "outbox_retry": "Invia di nuovo",
   "queued_label": "Messaggi in attesa del bot",
   "queued_waiting": "In attesa: {{words}}",
+  "replies_label": "Risposte rapide",
   "selection_close": "Chiudi",
   "selection_copy": "Copia",
   "selection_explain": "Spiega",

@@ -282,6 +282,10 @@ pub enum Part {
     /// Where a card of the turn shows; the `card` event carries it.
     #[serde(rename = "card")]
     Card { id: String },
+    /// Short answers the bot offers under its reply (`quick_replies`): while its message is the chat's last, each is
+    /// a button that sends those words as the person's next message.
+    #[serde(rename = "replies")]
+    Replies { options: Vec<String> },
     #[serde(other)]
     #[schemars(skip)]
     Unknown,

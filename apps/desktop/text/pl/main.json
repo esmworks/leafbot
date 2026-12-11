@@ -78,6 +78,7 @@
   "outbox_retry": "Wyślij ponownie",
   "queued_label": "Wiadomości czekające na bota",
   "queued_waiting": "Czeka: {{words}}",
+  "replies_label": "Szybkie odpowiedzi",
   "selection_close": "Zamknij",
   "selection_copy": "Kopiuj",
   "selection_explain": "Wyjaśnij",
