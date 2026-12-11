@@ -618,5 +618,12 @@
   "second_same_person": "İkinci evet, ilkini verenden başka biri tarafından verilmeli.",
   "second_push_title": "{name} sizin de evet'inizi bekliyor",
   "second_push_body": "{bot}: {what}",
-  "approval_needs_second": "Çalışmadan önce başka bir yöneticinin de izin vermesi gerekiyor."
+  "approval_needs_second": "Çalışmadan önce başka bir yöneticinin de izin vermesi gerekiyor.",
+  "canary_step": "{tool} adımı onu taşıyordu",
+  "canary_reply": "cevabı onu taşıyordu ve çıkarıldı",
+  "canary_moved": "{bot} artık her adımdan önce soruyor.",
+  "canary_asks": "{bot} zaten her adımdan önce soruyor.",
+  "canary_tripped": "{bot} gizli satırını dışarı göndermeye çalıştı: {what}. Okuduğu bir metin onu yönlendiriyor olabilir, bu yüzden durduruldu. {then} Devam etmesine izin vermeden önce bu sohbette ne okuduğuna bakın.",
+  "canary_push_title": "{bot} durduruldu",
+  "approval_lookalike": "Dikkat: {address}, {site} sitesini taklit ediyor ama o değil."
 }

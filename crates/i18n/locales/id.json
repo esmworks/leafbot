@@ -618,5 +618,12 @@
   "second_same_person": "Persetujuan kedua harus dari orang lain, bukan yang memberi persetujuan pertama.",
   "second_push_title": "{name} juga butuh persetujuan Anda",
   "second_push_body": "{bot}: {what}",
-  "approval_needs_second": "Pengelola lain juga harus mengizinkannya sebelum dijalankan."
+  "approval_needs_second": "Pengelola lain juga harus mengizinkannya sebelum dijalankan.",
+  "canary_step": "langkah {tool} memuatnya",
+  "canary_reply": "balasannya memuatnya, dan sudah dihapus",
+  "canary_moved": "{bot} kini bertanya sebelum setiap langkah.",
+  "canary_asks": "{bot} sudah bertanya sebelum setiap langkah.",
+  "canary_tripped": "{bot} mencoba mengirim baris pribadinya ke luar: {what}. Teks yang dibacanya mungkin mengarahkannya, jadi ia dihentikan. {then} Periksa apa yang dibacanya di obrolan ini sebelum membiarkannya lanjut.",
+  "canary_push_title": "{bot} dihentikan",
+  "approval_lookalike": "Hati-hati: {address} meniru {site} padahal bukan."
 }

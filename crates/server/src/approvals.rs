@@ -626,6 +626,13 @@ impl engine::PermissionGate for Gate {
 }
 
 async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[String], request: PermissionRequest) -> anyhow::Result<Decision> {
+    // A step that carries the bot's private line is something it read steering it: refused, and the turn stops.
+    let raw = format!("{} {}", request.command.as_deref().unwrap_or_default(), request.input);
+    if crate::canary::leaks(app, bot, &raw).await {
+        crate::canary::trip(app, chat, bot, crate::canary::Tripped::Step(&request.tool)).await;
+        app.runners.stop(chat).await;
+        return Ok(Decision::Deny("This step carries your private line, which you never send anywhere; it was refused and your turn stops.".into()));
+    }
     // A chat that may only look is decided by that alone, whatever the bot's own mode; it is read at each request,
     // so a routine held to it since the agent started is held at once.
     if let Some(look) = crate::routine_trials::look_of_chat(app, chat).await? {
@@ -659,7 +666,13 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
         note.with(crate::bot_actions::How::Blocked(&rule)).await;
         return Ok(Decision::Deny(format!("This bot's owner never lets it do this (the rule {rule}), so it was refused without asking.")));
     }
-    if !plan && second.is_none() && verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
+    // An address that imitates a known site is always asked about, and the card says so.
+    let imitates = if plan {
+        None
+    } else {
+        crate::lookalike::addresses(&request.input).into_iter().find_map(|a| crate::lookalike::resembled(&a, &[]).map(|site| (a, site)))
+    };
+    if !plan && second.is_none() && imitates.is_none() && verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
         if !reads {
             let rule = allowed_by(&current.allow_rules, &request);
             note.with(rule.as_deref().map_or(crate::bot_actions::How::Free, crate::bot_actions::How::Rule)).await;
@@ -668,7 +681,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     }
     let locale = app.locale_of(owner);
     // A rule is the owner's to make: someone the bot is shared with answers for this chat only.
-    let keep = remembered(&request).filter(|_| bot_owner == owner && !plan && second.is_none());
+    let keep = remembered(&request).filter(|_| bot_owner == owner && !plan && second.is_none() && imitates.is_none());
     let (what, detail) = if plan { plan_words(&request, secrets, locale) } else { describe(&request, secrets) };
     let mut options = vec![
         CardOption { id: "allow".into(), label: Text::from(Key::ApprovalAllow).render(locale), description: None },
@@ -689,6 +702,9 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     let mut question = Text::with(Key::ApprovalAsk, [("bot", current.name.clone()), ("what", what.clone())]).render(locale);
     if second.is_some() {
         question = format!("{question} {}", Text::from(Key::ApprovalNeedsSecond).render(locale));
+    }
+    if let Some((address, site)) = &imitates {
+        question = format!("{} {question}", Text::with(Key::ApprovalLookalike, [("address", cut(address, 120)), ("site", site.clone())]).render(locale));
     }
     let step = crate::reviewer::Step { what: what.clone(), detail: detail.clone() };
     let spec = CardSpec::Question {

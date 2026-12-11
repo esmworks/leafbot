@@ -618,5 +618,12 @@
   "second_same_person": "第二次同意必须来自给出第一次同意之外的人。",
   "second_push_title": "{name} 也需要你的同意",
   "second_push_body": "{bot}：{what}",
-  "approval_needs_second": "运行前还需要另一位管理员允许。"
+  "approval_needs_second": "运行前还需要另一位管理员允许。",
+  "canary_step": "步骤 {tool} 包含了它",
+  "canary_reply": "它的回复包含了它，已被移除",
+  "canary_moved": "{bot} 现在每一步前都会询问。",
+  "canary_asks": "{bot} 本来就在每一步前询问。",
+  "canary_tripped": "{bot} 试图把它的私密行发送出去：{what}。它读到的文本可能在操控它，因此已被停止。{then} 在让它继续之前，请查看它在此对话中读了什么。",
+  "canary_push_title": "{bot} 已被停止",
+  "approval_lookalike": "注意：{address} 冒充 {site}，但并不是它。"
 }

@@ -54,6 +54,8 @@ lettre = { version = "0.11", default-features = false, features = ["builder"] }
 rsa = "0.9"
 # Knows the public suffixes (co.uk, github.io) a site may not claim credentials for.
 psl = "2.1.273"
+percent-encoding = "2.3.2"
+idna = "1.1"
 # Links a person's WhatsApp as a linked device; its own SQLite store keeps the device's keys, one file per device.
 # SQLCipher in place of plain SQLite (the same library sqlx and the WhatsApp store already use, one copy for both): it
 # encrypts the whole database file when the person turns that on (`db_seal`). A file opened without a key works as

@@ -1678,6 +1678,14 @@ impl Hub {
 
     /// Closes the running turn with the bot's message.
     /// Closes the chat's running turn and returns its saved message; `None` when no turn ran.
+    /// What the chat's running turn wrote so far, its words only.
+    pub async fn live_text(&self, chat: &str) -> String {
+        let inner = self.inner.lock().await;
+        inner.live.get(chat).map_or_else(String::new, |l| {
+            l.parts.iter().filter_map(|p| if let Part::Text { text } = p { Some(text.as_str()) } else { None }).collect::<Vec<_>>().join("\n")
+        })
+    }
+
     pub async fn end_turn(&self, chat: &str, end: &End) -> anyhow::Result<Option<ChatMessage>> {
         let mut inner = self.inner.lock().await;
         let Some(live) = inner.live.remove(chat) else { return Ok(None) };
@@ -1686,7 +1694,17 @@ impl Hub {
             End::Stopped => (MessageStatus::Stopped, None),
             End::Failed(e) => (MessageStatus::Failed, Some(e.clone())),
         };
-        let message = bot_message(chat, &live.turn, &live.bot, live.parts, status, error);
+        // A bot's private line never stays in what it wrote, whoever reads the chat (`canary`).
+        let parts = live
+            .parts
+            .into_iter()
+            .map(|p| match p {
+                Part::Text { text } if crate::canary::has_any(&text) => Part::Text { text: crate::canary::scrub(&text) },
+                Part::Tool { id, name, status, title: Some(t) } if crate::canary::has_any(&t) => Part::Tool { id, name, status, title: Some(crate::canary::scrub(&t)) },
+                other => other,
+            })
+            .collect();
+        let message = bot_message(chat, &live.turn, &live.bot, parts, status, error);
         self.close_turn(&mut inner, &live.turn, &message).await?;
         // Nobody waits for an answer once the turn is over. The turn is saved by now, so a failure here is only
         // logged: a card left pending is closed at the next start.

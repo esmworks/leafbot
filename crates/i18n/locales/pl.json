@@ -618,5 +618,12 @@
   "second_same_person": "Drugie „tak” musi dać ktoś inny niż osoba, która dała pierwsze.",
   "second_push_title": "{name} potrzebuje też Twojego „tak”",
   "second_push_body": "{bot}: {what}",
-  "approval_needs_second": "Zanim się wykona, inny administrator też musi na to zezwolić."
+  "approval_needs_second": "Zanim się wykona, inny administrator też musi na to zezwolić.",
+  "canary_step": "krok {tool} ją zawierał",
+  "canary_reply": "jego odpowiedź ją zawierała i została usunięta",
+  "canary_moved": "{bot} pyta teraz przed każdym krokiem.",
+  "canary_asks": "{bot} już pyta przed każdym krokiem.",
+  "canary_tripped": "{bot} próbował wysłać na zewnątrz swoją prywatną linię: {what}. Przeczytany tekst może nim sterować, więc został zatrzymany. {then} Sprawdź, co przeczytał w tym czacie, zanim pozwolisz mu kontynuować.",
+  "canary_push_title": "{bot} został zatrzymany",
+  "approval_lookalike": "Uwaga: {address} podszywa się pod {site}, ale nią nie jest."
 }

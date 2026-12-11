@@ -618,5 +618,12 @@
   "second_same_person": "El segundo sí debe venir de alguien distinto a quien dio el primero.",
   "second_push_title": "{name} también necesita tu sí",
   "second_push_body": "{bot}: {what}",
-  "approval_needs_second": "Otro administrador también debe permitirlo antes de que se ejecute."
+  "approval_needs_second": "Otro administrador también debe permitirlo antes de que se ejecute.",
+  "canary_step": "el paso {tool} la contenía",
+  "canary_reply": "su respuesta la contenía y se quitó",
+  "canary_moved": "{bot} ahora pregunta antes de cada paso.",
+  "canary_asks": "{bot} ya pregunta antes de cada paso.",
+  "canary_tripped": "{bot} intentó enviar fuera su línea privada: {what}. Un texto que leyó puede estar guiándolo, así que se detuvo. {then} Revisa lo que leyó en este chat antes de dejarlo seguir.",
+  "canary_push_title": "{bot} se detuvo",
+  "approval_lookalike": "Cuidado: {address} imita a {site} sin serlo."
 }

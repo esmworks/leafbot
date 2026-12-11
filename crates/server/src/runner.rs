@@ -984,7 +984,7 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         resume: chat.session_started,
         model,
         effort,
-        instructions: instructions(app, chat).await.map(|text| {
+        instructions: with_private_line(app, chat, instructions(app, chat).await.map(|text| {
             let text = match &place.note {
                 Some(note) => format!("{text}\n\n{note}"),
                 None => text,
@@ -993,7 +993,8 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
                 Some(note) => format!("{text}\n\n{note}"),
                 None => text,
             }
-        }),
+        }))
+        .await,
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
         read_only: look.is_some() || chat.guest.is_some(),
         plan_first: chat.bot.approval.as_deref() == Some("plan") && look.is_none() && chat.guest.is_none(),
@@ -1012,6 +1013,21 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
 
 /// Who the bot is and how a chat differs from a coding task, then the bot's own instructions, then the notes
 /// always given to it for this chat's person.
+/// The instructions with the bot's private line last (`canary`).
+async fn with_private_line(app: &App, chat: &ChatRow, text: Option<String>) -> Option<String> {
+    let line = match crate::canary::token(app, &chat.bot.id).await {
+        Ok(t) => crate::canary::line(&t),
+        Err(e) => {
+            tracing::warn!(chat = chat.id, "cannot work out the bot's private line: {e:#}");
+            return text;
+        }
+    };
+    Some(match text {
+        Some(t) => format!("{t}\n\n{line}"),
+        None => line,
+    })
+}
+
 async fn instructions(app: &App, chat: &ChatRow) -> Option<String> {
     let own = chat.bot.instructions.clone().filter(|t| !t.trim().is_empty());
     if let Some(guest) = &chat.guest {
@@ -1263,6 +1279,13 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             app.hub.tool(chat, id, Some(name), ToolStatus::Running).await
         }
         Event::ToolTitled { id, title } => {
+            // A step that carries the bot's private line ran already (full access shows nothing before); the turn
+            // stops so it takes no other.
+            if crate::canary::leaks(app, &row.bot.id, title).await {
+                crate::canary::trip(app, chat, &row.bot.id, crate::canary::Tripped::Step(title.split(':').next().unwrap_or("a step"))).await;
+                app.runners.stop(chat).await;
+            }
+            let title = &crate::canary::scrub(title);
             crate::bot_actions::titled(app, chat, id, title).await;
             app.hub.tool_title(chat, id, title).await
         }
@@ -1281,6 +1304,10 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
                 End::Failed(why) => &End::Failed(engine::output::without_secrets(why)),
                 other => other,
             };
+            // A reply that carries the bot's private line has it taken out as the turn ends (`Hub::end_turn`).
+            if crate::canary::leaks(app, &row.bot.id, &app.hub.live_text(chat).await).await {
+                crate::canary::trip(app, chat, &row.bot.id, crate::canary::Tripped::Reply).await;
+            }
             // The folder is looked at before the turn is said to be over: what is done after that is not the turn's.
             if let Some(turn) = app.hub.running_turn(chat).await {
                 crate::turn_files::ended(app, chat, &turn).await;

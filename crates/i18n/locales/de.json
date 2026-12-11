@@ -618,5 +618,12 @@
   "second_same_person": "Das zweite Ja muss von jemand anderem kommen als dem, der das erste gab.",
   "second_push_title": "{name} braucht auch dein Ja",
   "second_push_body": "{bot}: {what}",
-  "approval_needs_second": "Ein weiterer Verwalter muss es ebenfalls erlauben, bevor es läuft."
+  "approval_needs_second": "Ein weiterer Verwalter muss es ebenfalls erlauben, bevor es läuft.",
+  "canary_step": "der Schritt {tool} enthielt sie",
+  "canary_reply": "seine Antwort enthielt sie, und sie wurde entfernt",
+  "canary_moved": "{bot} fragt jetzt vor jedem Schritt.",
+  "canary_asks": "{bot} fragt bereits vor jedem Schritt.",
+  "canary_tripped": "{bot} hat versucht, seine private Zeile nach außen zu senden: {what}. Ein gelesener Text könnte ihn steuern, daher wurde er gestoppt. {then} Prüfe, was er in diesem Chat gelesen hat, bevor du ihn weitermachen lässt.",
+  "canary_push_title": "{bot} wurde gestoppt",
+  "approval_lookalike": "Vorsicht: {address} imitiert {site}, ist es aber nicht."
 }

@@ -618,5 +618,12 @@
   "second_same_person": "يجب أن تأتي الموافقة الثانية من شخص غير الذي أعطى الأولى.",
   "second_push_title": "{name} يحتاج موافقتك أيضًا",
   "second_push_body": "{bot}: {what}",
-  "approval_needs_second": "يجب أن يسمح بها مدير آخر أيضًا قبل تنفيذها."
+  "approval_needs_second": "يجب أن يسمح بها مدير آخر أيضًا قبل تنفيذها.",
+  "canary_step": "الخطوة {tool} كانت تحمله",
+  "canary_reply": "ردّه كان يحمله، وأُزيل",
+  "canary_moved": "صار {bot} يسأل قبل كل خطوة.",
+  "canary_asks": "{bot} يسأل أصلًا قبل كل خطوة.",
+  "canary_tripped": "حاول {bot} إرسال سطره الخاص إلى الخارج: {what}. قد يكون نصّ قرأه يوجّهه، لذا أُوقف. {then} انظر فيما قرأه في هذه المحادثة قبل أن تدعه يكمل.",
+  "canary_push_title": "أُوقف {bot}",
+  "approval_lookalike": "انتبه: {address} يقلّد {site} وليس هو."
 }

@@ -618,5 +618,12 @@
   "second_same_person": "Il secondo sì deve venire da qualcuno diverso da chi ha dato il primo.",
   "second_push_title": "{name} ha bisogno anche del tuo sì",
   "second_push_body": "{bot}: {what}",
-  "approval_needs_second": "Anche un altro amministratore deve consentirlo prima che venga eseguito."
+  "approval_needs_second": "Anche un altro amministratore deve consentirlo prima che venga eseguito.",
+  "canary_step": "il passo {tool} la conteneva",
+  "canary_reply": "la sua risposta la conteneva ed è stata tolta",
+  "canary_moved": "{bot} ora chiede prima di ogni passo.",
+  "canary_asks": "{bot} chiede già prima di ogni passo.",
+  "canary_tripped": "{bot} ha cercato di inviare fuori la sua riga privata: {what}. Un testo che ha letto potrebbe guidarlo, quindi è stato fermato. {then} Controlla cosa ha letto in questa chat prima di lasciarlo continuare.",
+  "canary_push_title": "{bot} è stato fermato",
+  "approval_lookalike": "Attenzione: {address} imita {site} senza esserlo."
 }

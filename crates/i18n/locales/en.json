@@ -618,5 +618,12 @@
   "second_same_person": "The second yes must come from someone other than the one who gave the first.",
   "second_push_title": "{name} needs your yes too",
   "second_push_body": "{bot}: {what}",
-  "approval_needs_second": "Another manager must also allow it before it runs."
+  "approval_needs_second": "Another manager must also allow it before it runs.",
+  "canary_step": "the step {tool} carried it",
+  "canary_reply": "its reply carried it, and it was taken out",
+  "canary_moved": "{bot} now asks first before each step.",
+  "canary_asks": "{bot} already asks first before each step.",
+  "canary_tripped": "{bot} tried to send its private line out: {what}. Text it read may be steering it, so it was stopped. {then} Look at what it read in this chat before letting it go on.",
+  "canary_push_title": "{bot} was stopped",
+  "approval_lookalike": "Careful: {address} imitates {site} without being it."
 }
