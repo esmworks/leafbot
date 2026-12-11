@@ -469,6 +469,33 @@ pub(crate) async fn thread_before(app: &App, link: &Link, channel: &str, root: &
     out.split_off(skip)
 }
 
+/// The latest messages of a channel, oldest first, as (writer, words).
+pub(crate) async fn history(app: &App, link: &Link, channel: &str, limit: u64) -> Result<Vec<(String, String)>, CallError> {
+    let got = call(app, "conversations.history", &link.token, &[("channel", channel), ("limit", &limit.to_string())]).await?;
+    let bot = bot_user(link);
+    let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for m in got.get("messages").and_then(Value::as_array).into_iter().flatten() {
+        let Some(text) = m.get("text").and_then(Value::as_str).filter(|t| !t.trim().is_empty()) else { continue };
+        let who = match m.get("user").and_then(Value::as_str) {
+            Some(u) if u == bot => "the bot".to_owned(),
+            Some(u) => match names.get(u) {
+                Some(n) => n.clone(),
+                None => {
+                    let n = user_name(app, &link.token, u).await;
+                    names.insert(u.to_owned(), n.clone());
+                    n
+                }
+            },
+            None => m.get("username").and_then(Value::as_str).unwrap_or("someone").to_owned(),
+        };
+        out.push((who, plain_text(text, bot)));
+    }
+    // Slack gives the newest first.
+    out.reverse();
+    Ok(out)
+}
+
 /// Messages of a thread given to a bot called into it.
 const THREAD_BEFORE: usize = 20;
 

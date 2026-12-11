@@ -44,6 +44,7 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
         tools.push(crate::self_setup::tool());
     }
     tools.extend(crate::whatsapp::tools::offered(app, caller).await);
+    tools.extend(crate::chatapp_tools::offered(app, caller).await);
     if app.hub.bot(&caller.bot).await.ok().flatten().is_some_and(|(_, b)| b.manager == Some(true)) {
         tools.extend(crate::bot_making::tools());
         tools.extend(crate::bot_managing::tools());
@@ -488,6 +489,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "task_update" => task_update(app, caller, &args).await,
         "task_delete" => task_delete(app, caller, &args).await,
         n if crate::whatsapp::tools::names().contains(&n) => crate::whatsapp::tools::call(app, caller, n, &args).await,
+        n if crate::chatapp_tools::names().contains(&n) => crate::chatapp_tools::call(app, caller, n, &args).await,
         "ask_user" => crate::cards::ask(app, caller, crate::cards::question_spec(&args)?).await,
         "ask_form" => crate::cards::ask(app, caller, crate::cards::form_spec(&args)?).await,
         "wait_for_card" => crate::cards::wait(app, caller, args.get("card").and_then(Value::as_str).context("card is needed")?).await,

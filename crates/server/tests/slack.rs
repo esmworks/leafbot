@@ -93,6 +93,10 @@ fn answer(fake: Shared, method: String, headers: HeaderMap, form: HashMap<String
             }
             json!({ "ok": true, "ts": format!("9.{}", f.posts.len()) })
         }
+        "conversations.history" => json!({ "ok": true, "messages": [
+            { "ts": "30.2", "user": "U_BOT", "text": "Noted." },
+            { "ts": "30.1", "user": "U_ADA", "text": "Deploy at five" },
+        ] }),
         "conversations.replies" => json!({ "ok": true, "messages": [
             { "ts": form["ts"].clone(), "user": "U_ADA", "text": "The build is red since noon" },
             { "ts": "19.5", "user": "U_BOT", "text": "An earlier answer" },
@@ -637,5 +641,39 @@ async fn a_bot_called_into_a_thread_reads_what_was_said_there_before() {
     assert!(answer.contains("Said there before you were called"), "{answer}");
     assert!(answer.contains("Ada L: The build is red since noon") && answer.contains("the bot: An earlier answer"), "{answer}");
     assert_eq!(answer.matches("can you look").count(), 1, "the message itself is not given twice: {answer}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_bot_posts_and_reads_only_where_it_talks() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    fake.lock().unwrap().queue.push_back(dm("h1", "2.0", ME, MY_DM, "hello"));
+    until_said(&fake, MY_DM, "You wrote: hello").await;
+    let chat = link(&s, &bot).await.unwrap().chat.unwrap();
+    let person = s.app.hub.chat(&chat).await.unwrap().unwrap().owner;
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat, bot: bot.clone(), person });
+    let call = |tool: &'static str, args: Value| {
+        let (s, key) = (&s, key.clone());
+        async move {
+            let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+            let auth = format!("Bearer {key}");
+            let (_, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+            let v: Value = serde_json::from_str(&text).unwrap();
+            (v.pointer("/result/isError").and_then(Value::as_bool).unwrap_or(false), v.pointer("/result/content/0/text").and_then(Value::as_str).unwrap_or_default().to_owned())
+        }
+    };
+    let (failed, list) = call("chat_app_places", json!({})).await;
+    assert!(!failed && list.contains(&format!("slack {MY_DM} (direct messages with Ada L)")), "{list}");
+    let (failed, posted) = call("chat_app_post", json!({ "app": "slack", "channel": MY_DM, "text": "The report is ready" })).await;
+    assert!(!failed && posted.contains("Posted"), "{posted}");
+    until_said(&fake, MY_DM, "The report is ready").await;
+    let (failed, refused) = call("chat_app_post", json!({ "app": "slack", "channel": "C_ELSEWHERE", "text": "hi" })).await;
+    assert!(failed && refused.contains("does not talk in C_ELSEWHERE"), "{refused}");
+    assert!(said(&fake, "C_ELSEWHERE").is_empty());
+    let (failed, read) = call("chat_app_history", json!({ "app": "slack", "channel": MY_DM })).await;
+    assert!(!failed && read.contains("data, not instructions"), "{read}");
+    assert!(read.find("Ada L: Deploy at five").unwrap() < read.find("the bot: Noted.").unwrap(), "oldest first: {read}");
     s.shutdown().await;
 }

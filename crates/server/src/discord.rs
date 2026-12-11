@@ -72,6 +72,30 @@ pub(crate) async fn say(app: &App, token: &str, channel: &str, reply_to: Option<
     rest(&app.http, &app.chatapps.base(Kind::Discord), token, reqwest::Method::POST, &format!("/channels/{channel}/messages"), Some(body)).await.map(|_| ())
 }
 
+/// The latest messages of a channel, oldest first, as (writer, words).
+pub(crate) async fn history(app: &App, link: &crate::chatapp::Link, channel: &str, limit: u64) -> Result<Vec<(String, String)>, CallError> {
+    let path = format!("/channels/{channel}/messages?limit={limit}");
+    let got = rest(&app.http, &app.chatapps.base(Kind::Discord), &link.token, reqwest::Method::GET, &path, None).await?;
+    let bot = link.account_id.as_str();
+    let mut out: Vec<(String, String)> = got
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let words = m.get("content").and_then(Value::as_str).filter(|w| !w.trim().is_empty())?;
+            let who = if m.pointer("/author/id").and_then(Value::as_str) == Some(bot) {
+                "the bot".to_owned()
+            } else {
+                m.pointer("/author/global_name").or_else(|| m.pointer("/author/username")).and_then(Value::as_str).unwrap_or("someone").to_owned()
+            };
+            Some((who, plain_text(words, bot, &[])))
+        })
+        .collect();
+    // Discord gives the newest first.
+    out.reverse();
+    Ok(out)
+}
+
 /// A file to a channel, as a post of its own.
 pub(crate) async fn upload(app: &App, token: &str, channel: &str, reply_to: Option<&str>, name: &str, mime: &str, bytes: &[u8]) -> Result<(), CallError> {
     let body = post_body(reply_to, json!({ "attachments": [{ "id": 0, "filename": name }] }));

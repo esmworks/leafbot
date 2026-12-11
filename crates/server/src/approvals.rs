@@ -434,6 +434,8 @@ const READING_OWN: &[&str] = &[
     "whatsapp_chats",
     "whatsapp_read",
     "whatsapp_file",
+    "chat_app_places",
+    "chat_app_history",
 ];
 
 /// What a routine that only reports may also do: its bot's own notes and reminders, which change nothing of the
