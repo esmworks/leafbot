@@ -5309,6 +5309,18 @@
         }
       ]
     },
+    "RoutineFeed": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "description": "The address a calendar app subscribes to, to show the person's coming routine runs: the path on the server, its\nsecret in it standing for the person. None until made."
+    },
     "FollowUps": {
       "type": "object",
       "properties": {

@@ -1224,3 +1224,41 @@ async fn a_routine_may_skip_a_time_when_its_bot_is_at_its_limit() {
     assert!(run.status == RunStatus::Skipped && run.reason.as_deref().unwrap().contains("at its limit"), "{run:?}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_calendar_app_reads_the_coming_runs_by_its_own_secret_address() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let body = json!({ "name": "Sabah, özeti; kısa", "prompt": "Özetle.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "Europe/Istanbul" });
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let off = json!({ "name": "Kapalı", "prompt": "x", "schedule": { "type": "daily", "time": "10:00" }, "timezone": "UTC" });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&off.to_string()), &[]).await;
+    let off: Routine = serde_json::from_str(&body).unwrap();
+    s.http("PATCH", &format!("/api/routines/{}", off.id), Some(r#"{"enabled":false}"#), &[]).await;
+
+    // None until made; made, it is read without the access key, and shows only the switched-on routine's times.
+    let (_, body) = s.http("GET", "/api/routine-feed", None, &[]).await;
+    assert_eq!(serde_json::from_str::<protocol::RoutineFeed>(&body).unwrap().path, None);
+    let (status, body) = s.http("POST", "/api/routine-feed", None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let path = serde_json::from_str::<protocol::RoutineFeed>(&body).unwrap().path.unwrap();
+    let (status, ics) = s.http("GET", &path, None, &[("Authorization", "")]).await;
+    assert_eq!(status, 200, "{ics}");
+    assert!(ics.starts_with("BEGIN:VCALENDAR\r\n") && ics.contains(r"SUMMARY:Sabah\, özeti\; kısa"), "{ics}");
+    assert_eq!(ics.matches("BEGIN:VEVENT").count(), 14, "a daily routine shows two weeks of times: {ics}");
+    assert!(ics.contains("T060000Z"), "09:00 in Istanbul is 06:00 UTC: {ics}");
+    assert!(!ics.contains("Kapalı"), "{ics}");
+
+    // A wrong secret finds nothing; a new address stops the old one, and so does taking it away.
+    assert_eq!(s.http("GET", "/api/feeds/routines/nope.ics", None, &[("Authorization", "")]).await.0, 404);
+    let (_, body) = s.http("POST", "/api/routine-feed", None, &[]).await;
+    let renewed = serde_json::from_str::<protocol::RoutineFeed>(&body).unwrap().path.unwrap();
+    assert_eq!(s.http("GET", &path, None, &[("Authorization", "")]).await.0, 404);
+    assert_eq!(s.http("GET", &renewed, None, &[("Authorization", "")]).await.0, 200);
+    s.http("DELETE", "/api/routine-feed", None, &[]).await;
+    assert_eq!(s.http("GET", &renewed, None, &[("Authorization", "")]).await.0, 404);
+    s.shutdown().await;
+}

@@ -162,6 +162,8 @@ pub enum Tab {
 #[derive(Default)]
 pub struct Settings {
     pub tab: Tab,
+    /// The address a calendar app reads the coming routine runs from; None until loaded.
+    pub routine_feed: Option<protocol::RoutineFeed>,
     /// Bringing a backup of the earlier Leaf Bot app over.
     pub import: crate::leafbot_import::Import,
     /// The person's name, picture and what they tell their bots.
@@ -351,6 +353,8 @@ pub enum Loaded {
     RoutineSaved(protocol::Routine),
     /// A routine whose outside address was made, made anew or taken away.
     Webhook(protocol::Routine),
+    /// The routine calendar's address, made, renewed or taken away.
+    RoutineFeed(protocol::RoutineFeed),
     /// A routine's saved versions, the newest first.
     Versions(String, Vec<protocol::RoutineVersion>),
     RoutineGone(String),
@@ -581,6 +585,7 @@ impl Host {
             Loaded::Trial(trial) => self.trial_loaded(trial),
             Loaded::RoutineSaved(r) => self.routine_saved(r),
             Loaded::Webhook(r) => self.webhook_changed(r),
+            Loaded::RoutineFeed(feed) => self.settings.routine_feed = Some(feed),
             Loaded::Versions(id, list) => self.versions_loaded(id, list),
             Loaded::RoutineGone(id) => self.routine_gone(id),
             Loaded::Skills(bot, list) => self.skills_loaded(bot, list),
@@ -772,6 +777,14 @@ impl Host {
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         self.load_sessions();
         self.load_usage();
+        let api = self.api.clone();
+        self.job(async move { Ok(Loaded::RoutineFeed(api.routine_feed().await?)) });
+    }
+
+    /// A new address for the routine calendar (the old one stops working), or none.
+    pub(crate) fn routine_feed(&mut self, make: bool) {
+        let api = self.api.clone();
+        self.act(async move { Ok(Loaded::RoutineFeed(if make { api.new_routine_feed().await? } else { api.drop_routine_feed().await? })) });
     }
 
     pub(crate) fn load_notes(&self, bot: Option<String>) {

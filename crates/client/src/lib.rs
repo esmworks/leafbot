@@ -814,6 +814,20 @@ impl Api {
         self.call_empty(self.http.post(self.url(&format!("/api/routines/{routine}/waiting"))).json(&body)).await
     }
 
+    /// The address a calendar app subscribes to for the person's coming routine runs.
+    pub async fn routine_feed(&self) -> anyhow::Result<protocol::RoutineFeed> {
+        self.call(self.http.get(self.url("/api/routine-feed"))).await
+    }
+
+    /// A new calendar address; the old one stops working.
+    pub async fn new_routine_feed(&self) -> anyhow::Result<protocol::RoutineFeed> {
+        self.call(self.http.post(self.url("/api/routine-feed"))).await
+    }
+
+    pub async fn drop_routine_feed(&self) -> anyhow::Result<protocol::RoutineFeed> {
+        self.call(self.http.delete(self.url("/api/routine-feed"))).await
+    }
+
     pub async fn drop_routine_webhook(&self, routine: &str) -> anyhow::Result<protocol::Routine> {
         self.call(self.http.delete(self.url(&format!("/api/routines/{routine}/webhook")))).await
     }

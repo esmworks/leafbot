@@ -349,6 +349,7 @@
   "routine_run_body": "A run's body is JSON with an \"inputs\" list, each item a \"name\" and a \"value\": {why}",
   "hook_too_long": "What came with the call is longer than {max} characters.",
   "hook_signature": "The call's signature does not match the secret the routine's webhook was given.",
+  "routine_feed_name": "Leaf Bot routines",
   "routine_step_url": "Step {step}'s address must be http or https with a host; values written into it may come only after the host.",
   "routine_step_fields": "Step {step} needs one to twenty lines of name=path, each name once.",
   "routine_step_minutes": "Step {step} waits 1 minute to {max} days.",

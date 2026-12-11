@@ -1803,6 +1803,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<NewRoutine>();
     generator.subschema_for::<EditRoutine>();
     generator.subschema_for::<RoutineRuns>();
+    generator.subschema_for::<RoutineFeed>();
     generator.subschema_for::<FollowUps>();
     generator.subschema_for::<Thread>();
     generator.subschema_for::<Threads>();
@@ -2727,6 +2728,14 @@ pub struct RoutineHealth {
 #[serde(rename_all = "camelCase")]
 pub struct RoutineRuns {
     pub runs: Vec<RoutineRun>,
+}
+
+/// The address a calendar app subscribes to, to show the person's coming routine runs: the path on the server, its
+/// secret in it standing for the person. None until made.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineFeed {
+    pub path: Option<String>,
 }
 
 /// Something a bot keeps for itself to come back to: at `due_at` it is woken once in the chat it was set in. It is

@@ -461,7 +461,7 @@ fn plan(s: &Schedule, timezone: &str, last: Option<i64>, ends_on: Option<&str>) 
 }
 
 /// The next run after `after`, none once it would fall after the routine's last day.
-fn next_within(s: &Schedule, tz: &jiff::tz::TimeZone, after: i64, last: Option<i64>, ends_on: Option<&str>) -> Option<i64> {
+pub(crate) fn next_within(s: &Schedule, tz: &jiff::tz::TimeZone, after: i64, last: Option<i64>, ends_on: Option<&str>) -> Option<i64> {
     let next = schedule::next_run(s, tz, after, last)?;
     match ends_on.and_then(|d| d.parse::<jiff::civil::Date>().ok()) {
         None => Some(next),

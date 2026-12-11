@@ -624,7 +624,7 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
             vec![empty(p, "routines-none", t!("settings_routines_none"))],
         )];
     }
-    let rows = list
+    let rows: Vec<El> = list
         .into_iter()
         .map(|r| {
             let bot = s.store.bots().iter().find(|b| b.id == r.bot);
@@ -651,7 +651,27 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
             .on_press(move |s: &mut Host| s.open_routine(Some(&page), &bot_id))
         })
         .collect();
-    vec![card(p, "routines", None, None, rows)]
+    vec![card(p, "routines", None, None, rows), routine_feed(s, p)]
+}
+
+/// The address a calendar app subscribes to, to show the coming runs among the person's own events.
+fn routine_feed(s: &Host, p: &Pal) -> El {
+    let small = crate::routine_settings::small_button;
+    let mut buttons = row().key("routine-feed-buttons").w_full().gap(8.0);
+    match s.settings.routine_feed.as_ref().and_then(|f| f.path.as_deref()) {
+        None => {
+            buttons = buttons.child(small(p, "routine-feed-new", t!("settings_routine_feed_new"), &shell::CALENDAR, true).on_press(|s: &mut Host| s.routine_feed(true)));
+        }
+        Some(path) => {
+            let url = format!("{}{path}", s.api.endpoint().base);
+            buttons = buttons
+                .child(small(p, "routine-feed-copy", t!("settings_routine_feed_copy"), &shell::COPY, true).on_press_tx(move |_: &mut Host, tx: &mut Tx| tx.copy(url.clone())))
+                .child(spacer())
+                .child(small(p, "routine-feed-renew", t!("settings_routine_feed_renew"), &shell::HISTORY, true).on_press(|s: &mut Host| s.routine_feed(true)))
+                .child(small(p, "routine-feed-drop", t!("settings_routine_feed_drop"), &shell::TRASH, true).on_press(|s: &mut Host| s.routine_feed(false)));
+        }
+    }
+    card(p, "routine-feed", Some(t!("settings_routine_feed")), Some(t!("settings_routine_feed_hint").into()), vec![buttons.child(spacer())])
 }
 
 /// The person's folders, a new one, and the bots they archived.

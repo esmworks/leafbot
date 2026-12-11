@@ -3590,6 +3590,16 @@ public enum StepStatus: Codable, Sendable, Equatable {
     }
 }
 
+/// The address a calendar app subscribes to, to show the person's coming routine runs: the path on the server, its
+/// secret in it standing for the person. None until made.
+public struct RoutineFeed: Codable, Sendable, Equatable {
+    public var path: String?
+
+    public init(path: String? = nil) {
+        self.path = path
+    }
+}
+
 /// `GET /api/bots/{bot}/followups`: the bot's open follow-ups, the soonest first.
 public struct FollowUps: Codable, Sendable, Equatable {
     public var followUps: [FollowUp]

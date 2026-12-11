@@ -76,6 +76,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/routines/{routine}/trials", get(routine_trials).post(start_routine_trial))
         .route("/api/routines/{routine}/waiting", post(answer_routine))
         .route("/api/routines/{routine}/webhook", post(new_routine_webhook).delete(drop_routine_webhook))
+        .route("/api/routine-feed", get(routine_feed).post(new_routine_feed).delete(drop_routine_feed))
         .route("/api/meetings", get(list_meetings).post(new_meeting))
         .route("/api/meetings/{id}", get(get_meeting).delete(delete_meeting))
         .route("/api/meetings/{id}/minutes", post(rewrite_meeting))
@@ -189,6 +190,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/teams/{bot}/messages", post(crate::teams::messages))
         // The token in the path stands for the access key, for one routine only.
         .route("/api/hooks/routines/{routine}/{token}", post(routine_hook))
+        // A calendar app cannot send the access key: the secret in the path stands for the person's routine calendar.
+        .route("/api/feeds/routines/{file}", get(routine_feed_file))
         .route(crate::mcp::PATH, post(crate::mcp::handle))
         .route(crate::mcp::CONNECTION_PATH, post(crate::mcp::handle_connection))
         // The browser comes back here from a sign-in; the single-use `state` it carries stands for the person.
@@ -1851,6 +1854,28 @@ async fn answer_routine(
     let routine = own_routine(&app, &me, &id).await?;
     crate::routines::answer(&app, &routine, body.yes).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn routine_feed(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::RoutineFeed>, Failure> {
+    Ok(Json(crate::routine_feed::get(&app, &me.id).await?))
+}
+
+async fn new_routine_feed(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::RoutineFeed>, Failure> {
+    Ok(Json(crate::routine_feed::renew(&app, &me.id).await?))
+}
+
+async fn drop_routine_feed(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<protocol::RoutineFeed>, Failure> {
+    crate::routine_feed::drop(&app, &me.id).await?;
+    Ok(Json(protocol::RoutineFeed::default()))
+}
+
+async fn routine_feed_file(State(app): State<AppState>, Path(file): Path<String>) -> Result<axum::response::Response, Failure> {
+    let gone = || Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchRoutine.into());
+    let token = file.strip_suffix(".ics").ok_or_else(gone)?;
+    let person = crate::routine_feed::person_of(&app, token).await?.ok_or_else(gone)?;
+    let name = Text::from(Key::RoutineFeedName).render(app.locale_of(&person));
+    let body = crate::routine_feed::calendar(&app, &person, crate::now_ms(), &name).await?;
+    Ok(([(axum::http::header::CONTENT_TYPE, "text/calendar; charset=utf-8"), (axum::http::header::CACHE_CONTROL, "no-store")], body).into_response())
 }
 
 async fn new_routine_webhook(

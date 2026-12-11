@@ -321,7 +321,7 @@ pub(crate) fn card_head(p: &Pal, title: &str, hint: &str) -> El {
         .child(text(hint.to_owned()).font(type_::LABEL).color(p.muted).wrap())
 }
 
-fn small_button(p: &Pal, key: &str, words: &str, what: &'static rune::Icon, live: bool) -> El {
+pub(crate) fn small_button(p: &Pal, key: &str, words: &str, what: &'static rune::Icon, live: bool) -> El {
     row()
         .key(key.to_owned())
         .role("button")

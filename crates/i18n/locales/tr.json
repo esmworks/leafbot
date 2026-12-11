@@ -349,6 +349,7 @@
   "routine_run_body": "Çalıştırmanın gövdesi, her biri \"name\" ve \"value\" taşıyan bir \"inputs\" listesi olan JSON olmalı: {why}",
   "hook_too_long": "Çağrıyla gelen metin {max} karakterden uzun.",
   "hook_signature": "Çağrının imzası, rutinin webhook'una verilen sırla uyuşmuyor.",
+  "routine_feed_name": "Leaf Bot rutinleri",
   "routine_step_url": "{step}. adımın adresi bir sunucusu olan http ya da https adresi olmalı; içine yazılan değerler ancak sunucudan sonra gelebilir.",
   "routine_step_fields": "{step}. adım bir ile yirmi arası ad=yol satırı ister; her ad bir kez.",
   "routine_step_minutes": "{step}. adım 1 dakika ile {max} gün arası bekler.",
