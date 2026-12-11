@@ -37,6 +37,7 @@
 mod browser_profiles;
 mod table_copy;
 mod outbox;
+mod queued_bar;
 mod early_upload;
 mod selection_bar;
 mod whats_new;
@@ -2451,6 +2452,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .children(shell::paused_bar(s, p))
                 .children(shell::threads_bar(s, p))
                 .children(outbox::bar(s, p))
+                .children(queued_bar::bar(s, p))
                 .children(selection_bar::bar(s, p))
                 .children(actions::reply_bar(s, p))
                 // A chat between two bots is read, not written in.

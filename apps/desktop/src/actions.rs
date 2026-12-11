@@ -331,24 +331,11 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
     // The server keeps a prompt the running turn still answers and takes back nothing else while a turn runs, but
     // words still waiting for their turn can be written again or let go.
     if own && waiting {
-        // Only this message comes back, and nothing else changes: no need to ask first. It is deleted, not rewound,
-        // so a turn that ended meanwhile cannot turn the click into taking the chat back to it.
-        let words: String = message
-            .parts
-            .iter()
-            .filter_map(|p| match p {
-                protocol::Part::Text { text } if !text.starts_with(session_view::HOST_PART) => Some(text.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        // Only this message comes back, and nothing else changes: no need to ask first.
+        let words = crate::queued_bar::words_of(message);
         let (m, chat) = (id.to_owned(), chat.clone());
         out.push(button(p, format!("edit-waiting-{id}"), t!("actions_edit_waiting"), &shell::PENCIL).on_press(move |s: &mut Host| {
-            let (api, m, chat, words) = (s.api.clone(), m.clone(), chat.clone(), words.clone());
-            s.act(async move {
-                api.delete_message(&m).await?;
-                Ok(crate::panels::Loaded::Rewound(chat, words))
-            });
+            s.edit_waiting(chat.clone(), m.clone(), words.clone());
         }));
     } else if own && !running {
         let (m, chat) = (id.to_owned(), chat.clone());
@@ -372,7 +359,7 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
 /// Whether the person's message at `at` waits behind the running turn: another of the person's messages since the
 /// bot last spoke came before it, and the turn answers that one. Words sent together before a turn starts are read
 /// together, so this can take one for waiting that the turn reads; the server then says the bot is on it.
-fn waits_its_turn(messages: &[protocol::ChatMessage], at: usize) -> bool {
+pub(crate) fn waits_its_turn(messages: &[protocol::ChatMessage], at: usize) -> bool {
     let Some(before) = messages.get(..at) else { return false };
     if !matches!(messages.get(at).map(|m| &m.author), Some(Author::Person { .. })) {
         return false;
@@ -490,7 +477,7 @@ fn stored<'a>(s: &'a Host, id: &str) -> Option<&'a ChatMessage> {
     s.store.messages(chat).iter().find(|m| matches!(m.author, Author::Bot { .. }) && m.turn.as_deref().unwrap_or(&m.id) == id)
 }
 
-fn ask_delete(s: &mut Host, message: String) {
+pub(crate) fn ask_delete(s: &mut Host, message: String) {
     s.asking = Some(Ask::Yes {
         title: t!("actions_delete_title").into(),
         words: t!("actions_delete_words").into(),
