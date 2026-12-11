@@ -877,6 +877,48 @@ pub struct EditChat {
     pub snoozed_until: Option<i64>,
 }
 
+/// A gap a bot left in its notes (`GET /api/memory-flags`): something it needed during a task and could not find, or
+/// a note it saw contradicted.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryFlag {
+    pub id: String,
+    pub bot: String,
+    pub bot_name: String,
+    /// The chat it came up in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// `missing` or `wrong`.
+    pub kind: String,
+    pub about: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<String>,
+    /// The note that may be wrong, and its words now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note_text: Option<String>,
+    /// A page where the answer may be found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// How many times it came up.
+    pub times: u32,
+    pub last_at: i64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryFlags {
+    pub flags: Vec<MemoryFlag>,
+}
+
+/// `POST /api/memory-flags/{id}/answer`: the right information, which becomes a note.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerMemoryFlag {
+    pub text: String,
+}
+
 /// `GET`/`PUT /api/rules`: rules a person writes once for all the bots they own, read before each bot's own lists
 /// and written the same way.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
@@ -1922,6 +1964,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<DoctorReport>();
     generator.subschema_for::<DoctorRepair>();
     generator.subschema_for::<PersonRules>();
+    generator.subschema_for::<MemoryFlags>();
+    generator.subschema_for::<AnswerMemoryFlag>();
     generator.subschema_for::<MemorySettings>();
     generator.subschema_for::<MyProfile>();
     generator.subschema_for::<EditProfile>();

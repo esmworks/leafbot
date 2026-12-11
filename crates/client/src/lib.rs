@@ -256,6 +256,18 @@ impl Api {
     }
 
     /// The server's mail relay; refused to anyone but a manager.
+    pub async fn memory_flags(&self) -> anyhow::Result<protocol::MemoryFlags> {
+        self.call(self.http.get(self.url("/api/memory-flags"))).await
+    }
+
+    pub async fn answer_memory_flag(&self, flag: &str, text: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url(&format!("/api/memory-flags/{flag}/answer"))).json(&protocol::AnswerMemoryFlag { text: text.to_owned() })).await
+    }
+
+    pub async fn dismiss_memory_flag(&self, flag: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url(&format!("/api/memory-flags/{flag}/dismiss")))).await
+    }
+
     pub async fn person_rules(&self) -> anyhow::Result<protocol::PersonRules> {
         self.call(self.http.get(self.url("/api/rules"))).await
     }

@@ -5182,6 +5182,106 @@
       },
       "description": "`GET`/`PUT /api/rules`: rules a person writes once for all the bots they own, read before each bot's own lists\nand written the same way."
     },
+    "MemoryFlags": {
+      "type": "object",
+      "properties": {
+        "flags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryFlag"
+          }
+        }
+      },
+      "required": [
+        "flags"
+      ]
+    },
+    "MemoryFlag": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "botName": {
+          "type": "string"
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat it came up in."
+        },
+        "kind": {
+          "type": "string",
+          "description": "`missing` or `wrong`."
+        },
+        "about": {
+          "type": "string"
+        },
+        "seen": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The note that may be wrong, and its words now."
+        },
+        "noteText": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A page where the answer may be found."
+        },
+        "times": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many times it came up."
+        },
+        "lastAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "bot",
+        "botName",
+        "kind",
+        "about",
+        "times",
+        "lastAt"
+      ],
+      "description": "A gap a bot left in its notes (`GET /api/memory-flags`): something it needed during a task and could not find, or\na note it saw contradicted."
+    },
+    "AnswerMemoryFlag": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "description": "`POST /api/memory-flags/{id}/answer`: the right information, which becomes a note."
+    },
     "MemorySettings": {
       "type": "object",
       "properties": {

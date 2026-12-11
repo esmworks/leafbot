@@ -205,6 +205,10 @@ pub struct Settings {
     pub memory: Option<protocol::MemorySettings>,
     /// The latest changes to the person's notes, read with the Memory page.
     pub note_history: Option<protocol::NoteHistory>,
+    /// The gaps the person's bots flagged, the one being answered, and its answer as written.
+    pub memory_flags: Option<protocol::MemoryFlags>,
+    pub flag_answering: Option<String>,
+    pub flag_answer: TextEdit,
     /// Whom the person's bots mail without a card; None until read.
     pub mail: Option<protocol::MailSettings>,
     /// What is being written to add to that list.
@@ -274,6 +278,7 @@ pub enum Loaded {
     BrowserProfiles(Vec<protocol::BrowserProfile>, Option<String>),
     Memory(protocol::MemorySettings),
     NoteHistory(protocol::NoteHistory),
+    MemoryFlags(protocol::MemoryFlags),
     Mail(protocol::MailSettings),
     /// The person's profile; none from a server too old to keep one.
     Profile(Option<protocol::MyProfile>),
@@ -535,6 +540,7 @@ impl Host {
             }
             Loaded::Mail(m) => self.settings.mail = Some(m),
             Loaded::NoteHistory(h) => self.settings.note_history = Some(h),
+            Loaded::MemoryFlags(f) => self.settings.memory_flags = Some(f),
             Loaded::Voice(v) => {
                 self.services_from_voice(&v);
                 self.voice_loaded(v);

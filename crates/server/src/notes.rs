@@ -474,7 +474,8 @@ fn render(notes: &[Note]) -> Option<String> {
     }
     let mut out = String::from(
         "# Notes you keep\n\nThese notes are always given to you. Find your other notes with the memory_search tool; \
-         save, change and forget notes with memory_write and memory_forget.\n",
+         save, change and forget notes with memory_write and memory_forget; flag what you needed but could not find, \
+         or a note you saw contradicted, with memory_flag.\n",
     );
     for (title, about_bot) in [("About your work", true), ("About the person you work for", false)] {
         let part: Vec<&Note> = notes.iter().filter(|n| n.bot.is_some() == about_bot).collect();

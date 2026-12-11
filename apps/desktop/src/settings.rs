@@ -578,6 +578,7 @@ fn memory(s: &Host, p: &Pal) -> Vec<El> {
     );
     let mut out = vec![card(p, "notes-you", Some(t!("settings_notes_you")), Some(hint), rows)];
     out.extend(crate::memory_settings::cards(s, p));
+    out.extend(crate::memory_flags::card(s, p));
     out.extend(crate::note_history::card(s, p));
     let bots: Vec<&protocol::Bot> = s.store.bots().iter().filter(|b| b.archived != Some(true)).collect();
     if !bots.is_empty() {

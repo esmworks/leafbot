@@ -416,7 +416,8 @@ fn always() -> Vec<Tool> {
             "required": ["title"]
         }),
     },
-    crate::show_cards::tool()]
+    crate::show_cards::tool(),
+    crate::memory_flags::tool()]
     .into_iter()
     .chain(crate::routine_tools::tools())
     .chain(crate::vault::tools())
@@ -538,6 +539,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         crate::web_fetch::NAME => crate::web_fetch::call(app, caller, &args).await,
         crate::self_setup::NAME => crate::self_setup::call(app, caller, &args).await,
         crate::advisor::NAME => crate::advisor::call(app, caller, &args).await,
+        crate::memory_flags::NAME => crate::memory_flags::call(app, caller, &args).await,
         crate::image_create::NAME => crate::image_create::call(app, caller, &args).await,
         crate::files_search::NAME => crate::files_search::call(app, caller, &args).await,
         crate::slides::NAME => crate::slides::call(app, caller, &args).await,

@@ -3516,6 +3516,60 @@ public struct PersonRules: Codable, Sendable, Equatable {
     }
 }
 
+public struct MemoryFlags: Codable, Sendable, Equatable {
+    public var flags: [MemoryFlag]
+
+    public init(flags: [MemoryFlag]) {
+        self.flags = flags
+    }
+}
+
+/// A gap a bot left in its notes (`GET /api/memory-flags`): something it needed during a task and could not find, or
+/// a note it saw contradicted.
+public struct MemoryFlag: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String
+    public var botName: String
+    /// The chat it came up in.
+    public var chat: String?
+    /// `missing` or `wrong`.
+    public var kind: String
+    public var about: String
+    public var seen: String?
+    /// The note that may be wrong, and its words now.
+    public var note: String?
+    public var noteText: String?
+    /// A page where the answer may be found.
+    public var source: String?
+    /// How many times it came up.
+    public var times: UInt32
+    public var lastAt: Int64
+
+    public init(id: String, bot: String, botName: String, chat: String? = nil, kind: String, about: String, seen: String? = nil, note: String? = nil, noteText: String? = nil, source: String? = nil, times: UInt32, lastAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.botName = botName
+        self.chat = chat
+        self.kind = kind
+        self.about = about
+        self.seen = seen
+        self.note = note
+        self.noteText = noteText
+        self.source = source
+        self.times = times
+        self.lastAt = lastAt
+    }
+}
+
+/// `POST /api/memory-flags/{id}/answer`: the right information, which becomes a note.
+public struct AnswerMemoryFlag: Codable, Sendable, Equatable {
+    public var text: String
+
+    public init(text: String) {
+        self.text = text
+    }
+}
+
 /// `GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone.
 public struct MemorySettings: Codable, Sendable, Equatable {
     /// `provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the
