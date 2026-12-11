@@ -353,6 +353,7 @@
   "routine_step_minutes": "{step}. adım 1 dakika ile {max} gün arası bekler.",
   "routine_step_days": "{step}. adım bir cevap için 1 ile {max} gün arası bekler.",
   "routine_watch_url": "İzlenen sayfa bir http ya da https adresi olmalı.",
+  "routine_check_url": "Koşudan önce denetlenen sayfa bir http ya da https adresi olmalı.",
   "routine_trigger_filter": "Tetikleyicinin süzgeci yanlış: {why}",
   "routine_trigger_table": "Tetikleyicinin tablosu senin tablolarından biri değil.",
   "routine_trigger_channel": "Slack kanalı kimliğiyle yazılır: C ya da G ile başlayan, büyük harf ve rakamlardan oluşan bir kimlik (örneğin C0123ABCD).",

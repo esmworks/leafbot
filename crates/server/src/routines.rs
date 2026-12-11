@@ -322,6 +322,11 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
     if watch_url.as_deref().is_some_and(|u| !crate::fetch::url_ok(u) || u.contains(['{', '}'])) {
         return Err(Error::Refused(Key::RoutineWatchUrl.into()));
     }
+    let check_url = s.check_url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(str::to_owned);
+    if check_url.as_deref().is_some_and(|u| !crate::fetch::url_ok(u) || u.contains(['{', '}'])) {
+        return Err(Error::Refused(Key::RoutineCheckUrl.into()));
+    }
+    let check_holds = s.check_holds.as_deref().map(str::trim).filter(|w| !w.is_empty() && check_url.is_some()).map(|w| w.chars().take(200).collect());
     if model.as_ref().is_some_and(|m| m.chars().count() > MODEL_MAX) {
         return Err(Error::Refused(Text::with(Key::RoutineModelLength, [("max", MODEL_MAX.to_string())])));
     }
@@ -334,6 +339,8 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         on_startup: s.on_startup,
         model,
         watch_url,
+        check_url,
+        check_holds,
         report_only: s.report_only,
         run_in: match s.run_in {
             protocol::RunPlace::Own => protocol::RunPlace::Own,
@@ -412,6 +419,18 @@ pub(crate) fn checked_look_on(engine: &str, bot: &str, settings: &RoutineSetting
         return Err(Error::Refused(Key::RoutineReportOnlyCommand.into()));
     }
     Ok(())
+}
+
+/// Why a run at its time does not go, by the page it checks first with no AI: none when it goes.
+async fn checked_before(app: &App, owner: &str, s: &RoutineSettings) -> Option<String> {
+    let url = s.check_url.as_deref()?;
+    match crate::fetch::read(app, owner, url).await {
+        Err(why) => Some(format!("The page checked first could not be read: {why}")),
+        Ok(text) => match s.check_holds.as_deref() {
+            Some(words) if !text.to_lowercase().contains(&words.to_lowercase()) => Some(format!("The page checked first does not hold {words:?}.")),
+            _ => None,
+        },
+    }
 }
 
 /// The next run of a schedule after now, or why it cannot be saved.
@@ -1944,6 +1963,10 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
                 Some(Watched::First) => Some("The watched page was read for the first time; later times compare with it.".to_owned()),
                 Some(Watched::Unread(why)) => Some(format!("The watched page could not be read: {why}")),
                 None => None,
+            };
+            let held_back = match held_back {
+                Some(why) => Some(why),
+                None => checked_before(app, &owner, &routine.settings).await,
             };
             if let Some(why) = held_back {
                 record_skip(app, &routine.id, slot, &why).await.map(|_| false)

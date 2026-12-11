@@ -1139,3 +1139,37 @@ async fn a_routine_runs_once_at_its_time_or_only_when_started() {
     assert_eq!(status, 200, "{body}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_routine_checks_a_page_with_no_ai_before_it_runs_at_its_time() {
+    use std::sync::atomic::Ordering;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (base, version) = site().await;
+    let path = format!("/api/bots/{bot}/routines");
+    let bad = json!({ "name": "Ön", "prompt": "Rapor yaz.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+                      "settings": { "checkUrl": "file:///etc/passwd" } });
+    let (status, body) = s.http("POST", &path, Some(&bad.to_string()), &[]).await;
+    assert!(status == 400 && body.contains("checked before a run"), "{status} {body}");
+    let body = json!({ "name": "Ön", "prompt": "Rapor yaz.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+                       "settings": { "checkUrl": format!("{base}/page"), "checkHolds": "sürüm 2" } });
+    let (status, body) = s.http("POST", &path, Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    assert_eq!(r.settings.check_holds.as_deref(), Some("sürüm 2"));
+
+    let look = async |ago: i64| {
+        let now = server::now_ms();
+        set_next(dir.path(), &r.id, now - ago).await;
+        server::routines::tick(&s.app, now).await.unwrap();
+        runs(&s, &r.id).await.into_iter().next().unwrap()
+    };
+    let lacks = look(2000).await;
+    assert!(lacks.status == RunStatus::Skipped && lacks.reason.as_deref().unwrap().contains("does not hold \"sürüm 2\""), "{lacks:?}");
+    version.store(2, Ordering::SeqCst);
+    let holds = look(1000).await;
+    assert_ne!(holds.status, RunStatus::Skipped, "{holds:?}");
+    s.shutdown().await;
+}

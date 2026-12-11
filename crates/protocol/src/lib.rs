@@ -2167,6 +2167,13 @@ pub struct RoutineSettings {
     /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
     #[serde(default)]
     pub watch_url: Option<String>,
+    /// An address read with no AI before a run at its time: when it cannot be read, or its text lacks
+    /// `check_holds`, the time is skipped and no AI is spent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_url: Option<String>,
+    /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_holds: Option<String>,
     /// Its runs only look and report: every step of its bot that would change something is refused.
     #[serde(default)]
     pub report_only: bool,

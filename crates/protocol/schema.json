@@ -2161,6 +2161,20 @@
           "description": "A page whose change is what a run at its time waits for: an unchanged page skips the run.",
           "default": null
         },
+        "checkUrl": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "An address read with no AI before a run at its time: when it cannot be read, or its text lacks\n`check_holds`, the time is skipped and no AI is spent."
+        },
+        "checkHolds": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Words the checked page must hold, without regard to case, for the run to go; none: only that it reads."
+        },
         "reportOnly": {
           "type": "boolean",
           "description": "Its runs only look and report: every step of its bot that would change something is refused.",

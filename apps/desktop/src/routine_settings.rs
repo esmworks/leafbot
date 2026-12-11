@@ -41,6 +41,9 @@ pub struct Draft {
     pub apart: bool,
     pub model: TextEdit,
     pub watch: TextEdit,
+    /// The page read first, with no AI, and the words it must hold.
+    pub check: TextEdit,
+    pub check_holds: TextEdit,
     /// What starts it besides its time.
     pub triggers: crate::routine_triggers::Draft,
     /// What an edit of a row that is gone writes into, so a late keystroke has somewhere to go.
@@ -60,6 +63,8 @@ impl Draft {
             apart: s.run_in == RunPlace::Own,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
+            check: TextEdit::new(s.check_url.as_deref().unwrap_or("")),
+            check_holds: TextEdit::new(s.check_holds.as_deref().unwrap_or("")),
             triggers: crate::routine_triggers::Draft::of(s),
             ..Default::default()
         }
@@ -95,6 +100,11 @@ impl Draft {
         if watch_url.as_deref().is_some_and(|u| !(u.starts_with("https://") || u.starts_with("http://")) || u.contains(char::is_whitespace)) {
             return Err(t!("routine_steps_watch_format").into());
         }
+        let check_url = Some(self.check.text.trim().to_owned()).filter(|u| !u.is_empty());
+        if check_url.as_deref().is_some_and(|u| !(u.starts_with("https://") || u.starts_with("http://")) || u.contains(char::is_whitespace)) {
+            return Err(t!("routine_steps_check_format").into());
+        }
+        let check_holds = Some(self.check_holds.text.trim().to_owned()).filter(|w| !w.is_empty() && check_url.is_some());
         let mut settings = RoutineSettings {
             ends_on,
             inputs,
@@ -103,6 +113,8 @@ impl Draft {
             on_startup: self.on_startup,
             model,
             watch_url,
+            check_url,
+            check_holds,
             report_only: self.report_only,
             run_in: if self.apart { RunPlace::Own } else { RunPlace::Chat },
             ..Default::default()
@@ -387,6 +399,16 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
         labelled(p, "set-watch", t!("routine_steps_watch"), Some(t!("routine_steps_watch_hint")))
             .child(input(p, "set-watch", t!("routine_steps_watch"), "https://", &d.watch, false, |s| &mut s.routine_page.set.watch)),
     );
+    out = out.child(
+        labelled(p, "set-check", t!("routine_steps_check"), Some(t!("routine_steps_check_hint")))
+            .child(input(p, "set-check", t!("routine_steps_check"), "https://", &d.check, false, |s| &mut s.routine_page.set.check)),
+    );
+    if !d.check.text.trim().is_empty() {
+        out = out.child(
+            labelled(p, "set-check-holds", t!("routine_steps_check_holds"), None)
+                .child(input(p, "set-check-holds", t!("routine_steps_check_holds"), "", &d.check_holds, false, |s| &mut s.routine_page.set.check_holds)),
+        );
+    }
     out
 }
 
@@ -589,6 +611,8 @@ mod tests {
             on_startup: false,
             model: Some("gpt-5".into()),
             watch_url: Some("https://example.com/fiyat".into()),
+            check_url: Some("https://example.com/stok".into()),
+            check_holds: Some("var".into()),
             report_only: true,
             run_in: RunPlace::Own,
             email: Some(protocol::EmailTrigger { filter: "from~=@example.com".into() }),

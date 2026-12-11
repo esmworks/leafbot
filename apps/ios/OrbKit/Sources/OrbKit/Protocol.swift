@@ -1441,6 +1441,11 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var model: String?
     /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
     public var watchUrl: String?
+    /// An address read with no AI before a run at its time: when it cannot be read, or its text lacks
+    /// `check_holds`, the time is skipped and no AI is spent.
+    public var checkUrl: String?
+    /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads.
+    public var checkHolds: String?
     /// Its runs only look and report: every step of its bot that would change something is refused.
     public var reportOnly: Bool?
     /// Where its runs write. A routine with a model of its own or that only looks runs in its own chat whatever
@@ -1457,7 +1462,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, reportOnly: Bool? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1465,6 +1470,8 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.onStartup = onStartup
         self.model = model
         self.watchUrl = watchUrl
+        self.checkUrl = checkUrl
+        self.checkHolds = checkHolds
         self.reportOnly = reportOnly
         self.runIn = runIn
         self.email = email
