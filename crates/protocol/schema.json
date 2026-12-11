@@ -3620,6 +3620,55 @@
         }
       ]
     },
+    "SecondRules": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "approvers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Person"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "rules"
+      ],
+      "description": "A bot's steps that need two people's yes (`GET /api/bots/{bot}/second-rules`): rules written like the\nalways-ask ones, and the managers who could give the second yes."
+    },
+    "PutSecondRules": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "rules"
+      ],
+      "description": "`PUT /api/bots/{bot}/second-rules`."
+    },
+    "SecondAnswer": {
+      "type": "object",
+      "properties": {
+        "allow": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allow"
+      ],
+      "description": "`POST /api/second-yes/{id}`."
+    },
     "SendMessage": {
       "type": "object",
       "properties": {
@@ -6309,6 +6358,14 @@
             "runsFailed": 0,
             "costUsd": 0.0
           }
+        },
+        "second": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SecondYes"
+          },
+          "description": "The steps of others' bots waiting for the person's second yes, oldest first; only a manager has any.",
+          "default": []
         }
       },
       "description": "`GET /api/today?since=…`: the person's day, from a time the app chooses (its own midnight, since the server may\nkeep another clock), and what waits for them now. Only the person's own chats and routines are counted."
@@ -6373,6 +6430,51 @@
         "costUsd"
       ],
       "description": "The person's last seven days, today among them."
+    },
+    "SecondYes": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "botName": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string",
+          "description": "The rule of the bot's list that holds it."
+        },
+        "what": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "firstName": {
+          "type": "string",
+          "description": "Who gave the first yes."
+        },
+        "askedAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "bot",
+        "botName",
+        "rule",
+        "what",
+        "firstName",
+        "askedAt"
+      ],
+      "description": "A step of a bot that its owner allowed and that waits for another manager's yes (`GET /api/second-yes`)."
     },
     "UsageReport": {
       "type": "object",

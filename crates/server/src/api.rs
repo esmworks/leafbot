@@ -86,6 +86,9 @@ pub fn router(app: AppState) -> Router {
         .route("/api/meetings/{id}/tasks", post(meeting_tasks))
         .route("/api/bots/{bot}/followups", get(bot_followups))
         .route("/api/bots/{bot}/mail", get(crate::bot_mail::get_mailbox).put(crate::bot_mail::put_mailbox))
+        .route("/api/bots/{bot}/second-rules", get(crate::second_yes::get_rules).put(crate::second_yes::put_rules))
+        .route("/api/second-yes", get(crate::second_yes::get_waiting))
+        .route("/api/second-yes/{id}", post(crate::second_yes::post_answer))
         .route("/api/mail-relay", get(crate::bot_mail::get_settings).put(crate::bot_mail::put_settings))
         .route("/api/mail-relay/secret", post(crate::bot_mail::post_secret))
         .route("/api/bots/{bot}/actions", get(crate::bot_actions::page))
@@ -2148,11 +2151,13 @@ async fn delete_table(State(app): State<AppState>, axum::Extension(me): axum::Ex
 /// the last day.
 async fn today(
     State(app): State<AppState>,
-    axum::Extension(me): axum::Extension<Person>,
+    axum::Extension(caller): axum::Extension<Caller>,
     axum::extract::Query(query): axum::extract::Query<TodayQuery>,
 ) -> Result<Json<protocol::Today>, Failure> {
     let since = query.since.unwrap_or_else(|| crate::now_ms() - 24 * 3600 * 1000);
-    Ok(Json(crate::today::of(&app, &me.id, since).await?))
+    let mut day = crate::today::of(&app, &caller.person.id, since).await?;
+    day.second = crate::second_yes::waiting_for(&app, &caller.person.id, caller.role).await?;
+    Ok(Json(day))
 }
 
 fn is_manager(caller: &Caller) -> bool {

@@ -2570,6 +2570,36 @@ public enum Role: Codable, Sendable, Equatable {
     }
 }
 
+/// A bot's steps that need two people's yes (`GET /api/bots/{bot}/second-rules`): rules written like the
+/// always-ask ones, and the managers who could give the second yes.
+public struct SecondRules: Codable, Sendable, Equatable {
+    public var rules: [String]
+    public var approvers: [Person]?
+
+    public init(rules: [String], approvers: [Person]? = nil) {
+        self.rules = rules
+        self.approvers = approvers
+    }
+}
+
+/// `PUT /api/bots/{bot}/second-rules`.
+public struct PutSecondRules: Codable, Sendable, Equatable {
+    public var rules: [String]
+
+    public init(rules: [String]) {
+        self.rules = rules
+    }
+}
+
+/// `POST /api/second-yes/{id}`.
+public struct SecondAnswer: Codable, Sendable, Equatable {
+    public var allow: Bool
+
+    public init(allow: Bool) {
+        self.allow = allow
+    }
+}
+
 /// `POST /api/chats/{chat}/messages`.
 public struct SendMessage: Codable, Sendable, Equatable {
     /// Chosen by the client; the same nonce in the same chat is handled once, also across restarts.
@@ -4191,14 +4221,17 @@ public struct Today: Codable, Sendable, Equatable {
     public var costUsd: Double?
     /// The seven days up to the time asked for and after it.
     public var week: Week?
+    /// The steps of others' bots waiting for the person's second yes, oldest first; only a manager has any.
+    public var second: [SecondYes]?
 
-    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil, costUsd: Double? = nil, week: Week? = nil) {
+    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil, costUsd: Double? = nil, week: Week? = nil, second: [SecondYes]? = nil) {
         self.waiting = waiting
         self.bots = bots
         self.runs = runs
         self.failing = failing
         self.costUsd = costUsd
         self.week = week
+        self.second = second
     }
 }
 
@@ -4230,6 +4263,31 @@ public struct Week: Codable, Sendable, Equatable {
         self.runsDone = runsDone
         self.runsFailed = runsFailed
         self.costUsd = costUsd
+    }
+}
+
+/// A step of a bot that its owner allowed and that waits for another manager's yes (`GET /api/second-yes`).
+public struct SecondYes: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String
+    public var botName: String
+    /// The rule of the bot's list that holds it.
+    public var rule: String
+    public var what: String
+    public var detail: String?
+    /// Who gave the first yes.
+    public var firstName: String
+    public var askedAt: Int64
+
+    public init(id: String, bot: String, botName: String, rule: String, what: String, detail: String? = nil, firstName: String, askedAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.botName = botName
+        self.rule = rule
+        self.what = what
+        self.detail = detail
+        self.firstName = firstName
+        self.askedAt = askedAt
     }
 }
 

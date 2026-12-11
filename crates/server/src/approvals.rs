@@ -635,20 +635,31 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     // Switched to full access since the agent started: nothing is asked. A bot that plans first is asked only
     // about its plan; once that is approved, its steps go on as with full access.
     let plan = request.tool == engine::claude::PLAN_TOOL;
-    match current.approval.as_deref() {
-        Some("ask") => {}
-        Some("plan") if plan => {}
-        _ => return Ok(Decision::Allow),
-    }
+    // A step that needs two people is asked whatever the bot's mode, and no rule of one person lets it through.
+    let two = crate::second_yes::rules(app, bot).await?;
+    let second = if plan { None } else { blocked_by(&two, &request) };
     // What the bot did is written down beside each decision, with what decided it.
     let (said, _) = describe(&request, secrets);
     let note = Noted { app, bot, chat, tool: &request.tool, what: &said };
     let reads = only_reads(&request.tool);
+    let asks = match current.approval.as_deref() {
+        Some("ask") => true,
+        Some("plan") => plan,
+        _ => false,
+    };
+    if !asks && second.is_none() {
+        // A bot with full access, or one whose plan was approved, has a gate for its two-person steps; its other steps
+        // are written down here rather than where they start (`runner::note_free_step`).
+        if !two.is_empty() && !reads {
+            note.with(crate::bot_actions::How::Free).await;
+        }
+        return Ok(Decision::Allow);
+    }
     if !plan && let Some(rule) = blocked_by(&current.block_rules, &request) {
         note.with(crate::bot_actions::How::Blocked(&rule)).await;
         return Ok(Decision::Deny(format!("This bot's owner never lets it do this (the rule {rule}), so it was refused without asking.")));
     }
-    if !plan && verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
+    if !plan && second.is_none() && verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
         if !reads {
             let rule = allowed_by(&current.allow_rules, &request);
             note.with(rule.as_deref().map_or(crate::bot_actions::How::Free, crate::bot_actions::How::Rule)).await;
@@ -657,7 +668,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     }
     let locale = app.locale_of(owner);
     // A rule is the owner's to make: someone the bot is shared with answers for this chat only.
-    let keep = remembered(&request).filter(|_| bot_owner == owner && !plan);
+    let keep = remembered(&request).filter(|_| bot_owner == owner && !plan && second.is_none());
     let (what, detail) = if plan { plan_words(&request, secrets, locale) } else { describe(&request, secrets) };
     let mut options = vec![
         CardOption { id: "allow".into(), label: Text::from(Key::ApprovalAllow).render(locale), description: None },
@@ -675,10 +686,13 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
             description: Some(Text::with(Key::ApprovalNeverKept, [("rule", rule.clone())]).render(locale)),
         });
     }
-    let question = Text::with(Key::ApprovalAsk, [("bot", current.name.clone()), ("what", what.clone())]).render(locale);
-    let step = crate::reviewer::Step { what, detail: detail.clone() };
+    let mut question = Text::with(Key::ApprovalAsk, [("bot", current.name.clone()), ("what", what.clone())]).render(locale);
+    if second.is_some() {
+        question = format!("{question} {}", Text::from(Key::ApprovalNeedsSecond).render(locale));
+    }
+    let step = crate::reviewer::Step { what: what.clone(), detail: detail.clone() };
     let spec = CardSpec::Question {
-        questions: vec![CardQuestion { id: APPROVAL.into(), question: cut(&question, 480), detail, options, multiple: false, secret: false }],
+        questions: vec![CardQuestion { id: APPROVAL.into(), question: cut(&question, 480), detail: detail.clone(), options, multiple: false, secret: false }],
     };
     let card = match app.hub.add_approval_card(chat, spec).await {
         Ok(c) => c,
@@ -726,6 +740,19 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
             };
             Decision::Deny(format!("Nobody answered the approval card within {within}, so it was not allowed."))
         }
+    };
+    // The first yes of a two-person step lets it through only with another manager's.
+    let (decision, answered) = match (decision, &second, answered) {
+        (Decision::Allow, Some(rule), Some(first)) => {
+            let asked = crate::second_yes::Asked { bot, bot_name: &current.name, chat, rule, what: &what, detail: detail.as_deref(), first: &first };
+            match crate::second_yes::ask(app, asked).await? {
+                Ok(by) => (Decision::Allow, Some(by)),
+                Err(Some(by)) => (Decision::Deny(format!("{} allowed it, and {} did not; it needs both.", first.name, by.name)), Some(by)),
+                Err(None) => (Decision::Deny(format!("{} allowed it, and no other manager did in time; it needs two people's yes.", first.name)), None),
+            }
+        }
+        (Decision::Allow, Some(_), None) => (Decision::Deny("It needs two people's yes, and nobody gave the first.".into()), None),
+        (d, _, a) => (d, a),
     };
     let how = match (&decision, &answered) {
         (Decision::Allow, Some(person)) => crate::bot_actions::How::Answer(person),

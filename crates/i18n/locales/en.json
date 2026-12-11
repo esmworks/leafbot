@@ -611,5 +611,12 @@
   "mail_name": "An address name is 1 to 64 lowercase letters, digits, dots, dashes or underscores, starting and ending with a letter or digit.",
   "mail_name_taken": "That address is taken: a name once given stays with the bot that had it.",
   "mail_secret": "The mail relay's secret is wrong or not set.",
-  "mail_too_large": "The message is larger than 25 MB."
+  "mail_too_large": "The message is larger than 25 MB.",
+  "second_nobody": "Nobody else here could give the second yes: add an admin to the server first.",
+  "second_too_many": "A bot keeps at most 50 such rules.",
+  "second_gone": "That step no longer waits for an answer.",
+  "second_same_person": "The second yes must come from someone other than the one who gave the first.",
+  "second_push_title": "{name} needs your yes too",
+  "second_push_body": "{bot}: {what}",
+  "approval_needs_second": "Another manager must also allow it before it runs."
 }

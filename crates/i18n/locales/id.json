@@ -611,5 +611,12 @@
   "mail_name": "Nama alamat terdiri dari 1 sampai 64 huruf kecil, angka, titik, tanda hubung, atau garis bawah, diawali dan diakhiri huruf atau angka.",
   "mail_name_taken": "Alamat itu sudah dipakai: nama yang pernah diberikan tetap milik bot yang memilikinya.",
   "mail_secret": "Rahasia relai surel salah atau belum diatur.",
-  "mail_too_large": "Pesan lebih besar dari 25 MB."
+  "mail_too_large": "Pesan lebih besar dari 25 MB.",
+  "second_nobody": "Tidak ada orang lain di sini yang bisa memberi persetujuan kedua: tambahkan admin ke server dulu.",
+  "second_too_many": "Satu bot menyimpan paling banyak 50 aturan seperti ini.",
+  "second_gone": "Langkah itu tidak lagi menunggu jawaban.",
+  "second_same_person": "Persetujuan kedua harus dari orang lain, bukan yang memberi persetujuan pertama.",
+  "second_push_title": "{name} juga butuh persetujuan Anda",
+  "second_push_body": "{bot}: {what}",
+  "approval_needs_second": "Pengelola lain juga harus mengizinkannya sebelum dijalankan."
 }

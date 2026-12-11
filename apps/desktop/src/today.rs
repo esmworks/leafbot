@@ -141,6 +141,10 @@ fn day(s: &Host, p: &Pal) -> Vec<El> {
         return vec![panels::faint(p, t!("today_reading"))];
     };
     let mut out = vec![summary(s, p, d)];
+    if let Some(second) = crate::second_yes::waiting(p, &d.second) {
+        out.push(section_title(p, "today-second-title", t!("second_waiting")));
+        out.push(second);
+    }
     out.push(section_title(p, "today-waiting-title", t!("today_waiting")));
     out.push(waiting(s, p, d));
     out.push(section_title(p, "today-bots-title", t!("today_bots")));

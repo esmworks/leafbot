@@ -36,6 +36,7 @@
 
 mod bot_actions;
 mod bot_mail;
+mod second_yes;
 mod conversation_reviews;
 mod browser_profiles;
 mod table_copy;

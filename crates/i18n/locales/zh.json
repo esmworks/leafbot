@@ -611,5 +611,12 @@
   "mail_name": "地址名称为 1 到 64 个小写字母、数字、点、连字符或下划线，以字母或数字开头和结尾。",
   "mail_name_taken": "该地址已被占用：名称一经分配，就一直归原来的机器人所有。",
   "mail_secret": "邮件中继的密钥错误或未设置。",
-  "mail_too_large": "邮件大于 25 MB。"
+  "mail_too_large": "邮件大于 25 MB。",
+  "second_nobody": "这里没有其他人可以给出第二次同意：请先为服务器添加一位管理员。",
+  "second_too_many": "一个机器人最多保留 50 条此类规则。",
+  "second_gone": "该步骤已不再等待回答。",
+  "second_same_person": "第二次同意必须来自给出第一次同意之外的人。",
+  "second_push_title": "{name} 也需要你的同意",
+  "second_push_body": "{bot}：{what}",
+  "approval_needs_second": "运行前还需要另一位管理员允许。"
 }

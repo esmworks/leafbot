@@ -1782,6 +1782,9 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<ServerMsg>();
     generator.subschema_for::<ClientMsg>();
     generator.subschema_for::<ServerState>();
+    generator.subschema_for::<SecondRules>();
+    generator.subschema_for::<PutSecondRules>();
+    generator.subschema_for::<SecondAnswer>();
     generator.subschema_for::<SendMessage>();
     generator.subschema_for::<Sent>();
     generator.subschema_for::<FileInfo>();
@@ -3237,6 +3240,47 @@ pub struct Today {
     /// The seven days up to the time asked for and after it.
     #[serde(default)]
     pub week: Week,
+    /// The steps of others' bots waiting for the person's second yes, oldest first; only a manager has any.
+    #[serde(default)]
+    pub second: Vec<SecondYes>,
+}
+
+/// A step of a bot that its owner allowed and that waits for another manager's yes (`GET /api/second-yes`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondYes {
+    pub id: String,
+    pub bot: String,
+    pub bot_name: String,
+    /// The rule of the bot's list that holds it.
+    pub rule: String,
+    pub what: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Who gave the first yes.
+    pub first_name: String,
+    pub asked_at: i64,
+}
+
+/// `POST /api/second-yes/{id}`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct SecondAnswer {
+    pub allow: bool,
+}
+
+/// A bot's steps that need two people's yes (`GET /api/bots/{bot}/second-rules`): rules written like the
+/// always-ask ones, and the managers who could give the second yes.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+pub struct SecondRules {
+    pub rules: Vec<String>,
+    #[serde(default)]
+    pub approvers: Vec<Person>,
+}
+
+/// `PUT /api/bots/{bot}/second-rules`.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+pub struct PutSecondRules {
+    pub rules: Vec<String>,
 }
 
 /// Where a task stands; the board has a column for each but `WontDo`, which folds under `Done`.

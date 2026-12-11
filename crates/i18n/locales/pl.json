@@ -611,5 +611,12 @@
   "mail_name": "Nazwa adresu ma od 1 do 64 małych liter, cyfr, kropek, myślników lub podkreśleń i zaczyna się oraz kończy literą lub cyfrą.",
   "mail_name_taken": "Ten adres jest zajęty: raz nadana nazwa zostaje przy bocie, który ją miał.",
   "mail_secret": "Sekret przekaźnika poczty jest błędny lub nieustawiony.",
-  "mail_too_large": "Wiadomość jest większa niż 25 MB."
+  "mail_too_large": "Wiadomość jest większa niż 25 MB.",
+  "second_nobody": "Nikt inny tutaj nie mógłby dać drugiego „tak”: najpierw dodaj administratora do serwera.",
+  "second_too_many": "Bot ma najwyżej 50 takich reguł.",
+  "second_gone": "Ten krok nie czeka już na odpowiedź.",
+  "second_same_person": "Drugie „tak” musi dać ktoś inny niż osoba, która dała pierwsze.",
+  "second_push_title": "{name} potrzebuje też Twojego „tak”",
+  "second_push_body": "{bot}: {what}",
+  "approval_needs_second": "Zanim się wykona, inny administrator też musi na to zezwolić."
 }

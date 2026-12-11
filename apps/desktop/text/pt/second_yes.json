@@ -1,0 +1,14 @@
+{
+  "second_add": "Adicionar",
+  "second_allow": "Permitir",
+  "second_asks": "{{name}} permitiu um passo de {{bot}}",
+  "second_deny": "Recusar",
+  "second_hint": "Cada passo coberto por estas regras é perguntado mesmo com acesso total, e o sim do dono sozinho não basta: outro administrador do servidor também precisa permitir, na página do dia dele. Escritas como as regras de sempre perguntar. Bots Codex com acesso total não são afetados.",
+  "second_nobody": "Ninguém mais aqui poderia dar o segundo sim: adicione primeiro um administrador ao servidor.",
+  "second_placeholder": "Bash(git push *) ou o nome de uma ferramenta",
+  "second_remove": "Remover",
+  "second_rule": "Regra: {{rule}}",
+  "second_title": "Passos que precisam de duas pessoas",
+  "second_waiting": "Aguardando seu segundo sim",
+  "second_who": "O segundo sim pode vir de: {{names}}"
+}

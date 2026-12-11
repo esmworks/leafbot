@@ -611,5 +611,12 @@
   "mail_name": "Un nombre de dirección tiene de 1 a 64 minúsculas, dígitos, puntos, guiones o guiones bajos, y empieza y termina con una letra o un dígito.",
   "mail_name_taken": "Esa dirección está ocupada: un nombre dado se queda con el bot que lo tuvo.",
   "mail_secret": "El secreto del relé de correo es incorrecto o no está configurado.",
-  "mail_too_large": "El mensaje supera los 25 MB."
+  "mail_too_large": "El mensaje supera los 25 MB.",
+  "second_nobody": "Nadie más aquí podría dar el segundo sí: añade primero un administrador al servidor.",
+  "second_too_many": "Un bot tiene como mucho 50 reglas de este tipo.",
+  "second_gone": "Ese paso ya no espera respuesta.",
+  "second_same_person": "El segundo sí debe venir de alguien distinto a quien dio el primero.",
+  "second_push_title": "{name} también necesita tu sí",
+  "second_push_body": "{bot}: {what}",
+  "approval_needs_second": "Otro administrador también debe permitirlo antes de que se ejecute."
 }

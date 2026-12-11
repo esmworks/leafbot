@@ -611,5 +611,12 @@
   "mail_name": "Tên địa chỉ gồm 1 đến 64 chữ thường, chữ số, dấu chấm, gạch ngang hoặc gạch dưới, bắt đầu và kết thúc bằng chữ hoặc số.",
   "mail_name_taken": "Địa chỉ đó đã có người dùng: tên đã cấp sẽ ở lại với bot từng có nó.",
   "mail_secret": "Bí mật của bộ chuyển tiếp thư sai hoặc chưa được đặt.",
-  "mail_too_large": "Thư lớn hơn 25 MB."
+  "mail_too_large": "Thư lớn hơn 25 MB.",
+  "second_nobody": "Ở đây không ai khác có thể đồng ý lần hai: hãy thêm một quản trị viên vào máy chủ trước.",
+  "second_too_many": "Một bot giữ tối đa 50 quy tắc như vậy.",
+  "second_gone": "Bước đó không còn chờ trả lời.",
+  "second_same_person": "Lần đồng ý thứ hai phải đến từ người khác với người đã đồng ý lần đầu.",
+  "second_push_title": "{name} cũng cần bạn đồng ý",
+  "second_push_body": "{bot}: {what}",
+  "approval_needs_second": "Một quản trị viên khác cũng phải cho phép trước khi chạy."
 }

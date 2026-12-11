@@ -67,7 +67,7 @@ pub async fn of(app: &App, person: &str, since: i64) -> anyhow::Result<Today> {
     .await?;
 
     let week = week(app, person, since - 6 * 24 * 3600 * 1000).await?;
-    Ok(Today { waiting, bots, runs, failing, cost_usd, week })
+    Ok(Today { waiting, bots, runs, failing, cost_usd, week, second: Vec::new() })
 }
 
 /// The person's turns that ended, their routines' runs that ended done or failed, and what their turns cost, since

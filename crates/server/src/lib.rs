@@ -10,6 +10,7 @@ pub mod background_work;
 pub mod backup;
 pub mod bot_actions;
 pub mod bot_mail;
+pub mod second_yes;
 pub mod bot_making;
 mod bot_managing;
 mod memory_meaning;

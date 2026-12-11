@@ -1,0 +1,14 @@
+{
+  "second_add": "Hinzufügen",
+  "second_allow": "Erlauben",
+  "second_asks": "{{name}} hat einen Schritt von {{bot}} erlaubt",
+  "second_deny": "Ablehnen",
+  "second_hint": "Jeder Schritt, den diese Regeln abdecken, wird auch bei vollem Zugriff abgefragt, und das Ja des Besitzers allein lässt ihn nicht durch: Ein weiterer Verwalter des Servers muss ihn auf seiner Tagesseite ebenfalls erlauben. Geschrieben wie die Immer-fragen-Regeln. Codex-Bots mit vollem Zugriff werden davon nicht erfasst.",
+  "second_nobody": "Niemand sonst hier könnte das zweite Ja geben: Füge zuerst einen Admin zum Server hinzu.",
+  "second_placeholder": "Bash(git push *) oder ein Werkzeugname",
+  "second_remove": "Entfernen",
+  "second_rule": "Regel: {{rule}}",
+  "second_title": "Schritte, die zwei Personen brauchen",
+  "second_waiting": "Wartet auf dein zweites Ja",
+  "second_who": "Das zweite Ja kann kommen von: {{names}}"
+}

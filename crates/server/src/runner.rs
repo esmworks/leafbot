@@ -903,11 +903,13 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
     if chat.guest.is_some() && !matches!(agent, Agent::Claude(_) | Agent::Script) {
         return (Driver::Unavailable(format!("This chat is with a guest, and only a bot on Claude talks with guests; {} is not.", chat.engine)), None);
     }
+    // A bot with full access gets a gate for the steps that need two people's yes, where its engine can ask.
+    let second = crate::second_yes::gates_full_access(app, &chat.bot.id, &chat.engine).await;
     let gate = |secrets: Vec<String>| {
         if chat.guest.is_some() {
             return Some(engine::Gate(Arc::new(crate::chatapp_guests::NoSteps)));
         }
-        (matches!(chat.bot.approval.as_deref(), Some("ask" | "plan")) || look.is_some()).then(|| {
+        (matches!(chat.bot.approval.as_deref(), Some("ask" | "plan")) || look.is_some() || second).then(|| {
             let app = app.runners.app().map(|a| Arc::downgrade(&a)).unwrap_or_default();
             crate::approvals::Gate::for_engine(app, &chat.id, &chat.bot.id, &chat.owner, secrets)
         })
@@ -1279,6 +1281,11 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
 async fn note_free_step(app: &App, row: &ChatRow, step: &str, tool: &str) {
     let decided = row.bot.approval.as_deref() == Some("ask") || tool == engine::claude::PLAN_TOOL;
     if decided || row.guest.is_some() || crate::approvals::only_reads(tool) {
+        return;
+    }
+    // A gate kept for the steps that need two people writes down the bot's other steps too.
+    let gated = row.bot.approval.as_deref() == Some("plan") || crate::second_yes::gates_full_access(app, &row.bot.id, &row.engine).await;
+    if gated && crate::second_yes::has_rules(app, &row.bot.id).await {
         return;
     }
     if !matches!(crate::routine_trials::look_of_chat(app, &row.id).await, Ok(None)) {

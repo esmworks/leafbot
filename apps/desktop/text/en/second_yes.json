@@ -1,0 +1,14 @@
+{
+  "second_add": "Add",
+  "second_allow": "Allow",
+  "second_asks": "{{name}} allowed a step of {{bot}}",
+  "second_deny": "Refuse",
+  "second_hint": "Each step these rules cover is asked even with full access, and the owner's yes alone does not let it through: another manager of the server must allow it too, on their day page. Written like the always-ask rules. Codex bots with full access are not held by them.",
+  "second_nobody": "Nobody else here could give the second yes: add an admin to the server first.",
+  "second_placeholder": "Bash(git push *) or a tool name",
+  "second_remove": "Remove",
+  "second_rule": "Rule: {{rule}}",
+  "second_title": "Steps that need two people",
+  "second_waiting": "Waiting for your second yes",
+  "second_who": "The second yes can come from: {{names}}"
+}

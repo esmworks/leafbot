@@ -611,5 +611,12 @@
   "mail_name": "Un nome di indirizzo ha da 1 a 64 lettere minuscole, cifre, punti, trattini o trattini bassi, e inizia e finisce con una lettera o una cifra.",
   "mail_name_taken": "Questo indirizzo è già preso: un nome dato resta al bot che lo aveva.",
   "mail_secret": "Il segreto del relay di posta è errato o non impostato.",
-  "mail_too_large": "Il messaggio supera i 25 MB."
+  "mail_too_large": "Il messaggio supera i 25 MB.",
+  "second_nobody": "Nessun altro qui potrebbe dare il secondo sì: aggiungi prima un amministratore al server.",
+  "second_too_many": "Un bot tiene al massimo 50 regole di questo tipo.",
+  "second_gone": "Quel passo non attende più una risposta.",
+  "second_same_person": "Il secondo sì deve venire da qualcuno diverso da chi ha dato il primo.",
+  "second_push_title": "{name} ha bisogno anche del tuo sì",
+  "second_push_body": "{bot}: {what}",
+  "approval_needs_second": "Anche un altro amministratore deve consentirlo prima che venga eseguito."
 }

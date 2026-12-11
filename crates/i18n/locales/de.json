@@ -611,5 +611,12 @@
   "mail_name": "Ein Adressname hat 1 bis 64 Kleinbuchstaben, Ziffern, Punkte, Bindestriche oder Unterstriche und beginnt und endet mit einem Buchstaben oder einer Ziffer.",
   "mail_name_taken": "Diese Adresse ist vergeben: Ein einmal vergebener Name bleibt beim Bot, der ihn hatte.",
   "mail_secret": "Das Geheimnis des Mail-Relays ist falsch oder nicht gesetzt.",
-  "mail_too_large": "Die Nachricht ist größer als 25 MB."
+  "mail_too_large": "Die Nachricht ist größer als 25 MB.",
+  "second_nobody": "Niemand sonst hier könnte das zweite Ja geben: Füge zuerst einen Admin zum Server hinzu.",
+  "second_too_many": "Ein Bot hat höchstens 50 solcher Regeln.",
+  "second_gone": "Dieser Schritt wartet nicht mehr auf eine Antwort.",
+  "second_same_person": "Das zweite Ja muss von jemand anderem kommen als dem, der das erste gab.",
+  "second_push_title": "{name} braucht auch dein Ja",
+  "second_push_body": "{bot}: {what}",
+  "approval_needs_second": "Ein weiterer Verwalter muss es ebenfalls erlauben, bevor es läuft."
 }

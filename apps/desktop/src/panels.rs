@@ -80,6 +80,9 @@ pub struct BotPanel {
     pub follow_ups: Option<Vec<protocol::FollowUp>>,
     /// What the bot did, as far as it was read.
     pub actions: Option<protocol::BotActions>,
+    /// The bot's steps that need two people's yes, and the rule being written for it.
+    pub second: Option<protocol::SecondRules>,
+    pub second_rule: TextEdit,
     /// The bot's mail address, and the name being written for it.
     pub mailbox: Option<protocol::BotMailbox>,
     pub mail_name: TextEdit,
@@ -433,6 +436,7 @@ pub enum Loaded {
     MailRelay(protocol::MailRelay),
     MailSecret(protocol::MailSecret, protocol::MailRelay),
     Mailbox(String, protocol::BotMailbox),
+    SecondRules(String, protocol::SecondRules),
     /// What a bot's owner asks of its guests' conversations, and the latest looks.
     Reviews(String, protocol::BotReview, Vec<protocol::ConversationReview>),
     /// A bot's tables.
@@ -690,6 +694,7 @@ impl Host {
             Loaded::MailRelay(relay) => self.mail_relay_loaded(relay),
             Loaded::MailSecret(made, relay) => self.mail_secret_made(made, relay),
             Loaded::Mailbox(bot, mailbox) => self.bot_mailbox_loaded(bot, mailbox),
+            Loaded::SecondRules(bot, list) => self.second_rules_loaded(bot, list),
             Loaded::Reviews(bot, asked, looks) => self.reviews_loaded(bot, asked, looks),
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
             Loaded::RoutineTables(bot, list) => self.routine_tables_loaded(bot, list),
@@ -769,6 +774,7 @@ impl Host {
         self.load_follow_ups(id.to_owned());
         self.load_bot_actions(id.to_owned(), None);
         self.load_bot_mailbox(id.to_owned());
+        self.load_second_rules(id.to_owned());
         self.load_reviews(id.to_owned());
         self.load_tables(id.to_owned());
         for app in crate::chatapps::App::ALL {

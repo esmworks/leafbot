@@ -1,0 +1,14 @@
+{
+  "second_add": "Ajouter",
+  "second_allow": "Autoriser",
+  "second_asks": "{{name}} a autorisé une étape de {{bot}}",
+  "second_deny": "Refuser",
+  "second_hint": "Chaque étape couverte par ces règles est demandée même en accès complet, et le oui du propriétaire seul ne suffit pas : un autre administrateur du serveur doit aussi l'autoriser depuis sa page du jour. Elles s'écrivent comme les règles « toujours demander ». Les bots Codex en accès complet n'y sont pas soumis.",
+  "second_nobody": "Personne d'autre ici ne pourrait donner le second oui : ajoutez d'abord un administrateur au serveur.",
+  "second_placeholder": "Bash(git push *) ou un nom d'outil",
+  "second_remove": "Retirer",
+  "second_rule": "Règle : {{rule}}",
+  "second_title": "Étapes qui demandent deux personnes",
+  "second_waiting": "En attente de votre second oui",
+  "second_who": "Le second oui peut venir de : {{names}}"
+}

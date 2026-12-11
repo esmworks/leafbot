@@ -1,0 +1,14 @@
+{
+  "second_add": "Aggiungi",
+  "second_allow": "Consenti",
+  "second_asks": "{{name}} ha consentito un passo di {{bot}}",
+  "second_deny": "Rifiuta",
+  "second_hint": "Ogni passo coperto da queste regole viene chiesto anche con accesso completo, e il sì del proprietario da solo non basta: anche un altro amministratore del server deve consentirlo dalla sua pagina del giorno. Si scrivono come le regole \"chiedi sempre\". I bot Codex con accesso completo non vi sono soggetti.",
+  "second_nobody": "Nessun altro qui potrebbe dare il secondo sì: aggiungi prima un amministratore al server.",
+  "second_placeholder": "Bash(git push *) o il nome di uno strumento",
+  "second_remove": "Rimuovi",
+  "second_rule": "Regola: {{rule}}",
+  "second_title": "Passi che richiedono due persone",
+  "second_waiting": "In attesa del tuo secondo sì",
+  "second_who": "Il secondo sì può venire da: {{names}}"
+}

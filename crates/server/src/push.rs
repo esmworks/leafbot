@@ -279,6 +279,13 @@ pub async fn test(app: &App, caller: &Caller) -> Result<u32, Failure> {
 }
 
 /// Sends one notice to a person's phones that want it; how many took it.
+/// Tells `person` that something waits for them outside their own chats; a notice that does not go is logged.
+pub async fn needs_you(app: &App, person: &str, title: &str, body: &str) {
+    if let Err(e) = notify(app, person, PushKind::NeedsYou, None, None, title, body).await {
+        tracing::debug!("a notice did not go: {e}");
+    }
+}
+
 async fn notify(app: &App, person: &str, kind: PushKind, chat: Option<&str>, bot: Option<&str>, title: &str, body: &str) -> Result<u32, String> {
     let now = now_ms();
     if let Some(bot) = bot

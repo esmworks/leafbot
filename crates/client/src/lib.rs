@@ -240,6 +240,21 @@ impl Api {
         self.call(self.http.patch(self.url("/api/memory")).json(change)).await
     }
 
+    /// The bot's steps that need two people's yes, and who could give the second.
+    pub async fn second_rules(&self, bot: &str) -> anyhow::Result<protocol::SecondRules> {
+        self.call(self.http.get(self.url(&format!("/api/bots/{bot}/second-rules")))).await
+    }
+
+    pub async fn put_second_rules(&self, bot: &str, rules: Vec<String>) -> anyhow::Result<protocol::SecondRules> {
+        self.call(self.http.put(self.url(&format!("/api/bots/{bot}/second-rules"))).json(&protocol::PutSecondRules { rules })).await
+    }
+
+    /// Gives, or refuses, the second yes a step waits for.
+    pub async fn answer_second(&self, id: &str, allow: bool) -> anyhow::Result<()> {
+        self.checked(self.http.post(self.url(&format!("/api/second-yes/{id}"))).json(&protocol::SecondAnswer { allow })).await?;
+        Ok(())
+    }
+
     /// The server's mail relay; refused to anyone but a manager.
     pub async fn mail_relay(&self) -> anyhow::Result<protocol::MailRelay> {
         self.call(self.http.get(self.url("/api/mail-relay"))).await

@@ -611,5 +611,12 @@
   "mail_name": "Um nome de endereço tem de 1 a 64 minúsculas, dígitos, pontos, hifens ou sublinhados, e começa e termina com letra ou dígito.",
   "mail_name_taken": "Esse endereço já está em uso: um nome dado fica com o bot que o teve.",
   "mail_secret": "O segredo do retransmissor de e-mail está errado ou não foi definido.",
-  "mail_too_large": "A mensagem passa de 25 MB."
+  "mail_too_large": "A mensagem passa de 25 MB.",
+  "second_nobody": "Ninguém mais aqui poderia dar o segundo sim: adicione primeiro um administrador ao servidor.",
+  "second_too_many": "Um bot guarda no máximo 50 regras desse tipo.",
+  "second_gone": "Esse passo não espera mais resposta.",
+  "second_same_person": "O segundo sim deve vir de alguém diferente de quem deu o primeiro.",
+  "second_push_title": "{name} também precisa do seu sim",
+  "second_push_body": "{bot}: {what}",
+  "approval_needs_second": "Outro administrador também precisa permitir antes de rodar."
 }
