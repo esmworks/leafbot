@@ -48,7 +48,12 @@ fn rig() -> Rig {
         ("shared", format!("echo hi > '{0}/made' && cat '{0}/made'", shared.display())),
         ("codezal_home", "echo hi > \"$CODEZAL_HOME/made\" && cat \"$CODEZAL_HOME/made\"".to_owned()),
         // The server's own process, outside the walls: what it was started with is not the bot's to read.
-        ("parent_env", "cat /proc/$PPID/environ".to_owned()),
+        ("parent_env", format!("cat /proc/{}/environ", std::process::id())),
+        // A second name for a hidden file, made in the chat's own folder, does not open it.
+        ("hard_link", format!("ln '{0}/access-key' '{1}/k1' && cat '{1}/k1'", data.display(), workdir.display())),
+        ("copy", format!("cp '{0}/access-key' '{1}/k2' && cat '{1}/k2'", data.display(), workdir.display())),
+        ("clone", format!("cp -c '{0}/access-key' '{1}/k3' && cat '{1}/k3'", data.display(), workdir.display())),
+        ("move", format!("mv '{0}/private/other/movable' '{1}/k4' && cat '{1}/k4'", data.display(), workdir.display())),
     ];
     // Each check runs in a shell of its own, as a tool's command does: a process the agent starts, not the agent.
     let mut script = String::from("#!/bin/sh\ncheck() { if sh -c \"$2\" >/dev/null 2>&1; then echo \"$1 yes\"; else echo \"$1 no\"; fi; }\n{\n");
@@ -68,7 +73,10 @@ fn shell_quote(s: &str) -> String {
 
 /// Starts the stand-in as a chat's codezal and reads what each of its commands could do.
 async fn run(rig: &Rig, hidden: Vec<PathBuf>) -> HashMap<String, bool> {
-    let _ = std::fs::remove_file(rig.workdir.join("result"));
+    for made in ["result", "made", "k1", "k2", "k3", "k4"] {
+        let _ = std::fs::remove_file(rig.workdir.join(made));
+    }
+    std::fs::write(rig.data.join("private/other/movable"), "another chat's").unwrap();
     let config = CodezalConfig { bin: rig.bin.clone(), transcript: None, hidden };
     let setup = ChatSetup {
         workdir: rig.workdir.clone(),
@@ -105,13 +113,13 @@ async fn a_codezal_bots_commands_reach_its_own_folders_and_nothing_else_of_the_d
     let rig = rig();
     // Without walls the same commands read everything: the checks below see what they claim to.
     let open = run(&rig, vec![]).await;
-    for what in ["key", "db", "list", "own_private", "other_chat", "other_person", "work", "shared", "codezal_home"] {
+    for what in ["key", "db", "list", "own_private", "other_chat", "other_person", "hard_link", "copy", "move", "work", "shared", "codezal_home"] {
         assert!(could(&open, what), "without walls {what} is reached: {open:?}");
     }
     let _ = std::fs::remove_file(rig.data.join("planted"));
 
     let walled = run(&rig, vec![rig.data.clone()]).await;
-    for what in ["key", "db", "list", "own_private", "other_chat", "other_person", "plant"] {
+    for what in ["key", "db", "list", "own_private", "other_chat", "other_person", "plant", "hard_link", "copy", "clone", "move"] {
         assert!(!could(&walled, what), "{what} is out of reach: {walled:?}");
     }
     for what in ["work", "shared", "codezal_home"] {
@@ -123,4 +131,5 @@ async fn a_codezal_bots_commands_reach_its_own_folders_and_nothing_else_of_the_d
     }
     assert!(!rig.data.join("planted").exists());
     assert!(Path::new(&rig.workdir.join("made")).exists());
+    assert!(rig.data.join("private/other/movable").exists(), "a hidden file stays where it is");
 }
