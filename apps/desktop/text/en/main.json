@@ -64,5 +64,10 @@
   "whats_new_fixed": "Fixed",
   "whats_new_more.one": "… and {{count}} more",
   "whats_new_more.other": "… and {{count}} more",
-  "whats_new_done": "Got It"
+  "whats_new_done": "Got It",
+  "outbox_not_sent": "Not sent: {{words}}",
+  "outbox_retry": "Send again",
+  "outbox_edit": "Edit",
+  "outbox_remove": "Remove",
+  "outbox_composer_busy": "Send or clear what you are writing first, then edit the message that did not go."
 }

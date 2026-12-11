@@ -64,5 +64,10 @@
   "whats_new_fixed": "Düzeltildi",
   "whats_new_more.one": "… ve {{count}} tane daha",
   "whats_new_more.other": "… ve {{count}} tane daha",
-  "whats_new_done": "Tamam"
+  "whats_new_done": "Tamam",
+  "outbox_not_sent": "Gönderilmedi: {{words}}",
+  "outbox_retry": "Yeniden gönder",
+  "outbox_edit": "Düzenle",
+  "outbox_remove": "Kaldır",
+  "outbox_composer_busy": "Önce yazdığını gönder ya da temizle, sonra gönderilmeyen mesajı düzenle."
 }

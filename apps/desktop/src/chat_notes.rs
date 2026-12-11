@@ -4,7 +4,6 @@
 //! kept there would follow the person into every chat and never leave.
 
 use crate::Host;
-use crate::text::t;
 use std::collections::HashMap;
 
 /// The notes of each chat, by its id.
@@ -35,16 +34,6 @@ impl Host {
         match self.chat.clone() {
             Some(chat) => self.chat_notes.push(&chat, words),
             None => self.notes.push(words),
-        }
-    }
-
-    /// A message did not reach the server: its copy leaves the chat, the reason shows under that chat alone, and the
-    /// words go back to the composer when it is that chat's and empty, so they are not lost.
-    pub(crate) fn send_failed(&mut self, chat: &str, nonce: &str, words: String, error: &str) {
-        self.store.drop_pending(nonce);
-        self.chat_notes.push(chat, t!("main_send_failed", why = error));
-        if self.edit.text.trim().is_empty() {
-            self.rewound(chat, words);
         }
     }
 }

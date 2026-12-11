@@ -157,7 +157,7 @@ impl Drop for Actions {
 }
 
 /// A 20 pt button with a 14 pt glyph, as the reply's Copy is drawn, naming what it does to a pointer resting on it.
-fn button(p: &Pal, key: String, label: &str, glyph: &'static rune::Icon) -> El {
+pub(crate) fn button(p: &Pal, key: String, label: &str, glyph: &'static rune::Icon) -> El {
     button_with(p, key, label, icon(glyph, 14.0).color(p.icon_muted))
 }
 

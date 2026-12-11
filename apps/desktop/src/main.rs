@@ -36,6 +36,7 @@
 
 mod browser_profiles;
 mod table_copy;
+mod outbox;
 mod whats_new;
 mod app_menu;
 mod tray_menu;
@@ -140,7 +141,7 @@ use std::time::Duration;
 
 use client::{Api, ChatStore, Endpoint, Update};
 use opencode_kit::model::{Assistant, Attachment, Message, Notice, NoticeKind, Part, Transcript, set_user_created};
-use protocol::{Author, ChatMessage, MessageStatus, ServerMsg};
+use protocol::{Author, MessageStatus, ServerMsg};
 use rune::{App, AppSpec, Cx, El, Key, KeyEvent, Mods, TextEdit, Tx, Waker, col, el, row};
 use rune_knobs::Knobs;
 use session_view::composer::{ComposerHost, dock as composer_dock};
@@ -157,8 +158,10 @@ enum Incoming {
     Update(Update),
     /// A command failed; shown as a line in the chat.
     Failed(String),
-    /// A send failed; its pending copy goes away and its words go back to the composer.
-    SendFailed { chat: String, nonce: String, words: String, error: String },
+    /// A send failed; its pending copy goes away and it waits over the composer (`outbox`).
+    SendFailed { nonce: String, error: String },
+    /// The server took the message with this nonce.
+    Sent(String),
     /// A chat this app opened; it is shown.
     Opened(protocol::Chat),
     /// A bot this app made, shown in its chat, and what of the making did not go through.
@@ -378,6 +381,8 @@ struct Host {
     shortcuts_open: bool,
     /// The chats opened last, the latest first, for ⌘K before anything is written.
     recent_chats: Vec<String>,
+    /// Messages on their way, and those that did not go (`outbox`).
+    outbox: Vec<outbox::Unsent>,
     /// The page that makes a group chat or changes who is in one.
     group: group::Form,
     /// The `/` menu's highlighted line, and whether Escape closed it until the text changes.
@@ -563,6 +568,7 @@ impl Host {
             flow_room: Default::default(),
             shortcuts_open: false,
             recent_chats: Vec::new(),
+            outbox: Vec::new(),
             group: Default::default(),
             slash_pick: 0,
             slash_closed: false,
@@ -602,12 +608,24 @@ impl Host {
     /// Sends `typed` in `chat`. The files and the reply waiting in the composer go only with a message in the chat
     /// on screen; the chat beside it has neither.
     pub(crate) fn send_in(&mut self, chat: String, typed: String) {
-        let Some(me) = self.me.clone() else {
-            self.chat_notes.push(&chat, t!("main_send_offline").into());
+        let main = self.chat.as_deref() == Some(chat.as_str());
+        // Not connected: the message waits over the composer, with its files, to be sent once the app is.
+        if self.me.is_none() {
+            let files = if main { std::mem::take(&mut self.files) } else { Vec::new() };
+            if !typed.is_empty() || !files.is_empty() {
+                let reply = if main { actions::take_reply(self, &chat) } else { None };
+                self.outbox.push(outbox::Unsent {
+                    chat,
+                    nonce: client::nonce(),
+                    words: typed,
+                    files,
+                    reply: reply.map(|r| protocol::Quoted { id: r.message, text: r.text }),
+                    error: Some(t!("main_send_offline").into()),
+                });
+            }
             self.rebuild();
             return;
-        };
-        let main = self.chat.as_deref() == Some(chat.as_str());
+        }
         // A waiting card takes its answer first; files stay for the next message, and a secret never goes as one.
         if let Some(card) = self.store.waiting_card(&chat) {
             if is_secret(card) && typed.is_empty() {
@@ -620,50 +638,18 @@ impl Host {
             }
         }
         let files = if main { std::mem::take(&mut self.files) } else { Vec::new() };
-        let mut shown = Vec::new();
-        if !typed.is_empty() {
-            shown.push(protocol::Part::Text { text: typed.clone() });
-        }
-        shown.extend(files.iter().map(|f| protocol::Part::File {
-            id: String::new(),
-            name: f.name.clone(),
-            mime: f.mime.clone(),
-            size: f.bytes.len() as u64,
-        }));
         let nonce = client::nonce();
         let reply = if main { actions::take_reply(self, &chat) } else { None };
-        self.store.add_pending(ChatMessage {
-            id: format!("pending-{nonce}"),
-            chat: chat.clone(),
-            author: Author::Person { id: me.id, name: me.name },
-            parts: shown,
-            created_at: now_ms(),
-            turn: None,
-            client_nonce: Some(nonce.clone()),
-            status: MessageStatus::Done,
-            error: None,
-            reaction: None,
-            reply_to: reply.as_ref().map(|r| protocol::Quoted { id: r.message.clone(), text: r.text.clone() }),
-            event: None,
-        });
-        let reply_to = reply.map(|r| r.message);
         self.sent_nonce = Some(nonce.clone());
         // A new message answers what went wrong in this chat before.
         self.chat_notes.clear(&chat);
-        let api = self.api.clone();
-        self.spawn(async move {
-            // Each file goes up first; the message then names them.
-            let mut ids = Vec::new();
-            for f in files {
-                match api.upload(&f.name, &f.mime, f.bytes.to_vec()).await {
-                    Ok(info) => ids.push(info.id),
-                    Err(e) => return Some(Incoming::SendFailed { chat, nonce, words: typed, error: format!("{}: {e:#}", f.name) }),
-                }
-            }
-            match api.send_with_files(&chat, &nonce, &typed, ids, reply_to).await {
-                Ok(_) => None,
-                Err(e) => Some(Incoming::SendFailed { chat, nonce, words: typed, error: format!("{e:#}") }),
-            }
+        self.send_out(outbox::Unsent {
+            chat,
+            nonce,
+            words: typed,
+            files,
+            reply: reply.map(|r| protocol::Quoted { id: r.message, text: r.text }),
+            error: None,
         });
         self.rebuild();
     }
@@ -1100,7 +1086,8 @@ impl Host {
                     }
                 }
                 Incoming::Failed(e) => self.note_here(e),
-                Incoming::SendFailed { chat, nonce, words, error } => self.send_failed(&chat, &nonce, words, &error),
+                Incoming::SendFailed { nonce, error } => self.send_failed(&nonce, &error),
+                Incoming::Sent(nonce) => self.sent(&nonce),
             }
         }
         self.mark_seen();
@@ -2427,6 +2414,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
                 .child(body)
                 .children(shell::paused_bar(s, p))
                 .children(shell::threads_bar(s, p))
+                .children(outbox::bar(s, p))
                 .children(actions::reply_bar(s, p))
                 // A chat between two bots is read, not written in.
                 .child(chat_marks::pair_bar(s, p).unwrap_or_else(|| composer_dock(s, p)));
@@ -2665,6 +2653,7 @@ fn swap_draft<A>(drafts: &mut std::collections::HashMap<String, (String, Vec<A>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::ChatMessage;
 
     #[test]
     fn a_draft_stays_with_its_chat_and_comes_back_when_it_is_opened_again() {
