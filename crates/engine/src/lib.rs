@@ -15,6 +15,7 @@ pub mod plan;
 pub mod platform;
 pub mod safety;
 pub mod script;
+pub mod seatbelt;
 pub mod sign_in;
 pub mod skill_loads;
 pub mod trouble;
