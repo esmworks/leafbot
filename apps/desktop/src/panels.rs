@@ -233,6 +233,8 @@ pub struct Settings {
 
 /// What a panel's request brought back.
 pub enum Loaded {
+    /// The chat made for a question asked about the screen, or why it was not, with the question and its files.
+    ScreenAsk(Result<protocol::Chat, String>, String, Vec<opencode_kit::model::Attachment>),
     /// A folder that became a team space: the list turns to the team's side, where it now is.
     SpaceFromFolder(protocol::Group),
     /// News of the app's own updates.
@@ -572,6 +574,7 @@ impl Host {
             Loaded::ChatsDeleted(bot, chats) => self.chats_deleted(bot, chats),
             Loaded::ChatPlaced(chat, said, back) => self.chat_placed(chat, said, back),
             Loaded::Beside(chat) => self.made_beside(chat),
+            Loaded::ScreenAsk(made, words, files) => self.screen_ask_made(made, words, files),
             Loaded::Places(places) => self.store.put_places(places),
             Loaded::ArchivedFromList(bot) => self.archived_from_list(bot),
             Loaded::SpaceFromFolder(group) => self.space_from_folder(group),

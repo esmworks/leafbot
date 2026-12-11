@@ -22,7 +22,12 @@ pub fn keep(tray: rune::Tray, items: Vec<TrayItem>) {
 
 /// The items for the open and quit rows alone.
 pub fn base() -> Vec<TrayItem> {
-    vec![TrayItem::action("open", t!("main_tray_open")), TrayItem::action("quit", t!("main_tray_quit"))]
+    vec![
+        TrayItem::action("screen-ask", t!("screen_ask_tray")),
+        TrayItem::Separator,
+        TrayItem::action("open", t!("main_tray_open")),
+        TrayItem::action("quit", t!("main_tray_quit")),
+    ]
 }
 
 impl Host {
@@ -84,6 +89,8 @@ impl Host {
             }
         } else if id == "update" {
             self.restart_for_update_asked();
+        } else if id == "screen-ask" {
+            self.ask_about_screen();
         }
     }
 }

@@ -5,6 +5,17 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Added
+
+- The desktop app asks a bot about anything on the screen without leaving the app it is in: ⌥⇧Space (or "Ask about
+  the screen…" in the menu bar icon's menu) frames the element under the pointer as it moves, a press picks it and a
+  drag picks an area, and a small panel opens beside it to ask a bot. The question goes in a new chat with a picture of
+  what was picked and the words it shows; the answer comes into the panel, and the chat is in the app's list. It needs
+  the Screen Recording permission for the picture and the Accessibility one for elements; without the latter whole
+  windows are picked. macOS only for now.
+
 ## 0.20.0 — 2026-12-11
 
 ### Added

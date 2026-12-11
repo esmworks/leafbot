@@ -46,6 +46,9 @@ mod tray_menu;
 mod computer;
 mod wallpaper;
 mod island;
+mod screen_ask;
+mod screen_native;
+mod screen_pick;
 mod plan_meter;
 mod key_ceremony;
 mod keys;
@@ -2351,6 +2354,7 @@ fn poll(s: &mut Host, now: f64, tx: &mut Tx) -> bool {
     // The strip at the top of the screen learns what waits from the same news, the window open or not.
     if changed {
         island::feed(s);
+        screen_ask::feed(s);
     }
     changed |= s.voice_poll(now, tx);
     changed |= s.whatsapp_poll(now, tx);
@@ -2662,6 +2666,8 @@ fn main() {
     }
     if !headless {
         island::install(&mut app);
+        screen_ask::install(&mut app);
+        app = app.global_shortcut(screen_ask::SHORTCUT, screen_ask::pressed);
     }
     app.run();
     stop_started_server();
