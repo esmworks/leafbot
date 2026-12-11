@@ -489,6 +489,11 @@ impl Api {
     }
 
     /// The person's day from `since` (Unix milliseconds, the app's own midnight).
+    /// When the person's routines run in the next `days` days.
+    pub async fn upcoming_runs(&self, days: u32) -> anyhow::Result<protocol::UpcomingRuns> {
+        self.call(self.http.get(self.url(&format!("/api/routines/upcoming?days={days}")))).await
+    }
+
     pub async fn today(&self, since: i64) -> anyhow::Result<protocol::Today> {
         self.call(self.http.get(self.url(&format!("/api/today?since={since}")))).await
     }

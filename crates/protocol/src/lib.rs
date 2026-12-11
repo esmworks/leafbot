@@ -1999,6 +1999,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<MemoryFlags>();
     generator.subschema_for::<AnswerMemoryFlag>();
     generator.subschema_for::<Promises>();
+    generator.subschema_for::<UpcomingRuns>();
     generator.subschema_for::<MemorySettings>();
     generator.subschema_for::<MyProfile>();
     generator.subschema_for::<EditProfile>();
@@ -2957,6 +2958,28 @@ pub struct RoutineHealth {
     /// What keeps a trigger of the routine from working now, by code: `email-needs-gmail`, `calendar-needs-google`.
     #[serde(default)]
     pub trigger_problems: Vec<String>,
+}
+
+/// `GET /api/routines/upcoming?days=…`: when the person's routines will run in the days ahead, the soonest first, as
+/// their schedules say now (a routine that waits for a page or a mail may skip a time).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct UpcomingRuns {
+    #[serde(default)]
+    pub runs: Vec<UpcomingRun>,
+    /// The routines that run more often than the list shows; only their first times are in it.
+    #[serde(default)]
+    pub more: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpcomingRun {
+    pub routine: String,
+    pub name: String,
+    pub bot: String,
+    /// Unix milliseconds.
+    pub at: i64,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]

@@ -70,6 +70,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/transcribe", get(crate::transcribe::available).post(crate::transcribe::post))
         .route("/api/speech", post(crate::speech::post))
         .route("/api/routines", get(list_routines))
+        .route("/api/routines/upcoming", get(crate::routine_upcoming::get_upcoming))
         .route("/api/bots/{bot}/routines", post(new_routine))
         .route("/api/routines/{routine}", axum::routing::patch(edit_routine).delete(delete_routine))
         .route("/api/routines/{routine}/run", post(run_routine))

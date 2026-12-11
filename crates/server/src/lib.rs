@@ -20,6 +20,7 @@ pub mod doctor;
 pub mod person_rules;
 pub mod memory_flags;
 pub mod promises;
+pub mod routine_upcoming;
 pub mod today_read;
 pub mod bot_making;
 mod bot_managing;

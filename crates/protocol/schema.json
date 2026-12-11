@@ -5364,6 +5364,52 @@
       ],
       "description": "A promise the person made to someone else, kept by a bot (`GET /api/promises`, and on Today)."
     },
+    "UpcomingRuns": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UpcomingRun"
+          },
+          "default": []
+        },
+        "more": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The routines that run more often than the list shows; only their first times are in it.",
+          "default": []
+        }
+      },
+      "description": "`GET /api/routines/upcoming?days=…`: when the person's routines will run in the days ahead, the soonest first, as\ntheir schedules say now (a routine that waits for a page or a mail may skip a time)."
+    },
+    "UpcomingRun": {
+      "type": "object",
+      "properties": {
+        "routine": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Unix milliseconds."
+        }
+      },
+      "required": [
+        "routine",
+        "name",
+        "bot",
+        "at"
+      ]
+    },
     "MemorySettings": {
       "type": "object",
       "properties": {

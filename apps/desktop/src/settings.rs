@@ -653,7 +653,10 @@ fn routines(s: &Host, p: &Pal) -> Vec<El> {
             .on_press(move |s: &mut Host| s.open_routine(Some(&page), &bot_id))
         })
         .collect();
-    vec![card(p, "routines", None, None, rows), routine_feed(s, p)]
+    let mut out = vec![card(p, "routines", None, None, rows)];
+    out.extend(crate::routine_days::view(s, p));
+    out.push(routine_feed(s, p));
+    out
 }
 
 /// The address a calendar app subscribes to, to show the coming runs among the person's own events.

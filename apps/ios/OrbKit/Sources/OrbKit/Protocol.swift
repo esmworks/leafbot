@@ -3614,6 +3614,34 @@ public struct Promise: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/routines/upcoming?days=…`: when the person's routines will run in the days ahead, the soonest first, as
+/// their schedules say now (a routine that waits for a page or a mail may skip a time).
+public struct UpcomingRuns: Codable, Sendable, Equatable {
+    public var runs: [UpcomingRun]?
+    /// The routines that run more often than the list shows; only their first times are in it.
+    public var more: [String]?
+
+    public init(runs: [UpcomingRun]? = nil, more: [String]? = nil) {
+        self.runs = runs
+        self.more = more
+    }
+}
+
+public struct UpcomingRun: Codable, Sendable, Equatable {
+    public var routine: String
+    public var name: String
+    public var bot: String
+    /// Unix milliseconds.
+    public var at: Int64
+
+    public init(routine: String, name: String, bot: String, at: Int64) {
+        self.routine = routine
+        self.name = name
+        self.bot = bot
+        self.at = at
+    }
+}
+
 /// `GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone.
 public struct MemorySettings: Codable, Sendable, Equatable {
     /// `provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the

@@ -205,6 +205,8 @@ pub struct Settings {
     pub memory: Option<protocol::MemorySettings>,
     /// The latest changes to the person's notes, read with the Memory page.
     pub note_history: Option<protocol::NoteHistory>,
+    /// When the person's routines run in the two weeks ahead.
+    pub upcoming: Option<protocol::UpcomingRuns>,
     /// The gaps the person's bots flagged, the one being answered, and its answer as written.
     pub memory_flags: Option<protocol::MemoryFlags>,
     pub flag_answering: Option<String>,
@@ -278,6 +280,7 @@ pub enum Loaded {
     BrowserProfiles(Vec<protocol::BrowserProfile>, Option<String>),
     Memory(protocol::MemorySettings),
     NoteHistory(protocol::NoteHistory),
+    Upcoming(protocol::UpcomingRuns),
     MemoryFlags(protocol::MemoryFlags),
     Mail(protocol::MailSettings),
     /// The person's profile; none from a server too old to keep one.
@@ -540,6 +543,7 @@ impl Host {
             }
             Loaded::Mail(m) => self.settings.mail = Some(m),
             Loaded::NoteHistory(h) => self.settings.note_history = Some(h),
+            Loaded::Upcoming(u) => self.settings.upcoming = Some(u),
             Loaded::MemoryFlags(f) => self.settings.memory_flags = Some(f),
             Loaded::Voice(v) => {
                 self.services_from_voice(&v);
@@ -883,6 +887,8 @@ impl Host {
         self.load_usage();
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::RoutineFeed(api.routine_feed().await?)) });
+        let api = self.api.clone();
+        self.job(async move { Ok(Loaded::Upcoming(api.upcoming_runs(14).await?)) });
         self.load_access_changes(None);
     }
 
