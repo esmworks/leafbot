@@ -256,6 +256,10 @@ impl Api {
     }
 
     /// The server's mail relay; refused to anyone but a manager.
+    pub async fn promise_done(&self, promise: &str) -> anyhow::Result<()> {
+        self.call_empty(self.http.post(self.url(&format!("/api/promises/{promise}/done")))).await
+    }
+
     pub async fn memory_flags(&self) -> anyhow::Result<protocol::MemoryFlags> {
         self.call(self.http.get(self.url("/api/memory-flags"))).await
     }

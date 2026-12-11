@@ -5282,6 +5282,63 @@
       ],
       "description": "`POST /api/memory-flags/{id}/answer`: the right information, which becomes a note."
     },
+    "Promises": {
+      "type": "object",
+      "properties": {
+        "promises": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Promise"
+          }
+        }
+      },
+      "required": [
+        "promises"
+      ]
+    },
+    "Promise": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "chat": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The chat it was kept from."
+        },
+        "what": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "due": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The day it is due, YYYY-MM-DD."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "bot",
+        "what",
+        "to",
+        "createdAt"
+      ],
+      "description": "A promise the person made to someone else, kept by a bot (`GET /api/promises`, and on Today)."
+    },
     "MemorySettings": {
       "type": "object",
       "properties": {
@@ -6664,6 +6721,14 @@
             "$ref": "#/$defs/SecondYes"
           },
           "description": "The steps of others' bots waiting for the person's second yes, oldest first; only a manager has any.",
+          "default": []
+        },
+        "promises": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Promise"
+          },
+          "description": "The person's open promises to others, the soonest due first.",
           "default": []
         }
       },

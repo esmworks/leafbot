@@ -80,6 +80,18 @@ impl Host {
         self.rebuild();
     }
 
+    fn promise_done(&mut self, id: &str) {
+        if let Some(day) = &mut self.today {
+            day.promises.retain(|x| x.id != id);
+        }
+        let (api, id) = (self.api.clone(), id.to_owned());
+        let since = midnight(self.now_ms);
+        self.job(async move {
+            api.promise_done(&id).await?;
+            Ok(Loaded::Today(api.today(since).await?))
+        });
+    }
+
     pub(crate) fn ask_today(&self) {
         let api = self.api.clone();
         let since = midnight(self.now_ms);
@@ -147,6 +159,10 @@ fn day(s: &Host, p: &Pal) -> Vec<El> {
     }
     out.push(section_title(p, "today-waiting-title", t!("today_waiting")));
     out.push(waiting(s, p, d));
+    if !d.promises.is_empty() {
+        out.push(section_title(p, "today-promises-title", t!("today_promises")));
+        out.push(promises(s, p, d));
+    }
     out.push(section_title(p, "today-bots-title", t!("today_bots")));
     out.push(bots(s, p, d));
     out.push(section_title(p, "today-runs-title", t!("today_routines")));
@@ -300,6 +316,31 @@ fn waiting(s: &Host, p: &Pal, d: &Today) -> El {
                 .child(spacer())
                 .on_press(move |s: &mut Host| s.open_routine(Some(&id), &bot)),
         );
+    }
+    b
+}
+
+/// The person's open promises to others: what, to whom and by when, each opening the chat it was kept from, with a
+/// way to close it once kept.
+fn promises(s: &Host, p: &Pal, d: &Today) -> El {
+    let mut b = boxed("today-promises", p);
+    let t = rune::LocalTime::at(s.now_ms);
+    let today = format!("{:04}-{:02}-{:02}", t.year, t.month, t.day);
+    for promise in &d.promises {
+        let late = promise.due.as_deref().is_some_and(|due| due < today.as_str());
+        let when = match promise.due.as_deref() {
+            Some(due) if due == today => t!("today_promise_due_today", to = promise.to),
+            Some(due) => t!("today_promise_due", to = promise.to, day = due),
+            None => t!("today_promise_to", to = promise.to),
+        };
+        let id = promise.id.clone();
+        let done = session_view::dock::button(p, &format!("promise-done-{}", promise.id), t!("today_promise_done"), session_view::dock::Variant::Ghost, None, true)
+            .on_press(move |s: &mut Host| s.promise_done(&id));
+        let line = match &promise.chat {
+            Some(chat) => opens(format!("promise-{}", promise.id), chat.clone(), p),
+            None => panels::line(format!("promise-{}", promise.id)),
+        };
+        b = b.child(line.child(words(p, promise.what.clone(), Some(when), late)).child(done));
     }
     b
 }

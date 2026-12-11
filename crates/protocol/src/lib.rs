@@ -877,6 +877,29 @@ pub struct EditChat {
     pub snoozed_until: Option<i64>,
 }
 
+/// A promise the person made to someone else, kept by a bot (`GET /api/promises`, and on Today).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Promise {
+    pub id: String,
+    pub bot: String,
+    /// The chat it was kept from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    pub what: String,
+    pub to: String,
+    /// The day it is due, YYYY-MM-DD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Promises {
+    pub promises: Vec<Promise>,
+}
+
 /// A gap a bot left in its notes (`GET /api/memory-flags`): something it needed during a task and could not find, or
 /// a note it saw contradicted.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
@@ -1966,6 +1989,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<PersonRules>();
     generator.subschema_for::<MemoryFlags>();
     generator.subschema_for::<AnswerMemoryFlag>();
+    generator.subschema_for::<Promises>();
     generator.subschema_for::<MemorySettings>();
     generator.subschema_for::<MyProfile>();
     generator.subschema_for::<EditProfile>();
@@ -3390,6 +3414,9 @@ pub struct Today {
     /// The steps of others' bots waiting for the person's second yes, oldest first; only a manager has any.
     #[serde(default)]
     pub second: Vec<SecondYes>,
+    /// The person's open promises to others, the soonest due first.
+    #[serde(default)]
+    pub promises: Vec<Promise>,
 }
 
 /// A step of a bot that its owner allowed and that waits for another manager's yes (`GET /api/second-yes`).

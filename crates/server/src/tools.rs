@@ -422,6 +422,7 @@ fn always() -> Vec<Tool> {
     .chain(crate::routine_tools::tools())
     .chain(crate::vault::tools())
     .chain(crate::api_documents::tools())
+    .chain(crate::promises::tools())
     .collect()
 }
 
@@ -553,6 +554,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         other if crate::bot_managing::is_tool(other) => crate::bot_managing::call(app, caller, other, &args).await,
         other if crate::team::is_tool(other) => crate::team::call(app, caller, other, &args).await,
         other if crate::api_documents::is_tool(other) => crate::api_documents::call(app, caller, other, &args).await,
+        other if crate::promises::is_tool(other) => crate::promises::call(app, caller, other, &args).await,
         other => match crate::vault::call(app, caller, other, &args).await {
             Some(result) => result,
             None => bail!("unknown tool {other}"),

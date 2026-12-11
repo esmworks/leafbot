@@ -3570,6 +3570,37 @@ public struct AnswerMemoryFlag: Codable, Sendable, Equatable {
     }
 }
 
+public struct Promises: Codable, Sendable, Equatable {
+    public var promises: [Promise]
+
+    public init(promises: [Promise]) {
+        self.promises = promises
+    }
+}
+
+/// A promise the person made to someone else, kept by a bot (`GET /api/promises`, and on Today).
+public struct Promise: Codable, Sendable, Equatable {
+    public var id: String
+    public var bot: String
+    /// The chat it was kept from.
+    public var chat: String?
+    public var what: String
+    public var to: String
+    /// The day it is due, YYYY-MM-DD.
+    public var due: String?
+    public var createdAt: Int64
+
+    public init(id: String, bot: String, chat: String? = nil, what: String, to: String, due: String? = nil, createdAt: Int64) {
+        self.id = id
+        self.bot = bot
+        self.chat = chat
+        self.what = what
+        self.to = to
+        self.due = due
+        self.createdAt = createdAt
+    }
+}
+
 /// `GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone.
 public struct MemorySettings: Codable, Sendable, Equatable {
     /// `provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the
@@ -4411,8 +4442,10 @@ public struct Today: Codable, Sendable, Equatable {
     public var week: Week?
     /// The steps of others' bots waiting for the person's second yes, oldest first; only a manager has any.
     public var second: [SecondYes]?
+    /// The person's open promises to others, the soonest due first.
+    public var promises: [Promise]?
 
-    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil, costUsd: Double? = nil, week: Week? = nil, second: [SecondYes]? = nil) {
+    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil, costUsd: Double? = nil, week: Week? = nil, second: [SecondYes]? = nil, promises: [Promise]? = nil) {
         self.waiting = waiting
         self.bots = bots
         self.runs = runs
@@ -4420,6 +4453,7 @@ public struct Today: Codable, Sendable, Equatable {
         self.costUsd = costUsd
         self.week = week
         self.second = second
+        self.promises = promises
     }
 }
 

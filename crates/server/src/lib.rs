@@ -19,6 +19,7 @@ pub mod note_history;
 pub mod doctor;
 pub mod person_rules;
 pub mod memory_flags;
+pub mod promises;
 pub mod bot_making;
 mod bot_managing;
 mod memory_meaning;
