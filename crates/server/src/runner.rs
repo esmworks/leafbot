@@ -447,9 +447,25 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             cmd = rx.recv() => match cmd {
                 Some(Command::Message(text)) => queue.push_back((text, Origin::Person)),
                 Some(Command::Said { text, message }) => {
-                    queued_ids.resize(queue.len(), None);
-                    queue.push_back((text, Origin::Person));
-                    queued_ids.push_back(Some(message));
+                    // Words written while the bot answers the person go into that answer, taken up as soon as the
+                    // step the agent is on ends, as one would turn to a colleague mid-task; nothing else waits
+                    // before them, and the agent on the fallback model or one that cannot take them in queues them.
+                    let steered = running
+                        && matches!(answering, Origin::Person)
+                        && queue.is_empty()
+                        && parked.is_none()
+                        && !attempt.stopped
+                        && driver.steer(&text);
+                    if steered {
+                        // Run again on another account, the turn is sent with them.
+                        attempt.plain = format!("{}\n\n{text}", attempt.plain);
+                        attempt.sent = format!("{}\n\n{text}", attempt.sent);
+                        tracing::info!(chat = chat.id, message, "words sent into the running turn");
+                    } else {
+                        queued_ids.resize(queue.len(), None);
+                        queue.push_back((text, Origin::Person));
+                        queued_ids.push_back(Some(message));
+                    }
                 }
                 Some(Command::Unqueue { message, done }) => {
                     queued_ids.resize(queue.len(), None);

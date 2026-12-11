@@ -227,6 +227,24 @@ impl Claude {
         self.process = None;
     }
 
+    /// Sends a person's words into the running turn, for the agent to take up as soon as the step it is on ends;
+    /// false when no turn runs to take them (or it is being stopped), and they wait for a turn of their own.
+    pub fn steer(&mut self, text: &str) -> bool {
+        if !self.running || self.process.is_none() || self.parser.stop_requested {
+            return false;
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut line = user_line(text, &self.setup.workdir);
+        if let Some(fields) = line.as_object_mut() {
+            fields.insert("priority".into(), json!("now"));
+            fields.insert("uuid".into(), json!(id));
+        }
+        self.parser.steered(&id);
+        self.turn_text = format!("{}\n\n{text}", self.turn_text);
+        self.send(line);
+        true
+    }
+
     pub async fn stop(&mut self) -> anyhow::Result<()> {
         if self.running && self.process.is_some() {
             self.parser.stop_requested = true;
@@ -541,6 +559,10 @@ pub struct Parser {
     /// The tool servers that did not start were told, once for the process.
     tools_told: bool,
     turns: u64,
+    /// Words sent into the running turn (`Claude::steer`), by the id they went with, and whether the CLI has
+    /// started on them. The CLI ends what it was doing with a `result` of its own before it starts on them, so a
+    /// `result` while one has not started does not end the turn.
+    steers: Vec<(String, bool)>,
     text_blocks: u32,
     separate_next: bool,
     /// What this process had used per model at its last `result`. The CLI reports totals since the process
@@ -563,8 +585,19 @@ impl Parser {
         self.refused = None;
         self.named = None;
         self.retry_told = false;
+        self.steers.clear();
         self.text_blocks = 0;
         self.separate_next = false;
+    }
+
+    /// Words with id `id` were sent into the running turn.
+    pub fn steered(&mut self, id: &str) {
+        self.steers.push((id.to_owned(), false));
+    }
+
+    /// Words sent into the turn that the CLI has not started on yet.
+    fn steer_waits(&self) -> bool {
+        self.steers.iter().any(|(_, started)| !started)
     }
 
     pub fn feed(&mut self, line: &str) -> Vec<Output> {
@@ -654,10 +687,25 @@ impl Parser {
                 let windows = crate::plan::from_event(info);
                 if windows.is_empty() { vec![] } else { vec![Output::Event(Event::Plan(windows))] }
             }
+            // The CLI's account of each message it was sent: queued, started, done or set aside.
+            "command_lifecycle" => {
+                let id = v.get("command_uuid").and_then(Value::as_str).unwrap_or_default();
+                match v.get("state").and_then(Value::as_str) {
+                    Some("started") => self.steers.iter_mut().filter(|(s, _)| s == id).for_each(|(_, started)| *started = true),
+                    Some("cancelled") => self.steers.retain(|(s, _)| s != id),
+                    _ => {}
+                }
+                vec![]
+            }
             "result" => {
                 let mut out = vec![];
                 if let Some(usage) = self.usage(&v) {
                     out.push(Output::Event(Event::Usage(usage)));
+                }
+                // What the turn was doing ended to take up words sent into it; the turn goes on with them. A stop
+                // asked for ends it here all the same.
+                if self.steer_waits() && !self.stop_requested {
+                    return out;
                 }
                 let end = self.end(&v);
                 if let End::Failed(reason) = &end {
@@ -1178,6 +1226,37 @@ mod tests {
         assert!(matches!(ended(p.feed(line)), Some(Output::Event(Event::Ended(End::Failed(_))))));
         p.stop_requested = true;
         assert_eq!(ended(p.feed(line)), Some(Output::Event(Event::Ended(End::Stopped))));
+    }
+
+    /// Words sent into a turn while a tool runs: the CLI queues them, ends what it was doing with an empty `result`,
+    /// starts on them and ends with its answer to both. Only that last `result` ends the turn; a stop ends it at once.
+    /// The lines are those the CLI wrote in such a run.
+    #[test]
+    fn words_sent_into_a_turn_keep_it_going_until_they_are_answered() {
+        let life = |id: &str, state: &str| json!({"type": "command_lifecycle", "command_uuid": id, "state": state}).to_string();
+        let empty = json!({"type": "result", "subtype": "success", "is_error": false, "result": "", "num_turns": 2}).to_string();
+        let answer = json!({"type": "result", "subtype": "success", "is_error": false, "result": "DONE PINEAPPLE", "num_turns": 1}).to_string();
+        let ends = |p: &mut Parser, line: &str| p.feed(line).into_iter().any(|o| matches!(o, Output::Event(Event::Ended(_))));
+        let mut p = Parser::default();
+        p.begin_turn();
+        p.steered("s1");
+        assert!(!ends(&mut p, &life("s1", "queued")));
+        assert!(!ends(&mut p, &empty), "the empty result before the words are taken up");
+        assert!(!ends(&mut p, &life("first", "cancelled")));
+        assert!(!ends(&mut p, &life("s1", "started")));
+        assert!(ends(&mut p, &answer));
+
+        let mut p = Parser::default();
+        p.begin_turn();
+        p.steered("s2");
+        p.stop_requested = true;
+        assert!(ends(&mut p, &empty), "a stop is not held up by words waiting");
+
+        let mut p = Parser::default();
+        p.begin_turn();
+        p.steered("s3");
+        assert!(!ends(&mut p, &life("s3", "cancelled")));
+        assert!(ends(&mut p, &empty), "words the CLI set aside wait for nothing");
     }
 
     /// A refusal arrives as its own event and the turn ends in a later `result`; the failure must carry the

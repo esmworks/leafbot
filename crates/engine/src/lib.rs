@@ -338,6 +338,15 @@ impl Driver {
         }
     }
 
+    /// Sends a person's words into the running turn; false when this agent cannot take words in the middle of a
+    /// turn, or none runs, and they wait for a turn of their own.
+    pub fn steer(&mut self, text: &str) -> bool {
+        match self {
+            Driver::Claude(d) => d.steer(text),
+            _ => false,
+        }
+    }
+
     /// Closes the agent process, if any. The next turn starts it again and resumes the session.
     pub async fn close(&mut self) {
         match self {
