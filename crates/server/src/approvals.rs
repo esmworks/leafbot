@@ -30,7 +30,40 @@ use engine::{Decision, DecisionFuture, PermissionRequest};
 use i18n::{Key, Text};
 use protocol::{CardOption, CardQuestion, CardSpec, UpdateBot};
 use serde_json::Value;
-use std::sync::{Arc, Weak};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, Weak};
+
+/// The approval cards that wait, by card, with the bot, the chat's owner and the step each asks about: an "always
+/// allow" on one card lets through the bot's other waiting cards its new rule covers, as the person said yes to them
+/// all. A card that needs two people, imitates a known site or asks about a plan is never put here.
+static WAITING: LazyLock<Mutex<Waiting>> = LazyLock::new(Default::default);
+/// Card → (bot, the chat's owner, the step).
+type Waiting = HashMap<String, (String, String, PermissionRequest)>;
+
+fn waiting() -> std::sync::MutexGuard<'static, Waiting> {
+    WAITING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Takes a card off [`WAITING`] however its wait ends, a stopped turn dropping it too.
+struct Listed(String);
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        waiting().remove(&self.0);
+    }
+}
+
+/// Allows the bot's waiting cards `rule` covers, as their owner, once the rule is kept.
+async fn allow_covered(app: &App, bot: &str, rule: &str) {
+    let covered: Vec<(String, String)> =
+        waiting().iter().filter(|(_, (b, _, request))| b == bot && allowed_by(&[rule.to_owned()], request).is_some()).map(|(card, (_, owner, _))| (card.clone(), owner.clone())).collect();
+    let yes = [protocol::CardValue { id: APPROVAL.into(), values: vec!["allow".into()] }];
+    for (card, owner) in covered {
+        if let Err(e) = cards::settle(app, &owner, &card, Some(&yes)).await {
+            tracing::warn!(card, "cannot allow a waiting card its new rule covers: {e:#}");
+        }
+    }
+}
 
 /// The engines whose permission requests reach the server for every step, so "ask first" can hold them. The other
 /// agents decide most steps themselves (an ACP agent asks only for what its own settings say to ask about), so a bot
@@ -727,7 +760,12 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     };
     // Beside the card, never before it: the person may answer without waiting for the look, which then ends.
     let review = crate::reviewer::start(app, &current, &card, step, locale);
+    let listed = (!plan && second.is_none() && imitates.is_none()).then(|| {
+        waiting().insert(card.id.clone(), (bot.to_owned(), owner.to_owned(), request.clone()));
+        Listed(card.id.clone())
+    });
     let waited = cards::wait_approval(app, &card).await;
+    drop(listed);
     if let Some(r) = review {
         r.abort();
     }
@@ -747,6 +785,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
                     ("allow", _) => Decision::Allow,
                     ("always", Some(rule)) => {
                         remember(app, bot, &rule, Kept::Allow).await?;
+                        allow_covered(app, bot, &rule).await;
                         Decision::Allow
                     }
                     ("never", Some(rule)) => {

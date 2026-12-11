@@ -359,3 +359,42 @@ async fn the_owners_rules_hold_on_every_bot_before_its_own() {
     assert_eq!(serde_json::from_str::<protocol::PersonRules>(&body).unwrap(), kept);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn always_allow_lets_the_bots_other_waiting_cards_it_covers_through() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (first, bot) = asking(&s).await;
+    let new_chat = || async {
+        let (status, body) = s.http("POST", &format!("/api/bots/{bot}/chats"), Some("{}"), &[]).await;
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str::<protocol::Chat>(&body).unwrap().id
+    };
+    let (second, third) = (new_chat().await, new_chat().await);
+    let mut feed = s.connect(None).await;
+
+    s.send(&first, "a1", "run permit Bash \"git status -s\"").await;
+    let card = pending(&mut feed).await;
+    s.send(&second, "a2", "run permit Bash \"git status -s\"").await;
+    let covered = pending(&mut feed).await;
+    s.send(&third, "a3", "run permit Bash \"git log\"").await;
+    let other = pending(&mut feed).await;
+
+    assert_eq!(answer_with(&s, &card, "always").await.0, 200);
+    // The card the new rule covers is allowed with it; the one it does not still waits.
+    let app = s.app.clone();
+    let state = |id: String| {
+        let app = app.clone();
+        async move { app.hub.card(&id).await.unwrap().unwrap().state }
+    };
+    for _ in 0..50 {
+        if state(covered.id.clone()).await == CardState::Answered {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(state(covered.id.clone()).await, CardState::Answered);
+    assert_eq!(state(other.id.clone()).await, CardState::Pending);
+    assert_eq!(answer_with(&s, &other, "deny").await.0, 200);
+    s.shutdown().await;
+}
