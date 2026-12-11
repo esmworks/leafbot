@@ -120,7 +120,8 @@ mod tests {
         let tr = report.lines(Locale::Tr);
         assert!(tr.contains(&"Dışarıda kalan notlar (süresi dolmuş): 3".to_owned()), "{tr:?}");
         assert!(tr.contains(&"Getirilmedi: toplantı tutanakları (4).".to_owned()), "{tr:?}");
-        // Another language lacks these texts for now; English stands in.
-        assert_eq!(report.lines(Locale::De), en);
+        let de = report.lines(Locale::De);
+        assert!(de.contains(&"Nicht übernommen: Meeting-Protokolle (4).".to_owned()), "{de:?}");
+        assert!(de.contains(&"Ausgelassene Notizen (strange): 1".to_owned()), "a reason the catalog lacks is shown as it is");
     }
 }
