@@ -398,3 +398,28 @@ async fn always_allow_lets_the_bots_other_waiting_cards_it_covers_through() {
     assert_eq!(answer_with(&s, &other, "deny").await.0, 200);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn always_allow_does_not_let_a_waiting_card_past_an_always_ask_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (first, bot) = asking(&s).await;
+    let (status, body) = patch_bot(&s, &bot, json!({ "askRules": ["mcp__pay__refund(amount > 500)"] })).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/chats"), Some("{}"), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let second = serde_json::from_str::<protocol::Chat>(&body).unwrap().id;
+    let mut feed = s.connect(None).await;
+
+    s.send(&first, "l1", "small permit mcp__pay__refund {\"amount\": 80}").await;
+    let small = pending(&mut feed).await;
+    s.send(&second, "l2", "big permit mcp__pay__refund {\"amount\": 900}").await;
+    let big = pending(&mut feed).await;
+    // "Always allow" keeps the tool's name, which covers the big one too; its always-ask limit still holds.
+    assert_eq!(answer_with(&s, &small, "always").await.0, 200);
+    bot_message(&mut feed).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(s.app.hub.card(&big.id).await.unwrap().unwrap().state, CardState::Pending);
+    assert_eq!(answer_with(&s, &big, "deny").await.0, 200);
+    s.shutdown().await;
+}

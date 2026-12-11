@@ -35,6 +35,6 @@
   "person_rules_allow_title": "Diizinkan di semua bot Anda",
   "person_rules_ask_hint": "Langkah yang selalu ditanyakan bot Anda yang bertanya dulu, meski daftar milik bot mengizinkannya.",
   "person_rules_ask_title": "Selalu tanya, di semua bot Anda",
-  "person_rules_block_hint": "Langkah yang tidak diambil bot mana pun milik Anda: ditolak tanpa kartu, sebelum daftar milik tiap bot. Ditulis seperti aturan bot, mis. Bash(git push) atau WebFetch.",
-  "person_rules_block_title": "Jangan pernah, di bot mana pun milik Anda"
+  "person_rules_block_hint": "Langkah yang tidak pernah diambil bot Anda yang bertanya dulu: ditolak tanpa kartu, sebelum daftar milik tiap bot. Bot dengan akses penuh tidak terikat daftar apa pun. Ditulis seperti aturan bot, mis. Bash(git push) atau WebFetch.",
+  "person_rules_block_title": "Jangan pernah, di bot Anda yang bertanya dulu"
 }

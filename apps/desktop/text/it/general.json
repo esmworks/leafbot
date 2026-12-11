@@ -35,6 +35,6 @@
   "person_rules_allow_title": "Consentito su tutti i tuoi bot",
   "person_rules_ask_hint": "Passi su cui i tuoi bot che chiedono prima chiedono sempre, anche se l'elenco proprio di un bot li consente.",
   "person_rules_ask_title": "Chiedi sempre, su tutti i tuoi bot",
-  "person_rules_block_hint": "Passi che nessuno dei tuoi bot compie: rifiutati senza scheda, prima degli elenchi propri di ogni bot. Scritti come le regole di un bot, ad es. Bash(git push) o WebFetch.",
-  "person_rules_block_title": "Mai, su nessuno dei tuoi bot"
+  "person_rules_block_hint": "Passi che i tuoi bot che chiedono prima non compiono mai: rifiutati senza scheda, prima degli elenchi propri di ogni bot. Un bot con accesso completo non segue alcun elenco. Scritti come le regole di un bot, ad es. Bash(git push) o WebFetch.",
+  "person_rules_block_title": "Mai, sui tuoi bot che chiedono prima"
 }

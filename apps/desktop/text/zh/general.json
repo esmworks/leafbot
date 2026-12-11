@@ -35,6 +35,6 @@
   "person_rules_allow_title": "在你的所有机器人上允许",
   "person_rules_ask_hint": "先询问的机器人总会就这些步骤询问，即使机器人自己的列表允许。",
   "person_rules_ask_title": "在你的所有机器人上始终询问",
-  "person_rules_block_hint": "你的任何机器人都不会执行的步骤：在每个机器人自己的列表之前，不弹卡片直接拒绝。写法与机器人的规则相同，例如 Bash(git push) 或 WebFetch。",
-  "person_rules_block_title": "你的所有机器人都绝不"
+  "person_rules_block_hint": "你先询问的机器人绝不执行的步骤：在每个机器人自己的列表之前，不弹卡片直接拒绝。拥有完全权限的机器人不受任何列表约束。写法与机器人的规则相同，例如 Bash(git push) 或 WebFetch。",
+  "person_rules_block_title": "在你先询问的机器人上绝不"
 }

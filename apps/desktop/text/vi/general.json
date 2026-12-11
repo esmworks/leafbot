@@ -35,6 +35,6 @@
   "person_rules_allow_title": "Được phép trên mọi bot của bạn",
   "person_rules_ask_hint": "Những bước mà các bot hỏi trước của bạn luôn hỏi, kể cả khi danh sách riêng của bot cho phép.",
   "person_rules_ask_title": "Luôn hỏi, trên mọi bot của bạn",
-  "person_rules_block_hint": "Những bước không bot nào của bạn thực hiện: bị từ chối mà không có thẻ, trước danh sách riêng của từng bot. Viết như quy tắc của bot, ví dụ Bash(git push) hoặc WebFetch.",
-  "person_rules_block_title": "Không bao giờ, trên bất kỳ bot nào của bạn"
+  "person_rules_block_hint": "Những bước các bot hỏi trước của bạn không bao giờ thực hiện: bị từ chối mà không có thẻ, trước danh sách riêng của từng bot. Bot có toàn quyền không tuân theo danh sách nào. Viết như quy tắc của bot, ví dụ Bash(git push) hoặc WebFetch.",
+  "person_rules_block_title": "Không bao giờ, trên các bot hỏi trước của bạn"
 }

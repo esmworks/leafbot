@@ -1,6 +1,7 @@
 //! Rules a person writes once for all the bots they own, beside each bot's own lists: what the bots never do,
 //! always ask about, or do without asking, in "ask first" mode. They are read before the bot's own, so a person's
-//! "never" and "always ask" hold on every bot, and a bot's list adds to them.
+//! "never" and "always ask" hold on every bot that asks first, and a bot's list adds to them. A bot with full access
+//! is held by no list, its own included.
 
 use crate::App;
 use crate::api::{AppState, Failure, bad, body, Body};

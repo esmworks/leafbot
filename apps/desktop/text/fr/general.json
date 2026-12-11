@@ -35,6 +35,6 @@
   "person_rules_allow_title": "Autorisé sur tous vos bots",
   "person_rules_ask_hint": "Étapes pour lesquelles vos bots qui demandent d'abord demandent toujours, même si la liste propre d'un bot les autorise.",
   "person_rules_ask_title": "Toujours demander, sur tous vos bots",
-  "person_rules_block_hint": "Étapes qu'aucun de vos bots ne fait : refusées sans carte, avant les listes propres à chaque bot. Écrites comme les règles d'un bot, p. ex. Bash(git push) ou WebFetch.",
-  "person_rules_block_title": "Jamais, sur aucun de vos bots"
+  "person_rules_block_hint": "Étapes que vos bots qui demandent d'abord ne font jamais : refusées sans carte, avant les listes propres à chaque bot. Un bot en accès complet ne suit aucune liste. Écrites comme les règles d'un bot, p. ex. Bash(git push) ou WebFetch.",
+  "person_rules_block_title": "Jamais, sur vos bots qui demandent d'abord"
 }

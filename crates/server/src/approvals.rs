@@ -53,13 +53,37 @@ impl Drop for Listed {
     }
 }
 
-/// Allows the bot's waiting cards `rule` covers, as their owner, once the rule is kept.
+/// The waiting cards an "always allow" let through, by card, with the rule: written down as allowed by it, not as
+/// the person's tap.
+static BY_RULE: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+
+fn by_rule() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
+    BY_RULE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Allows the bot's waiting cards `rule` covers, as their owner, once the rule is kept: only those the lists now let
+/// through as a new step would be, so an "always ask" or "never" rule (an amount over a limit) still holds.
 async fn allow_covered(app: &App, bot: &str, rule: &str) {
-    let covered: Vec<(String, String)> =
-        waiting().iter().filter(|(_, (b, _, request))| b == bot && allowed_by(&[rule.to_owned()], request).is_some()).map(|(card, (_, owner, _))| (card.clone(), owner.clone())).collect();
+    let lists = match app.hub.bot(bot).await {
+        Ok(Some((owner, current))) => crate::person_rules::with_bot(app, &owner, &current).await,
+        _ => return,
+    };
+    let Ok((allow, ask, block)) = lists else { return };
+    let covered: Vec<(String, String)> = waiting()
+        .iter()
+        .filter(|(_, (b, _, request))| {
+            b == bot
+                && allowed_by(&[rule.to_owned()], request).is_some()
+                && blocked_by(&block, request).is_none()
+                && verdict(&allow, &ask, request) == Verdict::Allow
+        })
+        .map(|(card, (_, owner, _))| (card.clone(), owner.clone()))
+        .collect();
     let yes = [protocol::CardValue { id: APPROVAL.into(), values: vec!["allow".into()] }];
     for (card, owner) in covered {
+        by_rule().insert(card.clone(), rule.to_owned());
         if let Err(e) = cards::settle(app, &owner, &card, Some(&yes)).await {
+            by_rule().remove(&card);
             tracing::warn!(card, "cannot allow a waiting card its new rule covers: {e:#}");
         }
     }
@@ -766,6 +790,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     });
     let waited = cards::wait_approval(app, &card).await;
     drop(listed);
+    let allowed_by_rule = by_rule().remove(&card.id);
     if let Some(r) = review {
         r.abort();
     }
@@ -821,6 +846,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
         (d, _, a) => (d, a),
     };
     let how = match (&decision, &answered) {
+        (Decision::Allow, _) if second.is_none() && allowed_by_rule.is_some() => crate::bot_actions::How::Rule(allowed_by_rule.as_deref().unwrap_or_default()),
         (Decision::Allow, Some(person)) => crate::bot_actions::How::Answer(person),
         (Decision::Allow, None) => crate::bot_actions::How::Free,
         (Decision::Deny(_), person) => crate::bot_actions::How::Refused(person.as_ref()),
