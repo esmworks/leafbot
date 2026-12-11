@@ -586,8 +586,12 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
         }
     }
     let new_doc = change.instructions_url.clone().filter(|u| !u.is_empty() && current.instructions_doc.as_ref().is_none_or(|d| d.url != *u));
-    if let Some(mode) = change.approval.as_deref() && !matches!(mode, "full" | "ask") {
+    if let Some(mode) = change.approval.as_deref() && !matches!(mode, "full" | "ask" | "plan") {
         return Err(bad(Key::ApprovalBadMode));
+    }
+    // A plan to approve first is Claude's: the other agents have no plan to show.
+    if change.approval.as_deref().or(current.approval.as_deref()) == Some("plan") && !matches!(engine.as_str(), "claude" | "script") {
+        return Err(bad(Text::with(Key::ApprovalPlanClaudeOnly, [("engine", engine.clone())])));
     }
     let asks = change.approval.as_deref().or(current.approval.as_deref()) == Some("ask");
     if asks && !crate::approvals::can_ask(&engine) {

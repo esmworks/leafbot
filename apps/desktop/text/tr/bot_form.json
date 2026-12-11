@@ -45,5 +45,7 @@
   "bot_form_voice_hint": "Bu botun yanıtları bu bilgisayarda Sesli oku ile bu sesle okunur. Sesi olmayan bir bilgisayar, uygulamanın dilindeki kendi sesiyle okur.",
   "bot_form_voice_listen": "Dinle",
   "bot_form_voice_missing": "bu bilgisayarda yok",
-  "bot_form_voice_sample": "Merhaba, sesim böyle."
+  "bot_form_voice_sample": "Merhaba, sesim böyle.",
+  "bot_form_mode_plan": "Önce plan",
+  "bot_form_mode_plan_hint": "Her iş bir kartta gösterilen planla başlar; siz onaylayana kadar hiçbir şey değiştirilmez, onaydan sonra bot tekrar sormadan uygular. Yalnızca Claude."
 }

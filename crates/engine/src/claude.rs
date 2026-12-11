@@ -139,6 +139,7 @@ impl Claude {
         self.stop_by = None;
         self.turn_text = text.to_owned();
         self.resent = false;
+        self.plan_again();
         self.send(user_line(text, &self.setup.workdir));
         Ok(())
     }
@@ -318,7 +319,16 @@ impl Claude {
     fn ask_gate(&mut self, id: Value, request: PermissionRequest) {
         let (Some(gate), Some(p)) = (&self.setup.permissions, &self.process) else { return };
         let input = request.input.clone();
-        answer_later(gate, request, p.to_cli.clone(), move |decision| reply(&id, &input, &decision));
+        let plan = request.tool == PLAN_TOOL;
+        answer_later(gate, request, p.to_cli.clone(), move |decision| gate_reply(&id, &input, &decision, plan));
+    }
+
+    /// A turn of a bot that plans first starts in plan mode, though the last one left it.
+    fn plan_again(&mut self) {
+        if self.setup.plan_first {
+            let id = format!("plan-{}", self.parser.turns);
+            self.send(json!({ "type": "control_request", "request_id": id, "request": { "subtype": "set_permission_mode", "mode": "plan" } }));
+        }
     }
 
     /// What the sandbox hides from the chat's commands, or `None` when they run without it: the home, which holds
@@ -344,7 +354,7 @@ impl Claude {
             "--verbose",
             "--include-partial-messages",
             "--permission-mode",
-            "default",
+            if self.setup.plan_first { "plan" } else { "default" },
             "--permission-prompt-tool",
             "stdio",
             "--strict-mcp-config",
@@ -839,6 +849,19 @@ fn reply(request_id: &Value, input: &Value, decision: &Decision) -> Value {
     json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } })
 }
 
+/// The gate's answer to a request; an approved plan is carried out, so the session leaves plan mode until the next
+/// turn puts it back.
+fn gate_reply(request_id: &Value, input: &Value, decision: &Decision, plan: bool) -> Value {
+    let mut line = reply(request_id, input, decision);
+    if plan
+        && *decision == Decision::Allow
+        && let Some(response) = line.pointer_mut("/response/response").and_then(Value::as_object_mut)
+    {
+        response.insert("updatedPermissions".into(), json!([{ "type": "setMode", "mode": "default", "destination": "session" }]));
+    }
+    line
+}
+
 /// A tool request of the CLI, for a gate to decide.
 fn ask(v: &Value) -> Option<Output> {
     let r = v.get("request").unwrap_or(&Value::Null);
@@ -855,6 +878,9 @@ fn ask(v: &Value) -> Option<Output> {
         .map(str::to_owned);
     Some(Output::Ask { id: v.get("request_id").cloned().unwrap_or_default(), request: PermissionRequest { tool, command, input, summary } })
 }
+
+/// The tool Claude Code shows its plan with, asking to carry it out.
+pub const PLAN_TOOL: &str = "ExitPlanMode";
 
 /// The tools Claude Code asks about in its default mode, which a project's own allow rules could let through unasked.
 const ASKED_TOOLS: &[&str] = &["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"];
@@ -1172,6 +1198,16 @@ mod tests {
         assert_eq!(s["filesystem"]["allowRead"], json!(["/data/workspaces/b", "/data/shared/p", "/home/me/.gitconfig"]));
         assert_eq!(s["filesystem"]["allowWrite"], json!(["/data/workspaces/b", "/data/shared/p"]));
         assert_eq!(s["filesystem"]["denyWrite"], json!([]));
+    }
+
+    #[test]
+    fn an_approved_plan_leaves_plan_mode_and_a_refused_one_stays() {
+        let allowed = gate_reply(&json!("r1"), &json!({ "plan": "1." }), &Decision::Allow, true);
+        assert_eq!(allowed["response"]["response"]["updatedPermissions"][0]["mode"], "default");
+        let refused = gate_reply(&json!("r1"), &json!({ "plan": "1." }), &Decision::Deny("no".into()), true);
+        assert!(refused["response"]["response"].get("updatedPermissions").is_none());
+        let step = gate_reply(&json!("r2"), &json!({}), &Decision::Allow, false);
+        assert!(step["response"]["response"].get("updatedPermissions").is_none());
     }
 
     #[test]

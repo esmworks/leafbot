@@ -242,3 +242,36 @@ async fn a_group_member_cannot_answer_a_card_that_goes_to_the_owner() {
     assert!(said.contains("permit: allowed"), "{said}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_bot_that_plans_first_is_asked_only_about_its_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (status, body) = patch_bot(&s, &bot, json!({ "approval": "plan" })).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(current(&s, &bot).await.approval.as_deref(), Some("plan"));
+    let mut feed = s.connect(None).await;
+
+    // The plan comes as a card with the plan itself, and no rule can be made of it.
+    s.send(&chat, "p1", "go permit ExitPlanMode \"1. Read the logs\"").await;
+    let card = pending(&mut feed).await;
+    let q = question(&card);
+    assert!(q.question.contains("carry out this plan"), "{}", q.question);
+    assert_eq!(q.detail.as_deref(), Some("1. Read the logs"));
+    assert_eq!(q.options.len(), 2, "allow or deny, no always");
+    assert_eq!(answer_with(&s, &card, "allow").await.0, 200);
+    assert!(text_of(&bot_message(&mut feed).await).contains("permit: allowed"));
+
+    // Its steps are not asked about.
+    s.send(&chat, "p2", "then permit Bash \"cargo build\"").await;
+    let (seen, message) = feed.until_bot_message().await;
+    assert!(text_of(&message).contains("permit: allowed"));
+    assert!(!seen.iter().any(|m| matches!(m, ServerMsg::Card { .. })), "a step after the plan has no card");
+
+    // Only Claude makes a plan.
+    let (status, body) = patch_bot(&s, &bot, json!({ "engine": "codex" })).await;
+    assert_eq!(status, 400, "{body}");
+    s.shutdown().await;
+}

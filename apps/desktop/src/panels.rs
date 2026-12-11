@@ -94,6 +94,8 @@ pub struct BotPanel {
     pub browser_profiles: Option<Vec<protocol::BrowserProfile>>,
     /// A bot being made asks before a step; one that exists sends its mode as it is picked.
     pub ask_first: bool,
+    /// A bot being made shows a plan to approve before it changes anything (Claude only).
+    pub plan_first: bool,
     /// Which of the page's lists is open.
     pub engine_open: bool,
     pub model_open: bool,

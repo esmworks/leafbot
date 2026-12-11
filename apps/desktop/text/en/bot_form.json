@@ -45,5 +45,7 @@
   "bot_form_voice_hint": "The voice Read aloud gives this bot's replies on this computer. A computer that lacks it reads in its own voice for the app's language.",
   "bot_form_voice_listen": "Listen",
   "bot_form_voice_missing": "not on this computer",
-  "bot_form_voice_sample": "Hello, this is how I sound."
+  "bot_form_voice_sample": "Hello, this is how I sound.",
+  "bot_form_mode_plan": "Plan first",
+  "bot_form_mode_plan_hint": "Each task starts with a plan shown on a card; nothing is changed until you approve it, then the bot carries it out without asking again. Claude only."
 }

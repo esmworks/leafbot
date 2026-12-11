@@ -45,6 +45,8 @@ fn permit(text: &str) -> Option<PermissionRequest> {
     let arg = rest.strip_prefix('"')?.split_once('"')?.0.to_owned();
     Some(if tool == "Bash" {
         PermissionRequest { tool: tool.into(), command: Some(arg.clone()), input: serde_json::json!({ "command": arg }), summary: None }
+    } else if tool == crate::claude::PLAN_TOOL {
+        PermissionRequest { tool: tool.into(), command: None, input: serde_json::json!({ "plan": arg }), summary: None }
     } else {
         PermissionRequest { tool: tool.into(), command: None, input: serde_json::json!({ "file_path": arg }), summary: None }
     })

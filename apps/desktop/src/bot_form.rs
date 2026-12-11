@@ -53,6 +53,11 @@ pub(crate) fn can_ask(engine: Option<&str>) -> bool {
     matches!(engine, None | Some("claude" | "codex" | "script"))
 }
 
+/// Whether the engine makes a plan to approve first: Claude alone.
+pub(crate) fn can_plan(engine: Option<&str>) -> bool {
+    matches!(engine, None | Some("claude" | "script"))
+}
+
 /// The efforts the model picked takes: from its list once read, every effort while that is not known, none when
 /// the model takes none.
 fn efforts_for(s: &Host, f: &BotPanel) -> Vec<String> {
@@ -376,13 +381,22 @@ fn approval(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
     if !can_ask(f.engine.as_deref()) {
         return None;
     }
-    let asking = match bot {
-        Some(b) => b.approval.as_deref() == Some("ask"),
-        None => f.ask_first,
+    let mode: &'static str = match bot {
+        Some(b) => match b.approval.as_deref() {
+            Some("ask") => "ask",
+            Some("plan") => "plan",
+            _ => "full",
+        },
+        None if f.plan_first => "plan",
+        None if f.ask_first => "ask",
+        None => "full",
     };
-    let modes = [(false, t!("bot_form_mode_full")), (true, t!("bot_form_mode_ask"))];
+    let mut modes = vec![("full", t!("bot_form_mode_full")), ("ask", t!("bot_form_mode_ask"))];
+    if can_plan(f.engine.as_deref()) || mode == "plan" {
+        modes.push(("plan", t!("bot_form_mode_plan")));
+    }
     let options: Vec<String> = modes.iter().map(|(_, name)| (*name).to_owned()).collect();
-    let current = if asking { modes[1].1 } else { modes[0].1 };
+    let current = modes.iter().find(|(id, _)| *id == mode).map_or(t!("bot_form_mode_full"), |(_, name)| name);
     let made = bot.is_some();
     let select = Select::new("bot-approval", &options)
         .label(t!("bot_form_mode"))
@@ -395,16 +409,21 @@ fn approval(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
         .on_close(|s: &mut Host| s.bot_panel.approval_open = false)
         .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
             s.bot_panel.approval_open = false;
-            let ask = modes.iter().any(|(ask, name)| *ask && *name == chosen);
+            let Some(&(picked, _)) = modes.iter().find(|(_, name)| *name == chosen) else { return };
             if made {
-                if ask != asking {
-                    s.set_approval(ask);
+                if picked != mode {
+                    s.set_approval(picked);
                 }
             } else {
-                s.bot_panel.ask_first = ask;
+                s.bot_panel.ask_first = picked == "ask";
+                s.bot_panel.plan_first = picked == "plan";
             }
         });
-    let hint = if asking { t!("bot_form_mode_ask_hint") } else { t!("bot_form_mode_full_hint") };
+    let hint = match mode {
+        "ask" => t!("bot_form_mode_ask_hint"),
+        "plan" => t!("bot_form_mode_plan_hint"),
+        _ => t!("bot_form_mode_full_hint"),
+    };
     Some(
         labelled(p, "approval", t!("bot_form_mode"), None)
             .w(HALF_W)
@@ -416,7 +435,7 @@ fn approval(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
 /// Who looks at a step while its approval card waits; offered while the bot asks first, the only time a card waits,
 /// and kept in sight while one is set, so it can be turned off before it starts again with asking.
 fn reviewer(p: &Pal, f: &BotPanel, bot: Option<&Bot>) -> Option<El> {
-    let asking = bot.map_or(f.ask_first, |b| b.approval.as_deref() == Some("ask"));
+    let asking = bot.map_or(f.ask_first || f.plan_first, |b| matches!(b.approval.as_deref(), Some("ask" | "plan")));
     if !asking && f.reviewer.is_none() {
         return None;
     }
@@ -519,7 +538,11 @@ fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit
 pub(crate) fn after_making(f: &BotPanel) -> Vec<protocol::UpdateBot> {
     let image = f.computer_image.text.trim();
     let asking = protocol::UpdateBot {
-        approval: (f.ask_first && can_ask(f.engine.as_deref())).then(|| "ask".to_owned()),
+        approval: if f.plan_first && can_plan(f.engine.as_deref()) {
+            Some("plan".to_owned())
+        } else {
+            (f.ask_first && can_ask(f.engine.as_deref())).then(|| "ask".to_owned())
+        },
         ..Default::default()
     };
     // Alone, so a folder the server turns down leaves the other settings given.
@@ -556,6 +579,9 @@ impl Host {
         if !can_ask(engine.as_deref()) {
             self.bot_panel.ask_first = false;
         }
+        if !can_plan(engine.as_deref()) {
+            self.bot_panel.plan_first = false;
+        }
         self.bot_panel.engine = engine;
         self.read_form_models();
     }
@@ -582,9 +608,9 @@ impl Host {
     }
 
     /// Switches the bot between full access and asking first, at once.
-    pub(crate) fn set_approval(&mut self, ask: bool) {
+    pub(crate) fn set_approval(&mut self, mode: &str) {
         let (api, id) = (self.api.clone(), self.bot_panel.bot.clone());
-        let change = protocol::UpdateBot { approval: Some(if ask { "ask" } else { "full" }.into()), ..Default::default() };
+        let change = protocol::UpdateBot { approval: Some(mode.to_owned()), ..Default::default() };
         self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
     }
 

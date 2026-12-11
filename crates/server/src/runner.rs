@@ -784,6 +784,9 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
     if chat.bot.approval.as_deref() == Some("ask") && !crate::approvals::can_ask(&chat.engine) {
         return (Driver::Unavailable(format!("This bot asks first, and {} cannot: switch it to Claude or Codex, or give it full access.", chat.engine)), None);
     }
+    if chat.bot.approval.as_deref() == Some("plan") && chat.engine != "claude" && chat.engine != "script" {
+        return (Driver::Unavailable(format!("This bot shows a plan first, and {} cannot: switch it to Claude, or choose another approval mode.", chat.engine)), None);
+    }
     // A routine that only looks, or a routine's trial, is held to looking whatever the bot's mode; an engine that
     // cannot be held, or a chat whose hold cannot be read, does not run.
     let look = match crate::routine_trials::look_of_chat(app, &chat.id).await {
@@ -799,7 +802,7 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
     // A bot that asks first has its agent's permission requests decided on cards, and a chat that may only look by
     // what reads; full access has no gate.
     let gate = |secrets: Vec<String>| {
-        (chat.bot.approval.as_deref() == Some("ask") || look.is_some()).then(|| {
+        (matches!(chat.bot.approval.as_deref(), Some("ask" | "plan")) || look.is_some()).then(|| {
             let app = app.runners.app().map(|a| Arc::downgrade(&a)).unwrap_or_default();
             crate::approvals::Gate::for_engine(app, &chat.id, &chat.bot.id, &chat.owner, secrets)
         })
@@ -857,6 +860,7 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         }),
         mcp: key.as_ref().map(|(url, k)| engine::McpEndpoint { url: url.clone(), key: k.1.clone(), connections }),
         read_only: look.is_some(),
+        plan_first: chat.bot.approval.as_deref() == Some("plan") && look.is_none(),
         credential: account.and_then(|(_, c)| c),
         advisor_model,
     };

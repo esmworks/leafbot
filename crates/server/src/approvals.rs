@@ -369,6 +369,15 @@ fn input_summary(input: &Value) -> Option<String> {
 }
 
 /// What a request says about itself: a line for the card's question, and the longer text under it.
+/// The longest plan a card shows.
+const PLAN_MAX: usize = 6000;
+
+/// A plan to approve, as its card says it: what it asks, and the plan itself.
+fn plan_words(request: &PermissionRequest, secrets: &[String], locale: i18n::Locale) -> (String, Option<String>) {
+    let plan = request.input.get("plan").and_then(serde_json::Value::as_str).map(|p| redact(p, secrets));
+    (Text::from(Key::ApprovalPlan).render(locale), plan.map(|p| cut(&p, PLAN_MAX)))
+}
+
 pub fn describe(request: &PermissionRequest, secrets: &[String]) -> (String, Option<String>) {
     let name = match request.tool.strip_prefix("mcp__").and_then(|t| t.split_once("__")) {
         Some((server, tool)) => format!("{server} › {tool}"),
@@ -517,17 +526,21 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
         return Ok(look_decide(app, chat, look, secrets, &request).await);
     }
     let Some((bot_owner, current)) = app.hub.bot(bot).await? else { return Ok(Decision::Deny("The bot is gone.".into())) };
-    // Switched to full access since the agent started: nothing is asked.
-    if current.approval.as_deref() != Some("ask") {
-        return Ok(Decision::Allow);
+    // Switched to full access since the agent started: nothing is asked. A bot that plans first is asked only
+    // about its plan; once that is approved, its steps go on as with full access.
+    let plan = request.tool == engine::claude::PLAN_TOOL;
+    match current.approval.as_deref() {
+        Some("ask") => {}
+        Some("plan") if plan => {}
+        _ => return Ok(Decision::Allow),
     }
-    if verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
+    if !plan && verdict(&current.allow_rules, &current.ask_rules, &request) == Verdict::Allow {
         return Ok(Decision::Allow);
     }
     let locale = app.locale_of(owner);
     // A rule is the owner's to make: someone the bot is shared with answers for this chat only.
-    let keep = remembered(&request).filter(|_| bot_owner == owner);
-    let (what, detail) = describe(&request, secrets);
+    let keep = remembered(&request).filter(|_| bot_owner == owner && !plan);
+    let (what, detail) = if plan { plan_words(&request, secrets, locale) } else { describe(&request, secrets) };
     let mut options = vec![
         CardOption { id: "allow".into(), label: Text::from(Key::ApprovalAllow).render(locale), description: None },
         CardOption { id: "deny".into(), label: Text::from(Key::ApprovalDeny).render(locale), description: None },

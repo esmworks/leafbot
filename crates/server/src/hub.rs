@@ -167,7 +167,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         // Every bot has a computer; the column is kept for the servers of older versions that share this database.
         computer: Some(true),
         computer_image: r.get::<Option<String>, _>(at + 17).filter(|i| !i.is_empty()),
-        approval: Some(r.get::<String, _>(at + 18)).filter(|a| a == "ask"),
+        approval: Some(r.get::<String, _>(at + 18)).filter(|a| a == "ask" || a == "plan"),
         allow_rules: serde_json::from_str(r.get::<&str, _>(at + 19)).unwrap_or_default(),
         ask_rules: serde_json::from_str(r.get::<&str, _>(at + 20)).unwrap_or_default(),
         project_dir: r.get::<Option<String>, _>(at + 21).filter(|d| !d.is_empty()),

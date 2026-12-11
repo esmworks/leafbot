@@ -190,6 +190,9 @@ pub struct ChatSetup {
     pub mcp: Option<McpEndpoint>,
     /// The agent may only look: an engine with a sandbox of its own keeps it from writing, besides the gate.
     pub read_only: bool,
+    /// Each turn starts with a plan the person approves before anything is changed (Claude's plan mode); the plan
+    /// comes to the gate as an `ExitPlanMode` request.
+    pub plan_first: bool,
     /// The account the agent runs as when it is not the server's default sign-in (Claude only).
     pub credential: Option<Credential>,
     /// A stronger Claude model the agent may consult mid-turn (Claude only); the CLI drops it when the agent's own
