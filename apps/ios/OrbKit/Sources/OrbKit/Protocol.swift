@@ -3395,6 +3395,113 @@ public struct EditNote: Codable, Sendable, Equatable {
     }
 }
 
+public struct NoteHistory: Codable, Sendable, Equatable {
+    public var changes: [NoteChange]
+
+    public init(changes: [NoteChange]) {
+        self.changes = changes
+    }
+}
+
+/// `GET /api/notes/history`: a change to one of the person's notes, newest first.
+public struct NoteChange: Codable, Sendable, Equatable {
+    public var id: String
+    public var note: String
+    /// The bot whose notes it is in; none for the person's own.
+    public var bot: String?
+    /// `write`, `update` or `forget`.
+    public var action: String
+    public var before: String?
+    public var after: String?
+    /// `person`, `bot`, `review` (a bot going over a chat) or `tidy` (the weekly tidy-up).
+    public var by: String
+    public var at: Int64
+    /// Whether `POST /api/notes/history/{id}/restore` can take it back now: nothing changed the note since.
+    public var restorable: Bool
+
+    public init(id: String, note: String, bot: String? = nil, action: String, before: String? = nil, after: String? = nil, by: String, at: Int64, restorable: Bool) {
+        self.id = id
+        self.note = note
+        self.bot = bot
+        self.action = action
+        self.before = before
+        self.after = after
+        self.by = by
+        self.at = at
+        self.restorable = restorable
+    }
+}
+
+/// `GET /api/doctor`, for a manager: the server's check of its own data.
+public struct DoctorReport: Codable, Sendable, Equatable {
+    public var checks: [DoctorCheck]
+    /// Where a repair moved the folders left behind, in the data folder.
+    public var movedTo: String?
+
+    public init(checks: [DoctorCheck], movedTo: String? = nil) {
+        self.checks = checks
+        self.movedTo = movedTo
+    }
+}
+
+/// One check of `GET /api/doctor`: `stuck_turns`, `stale_cards`, `stray_folders`, `database` or `disk`.
+public struct DoctorCheck: Codable, Sendable, Equatable {
+    public var id: String
+    public var status: DoctorStatus
+    /// How many were found.
+    public var count: UInt64
+    /// For the folders, their size; for the disk, its free space.
+    public var bytes: UInt64?
+    /// Whether `POST /api/doctor/repair` can mend what was found.
+    public var repairable: Bool
+
+    public init(id: String, status: DoctorStatus, count: UInt64, bytes: UInt64? = nil, repairable: Bool) {
+        self.id = id
+        self.status = status
+        self.count = count
+        self.bytes = bytes
+        self.repairable = repairable
+    }
+}
+
+/// How a check of the server's own data came out.
+public enum DoctorStatus: Codable, Sendable, Equatable {
+    case ok
+    case warn
+    case bad
+    /// A value this app does not know yet.
+    case unknown(String)
+
+    public init(from decoder: any Decoder) throws {
+        let s = try decoder.singleValueContainer().decode(String.self)
+        switch s {
+        case "ok": self = .ok
+        case "warn": self = .warn
+        case "bad": self = .bad
+        default: self = .unknown(s)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .ok: try c.encode("ok")
+        case .warn: try c.encode("warn")
+        case .bad: try c.encode("bad")
+        case .unknown(let s): try c.encode(s)
+        }
+    }
+}
+
+/// `POST /api/doctor/repair`: the checks to repair, by id.
+public struct DoctorRepair: Codable, Sendable, Equatable {
+    public var checks: [String]
+
+    public init(checks: [String]) {
+        self.checks = checks
+    }
+}
+
 /// `GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone.
 public struct MemorySettings: Codable, Sendable, Equatable {
     /// `provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the

@@ -4028,6 +4028,7 @@ dependencies = [
  "reqwest",
  "rsa",
  "runtimes",
+ "rustix",
  "scrypt",
  "serde",
  "serde_json",

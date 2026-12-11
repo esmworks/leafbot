@@ -5,6 +5,11 @@
 //! An entry is written in the same transaction as the change it records. Entries older than [`KEEP_MS`] go.
 
 use crate::App;
+use crate::api::{AppState, Failure};
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use protocol::Person;
 use crate::notes::{self, Scope};
 use protocol::{NoteChange, NoteHistory};
 use sqlx::{Row, SqliteConnection};
@@ -122,4 +127,16 @@ pub async fn restore(app: &App, owner: &str, id: &str) -> Result<Option<Option<S
     };
     app.memory_work.notes_changed();
     Ok(essential.then_some(bot))
+}
+
+pub(crate) async fn get_history(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<NoteHistory>, Failure> {
+    Ok(Json(list(&app, &me.id).await?))
+}
+
+/// Takes a change to one of the person's notes back; the bots it reaches see it from their next turn.
+pub(crate) async fn post_restore(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    if let Some(bot) = restore(&app, &me.id, &id).await? {
+        crate::notes::restart_agents(&app, &me.id, bot.as_deref()).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }

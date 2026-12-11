@@ -5003,6 +5003,158 @@
       },
       "description": "`PATCH /api/notes/{note}`."
     },
+    "NoteHistory": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NoteChange"
+          }
+        }
+      },
+      "required": [
+        "changes"
+      ]
+    },
+    "NoteChange": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "bot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot whose notes it is in; none for the person's own."
+        },
+        "action": {
+          "type": "string",
+          "description": "`write`, `update` or `forget`."
+        },
+        "before": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "after": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by": {
+          "type": "string",
+          "description": "`person`, `bot`, `review` (a bot going over a chat) or `tidy` (the weekly tidy-up)."
+        },
+        "at": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "restorable": {
+          "type": "boolean",
+          "description": "Whether `POST /api/notes/history/{id}/restore` can take it back now: nothing changed the note since."
+        }
+      },
+      "required": [
+        "id",
+        "note",
+        "action",
+        "by",
+        "at",
+        "restorable"
+      ],
+      "description": "`GET /api/notes/history`: a change to one of the person's notes, newest first."
+    },
+    "DoctorReport": {
+      "type": "object",
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DoctorCheck"
+          }
+        },
+        "movedTo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where a repair moved the folders left behind, in the data folder."
+        }
+      },
+      "required": [
+        "checks"
+      ],
+      "description": "`GET /api/doctor`, for a manager: the server's check of its own data."
+    },
+    "DoctorCheck": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/DoctorStatus"
+        },
+        "count": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "How many were found."
+        },
+        "bytes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "For the folders, their size; for the disk, its free space."
+        },
+        "repairable": {
+          "type": "boolean",
+          "description": "Whether `POST /api/doctor/repair` can mend what was found."
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "count",
+        "repairable"
+      ],
+      "description": "One check of `GET /api/doctor`: `stuck_turns`, `stale_cards`, `stray_folders`, `database` or `disk`."
+    },
+    "DoctorStatus": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "warn",
+        "bad"
+      ],
+      "description": "How a check of the server's own data came out."
+    },
+    "DoctorRepair": {
+      "type": "object",
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "checks"
+      ],
+      "description": "`POST /api/doctor/repair`: the checks to repair, by id."
+    },
     "MemorySettings": {
       "type": "object",
       "properties": {

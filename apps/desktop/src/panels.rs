@@ -211,6 +211,11 @@ pub struct Settings {
     pub mail_recipient: TextEdit,
     /// The server's mail relay, for a manager; None for anyone else.
     pub mail_relay: Option<protocol::MailRelay>,
+    /// The server's check of its own data, once a manager asked for it; `doctor_busy` while one runs.
+    pub doctor: Option<protocol::DoctorReport>,
+    pub doctor_busy: bool,
+    /// Why the last check did not come back (an older server has none).
+    pub doctor_error: Option<String>,
     pub mail_domain: TextEdit,
     /// The relay's secret just made, shown until the page is left.
     pub mail_secret: Option<protocol::MailSecret>,
@@ -437,6 +442,7 @@ pub enum Loaded {
     /// A page of what a bot did; `true` for an older page, which goes under the first.
     BotActions(String, protocol::BotActions, bool),
     MailRelay(protocol::MailRelay),
+    Doctor(Result<protocol::DoctorReport, String>),
     MailSecret(protocol::MailSecret, protocol::MailRelay),
     Mailbox(String, protocol::BotMailbox),
     SecondRules(String, protocol::SecondRules),
@@ -702,6 +708,16 @@ impl Host {
             }
             Loaded::BotActions(bot, page, older) => self.bot_actions_loaded(bot, page, older),
             Loaded::MailRelay(relay) => self.mail_relay_loaded(relay),
+            Loaded::Doctor(report) => {
+                self.settings.doctor_busy = false;
+                match report {
+                    Ok(r) => {
+                        self.settings.doctor = Some(r);
+                        self.settings.doctor_error = None;
+                    }
+                    Err(why) => self.settings.doctor_error = Some(why),
+                }
+            }
             Loaded::MailSecret(made, relay) => self.mail_secret_made(made, relay),
             Loaded::Mailbox(bot, mailbox) => self.bot_mailbox_loaded(bot, mailbox),
             Loaded::SecondRules(bot, list) => self.second_rules_loaded(bot, list),
@@ -844,6 +860,8 @@ impl Host {
         self.load_mail_settings();
         self.settings.mail_secret = None;
         self.load_mail_relay();
+        self.settings.doctor = None;
+        self.settings.doctor_error = None;
         self.load_voice_settings();
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });

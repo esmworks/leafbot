@@ -135,7 +135,9 @@ pub const DEFAULT_OWNER_NAME: &str = "Owner";
 mod import;
 mod marks;
 mod rerun;
+mod unheld;
 mod spaces;
+pub use unheld::Unheld;
 pub use import::{ImportBot, ImportChat, ImportNote, ImportRoom, ImportRoutine, Imported, Written};
 
 const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b.model, b.engine, b.archived_at, b.manager, b.owner,
