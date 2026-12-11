@@ -36,6 +36,7 @@
 
 mod browser_profiles;
 mod table_copy;
+mod app_menu;
 mod tray_menu;
 mod computer;
 mod wallpaper;
@@ -2570,6 +2571,9 @@ fn main() {
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
     if !headless {
         app = app.keep_running();
+        for item in app_menu::items() {
+            app = app.menu_item(item);
+        }
         let handle = app.handle();
         let front = handle.clone();
         links::bring_forward_with(move || front.open());

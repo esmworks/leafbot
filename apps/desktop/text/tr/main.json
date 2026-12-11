@@ -52,5 +52,10 @@
   "main_tray_more_working.other": "{{count}} bot daha çalışıyor",
   "main_tray_waiting.one": "{{count}} soru seni bekliyor",
   "main_tray_waiting.other": "{{count}} soru seni bekliyor",
-  "main_tray_update": "{{version}} sürümüne geçmek için yeniden başlat"
+  "main_tray_update": "{{version}} sürümüne geçmek için yeniden başlat",
+  "menu_check_updates": "Güncellemeleri Denetle…",
+  "menu_zoom_in": "Büyüt",
+  "menu_zoom_out": "Küçült",
+  "menu_zoom_reset": "Gerçek Boyut",
+  "menu_stop_all": "Tüm Botları Durdur"
 }

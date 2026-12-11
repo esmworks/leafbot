@@ -52,5 +52,10 @@
   "main_tray_more_working.other": "{{count}} more bots at work",
   "main_tray_waiting.one": "{{count}} question waits for you",
   "main_tray_waiting.other": "{{count}} questions wait for you",
-  "main_tray_update": "Restart to Update to {{version}}"
+  "main_tray_update": "Restart to Update to {{version}}",
+  "menu_check_updates": "Check for Updates…",
+  "menu_zoom_in": "Zoom In",
+  "menu_zoom_out": "Zoom Out",
+  "menu_zoom_reset": "Actual Size",
+  "menu_stop_all": "Stop All Bots"
 }
