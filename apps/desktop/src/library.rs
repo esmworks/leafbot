@@ -217,6 +217,9 @@ pub fn view(s: &Host, p: &Pal, bot: &str) -> El {
     let browsing = find.is_empty();
     if browsing {
         body = body.children(crate::library_folders::bar(s, p, bot));
+    } else {
+        // An entry found by a search is moved from here too.
+        body = body.children(crate::library_folders::picker(s, p, bot));
     }
     let shown: Vec<&LibraryItem> = items
         .iter()

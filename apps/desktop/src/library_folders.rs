@@ -180,7 +180,15 @@ pub(crate) fn bar(s: &Host, p: &Pal, bot: &str) -> Vec<El> {
         ));
     }
     out.push(actions);
-    if let Some(moving) = &shelf.moving {
+    out.extend(picker(s, p, bot));
+    out
+}
+
+/// Where what is being moved may go, with a way out.
+pub(crate) fn picker(s: &Host, p: &Pal, bot: &str) -> Option<El> {
+    let shelf = &s.shelf;
+    let moving = shelf.moving.as_ref()?;
+    {
         let mut picker = row()
             .key("library-move")
             .w_full()
@@ -196,9 +204,8 @@ pub(crate) fn bar(s: &Host, p: &Pal, bot: &str) -> Vec<El> {
         picker = picker.child(
             button(p, "library-move-cancel", t!("library_move_cancel"), Variant::GhostMuted, None, true).on_press(|s: &mut Host| s.shelf.moving = None),
         );
-        out.push(picker);
+        Some(picker)
     }
-    out
 }
 
 /// The folders in the folder looked into, each opening it.

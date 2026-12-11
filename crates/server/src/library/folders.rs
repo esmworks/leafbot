@@ -25,9 +25,15 @@ pub async fn change(
     let known = |id: &str| folders.iter().any(|f| f.id == id);
     let folder_name = |n: &str| crate::api::name(n, Key::LibraryFolderName, LIBRARY_FOLDER_NAME_MAX);
     let unknown = || bad(Key::LibraryFolderUnknown);
+    // The entries are checked against the library before the writer is taken: reading the library walks the bot's
+    // folder, and every other write would wait on it.
+    let items = match &change {
+        LibraryFolderChange::Create { items, .. } | LibraryFolderChange::Place { items, .. } => entries(&app, &me.id, &bot, items.clone()).await?,
+        _ => Vec::new(),
+    };
     let mut w = app.hub.writer().await;
     match change {
-        LibraryFolderChange::Create { name, parent, items } => {
+        LibraryFolderChange::Create { name, parent, .. } => {
             let name = folder_name(&name)?;
             if folders.len() >= LIBRARY_FOLDERS_MAX {
                 return Err(bad(Text::with(Key::LibraryFolderMany, [("max", LIBRARY_FOLDERS_MAX.to_string())])));
@@ -40,7 +46,6 @@ pub async fn change(
                     return Err(too_deep());
                 }
             }
-            let items = entries(&app, &me.id, &bot, items).await?;
             let id = crate::new_id();
             sqlx::query("INSERT INTO library_folders (id, person, bot, name, parent, created_at) VALUES (?, ?, ?, ?, ?, ?)")
                 .bind(&id)
@@ -82,11 +87,10 @@ pub async fn change(
             }
             sqlx::query("UPDATE library_folders SET parent = ? WHERE id = ?").bind(parent).bind(folder).execute(&mut *w).await.map_err(anyhow::Error::from)?;
         }
-        LibraryFolderChange::Place { items, folder } => {
+        LibraryFolderChange::Place { folder, .. } => {
             if folder.as_deref().is_some_and(|f| !known(f)) {
                 return Err(unknown());
             }
-            let items = entries(&app, &me.id, &bot, items).await?;
             place(&mut w, &me.id, &bot, &items, folder.as_deref()).await?;
         }
     }

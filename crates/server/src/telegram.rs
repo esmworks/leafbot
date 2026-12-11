@@ -1010,7 +1010,7 @@ async fn flush(app: &App, bot: &str) {
 /// Every link's answers not sent yet: after a restart, when the event stream ran ahead, and now and then for those
 /// Telegram did not take.
 async fn catch_up(app: &App) {
-    let links: Vec<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE chat IS NOT NULL AND paired_user IS NOT NULL")
+    let links: Vec<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE paired_user IS NOT NULL")
         .fetch_all(&app.hub.read)
         .await
         .unwrap_or_default();
