@@ -4,12 +4,16 @@
 //! refuses steps that name a path outside them, but a command can write anywhere without naming it; the profile
 //! stops that at the system. The person's own folders (Documents, Desktop…), the shell's start files, `~/.ssh`,
 //! launch agents, the folders the person keeps as they are and the server's private folder stay closed to writes.
-//! An agent with full access runs as it is.
+//! An agent with full access runs as it is, and so does one that puts its own commands in a Seatbelt profile
+//! (macOS does not let a sandboxed program apply another, so it would fail to run any command).
 
 use crate::ChatSetup;
 use std::path::{Path, PathBuf};
 
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+
+/// Agents that run their commands in a Seatbelt profile of their own.
+const SANDBOXES_ITSELF: [&str; 1] = ["gemini"];
 
 /// Files and folders of the home folder a program changes to run something later, or to log in elsewhere: closed
 /// even though the dot folders are open.
@@ -47,10 +51,12 @@ fn regex_escaped(s: &str) -> String {
     out
 }
 
-/// The profile: writes only under `open` and, with `home`, its dot folders and `Library`; never under `closed`.
-pub fn profile(open: &[PathBuf], closed: &[PathBuf], home: Option<&Path>) -> String {
-    let mut allow: Vec<String> = open.iter().map(|p| format!("(subpath {})", quoted(&real(p)))).collect();
-    allow.extend(["(literal \"/dev/null\")", "(literal \"/dev/zero\")", "(literal \"/dev/tty\")", "(regex #\"^/dev/fd/\")", "(regex #\"^/dev/ttys\")"].map(str::to_owned));
+/// The profile: writes only under `open`, `work` and, with `home`, its dot folders and `Library`; never under
+/// `closed`, except in `work`; never under `locked`.
+pub fn profile(open: &[PathBuf], work: &[PathBuf], closed: &[PathBuf], locked: &[PathBuf], home: Option<&Path>) -> String {
+    let subpaths = |ps: &[PathBuf]| ps.iter().map(|p| format!("(subpath {})", quoted(&real(p)))).collect::<Vec<_>>().join("\n  ");
+    let mut allow: Vec<String> = open.iter().chain(work).map(|p| format!("(subpath {})", quoted(&real(p)))).collect();
+    allow.extend(["(literal \"/dev/null\")", "(literal \"/dev/zero\")", "(literal \"/dev/tty\")", "(literal \"/dev/ptmx\")", "(regex #\"^/dev/fd/\")", "(regex #\"^/dev/ttys\")"].map(str::to_owned));
     let mut deny: Vec<String> = closed.iter().map(|p| format!("(subpath {})", quoted(&real(p)))).collect();
     if let Some(home) = home {
         let home = real(home);
@@ -64,30 +70,35 @@ pub fn profile(open: &[PathBuf], closed: &[PathBuf], home: Option<&Path>) -> Str
         // The last rule that matches decides, so these close what the rules before them open.
         out.push_str(&format!("(deny file-write*\n  {})\n", deny.join("\n  ")));
     }
+    if !work.is_empty() {
+        // The folders the agent works in may lie inside a closed one (the server's data folder).
+        out.push_str(&format!("(allow file-write*\n  {})\n", subpaths(work)));
+    }
+    if !locked.is_empty() {
+        out.push_str(&format!("(deny file-write*\n  {})\n", subpaths(locked)));
+    }
     out
 }
 
 /// The program and arguments that start `bin args` for `setup`: inside the profile on macOS when the agent is held
 /// by a gate, as they are otherwise.
-pub fn wrap(bin: &Path, args: &[&str], setup: &ChatSetup) -> (PathBuf, Vec<String>) {
+pub fn wrap(agent: &str, bin: &Path, args: &[&str], setup: &ChatSetup) -> (PathBuf, Vec<String>) {
     let plain = (bin.to_owned(), args.iter().map(|a| (*a).to_owned()).collect());
-    if !cfg!(target_os = "macos") || setup.permissions.is_none() || !Path::new(SANDBOX_EXEC).exists() {
+    if !cfg!(target_os = "macos") || setup.permissions.is_none() || SANDBOXES_ITSELF.contains(&agent) || !Path::new(SANDBOX_EXEC).exists() {
         return plain;
     }
     let mut open = vec![PathBuf::from("/private/tmp"), PathBuf::from("/private/var/folders")];
     if let Some(tmp) = std::env::var_os("TMPDIR") {
         open.push(PathBuf::from(tmp));
     }
+    let mut work = vec![];
     if !setup.read_only {
-        open.push(setup.workdir.clone());
-        open.extend(setup.extra_dirs.iter().cloned());
+        work.push(setup.workdir.clone());
+        work.extend(setup.extra_dirs.iter().cloned());
     }
-    let mut closed = setup.locked_dirs.clone();
-    if !setup.private_dir.as_os_str().is_empty() {
-        closed.push(setup.private_dir.clone());
-    }
+    let closed: Vec<PathBuf> = [&setup.private_dir, &setup.server_dir].into_iter().filter(|p| !p.as_os_str().is_empty()).cloned().collect();
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let mut wrapped = vec!["-p".to_owned(), profile(&open, &closed, home.as_deref()), bin.to_string_lossy().into_owned()];
+    let mut wrapped = vec!["-p".to_owned(), profile(&open, &work, &closed, &setup.locked_dirs, home.as_deref()), bin.to_string_lossy().into_owned()];
     wrapped.extend(plain.1);
     (PathBuf::from(SANDBOX_EXEC), wrapped)
 }
@@ -99,12 +110,13 @@ mod tests {
     #[test]
     fn a_command_in_the_profile_writes_only_where_it_may() {
         let dir = tempfile::tempdir().unwrap();
-        let (work, outside) = (dir.path().join("work"), dir.path().join("outside"));
+        let server = dir.path().join("server");
+        let (work, outside) = (server.join("bots/b1"), dir.path().join("outside"));
         let locked = work.join("kept");
         for d in [&work, &outside, &locked] {
             std::fs::create_dir_all(d).unwrap();
         }
-        let p = profile(std::slice::from_ref(&work), std::slice::from_ref(&locked), None);
+        let p = profile(&[], std::slice::from_ref(&work), std::slice::from_ref(&server), std::slice::from_ref(&locked), None);
         let writes = |to: &Path| {
             std::process::Command::new(SANDBOX_EXEC)
                 .args(["-p", &p, "/bin/sh", "-c", "echo x > \"$0\""])
@@ -116,7 +128,11 @@ mod tests {
         assert!(writes(&work.join("a.txt")), "its working folder");
         assert!(!writes(&outside.join("a.txt")), "nowhere else");
         assert!(!writes(&locked.join("a.txt")), "nor in a folder kept as it is");
+        assert!(!writes(&server.join("leafbot.db")), "nor in the server's data around its folder");
         assert!(!outside.join("a.txt").exists() && !locked.join("a.txt").exists());
+        // A terminal opens inside it (an agent runs commands in one).
+        let pty = std::process::Command::new(SANDBOX_EXEC).args(["-p", &p, "/usr/bin/python3", "-c", "import pty; pty.openpty()"]).output().unwrap();
+        assert!(pty.status.success(), "a pseudo-terminal opens: {}", String::from_utf8_lossy(&pty.stderr));
         // Reading stays open.
         std::fs::write(outside.join("r.txt"), "hi").unwrap();
         let read = std::process::Command::new(SANDBOX_EXEC).args(["-p", &p, "/bin/cat"]).arg(outside.join("r.txt")).output().unwrap();
@@ -125,10 +141,20 @@ mod tests {
 
     #[test]
     fn the_home_folder_is_open_only_for_settings_and_caches() {
-        let p = profile(&[], &[], Some(Path::new("/Users/a.b")));
+        let p = profile(&[], &[], &[], &[], Some(Path::new("/Users/a.b")));
         assert!(p.contains("(regex #\"^/Users/a\\.b/\\.\")") && p.contains("(subpath \"/Users/a.b/Library\")"), "{p}");
         assert!(p.contains("(subpath \"/Users/a.b/.ssh\")") && p.contains("(subpath \"/Users/a.b/Library/LaunchAgents\")"), "{p}");
         let full = ChatSetup { permissions: None, ..Default::default() };
-        assert_eq!(wrap(Path::new("/bin/agent"), &["--acp"], &full).0, PathBuf::from("/bin/agent"), "full access runs as it is");
+        assert_eq!(wrap("opencode", Path::new("/bin/agent"), &["--acp"], &full).0, PathBuf::from("/bin/agent"), "full access runs as it is");
+        let gated = ChatSetup { permissions: Some(crate::Gate(std::sync::Arc::new(Never))), ..Default::default() };
+        assert_eq!(wrap("gemini", Path::new("/bin/agent"), &[], &gated).0, PathBuf::from("/bin/agent"), "it sandboxes itself");
+        assert_eq!(wrap("opencode", Path::new("/bin/agent"), &[], &gated).0, PathBuf::from(SANDBOX_EXEC));
+    }
+
+    struct Never;
+    impl crate::PermissionGate for Never {
+        fn decide(&self, _: crate::PermissionRequest) -> crate::DecisionFuture {
+            Box::pin(async { crate::Decision::Deny(String::new()) })
+        }
     }
 }

@@ -760,7 +760,7 @@ impl Agent {
         let env = agent_env(self.spec);
         let args = agent_args(self.spec);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let (bin, args) = crate::seatbelt::wrap(&bin, &args, &self.setup);
+        let (bin, args) = crate::seatbelt::wrap(self.spec.id, &bin, &args, &self.setup);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let link = Link::spawn(Launch {
             bin: &bin,

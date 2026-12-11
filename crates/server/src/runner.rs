@@ -887,6 +887,7 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         locked_dirs: chat.bot.locked_dirs.iter().map(std::path::PathBuf::from).collect(),
         project,
         private_dir,
+        server_dir: data.to_path_buf(),
         session_id: chat.session_id.clone(),
         resume: chat.session_started,
         model,

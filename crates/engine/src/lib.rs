@@ -180,6 +180,9 @@ pub struct ChatSetup {
     pub project: bool,
     /// A folder only the server reads, for files the agent is started with (mode 0700).
     pub private_dir: PathBuf,
+    /// The server's own data folder (its database, other chats' folders): where a sandbox lets the agent write, it
+    /// writes there only in the folders it works in.
+    pub server_dir: PathBuf,
     /// The agent's own session id. The first turn creates it, later processes resume it.
     pub session_id: String,
     /// Whether a turn already ran in this session, so a new process must resume rather than create it.
