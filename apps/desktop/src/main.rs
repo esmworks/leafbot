@@ -85,6 +85,7 @@ mod discover_apps;
 mod discover_bots;
 mod discover_skills;
 mod logos;
+mod first_steps;
 mod library;
 mod library_folders;
 mod mascots;
@@ -622,6 +623,8 @@ impl Host {
     /// Sends `typed` in `chat`. The files and the reply waiting in the composer go only with a message in the chat
     /// on screen; the chat beside it has neither.
     pub(crate) fn send_in(&mut self, chat: String, typed: String) {
+        // The first message is the last of the first steps.
+        self.close_first_steps();
         let main = self.chat.as_deref() == Some(chat.as_str());
         // Not connected: the message waits over the composer, with its files, to be sent once the app is.
         if self.me.is_none() {

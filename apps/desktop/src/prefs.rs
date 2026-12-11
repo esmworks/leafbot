@@ -74,6 +74,8 @@ pub struct Prefs {
     pub island: bool,
     /// The app's version the person last opened, for what is new since (`whats_new`).
     pub seen_version: Option<[u64; 3]>,
+    /// The first steps show in an empty chat (`first_steps`): on a computer the app has not run on, until closed.
+    pub guide: bool,
 }
 
 pub const SIDEBAR: f32 = 340.0;
@@ -82,7 +84,7 @@ pub const SIDEBAR_MAX: f32 = 480.0;
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false, wallpaper_dim: crate::wallpaper::DIM_DEFAULT, wallpaper_blur: true, island: true, seen_version: None }
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false, wallpaper_dim: crate::wallpaper::DIM_DEFAULT, wallpaper_blur: true, island: true, seen_version: None, guide: true }
     }
 }
 
@@ -98,7 +100,8 @@ impl Prefs {
 
     /// The choices as `name=value` lines; an unknown or broken line keeps its default.
     pub fn parse(saved: &str) -> Self {
-        let mut prefs = Self::default();
+        // Choices saved before the first steps were there belong to someone past them.
+        let mut prefs = Self { guide: false, ..Self::default() };
         for line in saved.lines() {
             let Some((name, value)) = line.split_once('=') else { continue };
             match (name.trim(), value.trim()) {
@@ -119,6 +122,7 @@ impl Prefs {
                 ("notify", "needs") => prefs.notify = Notify::NeedsYou,
                 ("notify", "off") => prefs.notify = Notify::Off,
                 ("seen-version", v) => prefs.seen_version = crate::updates::version(v),
+                ("guide", "yes") => prefs.guide = true,
                 ("language", id) => prefs.language = crate::text::languages().iter().map(|l| l.id()).find(|l| *l == id),
                 ("zoom", z) => {
                     if let Some(z) = z.parse::<f32>().ok().filter(|z| ZOOMS.iter().any(|k| (k - z).abs() < 0.001)) {
@@ -164,6 +168,9 @@ impl Prefs {
         if !self.island {
             out.push_str("island=no\n");
         }
+        if self.guide {
+            out.push_str("guide=yes\n");
+        }
         if let Some([a, b, c]) = self.seen_version {
             out.push_str(&format!("seen-version={a}.{b}.{c}\n"));
         }
@@ -203,7 +210,7 @@ mod tests {
 
     #[test]
     fn saved_choices_come_back_as_they_were_written() {
-        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true, wallpaper_dim: 75, wallpaper_blur: false, island: false, seen_version: Some([0, 18, 0]) };
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true, wallpaper_dim: 75, wallpaper_blur: false, island: false, seen_version: Some([0, 18, 0]), guide: false };
         assert_eq!(Prefs::parse(&prefs.render()), prefs);
         assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
     }
@@ -211,6 +218,13 @@ mod tests {
     #[test]
     fn a_broken_or_unknown_line_keeps_the_default() {
         let prefs = Prefs::parse("width=huge\nzoom=7\nsend\ndensity=compact\nsidebar=900\nlanguage=xx\nwallpaper-dim=50\n");
-        assert_eq!(prefs, Prefs { density: Density::Compact, ..Prefs::default() });
+        assert_eq!(prefs, Prefs { density: Density::Compact, guide: false, ..Prefs::default() });
+    }
+
+    #[test]
+    fn the_first_steps_show_only_where_nothing_was_saved_yet() {
+        assert!(Prefs::default().guide, "a computer with no choices saved is new");
+        assert!(!Prefs::parse("width=normal\n").guide, "choices saved before the guide was there");
+        assert!(Prefs::parse(&Prefs::default().render()).guide, "saved before it was closed");
     }
 }
