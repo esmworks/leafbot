@@ -31,8 +31,14 @@ async fn a_page_that_changed_asks_whether_its_note_still_holds() {
 
     let write = |args: serde_json::Value| server::tools::call(&s.app, &caller, "memory_write", args);
     assert!(write(json!({ "text": "x", "source": "file:///etc/passwd" })).await.is_err());
+    // A bot that reads pages only when asked keeps no source: the server would read it later with nobody asked.
+    set_approval(&s, &row.bot.id, "ask").await;
+    let said = write(json!({ "text": "Prices start at 120 TL", "source": url })).await.unwrap();
+    assert!(said.contains("not kept"), "{said}");
+    set_approval(&s, &row.bot.id, "full").await;
     let said = write(json!({ "text": "The shop opens 9 to 18 on weekdays", "source": url })).await.unwrap();
-    let note = said.trim_start_matches("Saved note ").trim_end_matches('.').to_owned();
+    assert!(said.contains("looked at again"), "{said}");
+    let note = said.split_whitespace().nth(2).unwrap().trim_end_matches('.').to_owned();
     let flags = || async { server::memory_flags::open(&s.app, &row.owner).await.unwrap().flags };
 
     let now = server::now_ms();
@@ -48,11 +54,17 @@ async fn a_page_that_changed_asks_whether_its_note_still_holds() {
     let open = flags().await;
     assert_eq!(open.len(), 1);
     assert_eq!(open[0].note.as_deref(), Some(note.as_str()));
-    assert!(open[0].about.contains(&url) && open[0].seen.as_deref().unwrap_or_default().contains("10 to 20"), "{:?}", open[0]);
+    let seen = open[0].seen.as_deref().unwrap_or_default();
+    assert!(open[0].about.contains(&url) && seen.contains("- Mon to Fri 9 to 18") && seen.contains("+ Mon to Sat 10 to 20"), "{:?}", open[0]);
 
     *page.lock().unwrap() = "Closed for the summer".to_owned();
     assert_eq!(server::note_sources::pass(&s.app, now + 3 * WEEK).await.unwrap(), 1);
     let open = flags().await;
     assert_eq!((open.len(), open[0].times), (1, 2), "asked once while the question is open");
     s.shutdown().await;
+}
+
+async fn set_approval(s: &Server, bot: &str, approval: &str) {
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{bot}"), Some(&json!({ "approval": approval }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
 }

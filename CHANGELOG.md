@@ -36,6 +36,9 @@ start.
 - A reply's menu sorts its tables by a column, numbers as numbers.
 - Replies can be read aloud slow, normal, fast or faster.
 - Settings › Routines shows the next two weeks of routine runs, day by day.
+- A note a bot read from a page keeps the page; each week it is read again with no AI, and when it changed where the
+  note reads it, the person is asked whether the note still holds, with the lines that went and came. Only a bot
+  that may read pages without asking keeps one.
 
 ## 0.21.0 — 2026-12-12
 

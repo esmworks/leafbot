@@ -359,6 +359,22 @@ fn allowed_by(allow: &[String], request: &PermissionRequest) -> Option<String> {
     allow.iter().filter_map(|r| parse_rule(r, true).ok()).find(|r| covers(r, request, true)).map(|r| r.text())
 }
 
+/// Whether `bot` may read `url` without anyone being asked: with full access, or with its owner's lists letting a
+/// web fetch of it through and none refusing it, at an address that imitates no known site. What the server reads
+/// for a bot outside its turns (a note's page) is held to this, so it opens no road the bot's own steps lack.
+pub async fn may_read_unasked(app: &App, bot: &str, url: &str) -> anyhow::Result<bool> {
+    let Some((owner, current)) = app.hub.bot(bot).await? else { return Ok(false) };
+    if crate::lookalike::resembled(url, &[]).is_some() {
+        return Ok(false);
+    }
+    if !matches!(current.approval.as_deref(), Some("ask") | Some("plan")) {
+        return Ok(true);
+    }
+    let (allow, ask, block) = crate::person_rules::with_bot(app, &owner, &current).await?;
+    let request = PermissionRequest { tool: "WebFetch".into(), command: None, input: serde_json::json!({ "url": url }), ..Default::default() };
+    Ok(blocked_by(&block, &request).is_none() && verdict(&allow, &ask, &request) == Verdict::Allow)
+}
+
 /// What the lists say about a request.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Verdict {
