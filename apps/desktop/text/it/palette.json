@@ -15,6 +15,7 @@
   "palette_key_settings": "Apri le impostazioni",
   "palette_key_stop": "Ferma il lavoro del bot in questa conversazione",
   "palette_new_bot": "Nuovo bot",
+  "palette_open_page": "Apri {{name}}",
   "palette_routine_of": "Routine di {{bot}}",
   "palette_settings": "Impostazioni: {{name}}",
   "palette_shortcuts": "Scorciatoie da tastiera",

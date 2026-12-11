@@ -15,6 +15,7 @@
   "palette_key_settings": "Buka pengaturan",
   "palette_key_stop": "Hentikan pekerjaan bot di obrolan ini",
   "palette_new_bot": "Bot baru",
+  "palette_open_page": "Buka {{name}}",
   "palette_routine_of": "Rutin {{bot}}",
   "palette_settings": "Pengaturan: {{name}}",
   "palette_shortcuts": "Pintasan papan ketik",

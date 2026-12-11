@@ -15,6 +15,7 @@
   "palette_key_settings": "Відкрити налаштування",
   "palette_key_stop": "Зупинити роботу бота в цьому чаті",
   "palette_new_bot": "Новий бот",
+  "palette_open_page": "Відкрити: {{name}}",
   "palette_routine_of": "Рутина {{bot}}",
   "palette_settings": "Налаштування: {{name}}",
   "palette_shortcuts": "Клавіатурні скорочення",

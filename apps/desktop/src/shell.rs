@@ -1022,13 +1022,7 @@ fn toolbar(s: &Host, p: &Pal) -> El {
     use crate::today::Tool;
     let mut bar = row().key("toolbar").w_full().px(8.0).pt(6.0).pb(4.0).gap(2.0).border_sides([1.0, 0.0, 0.0, 0.0], p.border_muted);
     for tool in Tool::ALL {
-        let what: &'static Icon = match tool {
-            Tool::Today => &SUN,
-            Tool::Tasks => &LIST_TODO,
-            Tool::Meetings => &USERS,
-            Tool::Apps => &LAYOUT_GRID,
-            Tool::Discover => &COMPASS,
-        };
+        let what = tool.icon();
         let on = s.screen == panels::Screen::Tool(tool);
         bar = bar.child(
             el().key(format!("tool-{}", tool.key()))

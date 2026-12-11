@@ -15,6 +15,7 @@
   "palette_key_settings": "Mở cài đặt",
   "palette_key_stop": "Dừng việc của bot trong cuộc trò chuyện này",
   "palette_new_bot": "Bot mới",
+  "palette_open_page": "Mở {{name}}",
   "palette_routine_of": "Quy trình của {{bot}}",
   "palette_settings": "Cài đặt: {{name}}",
   "palette_shortcuts": "Phím tắt",

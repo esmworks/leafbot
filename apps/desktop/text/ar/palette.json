@@ -15,6 +15,7 @@
   "palette_key_settings": "فتح الإعدادات",
   "palette_key_stop": "إيقاف عمل البوت في هذه المحادثة",
   "palette_new_bot": "بوت جديد",
+  "palette_open_page": "افتح {{name}}",
   "palette_routine_of": "روتين {{bot}}",
   "palette_settings": "الإعدادات: {{name}}",
   "palette_shortcuts": "اختصارات لوحة المفاتيح",

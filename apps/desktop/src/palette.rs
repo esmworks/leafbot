@@ -20,6 +20,8 @@ pub(crate) enum Command {
     Settings(Tab),
     StopAll,
     CheckUpdates,
+    /// A page of the list's bottom bar: Today, Tasks, Meetings, Apps, Discover.
+    Tool(crate::today::Tool),
 }
 
 #[derive(Clone, PartialEq)]
@@ -61,6 +63,7 @@ fn commands() -> Vec<(Command, String)> {
         (Command::StopAll, t!("menu_stop_all").to_owned()),
         (Command::CheckUpdates, t!("menu_check_updates").trim_end_matches('…').to_owned()),
     ];
+    out.extend(crate::today::Tool::ALL.iter().map(|&tool| (Command::Tool(tool), t!("palette_open_page", name = tool.name()))));
     out.extend(settings::SECTIONS.iter().map(|x| (Command::Settings(x.tab), t!("palette_settings", name = x.name))));
     out
 }
@@ -217,6 +220,7 @@ impl Host {
                 self.open_settings();
                 self.check_updates_now();
             }
+            Hit::Command(Command::Tool(tool)) => self.open_tool(tool),
             Hit::Command(Command::Settings(tab)) => {
                 self.open_settings();
                 self.settings.tab = tab;
@@ -287,6 +291,7 @@ fn lead(s: &Host, p: &Pal, hit: &Hit) -> El {
         Hit::Command(Command::Settings(_)) => round(&shell::SETTINGS),
         Hit::Command(Command::StopAll) => round(&shell::SQUARE),
         Hit::Command(Command::CheckUpdates) => round(&shell::DOWNLOAD),
+        Hit::Command(Command::Tool(tool)) => round(tool.icon()),
     }
 }
 

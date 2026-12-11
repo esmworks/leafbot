@@ -34,6 +34,17 @@ impl Tool {
         }
     }
 
+    /// Its icon in the bottom bar, and where it is found by name.
+    pub fn icon(self) -> &'static rune::Icon {
+        match self {
+            Tool::Today => &shell::SUN,
+            Tool::Tasks => &shell::LIST_TODO,
+            Tool::Meetings => &shell::USERS,
+            Tool::Apps => &shell::LAYOUT_GRID,
+            Tool::Discover => &shell::COMPASS,
+        }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Tool::Today => "today",
