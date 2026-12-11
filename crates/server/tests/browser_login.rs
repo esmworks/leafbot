@@ -141,6 +141,9 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
     assert!(said.contains("Signed in with") && said.contains("••••••") && !said.contains("S3cret"), "{said}");
     assert_eq!(seen.lock().unwrap()[0]["pw"], "S3cret-Pass!");
     assert_eq!(seen.lock().unwrap()[0]["email"], "ada@example.com");
+    // A script cannot read back what was typed.
+    let (failed, said) = call(&s, &key, "browser_evaluate", json!({ "script": "1" })).await.unwrap();
+    assert!(failed && said.contains("turned off") && !said.contains("S3cret"), "{said}");
     let (_, read) = call(&s, &key, "browser_read", json!({})).await.unwrap();
     assert!(!read.contains("S3cret"), "{read}");
 

@@ -687,6 +687,14 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     let (_, noted) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/view") })).await;
     assert!(noted.starts_with("Your notes that name 127.0.0.1") && noted.contains("Save button is at the bottom"), "{noted}");
 
+    // A script reads what the page's words do not give, apart from the page's own scripts; not beside a password.
+    let (failed, value) = call(&s, &key, "browser_evaluate", json!({ "script": "const v = document.getElementById('v'); [v.tagName, typeof show]" })).await;
+    assert!(!failed && value.contains(r#"["P","undefined"]"#), "{value}");
+    let (failed, value) = call(&s, &key, "browser_evaluate", json!({ "script": "Promise.resolve(6 * 7)" })).await;
+    assert!(!failed && value.ends_with("42"), "{value}");
+    let (failed, value) = call(&s, &key, "browser_evaluate", json!({ "script": "throw new Error('nope')" })).await;
+    assert!(failed && value.contains("nope"), "{value}");
+
     // The page is seen as a phone would show it, in dark colours, and as the window again.
     call(&s, &key, "browser_open", json!({ "url": format!("{base}/view") })).await;
     let (failed, phone) = call(&s, &key, "browser_view", json!({ "size": "phone", "colors": "dark" })).await;
