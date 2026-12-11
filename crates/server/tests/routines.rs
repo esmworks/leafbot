@@ -890,7 +890,8 @@ async fn a_routine_that_only_reports_is_refused_every_step_that_would_change_som
     assert_eq!(status, 200, "{body}");
     let r: Routine = serde_json::from_str(&body).unwrap();
     // Before it is held, the edit goes through; held since, the same agent (it ran already) is refused it.
-    assert!(first_output(&run_now(&s, &r.id).await).contains("permit: allowed"));
+    let free = first_output(&run_now(&s, &r.id).await);
+    assert!(free.contains("permit: allowed"), "{free}");
     let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(&json!({ "settings": { "reportOnly": true } }).to_string()), &[]).await;
     assert_eq!(status, 200, "{body}");
     let held = first_output(&run_now(&s, &r.id).await);
@@ -898,7 +899,8 @@ async fn a_routine_that_only_reports_is_refused_every_step_that_would_change_som
     // What only reads still runs.
     let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(&json!({ "prompt": "Look permit Read \"notes.txt\"" }).to_string()), &[]).await;
     assert_eq!(status, 200, "{body}");
-    assert!(first_output(&run_now(&s, &r.id).await).contains("permit: allowed"));
+    let read = first_output(&run_now(&s, &r.id).await);
+    assert!(read.contains("permit: allowed"), "{read}");
     // The server's own tools are held as well, whatever engine calls them.
     let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: r.chat.clone(), bot: bot.id.clone(), person: row.owner.clone() });
     let (failed, text) = mcp_call(&s, &key, "task_create", json!({ "title": "Do it" })).await;
