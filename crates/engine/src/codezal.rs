@@ -4,7 +4,8 @@
 //! The key goes to the process over its standard input (`providers/set`), never on its command line, in its
 //! environment or in a file. Each chat's process gets a home of its own (`CODEZAL_HOME`) inside the chat's private
 //! folder, so the person's own codezal settings, saved keys and servers do not apply to bots; an empty `AGENTS.md`
-//! there keeps the person's own global instructions out of the bots' prompts. Codezal runs its tools without
+//! there keeps the person's own global instructions out of the bots' prompts, and its `config.json` holds the
+//! history to [`CONTEXT_LIMIT`]. Codezal runs its tools without
 //! asking; what it still asks about (a removal outside the bot's folder, its key file) is refused, since nobody
 //! is there to answer.
 //!
@@ -18,6 +19,16 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::time::Instant;
+
+/// The most context a chat builds up before codezal summarises its history, however large the model's window.
+/// Every call pays for the whole context, and a routine that runs hours apart finds the provider's cache cold, so
+/// on a 1M window a long history would cost several dollars a turn before the bot does anything.
+const CONTEXT_LIMIT: u64 = 400_000;
+
+/// Codezal's settings for a chat's home: the file is codezal's own `config.json`, which nothing else writes there.
+fn home_config() -> String {
+    json!({ "compaction": { "limitTokens": CONTEXT_LIMIT } }).to_string()
+}
 
 /// How the server starts `codezal`. Shared by every chat.
 #[derive(Debug, Clone)]
@@ -531,6 +542,8 @@ impl Codezal {
         let home = private.join("codezal-home");
         // Found before the person's own `~/.claude/CLAUDE.md`, and empty, so no global instructions apply.
         write_private(&home.join("AGENTS.md"), "")?;
+        // Written at every start, so chats begun before a change of it get it too.
+        write_private(&home.join("config.json"), &home_config())?;
         std::fs::create_dir_all(&self.setup.workdir)?;
         let link = Link::spawn(Launch {
             bin: &self.config.bin,
@@ -625,6 +638,12 @@ mod tests {
         assert_eq!(meta["codezal"]["instructions"], "Be brief.");
         assert_eq!(meta["codezal"]["directTools"], json!(["mcp__openrustbot__*"]));
         assert!(session_meta(Some("  ".into()))["codezal"]["instructions"].is_null());
+    }
+
+    #[test]
+    fn a_chat_compacts_long_before_a_large_window_fills() {
+        let config: Value = serde_json::from_str(&home_config()).unwrap();
+        assert_eq!(config, json!({ "compaction": { "limitTokens": 400_000 } }));
     }
 
     #[test]
