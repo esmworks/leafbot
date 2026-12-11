@@ -193,10 +193,12 @@ pub(crate) fn effort(s: &Host, p: &Pal, f: &BotPanel) -> Option<El> {
         return None;
     }
     let names = crate::models::effort_names();
-    let mut choices: Vec<(Option<&'static str>, &'static str)> = vec![(None, t!("models_effort_default"))];
-    choices.extend(names.iter().filter(|(e, _)| takes.iter().any(|t| t == e)).map(|(e, name)| (Some(*e), *name)));
+    let choices: Vec<(Option<&'static str>, &'static str)> =
+        names.iter().filter(|(e, _)| takes.iter().any(|t| t == e)).map(|(e, name)| (Some(*e), *name)).collect();
     let options: Vec<String> = choices.iter().map(|(_, name)| (*name).to_owned()).collect();
-    let current = choices.iter().find(|(e, _)| e.map(str::to_owned) == f.effort).map_or_else(|| options.first().cloned().unwrap_or_default(), |(_, name)| (*name).to_owned());
+    // A bot that names no effort runs at medium (the server's default), or at the first it takes.
+    let shown = f.effort.clone().or_else(|| Some("medium".into()));
+    let current = choices.iter().find(|(e, _)| e.map(str::to_owned) == shown).map_or_else(|| options.first().cloned().unwrap_or_default(), |(_, name)| (*name).to_owned());
     let select = Select::new("bot-effort", &options)
         .label(t!("bot_form_effort"))
         .current(Some(current.as_str()))

@@ -47,11 +47,6 @@ pub(crate) fn effort_names() -> [(&'static str, &'static str); 5] {
     ]
 }
 
-/// The choice that leaves the effort to the model.
-fn model_effort() -> &'static str {
-    t!("models_effort_default")
-}
-
 fn style(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
 }
@@ -163,7 +158,7 @@ impl Host {
         });
     }
 
-    /// Saves how hard the bot's model thinks; empty leaves it to the model. The menu stays open.
+    /// Saves how hard the bot's model thinks. The menu stays open.
     fn set_effort(&mut self, effort: &str) {
         let Some(menu) = &mut self.model_menu else { return };
         menu.effort_open = false;
@@ -253,14 +248,15 @@ fn effort_row(s: &Host, p: &Pal, bot: &Bot, open: bool) -> Option<El> {
         return None;
     }
     let names = effort_names();
-    let mut options = vec![model_effort()];
-    options.extend(names.iter().filter(|(e, _)| takes.iter().any(|t| t == e)).map(|(_, name)| *name));
+    let options: Vec<&str> = names.iter().filter(|(e, _)| takes.iter().any(|t| t == e)).map(|(_, name)| *name).collect();
+    // A bot that names no effort runs at medium (the server's default), or at the first it takes.
     let current = bot
         .effort
         .as_deref()
         .filter(|e| takes.iter().any(|t| t == e))
+        .or(Some("medium").filter(|m| takes.iter().any(|t| t == m)))
         .and_then(|e| names.iter().find(|(v, _)| *v == e))
-        .map_or(model_effort(), |(_, name)| *name);
+        .map_or(options.first().copied().unwrap_or_default(), |(_, name)| *name);
     let select = Select::new("model-effort", &options)
         .label(t!("models_effort"))
         .current(Some(current))

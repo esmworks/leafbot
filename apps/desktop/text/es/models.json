@@ -3,7 +3,6 @@
   "models_default": "Predeterminado",
   "models_default_model": "Modelo predeterminado",
   "models_effort": "Esfuerzo",
-  "models_effort_default": "El valor predeterminado del modelo",
   "models_effort_high": "Alta",
   "models_effort_low": "Baja",
   "models_effort_max": "Máximo",

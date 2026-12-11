@@ -3,7 +3,6 @@
   "models_default": "Default",
   "models_default_model": "Default model",
   "models_effort": "Effort",
-  "models_effort_default": "The model's own default",
   "models_effort_high": "High",
   "models_effort_low": "Low",
   "models_effort_max": "Max",

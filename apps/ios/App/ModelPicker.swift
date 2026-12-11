@@ -9,7 +9,7 @@ struct ModelPicker: View {
     let engine: String
     /// The model's id; empty for the engine's default.
     @Binding var model: String
-    /// One of the efforts; empty to leave it to the model.
+    /// One of the efforts; empty runs at the server's default, medium.
     @Binding var effort: String
     @State private var list: ModelList?
     @State private var failure: String?
@@ -42,10 +42,11 @@ struct ModelPicker: View {
             }
             if !takes.isEmpty {
                 RowDivider()
-                MenuRow(label: String(localized: "Effort"), value: effort.isEmpty ? String(localized: "The model's own default") : Self.name(of: effort)) {
-                    MenuChoice(title: String(localized: "The model's own default"), picked: effort.isEmpty) { effort = "" }
+                // A bot that names no effort runs at medium, the server's default, or at the first it takes.
+                let shown = effort.isEmpty ? (takes.contains("medium") ? "medium" : takes.first ?? "") : effort
+                MenuRow(label: String(localized: "Effort"), value: Self.name(of: shown)) {
                     ForEach(takes, id: \.self) { e in
-                        MenuChoice(title: Self.name(of: e), picked: effort == e) { effort = e }
+                        MenuChoice(title: Self.name(of: e), picked: shown == e) { effort = e }
                     }
                 }
             }

@@ -76,6 +76,17 @@ enum Origin {
     Thread(String),
 }
 
+/// The effort of a bot that names none: medium, which is enough for most turns and costs less than the high that
+/// most models take by themselves. Claude's CLI is told it only for a model it said takes it, as it may refuse an
+/// effort for a model that takes none; an engine of another kind takes the nearest it has, or runs without.
+async fn default_effort(app: &App, claude: bool, model: Option<&str>) -> Option<String> {
+    const MEDIUM: &str = "medium";
+    if claude && !crate::models::claude_takes(app, model.unwrap_or(""), MEDIUM).await {
+        return None;
+    }
+    Some(MEDIUM.into())
+}
+
 /// The next turn to start from the queue: the first, or while the server waits to stop, the first question from
 /// another bot, which a running turn waits on; the rest wait for the next start.
 fn next_turn(queue: &mut VecDeque<(String, Origin)>, ids: &mut VecDeque<Option<String>>, draining: bool) -> Option<(String, Origin)> {
@@ -910,6 +921,10 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         (Agent::Claude(_), true) => crate::advisor::for_claude(app, model.as_deref()).await,
         _ => None,
     };
+    let effort = match chat.bot.effort.clone() {
+        Some(effort) => Some(effort),
+        None => default_effort(app, matches!(agent, Agent::Claude(_)), model.as_deref()).await,
+    };
     let setup = ChatSetup {
         permissions: gate(key.iter().map(|(_, k)| k.1.clone()).collect()),
         workdir: place.workdir,
@@ -921,7 +936,7 @@ pub(crate) async fn make_driver_with<'a>(app: &'a App, chat: &ChatRow, plan: &Pl
         session_id: chat.session_id.clone(),
         resume: chat.session_started,
         model,
-        effort: chat.bot.effort.clone(),
+        effort,
         instructions: instructions(app, chat).await.map(|text| {
             let text = match &place.note {
                 Some(note) => format!("{text}\n\n{note}"),

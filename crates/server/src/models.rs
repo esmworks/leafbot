@@ -37,6 +37,13 @@ impl Kept {
 /// Claude's own short names, offered when the CLI cannot be asked.
 const CLAUDE_FALLBACK: &[(&str, &str)] = &[("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")];
 
+/// Whether Claude's CLI said, in the list last read, that `model` (empty for its default) takes `effort`; false while
+/// no list is kept.
+pub async fn claude_takes(app: &App, model: &str, effort: &str) -> bool {
+    let Some((models, _)) = app.models.get("claude").await else { return false };
+    models.iter().find(|m| m.id == model).and_then(|m| m.efforts.as_ref()).is_some_and(|e| e.iter().any(|e| e == effort))
+}
+
 /// Claude's models. A server that runs no Claude lists none.
 pub async fn claude(app: &App, locale: Locale) -> ModelList {
     let crate::EngineChoice::Claude(config) = &app.config.engine else { return ModelList::default() };
