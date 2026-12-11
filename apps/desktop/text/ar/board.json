@@ -25,6 +25,8 @@
   "board_description_example": "ما المطلوب فعله، ومتى تُعدّ منتهية",
   "board_edit_description": "تعديل الوصف",
   "board_empty": "فارغ",
+  "board_find": "ابحث في المهام",
+  "board_find_placeholder": "ابحث: كلمات، وسم، ‎#12",
   "board_give_hint": "إذا أسندتها إلى بوت، يبدأ العمل عليها فورًا؛ ويعود رده تعليقًا على المهمة.",
   "board_labels": "التسميات",
   "board_need_title": "اكتب عنوان المهمة.",

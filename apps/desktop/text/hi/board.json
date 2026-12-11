@@ -21,6 +21,8 @@
   "board_description_example": "क्या करना है, और कब उसे पूरा माना जाएगा",
   "board_edit_description": "विवरण संपादित करें",
   "board_empty": "खाली",
+  "board_find": "कार्य खोजें",
+  "board_find_placeholder": "खोजें: शब्द, लेबल, #12",
   "board_give_hint": "अगर आप इसे किसी बॉट को सौंपते हैं, तो बॉट तुरंत इस पर काम शुरू कर देता है; उसका जवाब कार्य पर टिप्पणी के रूप में आता है।",
   "board_labels": "लेबल",
   "board_need_title": "कार्य का शीर्षक लिखें।",

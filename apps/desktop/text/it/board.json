@@ -21,6 +21,8 @@
   "board_description_example": "Cosa va fatto e quando si considera concluso",
   "board_edit_description": "Modifica la descrizione",
   "board_empty": "Vuota",
+  "board_find": "Cerca attività",
+  "board_find_placeholder": "Cerca: parole, etichetta, #12",
   "board_give_hint": "Se lo assegni a un bot, il bot inizia subito a lavorarci; la sua risposta arriva come commento al compito.",
   "board_labels": "Etichette",
   "board_need_title": "Scrivi il titolo del compito.",

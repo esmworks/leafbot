@@ -84,6 +84,21 @@ pub struct Board {
     pub busy: bool,
     pub dragging: Option<String>,
     pub drop_on: Option<TaskStatus>,
+    /// Words the board's tasks are narrowed to: in a title, description, label, bot's name or `#number`.
+    pub find: TextEdit,
+}
+
+/// Whether a task holds every word looked for, in any of its words, labels, its bot's name or its number.
+fn shows(s: &Host, t: &Task) -> bool {
+    let find = s.board.find.text.trim();
+    if find.is_empty() {
+        return true;
+    }
+    let bot = t.bot.as_deref().and_then(|b| s.store.bots().iter().find(|x| x.id == b)).map_or("", |b| b.name.as_str());
+    let number = format!("#{}", t.number);
+    let mut hay = vec![t.title.as_str(), t.description.as_str(), bot, number.as_str()];
+    hay.extend(t.labels.iter().map(String::as_str));
+    crate::discover::found(find, &hay)
 }
 
 fn status_name(s: TaskStatus) -> &'static str {
@@ -334,7 +349,11 @@ impl Host {
 }
 
 pub fn view(s: &Host, p: &Pal, header: El) -> El {
-    let header = header.child(
+    let find = el()
+        .key("board-find")
+        .w(240.0)
+        .child(input(p, "board-find", t!("board_find"), t!("board_find_placeholder"), &s.board.find, false, |s| &mut s.board.find));
+    let header = header.child(find).child(
         button(p, "task-new", t!("board_new"), Variant::Submit, None, true).on_press(|s: &mut Host| s.new_task_form()),
     );
     let body = if !s.board.read {
@@ -355,7 +374,7 @@ pub fn view(s: &Host, p: &Pal, header: El) -> El {
 }
 
 fn column(s: &Host, p: &Pal, status: TaskStatus, name: &str) -> El {
-    let mut tasks: Vec<&Task> = s.store.tasks().iter().filter(|t| column_of(t.status) == status).collect();
+    let mut tasks: Vec<&Task> = s.store.tasks().iter().filter(|t| column_of(t.status) == status && shows(s, t)).collect();
     tasks.sort_by(|a, b| a.position.total_cmp(&b.position).then(b.number.cmp(&a.number)));
     let target = s.board.dragging.is_some() && s.board.drop_on == Some(status);
     let mut list = col().key(format!("column-{}-cards", status.as_str())).w_full().gap(8.0);

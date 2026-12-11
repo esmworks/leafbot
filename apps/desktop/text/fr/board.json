@@ -21,6 +21,8 @@
   "board_description_example": "Ce qu’il y a à faire, et quand c’est considéré comme terminé",
   "board_edit_description": "Modifier la description",
   "board_empty": "Vide",
+  "board_find": "Chercher des tâches",
+  "board_find_placeholder": "Chercher : mots, étiquette, #12",
   "board_give_hint": "Si vous la confiez à un bot, il s’y met aussitôt ; sa réponse revient en commentaire sur la tâche.",
   "board_labels": "Étiquettes",
   "board_need_title": "Écrivez le titre de la tâche.",

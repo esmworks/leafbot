@@ -21,6 +21,8 @@
   "board_description_example": "What is to be done, and when it counts as finished",
   "board_edit_description": "Edit the description",
   "board_empty": "Empty",
+  "board_find": "Find tasks",
+  "board_find_placeholder": "Find: words, label, #12",
   "board_give_hint": "If you give it to a bot, the bot starts working on it right away; its reply comes back as a comment on the task.",
   "board_labels": "Labels",
   "board_need_title": "Write the task's title.",

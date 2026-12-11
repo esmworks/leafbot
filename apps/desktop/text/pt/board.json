@@ -21,6 +21,8 @@
   "board_description_example": "O que deve ser feito e quando se considera concluída",
   "board_edit_description": "Editar a descrição",
   "board_empty": "Vazio",
+  "board_find": "Buscar tarefas",
+  "board_find_placeholder": "Buscar: palavras, etiqueta, #12",
   "board_give_hint": "Se você a der a um bot, ele começa a trabalhar nela na hora; a resposta dele volta como comentário na tarefa.",
   "board_labels": "Etiquetas",
   "board_need_title": "Escreva o título da tarefa.",

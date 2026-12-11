@@ -20,6 +20,8 @@
   "board_description_example": "Apa yang harus dikerjakan, dan kapan dianggap selesai",
   "board_edit_description": "Ubah deskripsi",
   "board_empty": "Kosong",
+  "board_find": "Cari tugas",
+  "board_find_placeholder": "Cari: kata, label, #12",
   "board_give_hint": "Jika Anda memberikannya ke sebuah bot, bot langsung mulai mengerjakannya; balasannya kembali sebagai komentar pada tugas.",
   "board_labels": "Label",
   "board_need_title": "Tulis judul tugas.",

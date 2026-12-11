@@ -21,6 +21,8 @@
   "board_description_example": "Qué hay que hacer y cuándo se da por terminada",
   "board_edit_description": "Editar la descripción",
   "board_empty": "Vacío",
+  "board_find": "Buscar tareas",
+  "board_find_placeholder": "Buscar: palabras, etiqueta, #12",
   "board_give_hint": "Si se la das a un bot, el bot empieza a trabajar en ella enseguida; su respuesta vuelve como un comentario en la tarea.",
   "board_labels": "Etiquetas",
   "board_need_title": "Escribe el título de la tarea.",

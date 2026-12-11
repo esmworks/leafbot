@@ -23,6 +23,8 @@
   "board_description_example": "Co jest do zrobienia i kiedy uznaje się je za skończone",
   "board_edit_description": "Edytuj opis",
   "board_empty": "Puste",
+  "board_find": "Szukaj zadań",
+  "board_find_placeholder": "Szukaj: słowa, etykieta, #12",
   "board_give_hint": "Jeśli przekażesz je botowi, bot od razu zacznie nad nim pracować; jego odpowiedź wróci jako komentarz do zadania.",
   "board_labels": "Etykiety",
   "board_need_title": "Wpisz tytuł zadania.",

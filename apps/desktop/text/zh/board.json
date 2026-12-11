@@ -20,6 +20,8 @@
   "board_description_example": "要做什么，以及何时算完成",
   "board_edit_description": "编辑描述",
   "board_empty": "空",
+  "board_find": "查找任务",
+  "board_find_placeholder": "查找：文字、标签、#12",
   "board_give_hint": "如果你把任务交给机器人，它会立即开始处理；它的回复会作为任务的评论回来。",
   "board_labels": "标签",
   "board_need_title": "请填写任务的标题。",

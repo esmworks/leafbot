@@ -21,6 +21,8 @@
   "board_description_example": "Ne yapılacak, ne olunca bitmiş sayılır",
   "board_edit_description": "Açıklamayı düzenle",
   "board_empty": "Boş",
+  "board_find": "Görev ara",
+  "board_find_placeholder": "Ara: sözcük, etiket, #12",
   "board_give_hint": "Bir bota verirsen bot hemen üzerinde çalışmaya başlar; cevabı göreve yorum olarak düşer.",
   "board_labels": "Etiketler",
   "board_need_title": "Görevin başlığını yazın.",

@@ -20,6 +20,8 @@
   "board_description_example": "Việc cần làm và khi nào được tính là xong",
   "board_edit_description": "Sửa mô tả",
   "board_empty": "Trống",
+  "board_find": "Tìm việc",
+  "board_find_placeholder": "Tìm: từ, nhãn, #12",
   "board_give_hint": "Nếu bạn giao cho một bot, bot sẽ bắt đầu làm ngay; câu trả lời của nó quay lại dưới dạng bình luận trên nhiệm vụ.",
   "board_labels": "Nhãn",
   "board_need_title": "Hãy viết tiêu đề của nhiệm vụ.",
