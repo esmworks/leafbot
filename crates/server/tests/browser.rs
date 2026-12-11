@@ -157,6 +157,18 @@ async fn site() -> String {
         )
         .route("/suggest", get(|| async { "kettle" }))
         // A button that opens a window of the site's own, which asks the site something every moment while it is open.
+        .route(
+            "/typing",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Typing</title></head><body>
+                       <textarea aria-label="Note" oninput="document.getElementById('lines').textContent = 'Lines: ' + this.value.split('\n').length"></textarea>
+                       <input aria-label="Search" onkeydown="window.k = (window.k || 0) + 1; document.getElementById('keys').textContent = 'Keys: ' + window.k"
+                         oninput="document.getElementById('value').textContent = 'Value: ' + this.value">
+                       <p id="lines">Lines: 0</p><p id="keys">Keys: 0</p><p id="value">Value: none</p></body></html>"#,
+                )
+            }),
+        )
         .route("/private", get(|| async { (axum::http::StatusCode::UNAUTHORIZED, [("www-authenticate", "Basic realm=\"admin\"")], "Sign in first") }))
         .route("/files", get(|| async { Html(r#"<html><head><title>Files</title></head><body><a href="/report.csv">Report</a></body></html>"#) }))
         .route("/report.csv", get(|| async { ([("content-type", "text/csv"), ("content-disposition", "attachment; filename=\"report.csv\"")], "a,b\n1,2\n") }))
@@ -646,6 +658,16 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(!failed && saved.contains(&format!("failed in this step:\n- POST {base}/broken: answered 500")), "{saved}");
     let (_, again) = call(&s, &key, "browser_read", json!({})).await;
     assert!(!again.contains("/broken"), "{again}");
+
+    // Lines are kept in a box of several lines; keys are pressed one by one; without a number the field in focus
+    // is written into where its cursor is.
+    let (_, typing) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/typing") })).await;
+    let (failed, note) = call(&s, &key, "browser_type", json!({ "n": number_of(&typing, "Note"), "text": "one\ntwo\nthree" })).await;
+    assert!(!failed && note.contains("Lines: 3"), "{note}");
+    let (failed, pressed) = call(&s, &key, "browser_type", json!({ "n": number_of(&typing, "Search"), "text": "abc", "keys": true })).await;
+    assert!(!failed && pressed.contains("Keys: 3") && pressed.contains("Value: abc"), "{pressed}");
+    let (failed, more) = call(&s, &key, "browser_type", json!({ "text": "d" })).await;
+    assert!(!failed && more.contains("Value: abcd"), "{more}");
 
     // A page behind the browser's own sign-in box says so.
     let (_, private) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/private") })).await;

@@ -64,16 +64,20 @@ pub fn tools(local: bool) -> Vec<Tool> {
         },
         Tool {
             name: "browser_type",
-            description: "Write text into a field by its number, replacing what is there (for a select, give the option's text). \
-                          With submit true it then presses Enter. Returns the page afterwards.",
+            description: "Write text into a field by its number, replacing what is there (for a select, give the option's text); \
+                          without n, into the field in focus, where its cursor is. Lines are kept in a field of several \
+                          lines. With keys true each character is pressed as a key, for a page that reacts to keys rather \
+                          than to what a field holds (suggestions as you type, an editor, a game). With submit true it then \
+                          presses Enter. Returns the page afterwards.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "n": n,
                     "text": { "type": "string" },
+                    "keys": { "type": "boolean", "description": "Press each character as a key (false)." },
                     "submit": { "type": "boolean", "description": "Press Enter after writing (false)." }
                 },
-                "required": ["n", "text"]
+                "required": ["text"]
             }),
         },
         Tool {
@@ -210,13 +214,25 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
             .await
         }
         "browser_type" => {
-            let n = args["n"].as_u64().context("n is needed")?;
+            let n = args["n"].as_u64();
             let text = args["text"].as_str().context("text is needed")?.to_owned();
             let submit = args["submit"].as_bool().unwrap_or(false);
+            let keys = args["keys"].as_bool().unwrap_or(false);
             with_page(app, bot, async |s| {
-                let ready = prepare_field(s, n, &text).await?;
+                let ready = match n {
+                    Some(n) => prepare_field(s, n, &text).await?,
+                    None => {
+                        let focused = s.eval(FOCUSED_EDITABLE).await?;
+                        if focused != "true" {
+                            bail!("Nothing on the page takes typing now; give the field's number as n.");
+                        }
+                        true
+                    }
+                };
                 s.quiet().await?;
-                if ready {
+                if ready && keys {
+                    press_keys(s, &text).await?;
+                } else if ready {
                     s.call("Input.insertText", json!({ "text": text })).await?;
                 }
                 if submit {
@@ -291,6 +307,37 @@ pub(crate) async fn prepare_field(s: &mut Session, n: u64, text: &str) -> anyhow
         _ => {}
     }
     Ok(prepared == "ready")
+}
+
+/// Whether the element in focus takes typing: a field, a box of several lines or an editable part of the page.
+const FOCUSED_EDITABLE: &str = "(() => { const e = document.activeElement; if (!e || e === document.body) return false;
+    if (e.isContentEditable || e.tagName === 'TEXTAREA') return !e.disabled && !e.readOnly;
+    return e.tagName === 'INPUT' && !e.disabled && !e.readOnly && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'image'].includes(e.type); })()";
+
+/// Presses each character of `text` as a key; a new line is Enter.
+async fn press_keys(s: &mut Session, text: &str) -> anyhow::Result<()> {
+    for c in text.chars() {
+        let (key, code, typed, vk) = match c {
+            '\n' => ("Enter".to_owned(), "Enter".to_owned(), "\r".to_owned(), 13),
+            '\t' => ("Tab".to_owned(), "Tab".to_owned(), String::new(), 9),
+            c => (c.to_string(), String::new(), c.to_string(), c.to_ascii_uppercase() as u32 * u32::from(c.is_ascii_alphanumeric())),
+        };
+        let mut down = json!({ "type": "keyDown", "key": key, "windowsVirtualKeyCode": vk });
+        if !typed.is_empty()
+            && let Some(o) = down.as_object_mut()
+        {
+            o.insert("text".into(), json!(typed));
+            o.insert("unmodifiedText".into(), json!(typed));
+        }
+        if !code.is_empty()
+            && let Some(o) = down.as_object_mut()
+        {
+            o.insert("code".into(), json!(code));
+        }
+        s.call("Input.dispatchKeyEvent", down).await?;
+        s.call("Input.dispatchKeyEvent", json!({ "type": "keyUp", "key": key, "windowsVirtualKeyCode": vk })).await?;
+    }
+    Ok(())
 }
 
 pub(crate) fn gone(n: u64) -> String {
