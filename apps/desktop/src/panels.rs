@@ -214,6 +214,11 @@ pub struct Settings {
     /// The server's check of its own data, once a manager asked for it; `doctor_busy` while one runs.
     pub doctor: Option<protocol::DoctorReport>,
     pub doctor_busy: bool,
+    /// The person's rules for all their bots, and what is being written to add to each list.
+    pub person_rules: Option<protocol::PersonRules>,
+    pub person_rule_block: TextEdit,
+    pub person_rule_ask: TextEdit,
+    pub person_rule_allow: TextEdit,
     /// Why the last check did not come back (an older server has none).
     pub doctor_error: Option<String>,
     pub mail_domain: TextEdit,
@@ -443,6 +448,7 @@ pub enum Loaded {
     BotActions(String, protocol::BotActions, bool),
     MailRelay(protocol::MailRelay),
     Doctor(Result<protocol::DoctorReport, String>),
+    PersonRules(protocol::PersonRules),
     MailSecret(protocol::MailSecret, protocol::MailRelay),
     Mailbox(String, protocol::BotMailbox),
     SecondRules(String, protocol::SecondRules),
@@ -708,6 +714,7 @@ impl Host {
             }
             Loaded::BotActions(bot, page, older) => self.bot_actions_loaded(bot, page, older),
             Loaded::MailRelay(relay) => self.mail_relay_loaded(relay),
+            Loaded::PersonRules(r) => self.settings.person_rules = Some(r),
             Loaded::Doctor(report) => {
                 self.settings.doctor_busy = false;
                 match report {
@@ -858,6 +865,7 @@ impl Host {
         self.load_profile();
         self.load_memory_settings();
         self.load_mail_settings();
+        crate::person_rules::load(self);
         self.settings.mail_secret = None;
         self.load_mail_relay();
         self.settings.doctor = None;

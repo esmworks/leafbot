@@ -30,5 +30,11 @@
   "general_wallpaper_unsaved": "Arka plan kaydedilemedi: {{error}}",
   "general_zone": "Saat dilimi",
   "general_zone_here": "{{zone}} (bu bilgisayar)",
-  "general_zone_hint": "Rutinler ve botlar bu saate göre çalışır. Sunucudaki herkes için aynıdır."
+  "general_zone_hint": "Rutinler ve botlar bu saate göre çalışır. Sunucudaki herkes için aynıdır.",
+  "person_rules_allow_hint": "Önce soran botlarınızın, her botun kendi listesine ek olarak kart açmadan attığı adımlar.",
+  "person_rules_allow_title": "Tüm botlarınızda izinli",
+  "person_rules_ask_hint": "Önce soran botlarınızın, kendi listeleri izin verse bile her zaman sorduğu adımlar.",
+  "person_rules_ask_title": "Tüm botlarınızda her zaman sor",
+  "person_rules_block_hint": "Hiçbir botunuzun atmadığı adımlar: her botun kendi listesinden önce, kart açılmadan reddedilir. Bir botun kuralları gibi yazılır, ör. Bash(git push) ya da WebFetch.",
+  "person_rules_block_title": "Hiçbir botunuzda asla"
 }

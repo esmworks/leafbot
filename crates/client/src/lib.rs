@@ -256,6 +256,14 @@ impl Api {
     }
 
     /// The server's mail relay; refused to anyone but a manager.
+    pub async fn person_rules(&self) -> anyhow::Result<protocol::PersonRules> {
+        self.call(self.http.get(self.url("/api/rules"))).await
+    }
+
+    pub async fn put_person_rules(&self, rules: &protocol::PersonRules) -> anyhow::Result<protocol::PersonRules> {
+        self.call(self.http.put(self.url("/api/rules")).json(rules)).await
+    }
+
     pub async fn doctor(&self) -> anyhow::Result<protocol::DoctorReport> {
         self.call(self.http.get(self.url("/api/doctor"))).await
     }

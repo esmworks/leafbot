@@ -17,6 +17,7 @@ pub mod lookalike;
 pub mod memory_tidy;
 pub mod note_history;
 pub mod doctor;
+pub mod person_rules;
 pub mod bot_making;
 mod bot_managing;
 mod memory_meaning;

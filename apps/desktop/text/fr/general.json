@@ -30,5 +30,11 @@
   "general_wallpaper_unsaved": "Impossible d’enregistrer l’arrière-plan : {{error}}",
   "general_zone": "Fuseau horaire",
   "general_zone_here": "{{zone}} (cet ordinateur)",
-  "general_zone_hint": "Les routines et les bots suivent cette heure. Elle est la même pour tout le monde sur le serveur."
+  "general_zone_hint": "Les routines et les bots suivent cette heure. Elle est la même pour tout le monde sur le serveur.",
+  "person_rules_allow_hint": "Étapes que vos bots qui demandent d'abord font sans carte, en plus de la liste propre à chaque bot.",
+  "person_rules_allow_title": "Autorisé sur tous vos bots",
+  "person_rules_ask_hint": "Étapes pour lesquelles vos bots qui demandent d'abord demandent toujours, même si la liste propre d'un bot les autorise.",
+  "person_rules_ask_title": "Toujours demander, sur tous vos bots",
+  "person_rules_block_hint": "Étapes qu'aucun de vos bots ne fait : refusées sans carte, avant les listes propres à chaque bot. Écrites comme les règles d'un bot, p. ex. Bash(git push) ou WebFetch.",
+  "person_rules_block_title": "Jamais, sur aucun de vos bots"
 }

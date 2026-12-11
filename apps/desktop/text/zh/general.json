@@ -30,5 +30,11 @@
   "general_wallpaper_unsaved": "无法保存背景：{{error}}",
   "general_zone": "时区",
   "general_zone_here": "{{zone}}（这台电脑）",
-  "general_zone_hint": "例程和机器人按此时间运行。服务器上所有人都相同。"
+  "general_zone_hint": "例程和机器人按此时间运行。服务器上所有人都相同。",
+  "person_rules_allow_hint": "先询问的机器人无需卡片即可执行的步骤，作为每个机器人自己列表的补充。",
+  "person_rules_allow_title": "在你的所有机器人上允许",
+  "person_rules_ask_hint": "先询问的机器人总会就这些步骤询问，即使机器人自己的列表允许。",
+  "person_rules_ask_title": "在你的所有机器人上始终询问",
+  "person_rules_block_hint": "你的任何机器人都不会执行的步骤：在每个机器人自己的列表之前，不弹卡片直接拒绝。写法与机器人的规则相同，例如 Bash(git push) 或 WebFetch。",
+  "person_rules_block_title": "你的所有机器人都绝不"
 }

@@ -877,6 +877,19 @@ pub struct EditChat {
     pub snoozed_until: Option<i64>,
 }
 
+/// `GET`/`PUT /api/rules`: rules a person writes once for all the bots they own, read before each bot's own lists
+/// and written the same way.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonRules {
+    #[serde(default)]
+    pub allow: Vec<String>,
+    #[serde(default)]
+    pub ask: Vec<String>,
+    #[serde(default)]
+    pub block: Vec<String>,
+}
+
 /// How a check of the server's own data came out.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -1908,6 +1921,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<NoteHistory>();
     generator.subschema_for::<DoctorReport>();
     generator.subschema_for::<DoctorRepair>();
+    generator.subschema_for::<PersonRules>();
     generator.subschema_for::<MemorySettings>();
     generator.subschema_for::<MyProfile>();
     generator.subschema_for::<EditProfile>();

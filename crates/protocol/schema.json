@@ -5155,6 +5155,33 @@
       ],
       "description": "`POST /api/doctor/repair`: the checks to repair, by id."
     },
+    "PersonRules": {
+      "type": "object",
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "ask": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "block": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
+      "description": "`GET`/`PUT /api/rules`: rules a person writes once for all the bots they own, read before each bot's own lists\nand written the same way."
+    },
     "MemorySettings": {
       "type": "object",
       "properties": {

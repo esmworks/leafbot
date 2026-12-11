@@ -30,5 +30,11 @@
   "general_wallpaper_unsaved": "Latar belakang tidak dapat disimpan: {{error}}",
   "general_zone": "Zona waktu",
   "general_zone_here": "{{zone}} (komputer ini)",
-  "general_zone_hint": "Rutinitas dan bot mengikuti waktu ini. Sama untuk semua orang di server."
+  "general_zone_hint": "Rutinitas dan bot mengikuti waktu ini. Sama untuk semua orang di server.",
+  "person_rules_allow_hint": "Langkah yang diambil bot Anda yang bertanya dulu tanpa kartu, selain daftar milik tiap bot.",
+  "person_rules_allow_title": "Diizinkan di semua bot Anda",
+  "person_rules_ask_hint": "Langkah yang selalu ditanyakan bot Anda yang bertanya dulu, meski daftar milik bot mengizinkannya.",
+  "person_rules_ask_title": "Selalu tanya, di semua bot Anda",
+  "person_rules_block_hint": "Langkah yang tidak diambil bot mana pun milik Anda: ditolak tanpa kartu, sebelum daftar milik tiap bot. Ditulis seperti aturan bot, mis. Bash(git push) atau WebFetch.",
+  "person_rules_block_title": "Jangan pernah, di bot mana pun milik Anda"
 }

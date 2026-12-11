@@ -30,5 +30,11 @@
   "general_wallpaper_unsaved": "No se pudo guardar el fondo: {{error}}",
   "general_zone": "Zona horaria",
   "general_zone_here": "{{zone}} (este ordenador)",
-  "general_zone_hint": "Las rutinas y los bots siguen esta hora. Es la misma para todos en el servidor."
+  "general_zone_hint": "Las rutinas y los bots siguen esta hora. Es la misma para todos en el servidor.",
+  "person_rules_allow_hint": "Pasos que tus bots que preguntan primero dan sin tarjeta, además de la lista propia de cada bot.",
+  "person_rules_allow_title": "Permitido en todos tus bots",
+  "person_rules_ask_hint": "Pasos sobre los que tus bots que preguntan primero siempre preguntan, aunque la lista propia de un bot los permita.",
+  "person_rules_ask_title": "Preguntar siempre, en todos tus bots",
+  "person_rules_block_hint": "Pasos que ninguno de tus bots da: se rechazan sin tarjeta, antes de las listas propias de cada bot. Se escriben como las reglas de un bot, p. ej. Bash(git push) o WebFetch.",
+  "person_rules_block_title": "Nunca, en ninguno de tus bots"
 }
