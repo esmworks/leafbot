@@ -14,6 +14,7 @@ pub mod second_yes;
 pub mod turn_files;
 pub mod canary;
 pub mod lookalike;
+pub mod memory_tidy;
 pub mod bot_making;
 mod bot_managing;
 mod memory_meaning;

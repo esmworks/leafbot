@@ -67,6 +67,15 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                 _ = crate::memory_meaning::index_everyone(&app) => {}
                 _ = crate::stopped(&mut stopping) => return,
             }
+            // The weekly tidy-up of whole sets of notes looks at every round; a set is due a week after its last one.
+            let tidy = app.clone();
+            tokio::spawn(async move {
+                let mut stopping = tidy.stopping.subscribe();
+                tokio::select! {
+                    _ = crate::memory_tidy::run_due(&tidy) => {}
+                    _ = crate::stopped(&mut stopping) => {}
+                }
+            });
         }
     })
 }
