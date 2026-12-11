@@ -356,12 +356,16 @@ pub fn own_buttons(s: &Host, p: &Pal, _session: &str, id: &str, body: &str) -> V
     out
 }
 
-/// Whether the person's message at `at` waits behind the running turn: another of the person's messages since the
-/// bot last spoke came before it, and the turn answers that one. Words sent together before a turn starts are read
-/// together, so this can take one for waiting that the turn reads; the server then says the bot is on it.
+/// Whether the person's message at `at` waits behind the running turn: it is among the person's messages since the
+/// bot last spoke, another of them came before it, and the turn answers that one. Words sent together before a turn
+/// starts are read together, so this can take one for waiting that the turn reads; the server then says the bot is on
+/// it. Two messages sent in a row long ago, with the bot's answers after them, wait for nothing.
 pub(crate) fn waits_its_turn(messages: &[protocol::ChatMessage], at: usize) -> bool {
     let Some(before) = messages.get(..at) else { return false };
     if !matches!(messages.get(at).map(|m| &m.author), Some(Author::Person { .. })) {
+        return false;
+    }
+    if messages.get(at + 1..).is_some_and(|after| after.iter().any(|m| matches!(m.author, Author::Bot { .. }))) {
         return false;
     }
     before.iter().rev().take_while(|m| !matches!(m.author, Author::Bot { .. })).any(|m| matches!(m.author, Author::Person { .. }))
@@ -751,6 +755,9 @@ mod tests {
         };
         let chat = [said("1", false), said("2", true), said("3", false), said("4", false), said("5", false)];
         assert_eq!((0..5).map(|at| waits_its_turn(&chat, at)).collect::<Vec<_>>(), [false, false, false, true, true]);
+        // Two sent in a row days ago and answered since: the running turn's prompt is the only one after the bot.
+        let chat = [said("1", false), said("2", false), said("3", true), said("4", false)];
+        assert_eq!((0..4).map(|at| waits_its_turn(&chat, at)).collect::<Vec<_>>(), [false, false, false, false]);
     }
 
     #[test]
