@@ -557,6 +557,7 @@ pub async fn report(app: &App, person: &str, everyone: bool, days: u32, bot: Opt
         today: today_spend,
         month: month_spend,
         skills,
+        routines: crate::usage_routines::by_routine(app, only, bot, since).await?,
     })
 }
 

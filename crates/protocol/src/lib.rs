@@ -3567,6 +3567,23 @@ pub struct UsageReport {
     /// The skills the bots loaded, the most loaded first.
     #[serde(default)]
     pub skills: Vec<SkillUse>,
+    /// What each routine's runs in these days cost, the costliest first.
+    #[serde(default)]
+    pub routines: Vec<RoutineUsage>,
+}
+
+/// What one routine's runs cost in a usage report's days.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineUsage {
+    pub routine: String,
+    pub name: String,
+    pub bot: String,
+    /// Runs that started; skipped times are not counted.
+    pub runs: u32,
+    pub cost_usd: f64,
+    /// Turns of its runs whose cost no one knew.
+    pub unpriced: u32,
 }
 
 /// How often a skill was loaded in a usage report's days, and what its instructions are thought to have taken.

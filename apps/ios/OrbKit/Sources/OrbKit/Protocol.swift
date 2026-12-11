@@ -4250,8 +4250,10 @@ public struct UsageReport: Codable, Sendable, Equatable {
     public var month: Spend
     /// The skills the bots loaded, the most loaded first.
     public var skills: [SkillUse]?
+    /// What each routine's runs in these days cost, the costliest first.
+    public var routines: [RoutineUsage]?
 
-    public init(days: UInt32, timezone: String, everyone: Bool, total: UsageTotal, bots: [BotUsage]? = nil, models: [ModelUse]? = nil, daily: [DayUsage]? = nil, people: [PersonUsage]? = nil, today: Spend, month: Spend, skills: [SkillUse]? = nil) {
+    public init(days: UInt32, timezone: String, everyone: Bool, total: UsageTotal, bots: [BotUsage]? = nil, models: [ModelUse]? = nil, daily: [DayUsage]? = nil, people: [PersonUsage]? = nil, today: Spend, month: Spend, skills: [SkillUse]? = nil, routines: [RoutineUsage]? = nil) {
         self.days = days
         self.timezone = timezone
         self.everyone = everyone
@@ -4263,6 +4265,7 @@ public struct UsageReport: Codable, Sendable, Equatable {
         self.today = today
         self.month = month
         self.skills = skills
+        self.routines = routines
     }
 }
 
@@ -4378,6 +4381,27 @@ public struct SkillUse: Codable, Sendable, Equatable {
         self.loads = loads
         self.tokens = tokens
         self.bots = bots
+    }
+}
+
+/// What one routine's runs cost in a usage report's days.
+public struct RoutineUsage: Codable, Sendable, Equatable {
+    public var routine: String
+    public var name: String
+    public var bot: String
+    /// Runs that started; skipped times are not counted.
+    public var runs: UInt32
+    public var costUsd: Double
+    /// Turns of its runs whose cost no one knew.
+    public var unpriced: UInt32
+
+    public init(routine: String, name: String, bot: String, runs: UInt32, costUsd: Double, unpriced: UInt32) {
+        self.routine = routine
+        self.name = name
+        self.bot = bot
+        self.runs = runs
+        self.costUsd = costUsd
+        self.unpriced = unpriced
     }
 }
 

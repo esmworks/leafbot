@@ -416,6 +416,11 @@ impl Api {
         self.call(self.http.get(self.url(&format!("/api/usage?days={days}{bot}")))).await
     }
 
+    /// The same days' turns as CSV, a line for each day, bot, routine and model.
+    pub async fn usage_csv(&self, days: u32) -> anyhow::Result<String> {
+        Ok(self.checked(self.http.get(self.url(&format!("/api/usage/csv?days={days}")))).await?.text().await?)
+    }
+
     /// Messages of the person's chats holding every word of `query`, best match first.
     pub async fn search(&self, query: &str, limit: u32) -> anyhow::Result<protocol::MessageHits> {
         let url = reqwest::Url::parse_with_params(&self.url("/api/search"), &[("q", query), ("limit", &limit.to_string())])?;

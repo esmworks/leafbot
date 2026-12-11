@@ -113,6 +113,7 @@ pub mod tasks;
 pub mod today;
 pub mod workspace_upkeep;
 pub mod usage;
+pub mod usage_routines;
 pub mod vault;
 pub mod vault_import;
 pub mod vault_logins;

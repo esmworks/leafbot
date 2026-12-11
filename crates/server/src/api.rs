@@ -106,6 +106,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/apps/{id}", axum::routing::delete(crate::apps::delete_route))
         .route("/api/today", get(today))
         .route("/api/usage", get(usage_report))
+        .route("/api/usage/csv", get(usage_csv))
         .route("/api/search", get(search_messages))
         .route("/api/settings", get(server_settings).patch(edit_server_settings))
         .route("/api/browser", get(browser_status))
@@ -2216,6 +2217,29 @@ async fn usage_report(
     }
     let bot = q.bot.as_deref().filter(|b| !b.is_empty());
     Ok(Json(crate::usage::report(&app, &caller.person.id, is_manager(&caller), days, bot).await?))
+}
+
+/// The same days' turns as CSV, a line for each day, bot, routine and model; private like the report.
+async fn usage_csv(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    axum::extract::Query(q): axum::extract::Query<UsageQuery>,
+) -> Result<axum::response::Response, Failure> {
+    use axum::response::IntoResponse;
+    let days = q.days.unwrap_or(30);
+    if !crate::usage::REPORT_DAYS.contains(&days) {
+        return Err(bad(Key::UsageDays));
+    }
+    let (_, tz) = crate::usage::zone(&app).await?;
+    let today = jiff::Timestamp::now().to_zoned_datetime(tz.clone()).date();
+    let first = today.checked_sub(jiff::Span::new().days(i64::from(days.saturating_sub(1)))).unwrap_or(today);
+    let since = first.to_zoned_datetime(tz.clone()).map(|z| z.timestamp().as_millisecond()).unwrap_or(0);
+    let only = (!is_manager(&caller)).then_some(caller.person.id.as_str());
+    let bot = q.bot.as_deref().filter(|b| !b.is_empty());
+    let mut r = crate::usage_routines::csv(&app, only, bot, since, &tz).await?.into_response();
+    r.headers_mut().insert(axum::http::header::CONTENT_TYPE, axum::http::HeaderValue::from_static("text/csv; charset=utf-8"));
+    r.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store"));
+    Ok(r)
 }
 
 async fn server_settings(State(app): State<AppState>) -> Result<Json<protocol::ServerSettings>, Failure> {

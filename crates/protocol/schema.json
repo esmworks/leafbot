@@ -6428,6 +6428,14 @@
           },
           "description": "The skills the bots loaded, the most loaded first.",
           "default": []
+        },
+        "routines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoutineUsage"
+          },
+          "description": "What each routine's runs in these days cost, the costliest first.",
+          "default": []
         }
       },
       "required": [
@@ -6664,6 +6672,45 @@
         "bots"
       ],
       "description": "How often a skill was loaded in a usage report's days, and what its instructions are thought to have taken."
+    },
+    "RoutineUsage": {
+      "type": "object",
+      "properties": {
+        "routine": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "bot": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Runs that started; skipped times are not counted."
+        },
+        "costUsd": {
+          "type": "number",
+          "format": "double"
+        },
+        "unpriced": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Turns of its runs whose cost no one knew."
+        }
+      },
+      "required": [
+        "routine",
+        "name",
+        "bot",
+        "runs",
+        "costUsd",
+        "unpriced"
+      ],
+      "description": "What one routine's runs cost in a usage report's days."
     },
     "MessageHits": {
       "type": "object",
