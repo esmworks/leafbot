@@ -43,6 +43,21 @@ pub fn tools() -> Vec<Tool> {
             }),
         },
         Tool {
+            name: "browser_drag",
+            description: "Drag an element onto another, as a person does with the mouse: a card to another column, a \
+                          file onto a drop area of the page, a slider's handle. Give each by its number or its words. \
+                          Returns the page afterwards.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "n": n.clone(),
+                    "target": crate::browser_tools::target_schema(),
+                    "to": { "type": "integer", "minimum": 1, "description": "The number of the element to drop it on." },
+                    "to_target": { "type": "string", "description": "Instead of to: the words of the element to drop it on." }
+                }
+            }),
+        },
+        Tool {
             name: "browser_hover",
             description: "Rest the pointer on an element by its number, for menus, tooltips and row actions that show only \
                           under the pointer. Returns the page afterwards, with new numbers.",
@@ -161,6 +176,46 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 let place = s.eval(PLACE).await?;
                 let view = s.eval(&VIEW.replace("MAX", &VIEW_MAX.to_string())).await?;
                 Ok(format!("{}\n\nIn view now:\n{view}\n\n{}", where_now(&place), page(s, loaded).await?))
+            })
+            .await
+        }
+        "browser_drag" => {
+            let n = args["n"].as_u64().context("n or target is needed")?;
+            let to_n = args["to"].as_u64();
+            let to_words = args.get("to_target").and_then(Value::as_str).map(str::to_owned);
+            with_page(app, bot, async |s| {
+                let to = match (to_n, to_words) {
+                    (Some(to), _) => to,
+                    (None, Some(words)) => crate::browser_tools::by_words(s, &words).await?,
+                    (None, None) => bail!("Give where to drop it: to, or to_target."),
+                };
+                let Some((x1, y1)) = locate(s, n).await? else { bail!("Element {n} has no size to take hold of.") };
+                let Some((x2, y2)) = locate(s, to).await? else { bail!("Element {to} has no size to drop on.") };
+                s.quiet().await?;
+                // A drag the page itself runs (draggable elements) is caught and dropped where asked; one made of
+                // pointer moves alone follows the mouse.
+                s.dragged = None;
+                s.call("Input.setInterceptDrags", json!({ "enabled": true })).await?;
+                let mouse = |kind: &str, x: f64, y: f64, buttons: u8| {
+                    json!({ "type": kind, "x": x, "y": y, "button": "left", "buttons": buttons, "clickCount": u8::from(kind != "mouseMoved") })
+                };
+                s.call("Input.dispatchMouseEvent", mouse("mouseMoved", x1, y1, 0)).await?;
+                s.call("Input.dispatchMouseEvent", mouse("mousePressed", x1, y1, 1)).await?;
+                const STEPS: u32 = 10;
+                for i in 1..=STEPS {
+                    let f = f64::from(i) / f64::from(STEPS);
+                    s.call("Input.dispatchMouseEvent", mouse("mouseMoved", x1 + (x2 - x1) * f, y1 + (y2 - y1) * f, 1)).await?;
+                }
+                s.pump(Duration::from_millis(100)).await?;
+                if let Some(data) = s.dragged.take() {
+                    for kind in ["dragEnter", "dragOver", "drop"] {
+                        s.call("Input.dispatchDragEvent", json!({ "type": kind, "x": x2, "y": y2, "data": data })).await?;
+                    }
+                }
+                s.call("Input.dispatchMouseEvent", mouse("mouseReleased", x2, y2, 0)).await?;
+                s.call("Input.setInterceptDrags", json!({ "enabled": false })).await?;
+                let loaded = s.settle(REACT).await?;
+                page(s, loaded).await
             })
             .await
         }

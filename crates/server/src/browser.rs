@@ -233,6 +233,8 @@ pub(crate) struct Session {
     next_n: u64,
     /// The colours the page is asked for and whether it is asked for less motion (`browser_view`).
     pub(crate) media: (Option<String>, bool),
+    /// What a drag the page began carries, caught to be dropped (`browser_drag`).
+    pub(crate) dragged: Option<Value>,
 }
 
 /// The sessions made so far, to number the next.
@@ -255,6 +257,7 @@ impl Session {
             failed: vec![],
             tabs_before: None,
             media: (None, false),
+            dragged: None,
             chooser: None,
             hide: vec![],
             port,
@@ -322,6 +325,10 @@ impl Session {
     fn note(&mut self, event: &Value) {
         if event["method"] == "Page.loadEventFired" {
             self.loaded = true;
+        }
+        // A drag the page began while drags are caught (`browser_drag`): what it carries, to drop it.
+        if event["method"] == "Input.dragIntercepted" {
+            self.dragged = event.pointer("/params/data").cloned();
         }
         // A new document in the tab comes with no world of the server's yet.
         if event["method"] == "Page.frameNavigated" && event.pointer("/params/frame/parentId").is_none() {

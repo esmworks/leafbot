@@ -216,7 +216,7 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
     // An element named by its words rather than its number is found among those the last read numbered.
     let resolved;
     let args = match args.get("target").and_then(Value::as_str).filter(|_| args.get("n").is_none_or(Value::is_null)) {
-        Some(words) if matches!(name, "browser_click" | "browser_hover") => {
+        Some(words) if matches!(name, "browser_click" | "browser_hover" | "browser_drag") => {
             let n = with_page(app, bot, async |s| by_words(s, words).await).await?;
             let mut with = args.clone();
             if let Some(o) = with.as_object_mut() {
@@ -492,7 +492,7 @@ pub(crate) fn target_schema() -> Value {
 
 /// The number of the one element the last read numbered whose words are `words`, or that hold them when none is
 /// named so exactly.
-async fn by_words(s: &mut Session, words: &str) -> anyhow::Result<u64> {
+pub(crate) async fn by_words(s: &mut Session, words: &str) -> anyhow::Result<u64> {
     let quoted = serde_json::to_string(&words.trim().to_lowercase())?;
     let found = s
         .eval(&format!(

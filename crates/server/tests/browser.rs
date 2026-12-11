@@ -158,6 +158,21 @@ async fn site() -> String {
         .route("/suggest", get(|| async { "kettle" }))
         // A button that opens a window of the site's own, which asks the site something every moment while it is open.
         .route(
+            "/drag",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Drag</title></head><body>
+                       <div draggable="true" role="button" aria-label="Card" style="width:80px;height:40px;background:#ccc"
+                         ondragstart="event.dataTransfer.setData('text/plain', 'card-1')">Card</div>
+                       <div role="button" aria-label="Done column" style="width:200px;height:100px;margin-top:40px;background:#eee"
+                         ondragover="event.preventDefault()" ondrop="event.preventDefault(); document.getElementById('d').textContent = 'Dropped ' + event.dataTransfer.getData('text/plain')">Done</div>
+                       <button style="margin-left:300px" onmousedown="window.held = true">Handle</button>
+                       <button style="margin-left:300px;margin-top:60px" onmouseup="if (window.held) document.getElementById('p').textContent = 'Slid'">Track</button>
+                       <p id="d">Dropped nothing</p><p id="p">Not slid</p></body></html>"#,
+                )
+            }),
+        )
+        .route(
             "/words",
             get(|| async {
                 Html(
@@ -700,6 +715,13 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(!failed && pressed.contains("Pressed draft"), "{pressed}");
     let (failed, many) = call(&s, &key, "browser_click", json!({ "target": "sav" })).await;
     assert!(failed && many.contains("More than one element") && many.contains("Save draft"), "{many}");
+
+    // A drag the page runs itself is dropped where asked, and one made of pointer moves follows the mouse.
+    call(&s, &key, "browser_open", json!({ "url": format!("{base}/drag") })).await;
+    let (failed, dropped) = call(&s, &key, "browser_drag", json!({ "target": "Card", "to_target": "Done column" })).await;
+    assert!(!failed && dropped.contains("Dropped card-1"), "{dropped}");
+    let (failed, slid) = call(&s, &key, "browser_drag", json!({ "target": "Handle", "to_target": "Track" })).await;
+    assert!(!failed && slid.contains("Slid"), "{slid}");
 
     // What the bot noted of a site before is given when it opens the site again.
     let (failed, said) = call(&s, &key, "memory_write", json!({ "text": "On 127.0.0.1 the Save button is at the bottom." })).await;
