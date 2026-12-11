@@ -145,9 +145,9 @@ const BOT_COLUMNS: &str = "b.id, b.name, b.group_id, b.avatar, b.instructions, b
     (SELECT json_group_array(pattern) FROM (SELECT pattern FROM approval_rules WHERE bot = b.id AND kind = 'ask' ORDER BY position)),
     b.project_dir, b.voice,
     b.instructions_url, b.instructions_checked_at, b.instructions_error, b.instructions_pending, b.reports_to, b.reviewer,
-    b.account, b.backup_accounts, b.browser_profile, b.locked_dirs";
+    b.account, b.backup_accounts, b.browser_profile, b.locked_dirs, b.mail_recipients";
 
-/// A bot from the thirty-three columns of [`BOT_COLUMNS`], starting at `at`.
+/// A bot from the thirty-four columns of [`BOT_COLUMNS`], starting at `at`.
 fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
     protocol::Bot {
         id: r.get(at),
@@ -186,6 +186,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
         backup_accounts: serde_json::from_str(r.get::<&str, _>(at + 30)).unwrap_or_default(),
         browser_profile: r.get::<Option<String>, _>(at + 31).filter(|p| !p.is_empty()),
         locked_dirs: serde_json::from_str(r.get::<&str, _>(at + 32)).unwrap_or_default(),
+        mail_recipients: serde_json::from_str(r.get::<&str, _>(at + 33)).unwrap_or_default(),
     }
 }
 
@@ -767,6 +768,9 @@ impl Hub {
         // own chats with the bot, which run in its project folder, start a new session and are told the chat again.
         if let Some(list) = &change.locked_dirs {
             sqlx::query("UPDATE bots SET locked_dirs = ? WHERE id = ?").bind(serde_json::to_string(list)?).bind(id).execute(&mut *tx).await?;
+        }
+        if let Some(list) = &change.mail_recipients {
+            sqlx::query("UPDATE bots SET mail_recipients = ? WHERE id = ?").bind(serde_json::to_string(list)?).bind(id).execute(&mut *tx).await?;
         }
         if let Some(dir) = clear(&change.project_dir) {
             let before: Option<String> = sqlx::query_scalar("SELECT project_dir FROM bots WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;

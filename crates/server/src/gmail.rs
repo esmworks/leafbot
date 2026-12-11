@@ -2,8 +2,9 @@
 //!
 //! Reading, searching and labels come from Gmail's own MCP server through the connection. Sending is done here,
 //! with the connection's sign-in and Gmail's API, because here a card asks the person first: mail a bot read can
-//! hold words written to make it send mail, and nothing else stands between them until there is a way to set what
-//! needs asking. A draft sends nothing, so it is made without asking.
+//! hold words written to make it send mail. A mail goes without a card only when every one of its recipients is on
+//! the list the bot's owner keeps for it ([`crate::mail_recipients`]), so a routine's run, which nobody watches, can
+//! still mail the people the owner named and no one else. A draft sends nothing, so it is made without asking.
 
 use crate::App;
 use crate::cards::{self, Confirmed};
@@ -157,6 +158,11 @@ pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str
             Ok(json!({ "status": "draft saved", "draftId": v.get("id"), "note": "Nothing was sent. The person sends the draft from Gmail." }).to_string())
         }
         "send_message" => {
+            let recipients: Vec<Mailbox> = m.to.iter().chain(&m.cc).chain(&m.bcc).cloned().collect();
+            if unasked(app, caller, row, &recipients).await? {
+                let sent = send(client, &api, token, raw, thread).await?;
+                return Ok(sent_unasked(sent));
+            }
             let bot = app.hub.bot(&caller.bot).await?.map(|(_, b)| b.name).unwrap_or_default();
             let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
             let list = |l: &[Mailbox]| l.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
@@ -177,14 +183,7 @@ pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str
                 Err(e) => return Ok(not_sent(&format!("{e:#}"))),
             };
             match answer {
-                Confirmed::Yes => {
-                    let mut body = json!({ "raw": raw });
-                    if let (Some(t), Some(fields)) = (&thread, body.as_object_mut()) {
-                        fields.insert("threadId".into(), json!(t));
-                    }
-                    let v = gmail(client, token, reqwest::Method::POST, &format!("{api}/messages/send"), Some(body)).await?;
-                    Ok(json!({ "status": "sent", "messageId": v.get("id"), "threadId": v.get("threadId") }).to_string())
-                }
+                Confirmed::Yes => Ok(send(client, &api, token, raw, thread).await?.to_string()),
                 Confirmed::No => Ok(not_sent("The person pressed Don't send.")),
                 Confirmed::Expired => Ok(not_sent("Nobody answered the card in time. Make a draft with create_draft so the person can send it.")),
                 Confirmed::Wrote(words) => Ok(not_sent(&format!(
@@ -194,6 +193,35 @@ pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str
         }
         other => bail!("no tool {other}"),
     }
+}
+
+/// Sends a mail Gmail's way, in its thread when it has one.
+async fn send(client: &reqwest::Client, api: &str, token: &str, raw: String, thread: Option<String>) -> anyhow::Result<Value> {
+    let mut body = json!({ "raw": raw });
+    if let (Some(t), Some(fields)) = (&thread, body.as_object_mut()) {
+        fields.insert("threadId".into(), json!(t));
+    }
+    let v = gmail(client, token, reqwest::Method::POST, &format!("{api}/messages/send"), Some(body)).await?;
+    Ok(json!({ "status": "sent", "messageId": v.get("id"), "threadId": v.get("threadId") }))
+}
+
+/// What the bot learns of a mail sent without a card, so it does not say the person approved it.
+fn sent_unasked(mut sent: Value) -> String {
+    if let Some(fields) = sent.as_object_mut() {
+        fields.insert("note".into(), json!("Sent without a card: the bot's owner lets it mail these recipients without asking."));
+    }
+    sent.to_string()
+}
+
+/// Whether the mail may go without a card: its bot's owner lists every one of `recipients` for the bot, and the
+/// account is the owner's own (someone the bot is shared with cannot have it mail from theirs on the owner's word).
+/// Never in a chat that may only look, such as a routine's trial: there nothing is sent at all.
+async fn unasked(app: &App, caller: &Caller, row: &Row, recipients: &[Mailbox]) -> anyhow::Result<bool> {
+    let Some((owner, bot)) = app.hub.bot(&caller.bot).await? else { return Ok(false) };
+    if owner != row.owner || !crate::mail_recipients::covers_all(&bot.mail_recipients, recipients) {
+        return Ok(false);
+    }
+    Ok(crate::routine_trials::look_of_chat(app, &caller.chat).await?.is_none())
 }
 
 /// Shows the person a draft as Gmail holds it and sends it when they press Send, unless it changed in between: the
@@ -207,6 +235,12 @@ async fn send_draft(app: &App, caller: &Caller, row: &Row, token: &str, args: &V
     let client = app.connections.outbound.client(crate::connections::private_allowed(app, &row.owner));
     let draft = gmail(client, token, reqwest::Method::GET, &format!("{api}/drafts/{id}?format=full"), None).await?;
     let shown = Draft::read(&draft).context("Gmail gave a draft that cannot be read")?;
+    if let Some(recipients) = shown.recipients()
+        && unasked(app, caller, row, &recipients).await?
+    {
+        let v = gmail(client, token, reqwest::Method::POST, &format!("{api}/drafts/send"), Some(json!({ "id": id }))).await?;
+        return Ok(sent_unasked(json!({ "status": "sent", "messageId": v.get("id"), "threadId": v.get("threadId") })));
+    }
     let bot = app.hub.bot(&caller.bot).await?.map(|(_, b)| b.name).unwrap_or_default();
     let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
     let question = Text::with(Key::MailDraftConfirm, [("bot", bot), ("account", row.name.clone())]).render(locale);
@@ -269,6 +303,15 @@ impl Draft {
             (None, None) => (message.get("snippet").and_then(Value::as_str).unwrap_or_default().trim().to_owned(), None),
         };
         Some(Draft { message: id, headers, attachments, text, plain })
+    }
+
+    /// Everyone the draft goes to; none when a recipient header cannot be read.
+    fn recipients(&self) -> Option<Vec<Mailbox>> {
+        let mut all = Vec::new();
+        for (_, value) in self.headers.iter().filter(|(name, _)| matches!(*name, "To" | "Cc" | "Bcc")) {
+            all.extend(crate::mail_recipients::read_header(value)?);
+        }
+        Some(all)
     }
 
     fn detail(&self, locale: i18n::Locale) -> String {

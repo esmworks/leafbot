@@ -403,6 +403,8 @@
   "context_reset": "Started over: the bot reads what follows as a fresh start. The messages above stay here.",
   "locked_dir_relative": "A folder kept as it is must be a full path, starting with /: {dir}",
   "locked_dir_too_many": "A bot keeps at most 20 folders as they are.",
+  "mail_recipient_bad": "Not an address or an @domain to mail without asking: {entry}",
+  "mail_recipient_too_many": "A bot mails at most 50 addresses or domains without asking.",
   "project_dir_relative": "The project folder must be a full path, starting with /.",
   "project_dir_missing": "There is no folder at {dir} on the server's computer.",
   "project_dir_too_wide": "This folder cannot be a project folder: it holds the root or the home folder, and the bot would read and write everything in it. Choose the project's own folder.",

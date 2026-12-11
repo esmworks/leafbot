@@ -595,3 +595,63 @@ async fn a_changed_vault_key_keeps_its_value_only_on_its_own_origin() {
     assert!(text.contains(&base) && !text.contains("elsewhere"), "{text}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn mail_goes_without_a_card_only_to_the_recipients_the_owner_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+    s.app.connections.set_gmail(server::connections::GmailAddresses {
+        mcp: format!("{base}/gmail-mcp"),
+        authorize: format!("{base}/authorize"),
+        token: format!("{base}/token"),
+        revoke: format!("{base}/revoke"),
+        api: format!("{base}/gmail"),
+    });
+    let body = json!({ "catalog": "gmail", "clientId": "own-app", "clientSecret": "own-secret-value" }).to_string();
+    let (status, text) = s.http("POST", "/api/connections", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let c: protocol::Connection = serde_json::from_str(&text).unwrap();
+    sign_in(&s, &c.id).await;
+
+    // A turn nobody reads, as a routine's run: no card can be answered there.
+    let (row, _) = running_turn(&s).await;
+    s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap();
+    let alone = s.app.mcp_keys.issue(server::mcp::Caller { chat: row.id.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+
+    // The owner lists a domain; what is not an address or a domain is refused.
+    let (status, _) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "mailRecipients": ["@com"] }).to_string()), &[]).await;
+    assert_eq!(status, 400);
+    let (status, text) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "mailRecipients": [" @Example.com "] }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let bot: protocol::Bot = serde_json::from_str(&text).unwrap();
+    assert_eq!(bot.mail_recipients, ["@example.com"]);
+
+    // Everyone on it is listed: it goes, and the bot is told no one approved it.
+    let mail = json!({ "to": ["Ada <ada@example.com>"], "cc": ["bob@example.com"], "subject": "Termin", "body": "Merhaba" });
+    let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_message", mail).await.unwrap();
+    assert!(got["status"] == "sent" && got["note"].as_str().unwrap().contains("without a card"), "{got}");
+    assert_eq!(f.lock().unwrap().sent.len(), 1);
+
+    // One recipient is not: it asks, and with nobody to ask nothing goes.
+    for other in ["eve@other.org", "eve@mail.example.com"] {
+        let mail = json!({ "to": ["ada@example.com"], "bcc": [other], "body": "Merhaba" });
+        let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_message", mail).await.unwrap();
+        assert_eq!(got["status"], "not sent", "{other}: {got}");
+    }
+    assert_eq!(f.lock().unwrap().sent.len(), 1);
+
+    // A draft is read for its recipients the same way.
+    f.lock().unwrap().draft_message = "dm1".into();
+    let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_draft", json!({ "draftId": "d1" })).await.unwrap();
+    assert_eq!(got["status"], "sent", "{got}");
+    assert_eq!(f.lock().unwrap().drafts_sent, vec![json!({ "id": "d1" })]);
+
+    // Taken off the list, it asks again.
+    let (status, _) = s.http("PATCH", &format!("/api/bots/{}", row.bot.id), Some(&json!({ "mailRecipients": [] }).to_string()), &[]).await;
+    assert_eq!(status, 200);
+    let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_draft", json!({ "draftId": "d1" })).await.unwrap();
+    assert_eq!(got["status"], "not sent", "{got}");
+    assert_eq!(f.lock().unwrap().drafts_sent.len(), 1);
+    s.shutdown().await;
+}

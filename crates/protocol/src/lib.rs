@@ -494,6 +494,9 @@ pub struct Bot {
     /// the owner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locked_dirs: Vec<String>,
+    /// The addresses, or `@domain`s, it mails without a card. Given only to the owner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mail_recipients: Vec<String>,
     /// The voice its replies are read aloud in, as the reading device names it (macOS `say -v`); none, or one the
     /// device does not have, reads in the device's voice for the app's language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -736,6 +739,9 @@ pub struct UpdateBot {
     /// Folders it reads but changes nothing in, as full paths; the whole list, empty for none. The owner's alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locked_dirs: Option<Vec<String>>,
+    /// The addresses, or `@domain`s, it mails without a card; the whole list, empty for none. The owner's alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mail_recipients: Option<Vec<String>>,
     /// The voice its replies are read aloud in; empty for the device's own. Anyone who may edit the bot.
     #[serde(default)]
     pub voice: Option<String>,

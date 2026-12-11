@@ -72,6 +72,8 @@ pub struct BotPanel {
     pub ask_rule: TextEdit,
     /// What is being written to add to the folders the bot keeps as they are.
     pub locked_dir: TextEdit,
+    /// What is being written to add to the addresses the bot mails without a card.
+    pub mail_recipient: TextEdit,
     /// Whether the server can run a computer, once read.
     pub computer_status: Option<protocol::ComputerStatus>,
     /// What the bot keeps for itself to come back to.

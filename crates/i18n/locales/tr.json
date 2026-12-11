@@ -403,6 +403,8 @@
   "context_reset": "Baştan başlandı: bot buradan sonrasını yeni bir başlangıç olarak okur. Yukarıdaki mesajlar burada kalır.",
   "locked_dir_relative": "Olduğu gibi kalacak klasör / ile başlayan tam bir yol olmalı: {dir}",
   "locked_dir_too_many": "Bir bot en çok 20 klasörü olduğu gibi tutar.",
+  "mail_recipient_bad": "Sormadan mail atılacak bir adres ya da @alanadı değil: {entry}",
+  "mail_recipient_too_many": "Bir bot sormadan en çok 50 adrese ya da alan adına mail atar.",
   "project_dir_relative": "Proje klasörü / ile başlayan tam bir yol olmalı.",
   "project_dir_missing": "Sunucunun bilgisayarında {dir} diye bir klasör yok.",
   "project_dir_too_wide": "Bu klasör proje klasörü olamaz: kökü ya da ev klasörünü içeriyor ve bot içindeki her şeyi okuyup yazabilirdi. Projenin kendi klasörünü seç.",

@@ -1187,6 +1187,13 @@
           },
           "description": "Folders it reads but changes nothing in, though they lie in a folder it writes in (full paths). Given only to\nthe owner."
         },
+        "mailRecipients": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The addresses, or `@domain`s, it mails without a card. Given only to the owner."
+        },
         "voice": {
           "type": [
             "string",
@@ -4085,6 +4092,16 @@
             "type": "string"
           },
           "description": "Folders it reads but changes nothing in, as full paths; the whole list, empty for none. The owner's alone."
+        },
+        "mailRecipients": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "The addresses, or `@domain`s, it mails without a card; the whole list, empty for none. The owner's alone."
         },
         "voice": {
           "type": [

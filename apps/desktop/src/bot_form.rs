@@ -342,7 +342,11 @@ pub(crate) fn advanced(p: &Pal, f: &BotPanel, bot: Option<&Bot>, now: i64, manag
     let locked = bot.filter(|b| b.project_dir.is_some() || !b.locked_dirs.is_empty()).map(|b| {
         rule_list(p, "locked", t!("botpage_locked_title"), t!("botpage_locked_hint"), &b.locked_dirs, &f.locked_dir, |s| &mut s.bot_panel.locked_dir, Rules::Locked)
     });
-    out = out.children(doc).children(folder).children(locked).children(browser_profile).children(reset_computer(f, p, bot.is_some()));
+    // Who it mails without a card (a routine's run has nobody to press Send), for every bot of the person's.
+    let mail = bot.map(|b| {
+        rule_list(p, "mail", t!("botpage_mail_title"), t!("botpage_mail_hint"), &b.mail_recipients, &f.mail_recipient, |s| &mut s.bot_panel.mail_recipient, Rules::Mail)
+    });
+    out = out.children(doc).children(folder).children(locked).children(mail).children(browser_profile).children(reset_computer(f, p, bot.is_some()));
     out.child(
         switch_card(p, "manager", t!("botpage_manager"), t!("botpage_manager_hint"), None, f.manager)
             .on_press(|s: &mut Host| s.bot_panel.manager = !s.bot_panel.manager),
@@ -520,12 +524,17 @@ fn rule_list(p: &Pal, key: &str, title: &str, hint: &str, rules: &[String], edit
         .w_full()
         .gap(8.0)
         .items_start()
-        .child(input(p, &format!("rule-{key}"), title, if matches!(which, Rules::Locked) { t!("botpage_locked_placeholder") } else { t!("botpage_rule_placeholder") }, edit, false, get).w(0.0).grow(1.0).min_w(0.0))
+        .child(input(p, &format!("rule-{key}"), title, match which {
+            Rules::Locked => t!("botpage_locked_placeholder"),
+            Rules::Mail => t!("botpage_mail_placeholder"),
+            _ => t!("botpage_rule_placeholder"),
+        }, edit, false, get).w(0.0).grow(1.0).min_w(0.0))
         .child(button(p, &format!("rule-{key}-add-button"), t!("botpage_rule_add"), Variant::Neutral, None, true).on_press(move |s: &mut Host| {
             let edit = match which {
                 Rules::Allow => &mut s.bot_panel.allow_rule,
                 Rules::Ask => &mut s.bot_panel.ask_rule,
                 Rules::Locked => &mut s.bot_panel.locked_dir,
+                Rules::Mail => &mut s.bot_panel.mail_recipient,
             };
             let written = edit.text.clone();
             *edit = TextEdit::new("");

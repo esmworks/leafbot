@@ -49,6 +49,7 @@ pub mod fallback;
 pub mod fetch;
 pub mod followups;
 pub mod gmail;
+pub mod mail_recipients;
 pub mod hosted;
 pub mod group_chats;
 pub mod hub;
