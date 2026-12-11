@@ -92,6 +92,8 @@ pub fn router(app: AppState) -> Router {
         .route("/api/second-yes", get(crate::second_yes::get_waiting))
         .route("/api/second-yes/{id}", post(crate::second_yes::post_answer))
         .route("/api/mail-relay", get(crate::bot_mail::get_settings).put(crate::bot_mail::put_settings))
+        .route("/api/doctor", get(doctor_report))
+        .route("/api/doctor/repair", post(doctor_repair))
         .route("/api/mail-relay/secret", post(crate::bot_mail::post_secret))
         .route("/api/bots/{bot}/actions", get(crate::bot_actions::page))
         .route("/api/bots/{bot}/actions/csv", get(crate::bot_actions::page_csv))
@@ -2175,6 +2177,27 @@ async fn today(
     let mut day = crate::today::of(&app, &caller.person.id, since).await?;
     day.second = crate::second_yes::waiting_for(&app, &caller.person.id, caller.role).await?;
     Ok(Json(day))
+}
+
+async fn doctor_report(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>) -> Result<Json<protocol::DoctorReport>, Failure> {
+    if !is_manager(&caller) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
+    }
+    Ok(Json(crate::doctor::report(&app).await?))
+}
+
+async fn doctor_repair(
+    State(app): State<AppState>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    b: Body<protocol::DoctorRepair>,
+) -> Result<Json<protocol::DoctorReport>, Failure> {
+    let asked = body(b)?;
+    if !is_manager(&caller) {
+        return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::SettingsManagersOnly.into()));
+    }
+    let report = crate::doctor::repair(&app, &asked.checks).await?;
+    crate::access_log::record(&app, Some(&who_is(&caller.person)), "doctor.repaired", "server", report.moved_to.as_deref(), &asked.checks).await;
+    Ok(Json(report))
 }
 
 fn is_manager(caller: &Caller) -> bool {

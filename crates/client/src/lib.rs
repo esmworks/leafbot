@@ -256,6 +256,14 @@ impl Api {
     }
 
     /// The server's mail relay; refused to anyone but a manager.
+    pub async fn doctor(&self) -> anyhow::Result<protocol::DoctorReport> {
+        self.call(self.http.get(self.url("/api/doctor"))).await
+    }
+
+    pub async fn doctor_repair(&self, checks: Vec<String>) -> anyhow::Result<protocol::DoctorReport> {
+        self.call(self.http.post(self.url("/api/doctor/repair")).json(&protocol::DoctorRepair { checks })).await
+    }
+
     pub async fn mail_relay(&self) -> anyhow::Result<protocol::MailRelay> {
         self.call(self.http.get(self.url("/api/mail-relay"))).await
     }

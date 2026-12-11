@@ -80,7 +80,7 @@ impl Waiters {
         }
     }
 
-    fn forget(&self, card: &str) {
+    pub(crate) fn forget(&self, card: &str) {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(card);
     }
 

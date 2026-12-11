@@ -72,5 +72,9 @@ axum = { workspace = true, features = ["http2"] }
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }
 serde.workspace = true
 
+# Free space under the data folder, for the server's own check (`doctor.rs`).
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
+
 [lints]
 workspace = true

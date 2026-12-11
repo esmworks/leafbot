@@ -44,6 +44,7 @@ mod outbox;
 mod queued_bar;
 mod replies_bar;
 mod note_history;
+mod doctor;
 mod early_upload;
 mod selection_bar;
 mod whats_new;
