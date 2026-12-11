@@ -474,6 +474,7 @@ impl Host {
                 self.say(t!("updates_install_failed", why = why), None);
             }
         }
+        self.refresh_tray();
         self.rebuild();
     }
 

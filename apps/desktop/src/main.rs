@@ -36,6 +36,7 @@
 
 mod browser_profiles;
 mod table_copy;
+mod tray_menu;
 mod computer;
 mod wallpaper;
 mod island;
@@ -1045,6 +1046,7 @@ impl Host {
                     let models_moved = matches!(event, ServerMsg::Hello { .. } | ServerMsg::Bot { .. });
                     self.store.apply(event);
                     self.restart_if_idle();
+                    self.refresh_tray();
                     if self.store.take_stale_catalog() {
                         self.read_catalog_again();
                     }
@@ -2566,7 +2568,6 @@ fn main() {
         login_item::refresh();
     }
     // Closing the window keeps the app (and its connection) running; the menu bar icon brings it back.
-    let mut _tray = None;
     if !headless {
         app = app.keep_running();
         let handle = app.handle();
@@ -2581,7 +2582,7 @@ fn main() {
         });
         let spec = rune::TraySpec::new("openrustbot", "Leaf Bot", tray_icon())
             .tooltip("Leaf Bot")
-            .menu(vec![rune::TrayItem::action("open", t!("main_tray_open")), rune::TrayItem::action("quit", t!("main_tray_quit"))]);
+            .menu(tray_menu::base());
         match rune::Tray::new(spec, move |ev| match ev {
             rune::TrayEvent::Activate { .. } => handle.open(),
             rune::TrayEvent::Menu(id) if id == "open" => handle.open(),
@@ -2594,9 +2595,19 @@ fn main() {
                     }
                 });
             }
+            rune::TrayEvent::Menu(id) => {
+                let opener = handle.clone();
+                handle.update(move |s: &mut Host, _| {
+                    // A question or an update is handled in the window.
+                    if id == "waiting" || id == "update" {
+                        opener.open();
+                    }
+                    s.tray_picked(&id);
+                });
+            }
             _ => {}
         }) {
-            Ok(t) => _tray = Some(t),
+            Ok(t) => tray_menu::keep(t, tray_menu::base()),
             Err(e) => tracing_note(&format!("menu bar icon failed: {e}")),
         }
     }

@@ -46,5 +46,11 @@
   "main_copy_table_markdown.one": "Tabloyu Markdown Olarak Kopyala",
   "main_copy_table_markdown.other": "{{count}} Tabloyu Markdown Olarak Kopyala",
   "main_copy_table_csv.one": "Tabloyu CSV Olarak Kopyala",
-  "main_copy_table_csv.other": "{{count}} Tabloyu CSV Olarak Kopyala"
+  "main_copy_table_csv.other": "{{count}} Tabloyu CSV Olarak Kopyala",
+  "main_tray_stop": "{{bot}} botunu durdur",
+  "main_tray_more_working.one": "{{count}} bot daha çalışıyor",
+  "main_tray_more_working.other": "{{count}} bot daha çalışıyor",
+  "main_tray_waiting.one": "{{count}} soru seni bekliyor",
+  "main_tray_waiting.other": "{{count}} soru seni bekliyor",
+  "main_tray_update": "{{version}} sürümüne geçmek için yeniden başlat"
 }

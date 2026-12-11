@@ -46,5 +46,11 @@
   "main_copy_table_markdown.one": "Copy Table as Markdown",
   "main_copy_table_markdown.other": "Copy {{count}} Tables as Markdown",
   "main_copy_table_csv.one": "Copy Table as CSV",
-  "main_copy_table_csv.other": "Copy {{count}} Tables as CSV"
+  "main_copy_table_csv.other": "Copy {{count}} Tables as CSV",
+  "main_tray_stop": "Stop {{bot}}",
+  "main_tray_more_working.one": "{{count}} more bot at work",
+  "main_tray_more_working.other": "{{count}} more bots at work",
+  "main_tray_waiting.one": "{{count}} question waits for you",
+  "main_tray_waiting.other": "{{count}} questions wait for you",
+  "main_tray_update": "Restart to Update to {{version}}"
 }
