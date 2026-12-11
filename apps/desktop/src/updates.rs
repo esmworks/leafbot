@@ -492,9 +492,10 @@ impl Host {
         });
     }
 
-    /// Restarts into the update once no bot is at work, when the person chose to wait for that.
+    /// Restarts into the update once no bot is at work, when the person chose to wait for that: when they choose it,
+    /// and as each turn ends (not on a reconnect, before the running turns are told again).
     pub(crate) fn restart_if_idle(&mut self) {
-        if self.updates.when_idle && matches!(self.updates.stage, Stage::Ready(_)) && self.store.working() == 0 {
+        if self.updates.when_idle && self.connected && matches!(self.updates.stage, Stage::Ready(_)) && self.store.working() == 0 {
             self.updates.when_idle = false;
             self.restart_for_update();
         }

@@ -1038,8 +1038,14 @@ impl Host {
                     let notice = self.notice_for(&event);
                     // A bot's model may be one whose list was not read yet: on connecting, or once it changed.
                     let models_moved = matches!(event, ServerMsg::Hello { .. } | ServerMsg::Bot { .. });
+                    // A turn ends with its bot's message while it runs here; after a reconnect the running turns come
+                    // last, so the messages caught up on before them end none.
+                    let ends_turn = matches!(&event, ServerMsg::Message { message, .. }
+                        if matches!(message.author, Author::Bot { .. }) && self.store.live(&message.chat).is_some());
                     self.store.apply(event);
-                    self.restart_if_idle();
+                    if ends_turn {
+                        self.restart_if_idle();
+                    }
                     self.refresh_tray();
                     if self.store.take_stale_catalog() {
                         self.read_catalog_again();
