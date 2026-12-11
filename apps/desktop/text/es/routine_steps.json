@@ -13,6 +13,7 @@
   "routine_steps_check_format": "La página que se comprueba primero debe ser una dirección http o https.",
   "routine_steps_check_hint": "A su hora, la página se lee primero, sin IA: cuando no se puede leer, o no contiene las palabras de abajo, esa hora se salta.",
   "routine_steps_check_holds": "Y contiene estas palabras (opcional)",
+  "routine_steps_check_holds_hint": "Para una dirección que responde JSON, condiciones sobre sus campos, una por línea: price<100, status=open.",
   "routine_steps_command": "Comando",
   "routine_steps_command_example": "grep -c ERROR",
   "routine_steps_command_hint": "Se ejecuta en el ordenador propio del bot, nunca en el servidor. Lo que dio el paso anterior es su entrada, y lo que imprime llega al siguiente paso. Escribe {{example}} para un valor de la ejecución: se entrega como variable, así que nunca forma parte del comando en sí.",

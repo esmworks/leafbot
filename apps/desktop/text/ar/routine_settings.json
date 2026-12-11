@@ -20,7 +20,7 @@
   "routine_settings_hook_drop_title": "إزالة الـ webhook؟",
   "routine_settings_hook_example_body": "text",
   "routine_settings_hook_filter": "الاستدعاءات المطابقة فقط",
-  "routine_settings_hook_filter_hint": "شرط واحد في كل سطر، ويجب أن تتحقق كلها، على حقول JSON الخاصة بالاستدعاء بحسب مسارها: action=opened وpull_request.base.ref=main وref~=release. الكلمات العادية تعني body. وإن تُرك فارغًا عمل كل استدعاء.",
+  "routine_settings_hook_filter_hint": "شرط واحد في كل سطر، ويجب أن تتحقق كلها، على حقول JSON الخاصة بالاستدعاء بحسب مسارها: action=opened وpull_request.base.ref=main وref~=release. الكلمات العادية تعني body. وإن تُرك فارغًا عمل كل استدعاء. يُقارن الرقم بـ field>n أو field<n أو field>=n أو field<=n.",
   "routine_settings_hook_hint": "عنوان يبدأ تشغيلًا عندما يستدعيه برنامج آخر. ومن يملك العنوان يستطيع تشغيله.",
   "routine_settings_hook_new": "إنشاء webhook",
   "routine_settings_hook_old_stops": "يتوقف العنوان الحالي عن العمل. وستحتاج البرامج التي تستدعيه إلى العنوان الجديد.",

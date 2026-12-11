@@ -13,6 +13,7 @@
   "routine_steps_check_format": "يجب أن تكون الصفحة التي تُفحص أولًا عنوان http أو https.",
   "routine_steps_check_hint": "في موعده تُقرأ الصفحة أولًا دون ذكاء اصطناعي: وإذا تعذّرت قراءتها أو خلت من الكلمات أدناه يُتخطّى الموعد.",
   "routine_steps_check_holds": "وتحتوي هذه الكلمات (اختياري)",
+  "routine_steps_check_holds_hint": "لعنوان يجيب بـ JSON، شروط على حقوله بدلًا من ذلك، شرط في كل سطر: price<100، status=open.",
   "routine_steps_command": "أمر",
   "routine_steps_command_example": "grep -c ERROR",
   "routine_steps_command_hint": "يعمل على حاسوب البوت نفسه، وليس على الخادم أبدًا. ما أعطته الخطوة السابقة هو مُدخله، وما يطبعه يصل إلى الخطوة التالية. اكتب {{example}} لقيمة من التشغيل: تُسلَّم متغيّرًا، فلا تكون جزءًا من الأمر نفسه أبدًا.",

@@ -20,7 +20,7 @@
   "routine_settings_hook_drop_title": "Webhook entfernen?",
   "routine_settings_hook_example_body": "text",
   "routine_settings_hook_filter": "Nur passende Aufrufe",
-  "routine_settings_hook_filter_hint": "Eine Bedingung pro Zeile, alle müssen zutreffen, über die JSON-Felder des Aufrufs nach ihrem Pfad: action=opened, pull_request.base.ref=main, ref~=release. Einfache Wörter beziehen sich auf body. Leer: Jeder Aufruf läuft.",
+  "routine_settings_hook_filter_hint": "Eine Bedingung pro Zeile, alle müssen zutreffen, über die JSON-Felder des Aufrufs nach ihrem Pfad: action=opened, pull_request.base.ref=main, ref~=release. Einfache Wörter beziehen sich auf body. Leer: Jeder Aufruf läuft. Eine Zahl wird mit field>n, field<n, field>=n oder field<=n verglichen.",
   "routine_settings_hook_hint": "Eine Adresse, die einen Lauf startet, wenn ein anderes Programm sie aufruft. Wer die Adresse hat, kann ihn starten.",
   "routine_settings_hook_new": "Webhook erstellen",
   "routine_settings_hook_old_stops": "Die aktuelle Adresse funktioniert dann nicht mehr. Programme, die sie aufrufen, brauchen die neue.",

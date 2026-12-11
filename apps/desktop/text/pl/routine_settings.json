@@ -20,7 +20,7 @@
   "routine_settings_hook_drop_title": "Usunąć webhook?",
   "routine_settings_hook_example_body": "tekst",
   "routine_settings_hook_filter": "Tylko pasujące wywołania",
-  "routine_settings_hook_filter_hint": "Jeden warunek na wiersz, wszystkie muszą być spełnione, dla pól JSON wywołania podanych ścieżką: action=opened, pull_request.base.ref=main, ref~=release. Same słowa oznaczają body. Puste: uruchamia się każde wywołanie.",
+  "routine_settings_hook_filter_hint": "Jeden warunek na wiersz, wszystkie muszą być spełnione, dla pól JSON wywołania podanych ścieżką: action=opened, pull_request.base.ref=main, ref~=release. Same słowa oznaczają body. Puste: uruchamia się każde wywołanie. Liczbę porównuje się przez field>n, field<n, field>=n lub field<=n.",
   "routine_settings_hook_hint": "Adres, który uruchamia rutynę, gdy wywoła go inny program. Kto ma adres, może ją uruchomić.",
   "routine_settings_hook_new": "Utwórz webhook",
   "routine_settings_hook_old_stops": "Obecny adres przestanie działać. Programy, które go wywołują, będą potrzebowały nowego.",

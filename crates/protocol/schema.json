@@ -2231,7 +2231,7 @@
             "string",
             "null"
           ],
-          "description": "Words the checked page must hold, without regard to case, for the run to go; none: only that it reads."
+          "description": "Words the checked page must hold, without regard to case, for the run to go; none: only that it reads. When the\npage answers JSON and every line is a condition of a trigger's filter (`price<100`, `status=open`), they are\nread over its fields instead."
         },
         "checkAgainMinutes": {
           "type": [
@@ -2263,7 +2263,7 @@
             "string",
             "null"
           ],
-          "description": "Which webhook calls start a run, as a trigger's filter reads (`action=opened`, one condition a line), over the\nfields of a JSON body by their dotted path (`pull_request.base.ref`), or `body` for a body of plain words. A\ncall it turns away is answered and runs nothing. None: every call runs."
+          "description": "Which webhook calls start a run, as a trigger's filter reads (`action=opened`, `amount>500`, one condition a line), over the\nfields of a JSON body by their dotted path (`pull_request.base.ref`), or `body` for a body of plain words. A\ncall it turns away is answered and runs nothing. None: every call runs."
         },
         "sendTo": {
           "anyOf": [

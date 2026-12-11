@@ -13,6 +13,7 @@
   "routine_steps_check_format": "Halaman yang diperiksa pertama harus berupa alamat http atau https.",
   "routine_steps_check_hint": "Pada waktunya, halaman dibaca lebih dulu tanpa AI: bila tidak bisa dibaca, atau tidak memuat kata di bawah, waktu itu dilewati.",
   "routine_steps_check_holds": "Dan memuat kata-kata ini (opsional)",
+  "routine_steps_check_holds_hint": "Untuk alamat yang menjawab JSON, syarat pada kolomnya, satu per baris: price<100, status=open.",
   "routine_steps_command": "Perintah",
   "routine_steps_command_example": "grep -c ERROR",
   "routine_steps_command_hint": "Berjalan di komputer bot sendiri, tidak pernah di server. Apa yang diberikan langkah sebelumnya menjadi inputnya, dan apa yang dicetaknya sampai ke langkah berikutnya. Tulis {{example}} untuk nilai proses: nilai itu diberikan sebagai variabel, jadi tidak pernah menjadi bagian dari perintahnya.",

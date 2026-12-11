@@ -2392,7 +2392,9 @@ pub struct RoutineSettings {
     /// `check_holds`, the time is skipped and no AI is spent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_url: Option<String>,
-    /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads.
+    /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads. When the
+    /// page answers JSON and every line is a condition of a trigger's filter (`price<100`, `status=open`), they are
+    /// read over its fields instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_holds: Option<String>,
     /// When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for
@@ -2410,7 +2412,7 @@ pub struct RoutineSettings {
     /// the body): a call whose signature does not hold is refused. None: the address alone lets a call in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook_secret: Option<String>,
-    /// Which webhook calls start a run, as a trigger's filter reads (`action=opened`, one condition a line), over the
+    /// Which webhook calls start a run, as a trigger's filter reads (`action=opened`, `amount>500`, one condition a line), over the
     /// fields of a JSON body by their dotted path (`pull_request.base.ref`), or `body` for a body of plain words. A
     /// call it turns away is answered and runs nothing. None: every call runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]

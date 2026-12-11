@@ -436,7 +436,7 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
     );
     if !d.check.text.trim().is_empty() {
         out = out.child(
-            labelled(p, "set-check-holds", t!("routine_steps_check_holds"), None)
+            labelled(p, "set-check-holds", t!("routine_steps_check_holds"), Some(t!("routine_steps_check_holds_hint")))
                 .child(input(p, "set-check-holds", t!("routine_steps_check_holds"), "", &d.check_holds, false, |s| &mut s.routine_page.set.check_holds)),
         );
         out = out.child(check_again(p, d, popups));

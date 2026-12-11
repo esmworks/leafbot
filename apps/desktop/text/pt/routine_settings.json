@@ -20,7 +20,7 @@
   "routine_settings_hook_drop_title": "Remover o webhook?",
   "routine_settings_hook_example_body": "texto",
   "routine_settings_hook_filter": "Só chamadas que correspondam",
-  "routine_settings_hook_filter_hint": "Uma condição por linha, todas devem valer, sobre os campos JSON da chamada pelo caminho deles: action=opened, pull_request.base.ref=main, ref~=release. Palavras soltas são body. Vazio: toda chamada executa.",
+  "routine_settings_hook_filter_hint": "Uma condição por linha, todas devem valer, sobre os campos JSON da chamada pelo caminho deles: action=opened, pull_request.base.ref=main, ref~=release. Palavras soltas são body. Vazio: toda chamada executa. Um número é comparado com field>n, field<n, field>=n ou field<=n.",
   "routine_settings_hook_hint": "Um endereço que inicia uma execução quando outro programa o chama. Quem tem o endereço pode iniciá-la.",
   "routine_settings_hook_new": "Criar webhook",
   "routine_settings_hook_old_stops": "O endereço atual deixa de funcionar. Os programas que o chamam vão precisar do novo.",

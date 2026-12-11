@@ -1,6 +1,8 @@
 //! The small filter a routine's trigger uses to pick the mails, rows, messages and events it runs for. One condition
 //! a line, all of which must hold: `field=value` (the same, without regard to case), `field!=value` (is not),
-//! `field~=text` (holds the text) and `field` alone (is not empty). Nothing written means every item passes.
+//! `field~=text` (holds the text), `field` alone (is not empty), and `field>n`, `field<n`, `field>=n`, `field<=n`
+//! (a number above, below, or up to it, written with `.` or `,` before its decimals). Nothing written means every
+//! item passes.
 //!
 //! A field may hold several values (a mail's recipients, an event's guests). A condition that asks for a value
 //! holds when any of them does; `!=` holds only when none of them does, so "not from this guest" excludes the event
@@ -16,6 +18,10 @@ enum Op {
     IsNot,
     Holds,
     Present,
+    Above,
+    Below,
+    AtLeast,
+    AtMost,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +44,21 @@ pub fn parse(filter: &str) -> Result<Vec<Condition>, String> {
     }
     let mut out = Vec::new();
     for line in filter.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if let Some(at) = line.find(['<', '>']) {
+            let (more, rest) = (line[at..].starts_with('>'), &line[at + 1..]);
+            let (op, value) = match (more, rest.strip_prefix('=')) {
+                (true, Some(v)) => (Op::AtLeast, v),
+                (false, Some(v)) => (Op::AtMost, v),
+                (true, None) => (Op::Above, rest),
+                (false, None) => (Op::Below, rest),
+            };
+            let (field, value) = (line[..at].trim(), value.trim());
+            if field.is_empty() || protocol::written_number(value).is_none() {
+                return Err(format!("\"{line}\" is not a condition; a field is compared with a number, as in price<100."));
+            }
+            out.push(Condition { field: field.to_lowercase(), op, value: value.to_owned() });
+            continue;
+        }
         let (field, op, value) = match line.find('=') {
             Some(at) => {
                 let (head, op) = match line[..at].chars().last() {
@@ -79,6 +100,15 @@ pub fn holds(conditions: &[Condition], values: impl Fn(&str) -> Vec<String>) -> 
             Op::IsNot => !have.contains(&c.value),
             Op::Holds => have.iter().any(|v| v.contains(&c.value)),
             Op::Present => have.iter().any(|v| !v.trim().is_empty()),
+            Op::Above | Op::Below | Op::AtLeast | Op::AtMost => {
+                let Some(limit) = protocol::written_number(&c.value) else { return false };
+                have.iter().filter_map(|v| protocol::written_number(v)).any(|n| match c.op {
+                    Op::Above => n > limit,
+                    Op::Below => n < limit,
+                    Op::AtLeast => n >= limit,
+                    _ => n <= limit,
+                })
+            }
         }
     })
 }
@@ -123,6 +153,25 @@ mod tests {
         assert!(!passes("empty", mail), "a blank value is not present");
         assert!(!passes("missing", mail), "a field the item lacks is not present");
         assert!(passes("missing!=x", mail), "and is not anything either");
+    }
+
+    #[test]
+    fn a_number_is_compared_as_a_number() {
+        let page = |field: &str| match field {
+            "price" => vec!["89.5".into()],
+            "items.stock" => vec!["0".into(), "12".into()],
+            "name" => vec!["Lamp".into()],
+            _ => vec![],
+        };
+        assert!(passes("price<100", page));
+        assert!(!passes("price>100", page));
+        assert!(passes("price>=89,5", page), "a comma before the decimals");
+        assert!(passes("price <= 89.5", page));
+        assert!(passes("items.stock>10", page), "any of several");
+        assert!(!passes("name>1", page), "words are not a number");
+        assert!(!passes("missing<1", page));
+        assert!(parse("price<cheap").is_err());
+        assert!(parse("<5").is_err());
     }
 
     #[test]

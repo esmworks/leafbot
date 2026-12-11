@@ -20,7 +20,7 @@
   "routine_settings_hook_drop_title": "Gỡ webhook?",
   "routine_settings_hook_example_body": "text",
   "routine_settings_hook_filter": "Chỉ các lệnh gọi khớp",
-  "routine_settings_hook_filter_hint": "Mỗi dòng một điều kiện, tất cả phải thỏa, trên các trường JSON của lệnh gọi theo đường dẫn của chúng: action=opened, pull_request.base.ref=main, ref~=release. Chữ thường không có dấu bằng được hiểu là body. Để trống: mọi lệnh gọi đều chạy.",
+  "routine_settings_hook_filter_hint": "Mỗi dòng một điều kiện, tất cả phải thỏa, trên các trường JSON của lệnh gọi theo đường dẫn của chúng: action=opened, pull_request.base.ref=main, ref~=release. Chữ thường không có dấu bằng được hiểu là body. Để trống: mọi lệnh gọi đều chạy. Số được so sánh bằng field>n, field<n, field>=n hoặc field<=n.",
   "routine_settings_hook_hint": "Một địa chỉ bắt đầu một lần chạy khi chương trình khác gọi nó. Ai có địa chỉ đều có thể bắt đầu nó.",
   "routine_settings_hook_new": "Tạo webhook",
   "routine_settings_hook_old_stops": "Địa chỉ hiện tại sẽ ngừng hoạt động. Các chương trình gọi nó sẽ cần địa chỉ mới.",

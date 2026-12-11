@@ -13,6 +13,7 @@
   "routine_steps_check_format": "Sprawdzana najpierw strona musi mieć adres http lub https.",
   "routine_steps_check_hint": "W swoim terminie strona jest najpierw czytana, bez AI: gdy nie da się jej przeczytać albo nie ma na niej poniższych słów, termin jest pomijany.",
   "routine_steps_check_holds": "I zawiera te słowa (opcjonalnie)",
+  "routine_steps_check_holds_hint": "Dla adresu zwracającego JSON warunki na jego polach, jeden w wierszu: price<100, status=open.",
   "routine_steps_command": "Polecenie",
   "routine_steps_command_example": "grep -c ERROR",
   "routine_steps_command_hint": "Działa na komputerze samego bota, nigdy na serwerze. To, co dał poprzedni krok, jest jego wejściem, a to, co wypisze, trafia do następnego kroku. Napisz {{example}} dla wartości uruchomienia: jest przekazywana jako zmienna, więc nigdy nie jest częścią samego polecenia.",

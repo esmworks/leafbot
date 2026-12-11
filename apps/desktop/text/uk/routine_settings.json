@@ -20,7 +20,7 @@
   "routine_settings_hook_drop_title": "Видалити вебхук?",
   "routine_settings_hook_example_body": "text",
   "routine_settings_hook_filter": "Лише відповідні виклики",
-  "routine_settings_hook_filter_hint": "Одна умова на рядок, усі мають виконуватися, над полями JSON виклику за їхнім шляхом: action=opened, pull_request.base.ref=main, ref~=release. Прості слова — це body. Порожньо: виконується кожен виклик.",
+  "routine_settings_hook_filter_hint": "Одна умова на рядок, усі мають виконуватися, над полями JSON виклику за їхнім шляхом: action=opened, pull_request.base.ref=main, ref~=release. Прості слова — це body. Порожньо: виконується кожен виклик. Число порівнюється через field>n, field<n, field>=n або field<=n.",
   "routine_settings_hook_hint": "Адреса, що запускає виконання, коли її викликає інша програма. Запустити може кожен, хто має адресу.",
   "routine_settings_hook_new": "Створити вебхук",
   "routine_settings_hook_old_stops": "Поточна адреса перестане працювати. Програмам, які її викликають, знадобиться нова.",

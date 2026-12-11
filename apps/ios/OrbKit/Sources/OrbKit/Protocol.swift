@@ -1472,7 +1472,9 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// An address read with no AI before a run at its time: when it cannot be read, or its text lacks
     /// `check_holds`, the time is skipped and no AI is spent.
     public var checkUrl: String?
-    /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads.
+    /// Words the checked page must hold, without regard to case, for the run to go; none: only that it reads. When the
+    /// page answers JSON and every line is a condition of a trigger's filter (`price<100`, `status=open`), they are
+    /// read over its fields instead.
     public var checkHolds: String?
     /// When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for
     /// up to an hour after the time, before the next time comes; none: the time is skipped.
@@ -1485,7 +1487,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// The secret its webhook's sender signs calls with (GitHub, Stripe, Standard Webhooks or a plain HMAC-SHA256 of
     /// the body): a call whose signature does not hold is refused. None: the address alone lets a call in.
     public var hookSecret: String?
-    /// Which webhook calls start a run, as a trigger's filter reads (`action=opened`, one condition a line), over the
+    /// Which webhook calls start a run, as a trigger's filter reads (`action=opened`, `amount>500`, one condition a line), over the
     /// fields of a JSON body by their dotted path (`pull_request.base.ref`), or `body` for a body of plain words. A
     /// call it turns away is answered and runs nothing. None: every call runs.
     public var hookFilter: String?

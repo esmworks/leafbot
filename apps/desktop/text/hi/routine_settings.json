@@ -20,7 +20,7 @@
   "routine_settings_hook_drop_title": "वेबहुक हटाएँ?",
   "routine_settings_hook_example_body": "text",
   "routine_settings_hook_filter": "सिर्फ़ मेल खाती कॉल",
-  "routine_settings_hook_filter_hint": "हर पंक्ति में एक शर्त, और सभी सही होनी चाहिए, कॉल के JSON फ़ील्ड पर उनके पथ से: action=opened, pull_request.base.ref=main, ref~=release। सादे शब्द body पर लागू होते हैं। खाली: हर कॉल चलती है।",
+  "routine_settings_hook_filter_hint": "हर पंक्ति में एक शर्त, और सभी सही होनी चाहिए, कॉल के JSON फ़ील्ड पर उनके पथ से: action=opened, pull_request.base.ref=main, ref~=release। सादे शब्द body पर लागू होते हैं। खाली: हर कॉल चलती है। संख्या की तुलना field>n, field<n, field>=n या field<=n से होती है।",
   "routine_settings_hook_hint": "एक पता जो किसी दूसरे प्रोग्राम के बुलाने पर रन शुरू करता है। जिसके पास पता है वह इसे शुरू कर सकता है।",
   "routine_settings_hook_new": "वेबहुक बनाएँ",
   "routine_settings_hook_old_stops": "मौजूदा पता काम करना बंद कर देता है। इसे बुलाने वाले प्रोग्रामों को नया पता चाहिए होगा।",

@@ -13,6 +13,7 @@
   "routine_steps_check_format": "先检查的页面必须是 http 或 https 地址。",
   "routine_steps_check_hint": "到时间后会先读取该页面，不使用 AI：读取不到，或缺少下面的词语，则跳过该次。",
   "routine_steps_check_holds": "并包含这些词语（可选）",
+  "routine_steps_check_holds_hint": "对返回 JSON 的地址，可改写针对其字段的条件，每行一条：price<100、status=open。",
   "routine_steps_command": "命令",
   "routine_steps_command_example": "grep -c ERROR",
   "routine_steps_command_hint": "在机器人自己的电脑上运行，绝不在服务器上运行。上一步给出的内容作为它的输入，它打印的内容传给下一步。用 {{example}} 表示运行中的某个值：它会作为变量传入，因此绝不会成为命令本身的一部分。",

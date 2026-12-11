@@ -13,6 +13,7 @@
   "routine_steps_check_format": "Die zuerst geprüfte Seite muss eine http- oder https-Adresse sein.",
   "routine_steps_check_hint": "Zur festgelegten Zeit wird zuerst die Seite gelesen, ohne KI: Lässt sie sich nicht lesen oder fehlen die Wörter unten, wird die Zeit übersprungen.",
   "routine_steps_check_holds": "Und enthält diese Wörter (optional)",
+  "routine_steps_check_holds_hint": "Bei einer Adresse, die JSON liefert, stattdessen Bedingungen an ihre Felder, eine pro Zeile: price<100, status=open.",
   "routine_steps_command": "Befehl",
   "routine_steps_command_example": "grep -c ERROR",
   "routine_steps_command_hint": "Läuft auf dem eigenen Computer des Bots, nie auf dem Server. Was der Schritt davor geliefert hat, ist seine Eingabe, und was er ausgibt, erreicht den nächsten Schritt. Schreibe {{example}} für einen Wert des Laufs: Er wird als Variable übergeben und ist daher nie Teil des Befehls selbst.",

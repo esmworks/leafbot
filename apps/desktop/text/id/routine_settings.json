@@ -20,7 +20,7 @@
   "routine_settings_hook_drop_title": "Hapus webhook?",
   "routine_settings_hook_example_body": "teks",
   "routine_settings_hook_filter": "Hanya panggilan yang cocok",
-  "routine_settings_hook_filter_hint": "Satu syarat per baris, semuanya harus terpenuhi, atas kolom JSON panggilan menurut path-nya: action=opened, pull_request.base.ref=main, ref~=release. Kata biasa dianggap body. Kosong: setiap panggilan berjalan.",
+  "routine_settings_hook_filter_hint": "Satu syarat per baris, semuanya harus terpenuhi, atas kolom JSON panggilan menurut path-nya: action=opened, pull_request.base.ref=main, ref~=release. Kata biasa dianggap body. Kosong: setiap panggilan berjalan. Angka dibandingkan dengan field>n, field<n, field>=n atau field<=n.",
   "routine_settings_hook_hint": "Alamat yang memulai sebuah proses saat program lain memanggilnya. Siapa pun yang memiliki alamat itu bisa memulainya.",
   "routine_settings_hook_new": "Buat webhook",
   "routine_settings_hook_old_stops": "Alamat saat ini berhenti berfungsi. Program yang memanggilnya akan memerlukan yang baru.",

@@ -20,7 +20,7 @@
   "routine_settings_hook_drop_title": "移除 webhook？",
   "routine_settings_hook_example_body": "text",
   "routine_settings_hook_filter": "仅限匹配的调用",
-  "routine_settings_hook_filter_hint": "每行一个条件，必须全部成立，按路径匹配调用的 JSON 字段：action=opened、pull_request.base.ref=main、ref~=release。纯文字指的是 body。留空：每次调用都会运行。",
+  "routine_settings_hook_filter_hint": "每行一个条件，必须全部成立，按路径匹配调用的 JSON 字段：action=opened、pull_request.base.ref=main、ref~=release。纯文字指的是 body。留空：每次调用都会运行。数字用 field>n、field<n、field>=n 或 field<=n 比较。",
   "routine_settings_hook_hint": "当其他程序调用时启动一次运行的地址。任何持有该地址的人都可以启动它。",
   "routine_settings_hook_new": "创建 webhook",
   "routine_settings_hook_old_stops": "当前地址将失效。调用它的程序需要改用新地址。",

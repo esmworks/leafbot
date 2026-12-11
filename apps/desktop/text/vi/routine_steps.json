@@ -13,6 +13,7 @@
   "routine_steps_check_format": "Trang được kiểm tra trước phải là một địa chỉ http hoặc https.",
   "routine_steps_check_hint": "Đến giờ, trang được đọc trước, không dùng AI: khi không đọc được, hoặc thiếu các từ bên dưới, lần đó bị bỏ qua.",
   "routine_steps_check_holds": "Và chứa các từ này (tùy chọn)",
+  "routine_steps_check_holds_hint": "Với địa chỉ trả về JSON, viết điều kiện trên các trường của nó, mỗi dòng một: price<100, status=open.",
   "routine_steps_command": "Lệnh",
   "routine_steps_command_example": "grep -c ERROR",
   "routine_steps_command_hint": "Chạy trên máy tính riêng của bot, không bao giờ trên máy chủ. Những gì bước trước đưa ra là đầu vào của nó, và những gì nó in ra sẽ đến bước kế tiếp. Viết {{example}} cho một giá trị của lần chạy: nó được chuyển qua dưới dạng biến, nên không bao giờ là một phần của chính lệnh.",
