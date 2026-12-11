@@ -130,5 +130,11 @@
   "routine_when_on": "Diesen Schritt nur ausführen, wenn…",
   "routine_when_word": "Gesuchtes Wort",
   "routine_when_word_example": "z. B. dringend",
+  "routine_window": "Zwischen",
+  "routine_window_days": "An diesen Tagen",
+  "routine_window_from": "Von",
+  "routine_window_hint": "Beide leer lassen, um den ganzen Tag zu laufen. Ein Lauf außerhalb wartet auf die nächste Öffnung.",
+  "routine_window_order": "Gib Beginn und Ende an, den Beginn zuerst.",
+  "routine_window_to": "Bis",
   "routine_with_before": "Ergebnis des vorherigen Schritts anhängen"
 }

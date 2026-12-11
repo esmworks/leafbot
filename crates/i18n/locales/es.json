@@ -319,5 +319,6 @@
   "review_unclear": "no está claro",
   "review_csv_time": "Hora",
   "review_csv_guest": "Invitado",
-  "review_invalid": "Como máximo 20 preguntas y 20 campos, cada uno con un texto de hasta 300 caracteres."
+  "review_invalid": "Como máximo 20 preguntas y 20 campos, cada uno con un texto de hasta 300 caracteres.",
+  "time_window": "Una franja horaria necesita inicio y fin, y el inicio debe ir antes."
 }

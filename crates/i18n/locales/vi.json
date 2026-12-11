@@ -319,5 +319,6 @@
   "review_unclear": "không rõ",
   "review_csv_time": "Thời gian",
   "review_csv_guest": "Khách",
-  "review_invalid": "Tối đa 20 câu hỏi và 20 trường, mỗi mục có nội dung tối đa 300 ký tự."
+  "review_invalid": "Tối đa 20 câu hỏi và 20 trường, mỗi mục có nội dung tối đa 300 ký tự.",
+  "time_window": "Khung giờ cần có giờ bắt đầu và kết thúc, và giờ bắt đầu phải sớm hơn."
 }

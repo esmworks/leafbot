@@ -2046,8 +2046,18 @@ pub enum Schedule {
     Weekly { days: Vec<u8>, time: String },
     /// On this day of the month; a month without it is skipped.
     Monthly { day: u8, time: String },
-    /// Every this many minutes (5 at least) from the last run.
-    Interval { minutes: u32 },
+    /// Every this many minutes (5 at least) from the last run. With `days`, only on those weekdays (0 = Sunday); with
+    /// `from` and `to` (`HH:MM`), only between those local times, both included. A run that would fall outside waits
+    /// for the window to open.
+    Interval {
+        minutes: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        days: Option<Vec<u8>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
+    },
     /// A five-field cron expression (`0 9 * * 1-5`).
     Cron { expr: String },
     /// Once, at this date and time (`2027-01-31T09:00`); it does not run again.

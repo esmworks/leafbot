@@ -130,5 +130,11 @@
   "routine_when_on": "Exécuter cette étape seulement si…",
   "routine_when_word": "Mot à rechercher",
   "routine_when_word_example": "par ex. urgent",
+  "routine_window": "Entre",
+  "routine_window_days": "Ces jours-là",
+  "routine_window_from": "De",
+  "routine_window_hint": "Laissez les deux vides pour toute la journée. Une exécution en dehors attend la prochaine ouverture.",
+  "routine_window_order": "Indiquez un début et une fin, le début d'abord.",
+  "routine_window_to": "À",
   "routine_with_before": "Ajouter le résultat de l’étape précédente"
 }

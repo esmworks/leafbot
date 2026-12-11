@@ -319,5 +319,6 @@
   "review_unclear": "niejasne",
   "review_csv_time": "Czas",
   "review_csv_guest": "Gość",
-  "review_invalid": "Najwyżej 20 pytań i 20 pól, każde z tekstem do 300 znaków."
+  "review_invalid": "Najwyżej 20 pytań i 20 pól, każde z tekstem do 300 znaków.",
+  "time_window": "Przedział godzin wymaga początku i końca, a początek musi być wcześniej."
 }

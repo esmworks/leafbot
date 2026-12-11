@@ -319,5 +319,6 @@
   "review_unclear": "tidak jelas",
   "review_csv_time": "Waktu",
   "review_csv_guest": "Tamu",
-  "review_invalid": "Paling banyak 20 pertanyaan dan 20 kolom, masing-masing berisi teks hingga 300 karakter."
+  "review_invalid": "Paling banyak 20 pertanyaan dan 20 kolom, masing-masing berisi teks hingga 300 karakter.",
+  "time_window": "Rentang waktu perlu awal dan akhir, dan awal harus lebih dulu."
 }

@@ -134,5 +134,11 @@
   "routine_when_on": "Выполнять этот шаг, только если…",
   "routine_when_word": "Искомое слово",
   "routine_when_word_example": "например, срочно",
+  "routine_window": "С … до",
+  "routine_window_days": "В эти дни",
+  "routine_window_from": "С",
+  "routine_window_hint": "Оставьте оба пустыми, чтобы работать весь день. Запуск вне окна ждёт следующего открытия.",
+  "routine_window_order": "Укажите начало и конец, сначала начало.",
+  "routine_window_to": "До",
   "routine_with_before": "Добавить то, чем закончился предыдущий шаг"
 }

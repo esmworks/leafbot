@@ -319,5 +319,6 @@
   "review_unclear": "unklar",
   "review_csv_time": "Zeit",
   "review_csv_guest": "Gast",
-  "review_invalid": "Höchstens 20 Fragen und 20 Felder, jeweils mit Text von höchstens 300 Zeichen."
+  "review_invalid": "Höchstens 20 Fragen und 20 Felder, jeweils mit Text von höchstens 300 Zeichen.",
+  "time_window": "Ein Zeitfenster braucht Beginn und Ende, und der Beginn muss früher sein."
 }

@@ -319,5 +319,6 @@
   "review_unclear": "non chiaro",
   "review_csv_time": "Ora",
   "review_csv_guest": "Ospite",
-  "review_invalid": "Al massimo 20 domande e 20 campi, ciascuno con un testo di massimo 300 caratteri."
+  "review_invalid": "Al massimo 20 domande e 20 campi, ciascuno con un testo di massimo 300 caratteri.",
+  "time_window": "Una fascia oraria richiede inizio e fine, e l'inizio deve venire prima."
 }

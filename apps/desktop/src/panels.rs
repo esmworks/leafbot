@@ -1000,7 +1000,7 @@ pub(crate) fn schedule_words(schedule: &protocol::Schedule) -> String {
         Weekdays { time } => t!("panels_weekdays", time = time),
         Weekly { days, time } => plural!("panels_weekly", days.len(), time = time),
         Monthly { day, time } => t!("panels_monthly", day = day, time = time),
-        Interval { minutes } => plural!("panels_interval", *minutes),
+        Interval { minutes, .. } => plural!("panels_interval", *minutes),
         Cron { expr } => t!("panels_cron", expr = expr),
         Once { at } => t!("panels_once", at = at.replace('T', " ")),
         Manual {} => t!("panels_manual").into(),

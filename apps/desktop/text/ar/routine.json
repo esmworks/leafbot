@@ -138,5 +138,11 @@
   "routine_when_on": "نفّذ هذه الخطوة فقط إذا…",
   "routine_when_word": "الكلمة المطلوبة",
   "routine_when_word_example": "مثل: عاجل",
+  "routine_window": "بين",
+  "routine_window_days": "في هذه الأيام",
+  "routine_window_from": "من",
+  "routine_window_hint": "اترك الحقلين فارغين للعمل طوال اليوم. التشغيل الذي يقع خارج النافذة ينتظر الافتتاح التالي.",
+  "routine_window_order": "أدخل وقت البداية والنهاية، والبداية أولًا.",
+  "routine_window_to": "إلى",
   "routine_with_before": "إضافة ما انتهت به الخطوة السابقة"
 }

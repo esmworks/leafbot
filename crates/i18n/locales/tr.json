@@ -605,5 +605,6 @@
   "review_unclear": "belirsiz",
   "review_csv_time": "Zaman",
   "review_csv_guest": "Misafir",
-  "review_invalid": "En fazla 20 soru ve 20 alan olabilir; her biri en çok 300 karakterlik bir metin içermeli."
+  "review_invalid": "En fazla 20 soru ve 20 alan olabilir; her biri en çok 300 karakterlik bir metin içermeli.",
+  "time_window": "Saat aralığında hem başlangıç hem bitiş olmalı ve başlangıç önce gelmeli."
 }

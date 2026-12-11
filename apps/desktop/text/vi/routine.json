@@ -128,5 +128,11 @@
   "routine_when_on": "Chỉ chạy bước này nếu…",
   "routine_when_word": "Từ cần tìm",
   "routine_when_word_example": "ví dụ: khẩn",
+  "routine_window": "Trong khoảng",
+  "routine_window_days": "Vào các ngày này",
+  "routine_window_from": "Từ",
+  "routine_window_hint": "Để trống cả hai để chạy cả ngày. Lần chạy rơi ra ngoài sẽ chờ lần mở tiếp theo.",
+  "routine_window_order": "Nhập giờ bắt đầu và kết thúc, bắt đầu trước.",
+  "routine_window_to": "Đến",
   "routine_with_before": "Thêm nội dung mà bước trước kết thúc bằng"
 }

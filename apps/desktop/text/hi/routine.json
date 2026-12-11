@@ -130,5 +130,11 @@
   "routine_when_on": "इस चरण को सिर्फ़ तभी चलाएँ जब…",
   "routine_when_word": "खोजने का शब्द",
   "routine_when_word_example": "जैसे: जरूरी",
+  "routine_window": "बीच में",
+  "routine_window_days": "इन दिनों",
+  "routine_window_from": "से",
+  "routine_window_hint": "पूरे दिन चलाने के लिए दोनों खाली छोड़ें। सीमा के बाहर पड़ने वाला रन अगली शुरुआत की प्रतीक्षा करता है।",
+  "routine_window_order": "शुरुआत और अंत दोनों दें, पहले शुरुआत।",
+  "routine_window_to": "तक",
   "routine_with_before": "पिछले चरण का परिणाम भी जोड़ें"
 }

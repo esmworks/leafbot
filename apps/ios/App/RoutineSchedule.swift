@@ -16,6 +16,10 @@ struct ScheduleDraft: Equatable {
     var day = 1
     var minutes = "60"
     var expr = "0 9 * * 1-5"
+    /// An interval's days and hours, set in the desktop app or by the bot; this app does not write them but keeps them.
+    var intervalDays: [Int64]?
+    var intervalFrom: String?
+    var intervalTo: String?
 
     init(_ schedule: Schedule = .daily(ScheduleDaily(time: "09:00"))) {
         switch schedule {
@@ -24,7 +28,9 @@ struct ScheduleDraft: Equatable {
         case .weekdays(let s): kind = .weekdays; time = s.time
         case .weekly(let s): kind = .weekly; days = Set(s.days); time = s.time
         case .monthly(let s): kind = .monthly; day = Int(s.day); time = s.time
-        case .interval(let s): kind = .interval; minutes = String(s.minutes)
+        case .interval(let s):
+            kind = .interval; minutes = String(s.minutes)
+            intervalDays = s.days; intervalFrom = s.from; intervalTo = s.to
         case .cron(let s): kind = .cron; expr = s.expr
         // Written in the desktop app or by the bot; kept as it is here.
         case .once, .manual, .unknown: kind = nil
@@ -56,7 +62,9 @@ struct ScheduleDraft: Equatable {
         case .weekdays: return .weekdays(ScheduleWeekdays(time: time))
         case .weekly: return .weekly(ScheduleWeekly(days: days.sorted(), time: time))
         case .monthly: return .monthly(ScheduleMonthly(day: Int64(day), time: time))
-        case .interval: return .interval(ScheduleInterval(minutes: UInt32(minutes.trimmingCharacters(in: .whitespaces)) ?? 60))
+        case .interval:
+            let every = UInt32(minutes.trimmingCharacters(in: .whitespaces)) ?? 60
+            return .interval(ScheduleInterval(minutes: every, days: intervalDays, from: intervalFrom, to: intervalTo))
         case .cron: return .cron(ScheduleCron(expr: expr.split(whereSeparator: \.isWhitespace).joined(separator: " ")))
         }
     }

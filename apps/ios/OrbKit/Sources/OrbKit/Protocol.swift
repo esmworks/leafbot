@@ -821,6 +821,8 @@ public struct Bot: Codable, Sendable, Equatable {
     public var allowRules: [String]?
     /// What the bot always asks about in `ask` mode, even when an allow rule is broader; it wins.
     public var askRules: [String]?
+    /// What the bot is never let do in `ask` mode: refused without a card, before the other two lists are read.
+    public var blockRules: [String]?
     /// The server-wide AI account a Claude bot runs on (an id from `GET /api/accounts`); none for the server's own
     /// sign-in.
     public var account: String?
@@ -835,7 +837,7 @@ public struct Bot: Codable, Sendable, Equatable {
     /// Who else may use it, besides the owner.
     public var shares: [BotShare]?
 
-    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, lockedDirs: [String]? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, browserProfile: String? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
+    public init(id: String, name: String, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, effort: String? = nil, engine: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, lockedDirs: [String]? = nil, voice: String? = nil, instructionsDoc: InstructionsDoc? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, blockRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, browserProfile: String? = nil, owner: String? = nil, shares: [BotShare]? = nil) {
         self.id = id
         self.name = name
         self.group = group
@@ -861,6 +863,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
+        self.blockRules = blockRules
         self.account = account
         self.backupAccounts = backupAccounts
         self.browserProfile = browserProfile
@@ -1202,9 +1205,15 @@ public struct ScheduleMonthly: Codable, Sendable, Equatable {
 
 public struct ScheduleInterval: Codable, Sendable, Equatable {
     public var minutes: UInt32
+    public var days: [Int64]?
+    public var from: String?
+    public var to: String?
 
-    public init(minutes: UInt32) {
+    public init(minutes: UInt32, days: [Int64]? = nil, from: String? = nil, to: String? = nil) {
         self.minutes = minutes
+        self.days = days
+        self.from = from
+        self.to = to
     }
 }
 
@@ -1240,7 +1249,9 @@ public enum Schedule: Codable, Sendable, Equatable {
     case weekly(ScheduleWeekly)
     /// On this day of the month; a month without it is skipped.
     case monthly(ScheduleMonthly)
-    /// Every this many minutes (5 at least) from the last run.
+    /// Every this many minutes (5 at least) from the last run. With `days`, only on those weekdays (0 = Sunday); with
+    /// `from` and `to` (`HH:MM`), only between those local times, both included. A run that would fall outside waits
+    /// for the window to open.
     case interval(ScheduleInterval)
     /// A five-field cron expression (`0 9 * * 1-5`).
     case cron(ScheduleCron)
@@ -2833,6 +2844,8 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     public var allowRules: [String]?
     /// Replaces the bot's always-ask rules. The owner's alone.
     public var askRules: [String]?
+    /// Replaces the bot's block rules. The owner's alone.
+    public var blockRules: [String]?
     /// The account a Claude bot runs on; empty for the server's own sign-in. The owner's alone.
     public var account: String?
     /// Replaces the accounts the bot moves to when its own hits a limit (five at most). The owner's alone.
@@ -2842,7 +2855,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
     /// alone.
     public var browserProfile: String?
 
-    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, lockedDirs: [String]? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, browserProfile: String? = nil) {
+    public init(name: String? = nil, group: String? = nil, avatar: String? = nil, color: String? = nil, description: String? = nil, instructions: String? = nil, model: String? = nil, engine: String? = nil, effort: String? = nil, archived: Bool? = nil, manager: Bool? = nil, reportsTo: String? = nil, reviewer: String? = nil, paused: Bool? = nil, browser: Bool? = nil, computer: Bool? = nil, computerImage: String? = nil, projectDir: String? = nil, lockedDirs: [String]? = nil, voice: String? = nil, instructionsUrl: String? = nil, approval: String? = nil, allowRules: [String]? = nil, askRules: [String]? = nil, blockRules: [String]? = nil, account: String? = nil, backupAccounts: [String]? = nil, browserProfile: String? = nil) {
         self.name = name
         self.group = group
         self.avatar = avatar
@@ -2867,6 +2880,7 @@ public struct UpdateBot: Codable, Sendable, Equatable {
         self.approval = approval
         self.allowRules = allowRules
         self.askRules = askRules
+        self.blockRules = blockRules
         self.account = account
         self.backupAccounts = backupAccounts
         self.browserProfile = browserProfile

@@ -153,6 +153,10 @@ pub struct RoutinePage {
     /// A one-time run's date and time, `YYYY-MM-DD HH:MM`.
     pub once_at: TextEdit,
     pub days: Vec<u8>,
+    /// An interval's days, and the hours it runs between (`HH:MM`, both empty for all day).
+    pub window_days: Vec<u8>,
+    pub window_from: TextEdit,
+    pub window_to: TextEdit,
     pub kind_open: bool,
     pub runs: Option<Vec<RoutineRun>>,
     pub health: Option<RoutineHealth>,
@@ -193,6 +197,7 @@ impl RoutinePage {
             expr: TextEdit::new("0 9 * * 1-5"),
             month_day: TextEdit::new("1"),
             days: vec![1],
+            window_days: (0..7).collect(),
             back,
             ..Default::default()
         }
@@ -225,8 +230,11 @@ impl RoutinePage {
                 f.minute = TextEdit::new(&minute.to_string());
                 Some(4)
             }
-            Schedule::Interval { minutes } => {
+            Schedule::Interval { minutes, days, from, to } => {
                 f.every = TextEdit::new(&minutes.to_string());
+                f.window_days = days.clone().unwrap_or_else(|| (0..7).collect());
+                f.window_from = TextEdit::new(from.as_deref().unwrap_or(""));
+                f.window_to = TextEdit::new(to.as_deref().unwrap_or(""));
                 Some(5)
             }
             Schedule::Cron { expr } => {
@@ -251,8 +259,8 @@ impl RoutinePage {
     /// The schedule as written, or why it cannot be one. None keeps a schedule this app cannot write.
     pub(crate) fn schedule(&self) -> Result<Option<Schedule>, String> {
         let Some(kind) = self.kind else { return Ok(None) };
-        let time = || -> Result<String, String> {
-            let t = self.time.text.trim();
+        let time_of = |e: &TextEdit| -> Result<String, String> {
+            let t = e.text.trim();
             let ok = t.split_once(':').is_some_and(|(h, m)| {
                 h.len() == 2
                     && m.len() == 2
@@ -261,6 +269,7 @@ impl RoutinePage {
             });
             if ok { Ok(t.to_owned()) } else { Err(t!("routine_time_format").into()) }
         };
+        let time = || time_of(&self.time);
         let number = |e: &TextEdit, range: std::ops::RangeInclusive<u32>, why: &str| -> Result<u32, String> {
             e.text.trim().parse::<u32>().ok().filter(|n| range.contains(n)).ok_or_else(|| why.to_owned())
         };
@@ -280,9 +289,28 @@ impl RoutinePage {
                 time: time()?,
             },
             4 => Schedule::Hourly { minute: number(&self.minute, 0..=59, t!("routine_minute_range"))? as u8 },
-            5 => Schedule::Interval {
-                minutes: number(&self.every, 5..=7 * 24 * 60, t!("routine_interval_range"))?,
-            },
+            5 => {
+                let minutes = number(&self.every, 5..=7 * 24 * 60, t!("routine_interval_range"))?;
+                if self.window_days.is_empty() {
+                    return Err(t!("routine_pick_day").into());
+                }
+                let mut days = self.window_days.clone();
+                days.sort_unstable();
+                days.dedup();
+                let days = (days.len() < 7).then_some(days);
+                let (from, to) = match (self.window_from.text.trim().is_empty(), self.window_to.text.trim().is_empty()) {
+                    (true, true) => (None, None),
+                    (false, false) => {
+                        let (from, to) = (time_of(&self.window_from)?, time_of(&self.window_to)?);
+                        if from >= to {
+                            return Err(t!("routine_window_order").into());
+                        }
+                        (Some(from), Some(to))
+                    }
+                    _ => return Err(t!("routine_window_order").into()),
+                };
+                Schedule::Interval { minutes, days, from, to }
+            }
             7 => Schedule::Once { at: once_at(&self.once_at.text).ok_or_else(|| t!("routine_once_format").to_owned())? },
             8 => Schedule::Manual {},
             _ => {
@@ -1434,6 +1462,15 @@ fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
                     .child(input(p, "routine-every", t!("routine_every"), "60", &f.every, false, |s| {
                         &mut s.routine_page.every
                     })),
+                day_chips(p, "routine-window-days", t!("routine_window_days"), &f.window_days, |s| &mut s.routine_page.window_days),
+                labelled(p, "routine-window", t!("routine_window"), Some(t!("routine_window_hint"))).child(
+                    row()
+                        .key("routine-window-times")
+                        .gap(12.0)
+                        .items_start()
+                        .child(el().key("routine-window-from").w(120.0).child(input(p, "routine-window-from", t!("routine_window_from"), "09:00", &f.window_from, false, |s| &mut s.routine_page.window_from)))
+                        .child(el().key("routine-window-to").w(120.0).child(input(p, "routine-window-to", t!("routine_window_to"), "17:00", &f.window_to, false, |s| &mut s.routine_page.window_to))),
+                ),
             ],
             Some(7) => vec![
                 labelled(p, "routine-once-at", t!("routine_once_at"), Some(t!("routine_once_hint")))
@@ -1458,21 +1495,26 @@ fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
 }
 
 fn days(p: &Pal, f: &RoutinePage) -> El {
-    let mut chips = row().key("routine-days").gap(6.0).wrap();
-    for (label, n) in week_days() {
-        let on = f.days.contains(&n);
+    day_chips(p, "routine-weekdays", t!("routine_days"), &f.days, |s| &mut s.routine_page.days)
+}
+
+/// A chip for each day of the week; a press turns the day on or off in what `pick` gives.
+fn day_chips(p: &Pal, key: &str, label: &str, chosen: &[u8], pick: fn(&mut Host) -> &mut Vec<u8>) -> El {
+    let mut chips = row().key(format!("{key}-chips")).gap(6.0).wrap();
+    for (name, n) in week_days() {
+        let on = chosen.contains(&n);
         chips = chips.child(
-            el().key(format!("day-{n}"))
+            el().key(format!("{key}-day-{n}"))
                 .role("checkbox")
-                .label(label)
+                .label(name)
                 .h(32.0)
                 .px(12.0)
                 .radius(16.0)
                 .center()
                 .fill(if on { p.text } else { shell::soft(p) })
-                .child(text(label).font(TextStyle::new(13.0, 500.0)).color(if on { p.bg_base } else { p.text }))
+                .child(text(name).font(TextStyle::new(13.0, 500.0)).color(if on { p.bg_base } else { p.text }))
                 .on_press(move |s: &mut Host| {
-                    let d = &mut s.routine_page.days;
+                    let d = pick(s);
                     if let Some(i) = d.iter().position(|x| *x == n) {
                         d.remove(i);
                     } else {
@@ -1481,7 +1523,7 @@ fn days(p: &Pal, f: &RoutinePage) -> El {
                 }),
         );
     }
-    labelled(p, "routine-weekdays", t!("routine_days"), None).child(chips)
+    labelled(p, key, label, None).child(chips)
 }
 
 fn status_words(r: &RoutineRun) -> &'static str {
@@ -1595,6 +1637,8 @@ mod tests {
         for schedule in [
             Schedule::Weekly { days: vec![0, 3], time: "07:30".into() },
             Schedule::Cron { expr: "0 9 * * 1-5".into() },
+            Schedule::Interval { minutes: 30, days: None, from: None, to: None },
+            Schedule::Interval { minutes: 60, days: Some(vec![1, 2, 3, 4, 5]), from: Some("09:00".into()), to: Some("17:00".into()) },
             Schedule::Once { at: "2027-01-31T09:00".into() },
             Schedule::Manual {},
             Schedule::Unknown,
@@ -1604,6 +1648,23 @@ mod tests {
             assert!(change.name.is_none() && change.prompt.is_none() && change.schedule.is_none());
             assert!(!page.dirty());
         }
+    }
+
+    #[test]
+    fn an_interval_s_window_needs_both_ends_in_order() {
+        let mut page = RoutinePage::of(&routine(Schedule::Interval { minutes: 30, days: None, from: None, to: None }), Screen::Chat);
+        page.window_days = vec![6, 0, 6];
+        page.window_from = TextEdit::new("08:00");
+        assert!(page.change().is_err(), "a start without an end");
+        page.window_to = TextEdit::new("07:00");
+        assert!(page.change().is_err(), "an end before the start");
+        page.window_to = TextEdit::new("12:00");
+        assert_eq!(
+            page.change().unwrap().schedule,
+            Some(Schedule::Interval { minutes: 30, days: Some(vec![0, 6]), from: Some("08:00".into()), to: Some("12:00".into()) })
+        );
+        page.window_days.clear();
+        assert!(page.change().is_err(), "no day at all");
     }
 
     #[test]

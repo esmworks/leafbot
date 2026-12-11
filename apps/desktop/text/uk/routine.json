@@ -134,5 +134,11 @@
   "routine_when_on": "Виконувати цей крок, лише якщо…",
   "routine_when_word": "Слово для пошуку",
   "routine_when_word_example": "наприклад, терміново",
+  "routine_window": "З … до",
+  "routine_window_days": "У ці дні",
+  "routine_window_from": "З",
+  "routine_window_hint": "Залиште обидва порожніми, щоб працювати весь день. Запуск поза вікном чекає наступного відкриття.",
+  "routine_window_order": "Вкажіть початок і кінець, спершу початок.",
+  "routine_window_to": "До",
   "routine_with_before": "Додати те, чим завершився попередній крок"
 }

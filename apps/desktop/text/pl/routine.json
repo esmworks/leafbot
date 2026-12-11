@@ -134,5 +134,11 @@
   "routine_when_on": "Wykonaj ten krok tylko jeśli…",
   "routine_when_word": "Szukane słowo",
   "routine_when_word_example": "np. pilne",
+  "routine_window": "Między",
+  "routine_window_days": "W te dni",
+  "routine_window_from": "Od",
+  "routine_window_hint": "Zostaw oba puste, by działać cały dzień. Uruchomienie poza przedziałem czeka na następne otwarcie.",
+  "routine_window_order": "Podaj początek i koniec, najpierw początek.",
+  "routine_window_to": "Do",
   "routine_with_before": "Dodaj to, na czym zakończył się poprzedni krok"
 }

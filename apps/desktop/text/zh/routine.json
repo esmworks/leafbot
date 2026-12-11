@@ -128,5 +128,11 @@
   "routine_when_on": "仅当…时运行此步骤",
   "routine_when_word": "要查找的词",
   "routine_when_word_example": "例如：紧急",
+  "routine_window": "时间段",
+  "routine_window_days": "在这些日子",
+  "routine_window_from": "从",
+  "routine_window_hint": "两者都留空则全天运行。落在时间段外的运行会等到下一次开放。",
+  "routine_window_order": "请填写开始和结束时间，开始在前。",
+  "routine_window_to": "到",
   "routine_with_before": "附上前一步的结果"
 }

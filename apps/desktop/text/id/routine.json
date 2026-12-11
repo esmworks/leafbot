@@ -128,5 +128,11 @@
   "routine_when_on": "Jalankan langkah ini hanya jika…",
   "routine_when_word": "Kata yang dicari",
   "routine_when_word_example": "mis. mendesak",
+  "routine_window": "Antara",
+  "routine_window_days": "Pada hari ini",
+  "routine_window_from": "Dari",
+  "routine_window_hint": "Biarkan keduanya kosong agar berjalan sepanjang hari. Jalankan yang jatuh di luar menunggu pembukaan berikutnya.",
+  "routine_window_order": "Isi waktu mulai dan selesai, mulai lebih dulu.",
+  "routine_window_to": "Sampai",
   "routine_with_before": "Tambahkan hasil langkah sebelumnya"
 }

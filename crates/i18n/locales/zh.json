@@ -319,5 +319,6 @@
   "review_unclear": "不明确",
   "review_csv_time": "时间",
   "review_csv_guest": "访客",
-  "review_invalid": "最多 20 个问题和 20 个字段，每项文字不超过 300 个字符。"
+  "review_invalid": "最多 20 个问题和 20 个字段，每项文字不超过 300 个字符。",
+  "time_window": "时间段需要开始和结束时间，且开始须早于结束。"
 }
