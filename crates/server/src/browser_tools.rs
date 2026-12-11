@@ -234,7 +234,11 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
     // While the person has the computer, the bot waits; a step chosen on the page before is not taken on what may be
     // another page now, and the bot reads the page afresh instead.
     if crate::computer::browser_link::on_desktop(app, bot).await && app.computers.wait_hand_back(app, bot).await? {
-        let now = with_page(app, bot, async |s| page(s, true).await).await?;
+        let now = with_page(app, bot, async |s| {
+            s.seen = None;
+            page(s, true).await
+        })
+        .await?;
         let skipped = if name == "browser_read" { "" } else { " Your step was not taken, since the page may have changed; here it is as it is now." };
         return Ok(format!("The person had control of your computer and has handed it back.{skipped}\n\n{now}"));
     }
@@ -269,6 +273,7 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
                     bail!("The page could not be opened: {e}");
                 }
                 let shown = s.settle(Duration::ZERO).await?;
+                s.seen = None;
                 page(s, shown).await
             })
             .await?;
@@ -277,7 +282,13 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
                 None => read,
             })
         }
-        "browser_read" => with_page(app, bot, async |s| page(s, true).await).await,
+        "browser_read" => {
+            with_page(app, bot, async |s| {
+                s.seen = None;
+                page(s, true).await
+            })
+            .await
+        }
         "browser_click" => {
             let n = args["n"].as_u64().context("n is needed")?;
             let how = crate::browser_press::How::of(args)?;
