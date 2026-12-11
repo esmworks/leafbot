@@ -1,6 +1,7 @@
 //! Telegram: a bot's owner gives it the token of a Telegram bot (made with BotFather) and pairs their own Telegram
-//! account by opening a single-use link; from then on what that account writes to the Telegram bot in a private chat
-//! becomes the owner's message in one chat of the bot, and the bot's finished answers go back.
+//! account by opening a single-use link; from then on what that account writes to the Telegram bot in a private chat,
+//! or says to it in a group (naming it, answering it), becomes the owner's message in one chat of the bot, and the
+//! bot's finished answers go back where it last wrote (in a group, to its forum topic and as a reply).
 //!
 //! The server asks Telegram for updates (long polling) rather than taking a webhook: a server at home has no public
 //! address for Telegram to call. One task polls per connected bot; one more follows the hub's events and sends the
@@ -88,10 +89,13 @@ async fn answer(response: reqwest::Response) -> Result<Value, CallError> {
     })
 }
 
-/// One Telegram bot, by its token.
+/// One Telegram bot, by its token, writing in a group's forum topic and as a reply to a message there when placed.
+#[derive(Clone)]
 struct Client {
     http: reqwest::Client,
     url: String,
+    thread: Option<i64>,
+    reply: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -116,7 +120,26 @@ impl std::fmt::Display for CallError {
 
 impl Client {
     fn new(app: &App, token: &str) -> Client {
-        Client { http: app.http.clone(), url: format!("{}/bot{token}", app.telegram.base()) }
+        Client { http: app.http.clone(), url: format!("{}/bot{token}", app.telegram.base()), thread: None, reply: None }
+    }
+
+    /// The client writing into a group's forum topic `thread`, each message a reply to message `reply`.
+    fn placed(mut self, thread: Option<i64>, reply: Option<i64>) -> Client {
+        (self.thread, self.reply) = (thread, reply);
+        self
+    }
+
+    /// `body` with the client's topic and reply, for a call that writes into a chat.
+    fn place(&self, method: &str, mut body: Value) -> Value {
+        if let Some(fields) = body.as_object_mut().filter(|b| b.contains_key("chat_id")) {
+            if let Some(thread) = self.thread {
+                fields.insert("message_thread_id".into(), json!(thread));
+            }
+            if let Some(reply) = self.reply.filter(|_| method != "sendChatAction") {
+                fields.insert("reply_parameters".into(), json!({ "message_id": reply, "allow_sending_without_reply": true }));
+            }
+        }
+        body
     }
 
     async fn call(&self, method: &str, body: Value, timeout: Duration) -> Result<Value, CallError> {
@@ -125,7 +148,7 @@ impl Client {
             .http
             .post(format!("{}/{method}", self.url))
             .timeout(timeout)
-            .json(&body)
+            .json(&self.place(method, body))
             .send()
             .await
             .map_err(|e| CallError::Other(e.without_url().to_string()))?;
@@ -133,7 +156,13 @@ impl Client {
     }
 
     /// A call with a file in it.
-    async fn upload(&self, method: &str, form: reqwest::multipart::Form) -> Result<Value, CallError> {
+    async fn upload(&self, method: &str, mut form: reqwest::multipart::Form) -> Result<Value, CallError> {
+        if let Some(thread) = self.thread {
+            form = form.text("message_thread_id", thread.to_string());
+        }
+        if let Some(reply) = self.reply {
+            form = form.text("reply_parameters", json!({ "message_id": reply, "allow_sending_without_reply": true }).to_string());
+        }
         let response = self
             .http
             .post(format!("{}/{method}", self.url))
@@ -213,12 +242,20 @@ struct Link {
     pair_until: Option<i64>,
     chat: Option<String>,
     tg_chat: Option<i64>,
+    /// The forum topic of the group the paired account last wrote in, and its message there.
+    tg_thread: Option<i64>,
+    tg_reply: Option<i64>,
     cursor: i64,
     delivered_at: i64,
     error: Option<String>,
 }
 
 impl Link {
+    /// A client that writes where the paired account last wrote.
+    fn client(&self, app: &App) -> Client {
+        Client::new(app, &self.token).placed(self.tg_thread, self.tg_reply)
+    }
+
     fn locale(&self) -> Locale {
         Locale::from_accept_language(self.language.as_deref().unwrap_or(""))
     }
@@ -247,7 +284,7 @@ fn bound(bot: &str) -> Vec<u8> {
 async fn load(app: &App, bot: &str) -> anyhow::Result<Option<Link>> {
     let row = sqlx::query(
         "SELECT bot, token, username, name, person, paired_user, paired_name, language, pair_code, pair_until, chat,
-                tg_chat, cursor, delivered_at, error
+                tg_chat, tg_thread, tg_reply, cursor, delivered_at, error
          FROM telegram_links
          WHERE bot = ? AND person IN (SELECT id FROM people WHERE removed_at IS NULL)",
     )
@@ -270,6 +307,8 @@ async fn load(app: &App, bot: &str) -> anyhow::Result<Option<Link>> {
         pair_until: r.get("pair_until"),
         chat: r.get("chat"),
         tg_chat: r.get("tg_chat"),
+        tg_thread: r.get("tg_thread"),
+        tg_reply: r.get("tg_reply"),
         cursor: r.get("cursor"),
         delivered_at: r.get("delivered_at"),
         error: r.get("error"),
@@ -299,6 +338,31 @@ fn new_code() -> String {
 /// Compares in the same time whatever matches, so a guess learns nothing from how long the answer takes.
 pub(crate) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// The words of a group message the bot is spoken to in, without its name: one that names the bot (`@username`),
+/// answers one of its messages, or is a command for it (`/new@username`); none for words not for it.
+fn addressed(m: &Value, text: &str, username: &str) -> Option<String> {
+    let handle = format!("@{username}");
+    let at = text.to_lowercase().find(&handle.to_lowercase());
+    let answers = m.pointer("/reply_to_message/from/username").and_then(Value::as_str).is_some_and(|u| u.eq_ignore_ascii_case(username));
+    let command = text.starts_with('/') && text.split_whitespace().next().is_some_and(|c| c.to_lowercase().ends_with(&handle.to_lowercase()));
+    if command {
+        return Some(text.to_owned());
+    }
+    match at {
+        // The name is cut out where it stands; `at` is a byte index of the lowercased text, which keeps the length
+        // of ASCII and is only used when the name is found as written.
+        Some(at)
+            if text.get(at..at + handle.len()).is_some_and(|h| h.eq_ignore_ascii_case(&handle))
+                && !text[at + handle.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_') =>
+        {
+            let rest = format!("{}{}", &text[..at], &text[at + handle.len()..]);
+            Some(rest.split_whitespace().collect::<Vec<_>>().join(" "))
+        }
+        _ if answers => Some(text.to_owned()),
+        _ => None,
+    }
 }
 
 /// What follows `/name` (or `/name@thisbot`) when the text is that command.
@@ -486,6 +550,16 @@ fn start(app: &Arc<App>, bot: &str) {
     }
 }
 
+/// Starts polling for `bot` unless a poller runs for it already: one started by connecting the bot while the server
+/// was starting must not be stopped in the middle of an update (a pairing done but not yet told, then read again
+/// by the new poller as a code already used).
+fn start_missing(app: &Arc<App>, bot: &str) {
+    let running = app.telegram.pollers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(bot).is_some_and(|t| !t.is_finished());
+    if !running {
+        start(app, bot);
+    }
+}
+
 async fn set(app: &App, bot: &str, column: &str, value: Option<&str>) {
     let mut w = app.hub.writer().await;
     let sql = format!("UPDATE telegram_links SET {column} = ? WHERE bot = ?");
@@ -558,29 +632,56 @@ async fn poll(app: Arc<App>, bot: String) {
     }
 }
 
-/// One update: a pairing, a command, or words for the bot. Only private chats are read, and after pairing only
-/// the paired account's.
+/// One update: a pairing, a command, or words for the bot. After pairing only the paired account is read: in its
+/// private chat with the bot, and in a group when it speaks to the bot there (names it, answers it, or gives it a
+/// command); the others in a group are not read. Pairing is done in the private chat only.
 async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> anyhow::Result<()> {
     if let Some(pressed) = update.get("callback_query") {
         return chosen(app, bot, client, pressed).await;
     }
     let m = update.get("message").unwrap_or(&Value::Null);
-    if m.pointer("/chat/type").and_then(Value::as_str) != Some("private") {
-        return Ok(());
-    }
+    let group = match m.pointer("/chat/type").and_then(Value::as_str) {
+        Some("private") => false,
+        Some("group" | "supergroup") => true,
+        _ => return Ok(()),
+    };
     let (Some(from), Some(tg_chat), Some(id)) = (m.pointer("/from/id").and_then(Value::as_i64), m.pointer("/chat/id").and_then(Value::as_i64), m.get("message_id").and_then(Value::as_i64)) else {
         return Ok(());
     };
-    let Some(link) = load(app, bot).await? else { return Ok(()) };
-    let text = m.get("text").and_then(Value::as_str).or_else(|| m.get("caption").and_then(Value::as_str)).unwrap_or("").trim();
+    let Some(mut link) = load(app, bot).await? else { return Ok(()) };
+    let written = m.get("text").and_then(Value::as_str).or_else(|| m.get("caption").and_then(Value::as_str)).unwrap_or("").trim();
     let paired = link.paired_user == Some(from);
+    // In a group the bot hears only the paired account, and only words for it.
+    let named = if group { addressed(m, written, &link.username) } else { None };
+    if group && (!paired || named.is_none()) {
+        return Ok(());
+    }
+    let text = named.as_deref().unwrap_or(written);
+    let (thread, reply) = if group {
+        (m.get("message_thread_id").and_then(Value::as_i64).filter(|_| m.get("is_topic_message").and_then(Value::as_bool) == Some(true)), Some(id))
+    } else {
+        (None, None)
+    };
+    let client = &client.clone().placed(thread, reply);
+    if paired && (link.tg_chat, link.tg_thread, link.tg_reply) != (Some(tg_chat), thread, reply) {
+        // Answers go where the paired account last wrote.
+        let mut w = app.hub.writer().await;
+        sqlx::query("UPDATE telegram_links SET tg_chat = ?, tg_thread = ?, tg_reply = ? WHERE bot = ?")
+            .bind(tg_chat)
+            .bind(thread)
+            .bind(reply)
+            .bind(bot)
+            .execute(&mut *w)
+            .await?;
+        (link.tg_chat, link.tg_thread, link.tg_reply) = (Some(tg_chat), thread, reply);
+    }
     let say = |key: Text, locale: Locale| async move {
         if let Err(e) = client.say(tg_chat, &key.render(locale)).await {
             tracing::warn!(bot, "cannot write to Telegram: {e}");
         }
     };
 
-    if let Some(code) = command(text, "start", &link.username) {
+    if let Some(code) = command(text, "start", &link.username).filter(|_| !group) {
         let asked = Locale::from_accept_language(m.pointer("/from/language_code").and_then(Value::as_str).unwrap_or(""));
         let valid = !code.is_empty()
             && link.pair_code.as_deref().is_some_and(|c| same(c, code))
@@ -686,7 +787,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
             }
         };
         for bot in &bots {
-            start(&app, bot);
+            start_missing(&app, bot);
         }
         let mut feed = match app.hub.subscribe(None).await {
             Ok((_, feed)) => feed,
@@ -749,7 +850,7 @@ async fn on_event(app: &App, msg: &ServerMsg) {
         ServerMsg::Card { card, .. } if card.state == CardState::Shown => {
             let Some(words) = card.spec.summary() else { return };
             if let Some(link) = link_of(app, &card.chat).await
-                && let Err(e) = Client::new(app, &link.token).say(link.tg_chat.unwrap_or_default(), &words).await
+                && let Err(e) = link.client(app).say(link.tg_chat.unwrap_or_default(), &words).await
             {
                 tracing::warn!(bot = link.bot, "cannot show Telegram a card: {e}");
             }
@@ -762,7 +863,7 @@ async fn on_event(app: &App, msg: &ServerMsg) {
                 if let Some(detail) = detail {
                     words = format!("{words}\n\n```\n{detail}\n```");
                 }
-                let client = Client::new(app, &link.token);
+                let client = link.client(app);
                 if let Err(e) = client.ask(link.tg_chat.unwrap_or_default(), &words, rows).await {
                     tracing::warn!(bot = link.bot, "cannot ask on Telegram: {e}");
                 }
@@ -777,7 +878,7 @@ async fn on_event(app: &App, msg: &ServerMsg) {
             if let Some(link) = link_of(app, &card.chat).await {
                 let bot = app.hub.bot(&card.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default();
                 let words = Text::with(if crate::cards::is_secret(card) { Key::ChatAppCardSecret } else { Key::TelegramCardWaiting }, [("bot", bot), ("question", question)]).render(link.locale());
-                let client = Client::new(app, &link.token);
+                let client = link.client(app);
                 if let Err(e) = client.say(link.tg_chat.unwrap_or_default(), &words).await {
                     tracing::warn!(bot = link.bot, "cannot tell Telegram of a card: {e}");
                 }
@@ -845,7 +946,7 @@ async fn chosen(app: &Arc<App>, bot: &str, client: &Client, pressed: &Value) -> 
 
 /// Sends the "typing" sign to the link's chat until the turn's answer comes (or a while passes).
 fn typing(app: &App, link: &Link, chat: &str) {
-    let client = Client::new(app, &link.token);
+    let client = link.client(app);
     let tg_chat = link.tg_chat.unwrap_or_default();
     let task = tokio::spawn(async move {
         let until = tokio::time::Instant::now() + TYPING_FOR;
@@ -879,7 +980,7 @@ async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
         let why = Text::with(Key::TelegramFailed, [("why", m.error.clone().unwrap_or_default())]).render(link.locale());
         text = if text.is_empty() { why } else { format!("{text}\n\n{why}") };
     }
-    let client = Client::new(app, &link.token);
+    let client = link.client(app);
     let tg_chat = link.tg_chat.unwrap_or_default();
     if !text.is_empty() && let Err(e) = client.say(tg_chat, &text).await {
         // Not marked sent: the next answer, or the next round of retries, sends it first.
@@ -961,6 +1062,20 @@ mod tests {
         assert_eq!(command("/new@otherbot", "new", "leafbot"), None);
         assert_eq!(command("/newer", "new", "leafbot"), None);
         assert_eq!(command("start", "start", "leafbot"), None);
+    }
+
+    #[test]
+    fn group_words_count_only_when_they_speak_to_the_bot() {
+        let plain = json!({});
+        assert_eq!(addressed(&plain, "@Leaf_Bot what time is it", "leaf_bot").as_deref(), Some("what time is it"));
+        assert_eq!(addressed(&plain, "hey @leaf_bot, look", "leaf_bot").as_deref(), Some("hey , look"));
+        assert_eq!(addressed(&plain, "/new@leaf_bot", "leaf_bot").as_deref(), Some("/new@leaf_bot"));
+        assert_eq!(addressed(&plain, "lunch?", "leaf_bot"), None);
+        assert_eq!(addressed(&plain, "@leaf_botter hi", "leaf_bot"), None, "another bot whose name begins the same");
+        let answering = json!({ "reply_to_message": { "from": { "username": "LEAF_BOT" } } });
+        assert_eq!(addressed(&answering, "yes", "leaf_bot").as_deref(), Some("yes"));
+        let other = json!({ "reply_to_message": { "from": { "username": "someone" } } });
+        assert_eq!(addressed(&other, "yes", "leaf_bot"), None);
     }
 
     #[test]

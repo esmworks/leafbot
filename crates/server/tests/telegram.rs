@@ -420,3 +420,51 @@ async fn a_step_waiting_for_approval_is_asked_with_buttons_and_a_press_answers_i
     assert!(last["text"].as_str().unwrap().contains("cevaplandı") || last["text"].as_str().unwrap().contains("answered"), "{last}");
     s.shutdown().await;
 }
+
+fn group_message(update: i64, id: i64, from: i64, text: &str, extra: Value) -> Value {
+    let mut m = json!({
+        "message_id": id,
+        "chat": { "id": GROUP, "type": "supergroup", "is_forum": true },
+        "from": { "id": from, "first_name": "Ada", "language_code": "tr" },
+        "text": text,
+    });
+    for (k, v) in extra.as_object().unwrap() {
+        m[k] = v.clone();
+    }
+    json!({ "update_id": update, "message": m })
+}
+
+const GROUP: i64 = -100_900;
+
+#[tokio::test]
+async fn in_a_group_the_bot_answers_the_paired_account_when_spoken_to_and_writes_back_where_it_was_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, fake) = paired(&s).await;
+    let calls_to_group = |fake: &Shared| fake.lock().unwrap().calls.iter().filter(|(m, b)| m == "sendMessage" && b["chat_id"] == GROUP).count();
+
+    // Words not for the bot, and someone else naming it, are not read.
+    fake.lock().unwrap().updates.push(group_message(60, 60, ME, "lunch at noon?", json!({})));
+    fake.lock().unwrap().updates.push(group_message(61, 61, 999, "@leaf_test_bot say \"stranger\"", json!({})));
+    // The paired account names the bot in a forum topic: the answer goes to that topic, as a reply to its message.
+    fake.lock().unwrap().updates.push(group_message(62, 62, ME, "@leaf_test_bot say \"in the topic\"", json!({ "message_thread_id": 7, "is_topic_message": true })));
+    until_said(&fake, GROUP, "in the topic").await;
+    let sent = fake.lock().unwrap().calls.iter().rev().find(|(m, b)| m == "sendMessage" && b["chat_id"] == GROUP).unwrap().1.clone();
+    assert_eq!(sent["message_thread_id"], 7);
+    assert_eq!(sent["reply_parameters"]["message_id"], 62);
+    assert!(said(&fake, GROUP).iter().all(|w| !w.contains("stranger") && !w.contains("lunch")), "{:?}", said(&fake, GROUP));
+
+    // Answering the bot's message is speaking to it too.
+    let reply = json!({ "reply_to_message": { "message_id": 1, "from": { "id": 42, "is_bot": true, "username": "leaf_test_bot" } } });
+    fake.lock().unwrap().updates.push(group_message(63, 63, ME, "say \"answered\"", reply));
+    until_said(&fake, GROUP, "answered").await;
+
+    // Back in the private chat, the answers come back there, with no topic or reply.
+    let before = calls_to_group(&fake);
+    fake.lock().unwrap().updates.push(message(64, 64, ME, MY_CHAT, "say \"private again\""));
+    until_said(&fake, MY_CHAT, "private again").await;
+    let sent = fake.lock().unwrap().calls.iter().rev().find(|(m, b)| m == "sendMessage" && b["chat_id"] == MY_CHAT).unwrap().1.clone();
+    assert!(sent.get("message_thread_id").is_none() && sent.get("reply_parameters").is_none(), "{sent}");
+    assert_eq!(calls_to_group(&fake), before);
+    s.shutdown().await;
+}
