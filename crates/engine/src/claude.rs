@@ -551,7 +551,7 @@ pub struct Parser {
     spent: std::collections::HashMap<String, ModelUsage>,
     /// The title each sub-agent call of this turn was given, by the call's id, so its row can show what the
     /// sub-agent does now and go back to its own title when the call ends.
-    agents: std::collections::HashMap<String, String>,
+    agents: std::collections::HashMap<String, (String, u32)>,
 }
 
 impl Parser {
@@ -582,7 +582,7 @@ impl Parser {
                 let mut out = vec![];
                 for o in &ended {
                     if let Output::Event(Event::ToolEnded { id, .. }) = o
-                        && let Some(title) = self.agents.remove(id)
+                        && let Some((title, _)) = self.agents.remove(id)
                     {
                         out.push(Output::Event(Event::ToolTitled { id: id.clone(), title }));
                     }
@@ -599,16 +599,17 @@ impl Parser {
                 if top_level {
                     let titles = tool_titles(&v);
                     for (id, title) in agent_calls(&v, &titles) {
-                        self.agents.insert(id, title);
+                        self.agents.insert(id, (title, 0));
                     }
                     out.extend(titles);
                     out.extend(skill_loads(&v));
                 } else if let Some(parent) = v.get("parent_tool_use_id").and_then(Value::as_str)
-                    && let Some(own) = self.agents.get(parent)
                     && let Some(step) = agent_step(&v)
+                    && let Some((own, steps)) = self.agents.get_mut(parent)
                 {
-                    // The sub-agent works out of sight; its call's row says what it does now.
-                    out.push(Output::Event(Event::ToolTitled { id: parent.to_owned(), title: format!("{own} · {step}") }));
+                    // The sub-agent works out of sight; its call's row says how far it is and what it does now.
+                    *steps += 1;
+                    out.push(Output::Event(Event::ToolTitled { id: parent.to_owned(), title: format!("{own} · {steps}. {step}") }));
                 }
                 out
             }
@@ -1325,9 +1326,9 @@ mod tests {
         assert_eq!(titles(parser.feed(&called)), [("t1".to_owned(), "Look for the config".to_owned())]);
         let step = |id: &str, call: Value| line(json!({ "type": "assistant", "parent_tool_use_id": "t1", "message": { "id": id, "content": [call] } }));
         let read = step("m2", json!({ "type": "tool_use", "id": "s1", "name": "Read", "input": { "file_path": "/w/app/config.toml" } }));
-        assert_eq!(titles(parser.feed(&read)), [("t1".to_owned(), "Look for the config · Read config.toml".to_owned())]);
+        assert_eq!(titles(parser.feed(&read)), [("t1".to_owned(), "Look for the config · 1. Read config.toml".to_owned())]);
         let ran = step("m3", json!({ "type": "tool_use", "id": "s2", "name": "Bash", "input": { "command": "ls", "description": "Listing the folder" } }));
-        assert_eq!(titles(parser.feed(&ran)), [("t1".to_owned(), "Look for the config · Listing the folder".to_owned())]);
+        assert_eq!(titles(parser.feed(&ran)), [("t1".to_owned(), "Look for the config · 2. Listing the folder".to_owned())]);
         // Words of the sub-agent, with no call, change nothing; nor does a step of a call not known.
         let said = line(json!({ "type": "assistant", "parent_tool_use_id": "t1", "message": { "id": "m4", "content": [{ "type": "text", "text": "Found it." }] } }));
         assert!(titles(parser.feed(&said)).is_empty());
