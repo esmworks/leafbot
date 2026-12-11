@@ -1212,6 +1212,20 @@ public struct ScheduleCron: Codable, Sendable, Equatable {
     }
 }
 
+public struct ScheduleOnce: Codable, Sendable, Equatable {
+    public var at: String
+
+    public init(at: String) {
+        self.at = at
+    }
+}
+
+public struct ScheduleManual: Codable, Sendable, Equatable {
+
+    public init() {
+    }
+}
+
 /// When a routine runs, read in the routine's time zone. Times are `HH:MM`; days are 0 (Sunday) to 6.
 public enum Schedule: Codable, Sendable, Equatable {
     /// Every hour at this minute.
@@ -1226,6 +1240,10 @@ public enum Schedule: Codable, Sendable, Equatable {
     case interval(ScheduleInterval)
     /// A five-field cron expression (`0 9 * * 1-5`).
     case cron(ScheduleCron)
+    /// Once, at this date and time (`2027-01-31T09:00`); it does not run again.
+    case once(ScheduleOnce)
+    /// Never on its own: only when started by hand, by its address or by what starts it (a mail, a message).
+    case manual(ScheduleManual)
     /// A `type` this app does not know yet.
     case unknown(String)
 
@@ -1241,6 +1259,8 @@ public enum Schedule: Codable, Sendable, Equatable {
         case "monthly": self = .monthly(try ScheduleMonthly(from: decoder))
         case "interval": self = .interval(try ScheduleInterval(from: decoder))
         case "cron": self = .cron(try ScheduleCron(from: decoder))
+        case "once": self = .once(try ScheduleOnce(from: decoder))
+        case "manual": self = .manual(try ScheduleManual(from: decoder))
         default: self = .unknown(tag)
         }
     }
@@ -1255,6 +1275,8 @@ public enum Schedule: Codable, Sendable, Equatable {
         case .monthly(let v): try c.encode("monthly", forKey: .tag); try v.encode(to: encoder)
         case .interval(let v): try c.encode("interval", forKey: .tag); try v.encode(to: encoder)
         case .cron(let v): try c.encode("cron", forKey: .tag); try v.encode(to: encoder)
+        case .once(let v): try c.encode("once", forKey: .tag); try v.encode(to: encoder)
+        case .manual(let v): try c.encode("manual", forKey: .tag); try v.encode(to: encoder)
         case .unknown(let t): try c.encode(t, forKey: .tag)
         }
     }

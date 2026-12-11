@@ -2022,6 +2022,10 @@ pub enum Schedule {
     Interval { minutes: u32 },
     /// A five-field cron expression (`0 9 * * 1-5`).
     Cron { expr: String },
+    /// Once, at this date and time (`2027-01-31T09:00`); it does not run again.
+    Once { at: String },
+    /// Never on its own: only when started by hand, by its address or by what starts it (a mail, a message).
+    Manual {},
     /// A kind this version does not know (one brought over from elsewhere, or from a newer server). It never runs.
     #[serde(other)]
     #[schemars(skip)]

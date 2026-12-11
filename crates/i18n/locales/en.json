@@ -84,6 +84,8 @@
   "run_started": "That run started already.",
   "run_still_going": "The previous run is still going.",
   "schedule_unknown": "This kind of schedule cannot run on this server.",
+  "not_date_time": "{at} is not a date and time like 2027-01-31T09:00.",
+  "once_passed": "{at} has passed; choose a time still to come.",
   "share_kind": "A bot is shared to talk with or to edit.",
   "shared_to_talk": "The bot is shared with you to talk with, not to change.",
   "skill_body": "A skill's instructions are 1 to 100000 characters.",

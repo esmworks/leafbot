@@ -1,6 +1,8 @@
 {
   "panels_add": "Add",
   "panels_cron": "cron {{expr}}",
+  "panels_once": "once, {{at}}",
+  "panels_manual": "only when started",
   "panels_daily": "every day at {{time}}",
   "panels_engine_moved": "The bot now works with {{model}}; the next message opens a new session.",
   "panels_essential_budget": "Always in mind: {{used}} / {{budget}} bytes. The bot finds the others when it searches.",

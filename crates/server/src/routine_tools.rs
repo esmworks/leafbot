@@ -21,7 +21,9 @@ fn schedule_schema() -> Value {
         "description": "One of: {\"type\":\"daily\",\"time\":\"09:00\"}, {\"type\":\"weekdays\",\"time\":\"09:00\"}, \
                         {\"type\":\"weekly\",\"days\":[1,4],\"time\":\"18:30\"} (0 is Sunday), \
                         {\"type\":\"monthly\",\"day\":1,\"time\":\"08:00\"}, {\"type\":\"hourly\",\"minute\":15}, \
-                        {\"type\":\"interval\",\"minutes\":30} (5 at least), {\"type\":\"cron\",\"expr\":\"0 9 * * 1-5\"}."
+                        {\"type\":\"interval\",\"minutes\":30} (5 at least), {\"type\":\"cron\",\"expr\":\"0 9 * * 1-5\"}, \
+                        {\"type\":\"once\",\"at\":\"2027-01-31T09:00\"} (one run at that time), \
+                        {\"type\":\"manual\"} (no time: it runs only when started, by its address or by what starts it)."
     })
 }
 

@@ -92,7 +92,7 @@ pub struct Editing {
 }
 
 /// The schedules the server runs, in the order the menu lists them.
-fn kinds() -> [&'static str; 7] {
+fn kinds() -> [&'static str; 9] {
     [
         t!("routine_kind_daily"),
         t!("routine_kind_weekdays"),
@@ -101,7 +101,25 @@ fn kinds() -> [&'static str; 7] {
         t!("routine_kind_hourly"),
         t!("routine_kind_interval"),
         t!("routine_kind_cron"),
+        t!("routine_kind_once"),
+        t!("routine_kind_manual"),
     ]
+}
+
+/// A date and time written `YYYY-MM-DD HH:MM` (or with a `T`), as the server keeps it: `YYYY-MM-DDTHH:MM`.
+fn once_at(text: &str) -> Option<String> {
+    let (date, time) = text.trim().split_once([' ', 'T'])?;
+    let parts: Vec<&str> = date.split('-').collect();
+    let [y, m, d] = parts.as_slice() else { return None };
+    let ok_date = y.len() == 4
+        && y.parse::<u16>().is_ok()
+        && m.len() == 2
+        && m.parse::<u8>().is_ok_and(|m| (1..=12).contains(&m))
+        && d.len() == 2
+        && d.parse::<u8>().is_ok_and(|d| (1..=31).contains(&d));
+    let (h, min) = time.trim().split_once(':')?;
+    let ok_time = h.len() == 2 && min.len() == 2 && h.parse::<u8>().is_ok_and(|h| h < 24) && min.parse::<u8>().is_ok_and(|m| m < 60);
+    (ok_date && ok_time).then(|| format!("{date}T{}", time.trim()))
 }
 
 /// Monday first, as a week is read here; the number is cron's (0 is Sunday), as the server keeps it.
@@ -132,6 +150,8 @@ pub struct RoutinePage {
     pub every: TextEdit,
     pub expr: TextEdit,
     pub month_day: TextEdit,
+    /// A one-time run's date and time, `YYYY-MM-DD HH:MM`.
+    pub once_at: TextEdit,
     pub days: Vec<u8>,
     pub kind_open: bool,
     pub runs: Option<Vec<RoutineRun>>,
@@ -213,6 +233,11 @@ impl RoutinePage {
                 f.expr = TextEdit::new(expr);
                 Some(6)
             }
+            Schedule::Once { at } => {
+                f.once_at = TextEdit::new(at.replace('T', " "));
+                Some(7)
+            }
+            Schedule::Manual {} => Some(8),
             Schedule::Unknown => None,
         };
         f.steps = r.steps.clone();
@@ -258,6 +283,8 @@ impl RoutinePage {
             5 => Schedule::Interval {
                 minutes: number(&self.every, 5..=7 * 24 * 60, t!("routine_interval_range"))?,
             },
+            7 => Schedule::Once { at: once_at(&self.once_at.text).ok_or_else(|| t!("routine_once_format").to_owned())? },
+            8 => Schedule::Manual {},
             _ => {
                 let expr = self.expr.text.split_whitespace().collect::<Vec<_>>().join(" ");
                 if expr.split(' ').count() != 5 {
@@ -1398,6 +1425,14 @@ fn when(s: &Host, p: &Pal, popups: &mut Vec<El>) -> El {
                         &mut s.routine_page.every
                     })),
             ],
+            Some(7) => vec![
+                labelled(p, "routine-once-at", t!("routine_once_at"), Some(t!("routine_once_hint")))
+                    .w(280.0)
+                    .child(input(p, "routine-once-at", t!("routine_once_at"), "2027-01-31 09:00", &f.once_at, false, |s| {
+                        &mut s.routine_page.once_at
+                    })),
+            ],
+            Some(8) => vec![panels::faint(p, t!("routine_manual_note"))],
             Some(_) => vec![
                 labelled(
                     p,
@@ -1546,6 +1581,8 @@ mod tests {
         for schedule in [
             Schedule::Weekly { days: vec![0, 3], time: "07:30".into() },
             Schedule::Cron { expr: "0 9 * * 1-5".into() },
+            Schedule::Once { at: "2027-01-31T09:00".into() },
+            Schedule::Manual {},
             Schedule::Unknown,
         ] {
             let page = RoutinePage::of(&routine(schedule), Screen::Chat);
@@ -1563,5 +1600,19 @@ mod tests {
         assert_eq!(page.change().unwrap().schedule, Some(Schedule::Weekly { days: vec![0, 1], time: "09:00".into() }));
         page.time = TextEdit::new("9:00");
         assert!(page.change().is_err());
+    }
+
+    #[test]
+    fn a_one_time_run_is_written_with_a_space_and_sent_as_the_server_keeps_it() {
+        let mut page = RoutinePage::of(&routine(Schedule::Daily { time: "09:00".into() }), Screen::Chat);
+        page.kind = Some(7);
+        page.once_at = TextEdit::new(" 2027-01-31 09:00 ");
+        assert_eq!(page.change().unwrap().schedule, Some(Schedule::Once { at: "2027-01-31T09:00".into() }));
+        for wrong in ["31.01.2027 09:00", "2027-1-31 09:00", "2027-01-31 9:00", "2027-13-01 09:00"] {
+            page.once_at = TextEdit::new(wrong);
+            assert!(page.change().is_err(), "{wrong}");
+        }
+        page.kind = Some(8);
+        assert_eq!(page.change().unwrap().schedule, Some(Schedule::Manual {}));
     }
 }

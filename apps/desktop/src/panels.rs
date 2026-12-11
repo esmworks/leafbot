@@ -946,6 +946,8 @@ pub(crate) fn schedule_words(schedule: &protocol::Schedule) -> String {
         Monthly { day, time } => t!("panels_monthly", day = day, time = time),
         Interval { minutes } => plural!("panels_interval", *minutes),
         Cron { expr } => t!("panels_cron", expr = expr),
+        Once { at } => t!("panels_once", at = at.replace('T', " ")),
+        Manual {} => t!("panels_manual").into(),
         _ => t!("panels_unknown_schedule").into(),
     }
 }

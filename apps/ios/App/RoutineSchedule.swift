@@ -26,7 +26,8 @@ struct ScheduleDraft: Equatable {
         case .monthly(let s): kind = .monthly; day = Int(s.day); time = s.time
         case .interval(let s): kind = .interval; minutes = String(s.minutes)
         case .cron(let s): kind = .cron; expr = s.expr
-        case .unknown: kind = nil
+        // Written in the desktop app or by the bot; kept as it is here.
+        case .once, .manual, .unknown: kind = nil
         }
     }
 

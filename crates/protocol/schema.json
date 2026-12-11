@@ -1865,6 +1865,36 @@
             "expr"
           ],
           "description": "A five-field cron expression (`0 9 * * 1-5`)."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "once"
+            }
+          },
+          "required": [
+            "type",
+            "at"
+          ],
+          "description": "Once, at this date and time (`2027-01-31T09:00`); it does not run again."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "manual"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "Never on its own: only when started by hand, by its address or by what starts it (a mail, a message)."
         }
       ],
       "description": "When a routine runs, read in the routine's time zone. Times are `HH:MM`; days are 0 (Sunday) to 6."

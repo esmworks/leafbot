@@ -44,6 +44,8 @@ pub fn check(s: &Schedule) -> Result<(), Text> {
         }
         Schedule::Interval { .. } => Ok(()),
         Schedule::Unknown => Err(Key::ScheduleUnknown.into()),
+        Schedule::Manual {} => Ok(()),
+        Schedule::Once { at } => once_at(at).map(|_| ()),
         Schedule::Cron { expr } => {
             let cron = Cron::parse(expr)
                 .ok_or_else(|| Text::with(Key::NotCron, [("expr", expr.clone())]))?;
@@ -80,6 +82,8 @@ pub fn describe(s: &Schedule) -> String {
         Schedule::Monthly { day, time } => format!("on day {day} of each month at {time}"),
         Schedule::Interval { minutes } => format!("every {minutes} minutes"),
         Schedule::Cron { expr } => format!("on the cron schedule {expr}"),
+        Schedule::Once { at } => format!("once, at {}", at.replace('T', " ")),
+        Schedule::Manual {} => "only when started (by hand, by its address or by what starts it)".into(),
         Schedule::Unknown => "on a schedule this server does not know".into(),
     }
 }
@@ -88,6 +92,15 @@ pub fn describe(s: &Schedule) -> String {
 /// it, and a wall time that happens twice when clocks go back runs once. `None` when nothing is due within a year.
 pub fn next_run(s: &Schedule, tz: &TimeZone, after: i64, last: Option<i64>) -> Option<i64> {
     let start = (after.div_euclid(MINUTE) + 1) * MINUTE;
+    match s {
+        Schedule::Manual {} => return None,
+        // Once it has run at its time, never again; a time gone by is not run late.
+        Schedule::Once { .. } => {
+            let at = once_ms(s, tz)?;
+            return (at >= start && last.is_none_or(|l| l < at)).then_some(at);
+        }
+        _ => {}
+    }
     if let Schedule::Interval { minutes } = s {
         let step = i64::from(*minutes) * MINUTE;
         let Some(last) = last else {
@@ -104,6 +117,17 @@ pub fn next_run(s: &Schedule, tz: &TimeZone, after: i64, last: Option<i64>) -> O
         other => Cron::of(other)?,
     };
     cron.next(tz, start, last.and_then(|l| wall(l, tz)))
+}
+
+/// When a one-time run is due, in Unix ms; none for another kind.
+pub fn once_ms(s: &Schedule, tz: &TimeZone) -> Option<i64> {
+    let Schedule::Once { at } = s else { return None };
+    Some(tz.to_ambiguous_timestamp(once_at(at).ok()?).compatible().ok()?.as_millisecond())
+}
+
+/// A one-time run's wall time, `YYYY-MM-DDTHH:MM`.
+fn once_at(at: &str) -> Result<DateTime, Text> {
+    at.trim().parse::<DateTime>().map_err(|_| Text::with(Key::NotDateTime, [("at", at.to_owned())]))
 }
 
 /// Whether `set` has `i` on; an index past the set is off.
@@ -241,7 +265,7 @@ impl Cron {
                 let (h, m) = at(time)?;
                 format!("{m} {h} {day} * *")
             }
-            Schedule::Interval { .. } | Schedule::Cron { .. } | Schedule::Unknown => return None,
+            Schedule::Interval { .. } | Schedule::Cron { .. } | Schedule::Once { .. } | Schedule::Manual {} | Schedule::Unknown => return None,
         };
         Cron::parse(&expr)
     }
@@ -405,6 +429,23 @@ mod tests {
             next(&daily("09:00"), tz, "2027-10-31T08:00"),
             "2027-10-31 09:00 Sun"
         );
+    }
+
+    #[test]
+    fn a_one_time_run_comes_once_at_its_time_and_a_manual_one_never() {
+        let tz = "Europe/Istanbul";
+        let ist = time_zone(tz).unwrap();
+        let once = Schedule::Once { at: "2027-01-31T09:00".into() };
+        let at_nine = at(tz, "2027-01-31T09:00");
+        assert_eq!(next_run(&once, &ist, at(tz, "2027-01-30T12:00"), None), Some(at_nine));
+        assert_eq!(next_run(&once, &ist, at_nine, Some(at_nine)), None);
+        // One that ran before, set for a new time, runs at it.
+        assert_eq!(next_run(&once, &ist, at(tz, "2027-01-30T12:00"), Some(at(tz, "2027-01-01T09:00"))), Some(at_nine));
+        assert_eq!(next_run(&once, &ist, at(tz, "2027-02-01T00:00"), None), None);
+        assert!(check(&once).is_ok());
+        assert!(check(&Schedule::Once { at: "31.01.2027 09:00".into() }).is_err());
+        assert_eq!(next_run(&Schedule::Manual {}, &ist, at_nine, None), None);
+        assert!(check(&Schedule::Manual {}).is_ok());
     }
 
     #[test]

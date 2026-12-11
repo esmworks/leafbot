@@ -418,7 +418,15 @@ pub(crate) fn checked_look_on(engine: &str, bot: &str, settings: &RoutineSetting
 fn plan(s: &Schedule, timezone: &str, last: Option<i64>, ends_on: Option<&str>) -> Result<Option<i64>, Error> {
     schedule::check(s).map_err(Error::Refused)?;
     let tz = schedule::time_zone(timezone).map_err(Error::Refused)?;
-    Ok(next_within(s, &tz, now_ms(), last, ends_on))
+    let next = next_within(s, &tz, now_ms(), last, ends_on);
+    // A one-time run set for a time gone by would never run: it is refused, not kept silently.
+    if let Schedule::Once { at } = s
+        && next.is_none()
+        && schedule::once_ms(s, &tz).is_some_and(|due| due <= now_ms() && last.is_none_or(|l| l < due))
+    {
+        return Err(Error::Refused(Text::with(Key::OncePassed, [("at", at.clone())])));
+    }
+    Ok(next)
 }
 
 /// The next run after `after`, none once it would fall after the routine's last day.

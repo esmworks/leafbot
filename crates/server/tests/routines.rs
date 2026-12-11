@@ -1096,3 +1096,46 @@ async fn a_routine_that_fails_ten_times_in_a_row_turns_itself_off_and_says_so_in
     assert_eq!(marks.len(), 1, "{marks:?}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_routine_runs_once_at_its_time_or_only_when_started() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let path = format!("/api/bots/{bot}/routines");
+    let make = |schedule: Value| json!({ "name": "Bir kez", "prompt": "say \"bitti\"", "schedule": schedule, "timezone": "UTC" }).to_string();
+
+    let (status, body) = s.http("POST", &path, Some(&make(json!({ "type": "once", "at": "2020-01-01T09:00" }))), &[]).await;
+    assert!(status == 400 && body.contains("has passed"), "{status} {body}");
+    let (status, body) = s.http("POST", &path, Some(&make(json!({ "type": "once", "at": "next friday" }))), &[]).await;
+    assert!(status == 400 && body.contains("not a date and time"), "{status} {body}");
+
+    // Moved earlier, as a run started before its time, it runs then and still at its time (after which it never
+    // runs again; see `schedule`).
+    let (status, body) = s.http("POST", &path, Some(&make(json!({ "type": "once", "at": "2099-01-01T09:00" }))), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let once: Routine = serde_json::from_str(&body).unwrap();
+    assert!(once.next_run_at.is_some());
+    set_next(dir.path(), &once.id, server::now_ms() - 1_000).await;
+    let mut ran = None;
+    for _ in 0..500 {
+        let r = routine(&s, &once.id).await;
+        if r.last_run_at.is_some() {
+            ran = Some(r);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let ran = ran.expect("the one-time run came");
+    assert_eq!(ran.next_run_at, once.next_run_at);
+
+    // One that runs only when started has no next run, and is started by hand.
+    let (status, body) = s.http("POST", &path, Some(&make(json!({ "type": "manual" }))), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let manual: Routine = serde_json::from_str(&body).unwrap();
+    assert!(manual.enabled && manual.next_run_at.is_none());
+    let (status, body) = s.http("POST", &format!("/api/routines/{}/run", manual.id), None, &[]).await;
+    assert_eq!(status, 200, "{body}");
+    s.shutdown().await;
+}

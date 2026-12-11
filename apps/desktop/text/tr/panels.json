@@ -1,6 +1,8 @@
 {
   "panels_add": "Ekle",
   "panels_cron": "cron {{expr}}",
+  "panels_once": "bir kez, {{at}}",
+  "panels_manual": "yalnız başlatılınca",
   "panels_daily": "her gün {{time}}",
   "panels_engine_moved": "Bot artık {{model}} ile çalışıyor; sonraki mesaj yeni bir oturum açar.",
   "panels_essential_budget": "Hep bağlamda olanlar: {{used}} / {{budget}} bayt. Diğerlerini bot ararken bulur.",
