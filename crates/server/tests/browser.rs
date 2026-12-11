@@ -737,10 +737,10 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
 
     // Several steps go in one call, and only the page after the last comes back; the first that fails stops it.
     call(&s, &key, "browser_open", json!({ "url": format!("{base}/words") })).await;
-    let (failed, after) = call(&s, &key, "browser_steps", json!({ "steps": [
+    let (failed, after) = call(&s, &key, "browser_steps", json!({ "actions": [
         { "tool": "click", "args": { "target": "Save draft" } }, { "tool": "click", "args": { "target": "Save" } } ] })).await;
     assert!(!failed && after.starts_with("All 2 steps were taken") && after.contains("Pressed save"), "{after}");
-    let (failed, stopped) = call(&s, &key, "browser_steps", json!({ "steps": [
+    let (failed, stopped) = call(&s, &key, "browser_steps", json!({ "actions": [
         { "tool": "click", "args": { "target": "Save" } }, { "tool": "click", "args": { "target": "Nowhere" } } ] })).await;
     assert!(failed && stopped.contains("Step 2 (click) failed") && stopped.contains("Step 1 was taken"), "{stopped}");
 

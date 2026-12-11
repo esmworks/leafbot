@@ -104,7 +104,7 @@ pub fn tools(local: bool) -> Vec<Tool> {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "steps": {
+                    "actions": {
                         "type": "array",
                         "maxItems": 20,
                         "items": {
@@ -117,7 +117,7 @@ pub fn tools(local: bool) -> Vec<Tool> {
                         }
                     }
                 },
-                "required": ["steps"]
+                "required": ["actions"]
             }),
         },
         Tool {
@@ -359,7 +359,7 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
         }
         "browser_screenshot" => screenshot(app, caller).await.map(|(said, _)| said),
         "browser_steps" => {
-            let steps = args.get("steps").and_then(Value::as_array).context("steps is needed")?;
+            let steps = args.get("actions").and_then(Value::as_array).context("actions is needed")?;
             anyhow::ensure!(!steps.is_empty() && steps.len() <= 20, "Give between 1 and 20 steps.");
             let mut last = String::new();
             for (i, step) in steps.iter().enumerate() {
