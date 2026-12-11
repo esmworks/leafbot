@@ -83,11 +83,34 @@ impl Api {
 
     /// Sends a file for a later message (`send_with_files`).
     pub async fn upload(&self, name: &str, mime: &str, bytes: Vec<u8>) -> anyhow::Result<protocol::FileInfo> {
-        let name: String = name
-            .bytes()
-            .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
-            .collect();
-        let req = self.http.post(self.url(&format!("/api/files?name={name}"))).header(reqwest::header::CONTENT_TYPE, mime).body(bytes);
+        let req = self.http.post(self.url(&format!("/api/files?name={}", query_name(name)))).header(reqwest::header::CONTENT_TYPE, mime).body(bytes);
+        self.call(req).await
+    }
+
+    /// [`Self::upload`], telling `progress` the bytes handed over so far and the whole, so a client can show how far
+    /// a large file is.
+    pub async fn upload_with_progress(
+        &self,
+        name: &str,
+        mime: &str,
+        bytes: Vec<u8>,
+        progress: impl Fn(u64, u64) + Send + Sync + 'static,
+    ) -> anyhow::Result<protocol::FileInfo> {
+        const CHUNK: usize = 256 * 1024;
+        let total = bytes.len() as u64;
+        let chunks: Vec<Vec<u8>> = bytes.chunks(CHUNK).map(<[u8]>::to_vec).collect();
+        let mut sent = 0u64;
+        let stream = futures_util::stream::iter(chunks.into_iter().map(move |c| {
+            sent += c.len() as u64;
+            progress(sent, total);
+            Ok::<_, std::io::Error>(c)
+        }));
+        let req = self
+            .http
+            .post(self.url(&format!("/api/files?name={}", query_name(name))))
+            .header(reqwest::header::CONTENT_TYPE, mime)
+            .header(reqwest::header::CONTENT_LENGTH, total)
+            .body(reqwest::Body::wrap_stream(stream));
         self.call(req).await
     }
 
@@ -1359,4 +1382,9 @@ async fn connection(
 /// A new nonce for a message.
 pub fn nonce() -> String {
     uuid::Uuid::new_v4().to_string()
+}
+
+/// A file name as it goes in a query string.
+fn query_name(name: &str) -> String {
+    name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }

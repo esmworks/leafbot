@@ -76,6 +76,14 @@ async fn sends_a_message_and_follows_the_answer_into_the_store() {
     assert_eq!((file.name.as_str(), file.size), ("not defteri ü.txt", 5));
     let sent = api.send_with_files(&chat, &client::nonce(), "", vec![file.id.clone()], None).await.unwrap();
     assert!(matches!(sent.message.parts.as_slice(), [protocol::Part::File { id, .. }] if *id == file.id));
+    // A larger file goes in pieces, telling how far it is, and arrives whole.
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let told = seen.clone();
+    let big = vec![7u8; 600 * 1024];
+    let file = api.upload_with_progress("big.bin", "application/octet-stream", big, move |sent, total| told.lock().unwrap().push((sent, total))).await.unwrap();
+    assert_eq!(file.size, 600 * 1024);
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.len() == 3 && seen.last() == Some(&(600 * 1024, 600 * 1024)), "{seen:?}");
     let tr = Api::new(endpoint.clone()).with_language("tr");
     let err = tr.send_with_files(&chat, &client::nonce(), "", vec!["nope".into()], None).await.unwrap_err().to_string();
     assert!(err.contains("Böyle bir dosya yok."), "{err}");

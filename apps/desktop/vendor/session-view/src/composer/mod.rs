@@ -269,6 +269,11 @@ pub trait ComposerHost: TimelineHost {
     }
     /// The upload card's cancel.
     fn composer_cancel_upload(&mut self, _id: &str) {}
+    /// How far an attached file is on its way to the server, in percent; none once it is there (or when the host
+    /// sends files only with the message). Such a file shows as an upload card until then.
+    fn composer_attachment_progress(&self, _file: &Attachment) -> Option<u32> {
+        None
+    }
     fn composer_quote_chips(&self, _p: &Pal) -> Vec<El> {
         Vec::new()
     }

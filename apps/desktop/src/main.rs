@@ -37,6 +37,7 @@
 mod browser_profiles;
 mod table_copy;
 mod outbox;
+mod early_upload;
 mod whats_new;
 mod app_menu;
 mod tray_menu;
@@ -162,6 +163,10 @@ enum Incoming {
     SendFailed { nonce: String, error: String },
     /// The server took the message with this nonce.
     Sent(String),
+    /// An attached file went further on its way (`early_upload`).
+    Uploading,
+    /// An attached file reached the server, or did not.
+    Uploaded { key: u64, name: String, result: Result<String, String> },
     /// A chat this app opened; it is shown.
     Opened(protocol::Chat),
     /// A bot this app made, shown in its chat, and what of the making did not go through.
@@ -383,6 +388,8 @@ struct Host {
     recent_chats: Vec<String>,
     /// Messages on their way, and those that did not go (`outbox`).
     outbox: Vec<outbox::Unsent>,
+    /// Attached files on their way to the server, or there (`early_upload`).
+    uploads: std::collections::HashMap<u64, early_upload::Up>,
     /// The page that makes a group chat or changes who is in one.
     group: group::Form,
     /// The `/` menu's highlighted line, and whether Escape closed it until the text changes.
@@ -569,6 +576,7 @@ impl Host {
             shortcuts_open: false,
             recent_chats: Vec::new(),
             outbox: Vec::new(),
+            uploads: Default::default(),
             group: Default::default(),
             slash_pick: 0,
             slash_closed: false,
@@ -760,7 +768,10 @@ impl Host {
             match read {
                 Ok(bytes) => {
                     let mime = mime_for(path, bytes.get(..4096).unwrap_or(&bytes));
-                    push_unique(&mut self.files, Attachment { mime: mime.into(), name, bytes: bytes.into(), media: None });
+                    let file = Attachment { mime: mime.into(), name, bytes: bytes.into(), media: None };
+                    if push_unique(&mut self.files, file.clone()) {
+                        self.upload_early(&file);
+                    }
                 }
                 Err(e) => self.note_here(t!("main_attach_failed", name = name, why = e)),
             }
@@ -1094,6 +1105,8 @@ impl Host {
                 Incoming::Failed(e) => self.note_here(e),
                 Incoming::SendFailed { nonce, error } => self.send_failed(&nonce, &error),
                 Incoming::Sent(nonce) => self.sent(&nonce),
+                Incoming::Uploading => self.rebuild(),
+                Incoming::Uploaded { key, name, result } => self.uploaded(key, &name, result),
             }
         }
         self.mark_seen();
@@ -1784,6 +1797,11 @@ impl ComposerHost for Host {
         if typed.is_empty() && self.files.is_empty() {
             return;
         }
+        if self.still_uploading() {
+            self.note_here(t!("main_attach_wait").into());
+            self.rebuild();
+            return;
+        }
         self.send(typed);
         self.edit = TextEdit::new("");
         self.edit.focused = true;
@@ -1797,7 +1815,14 @@ impl ComposerHost for Host {
         self.files.retain(|f| session_view::images::identity(f) != identity);
     }
     fn composer_paste_attachment(&mut self, attachment: Attachment) -> bool {
-        session_view::composer::attachments::push_unique(&mut self.files, attachment)
+        let added = session_view::composer::attachments::push_unique(&mut self.files, attachment.clone());
+        if added {
+            self.upload_early(&attachment);
+        }
+        added
+    }
+    fn composer_attachment_progress(&self, file: &Attachment) -> Option<u32> {
+        self.upload_percent(file)
     }
     fn composer_paste_files(&mut self, files: &[PathBuf]) -> bool {
         self.attach(files);

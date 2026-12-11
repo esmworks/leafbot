@@ -69,5 +69,6 @@
   "outbox_retry": "Send again",
   "outbox_edit": "Edit",
   "outbox_remove": "Remove",
-  "outbox_composer_busy": "Send or clear what you are writing first, then edit the message that did not go."
+  "outbox_composer_busy": "Send or clear what you are writing first, then edit the message that did not go.",
+  "main_attach_wait": "Wait a moment: a file is still uploading."
 }

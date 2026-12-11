@@ -139,6 +139,7 @@ pub fn chips<S: ComposerHost>(s: &S, p: &Pal) -> Option<El> {
         let id = identity(f);
         let store = s.media_store();
         let (w, body) = match store.image_sized(f, 160.0).filter(|img| img.error().is_none()) {
+            _ if let Some(percent) = s.composer_attachment_progress(f) => (160.0, upload_card(p, &f.name, percent)),
             Some(img) => {
                 let thumb = el()
                     .key("attachment-thumb")

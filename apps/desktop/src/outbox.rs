@@ -47,13 +47,18 @@ impl Host {
         });
         let (chat, nonce, words, files) = (unsent.chat.clone(), unsent.nonce.clone(), unsent.words.clone(), unsent.files.clone());
         let reply_to = unsent.reply.as_ref().map(|r| r.id.clone());
+        let known = self.uploaded_ids(&files);
         self.outbox.retain(|u| u.nonce != unsent.nonce);
         self.outbox.push(Unsent { error: None, ..unsent });
         let api = self.api.clone();
         self.spawn(async move {
-            // Each file goes up first; the message then names them.
+            // Each file goes up first, unless it went when it was attached; the message then names them.
             let mut ids = Vec::new();
-            for f in files {
+            for (f, known) in files.into_iter().zip(known) {
+                if let Some(id) = known {
+                    ids.push(id);
+                    continue;
+                }
                 match api.upload(&f.name, &f.mime, f.bytes.to_vec()).await {
                     Ok(info) => ids.push(info.id),
                     Err(e) => return Some(Incoming::SendFailed { nonce, error: format!("{}: {e:#}", f.name) }),
