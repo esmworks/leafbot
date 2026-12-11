@@ -320,3 +320,42 @@ async fn a_bot_that_plans_first_is_asked_only_about_its_plan() {
     assert_eq!(status, 400, "{body}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_owners_rules_hold_on_every_bot_before_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = asking(&s).await;
+    let mut feed = s.connect(None).await;
+    let (status, body) = patch_bot(&s, &bot, json!({ "allowRules": ["Bash(git *)"] })).await;
+    assert_eq!(status, 200, "{body}");
+
+    // A person's "never" wins over the bot's allow rule, without a card.
+    let (status, body) = s.http("PUT", "/api/rules", Some(r#"{"block":["Bash( git push )"],"ask":["Bash(git commit *)"],"allow":["WebFetch"]}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let kept: protocol::PersonRules = serde_json::from_str(&body).unwrap();
+    assert_eq!(kept.block, ["Bash(git push)"], "kept as one way of writing it");
+    s.send(&chat, "p1", "run permit Bash \"git push\"").await;
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("never lets it do this (the rule Bash(git push))"), "{said}");
+
+    // A person's "always ask" opens a card the bot's allow rule would have skipped.
+    s.send(&chat, "p2", "run permit Bash \"git commit -m x\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(answer_with(&s, &card, "deny").await.0, 200);
+    bot_message(&mut feed).await;
+
+    // A person's allow lets a step through that the bot's own list does not name.
+    s.send(&chat, "p3", "run permit WebFetch \"https://example.com\"").await;
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("permit: allowed"), "{said}");
+    // The bot's own list is unchanged.
+    assert_eq!(current(&s, &bot).await.allow_rules, ["Bash(git *)"]);
+
+    // A rule that cannot be read is turned away.
+    let (status, _) = s.http("PUT", "/api/rules", Some(r#"{"allow":["Bash(sh -c)"]}"#), &[]).await;
+    assert_eq!(status, 400);
+    let (_, body) = s.http("GET", "/api/rules", None, &[]).await;
+    assert_eq!(serde_json::from_str::<protocol::PersonRules>(&body).unwrap(), kept);
+    s.shutdown().await;
+}

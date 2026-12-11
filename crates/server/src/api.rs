@@ -92,6 +92,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/second-yes", get(crate::second_yes::get_waiting))
         .route("/api/second-yes/{id}", post(crate::second_yes::post_answer))
         .route("/api/mail-relay", get(crate::bot_mail::get_settings).put(crate::bot_mail::put_settings))
+        .route("/api/rules", get(crate::person_rules::get_rules).put(crate::person_rules::put_rules))
         .route("/api/doctor", get(crate::doctor::get_report))
         .route("/api/doctor/repair", post(crate::doctor::post_repair))
         .route("/api/mail-relay/secret", post(crate::bot_mail::post_secret))

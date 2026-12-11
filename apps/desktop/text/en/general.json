@@ -30,5 +30,11 @@
   "general_wallpaper_unsaved": "The background could not be saved: {{error}}",
   "general_zone": "Time zone",
   "general_zone_here": "{{zone}} (this computer)",
-  "general_zone_hint": "Routines and bots keep this time. It is the same for everyone on the server."
+  "general_zone_hint": "Routines and bots keep this time. It is the same for everyone on the server.",
+  "person_rules_allow_hint": "Steps your bots that ask first take without a card, on top of each bot's own list.",
+  "person_rules_allow_title": "Allowed on all your bots",
+  "person_rules_ask_hint": "Steps your bots that ask first always ask about, even when a bot's own list allows them.",
+  "person_rules_ask_title": "Always ask, on all your bots",
+  "person_rules_block_hint": "Steps none of your bots take, refused without a card, before each bot's own lists. Written like a bot's rules, e.g. Bash(git push) or WebFetch.",
+  "person_rules_block_title": "Never, on any of your bots"
 }

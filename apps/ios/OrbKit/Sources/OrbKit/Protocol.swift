@@ -3502,6 +3502,20 @@ public struct DoctorRepair: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET`/`PUT /api/rules`: rules a person writes once for all the bots they own, read before each bot's own lists
+/// and written the same way.
+public struct PersonRules: Codable, Sendable, Equatable {
+    public var allow: [String]?
+    public var ask: [String]?
+    public var block: [String]?
+
+    public init(allow: [String]? = nil, ask: [String]? = nil, block: [String]? = nil) {
+        self.allow = allow
+        self.ask = ask
+        self.block = block
+    }
+}
+
 /// `GET /api/memory` and `PATCH /api/memory`: how the person's bots keep notes, for the person alone.
 public struct MemorySettings: Codable, Sendable, Equatable {
     /// `provider/model` of the embeddings model that lets search find notes by meaning; empty is off. The text of the

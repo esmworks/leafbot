@@ -30,5 +30,11 @@
   "general_wallpaper_unsaved": "Der Hintergrund konnte nicht gespeichert werden: {{error}}",
   "general_zone": "Zeitzone",
   "general_zone_here": "{{zone}} (dieser Computer)",
-  "general_zone_hint": "Routinen und Bots richten sich nach dieser Zeit. Sie gilt für alle auf dem Server."
+  "general_zone_hint": "Routinen und Bots richten sich nach dieser Zeit. Sie gilt für alle auf dem Server.",
+  "person_rules_allow_hint": "Schritte, die deine Bots, die zuerst fragen, ohne Karte ausführen, zusätzlich zur eigenen Liste jedes Bots.",
+  "person_rules_allow_title": "Erlaubt bei allen deinen Bots",
+  "person_rules_ask_hint": "Schritte, bei denen deine Bots, die zuerst fragen, immer fragen, auch wenn die eigene Liste eines Bots sie erlaubt.",
+  "person_rules_ask_title": "Immer fragen, bei allen deinen Bots",
+  "person_rules_block_hint": "Schritte, die keiner deiner Bots ausführt: ohne Karte abgelehnt, vor den eigenen Listen jedes Bots. Geschrieben wie die Regeln eines Bots, z. B. Bash(git push) oder WebFetch.",
+  "person_rules_block_title": "Nie, bei keinem deiner Bots"
 }

@@ -30,5 +30,11 @@
   "general_wallpaper_unsaved": "Nie udało się zapisać tła: {{error}}",
   "general_zone": "Strefa czasowa",
   "general_zone_here": "{{zone}} (ten komputer)",
-  "general_zone_hint": "Rutyny i boty działają według tego czasu. Jest taki sam dla wszystkich na serwerze."
+  "general_zone_hint": "Rutyny i boty działają według tego czasu. Jest taki sam dla wszystkich na serwerze.",
+  "person_rules_allow_hint": "Kroki, które twoje boty pytające najpierw robią bez karty, oprócz własnej listy każdego bota.",
+  "person_rules_allow_title": "Dozwolone we wszystkich twoich botach",
+  "person_rules_ask_hint": "Kroki, o które twoje boty pytające najpierw zawsze pytają, nawet gdy własna lista bota na nie pozwala.",
+  "person_rules_ask_title": "Zawsze pytaj, we wszystkich twoich botach",
+  "person_rules_block_hint": "Kroki, których nie robi żaden z twoich botów: odrzucane bez karty, przed własnymi listami każdego bota. Zapisywane jak reguły bota, np. Bash(git push) lub WebFetch.",
+  "person_rules_block_title": "Nigdy, w żadnym z twoich botów"
 }

@@ -645,7 +645,9 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     if let Some(look) = crate::routine_trials::look_of_chat(app, chat).await? {
         return Ok(look_decide(app, chat, look, secrets, &request).await);
     }
-    let Some((bot_owner, current)) = app.hub.bot(bot).await? else { return Ok(Decision::Deny("The bot is gone.".into())) };
+    let Some((bot_owner, mut current)) = app.hub.bot(bot).await? else { return Ok(Decision::Deny("The bot is gone.".into())) };
+    // The owner's rules for all their bots come first.
+    (current.allow_rules, current.ask_rules, current.block_rules) = crate::person_rules::with_bot(app, &bot_owner, &current).await?;
     // Switched to full access since the agent started: nothing is asked. A bot that plans first is asked only
     // about its plan; once that is approved, its steps go on as with full access.
     let plan = request.tool == engine::claude::PLAN_TOOL;

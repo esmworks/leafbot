@@ -30,5 +30,11 @@
   "general_wallpaper_unsaved": "Không thể lưu hình nền: {{error}}",
   "general_zone": "Múi giờ",
   "general_zone_here": "{{zone}} (máy tính này)",
-  "general_zone_hint": "Các thói quen và bot chạy theo giờ này. Giờ này giống nhau cho mọi người trên máy chủ."
+  "general_zone_hint": "Các thói quen và bot chạy theo giờ này. Giờ này giống nhau cho mọi người trên máy chủ.",
+  "person_rules_allow_hint": "Những bước mà các bot hỏi trước của bạn thực hiện không cần thẻ, ngoài danh sách riêng của từng bot.",
+  "person_rules_allow_title": "Được phép trên mọi bot của bạn",
+  "person_rules_ask_hint": "Những bước mà các bot hỏi trước của bạn luôn hỏi, kể cả khi danh sách riêng của bot cho phép.",
+  "person_rules_ask_title": "Luôn hỏi, trên mọi bot của bạn",
+  "person_rules_block_hint": "Những bước không bot nào của bạn thực hiện: bị từ chối mà không có thẻ, trước danh sách riêng của từng bot. Viết như quy tắc của bot, ví dụ Bash(git push) hoặc WebFetch.",
+  "person_rules_block_title": "Không bao giờ, trên bất kỳ bot nào của bạn"
 }
