@@ -1,29 +1,18 @@
 import Foundation
 
-/// What a chat shows of a bot's turn: its final answer, its cards and its files. Tool calls, thinking and the words
-/// written between them are how the bot worked, so they are folded away and open with one press. The rules match the
+/// What a chat shows of a bot's turn: its words, its cards and its files. Tool calls and thinking are how the bot
+/// worked, so they are folded away and open with one press. The words a bot writes between its tool calls stay, each
+/// in its own bubble: in a long turn they are what the person hears from it before the answer. The rules match the
 /// desktop's (`apps/desktop/src/focus.rs`).
 public enum Focus {
-    /// Which parts stay when the turn is folded. A saved turn that ended with no words after its work (stopped or
-    /// failed mid-step) keeps its last words, so the chat is not left with an empty reply; a running turn does not,
-    /// its step shows on the line under it.
+    /// Which parts stay when the turn is folded.
     public static func kept(_ parts: [Part], running: Bool) -> [Bool] {
-        let from = parts.lastIndex { if case .tool = $0 { true } else if case .thought = $0 { true } else { false } }.map { $0 + 1 }
-        func words(_ p: Part) -> Bool {
-            if case .text(let t) = p { return !t.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            return false
-        }
-        var keep = parts.enumerated().map { i, p -> Bool in
+        parts.map { p in
             switch p {
-            case .card, .file: true
-            case .text: from.map { i >= $0 } ?? true
+            case .card, .file, .text: true
             default: false
             }
         }
-        if !running, !zip(parts, keep).contains(where: { $1 && words($0) }), let last = parts.lastIndex(where: words) {
-            keep[last] = true
-        }
-        return keep
     }
 
     /// Whether folding hides anything worth opening.
@@ -34,7 +23,6 @@ public enum Focus {
             switch p {
             case .tool: return true
             case .thought(let t): return !t.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            case .text(let t): return !t.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             default: return false
             }
         }
