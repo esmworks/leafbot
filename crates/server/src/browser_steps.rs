@@ -46,7 +46,7 @@ pub fn tools() -> Vec<Tool> {
             name: "browser_hover",
             description: "Rest the pointer on an element by its number, for menus, tooltips and row actions that show only \
                           under the pointer. Returns the page afterwards, with new numbers.",
-            input_schema: json!({ "type": "object", "properties": { "n": n.clone() }, "required": ["n"] }),
+            input_schema: json!({ "type": "object", "properties": { "n": n.clone(), "target": crate::browser_tools::target_schema() } }),
         },
         Tool {
             name: "browser_press",

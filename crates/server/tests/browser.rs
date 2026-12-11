@@ -158,6 +158,17 @@ async fn site() -> String {
         .route("/suggest", get(|| async { "kettle" }))
         // A button that opens a window of the site's own, which asks the site something every moment while it is open.
         .route(
+            "/words",
+            get(|| async {
+                Html(
+                    r#"<html><head><title>Words</title></head><body>
+                       <button onclick="document.getElementById('w').textContent = 'Pressed draft'">Save draft</button>
+                       <button onclick="document.getElementById('w').textContent = 'Pressed save'">Save</button>
+                       <p id="w">Pressed none</p></body></html>"#,
+                )
+            }),
+        )
+        .route(
             "/view",
             get(|| async {
                 Html(
@@ -680,6 +691,15 @@ async fn a_bot_reads_types_clicks_goes_back_and_takes_a_picture_and_no_browser_o
     assert!(!failed && pressed.contains("Keys: 3") && pressed.contains("Value: abc"), "{pressed}");
     let (failed, more) = call(&s, &key, "browser_type", json!({ "text": "d" })).await;
     assert!(!failed && more.contains("Value: abcd"), "{more}");
+
+    // An element is found by its words: the one named so exactly, else the one that holds them; never a guess.
+    call(&s, &key, "browser_open", json!({ "url": format!("{base}/words") })).await;
+    let (failed, pressed) = call(&s, &key, "browser_click", json!({ "target": "save" })).await;
+    assert!(!failed && pressed.contains("Pressed save"), "{pressed}");
+    let (failed, pressed) = call(&s, &key, "browser_click", json!({ "target": "draft" })).await;
+    assert!(!failed && pressed.contains("Pressed draft"), "{pressed}");
+    let (failed, many) = call(&s, &key, "browser_click", json!({ "target": "sav" })).await;
+    assert!(failed && many.contains("More than one element") && many.contains("Save draft"), "{many}");
 
     // What the bot noted of a site before is given when it opens the site again.
     let (failed, said) = call(&s, &key, "memory_write", json!({ "text": "On 127.0.0.1 the Save button is at the bottom." })).await;

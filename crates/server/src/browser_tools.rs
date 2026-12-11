@@ -29,6 +29,7 @@ const OPEN_LOCAL: &str = "Open an http or https address in your browser and wait
 /// The browser's tools; `local` is the desktop app's own server (`Config::local`).
 pub fn tools(local: bool) -> Vec<Tool> {
     let n = json!({ "type": "integer", "minimum": 1, "description": "The element's number from the last browser_read or browser_open." });
+    let target = target_schema();
     vec![
         Tool {
             name: "browser_open",
@@ -48,18 +49,18 @@ pub fn tools(local: bool) -> Vec<Tool> {
         },
         Tool {
             name: "browser_click",
-            description: "Click an element of the page by its number, as a person does: a plain click unless you ask for \
-                          the right or middle button, a double click, or keys held (shift, ctrl, alt, meta). Returns \
-                          the page afterwards.",
+            description: "Click an element of the page by its number, or by its words as the last read showed them, as a \
+                          person does: a plain click unless you ask for the right or middle button, a double click, or \
+                          keys held (shift, ctrl, alt, meta). Returns the page afterwards.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "n": n.clone(),
+                    "target": target.clone(),
                     "button": { "type": "string", "enum": ["left", "right", "middle"], "description": "The button (left)." },
                     "double": { "type": "boolean", "description": "Click twice in a row (false)." },
                     "keys": { "type": "array", "items": { "type": "string", "enum": ["shift", "ctrl", "alt", "meta"] }, "description": "Keys held while clicking." }
-                },
-                "required": ["n"]
+                }
             }),
         },
         Tool {
@@ -212,6 +213,20 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
         let skipped = if name == "browser_read" { "" } else { " Your step was not taken, since the page may have changed; here it is as it is now." };
         return Ok(format!("The person had control of your computer and has handed it back.{skipped}\n\n{now}"));
     }
+    // An element named by its words rather than its number is found among those the last read numbered.
+    let resolved;
+    let args = match args.get("target").and_then(Value::as_str).filter(|_| args.get("n").is_none_or(Value::is_null)) {
+        Some(words) if matches!(name, "browser_click" | "browser_hover") => {
+            let n = with_page(app, bot, async |s| by_words(s, words).await).await?;
+            let mut with = args.clone();
+            if let Some(o) = with.as_object_mut() {
+                o.insert("n".into(), json!(n));
+            }
+            resolved = with;
+            &resolved
+        }
+        _ => args,
+    };
     match name {
         "browser_open" => {
             let url = check_url(args["url"].as_str().context("url is needed")?)?;
@@ -468,6 +483,43 @@ async fn site_notes(app: &App, caller: &Caller, site: Option<&str>) -> Option<St
     }
     let lines: Vec<String> = notes.iter().map(|n| format!("- {} (note {})", n.text, n.id)).collect();
     Some(format!("Your notes that name {site}, from earlier visits:\n{}", lines.join("\n")))
+}
+
+/// The words of an element to find it by, for a tool that takes a number.
+pub(crate) fn target_schema() -> Value {
+    json!({ "type": "string", "description": "Instead of n: the element's words (its label, text or field name) as the last read showed them." })
+}
+
+/// The number of the one element the last read numbered whose words are `words`, or that hold them when none is
+/// named so exactly.
+async fn by_words(s: &mut Session, words: &str) -> anyhow::Result<u64> {
+    let quoted = serde_json::to_string(&words.trim().to_lowercase())?;
+    let found = s
+        .eval(&format!(
+            "(() => {{ const all = globalThis.orbNumbered || []; const w = {quoted}; const clean = t => (t || '').replace(/\\s+/g, ' ').trim();
+               const words = e => clean(e.getAttribute('aria-label') || e.innerText || e.value || e.placeholder || e.title || (e.labels && e.labels[0] ? e.labels[0].innerText : ''));
+               const rows = all.map((e, n) => e && e.isConnected ? [n, words(e)] : null).filter(Boolean);
+               const exact = rows.filter(([, t]) => t.toLowerCase() === w); const like = rows.filter(([, t]) => t.toLowerCase().includes(w));
+               return JSON.stringify({{ read: all.length > 0, hits: exact.length ? exact : like }}); }})()"
+        ))
+        .await?;
+    let found: Value = serde_json::from_str(&found)?;
+    let hits: Vec<(u64, String)> = found
+        .get("hits")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|h| Some((h.get(0)?.as_u64()?, h.get(1)?.as_str()?.to_owned())))
+        .collect();
+    match hits.as_slice() {
+        [(n, _)] => Ok(*n),
+        [] if found.get("read") != Some(&Value::Bool(true)) => bail!("Read the page with browser_read first; elements are found among those it numbered."),
+        [] => bail!("No element of the last read has the words {words:?}; call browser_read for the current ones."),
+        many => {
+            let list: Vec<String> = many.iter().take(8).map(|(n, t)| format!("{n} ({})", t.chars().take(60).collect::<String>())).collect();
+            bail!("More than one element has the words {words:?}: {}. Give its number as n.", list.join(", "))
+        }
+    }
 }
 
 pub(crate) fn gone(n: u64) -> String {
