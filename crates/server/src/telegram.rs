@@ -17,6 +17,7 @@
 //! The token is part of every request's address, so no request error is logged or kept with its address.
 
 mod files;
+mod places;
 
 use crate::App;
 use crate::api::{Failure, bad};
@@ -242,20 +243,12 @@ struct Link {
     pair_until: Option<i64>,
     chat: Option<String>,
     tg_chat: Option<i64>,
-    /// The forum topic of the group the paired account last wrote in, and its message there.
-    tg_thread: Option<i64>,
-    tg_reply: Option<i64>,
     cursor: i64,
     delivered_at: i64,
     error: Option<String>,
 }
 
 impl Link {
-    /// A client that writes where the paired account last wrote.
-    fn client(&self, app: &App) -> Client {
-        Client::new(app, &self.token).placed(self.tg_thread, self.tg_reply)
-    }
-
     fn locale(&self) -> Locale {
         Locale::from_accept_language(self.language.as_deref().unwrap_or(""))
     }
@@ -284,7 +277,7 @@ fn bound(bot: &str) -> Vec<u8> {
 async fn load(app: &App, bot: &str) -> anyhow::Result<Option<Link>> {
     let row = sqlx::query(
         "SELECT bot, token, username, name, person, paired_user, paired_name, language, pair_code, pair_until, chat,
-                tg_chat, tg_thread, tg_reply, cursor, delivered_at, error
+                tg_chat, cursor, delivered_at, error
          FROM telegram_links
          WHERE bot = ? AND person IN (SELECT id FROM people WHERE removed_at IS NULL)",
     )
@@ -307,8 +300,6 @@ async fn load(app: &App, bot: &str) -> anyhow::Result<Option<Link>> {
         pair_until: r.get("pair_until"),
         chat: r.get("chat"),
         tg_chat: r.get("tg_chat"),
-        tg_thread: r.get("tg_thread"),
-        tg_reply: r.get("tg_reply"),
         cursor: r.get("cursor"),
         delivered_at: r.get("delivered_at"),
         error: r.get("error"),
@@ -648,7 +639,7 @@ async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> a
     let (Some(from), Some(tg_chat), Some(id)) = (m.pointer("/from/id").and_then(Value::as_i64), m.pointer("/chat/id").and_then(Value::as_i64), m.get("message_id").and_then(Value::as_i64)) else {
         return Ok(());
     };
-    let Some(mut link) = load(app, bot).await? else { return Ok(()) };
+    let Some(link) = load(app, bot).await? else { return Ok(()) };
     let written = m.get("text").and_then(Value::as_str).or_else(|| m.get("caption").and_then(Value::as_str)).unwrap_or("").trim();
     let paired = link.paired_user == Some(from);
     // In a group the bot hears only the paired account, and only words for it.
@@ -657,24 +648,10 @@ async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> a
         return Ok(());
     }
     let text = named.as_deref().unwrap_or(written);
-    let (thread, reply) = if group {
-        (m.get("message_thread_id").and_then(Value::as_i64).filter(|_| m.get("is_topic_message").and_then(Value::as_bool) == Some(true)), Some(id))
-    } else {
-        (None, None)
-    };
-    let client = &client.clone().placed(thread, reply);
-    if paired && (link.tg_chat, link.tg_thread, link.tg_reply) != (Some(tg_chat), thread, reply) {
-        // Answers go where the paired account last wrote.
-        let mut w = app.hub.writer().await;
-        sqlx::query("UPDATE telegram_links SET tg_chat = ?, tg_thread = ?, tg_reply = ? WHERE bot = ?")
-            .bind(tg_chat)
-            .bind(thread)
-            .bind(reply)
-            .bind(bot)
-            .execute(&mut *w)
-            .await?;
-        (link.tg_chat, link.tg_thread, link.tg_reply) = (Some(tg_chat), thread, reply);
-    }
+    // A group has a chat of its own (one per forum topic), answered there as replies; see `places`.
+    let thread = m.get("message_thread_id").and_then(Value::as_i64).filter(|_| group && m.get("is_topic_message").and_then(Value::as_bool) == Some(true));
+    let client = &if group { client.clone().placed(thread, Some(id)) } else { client.clone() };
+    let title = m.pointer("/chat/title").and_then(Value::as_str).map_or_else(|| "Telegram".to_owned(), |t| format!("Telegram · {t}"));
     let say = |key: Text, locale: Locale| async move {
         if let Err(e) = client.say(tg_chat, &key.render(locale)).await {
             tracing::warn!(bot, "cannot write to Telegram: {e}");
@@ -718,14 +695,19 @@ async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> a
     }
     let locale = link.locale();
     if command(text, "stop", &link.username).is_some() {
-        if let Some(chat) = &link.chat {
-            app.runners.stop(chat).await;
+        let chat = if group { places::group(app, bot, tg_chat, thread).await?.map(|p| p.chat) } else { link.chat.clone() };
+        if let Some(chat) = chat {
+            app.runners.stop(&chat).await;
         }
         say(Key::TelegramStopped.into(), locale).await;
         return Ok(());
     }
     if command(text, "new", &link.username).is_some() {
-        new_chat(app, &link).await?;
+        if group {
+            places::group_chat(app, &link, tg_chat, thread, &title, id, true).await?;
+        } else {
+            new_chat(app, &link).await?;
+        }
         say(Key::TelegramNewChat.into(), locale).await;
         return Ok(());
     }
@@ -736,6 +718,7 @@ async fn handle(app: &Arc<App>, bot: &str, client: &Client, update: &Value) -> a
     }
     let person = app.hub.person(&link.person).await?.context("the link's person is gone")?;
     let chat = match &link.chat {
+        _ if group => places::group_chat(app, &link, tg_chat, thread, &title, id, false).await?,
         Some(chat) => match app.hub.chat(chat).await? {
             Some(row) if row.owner == link.person => row,
             _ => new_chat(app, &link).await?,
@@ -818,18 +801,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
 
 /// Whether a paired Telegram link writes into `chat`: cards other than questions and forms do not show there.
 pub(crate) async fn linked(app: &App, chat: &str) -> bool {
-    link_of(app, chat).await.is_some()
-}
-
-/// The paired link writing into `chat`, if one does.
-async fn link_of(app: &App, chat: &str) -> Option<Link> {
-    let bot: Option<String> = sqlx::query_scalar("SELECT bot FROM telegram_links WHERE chat = ? AND paired_user IS NOT NULL AND tg_chat IS NOT NULL")
-        .bind(chat)
-        .fetch_optional(&app.hub.read)
-        .await
-        .ok()
-        .flatten();
-    load(app, &bot?).await.ok().flatten()
+    places::of_chat(app, chat).await.is_some()
 }
 
 async fn on_event(app: &App, msg: &ServerMsg) {
@@ -837,34 +809,34 @@ async fn on_event(app: &App, msg: &ServerMsg) {
         ServerMsg::Message { message, .. } if matches!(message.author, Author::Bot { .. }) => {
             // Also for a chat the link has left (`/new` during a turn).
             app.telegram.stop_typing(&message.chat);
-            if let Some(link) = link_of(app, &message.chat).await {
+            if let Some((link, _)) = places::of_chat(app, &message.chat).await {
                 flush(app, &link.bot).await;
             }
         }
         ServerMsg::TurnStarted { chat, .. } => {
-            if let Some(link) = link_of(app, chat).await {
-                typing(app, &link, chat);
+            if let Some((link, place)) = places::of_chat(app, chat).await {
+                typing(app, &link, &place, chat);
             }
         }
         // Numbers, a chart or a day's events have no picture there: they go as their words.
         ServerMsg::Card { card, .. } if card.state == CardState::Shown => {
             let Some(words) = card.spec.summary() else { return };
-            if let Some(link) = link_of(app, &card.chat).await
-                && let Err(e) = link.client(app).say(link.tg_chat.unwrap_or_default(), &words).await
+            if let Some((link, place)) = places::of_chat(app, &card.chat).await
+                && let Err(e) = place.client(app, &link).say(place.tg_chat, &words).await
             {
                 tracing::warn!(bot = link.bot, "cannot show Telegram a card: {e}");
             }
         }
         ServerMsg::Card { card, .. } if card.state == CardState::Pending && buttons(card).is_some() => {
-            if let Some(link) = link_of(app, &card.chat).await {
+            if let Some((link, place)) = places::of_chat(app, &card.chat).await {
                 let bot = app.hub.bot(&card.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default();
                 let Some((question, detail, rows)) = buttons(card) else { return };
                 let mut words = Text::with(Key::TelegramCardChoose, [("bot", bot), ("question", question)]).render(link.locale());
                 if let Some(detail) = detail {
                     words = format!("{words}\n\n```\n{detail}\n```");
                 }
-                let client = link.client(app);
-                if let Err(e) = client.ask(link.tg_chat.unwrap_or_default(), &words, rows).await {
+                let client = place.client(app, &link);
+                if let Err(e) = client.ask(place.tg_chat, &words, rows).await {
                     tracing::warn!(bot = link.bot, "cannot ask on Telegram: {e}");
                 }
             }
@@ -875,11 +847,11 @@ async fn on_event(app: &App, msg: &ServerMsg) {
                 CardSpec::Form { title, .. } => title.clone(),
                 _ => return,
             };
-            if let Some(link) = link_of(app, &card.chat).await {
+            if let Some((link, place)) = places::of_chat(app, &card.chat).await {
                 let bot = app.hub.bot(&card.bot).await.ok().flatten().map(|(_, b)| b.name).unwrap_or_default();
                 let words = Text::with(if crate::cards::is_secret(card) { Key::ChatAppCardSecret } else { Key::TelegramCardWaiting }, [("bot", bot), ("question", question)]).render(link.locale());
-                let client = link.client(app);
-                if let Err(e) = client.say(link.tg_chat.unwrap_or_default(), &words).await {
+                let client = place.client(app, &link);
+                if let Err(e) = client.say(place.tg_chat, &words).await {
                     tracing::warn!(bot = link.bot, "cannot tell Telegram of a card: {e}");
                 }
             }
@@ -944,10 +916,10 @@ async fn chosen(app: &Arc<App>, bot: &str, client: &Client, pressed: &Value) -> 
     Ok(())
 }
 
-/// Sends the "typing" sign to the link's chat until the turn's answer comes (or a while passes).
-fn typing(app: &App, link: &Link, chat: &str) {
-    let client = link.client(app);
-    let tg_chat = link.tg_chat.unwrap_or_default();
+/// Sends the "typing" sign to the place until the turn's answer comes (or a while passes).
+fn typing(app: &App, link: &Link, place: &places::Place, chat: &str) {
+    let client = place.client(app, link);
+    let tg_chat = place.tg_chat;
     let task = tokio::spawn(async move {
         let until = tokio::time::Instant::now() + TYPING_FOR;
         while tokio::time::Instant::now() < until {
@@ -962,9 +934,9 @@ fn typing(app: &App, link: &Link, chat: &str) {
     }
 }
 
-/// A finished bot message of the link's chat, unless it went already; false when Telegram did not take it.
-async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
-    if m.created_at <= link.delivered_at {
+/// A finished bot message of the place's chat, unless it went already; false when Telegram did not take it.
+async fn deliver_answer(app: &App, link: &Link, place: &places::Place, m: &ChatMessage) -> bool {
+    if m.created_at <= place.delivered_at {
         return true;
     }
     let words: Vec<&str> = m
@@ -980,8 +952,8 @@ async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
         let why = Text::with(Key::TelegramFailed, [("why", m.error.clone().unwrap_or_default())]).render(link.locale());
         text = if text.is_empty() { why } else { format!("{text}\n\n{why}") };
     }
-    let client = link.client(app);
-    let tg_chat = link.tg_chat.unwrap_or_default();
+    let client = place.client(app, link);
+    let tg_chat = place.tg_chat;
     if !text.is_empty() && let Err(e) = client.say(tg_chat, &text).await {
         // Not marked sent: the next answer, or the next round of retries, sends it first.
         tracing::warn!(bot = link.bot, "cannot send an answer to Telegram: {e}");
@@ -1004,8 +976,7 @@ async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
             }
         }
     }
-    let mut w = app.hub.writer().await;
-    let _ = sqlx::query("UPDATE telegram_links SET delivered_at = MAX(delivered_at, ?) WHERE bot = ?").bind(m.created_at).bind(&link.bot).execute(&mut *w).await;
+    places::delivered(app, link, place, m.created_at).await;
     true
 }
 
@@ -1013,18 +984,25 @@ async fn deliver_answer(app: &App, link: &Link, m: &ChatMessage) -> bool {
 /// take, so a later answer never passes an earlier one and the mark stays before what is missing.
 async fn flush(app: &App, bot: &str) {
     let Ok(Some(link)) = load(app, bot).await else { return };
-    let (Some(chat), Some(_), Some(_)) = (&link.chat, link.paired_user, link.tg_chat) else { return };
-    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND author_kind = 'bot' AND created_at > ? ORDER BY created_at")
-        .bind(chat)
-        .bind(link.delivered_at)
-        .fetch_all(&app.hub.read)
-        .await
-        .unwrap_or_default();
-    for id in ids {
-        let Ok(Some(m)) = app.hub.message(&id).await else { continue };
-        let Ok(Some(link)) = load(app, bot).await else { return };
-        if !deliver_answer(app, &link, &m).await {
-            return;
+    if link.paired_user.is_none() {
+        return;
+    }
+    let mut all: Vec<places::Place> = places::private(&link).into_iter().collect();
+    all.extend(places::groups(app, bot).await);
+    for place in all {
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND author_kind = 'bot' AND created_at > ? ORDER BY created_at")
+            .bind(&place.chat)
+            .bind(place.delivered_at)
+            .fetch_all(&app.hub.read)
+            .await
+            .unwrap_or_default();
+        for id in ids {
+            let Ok(Some(m)) = app.hub.message(&id).await else { continue };
+            // Read again: another flush may have sent it meanwhile.
+            let Some(now) = places::again(app, &link, &place).await else { break };
+            if !deliver_answer(app, &link, &now, &m).await {
+                break;
+            }
         }
     }
 }

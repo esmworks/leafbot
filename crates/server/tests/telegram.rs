@@ -437,11 +437,14 @@ fn group_message(update: i64, id: i64, from: i64, text: &str, extra: Value) -> V
 const GROUP: i64 = -100_900;
 
 #[tokio::test]
-async fn in_a_group_the_bot_answers_the_paired_account_when_spoken_to_and_writes_back_where_it_was_asked() {
+async fn in_a_group_the_bot_answers_the_paired_account_when_spoken_to_in_a_chat_of_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let (_, fake) = paired(&s).await;
     let calls_to_group = |fake: &Shared| fake.lock().unwrap().calls.iter().filter(|(m, b)| m == "sendMessage" && b["chat_id"] == GROUP).count();
+    fake.lock().unwrap().updates.push(message(59, 59, ME, MY_CHAT, "say \"private first\""));
+    until_said(&fake, MY_CHAT, "private first").await;
+    let private: String = sqlx::query_scalar("SELECT chat FROM telegram_links").fetch_one(&s.app.hub.read).await.unwrap();
 
     // Words not for the bot, and someone else naming it, are not read.
     fake.lock().unwrap().updates.push(group_message(60, 60, ME, "lunch at noon?", json!({})));
@@ -453,14 +456,22 @@ async fn in_a_group_the_bot_answers_the_paired_account_when_spoken_to_and_writes
     assert_eq!(sent["message_thread_id"], 7);
     assert_eq!(sent["reply_parameters"]["message_id"], 62);
     assert!(said(&fake, GROUP).iter().all(|w| !w.contains("stranger") && !w.contains("lunch")), "{:?}", said(&fake, GROUP));
+    // The topic has a chat of its own, apart from the private one.
+    let topic: String = sqlx::query_scalar("SELECT chat FROM telegram_group_chats WHERE tg_thread = 7").fetch_one(&s.app.hub.read).await.unwrap();
+    assert_ne!(topic, private);
 
-    // Answering the bot's message is speaking to it too.
+    // Answering the bot's message is speaking to it too; outside a topic the group has another chat.
     let reply = json!({ "reply_to_message": { "message_id": 1, "from": { "id": 42, "is_bot": true, "username": "leaf_test_bot" } } });
     fake.lock().unwrap().updates.push(group_message(63, 63, ME, "say \"answered\"", reply));
     until_said(&fake, GROUP, "answered").await;
+    let sent = fake.lock().unwrap().calls.iter().rev().find(|(m, b)| m == "sendMessage" && b["chat_id"] == GROUP).unwrap().1.clone();
+    assert!(sent.get("message_thread_id").is_none(), "{sent}");
+    assert_eq!(sent["reply_parameters"]["message_id"], 63);
 
-    // Back in the private chat, the answers come back there, with no topic or reply.
+    // What is said in the private chat, from the app or from Telegram, is answered there and not in the group.
     let before = calls_to_group(&fake);
+    s.send(&private, "from-the-app", "say \"from the app\"").await;
+    until_said(&fake, MY_CHAT, "from the app").await;
     fake.lock().unwrap().updates.push(message(64, 64, ME, MY_CHAT, "say \"private again\""));
     until_said(&fake, MY_CHAT, "private again").await;
     let sent = fake.lock().unwrap().calls.iter().rev().find(|(m, b)| m == "sendMessage" && b["chat_id"] == MY_CHAT).unwrap().1.clone();
