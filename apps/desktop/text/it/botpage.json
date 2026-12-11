@@ -11,6 +11,8 @@
   "botpage_ask_title": "Chiedi sempre",
   "botpage_avatar_too_long": "L’icona può avere al massimo {{max}} caratteri.",
   "botpage_back": "Indietro",
+  "botpage_block_hint": "Un passo che corrisponde a queste regole viene rifiutato senza scheda, prima di leggere le altre liste. La regola di uno strumento può avere un limite di importo: mcp__stripe__create_refund(amount > 500) rifiuta i rimborsi oltre 500 e quelli il cui importo non si può leggere.",
+  "botpage_block_title": "Non consentire mai",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "Questo bot non esiste più.",
   "botpage_browser": "Browser",

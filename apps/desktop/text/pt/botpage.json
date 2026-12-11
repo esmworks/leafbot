@@ -11,6 +11,8 @@
   "botpage_ask_title": "Perguntar sempre",
   "botpage_avatar_too_long": "O ícone pode ter no máximo {{max}} caracteres.",
   "botpage_back": "Voltar",
+  "botpage_block_hint": "Um passo que corresponde a estas regras é recusado sem cartão, antes de as outras listas serem lidas. A regra de uma ferramenta pode ter um limite de valor: mcp__stripe__create_refund(amount > 500) recusa reembolsos acima de 500 e aqueles cujo valor não pode ser lido.",
+  "botpage_block_title": "Nunca permitir",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "Este bot não existe mais.",
   "botpage_browser": "Navegador",

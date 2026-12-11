@@ -309,5 +309,8 @@
   "row_cell_count": "Eine Zeile dieser Tabelle hat {count} Zellen, eine je Spalte.",
   "whatsapp_phone": "Schreib die Nummer mit Ländervorwahl, etwa +90 532 123 45 67.",
   "browser_profile_unknown": "Dieses Browserprofil gibt es nicht.",
-  "browser_profile_name": "Der Name eines Browserprofils hat 1 bis 60 Zeichen."
+  "browser_profile_name": "Der Name eines Browserprofils hat 1 bis 60 Zeichen.",
+  "approval_never": "Nie erlauben",
+  "approval_never_kept": "Ab jetzt ohne Nachfrage abgelehnt: {rule}",
+  "approval_rule_limit": "eine Betragsgrenze ist ein Werkzeug und ein Zahlenfeld, etwa mcp__stripe__create_refund(amount > 500)"
 }

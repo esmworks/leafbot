@@ -11,6 +11,8 @@
   "botpage_ask_title": "始终询问",
   "botpage_avatar_too_long": "图标最多 {{max}} 个字符。",
   "botpage_back": "返回",
+  "botpage_block_hint": "符合这些规则的步骤会在读取其他列表之前被直接拒绝，不显示卡片。工具的规则可以带金额上限：mcp__stripe__create_refund(amount > 500) 会拒绝超过 500 的退款，以及无法读取金额的退款。",
+  "botpage_block_title": "永不允许",
   "botpage_bot": "机器人",
   "botpage_bot_gone": "这个机器人已不存在。",
   "botpage_browser": "浏览器",

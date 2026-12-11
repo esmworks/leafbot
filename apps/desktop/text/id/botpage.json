@@ -11,6 +11,8 @@
   "botpage_ask_title": "Selalu tanya",
   "botpage_avatar_too_long": "Ikon paling banyak {{max}} karakter.",
   "botpage_back": "Kembali",
+  "botpage_block_hint": "Langkah yang cocok dengan aturan ini ditolak tanpa kartu, sebelum daftar lain dibaca. Aturan sebuah alat dapat memuat batas jumlah: mcp__stripe__create_refund(amount > 500) menolak pengembalian dana di atas 500 dan yang jumlahnya tidak dapat dibaca.",
+  "botpage_block_title": "Jangan pernah izinkan",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "Bot ini sudah tidak ada.",
   "botpage_browser": "Peramban",

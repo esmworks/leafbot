@@ -11,6 +11,8 @@
   "botpage_ask_title": "Preguntar siempre",
   "botpage_avatar_too_long": "El icono puede tener como máximo {{max}} caracteres.",
   "botpage_back": "Atrás",
+  "botpage_block_hint": "Un paso que coincide con estas reglas se rechaza sin tarjeta, antes de leer las otras listas. La regla de una herramienta puede llevar un límite de importe: mcp__stripe__create_refund(amount > 500) rechaza los reembolsos de más de 500 y aquellos cuyo importe no se puede leer.",
+  "botpage_block_title": "No permitir nunca",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "Este bot ya no existe.",
   "botpage_browser": "Navegador",

@@ -309,5 +309,8 @@
   "row_cell_count": "इस तालिका की एक पंक्ति में {count} सेल हैं, हर कॉलम के लिए एक।",
   "whatsapp_phone": "नंबर देश कोड के साथ लिखें, जैसे +90 532 123 45 67.",
   "browser_profile_unknown": "ऐसी कोई ब्राउज़र प्रोफ़ाइल नहीं है।",
-  "browser_profile_name": "ब्राउज़र प्रोफ़ाइल का नाम 1 से 60 वर्णों का होता है।"
+  "browser_profile_name": "ब्राउज़र प्रोफ़ाइल का नाम 1 से 60 वर्णों का होता है।",
+  "approval_never": "कभी अनुमति न दें",
+  "approval_never_kept": "अब से बिना पूछे मना: {rule}",
+  "approval_rule_limit": "राशि सीमा एक टूल और एक संख्या फ़ील्ड है, जैसे mcp__stripe__create_refund(amount > 500)"
 }

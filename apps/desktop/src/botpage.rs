@@ -906,6 +906,8 @@ fn person_face(p: &Pal, name: &str) -> El {
 pub(crate) enum Rules {
     Allow,
     Ask,
+    /// What it is never let do.
+    Block,
     /// The folders it reads but changes nothing in.
     Locked,
 }
@@ -916,6 +918,7 @@ pub(crate) fn rules_after(bot: &Bot, which: Rules, rule: &str, add: bool) -> Opt
     let mut list = match which {
         Rules::Allow => bot.allow_rules.clone(),
         Rules::Ask => bot.ask_rules.clone(),
+        Rules::Block => bot.block_rules.clone(),
         Rules::Locked => bot.locked_dirs.clone(),
     };
     let before = list.len();
@@ -939,6 +942,7 @@ impl Host {
         let change = match which {
             Rules::Allow => protocol::UpdateBot { allow_rules: Some(list), ..Default::default() },
             Rules::Ask => protocol::UpdateBot { ask_rules: Some(list), ..Default::default() },
+            Rules::Block => protocol::UpdateBot { block_rules: Some(list), ..Default::default() },
             Rules::Locked => protocol::UpdateBot { locked_dirs: Some(list), ..Default::default() },
         };
         self.act(async move { Ok(Loaded::Bot(api.update_bot(&id, &change).await?)) });
@@ -1010,6 +1014,7 @@ mod tests {
         assert_eq!(rules_after(&bot, Rules::Allow, "Edit", false), Some(vec![]));
         assert_eq!(rules_after(&bot, Rules::Allow, "Write", false), None, "nothing to remove");
         assert_eq!(rules_after(&bot, Rules::Ask, "Edit", true), Some(vec!["Bash".into(), "Edit".into()]), "the lists are apart");
+        assert_eq!(rules_after(&bot, Rules::Block, "Edit", true), Some(vec!["Edit".into()]), "the block list too");
     }
 
     #[test]

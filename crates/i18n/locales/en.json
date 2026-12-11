@@ -595,5 +595,8 @@
   "chat_app_guest_unknown": "No allowed person is named {name}. Reply !guests to see who is.",
   "chat_app_guest_slow": "Too many messages for now; write again in a while.",
   "chat_app_guest_not_now": "Your message did not reach the bot just now; try again later.",
-  "guest_chat_not_forked": "A chat with a guest is not copied: the copy would have your tools, on what the guest wrote."
+  "guest_chat_not_forked": "A chat with a guest is not copied: the copy would have your tools, on what the guest wrote.",
+  "approval_never": "Never allow",
+  "approval_never_kept": "Refused from now on, without asking: {rule}",
+  "approval_rule_limit": "an amount limit is a tool and a number field, like mcp__stripe__create_refund(amount > 500)"
 }

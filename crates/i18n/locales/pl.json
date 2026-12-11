@@ -309,5 +309,8 @@
   "row_cell_count": "Wiersz tej tabeli ma {count} komórek, po jednej na kolumnę.",
   "whatsapp_phone": "Wpisz numer z kodem kraju, na przykład +90 532 123 45 67.",
   "browser_profile_unknown": "Nie ma takiego profilu przeglądarki.",
-  "browser_profile_name": "Nazwa profilu przeglądarki ma od 1 do 60 znaków."
+  "browser_profile_name": "Nazwa profilu przeglądarki ma od 1 do 60 znaków.",
+  "approval_never": "Nigdy nie zezwalaj",
+  "approval_never_kept": "Odtąd odrzucane bez pytania: {rule}",
+  "approval_rule_limit": "limit kwoty to narzędzie i pole liczbowe, np. mcp__stripe__create_refund(amount > 500)"
 }

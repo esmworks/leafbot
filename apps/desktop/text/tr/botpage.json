@@ -11,6 +11,8 @@
   "botpage_ask_title": "Her zaman sor",
   "botpage_avatar_too_long": "Simge en çok {{max}} karakter olabilir.",
   "botpage_back": "Geri",
+  "botpage_block_hint": "Bu kurallara uyan adım, diğer listelere bakılmadan kartsız reddedilir. Bir aracın kuralı tutar sınırı taşıyabilir: mcp__stripe__create_refund(amount > 500) 500'ü aşan iadeleri ve tutarı okunamayanı reddeder.",
+  "botpage_block_title": "Asla izin verme",
   "botpage_bot": "Bot",
   "botpage_bot_gone": "Bu bot artık yok.",
   "botpage_browser": "Tarayıcı",

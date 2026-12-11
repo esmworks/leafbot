@@ -9,7 +9,7 @@
 //! routine's bot with nothing to report; a request for a meeting's minutes (it asks for "only a JSON object") is answered with
 //! fixed minutes, and a request for advice on a routine (it asks for "one JSON object and nothing else") with fixed advice, unless it holds `[plain]`, which is answered as any text is, so the fallback for an answer without JSON can be tried; `slow` writes slowly, `slowest` takes minutes. A turn that ends reports one
 //! token per character and costs a cent, or what follows `spend ` (`spend 2.5`). `permit Bash "git status"` (or `permit Edit
-//! "src/a.rs"`) asks the chat's permission gate for that step mid-turn and writes back what it decided; without a gate
+//! "src/a.rs"`, or `permit mcp__pay__refund {"amount": 20}` with the tool's input as JSON) asks the chat's permission gate for that step mid-turn and writes back what it decided; without a gate
 //! the step is allowed, as an agent with full access would have it. `spending 0.5` tells halfway that the turn has spent
 //! that much so far. `which account` answers `account: <key>, credential: <kind>` of the account the chat's agent was
 //! started on (`default`, `sign-in` for the server's own sign-in). `limit-on:<key>` ends the turn failed with a usage
@@ -42,6 +42,10 @@ struct Held {
 fn permit(text: &str) -> Option<PermissionRequest> {
     let rest = text.split_once("permit ")?.1;
     let (tool, rest) = rest.split_once(' ')?;
+    if rest.starts_with('{') {
+        let input = serde_json::from_str(&rest[..=rest.rfind('}')?]).ok()?;
+        return Some(PermissionRequest { tool: tool.into(), command: None, input, summary: None });
+    }
     let arg = rest.strip_prefix('"')?.split_once('"')?.0.to_owned();
     Some(if tool == "Bash" {
         PermissionRequest { tool: tool.into(), command: Some(arg.clone()), input: serde_json::json!({ "command": arg }), summary: None }

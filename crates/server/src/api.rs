@@ -508,7 +508,7 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
     // The group is the owner's sidebar; archiving and the manager's reach change the bot for everyone. Anyone who
     // may edit it may pause it.
     let for_everyone = change.archived.is_some() || change.manager.is_some() || change.browser.is_some() || change.computer.is_some() || change.computer_image.is_some()
-        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.project_dir.is_some() || change.reports_to.is_some()
+        || change.approval.is_some() || change.allow_rules.is_some() || change.ask_rules.is_some() || change.block_rules.is_some() || change.project_dir.is_some() || change.reports_to.is_some()
         || change.locked_dirs.is_some() || change.reviewer.is_some() || change.account.is_some() || change.backup_accounts.is_some() || change.browser_profile.is_some();
     if current.owner.as_deref() != Some(me.id.as_str()) && for_everyone {
         return Err(Failure(StatusCode::FORBIDDEN, ErrorCode::Forbidden, Key::OwnerOnlyBot.into()));
@@ -606,6 +606,9 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
     if let Some(rules) = &change.ask_rules {
         change.ask_rules = Some(crate::approvals::clean_rules(rules, false).map_err(bad)?);
     }
+    if let Some(rules) = &change.block_rules {
+        change.block_rules = Some(crate::approvals::clean_rules(rules, false).map_err(bad)?);
+    }
     let paused_at = app.hub.paused_at(&bot).await?;
     let mut updated = app.hub.update_bot(&bot, &change).await?;
     // A manager's tools follow its team, so the managers the bot leaves and joins start their chats again.
@@ -652,6 +655,7 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
         ("approval", change.approval.is_some()),
         ("allowRules", change.allow_rules.is_some()),
         ("askRules", change.ask_rules.is_some()),
+        ("blockRules", change.block_rules.is_some()),
         ("projectDir", change.project_dir.is_some()),
         ("lockedDirs", change.locked_dirs.is_some()),
         ("manager", change.manager.is_some()),

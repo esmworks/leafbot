@@ -309,5 +309,8 @@
   "row_cell_count": "Uma linha desta tabela tem {count} células, uma por coluna.",
   "whatsapp_phone": "Escreva o número com o código do país, por exemplo +90 532 123 45 67.",
   "browser_profile_unknown": "Esse perfil de navegador não existe.",
-  "browser_profile_name": "O nome de um perfil de navegador tem de 1 a 60 caracteres."
+  "browser_profile_name": "O nome de um perfil de navegador tem de 1 a 60 caracteres.",
+  "approval_never": "Nunca permitir",
+  "approval_never_kept": "Recusado a partir de agora sem perguntar: {rule}",
+  "approval_rule_limit": "um limite de valor é uma ferramenta e um campo numérico, como mcp__stripe__create_refund(amount > 500)"
 }

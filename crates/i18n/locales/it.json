@@ -309,5 +309,8 @@
   "row_cell_count": "Una riga di questa tabella ha {count} celle, una per colonna.",
   "whatsapp_phone": "Scrivi il numero con il prefisso internazionale, ad esempio +90 532 123 45 67.",
   "browser_profile_unknown": "Questo profilo del browser non esiste.",
-  "browser_profile_name": "Il nome di un profilo del browser ha da 1 a 60 caratteri."
+  "browser_profile_name": "Il nome di un profilo del browser ha da 1 a 60 caratteri.",
+  "approval_never": "Non consentire mai",
+  "approval_never_kept": "Rifiutato d'ora in poi senza chiedere: {rule}",
+  "approval_rule_limit": "un limite di importo è uno strumento e un campo numerico, come mcp__stripe__create_refund(amount > 500)"
 }
