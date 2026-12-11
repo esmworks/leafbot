@@ -60,6 +60,7 @@ targets:
         INFOPLIST_FILE: Info.plist
         INFOPLIST_KEY_NSCameraUsageDescription: "The camera reads the QR code that connects this phone to your server."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "The microphone records the voice notes you send your bots."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID locks Leaf Bot, when you turn that on, so only you read your chats."
         # A server on the local network is often plain http.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your Leaf Bot server may be on this network."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

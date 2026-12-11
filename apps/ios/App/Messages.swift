@@ -204,11 +204,11 @@ struct PartsView: View {
                     }
                 case .file(let f):
                     HStack(spacing: 8) {
-                        Glyph.file.image()
+                        (isVoiceNote(f.name) ? Glyph.mic : Glyph.file).image()
                             .frame(width: 32, height: 32)
                             .background(Palette.muted, in: RoundedRectangle(cornerRadius: 9))
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(verbatim: f.name).font(.system(size: 16)).lineLimit(1)
+                            Text(verbatim: isVoiceNote(f.name) ? String(localized: "Voice note") : f.name).font(.system(size: 16)).lineLimit(1)
                             Text(verbatim: ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file))
                                 .font(.system(size: 13))
                                 .foregroundStyle(Palette.mutedText)
@@ -567,7 +567,7 @@ func plain(_ parts: [Part]) -> String {
     parts.compactMap {
         switch $0 {
         case .text(let t): t.text
-        case .file(let f): "📎 \(f.name)"
+        case .file(let f): isVoiceNote(f.name) ? "🎙 " + String(localized: "Voice note") : "📎 \(f.name)"
         default: nil
         }
     }.joined(separator: "\n")

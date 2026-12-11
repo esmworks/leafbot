@@ -255,6 +255,7 @@ struct MainView: View {
         if let snapshot = store.snapshot(me: me, people: people) {
             StoreCache.save(snapshot, server: server.id)
         }
+        QuickActions.update(store)
     }
 
     /// The skills bots proposed, read again; a server that does not know them has nothing to show.

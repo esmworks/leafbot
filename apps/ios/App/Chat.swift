@@ -555,7 +555,7 @@ struct ChatView: View {
             } else if !canSend && secretQuestion == nil && store.openGroup == nil {
                 // Nothing written: the button records a voice note, which the bot reads as the words said.
                 Button {
-                    Task { if let why = await voice.start() { error = why } }
+                    Task { if let why = await voice.start(wanted: { !canSend }) { error = why } }
                 } label: {
                     Glyph.mic.image(22)
                         .foregroundStyle(Palette.foreground)

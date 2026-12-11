@@ -82,6 +82,7 @@ struct SettingsView: View {
             PageSection(title: String(localized: "Yours")) {
                 PageRow(label: String(localized: "Vault"), symbol: .keyRound) { open(.vault) }
             }
+            LockSection()
             PageSection(
                 title: String(localized: "Servers"),
                 footer: String(localized: "Each server keeps its own bots and chats; this phone shows one at a time.")

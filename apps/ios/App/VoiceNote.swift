@@ -1,6 +1,13 @@
 import AVFoundation
 import SwiftUI
 
+/// Whether a file is a voice note, named as the server tells one from other audio: `voice-<id>.<ext>`.
+func isVoiceNote(_ name: String) -> Bool {
+    let name = name.lowercased()
+    guard name.hasPrefix("voice-"), let ext = name.split(separator: ".").last else { return false }
+    return ["ogg", "oga", "opus", "m4a", "mp3", "wav", "webm"].contains(String(ext))
+}
+
 /// A voice note recorded in a chat: AAC in an `.m4a` file, sent as `voice-<id>.m4a`, which the server takes as a
 /// voice note and gives the bot as the words said too.
 @MainActor @Observable
@@ -13,11 +20,14 @@ final class VoiceNote {
     private var recorder: AVAudioRecorder?
     private var file: URL?
 
-    /// Starts recording, once the person allowed the microphone; what went wrong otherwise.
-    func start() async -> String? {
+    /// Starts recording, once the person allowed the microphone; what went wrong otherwise. The first time, the
+    /// phone asks for the microphone, and the person may start writing meanwhile: `wanted` says whether a note is
+    /// still what they want once it answers.
+    func start(wanted: () -> Bool) async -> String? {
         guard await AVAudioApplication.requestRecordPermission() else {
             return String(localized: "Leaf Bot may not use the microphone. Allow it in Settings to send voice notes.")
         }
+        guard wanted(), !recording else { return nil }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP])

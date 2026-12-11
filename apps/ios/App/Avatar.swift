@@ -129,7 +129,7 @@ func svgPath(_ d: String) -> Path {
             current = p
         case "A":
             guard let rx = tokens.number(), let ry = tokens.number(), let turn = tokens.number(),
-                  let large = tokens.number(), let sweep = tokens.number(), let p = point() else { return path }
+                  let large = tokens.flag(), let sweep = tokens.flag(), let p = point() else { return path }
             addArc(&path, from: current, to: p, rx: rx, ry: ry, degrees: turn, large: large != 0, sweep: sweep != 0)
             current = p
         case "Z":
@@ -196,6 +196,20 @@ struct SVGTokens {
         if case .number(let n) = t { return n }
         pushBack(t)
         return nil
+    }
+
+    /// An arc's flag, one character: SVG lets the two flags and the number after them run together, as `1 08.6`
+    /// written `108.6`.
+    mutating func flag() -> CGFloat? {
+        if let t = back {
+            back = nil
+            if case .number(let n) = t { return n }
+            return nil
+        }
+        while at < chars.count, chars[at] == " " || chars[at] == "," || chars[at].isNewline { at += 1 }
+        guard at < chars.count, chars[at] == "0" || chars[at] == "1" else { return nil }
+        defer { at += 1 }
+        return chars[at] == "1" ? 1 : 0
     }
 
     mutating func next() -> Token? {
