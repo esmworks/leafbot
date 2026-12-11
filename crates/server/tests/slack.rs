@@ -93,6 +93,11 @@ fn answer(fake: Shared, method: String, headers: HeaderMap, form: HashMap<String
             }
             json!({ "ok": true, "ts": format!("9.{}", f.posts.len()) })
         }
+        "conversations.replies" => json!({ "ok": true, "messages": [
+            { "ts": form["ts"].clone(), "user": "U_ADA", "text": "The build is red since noon" },
+            { "ts": "19.5", "user": "U_BOT", "text": "An earlier answer" },
+            { "ts": "19.7", "user": "U_ADA", "text": "<@U_BOT> can you look?" },
+        ] }),
         "chat.delete" => {
             f.deleted.push(form["ts"].clone());
             json!({ "ok": true })
@@ -617,5 +622,20 @@ async fn a_working_line_shows_while_the_bot_works_and_its_button_stops_it() {
     assert!(fake.lock().unwrap().deleted.contains(&line), "the working line went");
     assert!(!s.app.hub.running(&chat).await, "the turn stopped");
     assert!(!said(&fake, MY_DM).iter().any(|w| w.contains("You wrote: slowest")), "{:?}", said(&fake, MY_DM));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_bot_called_into_a_thread_reads_what_was_said_there_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (_, fake) = paired(&s).await;
+    let mention = json!({ "type": "app_mention", "user": ME, "channel": "C1", "ts": "19.7", "thread_ts": "19.0", "text": "<@U_BOT> can you look?" });
+    fake.lock().unwrap().queue.push_back(event("t1", mention));
+    until_in_thread(&fake, "C1", "19.0", "can you look").await;
+    let answer = in_thread(&fake, "C1", "19.0").into_iter().find(|w| w.starts_with("You wrote")).unwrap();
+    assert!(answer.contains("Said there before you were called"), "{answer}");
+    assert!(answer.contains("Ada L: The build is red since noon") && answer.contains("the bot: An earlier answer"), "{answer}");
+    assert_eq!(answer.matches("can you look").count(), 1, "the message itself is not given twice: {answer}");
     s.shutdown().await;
 }

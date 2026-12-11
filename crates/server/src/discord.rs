@@ -320,6 +320,12 @@ fn heard(d: &Value, bot: &str) -> Option<Heard> {
         files,
         service_url: None,
         place,
+        // A reply to another's message brings that message along; one to the bot's own is in the chat already.
+        quoted: d.get("referenced_message").filter(|r| r.pointer("/author/id").and_then(Value::as_str) != Some(bot)).and_then(|r| {
+            let words = r.get("content").and_then(Value::as_str).filter(|w| !w.trim().is_empty())?;
+            let who = r.pointer("/author/global_name").or_else(|| r.pointer("/author/username")).and_then(Value::as_str).unwrap_or("someone");
+            Some((who.to_owned(), plain_text(words, bot, &[])))
+        }),
     })
 }
 
@@ -386,9 +392,12 @@ mod tests {
             "referenced_message": { "id": "21", "author": { "id": "1" }, "message_reference": { "message_id": "20" } } });
         let p = heard(&reply, "1").unwrap().place.unwrap();
         assert_eq!((p.root.as_str(), p.called), ("20", false));
+        assert_eq!(heard(&reply, "1").unwrap().quoted, None, "the bot's own post is in the chat already");
         let elsewhere = json!({ "id": "23", "channel_id": "5", "guild_id": "G", "content": "hm", "author": { "id": "7" },
-            "referenced_message": { "id": "19", "author": { "id": "8" } } });
-        assert_eq!(heard(&elsewhere, "1").unwrap().place.unwrap().root, "23");
+            "referenced_message": { "id": "19", "author": { "id": "8", "global_name": "Bo" }, "content": "ship it <@1>" } });
+        let h = heard(&elsewhere, "1").unwrap();
+        assert_eq!(h.place.unwrap().root, "23");
+        assert_eq!(h.quoted, Some(("Bo".to_owned(), "ship it".to_owned())));
     }
 
     #[test]

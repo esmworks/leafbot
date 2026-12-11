@@ -428,8 +428,49 @@ fn heard(event: &Value, bot: &str) -> Option<Heard> {
         files,
         service_url: None,
         place,
+        quoted: None,
     })
 }
+
+/// The messages of a thread before `before`, oldest first, as (writer, words): what was said there before the bot was
+/// called into it. At most [`THREAD_BEFORE`].
+pub(crate) async fn thread_before(app: &App, link: &Link, channel: &str, root: &str, before: &str) -> Vec<(String, String)> {
+    let limit = (THREAD_BEFORE + 1).to_string();
+    let got = match call(app, "conversations.replies", &link.token, &[("channel", channel), ("ts", root), ("latest", before), ("inclusive", "false"), ("limit", &limit)]).await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::debug!(bot = link.bot, "cannot read a Slack thread: {e}");
+            return vec![];
+        }
+    };
+    let bot = bot_user(link);
+    let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for m in got.get("messages").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(ts), Some(text)) = (m.get("ts").and_then(Value::as_str), m.get("text").and_then(Value::as_str)) else { continue };
+        if ts >= before || text.trim().is_empty() {
+            continue;
+        }
+        let who = match m.get("user").and_then(Value::as_str) {
+            Some(u) if u == bot => "the bot".to_owned(),
+            Some(u) => match names.get(u) {
+                Some(n) => n.clone(),
+                None => {
+                    let n = user_name(app, &link.token, u).await;
+                    names.insert(u.to_owned(), n.clone());
+                    n
+                }
+            },
+            None => m.get("username").and_then(Value::as_str).unwrap_or("someone").to_owned(),
+        };
+        out.push((who, plain_text(text, bot)));
+    }
+    let skip = out.len().saturating_sub(THREAD_BEFORE);
+    out.split_off(skip)
+}
+
+/// Messages of a thread given to a bot called into it.
+const THREAD_BEFORE: usize = 20;
 
 /// A file shared in a message, unless it is one Slack does not hold (an external or deleted file).
 fn attachment(f: &Value) -> Option<Attachment> {

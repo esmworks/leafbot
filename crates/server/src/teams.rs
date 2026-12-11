@@ -364,6 +364,7 @@ fn heard(a: &Value) -> Option<Heard> {
         files: vec![],
         service_url: Some(service.to_owned()),
         place,
+        quoted: None,
     })
 }
 

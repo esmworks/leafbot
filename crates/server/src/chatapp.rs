@@ -480,6 +480,8 @@ pub(crate) struct Heard {
     pub service_url: Option<String>,
     /// Where in a channel or group it was written; none in a direct message.
     pub place: Option<Place>,
+    /// Another's message it answers, as the platform sent it along (Discord's reply): its writer and words.
+    pub quoted: Option<(String, String)>,
 }
 
 /// A file sent with a message, as the platform names it.
