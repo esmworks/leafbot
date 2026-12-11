@@ -27,6 +27,13 @@ struct OrbApp: App {
             }
             .environment(phone)
             .onOpenURL { url in
+                // The share extension, with a share it left for the app to send: its chat opens, and the share
+                // shows there once the server has it.
+                if url.host() == "share" {
+                    let chat = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "chat" }?.value
+                    if let chat { Notices.shared.opened = chat }
+                    return
+                }
                 // A notice's or a Live Activity's chat.
                 if let chat = OrbKit.chat(fromLink: url) {
                     Notices.shared.opened = chat

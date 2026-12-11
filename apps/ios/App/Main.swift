@@ -96,7 +96,9 @@ struct MainView: View {
         .onChange(of: Notices.shared.opened) { openTapped() }
         .onChange(of: store.skillSuggestionsChanges) { Task { await refreshSuggestions() } }
         // What the phone keeps of the server is written when the app leaves the screen, the moment it may be ended.
-        .onChange(of: scenePhase) { if scenePhase != .active { keep() } }
+        .onChange(of: scenePhase) {
+            if scenePhase != .active { keep() } else if reached { Task { await Shares.send(server: server, api: api) } }
+        }
         // Also once the feed has caught up and whenever a bot changes: an app ended without leaving the screen first
         // (stopped from Xcode, or by a crash) otherwise opened next time on the bots as they were long before, their
         // old faces in place until the feed swapped them.
@@ -210,6 +212,8 @@ struct MainView: View {
                     await register()
                 }
                 if let tasks = try? await api.tasks() { store.setTasks(tasks) }
+                // What was shared to the server while the app was away goes once the server answers.
+                await Shares.send(server: server, api: api)
                 return
             } catch {
                 if (error as? ServerError)?.unauthorized == true {
@@ -256,6 +260,7 @@ struct MainView: View {
             StoreCache.save(snapshot, server: server.id)
         }
         QuickActions.update(store)
+        Shares.publish(server: server, store: store, latestChat: latestChat(of:))
     }
 
     /// The skills bots proposed, read again; a server that does not know them has nothing to show.

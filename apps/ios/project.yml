@@ -40,6 +40,7 @@ targets:
       - package: OrbKit
       - target: NoticeService
       - target: TurnWidget
+      - target: ShareTarget
       # The relay tunnel to a server of the leafbot.app account, built from crates/phone-tunnel by `./tunnel.sh`.
       - framework: Tunnel.xcframework
         embed: false
@@ -107,4 +108,26 @@ targets:
         INFOPLIST_FILE: TurnWidget/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone.turns
+        "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+  # Leaf Bot in other apps' share sheet: what is shared goes to a bot's chat.
+  ShareTarget:
+    type: app-extension
+    platform: iOS
+    sources: [ShareTarget]
+    dependencies:
+      - package: OrbKit
+    # The bots the app lists for it, the shares that wait for the app, and the open server's key in the group's
+    # Keychain.
+    entitlements:
+      path: ShareTarget/ShareTarget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.openrustbot.phone]
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ShareTarget/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID locks Leaf Bot, when you turn that on, so only you read your chats."
+        PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone.share
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"

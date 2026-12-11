@@ -93,6 +93,7 @@ final class Phone {
         var next = list
         next.remove(id)
         StoreCache.forget(server: id)
+        Shares.forget(server: id)
         if list.servers.first(where: { $0.id == id })?.relayed != nil { Tunnels.shared.close() }
         // With no server left, a server paired next gets a new key for its notices.
         if next.servers.isEmpty { Notices.shared.forget() }
