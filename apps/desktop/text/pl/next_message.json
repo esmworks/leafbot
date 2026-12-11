@@ -1,0 +1,5 @@
+{
+  "general_next_message": "Podpowiadaj moją następną wiadomość",
+  "general_next_message_hint": "Po odpowiedzi bota mały model pisze, co prawdopodobnie wyślesz dalej; pojawia się wyblakłe w pustym polu, a Tab je wstawia. Nigdy nie jest wysyłane samo; każda podpowiedź to krótkie wywołanie modelu liczone w użyciu bota.",
+  "next_message_shown": "{{text}}   Tab"
+}

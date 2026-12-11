@@ -1,0 +1,5 @@
+{
+  "general_next_message": "Suggest my next message",
+  "general_next_message_hint": "After a bot answers, a small model writes what you are likely to send next; it shows faded in the empty message box and Tab puts it there. It is never sent by itself, and each one is a short model call counted in the bot’s usage.",
+  "next_message_shown": "{{text}}   Tab"
+}

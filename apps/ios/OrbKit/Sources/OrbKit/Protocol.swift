@@ -3463,6 +3463,15 @@ public struct LinkPreview: Codable, Sendable, Equatable {
     }
 }
 
+/// The message the person is likely to send next (`POST /api/chats/{chat}/next`); none when no next one is clear.
+public struct NextMessage: Codable, Sendable, Equatable {
+    public var text: String?
+
+    public init(text: String? = nil) {
+        self.text = text
+    }
+}
+
 /// `GET /api/doctor`, for a manager: the server's check of its own data.
 public struct DoctorReport: Codable, Sendable, Equatable {
     public var checks: [DoctorCheck]

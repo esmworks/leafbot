@@ -1,0 +1,5 @@
+{
+  "general_next_message": "Meine nächste Nachricht vorschlagen",
+  "general_next_message_hint": "Nach einer Antwort schreibt ein kleines Modell, was du wahrscheinlich als Nächstes sendest; es erscheint blass im leeren Nachrichtenfeld, Tab übernimmt es. Es wird nie von selbst gesendet; jeder Vorschlag ist ein kurzer Modellaufruf in der Nutzung des Bots.",
+  "next_message_shown": "{{text}}   Tab"
+}

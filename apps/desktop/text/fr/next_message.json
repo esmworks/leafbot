@@ -1,0 +1,5 @@
+{
+  "general_next_message": "Suggérer mon prochain message",
+  "general_next_message_hint": "Après une réponse, un petit modèle écrit ce que vous enverrez sans doute ensuite ; il apparaît en grisé dans la zone vide et Tab l’y place. Il n’est jamais envoyé seul ; chaque suggestion est un court appel au modèle compté dans l’usage du bot.",
+  "next_message_shown": "{{text}}   Tab"
+}

@@ -77,6 +77,7 @@ mod vault_managers;
 mod leafbot_import;
 mod link_preview;
 mod links;
+mod next_message;
 mod updates;
 mod notices;
 mod accounts;
@@ -183,6 +184,8 @@ enum Incoming {
     SendFailed { nonce: String, error: String, unreached: bool },
     /// The server took the message with this nonce.
     Sent(String),
+    /// The message the person is likely to send next in a chat (`next_message`).
+    NextMessage { chat: String, text: String },
     /// An attached file went further on its way (`early_upload`).
     Uploading,
     /// An attached file reached the server, or did not.
@@ -282,6 +285,9 @@ struct Host {
     /// Bumped whenever the transcript is rebuilt, so footers redraw.
     version: u64,
     edit: TextEdit,
+    /// The suggested next message and its chat, and the bot's reply it was last asked after (`next_message`).
+    next: Option<(String, String)>,
+    next_asked: Option<String>,
     dock: Dock,
     view: ViewState,
     /// Choices kept on this computer: chat width, send key, sidebar density, zoom.
@@ -523,6 +529,8 @@ impl Host {
             find: Default::default(),
             version: 0,
             edit: TextEdit::new(""),
+            next: None,
+            next_asked: None,
             dock: Dock::default(),
             view: ViewState::default(),
             prefs,
@@ -1058,6 +1066,7 @@ impl Host {
                     // A routine's trial answers in a chat of its own: its card shows how it ended.
                     if let ServerMsg::Message { message, .. } = &event {
                         self.trial_chat_moved(&message.chat);
+                        self.next_after(message);
                     }
                     // A message's emoji, a pin, a deletion or a turn starting changes what a message's buttons show.
                     if matches!(
@@ -1133,6 +1142,7 @@ impl Host {
                 }
                 Incoming::Failed(e) => self.note_here(e),
                 Incoming::SendFailed { nonce, error, unreached } => self.send_failed(&nonce, &error, unreached),
+                Incoming::NextMessage { chat, text } => self.next = Some((chat, text)),
                 Incoming::Sent(nonce) => self.sent(&nonce),
                 Incoming::Uploading => self.rebuild(),
                 Incoming::Uploaded { key, name, result } => self.uploaded(key, &name, result),
@@ -1934,7 +1944,9 @@ impl ComposerHost for Host {
         items
     }
     fn composer_placeholder(&self) -> String {
-        if self.edit.is_secure() {
+        if let Some(next) = self.next_placeholder() {
+            next
+        } else if self.edit.is_secure() {
             t!("main_message_secret").into()
         } else {
             match self.open_bot_id().and_then(|id| self.store.bots().iter().find(|b| b.id == id)) {
@@ -1945,7 +1957,7 @@ impl ComposerHost for Host {
         }
     }
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        self.slash_key(ev, tx) || self.send_key(ev, tx) || on_key(self, ev, tx)
+        self.slash_key(ev, tx) || self.next_key(ev, tx) || self.send_key(ev, tx) || on_key(self, ev, tx)
     }
     fn composer_on_change(&mut self, _tx: &mut Tx) {
         self.slash_pick = 0;

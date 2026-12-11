@@ -1,0 +1,5 @@
+{
+  "general_next_message": "建议我的下一条消息",
+  "general_next_message_hint": "机器人回答后，一个小模型会写出你可能要发送的下一条消息；它以浅色显示在空的消息框中，按 Tab 填入。它绝不会自动发送；每条建议都是一次计入机器人用量的简短模型调用。",
+  "next_message_shown": "{{text}}   Tab"
+}

@@ -1,0 +1,5 @@
+{
+  "general_next_message": "Sarankan pesan saya berikutnya",
+  "general_next_message_hint": "Setelah bot menjawab, model kecil menulis pesan yang kemungkinan Anda kirim berikutnya; tampil samar di kotak pesan kosong dan Tab memasukkannya. Tidak pernah terkirim sendiri; tiap saran adalah panggilan model singkat yang dihitung dalam penggunaan bot.",
+  "next_message_shown": "{{text}}   Tab"
+}

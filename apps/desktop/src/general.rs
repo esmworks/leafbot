@@ -184,6 +184,7 @@ fn typing(s: &Host, p: &Pal) -> El {
         s.prefs.speech = crate::prefs::Speech::ALL.get(at).copied().unwrap_or_default();
         s.save_prefs();
     });
+    let next = s.prefs.suggest_next;
     card(
         p,
         "general-typing",
@@ -192,6 +193,12 @@ fn typing(s: &Host, p: &Pal) -> El {
         vec![
             item(p, "send-key", None, t!("settings_send"), Some(t!("settings_send_hint").into()), vec![send]),
             item(p, "speech", None, t!("general_speech"), Some(t!("general_speech_hint").into()), vec![speech]),
+            item(p, "next-message", None, t!("general_next_message"), Some(t!("general_next_message_hint").into()), vec![
+                shell::switch(p, "next-message-switch", next).on_press(move |s: &mut Host| {
+                    s.prefs.suggest_next = !next;
+                    s.save_prefs();
+                }),
+            ]),
         ],
     )
 }

@@ -42,6 +42,8 @@ start.
 - A message's menu previews its links (up to three): the server reads the page's head and the chat shows its site,
   title and description. A link is never read by itself.
 - A message the server refused while the app was not connected shows the server's reason instead of waiting.
+- Settings › General can suggest your next message: after a bot answers, a small model writes what you are likely to
+  send next, faded in the empty message box; Tab puts it there. Off unless turned on, as each is a model call.
 
 ## 0.21.0 — 2026-12-12
 

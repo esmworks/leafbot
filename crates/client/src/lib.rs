@@ -454,6 +454,11 @@ impl Api {
         self.call(self.http.patch(self.url(&format!("/api/notes/{note}"))).json(change)).await
     }
 
+    /// The message the person is likely to send next in their chat, written by a small model; none when unclear.
+    pub async fn next_message(&self, chat: &str) -> anyhow::Result<protocol::NextMessage> {
+        self.call(self.http.post(self.url(&format!("/api/chats/{chat}/next")))).await
+    }
+
     /// What a link leads to, read by the server from the page's head.
     pub async fn link_preview(&self, url: &str) -> anyhow::Result<protocol::LinkPreview> {
         self.call(self.http.get(self.url(&format!("/api/link-preview?url={}", query_name(url))))).await

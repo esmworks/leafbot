@@ -1,0 +1,5 @@
+{
+  "general_next_message": "Gợi ý tin nhắn tiếp theo của tôi",
+  "general_next_message_hint": "Sau khi bot trả lời, một mô hình nhỏ viết điều bạn có thể gửi tiếp; nó hiện mờ trong ô tin nhắn trống và Tab đặt nó vào. Nó không bao giờ tự gửi; mỗi gợi ý là một lần gọi mô hình ngắn được tính vào mức dùng của bot.",
+  "next_message_shown": "{{text}}   Tab"
+}

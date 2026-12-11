@@ -1,0 +1,5 @@
+{
+  "general_next_message": "Sonraki mesajımı öner",
+  "general_next_message_hint": "Bot yanıt verince küçük bir model büyük olasılıkla göndereceğin mesajı yazar; boş mesaj kutusunda soluk görünür, Tab onu kutuya koyar. Kendiliğinden asla gönderilmez; her öneri botun kullanımına sayılan kısa bir model çağrısıdır.",
+  "next_message_shown": "{{text}}   Tab"
+}

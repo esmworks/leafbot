@@ -5127,6 +5127,18 @@
       ],
       "description": "What a link leads to, read by the server from the page's head when the person asks (`GET /api/link-preview?url=`):\nthe page's own words about itself, plain text. Any part may be missing."
     },
+    "NextMessage": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "description": "The message the person is likely to send next (`POST /api/chats/{chat}/next`); none when no next one is clear."
+    },
     "DoctorReport": {
       "type": "object",
       "properties": {

@@ -1025,6 +1025,14 @@ pub struct NoteHistory {
     pub changes: Vec<NoteChange>,
 }
 
+/// The message the person is likely to send next (`POST /api/chats/{chat}/next`); none when no next one is clear.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NextMessage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
 /// What a link leads to, read by the server from the page's head when the person asks (`GET /api/link-preview?url=`):
 /// the page's own words about itself, plain text. Any part may be missing.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
@@ -2009,6 +2017,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditNote>();
     generator.subschema_for::<NoteHistory>();
     generator.subschema_for::<LinkPreview>();
+    generator.subschema_for::<NextMessage>();
     generator.subschema_for::<DoctorReport>();
     generator.subschema_for::<DoctorRepair>();
     generator.subschema_for::<PersonRules>();
