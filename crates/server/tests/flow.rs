@@ -25,6 +25,38 @@ async fn access_needs_the_key_a_known_host_and_no_web_origin() {
     s.shutdown().await;
 }
 
+/// A turn whose end the database refuses (a full disk) is saved once it takes writes again, instead of showing as
+/// running until the server restarts.
+#[tokio::test]
+async fn a_turn_end_the_database_refused_is_saved_when_it_takes_writes_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(s.app.config.data_dir.join(server::db_seal::DB));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("CREATE TRIGGER refuse_end BEFORE UPDATE OF status ON turns WHEN NEW.status != 'running' BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "hello").await;
+    let running = || async { sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM turns WHERE status = 'running'").fetch_one(&s.app.hub.read).await.unwrap() };
+    // The turn starts, ends, and its end is refused: the database still says running.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while (running().await == 0 || s.app.hub.running_turn(&chat).await.is_some()) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(running().await, 1, "the end was refused");
+    assert!(!s.app.hub.save_unsaved_ends().await, "still refused");
+
+    sqlx::query("DROP TRIGGER refuse_end").execute(&mut conn).await.unwrap();
+    assert!(s.app.hub.save_unsaved_ends().await);
+    assert_eq!(running().await, 0);
+    let (_, answer) = feed.until_bot_message().await;
+    assert_eq!(answer.status, MessageStatus::Done, "{answer:?}");
+    s.shutdown().await;
+}
+
 /// A client only says `subscribe` on the feed: a message far larger than that closes it, and others go on.
 #[tokio::test]
 async fn a_huge_message_from_a_client_closes_its_feed_and_no_other() {

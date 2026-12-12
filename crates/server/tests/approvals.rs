@@ -167,6 +167,21 @@ async fn full_access_is_never_asked() {
 }
 
 #[tokio::test]
+async fn a_bot_given_full_access_while_a_card_waits_goes_on_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = asking(&s).await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "f1", "run permit Bash \"git status -s\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(patch_bot(&s, &bot, json!({ "approval": "full" })).await.0, 200);
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("permit: allowed"), "{said}");
+    assert_eq!(s.app.hub.card(&card.id).await.unwrap().unwrap().state, CardState::Answered);
+    s.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_card_nobody_answers_is_refused_and_the_bot_is_told() {
     let dir = tempfile::tempdir().unwrap();
     let waits = server::cards::Waits { approval: Duration::from_millis(400), ..Default::default() };

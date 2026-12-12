@@ -289,7 +289,10 @@ pub fn session_cannot_go_on(why: &str) -> Option<SessionTrouble> {
     let lower = why.to_lowercase();
     if lower.contains("no conversation found") {
         Some(SessionTrouble::Lost)
-    } else if ["prompt is too long", "context length", "context window", "context_length_exceeded", "too many tokens"].iter().any(|n| lower.contains(n)) {
+    } else if ["prompt is too long", "context length", "context window", "context_length_exceeded", "too many tokens", "request_too_large", "request too large", "exceeds the maximum number of tokens"]
+        .iter()
+        .any(|n| lower.contains(n))
+    {
         Some(SessionTrouble::Full)
     } else {
         None
@@ -346,6 +349,9 @@ mod tests {
     fn a_lost_or_full_session_is_told_apart() {
         assert_eq!(session_cannot_go_on("No conversation found with session ID: 1f3"), Some(SessionTrouble::Lost));
         assert_eq!(session_cannot_go_on("Prompt is too long"), Some(SessionTrouble::Full));
+        assert_eq!(session_cannot_go_on("Codex ran out of room in the model's context window."), Some(SessionTrouble::Full));
+        assert_eq!(session_cannot_go_on("413 request_too_large: Request exceeds the maximum size"), Some(SessionTrouble::Full));
+        assert_eq!(session_cannot_go_on("The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."), Some(SessionTrouble::Full));
         assert_eq!(session_cannot_go_on("The script was asked to fail."), None);
     }
 

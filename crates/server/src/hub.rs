@@ -84,7 +84,14 @@ impl Owners {
 struct Inner {
     conn: SqliteConnection,
     live: HashMap<String, Live>,
+    /// Turns that ended while their end could not be saved (a full disk), with the message each ended with and how
+    /// often saving it failed, oldest first: saved again later, so the chat stops showing the turn as running once
+    /// the database takes writes.
+    unsaved: Vec<(String, ChatMessage, u32)>,
 }
+
+/// How many times the end of a turn is tried before it is given up (a restart closes its turn).
+const UNSAVED_TRIES: u32 = 150;
 
 /// The turn a chat is running.
 struct Live {
@@ -196,7 +203,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
 impl Hub {
     pub fn new(conn: SqliteConnection, read: SqlitePool) -> Self {
         let (tx, _) = broadcast::channel(1024);
-        Hub { inner: Mutex::new(Inner { conn, live: HashMap::new() }), tx, read, owners: Default::default(), cards: Default::default() }
+        Hub { inner: Mutex::new(Inner { conn, live: HashMap::new(), unsaved: vec![] }), tx, read, owners: Default::default(), cards: Default::default() }
     }
 
     /// The single writer connection, for the modules that keep their own tables (notes). Held briefly.
@@ -1622,7 +1629,7 @@ impl Hub {
 
     pub async fn text(&self, chat: &str, text: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         close_thought(&mut l.parts, now_ms());
         match l.parts.last_mut() {
@@ -1640,7 +1647,7 @@ impl Hub {
     /// stopping, and the next start shows the cut turn with what was saved.
     pub async fn save_live(&self, chat: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         save_parts(conn, l).await
     }
@@ -1649,7 +1656,7 @@ impl Hub {
     /// text, since a model can think at length.
     pub async fn thought(&self, chat: &str, text: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         let at = now_ms();
         match l.parts.last_mut() {
@@ -1665,7 +1672,7 @@ impl Hub {
 
     pub async fn tool(&self, chat: &str, id: &str, name: Option<&str>, status: ToolStatus) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         close_thought(&mut l.parts, now_ms());
         let existing = l.parts.iter_mut().find_map(|p| match p {
@@ -1691,7 +1698,7 @@ impl Hub {
     /// Keeps what the bot said it does with the tool call `id` of the running turn, and tells the clients.
     pub async fn tool_title(&self, chat: &str, id: &str, title: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         let Some((name, status)) = l.parts.iter_mut().find_map(|p| match p {
             Part::Tool { id: i, name, status, title: t } if i == id => {
@@ -1738,7 +1745,11 @@ impl Hub {
             })
             .collect();
         let message = bot_message(chat, &live.turn, &live.bot, parts, status, error);
-        self.close_turn(&mut inner, &live.turn, &message).await?;
+        self.save_unsaved(&mut inner).await;
+        if let Err(e) = self.close_turn(&mut inner, &live.turn, &message).await {
+            inner.unsaved.push((live.turn, message, 1));
+            return Err(e.context("the end of the turn is kept to be saved again"));
+        }
         // Nobody waits for an answer once the turn is over. The turn is saved by now, so a failure here is only
         // logged: a card left pending is closed at the next start.
         self.cards.expire_chat(chat);
@@ -1751,6 +1762,30 @@ impl Hub {
             Err(e) => tracing::error!(chat, "cannot close the turn's cards: {e:#}"),
         }
         Ok(Some(message))
+    }
+
+    /// Saves the ends of turns that could not be saved when they ended. Whether none is left unsaved.
+    pub async fn save_unsaved_ends(&self) -> bool {
+        let mut inner = self.inner.lock().await;
+        self.save_unsaved(&mut inner).await;
+        inner.unsaved.is_empty()
+    }
+
+    /// Each end is tried on its own, so one that can never be saved holds back no other; it is given up after
+    /// [`UNSAVED_TRIES`], and the next start closes its turn as interrupted.
+    async fn save_unsaved(&self, inner: &mut Inner) {
+        let mut left = vec![];
+        for (turn, message, tries) in std::mem::take(&mut inner.unsaved) {
+            match self.close_turn(inner, &turn, &message).await {
+                Ok(()) => tracing::info!(turn, "saved the end of a turn that could not be saved before"),
+                Err(e) if tries + 1 >= UNSAVED_TRIES => tracing::error!(turn, "giving up saving the end of a turn: {e:#}"),
+                Err(e) => {
+                    tracing::warn!(turn, "the end of a turn still cannot be saved: {e:#}");
+                    left.push((turn, message, tries + 1));
+                }
+            }
+        }
+        inner.unsaved = left;
     }
 
     /// Turns a previous run left running end as interrupted, each with the bot message written so far.
@@ -1790,7 +1825,7 @@ impl Hub {
     async fn add_card_in(&self, chat: &str, spec: protocol::CardSpec, parallel: bool) -> anyhow::Result<protocol::Card> {
         use protocol::CardState;
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else {
             anyhow::bail!("This chat runs no turn now, so a card cannot show. Say it in your reply instead.");
         };

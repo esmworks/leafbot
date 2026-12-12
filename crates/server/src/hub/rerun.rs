@@ -8,7 +8,7 @@ impl Hub {
     /// tells the clients, so the rerun does not leave two beginnings in the chat. Does nothing without a running turn.
     pub async fn reset_turn(&self, chat: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         if l.parts.is_empty() {
             return Ok(());

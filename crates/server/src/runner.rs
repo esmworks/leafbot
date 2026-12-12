@@ -25,8 +25,10 @@ const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished.
 pub enum Command {
     /// A person's message, already saved.
     Message(String),
-    /// A person's message, already saved as `message`: until a turn takes it, deleting it takes it back.
-    Said { text: String, message: String },
+    /// A person's message, already saved as `message`: until a turn takes it, deleting it takes it back. With
+    /// `steer`, it may go into the person's running turn; a script that waits for the turn answering it is not
+    /// steered, since no turn would start after it.
+    Said { text: String, message: String, steer: bool },
     /// Takes the saved message back from the queue, if no turn took it yet; `done` learns whether it did.
     Unqueue { message: String, done: tokio::sync::oneshot::Sender<bool> },
     /// Another bot's message, already saved; `prompt` is what the agent reads.
@@ -400,6 +402,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             chat = *changed;
             (driver, _key) = make_driver(&app, &chat).await;
             on = account_now(&app, &chat);
+            // A backup account added to the bot may answer now: what waits is weighed again.
+            held = None;
         }
         // A paused bot keeps what is written to it until it is resumed, which reloads the chat.
         let paused = chat.bot.paused == Some(true);
@@ -500,11 +504,12 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(Command::Message(text)) => queue.push_back((text, Origin::Person)),
-                Some(Command::Said { text, message }) => {
+                Some(Command::Said { text, message, steer }) => {
                     // Words written while the bot answers the person go into that answer, taken up as soon as the
                     // step the agent is on ends, as one would turn to a colleague mid-task; nothing else waits
                     // before them, and the agent on the fallback model or one that cannot take them in queues them.
-                    let steered = running
+                    let steered = steer
+                        && running
                         && matches!(answering, Origin::Person)
                         && queue.is_empty()
                         && parked.is_none()
@@ -618,10 +623,12 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     _ => None,
                 };
                 // A session that is gone or full fails every turn after it: the turn runs again once, in a new session
-                // told the recent conversation, when it had done nothing yet.
-                let renew = failed.as_deref().and_then(crate::turn_trouble::session_cannot_go_on).filter(|_| {
-                    !attempt.acted && !attempt.renewed && !attempt.stopped && !watch.was_cut() && parked.is_none() && matches!(chat.engine.as_str(), "claude" | "script")
-                });
+                // told the recent conversation, when it had done nothing yet. Every engine keys its session to the
+                // chat's session id, so a new id is a new session for each.
+                let renew = failed
+                    .as_deref()
+                    .and_then(crate::turn_trouble::session_cannot_go_on)
+                    .filter(|_| !attempt.acted && !attempt.renewed && !attempt.stopped && !watch.was_cut() && parked.is_none());
                 let failed = if renew.is_some() { None } else { failed };
                 if let Some(trouble) = renew {
                     attempt.renewed = true;
@@ -763,7 +770,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
                 ended(&app, &chat, std::mem::take(&mut answering), message).await;
             }
-            _ = tokio::time::sleep_until(held.unwrap_or_else(tokio::time::Instant::now)), if held.is_some() => {
+            // Weighed again at least every minute, not only when the rest ends: a fallback model set meanwhile, or an
+            // account that answers again sooner, lets what waits go.
+            _ = tokio::time::sleep_until(held.map_or_else(tokio::time::Instant::now, |h| h.min(tokio::time::Instant::now() + HOLD_CHECK))), if held.is_some() => {
                 held = None;
             }
             _ = tokio::time::sleep(idle_for), if !running && driver.is_open() => {
@@ -793,6 +802,9 @@ async fn hold_for(app: &App, chat: &ChatRow) -> Option<std::time::Duration> {
     }
     Some(std::time::Duration::from_millis(u64::try_from(until - now).unwrap_or(0)))
 }
+
+/// How often what waits for a resting account is weighed again.
+const HOLD_CHECK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// `chat` with its session known to have started, for an agent made again while the session goes on.
 fn with_session(chat: &ChatRow, started: bool) -> ChatRow {
@@ -1216,7 +1228,7 @@ pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: 
     match crate::usage::reached(app, chat).await {
         Ok(Some(why)) => {
             let why = why.render(i18n::Locale::En);
-            return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
+            return Err(end_turn(app, &chat.id, &End::Failed(why)).await);
         }
         Ok(None) => {}
         Err(e) => tracing::error!(chat = chat.id, "cannot check the spending limits: {e:#}"),
@@ -1224,13 +1236,13 @@ pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: 
     // A bot brought over from elsewhere may use an engine this server does not run (yet).
     if !runnable(&chat.engine) {
         let why = unrunnable(&chat.engine);
-        return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
+        return Err(end_turn(app, &chat.id, &End::Failed(why)).await);
     }
     match driver.start_turn(text).await {
         Ok(()) => Ok(()),
         Err(e) => {
             tracing::warn!(chat = chat.id, "turn did not start: {e:#}");
-            Err(app.hub.end_turn(&chat.id, &End::Failed(format!("{e:#}"))).await.ok().flatten())
+            Err(end_turn(app, &chat.id, &End::Failed(format!("{e:#}"))).await)
         }
     }
 }
@@ -1380,16 +1392,38 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             if let Some(turn) = app.hub.running_turn(chat).await {
                 crate::turn_files::ended(app, chat, &turn).await;
             }
-            return Some(app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
-                tracing::error!(chat, "cannot save the end of a turn: {e:#}");
-                None
-            }));
+            return Some(end_turn(app, chat, end).await);
         }
     };
     if let Err(e) = result {
         tracing::error!(chat, "cannot save a turn event: {e:#}");
     }
     None
+}
+
+/// Ends the chat's running turn with `end`: its message, or none when there was no turn or its end could not be saved,
+/// which is then tried again ([`save_ends_later`]).
+async fn end_turn(app: &App, chat: &str, end: &End) -> Option<protocol::ChatMessage> {
+    app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
+        tracing::error!(chat, "cannot save the end of a turn: {e:#}");
+        save_ends_later(app);
+        None
+    })
+}
+
+/// Tries again, for a while, to save the ends of turns the database refused (a full disk), so the chats stop showing
+/// them as running once it takes writes again; a restart closes what is still left. The server is not kept for it.
+pub(crate) fn save_ends_later(app: &App) {
+    let Some(app) = app.runners.app().map(|a| Arc::downgrade(&a)) else { return };
+    tokio::spawn(async move {
+        for _ in 0..120 {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let Some(app) = app.upgrade() else { return };
+            if app.hub.save_unsaved_ends().await {
+                return;
+            }
+        }
+    });
 }
 
 /// A step of a bot nothing decides (full access, or a plan already approved) is written down as it starts; a bot that

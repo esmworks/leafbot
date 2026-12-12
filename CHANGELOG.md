@@ -5,6 +5,22 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## 0.24.0 — 2026-12-12
+
+### Fixed
+
+- A turn whose end the database refused (a full disk) is saved again every half minute, so the chat stops showing
+  it as running once there is room. It showed as running until the server restarted.
+- A Codex, ACP or Codezal chat whose session has grown past what the model takes in goes on in a new session told
+  the recent conversation, as a Claude chat does. Every turn after it failed until the person started the chat over.
+- A message that waits because every account of a Claude bot rests is weighed again when the bot changes and every
+  minute: a backup account added answers it at once, and a fallback model set answers it within a minute, instead
+  of after the rest.
+- A question a script asks through the ask API while the person's turn runs gets a turn and an answer of its own.
+  It was sent into the person's turn, so the script waited for an answer that never came.
+- A bot switched to full access while an approval card waits goes on with that step allowed. The card stayed open,
+  and the turn waited until it expired and the step was refused. A step that needs two people is still asked.
+
 ## 0.23.0 — 2026-12-12
 
 ### Fixed
