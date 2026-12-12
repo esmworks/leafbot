@@ -674,11 +674,14 @@ impl Codex {
             Phase::Thread { id: want, resuming } if want == id => {
                 match error {
                     // The thread is gone (its files were removed): the chat starts a new one.
-                    Some(e) if resuming => {
+                    Some(e) if resuming && thread_gone(e) => {
                         tracing::info!("codex has no thread to resume ({}); starting a new one", error_text(e));
                         self.forget_thread();
                         return self.open_thread();
                     }
+                    // Any other trouble may pass: the thread is kept for the next turn, as a new one would start
+                    // without anything the chat said to Codex before.
+                    Some(e) if resuming => return self.fail_setup(&format!("Codex could not open the chat's thread: {}", error_text(e))).await,
                     Some(e) => return self.fail_setup(&format!("Codex could not open the chat's thread: {}", error_text(e))).await,
                     None => {}
                 }
@@ -1130,6 +1133,13 @@ fn named_trouble(info: &Value) -> Option<crate::trouble::Kind> {
 }
 
 /// A JSON-RPC error or a turn's error in words: its details when Codex gives them.
+/// Whether Codex's answer to resuming a thread says it has no such thread: none kept under that id, or an id it cannot
+/// read. Both come with the code of any bad request, so the words tell them.
+fn thread_gone(e: &Value) -> bool {
+    let message = e["message"].as_str().unwrap_or_default();
+    message.starts_with("no rollout found") || message.starts_with("invalid session id")
+}
+
 fn error_text(e: &Value) -> String {
     let message = e["message"].as_str().unwrap_or("error");
     match e["additionalDetails"].as_str().filter(|d| !d.is_empty()) {
