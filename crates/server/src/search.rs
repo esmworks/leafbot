@@ -44,7 +44,7 @@ pub(crate) fn match_terms(query: &str) -> Option<String> {
 fn prefix_terms(query: &str) -> Option<String> {
     let folded = fold(query);
     let words: Vec<&str> = folded.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    let lone_letter = words.len() == 1 && words[0].chars().count() == 1;
+    let lone_letter = matches!(words.as_slice(), [only] if only.chars().count() == 1);
     terms(query, if lone_letter { "" } else { "*" })
 }
 
