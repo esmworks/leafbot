@@ -2011,6 +2011,10 @@ pub const ONLY_WITH_WORK_ARG: &str = "--only-with-work";
 /// The exit code of a server started with [`ONLY_WITH_WORK_ARG`] that found nothing to run.
 pub const NOTHING_TO_RUN_EXIT: i32 = 3;
 
+/// The exit code of a server whose database was written by a newer version, which it cannot open: the desktop app
+/// then tells the person to update rather than showing the error.
+pub const NEWER_DATA_EXIT: i32 = 4;
+
 /// On Windows a server the desktop app started has no console, so no Ctrl+C reaches it: the app asks it to stop by
 /// making this file in the temporary folder, named for the server's process, and the server watches for it.
 pub fn stop_request_file(pid: u32) -> std::path::PathBuf {

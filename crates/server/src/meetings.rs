@@ -544,7 +544,7 @@ pub async fn remove(app: &App, owner: &str, id: &str) -> anyhow::Result<bool> {
 }
 
 /// Rewrites a meeting's search row: its title, minutes and transcript.
-async fn index(tx: &mut sqlx::SqliteConnection, id: &str, title: &str, minutes: Option<&MeetingMinutes>, transcript: &str) -> Result<(), Error> {
+pub(crate) async fn index(tx: &mut sqlx::SqliteConnection, id: &str, title: &str, minutes: Option<&MeetingMinutes>, transcript: &str) -> Result<(), Error> {
     let mut text = format!("{title}\n");
     if let Some(m) = minutes {
         text.push_str(&m.summary);
@@ -559,7 +559,7 @@ async fn index(tx: &mut sqlx::SqliteConnection, id: &str, title: &str, minutes: 
     }
     text.push_str(transcript);
     sqlx::query("DELETE FROM meetings_fts WHERE meeting = ?").bind(id).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
-    sqlx::query("INSERT INTO meetings_fts (folded, meeting) VALUES (?, ?)").bind(crate::search::fold(&text)).bind(id).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
+    sqlx::query("INSERT INTO meetings_fts (folded, meeting) VALUES (?, ?)").bind(crate::search::indexed(&text)).bind(id).execute(&mut *tx).await.map_err(anyhow::Error::from)?;
     Ok(())
 }
 

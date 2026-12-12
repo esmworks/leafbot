@@ -150,6 +150,69 @@ pub async fn placement(app: &App, person: &str, bot: &str) -> anyhow::Result<BTr
     Ok(rows.iter().map(|r| (r.get("item"), r.get("folder"))).collect())
 }
 
+/// The files and pages among `keys` that are in the person's chats with the bot though older than the newest listed.
+/// A file in the bot's folder is left out: the folder is walked newest first and an older one is not looked up.
+pub async fn older_placed(app: &App, person: &str, bot: &str, keys: &[&String]) -> anyhow::Result<Vec<protocol::LibraryItem>> {
+    use protocol::{FileInfo, LibraryItem, LibraryKind, Part};
+    let mut items = Vec::new();
+    for key in keys {
+        let file = sqlx::query(
+            "SELECT m.parts, m.author_kind, m.chat, m.created_at FROM messages m JOIN chats c ON c.id = m.chat
+              WHERE c.owner = ? AND c.bot = ? AND (m.author_kind = 'person' OR (m.author_kind = 'bot' AND m.author_id = ?))
+                AND EXISTS (SELECT 1 FROM json_each(m.parts) WHERE json_extract(value, '$.kind') = 'file' AND json_extract(value, '$.id') = ?)
+              ORDER BY m.created_at DESC LIMIT 1",
+        )
+        .bind(person)
+        .bind(bot)
+        .bind(bot)
+        .bind(key.as_str())
+        .fetch_optional(&app.hub.read)
+        .await?;
+        if let Some(r) = file {
+            let parts: Vec<Part> = serde_json::from_str(&r.get::<String, _>(0)).unwrap_or_default();
+            let found = parts.into_iter().find_map(|p| match p {
+                Part::File { id, name, mime, size } if id == **key => Some(FileInfo { id, name, mime, size }),
+                _ => None,
+            });
+            if let Some(f) = found {
+                items.push(LibraryItem {
+                    kind: LibraryKind::File,
+                    name: f.name.clone(),
+                    by_bot: r.get::<String, _>(1) == "bot",
+                    chat: Some(r.get(2)),
+                    at: r.get(3),
+                    file: Some(f),
+                    link: None,
+                });
+            }
+            continue;
+        }
+        let page = sqlx::query(
+            "SELECT json_extract(k.spec, '$.title'), k.chat, k.created_at FROM cards k JOIN chats c ON c.id = k.chat
+              WHERE c.owner = ? AND c.bot = ? AND k.bot = ? AND json_extract(k.spec, '$.kind') = 'page' AND json_extract(k.spec, '$.link') = ?
+              ORDER BY k.created_at DESC LIMIT 1",
+        )
+        .bind(person)
+        .bind(bot)
+        .bind(bot)
+        .bind(key.as_str())
+        .fetch_optional(&app.hub.read)
+        .await?;
+        if let Some(r) = page {
+            items.push(LibraryItem {
+                kind: LibraryKind::Page,
+                name: r.get::<Option<String>, _>(0).unwrap_or_default(),
+                by_bot: true,
+                chat: Some(r.get(1)),
+                at: r.get(2),
+                file: None,
+                link: Some((*key).clone()),
+            });
+        }
+    }
+    Ok(items)
+}
+
 /// How many folders deep `id` is: 1 at the top.
 fn level(folders: &[LibraryFolder], id: &str) -> usize {
     let mut at = Some(id);

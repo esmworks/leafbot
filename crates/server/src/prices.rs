@@ -244,6 +244,10 @@ fn write_atomic(out: &Path, text: &str) -> anyhow::Result<()> {
 /// names another list (a mirror); set to `off`, nothing is fetched and the embedded list is used.
 pub fn spawn_refresh(app: Arc<crate::App>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
+        // A new version may come with prices for models that had none.
+        if let Err(e) = crate::usage::reprice(&app).await {
+            tracing::warn!("cannot price earlier use: {e:#}");
+        }
         let from = std::env::var("OPENRUSTBOT_PRICES_URL").unwrap_or_else(|_| SOURCE.to_owned());
         if from.trim() == "off" || from.trim().is_empty() {
             return;
@@ -258,6 +262,9 @@ pub fn spawn_refresh(app: Arc<crate::App>) -> tokio::task::JoinHandle<()> {
                     Ok(file) => {
                         tracing::info!(models = file.count(), "model prices fetched");
                         app.prices.replace(file);
+                        if let Err(e) = crate::usage::reprice(&app).await {
+                            tracing::warn!("cannot price earlier use: {e:#}");
+                        }
                         REFRESH_EVERY
                     }
                     Err(e) => {

@@ -19,6 +19,72 @@ pub fn fold(text: &str) -> String {
     out
 }
 
+/// Chinese, Japanese and Korean letters: written without spaces between words, so each is a word to the index. The
+/// same ranges are in the migration that indexes such text again (`0103_search_cjk.sql`).
+fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{2E80}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7AF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF66}'..='\u{FF9F}')
+}
+
+/// What a search index keeps of `text`: [`fold`]ed, with each Chinese, Japanese and Korean letter set apart, so a word
+/// inside a run of them is found (a query asks for its letters side by side).
+pub fn indexed(text: &str) -> String {
+    let folded = fold(text);
+    if !folded.chars().any(is_cjk) {
+        return folded;
+    }
+    let mut out = String::with_capacity(folded.len() * 2);
+    for c in folded.chars() {
+        if is_cjk(c) {
+            out.push(' ');
+            out.push(c);
+            out.push(' ');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Indexes again the rows a migration listed because [`indexed`] now reads them differently; runs as the database
+/// opens, once.
+pub(crate) async fn refold(conn: &mut sqlx::SqliteConnection) -> anyhow::Result<()> {
+    use sqlx::Row;
+    let rows: Vec<(String, String)> = sqlx::query_as("SELECT kind, id FROM search_refold").fetch_all(&mut *conn).await?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    for (kind, id) in &rows {
+        match kind.as_str() {
+            "message" => {
+                let text: Option<String> = sqlx::query_scalar("SELECT text FROM messages WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;
+                sqlx::query("DELETE FROM messages_fts WHERE message = ?").bind(id).execute(&mut *tx).await?;
+                if let Some(text) = text.filter(|t| !t.is_empty()) {
+                    sqlx::query("INSERT INTO messages_fts (folded, message) VALUES (?, ?)").bind(indexed(&text)).bind(id).execute(&mut *tx).await?;
+                }
+            }
+            "note" => {
+                let text: Option<String> = sqlx::query_scalar("SELECT text FROM notes WHERE id = ?").bind(id).fetch_optional(&mut *tx).await?;
+                sqlx::query("DELETE FROM notes_fts WHERE note = ?").bind(id).execute(&mut *tx).await?;
+                if let Some(text) = text {
+                    sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(indexed(&text)).bind(id).execute(&mut *tx).await?;
+                }
+            }
+            "meeting" => {
+                if let Some(r) = sqlx::query("SELECT title, minutes, transcript FROM meetings WHERE id = ?").bind(id).fetch_optional(&mut *tx).await? {
+                    let minutes = r.get::<Option<String>, _>(1).and_then(|m| serde_json::from_str(&m).ok());
+                    crate::meetings::index(&mut tx, id, &r.get::<String, _>(0), minutes.as_ref(), &r.get::<String, _>(2)).await.map_err(|e| anyhow::anyhow!("{e:?}"))?;
+                }
+            }
+            _ => {}
+        }
+        sqlx::query("DELETE FROM search_refold WHERE kind = ? AND id = ?").bind(kind).bind(id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    tracing::info!("indexed {} rows again for searches in Chinese, Japanese and Korean", rows.len());
+    Ok(())
+}
+
 /// [`fold`] with the diacritics taken off too (`ş` as `s`), as FTS5 compares words, for matching text in memory.
 pub fn loose(text: &str) -> String {
     use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
@@ -49,10 +115,11 @@ fn prefix_terms(query: &str) -> Option<String> {
 }
 
 fn terms(query: &str, after: &str) -> Option<String> {
+    // A word with Chinese, Japanese or Korean letters is asked for as its letters side by side, as they are indexed.
     let terms: Vec<String> = fold(query)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(|w| format!("\"{w}\"{after}"))
+        .map(|w| format!("\"{}\"{after}", indexed(w).split_whitespace().collect::<Vec<_>>().join(" ")))
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))
 }
@@ -285,5 +352,46 @@ mod tests {
         assert_eq!(messages(&read, "istanbul GÜZEL", 10).await.unwrap(), ["m2"]);
         assert_eq!(messages(&read, "ISTANBUL", 10).await.unwrap(), ["m2"]);
         assert!(messages(&read, "\"", 10).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_word_inside_chinese_japanese_or_korean_text_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut writer, read) = crate::db::open(dir.path(), &[7; 32]).await.unwrap();
+        for (id, text) in [("m1", "今日は食べ物の話をしましょう"), ("m2", "LP食べ放題プラン"), ("m3", "회의록을 정리했습니다"), ("m4", "物を食べた")] {
+            sqlx::query("INSERT INTO messages_fts (folded, message) VALUES (?, ?)").bind(indexed(text)).bind(id).execute(&mut writer).await.unwrap();
+        }
+        assert_eq!(messages(&read, "食べ物", 10).await.unwrap(), ["m1"], "the letters side by side, not each anywhere");
+        assert_eq!(messages(&read, "lp 食べ", 10).await.unwrap(), ["m2"]);
+        assert_eq!(messages(&read, "회의록", 10).await.unwrap(), ["m3"]);
+        assert_eq!(indexed("IŞIK"), fold("IŞIK"), "other text is as before");
+    }
+
+    #[tokio::test]
+    async fn text_indexed_before_is_indexed_again_as_the_database_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut writer, read) = crate::db::open(dir.path(), &[7; 32]).await.unwrap();
+        sqlx::query("PRAGMA foreign_keys = OFF").execute(&mut writer).await.unwrap();
+        for (id, text) in [("m1", "今日は食べ物の話"), ("m2", "ışık açık")] {
+            sqlx::query("INSERT INTO messages (id, chat, author_kind, author_id, parts, text, status, created_at, rev) VALUES (?, 'c', 'person', 'p', '[]', ?, 'done', 1, 1)")
+                .bind(id)
+                .bind(text)
+                .execute(&mut writer)
+                .await
+                .unwrap();
+            // As an older server indexed it.
+            sqlx::query("INSERT INTO messages_fts (folded, message) VALUES (?, ?)").bind(fold(text)).bind(id).execute(&mut writer).await.unwrap();
+        }
+        assert!(messages(&read, "食べ物", 10).await.unwrap().is_empty());
+        // The migration's list, as it is made on a database that already holds these.
+        sqlx::raw_sql("DROP TABLE search_refold").execute(&mut writer).await.unwrap();
+        sqlx::raw_sql(include_str!("../migrations/0103_search_cjk.sql")).execute(&mut writer).await.unwrap();
+        let listed: Vec<String> = sqlx::query_scalar("SELECT id FROM search_refold").fetch_all(&mut writer).await.unwrap();
+        assert_eq!(listed, ["m1"], "only the text with such letters");
+        refold(&mut writer).await.unwrap();
+        assert_eq!(messages(&read, "食べ物", 10).await.unwrap(), ["m1"]);
+        assert_eq!(messages(&read, "ışık", 10).await.unwrap(), ["m2"]);
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM search_refold").fetch_one(&mut writer).await.unwrap();
+        assert_eq!(left, 0);
     }
 }

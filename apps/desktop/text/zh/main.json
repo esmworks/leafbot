@@ -22,6 +22,7 @@
   "main_file_shown_not_run": "{{name}} 打开时会运行程序，因此改为在其文件夹中显示",
   "main_file_pick_failed": "无法选择文件：{{why}}",
   "main_local_server_failed": "无法启动本地服务器（{{dir}}）：{{why}}",
+  "main_data_from_newer_version": "{{dir}} 中的数据由此应用的较新版本保存，当前版本无法打开。请选择“检查更新…”获取该版本。",
   "main_message_group": "写消息 · 用 @ 选择机器人",
   "main_message_placeholder": "给 {{bot}} 发消息",
   "main_message_plain": "写消息",

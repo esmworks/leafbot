@@ -22,6 +22,7 @@
   "main_file_shown_not_run": "{{name}} menjalankan program saat dibuka, jadi ditampilkan di foldernya",
   "main_file_pick_failed": "Tidak bisa memilih berkas: {{why}}",
   "main_local_server_failed": "Tidak bisa memulai server lokal ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "Data di {{dir}} disimpan oleh versi aplikasi yang lebih baru, jadi versi ini tidak bisa membukanya. Pilih Periksa pembaruan… untuk mendapatkan versi itu.",
   "main_message_group": "Tulis pesan · pilih bot dengan @",
   "main_message_placeholder": "Pesan untuk {{bot}}",
   "main_message_plain": "Tulis pesan",

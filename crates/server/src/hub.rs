@@ -1120,7 +1120,7 @@ impl Hub {
     /// Saves a note from the server in a group chat, such as why bots stopped handing work to each other.
     pub async fn add_system_message(&self, chat: &str, text: &str) -> anyhow::Result<ChatMessage> {
         let mut inner = self.inner.lock().await;
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::System,
@@ -1134,7 +1134,7 @@ impl Hub {
             reply_to: None,
             event: None,
         };
-        self.commit_message(&mut inner, &message).await?;
+        self.commit_message(&mut inner, &mut message).await?;
         Ok(message)
     }
 
@@ -1465,7 +1465,7 @@ impl Hub {
             let message = load_message(&mut inner.conn, &id).await?;
             return Ok(protocol::Sent { message, rev: rev as u64, created: false });
         }
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::Person { id: person.id.clone(), name: person.name.clone() },
@@ -1483,7 +1483,7 @@ impl Hub {
             reply_to,
             event: None,
         };
-        let rev = self.commit_message(&mut inner, &message).await?;
+        let rev = self.commit_message(&mut inner, &mut message).await?;
         // Writing in a chat put away or out of the list brings it back to the list.
         let back = sqlx::query("UPDATE chats SET archived_at = NULL, snoozed_until = NULL WHERE id = ? AND owner = ? AND (archived_at IS NOT NULL OR snoozed_until IS NOT NULL)")
             .bind(chat)
@@ -1503,7 +1503,7 @@ impl Hub {
     /// Saves a message another bot wrote into `chat` (a question, or an answer coming back).
     pub async fn add_bot_message(&self, chat: &str, author: &protocol::Bot, text: &str) -> anyhow::Result<ChatMessage> {
         let mut inner = self.inner.lock().await;
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::Bot { id: author.id.clone(), name: author.name.clone() },
@@ -1517,14 +1517,14 @@ impl Hub {
             reply_to: None,
             event: None,
         };
-        self.commit_message(&mut inner, &message).await?;
+        self.commit_message(&mut inner, &mut message).await?;
         Ok(message)
     }
 
     /// A message of the bot's with one file in it, such as a picture it took.
     pub async fn add_bot_file(&self, chat: &str, author: &protocol::Bot, file: &protocol::FileInfo) -> anyhow::Result<ChatMessage> {
         let mut inner = self.inner.lock().await;
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::Bot { id: author.id.clone(), name: author.name.clone() },
@@ -1538,7 +1538,7 @@ impl Hub {
             reply_to: None,
             event: None,
         };
-        self.commit_message(&mut inner, &message).await?;
+        self.commit_message(&mut inner, &mut message).await?;
         Ok(message)
     }
 
@@ -2015,9 +2015,11 @@ impl Hub {
         }
     }
 
-    /// Saves a message with its change-log entry in one transaction, then broadcasts it.
-    async fn commit_message(&self, inner: &mut Inner, message: &ChatMessage) -> anyhow::Result<u64> {
+    /// Saves a message with its change-log entry in one transaction, then broadcasts it. It is dated after the chat's
+    /// last message (see [`after_last`]).
+    async fn commit_message(&self, inner: &mut Inner, message: &mut ChatMessage) -> anyhow::Result<u64> {
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        after_last(&mut tx, message).await?;
         let (rev, event) = write_message(&mut tx, message).await?;
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
@@ -2027,6 +2029,9 @@ impl Hub {
     /// Ends a turn with its bot message in one transaction, so a turn is never closed without its message.
     async fn close_turn(&self, inner: &mut Inner, turn: &str, message: &ChatMessage) -> anyhow::Result<()> {
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let mut message = message.clone();
+        after_last(&mut tx, &mut message).await?;
+        let message = &message;
         sqlx::query("UPDATE turns SET status = ?, parts = ?, error = ?, ended_at = ? WHERE id = ?")
             .bind(status_str(message.status))
             .bind(serde_json::to_string(&message.parts)?)
@@ -2040,6 +2045,16 @@ impl Hub {
         let _ = self.tx.send(Arc::new(event));
         Ok(())
     }
+}
+
+/// Dates a new message no earlier than just after the chat's last one: a clock that was set ahead and then put right
+/// would otherwise sort what is written now above what was written before. Copies and imports keep their own times.
+async fn after_last(tx: &mut SqliteConnection, message: &mut ChatMessage) -> anyhow::Result<()> {
+    let last: Option<i64> = sqlx::query_scalar("SELECT max(created_at) FROM messages WHERE chat = ?").bind(&message.chat).fetch_one(&mut *tx).await?;
+    if let Some(last) = last {
+        message.created_at = message.created_at.max(last + 1);
+    }
+    Ok(())
 }
 
 /// Writes a message, its change-log entry and its search row. The caller commits and broadcasts.
@@ -2074,7 +2089,7 @@ async fn write_message(tx: &mut SqliteConnection, message: &ChatMessage) -> anyh
     .await?;
     if !text.is_empty() {
         sqlx::query("INSERT INTO messages_fts (folded, message) VALUES (?, ?)")
-            .bind(search::fold(&text))
+            .bind(search::indexed(&text))
             .bind(&message.id)
             .execute(&mut *tx)
             .await?;

@@ -109,6 +109,13 @@ async fn agents_write_find_and_forget_notes_they_may_see() {
     assert!(found.contains("kısa yanıtları"), "{found}");
     let (_, found) = call(&s, &first, "memory_search", json!({ "query": "zzzz" })).await;
     assert_eq!(found, "No notes match.");
+    // Written without spaces: a word inside is found, and only with its letters side by side.
+    let (failed, said) = call(&s, &first, "memory_write", json!({ "text": "東京支店の売上報告は毎週金曜日" })).await;
+    assert!(!failed, "{said}");
+    let (_, found) = call(&s, &first, "memory_search", json!({ "query": "売上" })).await;
+    assert!(found.contains("東京支店"), "{found}");
+    let (_, found) = call(&s, &first, "memory_search", json!({ "query": "上売" })).await;
+    assert_eq!(found, "No notes match.");
 
     let (failed, said) = call(&s, &first, "memory_write", json!({ "id": report, "text": "Raporlar perşembe gider." })).await;
     assert!(!failed, "{said}");

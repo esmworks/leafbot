@@ -304,7 +304,7 @@ impl Hub {
                 .bind(n.updated_at)
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(search::fold(&n.text)).bind(&n.id).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(search::indexed(&n.text)).bind(&n.id).execute(&mut *tx).await?;
             written.notes += 1;
         }
         let mut routine_chats = vec![];

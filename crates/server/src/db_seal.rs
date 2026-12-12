@@ -259,6 +259,9 @@ pub fn server_options(data_dir: &Path, key: Option<&[u8; 32]>) -> SqliteConnectO
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(5))
+        // 8 MiB of pages per connection, not SQLite's 2: a search or a long chat read again then stays in memory. It
+        // is filled only as pages are read, and the five connections stay well under what the app uses otherwise.
+        .pragma("cache_size", "-8192")
 }
 
 type AppState = std::sync::Arc<crate::App>;

@@ -379,7 +379,14 @@ async fn serve(args: Args) -> anyhow::Result<()> {
         local: std::env::var_os(server::STARTED_BY_DESKTOP).is_some(),
         relay: args.relay_url,
     })
-    .await?;
+    .await;
+    let app = match app {
+        Err(e) if e.chain().any(|c| c.is::<server::db::NewerData>()) => {
+            eprintln!("{e:#}");
+            std::process::exit(protocol::NEWER_DATA_EXIT);
+        }
+        app => app?,
+    };
     if args.only_with_work && !server::background_work::has_work(&app).await? {
         tracing::info!("nothing here runs on its own; the server stops until it is opened");
         std::process::exit(protocol::NOTHING_TO_RUN_EXIT);

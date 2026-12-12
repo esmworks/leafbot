@@ -37,6 +37,7 @@
   "endpoint_needs_address": "Your own endpoint needs its address.",
   "file_name": "Give the file a name of at most 500 characters, without /, \\ or :, not starting with a dot.",
   "file_too_large": "A file is at most {mb} MB.",
+  "file_empty": "The file is empty.",
   "from_web_page": "Requests from web pages are not accepted.",
   "group_name_length": "A group's name needs 1 to {max} characters.",
   "instructions_length": "Instructions are at most 20000 characters.",

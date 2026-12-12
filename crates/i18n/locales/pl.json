@@ -32,6 +32,7 @@
   "endpoint_needs_address": "Własny endpoint wymaga adresu.",
   "file_name": "Nazwa pliku ma mieć do 500 znaków, bez /, \\ ani :, i nie może zaczynać się od kropki.",
   "file_too_large": "Plik może mieć najwyżej {mb} MB.",
+  "file_empty": "Plik jest pusty.",
   "from_web_page": "Żądania ze stron internetowych nie są przyjmowane.",
   "group_name_length": "Nazwa grupy ma mieć od 1 do {max} znaków.",
   "instructions_length": "Instrukcje mają najwyżej 20000 znaków.",

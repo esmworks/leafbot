@@ -22,6 +22,7 @@
   "main_file_shown_not_run": "{{name}} runs a program when opened, so it is shown in its folder instead",
   "main_file_pick_failed": "Couldn't pick the file: {{why}}",
   "main_local_server_failed": "Couldn't start the local server ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "The data in {{dir}} was saved by a newer version of this app, so this one cannot open it. Choose Check for Updates… to get that version.",
   "main_message_group": "Write a message · pick a bot with @",
   "main_message_placeholder": "Message {{bot}}",
   "main_message_plain": "Write a message",

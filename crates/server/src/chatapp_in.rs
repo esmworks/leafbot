@@ -260,6 +260,7 @@ pub(crate) async fn save(app: &App, owner: &str, name: &str, mime: Option<&str>,
         Ok(info) => info,
         Err(crate::files::Refused::TooLarge) => return Err(Fetched::TooLarge),
         Err(crate::files::Refused::BadName) => return Err(Fetched::Failed("no file name".into())),
+        Err(crate::files::Refused::Empty) => return Err(Fetched::Failed("the file is empty".into())),
         Err(crate::files::Refused::Other(e)) => return Err(Fetched::Failed(format!("{e:#}"))),
     };
     match crate::files::get(app, owner, &info.id).await {

@@ -32,6 +32,7 @@
   "endpoint_needs_address": "你自己的端点需要填写地址。",
   "file_name": "请给文件起一个最多 500 个字符的名称，不含 /、\\ 或 :，且不以点开头。",
   "file_too_large": "单个文件最大 {mb} MB。",
+  "file_empty": "文件是空的。",
   "from_web_page": "不接受来自网页的请求。",
   "group_name_length": "分组名称需为 1 到 {max} 个字符。",
   "instructions_length": "说明最多 20000 个字符。",

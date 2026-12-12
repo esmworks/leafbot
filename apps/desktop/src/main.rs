@@ -2204,7 +2204,13 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
         if headless {
             client::local::joined(data).await.ok_or_else(|| "no server runs there".to_owned())
         } else {
-            client::local::join_or_start(data, &client::local::server_bin(), &[]).await.map_err(|e| format!("{e:#}"))
+            client::local::join_or_start(data, &client::local::server_bin(), &[]).await.map_err(|e| {
+                if e.is::<client::local::NewerData>() {
+                    NEWER_DATA.to_owned()
+                } else {
+                    format!("{e:#}")
+                }
+            })
         }
     });
     match found {
@@ -2212,12 +2218,19 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
             *STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = local.stop_on_quit;
             local.endpoint
         }
+        Err(e) if e == NEWER_DATA => {
+            notes.push(t!("main_data_from_newer_version", dir = data.display()));
+            Endpoint { base: "http://127.0.0.1:7420".into(), key: String::new() }
+        }
         Err(e) => {
             notes.push(t!("main_local_server_failed", dir = data.display(), why = e));
             Endpoint { base: "http://127.0.0.1:7420".into(), key: String::new() }
         }
     }
 }
+
+/// Stands for [`client::local::NewerData`] in [`local_server`]'s text errors.
+const NEWER_DATA: &str = "\u{0}newer data";
 
 /// Stops the server the desktop app started; one started by hand goes on. A headless check leaves it running: it only
 /// joins the server the person's own app may be using, and must not cut that app off when it quits.
