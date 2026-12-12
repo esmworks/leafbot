@@ -5,6 +5,7 @@
 pub mod acp;
 pub mod agents;
 pub mod claude;
+mod claude_words;
 pub mod codex;
 pub mod codezal;
 pub mod complete;
