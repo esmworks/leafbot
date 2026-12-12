@@ -618,10 +618,12 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     _ => None,
                 };
                 // A session that is gone or full fails every turn after it: the turn runs again once, in a new session
-                // told the recent conversation, when it had done nothing yet.
-                let renew = failed.as_deref().and_then(crate::turn_trouble::session_cannot_go_on).filter(|_| {
-                    !attempt.acted && !attempt.renewed && !attempt.stopped && !watch.was_cut() && parked.is_none() && matches!(chat.engine.as_str(), "claude" | "script")
-                });
+                // told the recent conversation, when it had done nothing yet. Every engine keys its session to the
+                // chat's session id, so a new id is a new session for each.
+                let renew = failed
+                    .as_deref()
+                    .and_then(crate::turn_trouble::session_cannot_go_on)
+                    .filter(|_| !attempt.acted && !attempt.renewed && !attempt.stopped && !watch.was_cut() && parked.is_none());
                 let failed = if renew.is_some() { None } else { failed };
                 if let Some(trouble) = renew {
                     attempt.renewed = true;
