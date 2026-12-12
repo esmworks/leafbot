@@ -2176,6 +2176,9 @@ async fn today(
     let since = query.since.unwrap_or_else(|| crate::now_ms() - 24 * 3600 * 1000);
     let mut day = crate::today::of(&app, &caller.person.id, since).await?;
     day.second = crate::second_yes::waiting_for(&app, &caller.person.id, caller.role).await?;
+    if is_manager(&caller) {
+        day.arrivals = crate::today_ideas::arrivals(&app, &caller.person.id, crate::now_ms()).await?;
+    }
     Ok(Json(day))
 }
 

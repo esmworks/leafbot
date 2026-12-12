@@ -60,5 +60,11 @@
   "today_week_minutes.other": "已写好 {{count}} 场会议的纪要",
   "today_week_runs_done.other": "{{count}} 次例程运行已完成",
   "today_week_runs_failed.other": "{{count}} 次例程运行失败",
-  "today_week_turns.other": "你的机器人运行了 {{count}} 轮"
+  "today_week_turns.other": "你的机器人运行了 {{count}} 轮",
+  "today_routine_ideas": "可以设为例行任务",
+  "today_routine_idea_days": "过去四周中有 {{days}} 天手动发给 {{bot}}",
+  "today_routine_idea_make": "设为例行任务",
+  "today_routine_idea_later": "以后再说",
+  "today_arrivals": "服务器新成员",
+  "today_arrival_when": "{{day}} 加入"
 }

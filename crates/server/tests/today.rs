@@ -129,3 +129,73 @@ async fn the_day_shows_what_waits_what_bots_did_and_how_routines_ran_to_its_pers
     s.app.hub.end_turn(&chat, &engine::End::Done).await.unwrap();
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn words_sent_by_hand_on_three_days_become_a_routine_idea_until_a_routine_sends_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let now = server::now_ms();
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let bot = row.bot.id.clone();
+    let mut conn = connection(dir.path()).await;
+    let owner: String = sqlx::query_scalar("SELECT owner FROM chats WHERE id = ?").bind(&chat).fetch_one(&mut conn).await.unwrap();
+    let day = 86_400_000;
+    let mut put = async |id: &str, text: &str, at: i64, nonce: Option<&str>| {
+        sqlx::query(
+            "INSERT INTO messages (id, chat, author_kind, author_id, parts, text, status, client_nonce, created_at, rev)
+             VALUES (?, ?, 'person', ?, '[]', ?, 'done', ?, ?, 0)",
+        )
+        .bind(id)
+        .bind(&chat)
+        .bind(&owner)
+        .bind(text)
+        .bind(nonce)
+        .bind(at)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    };
+    // The same words on three days, spaced and cased differently; others twice, or too short to be a task.
+    put("m1", "Summarize my inbox for today", now - 3 * day, None).await;
+    put("m2", "summarize my  inbox for today", now - 2 * day, None).await;
+    put("m3", "Summarize my inbox for today", now - day, None).await;
+    put("m4", "Check the build and tell me", now - 2 * day, None).await;
+    put("m5", "Check the build and tell me", now - day, None).await;
+    for (i, back) in [3, 2, 1].into_iter().enumerate() {
+        put(&format!("m-short-{i}"), "thanks", now - back * day, None).await;
+    }
+    // A routine's run writes its words as the person's, with the run as the nonce: those are not by hand.
+    let other = routine(&s, &bot, "Other").await;
+    let mut runs = connection(dir.path()).await;
+    for back in [3, 2, 1] {
+        let run = format!("run-{back}");
+        sqlx::query("INSERT INTO routine_runs (id, routine, slot, started_at, status) VALUES (?, ?, ?, ?, 'done')")
+            .bind(&run)
+            .bind(&other.id)
+            .bind(back)
+            .bind(now - back * day)
+            .execute(&mut runs)
+            .await
+            .unwrap();
+        put(&format!("m-run-{back}"), "Write the weekly sales report", now - back * day, Some(&run)).await;
+    }
+    let day_of = today(&s, now - day, None).await;
+    assert_eq!(day_of.routine_ideas.len(), 1, "{:?}", day_of.routine_ideas);
+    let idea = &day_of.routine_ideas[0];
+    assert_eq!((idea.bot.as_str(), idea.chat.as_str(), idea.text.as_str(), idea.days), (bot.as_str(), chat.as_str(), "Summarize my inbox for today", 3));
+
+    // Once a routine sends the same words, the idea is gone.
+    let body = json!({ "name": "Inbox", "prompt": "summarize my inbox for TODAY", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC" });
+    let (status, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(today(&s, now - day, None).await.routine_ideas.is_empty());
+
+    // The owner sees who joined this week; someone from long ago, or taken off, is not new.
+    s.app.hub.add_imported_person("p-new", "Nur", now - day, None).await.unwrap();
+    s.app.hub.add_imported_person("p-old", "Eski", now - 30 * day, None).await.unwrap();
+    s.app.hub.add_imported_person("p-gone", "Giden", now - day, Some(now)).await.unwrap();
+    let names: Vec<String> = today(&s, now - day, None).await.arrivals.into_iter().map(|a| a.name).collect();
+    assert_eq!(names, ["Nur"]);
+    s.shutdown().await;
+}

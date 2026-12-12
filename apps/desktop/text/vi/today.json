@@ -60,5 +60,11 @@
   "today_week_minutes.other": "Đã viết biên bản {{count}} cuộc họp",
   "today_week_runs_done.other": "{{count}} lần chạy quy trình đã hoàn tất",
   "today_week_runs_failed.other": "{{count}} lần chạy quy trình thất bại",
-  "today_week_turns.other": "Các bot của bạn đã chạy {{count}} lượt"
+  "today_week_turns.other": "Các bot của bạn đã chạy {{count}} lượt",
+  "today_routine_ideas": "Có thể thành thói quen",
+  "today_routine_idea_days": "Gửi {{bot}} thủ công vào {{days}} ngày trong bốn tuần qua",
+  "today_routine_idea_make": "Tạo thói quen",
+  "today_routine_idea_later": "Để sau",
+  "today_arrivals": "Mới trên máy chủ",
+  "today_arrival_when": "Tham gia {{day}}"
 }
