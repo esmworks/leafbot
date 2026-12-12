@@ -5,7 +5,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: leafbot-server:local
+    image: openrustbot-server:local
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

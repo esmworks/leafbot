@@ -156,7 +156,7 @@ impl Host {
     pub(crate) fn leafbot_open_link_event(&mut self, remote: String, state: Option<OpenLink>) {
         let now_linked = matches!(state, Some(OpenLink::Linked(_))) && open_link(&remote) == Some(OpenLink::Linking);
         if let Some(OpenLink::Failed(why)) = &state {
-            eprintln!("leafbot-desktop: the open server was not linked to leafbot.app: {why}");
+            eprintln!("openrustbot-desktop: the open server was not linked to leafbot.app: {why}");
         }
         set_open_link(&remote, state);
         // The account's list now has it.
@@ -170,7 +170,7 @@ impl Host {
             Ok(Some(id)) => Here::Linked(id),
             Ok(None) => Here::Unknown,
             Err(why) => {
-                eprintln!("leafbot-desktop: this computer's server was not linked to leafbot.app: {why}");
+                eprintln!("openrustbot-desktop: this computer's server was not linked to leafbot.app: {why}");
                 Here::Failed(why)
             }
         };

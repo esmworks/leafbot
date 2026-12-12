@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_leafbot-server");
+const BIN: &str = env!("CARGO_BIN_EXE_openrustbot-server");
 // The script engine installs no agent CLIs.
 const SCRIPT: &[&str] = &["--engine", "script"];
 

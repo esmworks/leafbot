@@ -15,7 +15,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_leafbot-server");
+const BIN: &str = env!("CARGO_BIN_EXE_openrustbot-server");
 const EMAIL: &str = "ada@example.com";
 const CODE: &str = "123456";
 const TOKEN: &str = "session-token-ada";

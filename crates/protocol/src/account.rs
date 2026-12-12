@@ -143,7 +143,7 @@ pub struct AccountServers {
     pub servers: Vec<AccountServer>,
 }
 
-/// A one-time token the server uses to link itself (`leafbot-server link <token>`).
+/// A one-time token the server uses to link itself (`openrustbot-server link <token>`).
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkToken {

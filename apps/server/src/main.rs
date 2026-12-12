@@ -73,7 +73,7 @@ enum Command {
         token: String,
     },
     /// Link the running server to your leafbot.app account: it asks for your email and the code sent to it, and the
-    /// server then shows in the account's server list. In a container: `docker exec -it <container> leafbot-server login`.
+    /// server then shows in the account's server list. In a container: `docker exec -it <container> openrustbot-server login`.
     Login {
         #[arg(long, env = "OPENRUSTBOT_DATA_DIR", default_value = "data")]
         data_dir: PathBuf,
@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn claude_strips_its_commands_environment_unless_told_the_place_cannot() {
         let scrub = |args: &[&str]| Cli::try_parse_from(args).unwrap().serve.claude_env_scrub;
-        assert!(scrub(&["leafbot-server"]));
-        assert!(!scrub(&["leafbot-server", "--claude-env-scrub", "false"]));
+        assert!(scrub(&["openrustbot-server"]));
+        assert!(!scrub(&["openrustbot-server", "--claude-env-scrub", "false"]));
     }
 }

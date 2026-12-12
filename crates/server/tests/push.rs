@@ -7,7 +7,7 @@
 mod common;
 
 use common::{KEY, Server};
-use leafbot_account::mail::Memory;
+use openrustbot_account::mail::Memory;
 use protocol::account::{LinkToken, SignedIn};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -48,12 +48,12 @@ async fn account_service(apns: &str) -> (String, Arc<Memory>, tempfile::TempDir)
     let dir = tempfile::tempdir().unwrap();
     let key = p256::ecdsa::SigningKey::from_slice(&[5u8; 32]).unwrap();
     let mail = Arc::new(Memory::default());
-    let app = leafbot_account::open(leafbot_account::Config {
+    let app = openrustbot_account::open(openrustbot_account::Config {
         data_dir: dir.path().to_owned(),
         issuer: "https://account.example.com".into(),
         mailer: mail.clone(),
-        clock: leafbot_account::system_clock(),
-        apns: Some(leafbot_account::push::ApnsConfig {
+        clock: openrustbot_account::system_clock(),
+        apns: Some(openrustbot_account::push::ApnsConfig {
             key_pem: key.to_pkcs8_pem(p256::pkcs8::LineEnding::LF).unwrap().to_string(),
             key_id: "K".into(),
             team_id: "T".into(),
@@ -66,7 +66,7 @@ async fn account_service(apns: &str) -> (String, Arc<Memory>, tempfile::TempDir)
     .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(leafbot_account::serve(app, listener, std::future::pending()));
+    tokio::spawn(openrustbot_account::serve(app, listener, std::future::pending()));
     (url, mail, dir)
 }
 

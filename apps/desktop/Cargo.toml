@@ -1,5 +1,5 @@
 [package]
-name = "leafbot-desktop"
+name = "openrustbot-desktop"
 description = "The OpenRustBot desktop app (macOS for now)."
 version = "0.33.0"
 edition = "2024"
@@ -10,7 +10,7 @@ publish = false
 [workspace]
 
 [[bin]]
-name = "leafbot-desktop"
+name = "openrustbot-desktop"
 path = "src/main.rs"
 
 [dependencies]

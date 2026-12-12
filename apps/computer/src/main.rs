@@ -1,4 +1,4 @@
-//! The bots' computers on a server whose container has no Docker. Run as `leafbot-computer serve` it is the computer
+//! The bots' computers on a server whose container has no Docker. Run as `openrustbot-computer serve` it is the computer
 //! service, in a container of its own; run as `orb-docker` (a link to it) it is the docker program the server is given.
 
 mod args;
@@ -40,7 +40,7 @@ fn main() {
     } else if let Some(("docker", docker_args)) = rest.split_first().map(|(first, others)| (first.as_str(), others)) {
         runtime.block_on(client::run(docker_args.to_vec()))
     } else {
-        eprintln!("usage: leafbot-computer serve | leafbot-computer docker <docker arguments> | orb-docker <docker arguments>");
+        eprintln!("usage: openrustbot-computer serve | openrustbot-computer docker <docker arguments> | orb-docker <docker arguments>");
         2
     };
     std::process::exit(code);

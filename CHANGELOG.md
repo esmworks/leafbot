@@ -15,6 +15,8 @@ start.
 - Settings are named `OPENRUSTBOT_*` again; a setting given only under its `LEAFBOT_*` name is still read, and
   `openrustbot update` renames them in an installation's `.env`. The installer's command is `openrustbot`, with
   `leafbot` kept beside it. A routine command reads its inputs as `OPENRUSTBOT_INPUT_<NAME>` or `LEAFBOT_INPUT_<NAME>`.
+- The programs are `openrustbot-server`, `openrustbot-computer`, `openrustbot-account` and `openrustbot-desktop`. The
+  server image still answers to `leafbot-server`, and the desktop app still finds a server it started under that name.
 
 ### Added
 

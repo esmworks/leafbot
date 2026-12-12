@@ -9,7 +9,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Leaf Bot</string>
 	<key>CFBundleExecutable</key>
-	<string>leafbot-desktop</string>
+	<string>openrustbot-desktop</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>

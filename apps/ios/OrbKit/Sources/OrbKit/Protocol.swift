@@ -6617,7 +6617,7 @@ public struct AccountServer: Codable, Sendable, Equatable {
     }
 }
 
-/// A one-time token the server uses to link itself (`leafbot-server link <token>`).
+/// A one-time token the server uses to link itself (`openrustbot-server link <token>`).
 public struct LinkToken: Codable, Sendable, Equatable {
     public var server: String
     public var token: String

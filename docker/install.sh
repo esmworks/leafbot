@@ -799,7 +799,7 @@ login_interactive() {
   [ -r /dev/tty ] || die "E-posta ve kod sorulacak terminal yok; komutu bir terminalden çalıştırın." "No terminal to ask for the email and code on; run the command from a terminal."
   container=$(server_container)
   [ -n "$container" ] || die "Sunucu çalışmıyor: sudo openrustbot restart" "The server is not running: sudo openrustbot restart"
-  docker exec -it "$container" leafbot-server login </dev/tty || status=$?
+  docker exec -it "$container" openrustbot-server login </dev/tty || status=$?
   case $status in
     0) ;;
     # An image from before `login` was there: the newest one has it.

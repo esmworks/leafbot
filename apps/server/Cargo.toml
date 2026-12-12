@@ -1,5 +1,5 @@
 [package]
-name = "leafbot-server"
+name = "openrustbot-server"
 description = "The OpenRustBot server binary."
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "leafbot-server"
+name = "openrustbot-server"
 path = "src/main.rs"
 
 [dependencies]
