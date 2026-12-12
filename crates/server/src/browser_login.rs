@@ -101,7 +101,17 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 Some(l) => l.clone(),
                 None => match ask(app, caller, &host, account.as_deref()).await? {
                     Ok(l) => l,
-                    Err(why) => return Ok(why),
+                    Err(why) => {
+                        // A manager that could not be read may hold the login: the bot says so rather than that there is none.
+                        let unread = crate::password_managers::unreadable(app, &caller.person).await;
+                        if unread.is_empty() {
+                            return Ok(why);
+                        }
+                        return Ok(format!(
+                            "{why} The person's {} could not be read just now, so its logins were not looked at; the person can check it in Settings › Vault.",
+                            unread.join(" and ")
+                        ));
+                    }
                 },
             };
             let opened = open(&login).await?;
@@ -273,13 +283,23 @@ pub(crate) async fn found(s: &mut Session, body: &str) -> anyhow::Result<Option<
 
 const VISIBLE: &str = "const seen = e => !!e && !e.disabled && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0);";
 
-const PASSWORD_FIELD: &str = "const seen = e => !!e && !e.disabled && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0);
-    return [...document.querySelectorAll('input[type=password]')].find(seen) || null;";
+/// The password field of a sign-in: on a page that also offers to make an account, the one the site marks as for the
+/// current password, else one not marked as for a new one, else the first.
+const PICK_PASSWORD: &str = "const passwords = [...document.querySelectorAll('input[type=password]')].filter(seen);
+    const p = passwords.find(e => e.autocomplete === 'current-password') || passwords.find(e => e.autocomplete !== 'new-password') || passwords[0];";
 
+fn password_field() -> String {
+    format!("{VISIBLE} {PICK_PASSWORD} return p || null;")
+}
+
+/// The field a sign-in code goes in. A field's name and id are matched loosely; its label is prose ("Postal code",
+/// "Shipping"), so there only words that mean a sign-in code count.
 const CODE_FIELD: &str = "const seen = e => !!e && !e.disabled && (e.offsetWidth > 0 || e.offsetHeight > 0 || e.getClientRects().length > 0);
     const fields = [...document.querySelectorAll('input')].filter(e => seen(e) && ['text', 'tel', 'number', 'password', ''].includes(e.type));
     const boxes = fields.filter(e => e.maxLength === 1);
-    return fields.find(e => e.autocomplete === 'one-time-code') || fields.find(e => /otp|code|2fa|totp|token|pin/i.test(e.name + ' ' + e.id + ' ' + (e.getAttribute('aria-label') || '') + ' ' + e.placeholder)) || (boxes.length >= 4 ? boxes[0] : null) || (fields.length === 1 ? fields[0] : null);";
+    const named = e => /otp|code|2fa|twofa|mfa|totp|token|pin/i.test(e.name + ' ' + e.id + ' ' + (e.getAttribute('aria-label') || '') + ' ' + e.placeholder);
+    const labelled = e => /\\b(otp|2fa|mfa|totp|one-time|(verification|security|authentication|authenticator|sign-in|login) code)\\b/i.test([...(e.labels || [])].map(l => l.textContent).join(' '));
+    return fields.find(e => e.autocomplete === 'one-time-code') || fields.find(named) || fields.find(labelled) || (boxes.length >= 4 ? boxes[0] : null) || (fields.length === 1 ? fields[0] : null);";
 
 /// A code asked one digit to a box: the boxes of one character from `this` on, the `i`th focused when there is one.
 /// Gives how many there are.
@@ -297,7 +317,7 @@ const CODE_BOXES: &str = "function (i) {
 /// that looks like it.
 fn username_field(beside_password: bool) -> String {
     let pick = if beside_password {
-        "const p = [...document.querySelectorAll('input[type=password]')].find(seen); if (!p) return null;
+        "if (!p) return null;
          const scope = p.form || document;
          const before = [...scope.querySelectorAll('input')].filter(e => seen(e) && ['text', 'email', 'tel', ''].includes(e.type) && (p.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING));
          return before.pop() || null;"
@@ -305,7 +325,8 @@ fn username_field(beside_password: bool) -> String {
         "const fields = [...document.querySelectorAll('input')].filter(e => seen(e) && ['text', 'email', 'tel', ''].includes(e.type));
          return fields.find(e => e.autocomplete === 'username' || e.autocomplete === 'email') || fields.find(e => e.type === 'email') || fields.find(e => /user|mail|login|account|identifier/i.test(e.name + ' ' + e.id)) || null;"
     };
-    format!("{VISIBLE} {pick}")
+    let password = if beside_password { PICK_PASSWORD } else { "" };
+    format!("{VISIBLE} {password} {pick}")
 }
 
 /// Refuses a field that is not of the kind it is used as, by what the browser says of it, or whose form sends to
@@ -422,7 +443,7 @@ async fn sign_in(s: &mut Session, login: &Opened, user_n: Option<u64>, pass_n: O
     }
     let pass = match pass_n {
         Some(n) => Some(numbered(s, n).await?),
-        None => found(s, PASSWORD_FIELD).await?,
+        None => found(s, &password_field()).await?,
     };
     let user = match user_n {
         Some(n) => Some(numbered(s, n).await?),
@@ -449,7 +470,7 @@ async fn sign_in(s: &mut Session, login: &Opened, user_n: Option<u64>, pass_n: O
     s.settle(REACT).await?;
     let end = Instant::now() + LATER_PASSWORD;
     let pass = loop {
-        if let Some(p) = found(s, PASSWORD_FIELD).await? {
+        if let Some(p) = found(s, &password_field()).await? {
             break Some(p);
         }
         if Instant::now() >= end {

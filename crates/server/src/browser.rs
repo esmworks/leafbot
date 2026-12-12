@@ -294,6 +294,8 @@ impl Session {
     /// front, and what it keeps goes to the computer's Downloads folder.
     async fn prepare(&mut self) -> anyhow::Result<()> {
         self.call("Page.enable", json!({})).await?;
+        // Told when the tab's page crashes, which otherwise shows only as calls left unanswered.
+        let _ = self.call("Inspector.enable", json!({})).await;
         crate::browser_frames::watch(self, None).await;
         if self.desktop() {
             let _ = self.call("Page.bringToFront", json!({})).await;
@@ -351,6 +353,10 @@ impl Session {
         }
         if event["method"] == "Page.loadEventFired" {
             self.loaded = true;
+        }
+        // The tab's page crashed: nothing more is answered in it, so the session is given up at once.
+        if event["method"] == "Inspector.targetCrashed" && event.get("sessionId").is_none() {
+            self.broken = true;
         }
         // A drag the page began while drags are caught (`browser_drag`): what it carries, to drop it.
         if event["method"] == "Input.dragIntercepted" {
@@ -459,6 +465,10 @@ impl Session {
 
     /// [`Session::call`] in the session of a frame the browser runs apart; none is the tab's own.
     pub(crate) async fn call_in(&mut self, session: Option<&str>, method: &str, params: Value) -> anyhow::Result<Value> {
+        // A page that crashed since the last call answers nothing more.
+        if self.broken {
+            bail!("The page crashed in the browser.");
+        }
         self.next_id += 1;
         let id = self.next_id;
         let mut msg = json!({ "id": id, "method": method, "params": params });
@@ -483,6 +493,7 @@ impl Session {
                     }
                     return Ok(v.get("result").cloned().unwrap_or(Value::Null));
                 }
+                Some(_) if self.broken => bail!("The page crashed in the browser while {method} ran."),
                 Some(_) => {}
             }
         }

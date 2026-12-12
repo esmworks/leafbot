@@ -952,7 +952,7 @@ impl Codex {
         let mut input = vec![json!({ "type": "text", "text": said })];
         // The pictures sent with the message, for the model to see, not only to open.
         for picture in crate::pictures::in_text(text, &self.setup.workdir) {
-            if std::fs::metadata(&picture.path).is_ok_and(|m| m.len() > 0 && m.len() <= crate::pictures::MAX_BYTES) {
+            if crate::pictures::givable(&picture) {
                 input.push(json!({ "type": "localImage", "path": picture.path }));
             }
         }

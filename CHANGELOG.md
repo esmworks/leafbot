@@ -5,7 +5,7 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
-## Unreleased
+## 0.33.0 — 2026-12-12
 
 ### Added
 
@@ -14,6 +14,21 @@ start.
 - Google Gemini is a provider. Its key makes pictures (`gemini-3.1-flash-image` by default) and videos
   (`gemini-omni-1.1-flash`, landscape or portrait, its own length), and it is listed for codezal bots through
   Google's OpenAI-compatible address.
+- The browser takes F13 to F24 and Insert as keys.
+
+### Fixed
+
+- A video job that was asked about while xAI was busy is asked again rather than lost after it was paid for, and
+  one that cannot be fetched names its job at xAI.
+- A picture sent with a message is given to the model as the kind its bytes are, so a JPEG saved as `.png` no longer
+  makes the provider refuse the whole message; a file that is no picture stays a file.
+- A login just saved in a password manager is found at once, and a manager that could not be read is named when no
+  login is found, rather than the page being said to have none.
+- A password manager's export whose logins are "password" items is imported.
+- On a page that also offers to make an account, the sign-in's own fields get the login; a code field known only by
+  its label is found.
+- A browser reload fetches the page again rather than showing the cached copy, and a crashed page ends the browser
+  session at once instead of after each call's wait.
 
 ## 0.32.0 — 2026-12-12
 

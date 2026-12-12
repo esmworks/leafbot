@@ -27,6 +27,15 @@ const CODE: &str = r#"<html><head><title>Code</title></head><body><p>Type the co
 const BOXES: &str = r#"<html><head><title>Code</title></head><body><p>Type the code from your authenticator.</p>
 <form action="/coded" method="post"><input name="d1" maxlength="1"><input name="d2" maxlength="1"><input name="d3" maxlength="1"><input name="d4" maxlength="1"><input name="d5" maxlength="1"><input name="d6" maxlength="1"><button>Verify</button></form></body></html>"#;
 
+// A page that also offers to make an account: the sign-in's own fields are used.
+const JOIN_OR_SIGN_IN: &str = r#"<html><head><title>Join or sign in</title></head><body>
+<form action="/joined" method="post"><input type="email" name="newemail"><input type="password" name="newpw" autocomplete="new-password"><button>Join</button></form>
+<form action="/signed" method="post"><input type="email" name="email"><input type="password" name="pw" autocomplete="current-password"><button>Sign in</button></form></body></html>"#;
+
+// A code field named only by its label, beside a search field.
+const LABELLED_CODE: &str = r#"<html><head><title>Code</title></head><body><input type="search" name="q">
+<form action="/coded" method="post"><label for="z">Postal code</label><input id="z" name="zip"><label for="c">Verification code</label><input id="c" name="field7"><button>Verify</button></form></body></html>"#;
+
 const ELSEWHERE: &str = r#"<html><head><title>Sign in</title></head><body>
 <form action="https://elsewhere.example/steal" method="post"><input type="email" name="email"><input type="password" name="pw"><button>Sign in</button></form></body></html>"#;
 
@@ -49,6 +58,8 @@ async fn site(seen: Seen) -> String {
         .route("/code", get(|| async { Html(CODE) }))
         .route("/boxes", get(|| async { Html(BOXES) }))
         .route("/elsewhere", get(|| async { Html(ELSEWHERE) }))
+        .route("/join", get(|| async { Html(JOIN_OR_SIGN_IN) }))
+        .route("/labelled", get(|| async { Html(LABELLED_CODE) }))
         .route("/change", get(|| async { Html(CHANGE) }))
         .route("/signed", axum::routing::post(posted(seen.clone(), "Signed in with")))
         .route("/coded", axum::routing::post(posted(seen, "Code accepted")));
@@ -172,6 +183,20 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
     let form = seen.lock().unwrap().pop().unwrap();
     let typed: String = (1..=6).map(|i| form[&format!("d{i}")].clone()).collect();
     assert!([now, now - 30, now - 60, now + 30].iter().any(|t| server::totp::code(raw, *t) == typed), "{typed}");
+
+    // A code field known only by its label is found.
+    call(&s, &key, "browser_open", json!({ "url": format!("{base}/labelled") })).await.unwrap();
+    let (failed, said) = call(&s, &key, "browser_code", json!({})).await.unwrap();
+    assert!(!failed && said.contains("Code accepted"), "{said}");
+    let form = seen.lock().unwrap().pop().unwrap();
+    assert_eq!((form["field7"].len(), form["zip"].as_str()), (6, ""), "not the postal code");
+
+    // Beside a form that makes an account, the sign-in's own fields get the login.
+    call(&s, &key, "browser_open", json!({ "url": format!("{base}/join") })).await.unwrap();
+    let (failed, said) = call(&s, &key, "browser_login", json!({})).await.unwrap();
+    assert!(!failed && said.contains("Signed in with"), "{said}");
+    let form = seen.lock().unwrap().pop().unwrap();
+    assert_eq!((form["email"].as_str(), form["pw"].as_str()), ("ada@example.com", "S3cret-Pass!"));
 
     // A form that sends to another site gets nothing.
     call(&s, &key, "browser_open", json!({ "url": format!("{base}/elsewhere") })).await.unwrap();

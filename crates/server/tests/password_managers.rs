@@ -47,6 +47,18 @@ async fn bitwarden_is_read_with_its_api_key_and_master_password_passed_only_as_v
     let exact = server::password_managers::for_host(&s.app, &s.app.owner.id, "tek.ornek.com").await;
     assert_eq!(exact[0].view.site, "ornek.com", "the wider address comes first");
 
+    // A login saved in the manager after the list was read is found at once, not after the list goes stale.
+    managers::bitwarden(progs.path(), "https://yeni.example");
+    let reads = || managers::calls(progs.path()).iter().filter(|c| c.args.starts_with("list items")).count();
+    let before = reads();
+    assert!(before > 0);
+    assert!(server::password_managers::for_host(&s.app, &s.app.owner.id, "yeni.example").await.is_empty(), "a list just read is used");
+    assert_eq!(reads(), before, "a site with no login does not start the program at each sign-in");
+    s.app.managers.reread_after(std::time::Duration::ZERO);
+    let added = server::password_managers::for_host(&s.app, &s.app.owner.id, "yeni.example").await;
+    assert_eq!(added.len(), 1, "read again when nothing fitted");
+    managers::bitwarden(progs.path(), "https://ornek.com");
+
     // No secret is ever an argument; each goes only to its own step; the state stays in the manager's folder.
     let all = managers::calls(progs.path());
     assert!(all.len() > 5);

@@ -341,7 +341,8 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
             with_page(app, bot, async |s| {
                 if to == "reload" {
                     s.quiet().await?;
-                    s.call("Page.reload", json!({})).await?;
+                    // A reload is asked for to see the page as it is now, not as the cache kept it.
+                    s.call("Page.reload", json!({ "ignoreCache": true })).await?;
                     let loaded = s.settle(Duration::ZERO).await?;
                     return page(s, loaded).await;
                 }

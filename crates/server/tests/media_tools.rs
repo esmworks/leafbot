@@ -48,15 +48,20 @@ async fn video_start(State(fake): State<Shared>, headers: HeaderMap, Json(body):
     Json(json!({ "request_id": "job-1" }))
 }
 
-async fn video_job(State(fake): State<Shared>, headers: HeaderMap) -> Json<Value> {
+/// The first question about the job fails in the provider itself, as a busy one does; the second finds it still
+/// going, the third done.
+async fn video_job(State(fake): State<Shared>, headers: HeaderMap) -> (axum::http::StatusCode, Json<Value>) {
     let mut f = fake.lock().unwrap();
     f.asked.push((auth(&headers), Value::Null));
     f.polls += 1;
     if f.polls < 2 {
-        return Json(json!({ "status": "pending" }));
+        return (axum::http::StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": { "message": "busy" } })));
+    }
+    if f.polls < 3 {
+        return (axum::http::StatusCode::OK, Json(json!({ "status": "pending" })));
     }
     let base = headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or_default();
-    Json(json!({ "status": "done", "video": { "url": format!("http://{base}/files/clip.mp4"), "respect_moderation": true } }))
+    (axum::http::StatusCode::OK, Json(json!({ "status": "done", "video": { "url": format!("http://{base}/files/clip.mp4"), "respect_moderation": true } })))
 }
 
 async fn clip() -> Vec<u8> {
@@ -193,7 +198,7 @@ async fn a_video_is_made_as_a_job_with_an_xai_key_and_one_a_turn() {
         let (auth, body) = &f.asked[0];
         assert_eq!(auth, "Bearer a-key");
         assert_eq!((body["duration"].as_u64(), body["aspect_ratio"].as_str()), (Some(15), Some("9:16")), "the length is held to what xAI makes");
-        assert_eq!(f.polls, 2, "asked about until done");
+        assert_eq!(f.polls, 3, "asked again after a failure of the provider's own, until done");
     }
     let files = bot_files(&s, &chat, &bot).await;
     assert_eq!(files.len(), 1);

@@ -165,18 +165,35 @@ fn gemini_video_in(v: &Value) -> anyhow::Result<axum::body::Bytes> {
     bail!("Gemini made no video and said: {}", said.join(" "))
 }
 
-/// Asks about the job until it is done, and gives the address of the finished video.
+/// Asks about the job until it is done, and gives the address of the finished video. The job is paid for once it
+/// started, so a question that goes unanswered or meets a passing failure is asked again rather than losing it; what
+/// cannot be fetched names the job, for the person to find it with xAI.
 async fn wait(app: &App, key: &Key, id: &str, started: Instant) -> anyhow::Result<String> {
     let mut pause = Duration::from_secs(1);
+    let mut trouble: Option<String> = None;
     loop {
         if started.elapsed() + pause > WAIT {
-            bail!("The video was not ready after {} minutes; xAI may still be making it, but it cannot be fetched now.", WAIT.as_secs() / 60);
+            let last = trouble.map(|t| format!(" The last answer was: {t}")).unwrap_or_default();
+            bail!(
+                "The video was not ready after {} minutes; xAI may still be making it, but it cannot be fetched now. Its job at xAI is {id}.{last}",
+                WAIT.as_secs() / 60
+            );
         }
         tokio::time::sleep(pause).await;
         pause = (pause * 2).min(POLL_MAX);
-        let (status, v) = ask(app, key, reqwest::Method::GET, &format!("{}/videos/{id}", key.base), None).await?;
+        let (status, v) = match ask(app, key, reqwest::Method::GET, &format!("{}/videos/{id}", key.base), None).await {
+            Ok(answer) => answer,
+            Err(e) => {
+                trouble = Some(format!("{e:#}"));
+                continue;
+            }
+        };
+        if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            trouble = Some(key.hide(&paid_media::provider_error(&v, status)));
+            continue;
+        }
         if !status.is_success() {
-            bail!("xAI could not say how the video is going: {}", key.hide(&paid_media::provider_error(&v, status)));
+            bail!("xAI could not say how the video is going: {} Its job at xAI is {id}.", key.hide(&paid_media::provider_error(&v, status)));
         }
         match v.get("status").and_then(Value::as_str) {
             Some("pending") => continue,
