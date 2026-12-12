@@ -5,6 +5,23 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Fixed
+
+- The desktop app starts its server with the search path of the person's own shell, so an agent or tool installed
+  through a version manager or Homebrew is found when the app was opened from the Finder.
+- A connection whose authorization server fails in itself or cannot be reached keeps its sign-in and tries again on
+  the next call, instead of being signed out; a refusal still signs it out.
+- A connection's server that refuses the connection is tried once more half a second later, and an error from it
+  names its host.
+- Whether Claude Code is signed in is asked twice before a missing answer counts, and a missing answer keeps the
+  last one rather than showing the account as signed out.
+- A password manager's program gets the server's proxy and certificate settings, so it reaches its server behind a
+  company proxy.
+- A Codex sign-in that fails says to check that sign-in with a device code is allowed in ChatGPT's security
+  settings.
+
 ## 0.31.0 — 2026-12-12
 
 ### Fixed

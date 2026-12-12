@@ -381,7 +381,11 @@ pub async fn codex(bin: &Path, login_home: &Path) -> anyhow::Result<SignIn> {
                 .await
                 .map_err(|_| anyhow::anyhow!("the code ran out; start the sign-in again"))??;
             if !done.get("success").and_then(Value::as_bool).unwrap_or(false) {
-                anyhow::bail!("{}", done.get("error").and_then(Value::as_str).unwrap_or("the sign-in was not completed"));
+                // A ChatGPT account may have sign-in by device code turned off, which the CLI does not say.
+                anyhow::bail!(
+                    "{}. If it keeps failing, check that sign-in with a device code is allowed in ChatGPT's security settings.",
+                    done.get("error").and_then(Value::as_str).unwrap_or("the sign-in was not completed").trim_end_matches('.')
+                );
             }
             let _ = state_tx.send(State::Checking);
             send(&mut stdin, json!({ "id": 3, "method": "account/read", "params": { "refreshToken": false } })).await?;
