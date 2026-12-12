@@ -402,6 +402,8 @@
   "routine_step_days": "Schritt {step} wartet 1 bis {max} Tage auf eine Antwort.",
   "routine_watch_url": "Die beobachtete Seite muss eine http- oder https-Adresse sein.",
   "routine_check_url": "Die vor einem Lauf geprüfte Seite muss eine http- oder https-Adresse sein.",
+  "routine_check_file": "Die vor einem Lauf geprüfte Datei ist ein Pfad im Ordner des Bots, etwa inbox/ oder bericht.csv.",
+  "routine_check_arrived": "Worauf ein Lauf wartet, ist mail oder whatsapp.",
   "routine_trigger_filter": "Der Filter des Auslösers ist falsch: {why}",
   "routine_trigger_table": "Die Tabelle des Auslösers gehört nicht zu deinen.",
   "routine_trigger_channel": "Der Slack-Kanal ist seine ID, ein C oder G gefolgt von Großbuchstaben und Ziffern (zum Beispiel C0123ABCD).",

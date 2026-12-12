@@ -56,6 +56,10 @@ pub struct Draft {
     /// How many minutes later a time the page held back is looked at again; none skips it.
     pub check_again: Option<u32>,
     pub check_again_open: bool,
+    /// A path in the bot's folder that must be there and not empty, and what must have arrived since the last run.
+    pub check_file: TextEdit,
+    pub arrived_mail: bool,
+    pub arrived_whatsapp: bool,
     /// What starts it besides its time.
     pub triggers: crate::routine_triggers::Draft,
     /// What an edit of a row that is gone writes into, so a late keystroke has somewhere to go.
@@ -84,6 +88,9 @@ impl Draft {
             check: TextEdit::new(s.check_url.as_deref().unwrap_or("")),
             check_holds: TextEdit::new(s.check_holds.as_deref().unwrap_or("")),
             check_again: s.check_again_minutes,
+            check_file: TextEdit::new(s.check_file.as_deref().unwrap_or("")),
+            arrived_mail: s.check_arrived.iter().any(|a| a == "mail"),
+            arrived_whatsapp: s.check_arrived.iter().any(|a| a == "whatsapp"),
             triggers: crate::routine_triggers::Draft::of(s),
             ..Default::default()
         }
@@ -124,6 +131,12 @@ impl Draft {
             return Err(t!("routine_steps_check_format").into());
         }
         let check_holds = Some(self.check_holds.text.trim().to_owned()).filter(|w| !w.is_empty() && check_url.is_some());
+        let check_file = Some(self.check_file.text.trim().to_owned()).filter(|f| !f.is_empty());
+        if check_file.as_deref().is_some_and(|f| f.starts_with('/') || f.split(['/', '\\']).any(|part| part == "..")) {
+            return Err(t!("routine_check_file_format").into());
+        }
+        let check_arrived: Vec<String> = [(self.arrived_mail, "mail"), (self.arrived_whatsapp, "whatsapp")].into_iter().filter(|(on, _)| *on).map(|(_, a)| a.to_owned()).collect();
+        let checks = check_url.is_some() || check_file.is_some() || !check_arrived.is_empty() || self.triggers.checks();
         let mut settings = RoutineSettings {
             ends_on,
             inputs,
@@ -132,7 +145,9 @@ impl Draft {
             on_startup: self.on_startup,
             model,
             watch_url,
-            check_again_minutes: self.check_again.filter(|_| check_url.is_some() || self.triggers.checks()),
+            check_again_minutes: self.check_again.filter(|_| checks),
+            check_file,
+            check_arrived,
             check_url,
             check_holds,
             report_only: self.report_only,
@@ -441,7 +456,18 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
         );
     }
     out = out.child(crate::routine_triggers::check_table(&d.triggers, p, popups));
-    if !d.check.text.trim().is_empty() || crate::routine_triggers::checks_table(&d.triggers) {
+    out = out.child(
+        labelled(p, "set-check-file", t!("routine_check_file"), Some(t!("routine_check_file_hint")))
+            .child(input(p, "set-check-file", t!("routine_check_file"), "inbox/", &d.check_file, false, |s| &mut s.routine_page.set.check_file)),
+    );
+    out = out.child(switch_card(p, "set-arrived-mail", t!("routine_check_arrived_mail"), t!("routine_check_arrived_mail_hint"), d.arrived_mail, |d| {
+        d.arrived_mail = !d.arrived_mail
+    }));
+    out = out.child(switch_card(p, "set-arrived-wa", t!("routine_check_arrived_whatsapp"), t!("routine_check_arrived_whatsapp_hint"), d.arrived_whatsapp, |d| {
+        d.arrived_whatsapp = !d.arrived_whatsapp
+    }));
+    let checks = !d.check.text.trim().is_empty() || !d.check_file.text.trim().is_empty() || d.arrived_mail || d.arrived_whatsapp;
+    if checks || crate::routine_triggers::checks_table(&d.triggers) {
         out = out.child(check_again(p, d, popups));
     }
     out
@@ -734,6 +760,8 @@ mod tests {
             check_url: Some("https://example.com/stok".into()),
             check_holds: Some("var".into()),
             check_table: Some(protocol::TableTrigger { table: "t2".into(), filter: "Adet<5".into() }),
+            check_file: Some("inbox/".into()),
+            check_arrived: vec!["mail".into(), "whatsapp".into()],
             check_again_minutes: Some(10),
             report_only: true,
             skip_at_limit: true,

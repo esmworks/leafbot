@@ -63,5 +63,12 @@
   "routine_check_table": "Check a table first",
   "routine_check_table_hint": "At its time, a table is read with no AI; unless a row passes the filter, the time is skipped and no AI is spent.",
   "routine_check_table_filter": "Rows that let it run",
-  "routine_check_table_filter_hint": "One condition a line, over the table's columns (Count<5, Status=new); empty: any row."
+  "routine_check_table_filter_hint": "One condition a line, over the table's columns (Count<5, Status=new); empty: any row.",
+  "routine_check_file": "File that must be there",
+  "routine_check_file_hint": "A file or folder in the bot's folder; at its time, unless it is there and not empty, the time is skipped with no AI.",
+  "routine_check_file_format": "The file is a path inside the bot's folder, such as inbox/ or report.csv.",
+  "routine_check_arrived_mail": "Only when mail came",
+  "routine_check_arrived_mail_hint": "Runs at its time only if mail came to the bot's address since its last run.",
+  "routine_check_arrived_whatsapp": "Only when a WhatsApp message came",
+  "routine_check_arrived_whatsapp_hint": "Runs at its time only if a WhatsApp message came to your account since its last run."
 }

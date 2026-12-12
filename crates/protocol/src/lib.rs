@@ -2496,6 +2496,14 @@ pub struct RoutineSettings {
     /// row, with none), the time is skipped and no AI is spent. With `check_url` too, both must let the run go.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_table: Option<TableTrigger>,
+    /// A file or folder in the bot's own folder, by its path there, checked with no AI before a run at its time: the
+    /// time is skipped unless it is there and not empty (a folder with something in it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_file: Option<String>,
+    /// What must have arrived since the routine's last run for a run at its time to go: `mail` (to its bot's
+    /// address), `whatsapp` (a message to the person's linked account), either one; none: nothing is waited for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub check_arrived: Vec<String>,
     /// When the page or table checked first holds a time back, it is looked at again this many minutes later (5 to
     /// 60), for up to an hour after the time, before the next time comes; none: the time is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]

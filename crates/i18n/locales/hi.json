@@ -402,6 +402,8 @@
   "routine_step_days": "चरण {step} जवाब के लिए 1 से {max} दिन इंतज़ार करता है।",
   "routine_watch_url": "देखा जाने वाला पेज http या https पता होना चाहिए।",
   "routine_check_url": "रन से पहले जाँचा जाने वाला पेज http या https पता होना चाहिए।",
+  "routine_check_file": "रन से पहले जाँची जाने वाली फ़ाइल बॉट के फ़ोल्डर में एक पाथ है, जैसे inbox/ या report.csv।",
+  "routine_check_arrived": "रन जिसके आने का इंतज़ार करता है वह mail या whatsapp है।",
   "routine_trigger_filter": "ट्रिगर का फ़िल्टर गलत है: {why}",
   "routine_trigger_table": "ट्रिगर की तालिका आपकी तालिकाओं में से नहीं है।",
   "routine_trigger_channel": "Slack चैनल उसकी ID है, C या G के बाद बड़े अक्षर और अंक (जैसे C0123ABCD)।",

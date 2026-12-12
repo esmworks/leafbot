@@ -63,5 +63,12 @@
   "routine_check_table": "先检查表格",
   "routine_check_table_hint": "到时间时会不用 AI 读取一个表格；若没有行通过筛选，则跳过这次，不消耗 AI。",
   "routine_check_table_filter": "可运行的行",
-  "routine_check_table_filter_hint": "每行一个条件，基于表格的列（数量<5，状态=新）；留空：任意行。"
+  "routine_check_table_filter_hint": "每行一个条件，基于表格的列（数量<5，状态=新）；留空：任意行。",
+  "routine_check_file": "必须存在的文件",
+  "routine_check_file_hint": "机器人文件夹中的文件或文件夹；到时间时若不存在或为空，则不用 AI 跳过这次。",
+  "routine_check_file_format": "文件是机器人文件夹中的路径，例如 inbox/ 或 report.csv。",
+  "routine_check_arrived_mail": "仅在收到邮件时",
+  "routine_check_arrived_mail_hint": "仅当上次运行后有邮件发到机器人的地址时才按时运行。",
+  "routine_check_arrived_whatsapp": "仅在收到 WhatsApp 消息时",
+  "routine_check_arrived_whatsapp_hint": "仅当上次运行后你的账号收到 WhatsApp 消息时才按时运行。"
 }

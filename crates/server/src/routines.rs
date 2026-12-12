@@ -331,8 +331,10 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         Some(t) => Some(crate::routine_triggers::checked_table(t)?),
         None => None,
     };
-    let check_again_minutes =
-        s.check_again_minutes.filter(|m| *m > 0 && (check_url.is_some() || check_table.is_some())).map(|m| m.clamp(CHECK_AGAIN.0, CHECK_AGAIN.1));
+    let check_file = crate::routine_checks::checked_file(s.check_file.as_deref()).map_err(|()| Error::Refused(Key::RoutineCheckFile.into()))?;
+    let check_arrived = crate::routine_checks::checked_arrivals(&s.check_arrived).map_err(|()| Error::Refused(Key::RoutineCheckArrived.into()))?;
+    let checks = check_url.is_some() || check_table.is_some() || check_file.is_some() || !check_arrived.is_empty();
+    let check_again_minutes = s.check_again_minutes.filter(|m| *m > 0 && checks).map(|m| m.clamp(CHECK_AGAIN.0, CHECK_AGAIN.1));
     if model.as_ref().is_some_and(|m| m.chars().count() > MODEL_MAX) {
         return Err(Error::Refused(Text::with(Key::RoutineModelLength, [("max", MODEL_MAX.to_string())])));
     }
@@ -362,6 +364,8 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         check_url,
         check_holds,
         check_table,
+        check_file,
+        check_arrived,
         check_again_minutes,
         report_only: s.report_only,
         skip_at_limit: s.skip_at_limit,
@@ -470,8 +474,9 @@ fn look_again(minutes: Option<u32>, first: i64, now: i64, regular: Option<i64>) 
     (again <= first + CHECK_AGAIN_FOR && regular.is_none_or(|r| again < r)).then_some(again)
 }
 
-/// Why a run at its time does not go, by the page or table it checks first with no AI: none when it goes.
-async fn checked_before(app: &App, owner: &str, s: &RoutineSettings) -> Option<String> {
+/// Why a run at its time does not go, by what it checks first with no AI: none when it goes.
+async fn checked_before(app: &App, owner: &str, routine: &Routine) -> Option<String> {
+    let s = &routine.settings;
     if let Some(url) = s.check_url.as_deref() {
         match crate::fetch::read(app, owner, url).await {
             Err(why) => return Some(format!("The page checked first could not be read: {why}")),
@@ -482,10 +487,12 @@ async fn checked_before(app: &App, owner: &str, s: &RoutineSettings) -> Option<S
             }
         }
     }
-    match &s.check_table {
-        Some(t) => crate::routine_triggers::table_holds_back(app, owner, t).await,
-        None => None,
+    if let Some(t) = &s.check_table
+        && let Some(why) = crate::routine_triggers::table_holds_back(app, owner, t).await
+    {
+        return Some(why);
     }
+    crate::routine_checks::holds_back(app, owner, routine, s).await
 }
 
 /// The next run of a schedule after now, or why it cannot be saved.
@@ -2202,7 +2209,7 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
             };
             let held_back = match held_back {
                 Some(why) => Some(why),
-                None => match checked_before(app, &owner, &routine.settings).await {
+                None => match checked_before(app, &owner, &routine).await {
                     None => None,
                     Some(why) => {
                         by_check = true;

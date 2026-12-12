@@ -402,6 +402,8 @@
   "routine_step_days": "تنتظر الخطوة {step} جوابًا من يوم واحد إلى {max} يومًا.",
   "routine_watch_url": "يجب أن تكون الصفحة المراقَبة عنوان http أو https.",
   "routine_check_url": "يجب أن تكون الصفحة المفحوصة قبل التشغيل عنوان http أو https.",
+  "routine_check_file": "الملف الذي يُفحص قبل التشغيل مسار داخل مجلد الروبوت، مثل inbox/ أو report.csv.",
+  "routine_check_arrived": "ما ينتظر التشغيلُ وصوله هو mail أو whatsapp.",
   "routine_trigger_filter": "مرشّح المشغّل خاطئ: {why}",
   "routine_trigger_table": "جدول المشغّل ليس من جداولك.",
   "routine_trigger_channel": "قناة Slack هي معرّفها، أي C أو G يليه أحرف كبيرة وأرقام (مثل C0123ABCD).",

@@ -63,5 +63,12 @@
   "routine_check_table": "पहले एक टेबल जाँचें",
   "routine_check_table_hint": "अपने समय पर एक टेबल बिना AI के पढ़ी जाती है; कोई पंक्ति फ़िल्टर पास न करे तो वह समय छोड़ दिया जाता है और AI ख़र्च नहीं होता।",
   "routine_check_table_filter": "चलाने वाली पंक्तियाँ",
-  "routine_check_table_filter_hint": "हर लाइन में एक शर्त, टेबल के कॉलम पर (Count<5, Status=new); ख़ाली: कोई भी पंक्ति।"
+  "routine_check_table_filter_hint": "हर लाइन में एक शर्त, टेबल के कॉलम पर (Count<5, Status=new); ख़ाली: कोई भी पंक्ति।",
+  "routine_check_file": "फ़ाइल जो होनी चाहिए",
+  "routine_check_file_hint": "बॉट के फ़ोल्डर में एक फ़ाइल या फ़ोल्डर; समय पर वह न हो या ख़ाली हो तो वह समय बिना AI के छोड़ दिया जाता है।",
+  "routine_check_file_format": "फ़ाइल बॉट के फ़ोल्डर में एक पाथ है, जैसे inbox/ या report.csv।",
+  "routine_check_arrived_mail": "सिर्फ़ जब मेल आया हो",
+  "routine_check_arrived_mail_hint": "अपने समय पर तभी चलता है जब पिछले रन के बाद बॉट के पते पर मेल आया हो।",
+  "routine_check_arrived_whatsapp": "सिर्फ़ जब WhatsApp संदेश आया हो",
+  "routine_check_arrived_whatsapp_hint": "अपने समय पर तभी चलता है जब पिछले रन के बाद आपके खाते पर WhatsApp संदेश आया हो।"
 }

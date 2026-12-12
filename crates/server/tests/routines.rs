@@ -1440,3 +1440,49 @@ async fn a_bot_reads_its_routine_and_says_its_run_failed_so_the_run_ends_failed_
     assert!(said.contains("failed: Sayfa açılmadı."), "{said}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_routine_runs_at_its_time_only_when_its_file_is_there_and_mail_came() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let path = format!("/api/bots/{bot}/routines");
+    for (settings, why) in [(json!({ "checkFile": "../elsewhere" }), "inside the bot's folder"), (json!({ "checkArrived": ["sms"] }), "mail or whatsapp")] {
+        let body = json!({ "name": "Ön", "prompt": "Gelenlere bak.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC", "settings": settings });
+        let (status, body) = s.http("POST", &path, Some(&body.to_string()), &[]).await;
+        assert!(status == 400 && body.contains(why), "{status} {body}");
+    }
+    let body = json!({ "name": "Ön", "prompt": "Gelenlere bak.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+                       "settings": { "checkFile": "inbox", "checkArrived": ["mail"] } });
+    let (status, body) = s.http("POST", &path, Some(&body.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    assert_eq!((r.settings.check_file.as_deref(), r.settings.check_arrived.clone()), (Some("inbox"), vec!["mail".to_owned()]));
+
+    let look = async |ago: i64| {
+        let now = server::now_ms();
+        set_next(dir.path(), &r.id, now - ago).await;
+        server::routines::tick(&s.app, now).await.unwrap();
+        runs(&s, &r.id).await.into_iter().next().unwrap()
+    };
+    let missing = look(4000).await;
+    assert!(missing.status == RunStatus::Skipped && missing.reason.as_deref().unwrap().contains("inbox, is not there"), "{missing:?}");
+    let inbox = server::project_dir::bot_dir(&s.app.config.data_dir, &bot).join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    std::fs::write(inbox.join("order.csv"), "1").unwrap();
+    let quiet = look(3000).await;
+    assert!(quiet.status == RunStatus::Skipped && quiet.reason.as_deref().unwrap().contains("Nothing arrived (mail)"), "{quiet:?}");
+
+    use sqlx::Connection;
+    let mut conn = sqlx::SqliteConnection::connect(&format!("sqlite://{}", dir.path().join("openrustbot.sqlite").display())).await.unwrap();
+    sqlx::query("INSERT INTO bot_mails (id, bot, to_addr, from_addr, from_name, subject, text, received_at) VALUES ('m1', ?, 'a@x', 'b@y', 'B', 'S', 'T', ?)")
+        .bind(&bot)
+        .bind(server::now_ms())
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let ran = look(2000).await;
+    assert_ne!(ran.status, RunStatus::Skipped, "{ran:?}");
+    s.shutdown().await;
+}

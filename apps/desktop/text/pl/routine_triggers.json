@@ -63,5 +63,12 @@
   "routine_check_table": "Najpierw sprawdź tabelę",
   "routine_check_table_hint": "O swojej porze tabela jest czytana bez AI; jeśli żaden wiersz nie przejdzie filtra, ta pora jest pomijana i AI nie jest używane.",
   "routine_check_table_filter": "Wiersze, które ją uruchamiają",
-  "routine_check_table_filter_hint": "Jeden warunek w linii, na kolumnach tabeli (Ilość<5, Status=nowy); puste: dowolny wiersz."
+  "routine_check_table_filter_hint": "Jeden warunek w linii, na kolumnach tabeli (Ilość<5, Status=nowy); puste: dowolny wiersz.",
+  "routine_check_file": "Plik, który musi być",
+  "routine_check_file_hint": "Plik lub folder w folderze bota; jeśli o tej porze go nie ma lub jest pusty, pora jest pomijana bez AI.",
+  "routine_check_file_format": "Plik to ścieżka w folderze bota, np. inbox/ lub raport.csv.",
+  "routine_check_arrived_mail": "Tylko gdy przyszedł mail",
+  "routine_check_arrived_mail_hint": "O swojej porze działa tylko, jeśli od ostatniego uruchomienia przyszedł mail na adres bota.",
+  "routine_check_arrived_whatsapp": "Tylko gdy przyszła wiadomość WhatsApp",
+  "routine_check_arrived_whatsapp_hint": "O swojej porze działa tylko, jeśli od ostatniego uruchomienia na Twoje konto przyszła wiadomość WhatsApp."
 }

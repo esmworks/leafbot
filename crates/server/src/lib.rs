@@ -103,6 +103,7 @@ pub mod reviewer;
 pub mod routine_tools;
 pub mod routine_ask;
 pub mod routine_calendar;
+pub mod routine_checks;
 pub mod routine_command;
 pub mod routine_filter;
 pub mod routine_mail;

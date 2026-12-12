@@ -63,5 +63,12 @@
   "routine_check_table": "Controlla prima una tabella",
   "routine_check_table_hint": "All’ora prevista una tabella viene letta senza IA; se nessuna riga passa il filtro, l’ora viene saltata e non si spende IA.",
   "routine_check_table_filter": "Righe che la fanno partire",
-  "routine_check_table_filter_hint": "Una condizione per riga, sulle colonne della tabella (Quantità<5, Stato=nuovo); vuoto: qualsiasi riga."
+  "routine_check_table_filter_hint": "Una condizione per riga, sulle colonne della tabella (Quantità<5, Stato=nuovo); vuoto: qualsiasi riga.",
+  "routine_check_file": "File che deve esserci",
+  "routine_check_file_hint": "Un file o una cartella nella cartella del bot; se all’ora prevista manca o è vuoto, l’ora viene saltata senza IA.",
+  "routine_check_file_format": "Il file è un percorso nella cartella del bot, come inbox/ o report.csv.",
+  "routine_check_arrived_mail": "Solo se è arrivata posta",
+  "routine_check_arrived_mail_hint": "Parte all’ora prevista solo se dall’ultima esecuzione è arrivata posta all’indirizzo del bot.",
+  "routine_check_arrived_whatsapp": "Solo se è arrivato un WhatsApp",
+  "routine_check_arrived_whatsapp_hint": "Parte all’ora prevista solo se dall’ultima esecuzione è arrivato un messaggio WhatsApp al tuo account."
 }

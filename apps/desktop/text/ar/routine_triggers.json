@@ -63,5 +63,12 @@
   "routine_check_table": "افحص جدولًا أولًا",
   "routine_check_table_hint": "في موعدها يُقرأ جدول بلا ذكاء اصطناعي؛ إن لم يجتز أي صف المرشح يُتخطّى الموعد ولا يُنفق ذكاء اصطناعي.",
   "routine_check_table_filter": "الصفوف التي تشغّلها",
-  "routine_check_table_filter_hint": "شرط في كل سطر على أعمدة الجدول (الكمية<5، الحالة=جديد)؛ فارغ: أي صف."
+  "routine_check_table_filter_hint": "شرط في كل سطر على أعمدة الجدول (الكمية<5، الحالة=جديد)؛ فارغ: أي صف.",
+  "routine_check_file": "ملف يجب أن يكون موجودًا",
+  "routine_check_file_hint": "ملف أو مجلد في مجلد الروبوت؛ إن لم يوجد أو كان فارغًا في موعده يُتخطّى الموعد بلا ذكاء اصطناعي.",
+  "routine_check_file_format": "الملف مسار داخل مجلد الروبوت، مثل inbox/ أو report.csv.",
+  "routine_check_arrived_mail": "فقط إن وصل بريد",
+  "routine_check_arrived_mail_hint": "تعمل في موعدها فقط إن وصل بريد إلى عنوان الروبوت منذ آخر تشغيل.",
+  "routine_check_arrived_whatsapp": "فقط إن وصلت رسالة واتساب",
+  "routine_check_arrived_whatsapp_hint": "تعمل في موعدها فقط إن وصلت رسالة واتساب إلى حسابك منذ آخر تشغيل."
 }

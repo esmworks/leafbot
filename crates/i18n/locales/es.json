@@ -402,6 +402,8 @@
   "routine_step_days": "El paso {step} espera de 1 a {max} días una respuesta.",
   "routine_watch_url": "La página vigilada debe ser una dirección http o https.",
   "routine_check_url": "La página que se comprueba antes de una ejecución debe ser una dirección http o https.",
+  "routine_check_file": "El archivo comprobado antes de una ejecución es una ruta dentro de la carpeta del bot, como inbox/ o informe.csv.",
+  "routine_check_arrived": "Lo que una ejecución espera que llegue es mail o whatsapp.",
   "routine_trigger_filter": "El filtro del disparador es incorrecto: {why}",
   "routine_trigger_table": "La tabla del disparador no es una de las tuyas.",
   "routine_trigger_channel": "El canal de Slack es su ID, una C o G seguida de letras mayúsculas y dígitos (por ejemplo C0123ABCD).",

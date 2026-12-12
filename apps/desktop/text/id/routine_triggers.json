@@ -63,5 +63,12 @@
   "routine_check_table": "Periksa tabel dulu",
   "routine_check_table_hint": "Pada waktunya, tabel dibaca tanpa AI; jika tak ada baris yang lolos filter, waktu itu dilewati dan AI tidak dipakai.",
   "routine_check_table_filter": "Baris yang menjalankannya",
-  "routine_check_table_filter_hint": "Satu syarat per baris, atas kolom tabel (Jumlah<5, Status=baru); kosong: baris apa pun."
+  "routine_check_table_filter_hint": "Satu syarat per baris, atas kolom tabel (Jumlah<5, Status=baru); kosong: baris apa pun.",
+  "routine_check_file": "File yang harus ada",
+  "routine_check_file_hint": "File atau folder di folder bot; jika pada waktunya tidak ada atau kosong, waktu itu dilewati tanpa AI.",
+  "routine_check_file_format": "File adalah jalur di folder bot, seperti inbox/ atau laporan.csv.",
+  "routine_check_arrived_mail": "Hanya jika ada email masuk",
+  "routine_check_arrived_mail_hint": "Berjalan pada waktunya hanya jika ada email ke alamat bot sejak jalan terakhir.",
+  "routine_check_arrived_whatsapp": "Hanya jika ada pesan WhatsApp",
+  "routine_check_arrived_whatsapp_hint": "Berjalan pada waktunya hanya jika ada pesan WhatsApp ke akun Anda sejak jalan terakhir."
 }
