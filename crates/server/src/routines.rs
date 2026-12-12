@@ -878,6 +878,14 @@ pub fn webhook_path(routine: &str, token: &str) -> String {
 
 /// Removes a routine and its history; its chat stays with what the runs wrote.
 pub async fn delete(app: &App, owner: &str, id: &str) -> anyhow::Result<()> {
+    // A run going on is stopped: its routine is gone, so nothing would read what it finds.
+    let going: Vec<(String, String)> = sqlx::query_as(
+        "SELECT r.id, COALESCE(r.chat, o.chat) FROM routine_runs r JOIN routines o ON o.id = r.routine
+         WHERE r.routine = ? AND r.status IN ('running', 'waiting')",
+    )
+    .bind(id)
+    .fetch_all(&app.hub.read)
+    .await?;
     let mut conn = app.hub.writer().await;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
     sqlx::query("DELETE FROM routines WHERE id = ?").bind(id).execute(&mut *tx).await?;
@@ -885,7 +893,16 @@ pub async fn delete(app: &App, owner: &str, id: &str) -> anyhow::Result<()> {
     tx.commit().await?;
     drop(conn);
     app.hub.publish(event);
+    for (run, chat) in going {
+        app.runners.stop_run(&chat, &run).await;
+    }
     Ok(())
+}
+
+/// Whether a run is still kept: a routine deleted while its run waited in a chat's queue takes the run with it.
+pub(crate) async fn run_exists(app: &App, run: &str) -> bool {
+    // A run that cannot be looked up is run: dropping a live one would leave it going for ever.
+    sqlx::query_scalar::<_, i64>("SELECT 1 FROM routine_runs WHERE id = ?").bind(run).fetch_optional(&app.hub.read).await.map_or(true, |r| r.is_some())
 }
 
 /// The latest runs, newest first, each with its steps.
@@ -1260,14 +1277,18 @@ pub(crate) async fn run_words(app: &App, routine: &Routine, filled: &str, this_r
     let place = if main {
         "This is your chat with the person, who reads the result here with the rest of it; the run was not their message"
     } else {
-        "Nobody is waiting in this chat"
+        // A question in a run's chat waits for no one, so the run would end on it with the work undone.
+        "Nobody is waiting in this chat to answer a question, so do not end on one"
+    };
+    // A routine that runs only when started has no time of its own, so its zone says nothing.
+    let runs = match &routine.schedule {
+        protocol::Schedule::Manual {} => schedule::describe(&routine.schedule),
+        other => format!("{} ({})", schedule::describe(other), routine.timezone),
     };
     let mut prompt = format!(
-        "This is a run of your routine \"{}\", which runs {} ({}). It is now {when}. {place}; do the work and write \
+        "This is a run of your routine \"{}\", which runs {runs}. It is now {when}. {place}; do the work and write \
          the result. {QUIET_NOTE}",
         routine.name,
-        schedule::describe(&routine.schedule),
-        routine.timezone,
     );
     if routine.settings.report_only {
         prompt.push_str(&format!(" {REPORT_ONLY_NOTE}"));
@@ -2191,17 +2212,27 @@ async fn record_skip(app: &App, routine: &str, slot: i64, reason: &str) -> anyho
 
 /// Starts what is due at `now` and plans each routine's next run. Gives the earliest next run.
 pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
-    let due = sqlx::query(&format!("SELECT {COLUMNS} FROM routines WHERE enabled = 1 AND next_run_at <= ? AND {RUNNABLE} ORDER BY next_run_at"))
+    // With the time each was last changed, read with it: an edit after this read keeps what it set (see below).
+    let due = sqlx::query(&format!("SELECT {COLUMNS}, updated_at FROM routines WHERE enabled = 1 AND next_run_at <= ? AND {RUNNABLE} ORDER BY next_run_at"))
         .bind(now)
         .fetch_all(&app.hub.read)
         .await?;
+    let read_at: std::collections::HashMap<String, i64> = due.iter().map(|r| (r.get::<String, _>(0), r.get::<i64, _>("updated_at"))).collect();
     let due = due.iter().map(from_row).collect::<anyhow::Result<Vec<_>>>()?;
     let mut watched_pages = read_watched(app, now, &due).await;
     for (owner, mut routine) in due {
         let slot = routine.next_run_at.unwrap_or(now);
         // The time it was first due, while the page it checks first keeps holding it back; one older than the hour
         // belongs to a look that an edit left behind.
-        let checking: Option<i64> = sqlx::query_scalar("SELECT checking_since FROM routines WHERE id = ?").bind(&routine.id).fetch_one(&app.hub.read).await?;
+        // A routine deleted since the list was read is not run.
+        let Some(checking) = sqlx::query_scalar::<_, Option<i64>>("SELECT checking_since FROM routines WHERE id = ?")
+            .bind(&routine.id)
+            .fetch_optional(&app.hub.read)
+            .await?
+        else {
+            continue;
+        };
+        let read_at = read_at.get(&routine.id).copied().unwrap_or_default();
         let first = checking.filter(|f| *f <= slot && slot - f <= CHECK_AGAIN_FOR).unwrap_or(slot);
         let tz = schedule::time_zone(&routine.timezone).ok();
         let regular = tz.as_ref().and_then(|tz| next_within(&routine.schedule, tz, now.max(slot), Some(first), routine.settings.ends_on.as_deref()));
@@ -2214,8 +2245,8 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
             record_skip(app, &routine.id, slot, "The bot is paused.").await.map(|_| false)
         } else if now - slot > LATE_GRACE && routine.settings.missed != Missed::Run {
             let why = match missed_since(&routine, slot, now) {
-                0 => "The server was off at that time.".to_owned(),
-                more => format!("The server was off at that time, and at {more} more of its times after it."),
+                0 => "The server was off or asleep at that time.".to_owned(),
+                more => format!("The server was off or asleep at that time, and at {more} more of its times after it."),
             };
             record_skip(app, &routine.id, slot, &why).await.map(|_| false)
         } else if let Some(why) = spending_limit(app, &routine).await {
@@ -2305,13 +2336,19 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
         }
         let mut conn = app.hub.writer().await;
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
-        sqlx::query("UPDATE routines SET next_run_at = ?, last_run_at = ?, checking_since = ? WHERE id = ?")
+        // The next time is the schedule's as it was read; an edit made meanwhile set its own, which stays.
+        let kept = sqlx::query("UPDATE routines SET next_run_at = ?, last_run_at = ?, checking_since = ? WHERE id = ? AND updated_at = ?")
             .bind(routine.next_run_at)
             .bind(routine.last_run_at)
             .bind(again.map(|_| first))
             .bind(&routine.id)
+            .bind(read_at)
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .rows_affected();
+        if kept == 0 && ran {
+            sqlx::query("UPDATE routines SET last_run_at = ? WHERE id = ?").bind(slot).bind(&routine.id).execute(&mut *tx).await?;
+        }
         sqlx::query(
             "DELETE FROM routine_runs WHERE routine = ? AND status NOT IN ('running', 'waiting') AND id NOT IN
              (SELECT id FROM routine_runs WHERE routine = ? ORDER BY started_at DESC LIMIT ?)",
@@ -2321,10 +2358,11 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
         .bind(RUNS_KEPT)
         .execute(&mut *tx)
         .await?;
-        let event = write_event(&mut tx, None, Some(&owner), |rev| ServerMsg::Routine { rev, routine: Box::new(routine.clone()) }).await?;
         tx.commit().await?;
         drop(conn);
-        app.hub.publish(event);
+        // The routine as it is now, which an edit or a delete made meanwhile may have changed; a deleted one is not
+        // shown again.
+        announce(app, &routine.id).await;
     }
     let next: Option<i64> = sqlx::query_scalar(&format!("SELECT MIN(next_run_at) FROM routines WHERE enabled = 1 AND {RUNNABLE}")).fetch_one(&app.hub.read).await?;
     let resume = resume_waiting(app, now).await?;

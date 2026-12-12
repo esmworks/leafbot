@@ -131,7 +131,8 @@ const RUNS_CODE: &[&str] = &[
 const RULE_MAX: usize = 200;
 const RULES_MAX: usize = 200;
 const WHAT_MAX: usize = 160;
-const DETAIL_MAX: usize = 900;
+/// A command is shown whole up to this, as a plan is: one cut short could be approved for a part the person never read.
+const DETAIL_MAX: usize = 6000;
 
 // ---- Rules ----------------------------------------------------------------------------------------------------
 
@@ -581,7 +582,18 @@ pub fn describe(request: &PermissionRequest, secrets: &[String]) -> (String, Opt
         (None, Some(s)) => Some(s),
         (None, None) => None,
     };
-    (cut(&what, WHAT_MAX + 40), detail.map(|d| cut(&d, DETAIL_MAX)))
+    (cut(&what, WHAT_MAX + 40), detail)
+}
+
+/// `text` cut to `max`, saying in `locale` how much was left out, so a card does not look whole when it is not.
+pub(crate) fn cut_told(text: &str, max: usize, locale: i18n::Locale) -> String {
+    let text = text.trim();
+    let count = text.chars().count();
+    if count <= max {
+        return text.to_owned();
+    }
+    let kept: String = text.chars().take(max).collect();
+    format!("{kept}…\n\n{}", Text::with(Key::ApprovalCut, [("count", (count - max).to_string())]).render(locale))
 }
 
 // ---- Looking only ---------------------------------------------------------------------------------------------
@@ -786,6 +798,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     // A rule is the owner's to make: someone the bot is shared with answers for this chat only.
     let keep = remembered(&request).filter(|_| bot_owner == owner && !plan && second.is_none() && imitates.is_none());
     let (what, detail) = if plan { plan_words(&request, secrets, locale) } else { describe(&request, secrets) };
+    let detail = detail.map(|d| cut_told(&d, DETAIL_MAX, locale));
     let mut options = vec![
         CardOption { id: "allow".into(), label: Text::from(Key::ApprovalAllow).render(locale), description: None },
         CardOption { id: "deny".into(), label: Text::from(Key::ApprovalDeny).render(locale), description: None },
@@ -1097,5 +1110,9 @@ mod tests {
         let (what, detail) = describe(&bash(&format!("echo {long}\nsecond line")), &[]);
         assert!(what.starts_with("Bash: echo xxx") && what.chars().count() <= WHAT_MAX + 40);
         assert!(detail.unwrap().contains("second line"));
+        // A command longer than a card holds says how much it leaves out.
+        let longest = "y".repeat(DETAIL_MAX + 250);
+        let detail = cut_told(&describe(&bash(&format!("echo {longest}")), &[]).1.unwrap(), DETAIL_MAX, i18n::Locale::En);
+        assert!(detail.ends_with("(255 more characters are not shown.)"), "{}", &detail[detail.len() - 60..]);
     }
 }

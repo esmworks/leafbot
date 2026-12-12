@@ -302,7 +302,8 @@ impl RoutinePage {
                     (true, true) => (None, None),
                     (false, false) => {
                         let (from, to) = (time_of(&self.window_from)?, time_of(&self.window_to)?);
-                        if from >= to {
+                        // A start later than the end is a window over midnight.
+                        if from == to {
                             return Err(t!("routine_window_order").into());
                         }
                         (Some(from), Some(to))

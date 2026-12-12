@@ -146,7 +146,7 @@
   "routine_window_days": "In questi giorni",
   "routine_window_from": "Da",
   "routine_window_hint": "Lascia entrambi vuoti per tutto il giorno. Un'esecuzione fuori fascia attende la prossima apertura.",
-  "routine_window_order": "Indica inizio e fine, prima l'inizio.",
+  "routine_window_order": "Indica un'ora di inizio e una di fine diverse; un inizio più tardi della fine passa la mezzanotte.",
   "routine_window_to": "A",
   "routine_with_before": "Aggiungi ciò con cui è terminato il passo precedente"
 }

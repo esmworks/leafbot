@@ -154,6 +154,8 @@ pub(crate) struct TurnInfo {
     /// Messages to other bots sent from this turn.
     sent: u32,
     budget: Budget,
+    /// The routine run it is, if one.
+    run: Option<String>,
 }
 
 impl TurnInfo {
@@ -164,7 +166,7 @@ impl TurnInfo {
 
     fn new(depth: u32, budget: Option<Budget>) -> Self {
         let budget = budget.unwrap_or_else(|| std::sync::Arc::new(crate::tools::SENDS_IN_ALL.into()));
-        TurnInfo { depth, person: true, sent: 0, budget }
+        TurnInfo { depth, person: true, sent: 0, budget, run: None }
     }
 
     /// A turn the agent started on its own; no person asked it.
@@ -242,12 +244,20 @@ impl Runners {
         Some(Waiting { runners: self, chat: chat.to_owned() })
     }
 
-    /// Whether a person's message started the chat's running turn, so a person is there to answer a card.
     /// Whether a person's message started the chat's running turn.
     pub fn started_by_person(&self, chat: &str) -> bool {
         self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_some_and(|t| t.person)
     }
 
+    /// Stops the chat's running turn if it is the routine run `run`'s, and not a person's or another run's.
+    pub async fn stop_run(&self, chat: &str, run: &str) {
+        let its = self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_some_and(|t| t.run.as_deref() == Some(run));
+        if its {
+            self.stop(chat).await;
+        }
+    }
+
+    /// Whether a person's message started the chat's running turn, so a person is there to answer a card.
     pub fn asked_by_person(&self, chat: &str) -> bool {
         self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_none_or(|t| t.person)
     }
@@ -456,7 +466,14 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     queued_ids.pop_front();
                 }
             }
-            let info = TurnInfo { person: matches!(from, Origin::Person), ..TurnInfo::new(from.depth(), from.budget()) };
+            // A run whose routine was deleted while it waited here is dropped.
+            if let Origin::Routine(run) = &from
+                && !crate::routines::run_exists(&app, run).await
+            {
+                continue;
+            }
+            let run = if let Origin::Routine(run) = &from { Some(run.clone()) } else { None };
+            let info = TurnInfo { person: matches!(from, Origin::Person), run, ..TurnInfo::new(from.depth(), from.budget()) };
             app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.id.clone(), info);
             let person = matches!(from, Origin::Person) && text != CONTINUE_PROMPT;
             answering = from;

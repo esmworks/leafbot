@@ -201,9 +201,11 @@ async fn an_agent_sets_up_lists_and_deletes_its_routines() {
         (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
     };
 
+    // A bot with no routine yet takes the server's zone, not UTC.
+    assert_eq!(s.http("PATCH", "/api/settings", Some(r#"{"timezone":"Europe/Istanbul"}"#), &[]).await.0, 200);
     let (failed, said) = call("routine_create", json!({ "name": "Rapor", "prompt": "Haftalık raporu yaz.", "schedule": { "type": "weekdays", "time": "09:00" } })).await;
     assert!(!failed, "{said}");
-    assert!(said.contains("Monday to Friday at 09:00 in UTC"), "{said}");
+    assert!(said.contains("Monday to Friday at 09:00 in Europe/Istanbul"), "{said}");
     let (failed, said) = call("routine_create", json!({ "name": "x", "prompt": "y", "schedule": { "type": "daily", "time": "25:00" } })).await;
     assert!(failed && said.contains("not a time"), "{said}");
     let (failed, said) = call("routine_create", json!({ "name": "x", "prompt": "y", "schedule": "every day" })).await;
@@ -384,6 +386,72 @@ async fn run_with(s: &Server, bot: &str, prompt: &str, steps: Value) -> (Routine
 
 fn statuses(run: &RoutineRun) -> Vec<(u32, protocol::StepStatus)> {
     run.steps.iter().map(|s| (s.position, s.status)).collect()
+}
+
+#[tokio::test]
+async fn deleting_a_routine_stops_its_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let body = json!({ "name": "Uzun", "prompt": "slowest check", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC" });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    server::routines::tick(&s.app, r.next_run_at.unwrap()).await.unwrap();
+    let run = runs(&s, &r.id).await.remove(0);
+    let run_chat = run.chat.clone().unwrap();
+    let answer = async || -> Option<String> {
+        sqlx::query_scalar("SELECT status FROM turns WHERE chat = ? ORDER BY started_at DESC LIMIT 1")
+            .bind(&run_chat)
+            .fetch_optional(&s.app.hub.read)
+            .await
+            .unwrap()
+    };
+    for _ in 0..100 {
+        if answer().await.as_deref() == Some("running") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(answer().await.as_deref(), Some("running"));
+
+    assert_eq!(s.http("DELETE", &format!("/api/routines/{}", r.id), None, &[]).await.0, 204);
+    let mut status = answer().await;
+    for _ in 0..100 {
+        if status.as_deref() != Some("running") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        status = answer().await;
+    }
+    assert!(status.is_some_and(|s| s != "running"), "the run's turn goes on after its routine was deleted");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_edit_made_while_the_scheduler_looks_at_a_routine_keeps_its_next_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let (base, _) = site().await;
+    let body = json!({ "name": "Göz", "prompt": "Ne değişti?", "schedule": { "type": "interval", "minutes": 30 }, "timezone": "UTC",
+                       "settings": { "watchUrl": format!("{base}/slow") } });
+    let (_, body) = s.http("POST", &format!("/api/bots/{bot}/routines"), Some(&body.to_string()), &[]).await;
+    let r: Routine = serde_json::from_str(&body).unwrap();
+    let now = server::now_ms();
+    set_next(dir.path(), &r.id, now - 1000).await;
+    // The tick reads the routine, then waits on its slow page; the person changes the schedule meanwhile.
+    let app = s.app.clone();
+    let ticking = tokio::spawn(async move { server::routines::tick(&app, now).await.unwrap() });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let (status, body) = s.http("PATCH", &format!("/api/routines/{}", r.id), Some(r#"{"schedule":{"type":"daily","time":"09:00"}}"#), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let edited: Routine = serde_json::from_str(&body).unwrap();
+    ticking.await.unwrap();
+    let after = server::routines::get(&s.app, &r.id).await.unwrap().unwrap().1;
+    assert_eq!(after.next_run_at, edited.next_run_at, "the tick wrote back the next time of the schedule it read");
+    s.shutdown().await;
 }
 
 async fn chat_texts(s: &Server, chat: &str) -> Vec<String> {
@@ -736,6 +804,13 @@ async fn site() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         .route("/data.json", get(|| async { ([("content-type", "application/json")], r#"{"items":[{"price":42.5}],"city":"İzmir"}"#) }))
         .route("/moved", get(|| async { Redirect::to("/data.json") }))
         .route("/missing", get(|| async { (axum::http::StatusCode::NOT_FOUND, "no") }))
+        .route(
+            "/slow",
+            get(|| async {
+                tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                ([("content-type", "text/html")], "<html><body><p>Yavaş</p></body></html>")
+            }),
+        )
         .route(
             "/page",
             get(move || {

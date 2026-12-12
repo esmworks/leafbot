@@ -98,6 +98,15 @@ async fn a_card_is_answered_allow_deny_or_always_and_always_is_remembered() {
     assert_eq!(answer_with(&s, &card, "deny").await.0, 200);
     bot_message(&mut feed).await;
 
+    // A long command reaches the card whole, its end included, and is not cut where a short card would cut it.
+    let long = format!("echo {} END-OF-COMMAND", "a".repeat(2000));
+    s.send(&chat, "n7", &format!("long permit Bash \"{long}\"")).await;
+    let card = pending(&mut feed).await;
+    let detail = question(&card).detail.clone().unwrap_or_default();
+    assert!(detail.contains("END-OF-COMMAND") && !detail.contains("not shown"), "{}", &detail[detail.len().saturating_sub(80)..]);
+    assert_eq!(answer_with(&s, &card, "deny").await.0, 200);
+    bot_message(&mut feed).await;
+
     // The always-ask list wins over the allow rule.
     let (status, body) = patch_bot(&s, &bot, json!({ "askRules": ["Bash(git status)"] })).await;
     assert_eq!(status, 200, "{body}");

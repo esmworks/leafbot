@@ -146,7 +146,7 @@
   "routine_window_days": "Bu günlerde",
   "routine_window_from": "Başlangıç",
   "routine_window_hint": "Gün boyu çalışması için ikisini de boş bırak. Aralığın dışına düşen çalışma, bir sonraki açılışı bekler.",
-  "routine_window_order": "Hem başlangıç hem bitiş saati gir; başlangıç önce gelsin.",
+  "routine_window_order": "Farklı bir başlangıç ve bitiş saati gir; başlangıç bitişten sonraysa aralık gece yarısını geçer.",
   "routine_window_to": "Bitiş",
   "routine_with_before": "Önceki adımın sonucunu ekle"
 }

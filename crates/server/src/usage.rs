@@ -167,6 +167,15 @@ pub async fn edit_settings(app: &App, e: EditServerSettings) -> Result<ServerSet
     Ok(settings(app).await?)
 }
 
+/// The zone a bot's new routine or follow-up takes when neither it nor its earlier routines name one: the server's,
+/// which its person set or which the machine runs in, rather than UTC, which is hours off for most people.
+pub(crate) async fn zone_name(app: &App) -> String {
+    match zone(app).await {
+        Ok((name, tz)) if tz != TimeZone::UTC || name == "UTC" => name,
+        _ => "UTC".to_owned(),
+    }
+}
+
 /// The server's time zone, by name and as a zone. A name that no longer reads falls back to UTC.
 pub(crate) async fn zone(app: &App) -> anyhow::Result<(String, TimeZone)> {
     let name = setting(app, "timezone").await?.unwrap_or_else(system_zone);

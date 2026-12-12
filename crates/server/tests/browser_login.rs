@@ -214,6 +214,13 @@ async fn a_bot_signs_in_with_the_vault_without_ever_reading_the_password_or_the_
     // On a site with no login kept and no account named, one card asks for both, without the bot asking in the chat
     // first. Words written in the chat while it waits are refused: they might be the password.
     let other = base.replace("127.0.0.1", "localhost");
+    // A card the person skips is told to the bot as skipped, so it does not ask again as it might after a timeout.
+    call(&s, &key, "browser_open", json!({ "url": other })).await.unwrap();
+    let asked = call(&s, &key, "browser_login", json!({}));
+    let card = asked_card(&mut feed).await;
+    assert_eq!(s.http("POST", &format!("/api/cards/{}/skip", card.id), None, &[]).await.0, 200);
+    let (_, said) = asked.await.unwrap();
+    assert!(said.contains("skipped the sign-in card") && said.contains("Do not ask again"), "{said}");
     call(&s, &key, "browser_open", json!({ "url": other })).await.unwrap();
     let asked = call(&s, &key, "browser_login", json!({}));
     let card = asked_card(&mut feed).await;
