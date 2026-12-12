@@ -103,8 +103,30 @@ fn says_something(line: &str) -> bool {
 
 /// `text` with what looks like an API key, a bearer token or a `key=` value replaced by stars, line by line: for what
 /// an agent printed or failed with before it is shown or written to the log.
+///
+/// The lines of a private key block (`-----BEGIN … PRIVATE KEY-----` to its end) are hidden whole.
 pub fn without_secrets(text: &str) -> String {
-    text.split('\n').map(hide_secrets).collect::<Vec<_>>().join("\n")
+    let mut in_key = false;
+    let mut out = vec![];
+    for line in text.split('\n') {
+        let begins = line.contains("-----BEGIN") && line.contains("PRIVATE KEY");
+        if begins || in_key {
+            in_key = !(line.contains("-----END") || begins && line.matches("-----").count() >= 4);
+            out.push(if begins { line.find("-----BEGIN").map_or("***", |i| &line[..i]).to_owned() + "***" } else { "***".to_owned() });
+            continue;
+        }
+        out.push(hide_secrets(line));
+    }
+    out.join("\n")
+}
+
+/// `text` with each of `values` (the secrets an agent was given) replaced by stars. Values too short to be a secret
+/// are left alone, so that a word is never taken for one.
+pub fn without_values(text: &str, values: &[String]) -> String {
+    let mut values: Vec<&str> = values.iter().map(|v| v.trim()).filter(|v| v.len() >= 8).collect();
+    // The longest first, so a key that holds another is hidden whole.
+    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    values.iter().fold(text.to_owned(), |text, v| text.replace(v, "***"))
 }
 
 /// An agent's last lines of error output, as they are written to the log.
@@ -150,10 +172,17 @@ fn secret_value_at(lower: &str) -> Option<usize> {
         .filter(|&at| at < lower.len())
 }
 
-fn looks_like_key(word: &str) -> bool {
-    let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');
-    let prefixed = ["sk-", "sk_", "ghp_", "gho_", "github_pat_", "xox", "AIza", "glpat-"].iter().any(|p| word.starts_with(p));
-    prefixed && word.len() >= 16
+/// Whether `word` has the shape of a key or token: a provider's key prefix, an AWS access key id, or a JSON web token
+/// (three base64url parts, the first a JSON header).
+pub fn looks_like_key(word: &str) -> bool {
+    let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_' && c != '.');
+    let word = word.trim_end_matches('.');
+    let prefixed = ["sk-", "sk_", "ghp_", "gho_", "ghs_", "github_pat_", "xox", "xapp-", "AIza", "glpat-"].iter().any(|p| word.starts_with(p));
+    let aws = word.len() == 20 && (word.starts_with("AKIA") || word.starts_with("ASIA")) && word.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    let base64url = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let parts: Vec<&str> = word.split('.').collect();
+    let jwt = word.starts_with("eyJ") && word.len() >= 30 && parts.len() == 3 && parts.iter().all(|p| base64url(p));
+    prefixed && word.len() >= 16 || aws || jwt
 }
 
 fn short(line: &str) -> String {
@@ -203,6 +232,27 @@ mod tests {
         assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("\u{fffd}\u{fffd}bad"));
         assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("three"));
         assert_eq!(next_line(&mut reader, &mut buf).await, None);
+    }
+
+    #[test]
+    fn the_secrets_an_agent_was_given_are_hidden_by_their_value() {
+        let given = ["custom-endpoint-value-9f8e7d".to_owned(), "short".to_owned(), "custom-endpoint-value".to_owned()];
+        assert_eq!(without_values("401: bad key custom-endpoint-value-9f8e7d (short)", &given), "401: bad key *** (short)");
+        assert_eq!(without_values("nothing here", &[]), "nothing here");
+    }
+
+    #[test]
+    fn tokens_aws_keys_and_private_key_blocks_are_hidden_too() {
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZGEifQ.c2lnbmF0dXJlLXZhbHVlLWhlcmU";
+        assert_eq!(without_secrets(&format!("refused {jwt}.")), "refused ***");
+        assert_eq!(without_secrets("id AKIAIOSFODNN7EXAMPLE given"), "id *** given");
+        assert_eq!(without_secrets("app xapp-1-A0123-4567-abcdefabcdef failed"), "app *** failed");
+        let pem = "loaded\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nqwerty\n-----END RSA PRIVATE KEY-----\nafter";
+        assert_eq!(without_secrets(pem), "loaded\n***\n***\n***\n***\nafter");
+        assert_eq!(without_secrets("key: -----BEGIN PRIVATE KEY----- abc -----END PRIVATE KEY----- then\nnext"), "key: ***\nnext");
+        for plain in ["eyJ.not.a", "a.b.c", "AKIA", "AKIAlowercase1234567", "sk-short", "version 1.2.3"] {
+            assert_eq!(without_secrets(plain), plain);
+        }
     }
 
     #[tokio::test]

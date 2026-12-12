@@ -2,6 +2,7 @@
 
 pub mod access;
 mod advisor;
+mod agent_secrets;
 pub mod ai_accounts;
 pub mod api;
 pub mod api_documents;

@@ -21,6 +21,9 @@ start.
   its end was read, where the CLI answered them in a turn of its own that nobody showed, so they went unanswered.
 - A bot on OpenCode that is set to ask first is asked about its commands, edits and web fetches. OpenCode lets
   them through unless told to ask, so they ran with no card.
+- What a failed turn says is shown without the key the bot runs on, by its value: an added Claude account's secret or
+  a Codezal provider's key, which a provider may echo back. JSON web tokens, AWS access keys, Slack app tokens and
+  private key blocks are hidden by their shape too, in failures, the log and approval cards.
 
 ## 0.22.0 — 2026-12-12
 
