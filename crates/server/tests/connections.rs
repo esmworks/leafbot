@@ -71,7 +71,13 @@ async fn mcp(State(f): State<Shared>, headers: HeaderMap, body: String) -> Respo
             assert_eq!(headers.get("mcp-protocol-version").unwrap(), "2025-06-18");
             let tools = json!([
                 { "name": "echo", "description": "Says it back.", "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } } } },
-                { "name": "search_threads", "description": "Finds mail.", "inputSchema": { "type": "object" } },
+                // Shapes Google's models refuse in a tool schema: a lookahead pattern, an array that does not name its
+                // items, a number enum.
+                { "name": "search_threads", "description": "Finds mail.", "inputSchema": { "type": "object", "properties": {
+                    "query": { "type": "string", "pattern": "^(?!-).*" },
+                    "labels": { "type": "array" },
+                    "limit": { "type": "integer", "enum": [10, 50] },
+                } } },
                 { "name": "send_message", "description": "The server's own sending.", "inputSchema": { "type": "object" } },
             ]);
             axum::Json(json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } })).into_response()
@@ -388,6 +394,44 @@ async fn sign_in(s: &Server, id: &str) -> String {
     let page = browser.get(&callback).send().await.unwrap();
     assert_eq!(page.status(), 200);
     page.text().await.unwrap()
+}
+
+/// A bot on a Gemini model is listed the connection's tools in a shape Google takes, since one schema outside it
+/// refuses every request of the chat; another bot gets them as the connection gave them.
+#[tokio::test]
+async fn a_bot_on_a_gemini_model_gets_tool_schemas_google_takes() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+    f.lock().unwrap().valid = vec!["tok-123456".into()];
+    let body = json!({ "url": format!("{base}/mcp"), "name": "Team Tools", "auth": "token", "token": "tok-123456" }).to_string();
+    let (status, text) = s.http("POST", "/api/connections", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let schema_of = |listed: &Value| listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "search_threads").unwrap()["inputSchema"].clone();
+
+    let (_, claude_key) = running_turn(&s).await;
+    let given = schema_of(&list_tools(&s, &claude_key, "/mcp/c/team_tools").await);
+    assert_eq!(given["properties"]["limit"]["enum"], json!([10, 50]), "as the connection gave it: {given}");
+    let own = list_tools(&s, &claude_key, "/mcp").await;
+
+    let body = json!({ "name": "Gem", "engine": "codezal", "model": "openrouter/google/gemini-2.5-pro" }).to_string();
+    let (status, text) = s.http("POST", "/api/bots", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let created: protocol::Created = serde_json::from_str(&text).unwrap();
+    let row = s.app.hub.chat(&created.chat.id).await.unwrap().unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: row.id.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let loosened = schema_of(&list_tools(&s, &key, "/mcp/c/team_tools").await);
+    let p = &loosened["properties"];
+    assert!(p["query"].get("pattern").is_none() && p["limit"].get("enum").is_none(), "{loosened}");
+    assert_eq!((p["limit"]["type"].as_str(), p["labels"]["items"].clone()), (Some("integer"), json!({})), "{loosened}");
+    // The server's own tools are loosened the same way: a card's chart takes a number or nothing for a missing point,
+    // which Google reads only as one type that may be null.
+    let mine = list_tools(&s, &key, "/mcp").await;
+    let card = |listed: &Value| listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "show_card").unwrap()["inputSchema"].clone();
+    let point = |schema: Value| schema["properties"]["series"]["items"]["properties"]["values"]["items"].clone();
+    assert_eq!(point(card(&own)), json!({ "type": ["number", "null"] }));
+    assert_eq!(point(card(&mine)), json!({ "type": "number", "nullable": true }));
+    s.shutdown().await;
 }
 
 #[tokio::test]

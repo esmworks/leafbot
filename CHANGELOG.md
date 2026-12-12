@@ -5,6 +5,15 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Fixed
+
+- A bot on a Gemini model (the Gemini CLI, Antigravity, or a Gemini model through OpenCode or codezal) is listed its
+  tools in a shape Google takes: a lookahead pattern, a number enum, a list of types or an array that does not name
+  its items is loosened, and what was taken off is said in the tool's description. One such schema, in a connection
+  or in the server's own card tool, refused every message of the chat.
+
 ## 0.25.0 — 2026-12-12
 
 ### Fixed

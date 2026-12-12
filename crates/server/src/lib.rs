@@ -12,6 +12,7 @@ pub mod backup;
 pub mod bot_actions;
 mod bot_chats;
 pub mod bot_mail;
+pub mod google_schema;
 pub mod second_yes;
 pub mod turn_files;
 pub mod canary;
