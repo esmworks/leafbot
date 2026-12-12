@@ -14,6 +14,10 @@ start.
 - Google Gemini is a provider. Its key makes pictures (`gemini-3.1-flash-image` by default) and videos
   (`gemini-omni-1.1-flash`, landscape or portrait, its own length), and it is listed for codezal bots through
   Google's OpenAI-compatible address.
+- The plan meter in a chat's header shows ChatGPT's limits for a bot on Codex and OpenCode Go's for a bot on an
+  OpenCode Go model, beside Claude's and Gemini's. Codex tells its login's windows as a turn runs and is asked once
+  when an app connects; OpenCode Go is asked at its usage address with the bot owner's key, and that plan is sent to
+  the owner alone. A monthly window (ChatGPT's free plan, OpenCode Go's allowance) counts toward the header's figure.
 
 ## 0.30.0 — 2026-12-12
 

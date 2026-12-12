@@ -1,6 +1,7 @@
 {
   "plan_meter_five_hour": "Jendela 5 jam",
-  "plan_meter_label": "Paket Claude: {{percent}}% terpakai ({{window}})",
+  "plan_meter_label": "Paket {{plan}}: {{percent}}% terpakai ({{window}})",
+  "plan_meter_month": "Bulanan",
   "plan_meter_none": "Batas tercapai",
   "plan_meter_resets": "Direset {{time}}",
   "plan_meter_seen": "Terakhir terdengar {{time}}",
@@ -8,6 +9,8 @@
   "plan_meter_seven_day_opus": "Mingguan, Opus",
   "plan_meter_seven_day_sonnet": "Mingguan, Sonnet",
   "plan_meter_title": "Paket Claude",
+  "plan_meter_title_chatgpt": "Paket ChatGPT",
   "plan_meter_title_gemini": "Paket Gemini",
+  "plan_meter_title_opencode_go": "Paket OpenCode Go",
   "plan_meter_used": "{{percent}}% terpakai"
 }
