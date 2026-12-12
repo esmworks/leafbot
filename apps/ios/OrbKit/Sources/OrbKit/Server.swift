@@ -280,6 +280,8 @@ public final class Feed {
     let store: ChatStore
     let unauthorized: @MainActor () -> Void
     var task: Task<Void, Never>?
+    /// The socket open now, closed by `stop`: cancelling the task alone leaves it receiving.
+    var socket: URLSessionWebSocketTask?
 
     /// `unauthorized` runs once, and the connection stops, when the server no longer takes the key.
     public convenience init(endpoint: Endpoint, store: ChatStore, unauthorized: @escaping @MainActor () -> Void = {}) {
@@ -300,6 +302,8 @@ public final class Feed {
     public func stop() {
         task?.cancel()
         task = nil
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
     }
 
     /// Opens the socket anew at once, for an app back on the screen: one left from before the phone slept may be
@@ -358,6 +362,7 @@ public final class Feed {
             req.setValue("Bearer \(endpoint.key)", forHTTPHeaderField: "Authorization")
             let ws = URLSession.shared.webSocketTask(with: req)
             ws.resume()
+            socket = ws
             let alive = keepAlive(ws)
             defer { alive.cancel() }
             do {
@@ -365,6 +370,8 @@ public final class Feed {
                 try await ws.send(.string(String(decoding: try JSONEncoder().encode(sub), as: UTF8.self)))
                 receiving: while true {
                     let message = try await ws.receive()
+                    // Stopped meanwhile: what this socket brings is the next one's to bring.
+                    if Task.isCancelled { return }
                     store.connected = true
                     store.problem = nil
                     wait = 0.5
@@ -382,6 +389,8 @@ public final class Feed {
                     }
                 }
             } catch {
+                // A stopped feed (a new one may run already) leaves the store to that one.
+                if Task.isCancelled { return }
                 store.connected = false
                 store.problem = error.localizedDescription
                 ws.cancel(with: .goingAway, reason: nil)

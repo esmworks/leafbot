@@ -625,8 +625,9 @@ struct ChatView: View {
                     _ = try await api.answerCard(secret.card, values: [CardValue(id: secret.question, values: [text])])
                     error = nil
                 } catch {
-                    // The answer comes back to be sent again, unless something new has been written since.
-                    if store.chat == chat && draft.isEmpty { draft = text }
+                    // The answer comes back to be sent again while its card still asks it; a card closed meanwhile
+                    // would leave the secret in the plain message field, one tap from the chat.
+                    if store.chat == chat && draft.isEmpty && secretQuestion?.card == secret.card { draft = text }
                     self.error = error.localizedDescription
                 }
             }

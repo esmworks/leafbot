@@ -96,9 +96,11 @@ struct MainView: View {
         .onChange(of: Notices.shared.opened) { openTapped() }
         .onChange(of: store.skillSuggestionsChanges) { Task { await refreshSuggestions() } }
         // What the phone keeps of the server is written when the app leaves the screen, the moment it may be ended.
-        .onChange(of: scenePhase) {
-            if scenePhase != .active { keep() } else {
-                connection?.wake()
+        .onChange(of: scenePhase) { before, now in
+            if now != .active { keep() } else {
+                // Back from the background, where the socket may have been cut without closing; a glance at Control
+                // Center or a Face ID prompt (inactive) leaves it be.
+                if before == .background { connection?.wake() }
                 if reached { Task { await Shares.send(server: server, api: api) } }
             }
         }
