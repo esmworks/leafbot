@@ -15,6 +15,8 @@ start.
 - An ACP agent's permission request that names its tool call by id alone is judged with what the agent said of that
   call before: its kind, input and paths. Read alone it named no path, so a bot kept to its folder could be let
   write outside it without a card.
+- A line an agent writes is kept to 64 MiB and the rest of it passed over, for Claude, Codex and the ACP agents
+  alike. An agent that wrote without ever ending a line filled the server's memory.
 
 ## 0.22.0 — 2026-12-12
 

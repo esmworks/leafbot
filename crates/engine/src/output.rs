@@ -5,17 +5,45 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 /// The next line `reader` gives, without its line ending, or `None` at its end. A line that is not valid UTF-8 is
 /// read with its bad bytes replaced, rather than ending the reading: a reader that stopped would make a live
 /// process look gone, or leave its error output undrained until the pipe fills and the process blocks.
+///
+/// A line is kept to [`LINE_MAX`] bytes and the rest of it is passed over: a process that writes without ever ending
+/// a line would otherwise fill the server's memory. A cut line is no whole message, so it is read as none.
 pub async fn next_line<R: AsyncBufRead + Unpin>(reader: &mut R, buf: &mut Vec<u8>) -> Option<String> {
+    next_line_within(reader, buf, LINE_MAX).await
+}
+
+/// The most of one line that is kept.
+pub const LINE_MAX: usize = 64 << 20;
+
+async fn next_line_within<R: AsyncBufRead + Unpin>(reader: &mut R, buf: &mut Vec<u8>, most: usize) -> Option<String> {
     buf.clear();
-    match reader.read_until(b'\n', buf).await {
-        Ok(0) | Err(_) => None,
-        Ok(_) => {
-            while matches!(buf.last(), Some(b'\n' | b'\r')) {
-                buf.pop();
-            }
-            Some(String::from_utf8_lossy(buf).into_owned())
+    let (mut read, mut cut) = (0usize, false);
+    loop {
+        let chunk = reader.fill_buf().await.ok()?;
+        if chunk.is_empty() {
+            break;
+        }
+        let end = chunk.iter().position(|&b| b == b'\n');
+        let used = end.map_or(chunk.len(), |i| i + 1);
+        let room = most.saturating_sub(buf.len());
+        cut |= used > room;
+        buf.extend_from_slice(chunk.get(..used.min(room)).unwrap_or_default());
+        reader.consume(used);
+        read += used;
+        if end.is_some() {
+            break;
         }
     }
+    if read == 0 {
+        return None;
+    }
+    if cut {
+        tracing::warn!(bytes = read, "an agent wrote a line longer than is kept; the rest of it was passed over");
+    }
+    while matches!(buf.last(), Some(b'\n' | b'\r')) {
+        buf.pop();
+    }
+    Some(String::from_utf8_lossy(buf).into_owned())
 }
 
 /// The most a person is shown of what an agent wrote last.
@@ -175,6 +203,19 @@ mod tests {
         assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("\u{fffd}\u{fffd}bad"));
         assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("three"));
         assert_eq!(next_line(&mut reader, &mut buf).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_line_longer_than_is_kept_is_cut_and_the_next_one_read_whole() {
+        let bytes = [b"x".repeat(50).as_slice(), b"\nshort\n", b"y".repeat(30).as_slice()].concat();
+        // A small buffer, so the long line comes in many pieces.
+        let mut reader = tokio::io::BufReader::with_capacity(7, bytes.as_slice());
+        let mut buf = vec![];
+        assert_eq!(next_line_within(&mut reader, &mut buf, 20).await, Some("x".repeat(20)));
+        assert_eq!(next_line_within(&mut reader, &mut buf, 20).await.as_deref(), Some("short"));
+        assert_eq!(next_line_within(&mut reader, &mut buf, 20).await, Some("y".repeat(20)), "a last line with no end");
+        assert_eq!(next_line_within(&mut reader, &mut buf, 20).await, None);
+        assert!(buf.capacity() < 64, "no more than is kept is held");
     }
 
     #[test]
