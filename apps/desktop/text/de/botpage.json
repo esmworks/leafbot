@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Form",
   "botpage_tab_upload": "Hochladen",
   "botpage_unsaved_title": "Änderungen nicht gespeichert",
-  "botpage_unsaved_words": "Nicht gespeicherte Änderungen verwerfen?"
+  "botpage_unsaved_words": "Nicht gespeicherte Änderungen verwerfen?",
+  "botpage_tab_emoji": "Emoji",
+  "botpage_emoji": "Emoji {{emoji}}",
+  "botpage_emoji_write": "Oder selbst eingeben"
 }

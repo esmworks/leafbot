@@ -93,5 +93,8 @@
   "botpage_tab_shape": "आकृति",
   "botpage_tab_upload": "अपलोड करें",
   "botpage_unsaved_title": "बदलाव सहेजे नहीं गए",
-  "botpage_unsaved_words": "जो बदलाव आपने सहेजे नहीं हैं उन्हें छोड़ दें?"
+  "botpage_unsaved_words": "जो बदलाव आपने सहेजे नहीं हैं उन्हें छोड़ दें?",
+  "botpage_tab_emoji": "इमोजी",
+  "botpage_emoji": "इमोजी {{emoji}}",
+  "botpage_emoji_write": "या खुद लिखें"
 }

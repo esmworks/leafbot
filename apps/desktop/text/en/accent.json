@@ -1,0 +1,11 @@
+{
+  "accent_label": "Accent colour",
+  "accent_hint": "The colour of what is chosen, sent and on.",
+  "accent_green": "Green",
+  "accent_blue": "Blue",
+  "accent_purple": "Purple",
+  "accent_pink": "Pink",
+  "accent_orange": "Orange",
+  "accent_teal": "Teal",
+  "accent_graphite": "Graphite"
+}

@@ -619,7 +619,7 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
         Bot { id: f.bot.clone(), avatar: filled(&avatar_value(f)), color: f.color.clone(), ..Default::default() };
     let color = shell::bot_color(&preview);
     let tabs = SegmentedControl::new(
-        &[t!("botpage_tab_avatar"), t!("botpage_tab_shape"), t!("botpage_tab_upload"), t!("botpage_tab_describe")],
+        &[t!("botpage_tab_avatar"), t!("botpage_tab_shape"), t!("botpage_tab_emoji"), t!("botpage_tab_upload"), t!("botpage_tab_describe")],
         Some(f.avatar_tab),
     )
     .label(t!("botpage_tab_avatar"))
@@ -630,8 +630,9 @@ fn face_card(p: &Pal, f: &BotPanel) -> El {
     let body = match f.avatar_tab {
         0 => faces(p, f, color, page_fields),
         1 => shapes(p, f, color, page_fields),
+        2 => crate::emoji_pick::picker(p, f),
         // Pictures and drawn-from-words faces need the server to keep an image, which it does not yet.
-        2 => col()
+        3 => col()
             .key("upload")
             .w_full()
             .gap(8.0)

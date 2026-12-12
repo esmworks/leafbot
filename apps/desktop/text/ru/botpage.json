@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Фигура",
   "botpage_tab_upload": "Загрузить",
   "botpage_unsaved_title": "Изменения не сохранены",
-  "botpage_unsaved_words": "Сбросить несохранённые изменения?"
+  "botpage_unsaved_words": "Сбросить несохранённые изменения?",
+  "botpage_tab_emoji": "Эмодзи",
+  "botpage_emoji": "Эмодзи {{emoji}}",
+  "botpage_emoji_write": "Или введите своё"
 }

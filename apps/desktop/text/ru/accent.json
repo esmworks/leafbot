@@ -1,0 +1,11 @@
+{
+  "accent_label": "Цвет акцента",
+  "accent_hint": "Цвет выбранного, отправленного и включённого.",
+  "accent_green": "Зелёный",
+  "accent_blue": "Синий",
+  "accent_purple": "Фиолетовый",
+  "accent_pink": "Розовый",
+  "accent_orange": "Оранжевый",
+  "accent_teal": "Бирюзовый",
+  "accent_graphite": "Графит"
+}

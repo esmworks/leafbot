@@ -1,0 +1,11 @@
+{
+  "accent_label": "Color de acento",
+  "accent_hint": "El color de lo elegido, enviado y activado.",
+  "accent_green": "Verde",
+  "accent_blue": "Azul",
+  "accent_purple": "Morado",
+  "accent_pink": "Rosa",
+  "accent_orange": "Naranja",
+  "accent_teal": "Verde azulado",
+  "accent_graphite": "Grafito"
+}

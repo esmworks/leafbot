@@ -41,7 +41,9 @@ pub(crate) fn hex(s: &str) -> Color {
 /// columns beside them read as one surface.
 pub fn register_theme() {
     static DONE: OnceLock<()> = OnceLock::new();
-    DONE.get_or_init(|| {
+    // One theme for each accent tone; the person's choice says which is drawn.
+    DONE.get_or_init(|| for tone in crate::accent::Accent::ALL {
+        let (fill, on_dark, on_light) = tone.colors();
         let c = |l: f32| rune::oklch(l, 0.0, 0.0).hex();
         let a = |l: f32, alpha: f32| rune::oklch(l, 0.0, 0.0).alpha(alpha).hex();
         let map = |pairs: Vec<(&str, String)>| {
@@ -64,8 +66,8 @@ pub fn register_theme() {
             ("icon-icon-base", c(0.95)),
             ("icon-icon-muted", c(0.65)),
             ("icon-icon-faint", c(0.52)),
-            ("background-bg-accent", "#2b8152ff".into()),
-            ("text-text-accent", "#4fb07dff".into()),
+            ("background-bg-accent", fill.into()),
+            ("text-text-accent", on_dark.into()),
         ]);
         let light = map(vec![
             ("background-bg-deep", c(0.97)),
@@ -77,10 +79,11 @@ pub fn register_theme() {
             ("border-border-base", c(0.91)),
             ("text-text-base", c(0.18)),
             ("text-text-muted", c(0.5)),
-            ("background-bg-accent", "#2b8152ff".into()),
-            ("text-text-accent", "#2b8152ff".into()),
+            ("background-bg-accent", fill.into()),
+            ("text-text-accent", on_light.into()),
         ]);
-        session_view::themes::register("openrustbot", "openrustbot", [light, dark]);
+        let id = tone.theme();
+        session_view::themes::register(&id, &id, [light, dark]);
     });
 }
 

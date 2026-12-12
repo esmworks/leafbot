@@ -1,0 +1,11 @@
+{
+  "accent_label": "Cor de destaque",
+  "accent_hint": "A cor do que está escolhido, enviado e ligado.",
+  "accent_green": "Verde",
+  "accent_blue": "Azul",
+  "accent_purple": "Roxo",
+  "accent_pink": "Rosa",
+  "accent_orange": "Laranja",
+  "accent_teal": "Azul-petróleo",
+  "accent_graphite": "Grafite"
+}

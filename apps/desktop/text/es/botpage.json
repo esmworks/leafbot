@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Forma",
   "botpage_tab_upload": "Subir",
   "botpage_unsaved_title": "Cambios sin guardar",
-  "botpage_unsaved_words": "¿Descartar los cambios sin guardar?"
+  "botpage_unsaved_words": "¿Descartar los cambios sin guardar?",
+  "botpage_tab_emoji": "Emoji",
+  "botpage_emoji": "Emoji {{emoji}}",
+  "botpage_emoji_write": "O escribe uno"
 }

@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Forma",
   "botpage_tab_upload": "Enviar",
   "botpage_unsaved_title": "Alterações não salvas",
-  "botpage_unsaved_words": "Descartar as alterações não salvas?"
+  "botpage_unsaved_words": "Descartar as alterações não salvas?",
+  "botpage_tab_emoji": "Emoji",
+  "botpage_emoji": "Emoji {{emoji}}",
+  "botpage_emoji_write": "Ou escreva um"
 }

@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Фігура",
   "botpage_tab_upload": "Завантажити",
   "botpage_unsaved_title": "Зміни не збережено",
-  "botpage_unsaved_words": "Відкинути незбережені зміни?"
+  "botpage_unsaved_words": "Відкинути незбережені зміни?",
+  "botpage_tab_emoji": "Емодзі",
+  "botpage_emoji": "Емодзі {{emoji}}",
+  "botpage_emoji_write": "Або введіть своє"
 }

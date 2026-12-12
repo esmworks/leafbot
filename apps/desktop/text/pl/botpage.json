@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Kształt",
   "botpage_tab_upload": "Wgraj",
   "botpage_unsaved_title": "Zmiany nie zostały zapisane",
-  "botpage_unsaved_words": "Odrzucić niezapisane zmiany?"
+  "botpage_unsaved_words": "Odrzucić niezapisane zmiany?",
+  "botpage_tab_emoji": "Emoji",
+  "botpage_emoji": "Emoji {{emoji}}",
+  "botpage_emoji_write": "Albo wpisz własne"
 }

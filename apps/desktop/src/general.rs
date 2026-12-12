@@ -133,6 +133,7 @@ fn look(s: &Host, p: &Pal) -> El {
         vec![
             item(p, "language", None, t!("settings_language"), Some(t!("settings_language_hint").into()), vec![language]),
             item(p, "theme", None, t!("settings_theme"), None, vec![theme]),
+            item(p, "accent", None, t!("accent_label"), Some(t!("accent_hint").into()), vec![crate::accent::swatches(s, p)]),
             item(p, "zoom", None, t!("general_size"), Some(t!("general_size_hint").into()), vec![zoom]),
         ],
     )

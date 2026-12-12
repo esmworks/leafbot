@@ -28,6 +28,8 @@ start.
   to make them a routine, and, to the server's managers, who joined this week.
 - A routine can check one of the person's tables before it runs at its time: unless a row passes its filter, the
   time is skipped and no AI is spent.
+- The desktop app's accent can take one of seven tones (Settings › General), and a bot's face can be an emoji picked
+  from a grid or written by hand.
 - A connection to a server inside a company can trust the certificate of the company's own authority, for that
   connection only.
 - A bot can look at what the browser said of the pages of its steps (script and network errors, blocked content)

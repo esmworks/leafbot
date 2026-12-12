@@ -795,8 +795,12 @@ impl Host {
         let Some(bot) = self.store.bots().iter().find(|b| b.id == id) else { return };
         let avatar = bot.avatar.as_deref().unwrap_or("").trim();
         let face = avatar.strip_prefix("object:").map(str::to_owned);
-        // A bot with a drawn shape opens on the shapes, where its pick is shown.
-        let avatar_tab = usize::from(face.as_deref().is_some_and(|id| !crate::mascots::is_one(id)));
+        // A bot with a drawn shape opens on the shapes, and one with an emoji on the emoji, where its pick is shown.
+        let avatar_tab = match &face {
+            Some(id) => usize::from(!crate::mascots::is_one(id)),
+            None if !avatar.is_empty() => 2,
+            None => 0,
+        };
         self.bot_panel = BotPanel {
             bot: bot.id.clone(),
             name: edit(&bot.name),

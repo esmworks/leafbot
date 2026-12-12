@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Forma",
   "botpage_tab_upload": "Carica",
   "botpage_unsaved_title": "Modifiche non salvate",
-  "botpage_unsaved_words": "Scartare le modifiche non salvate?"
+  "botpage_unsaved_words": "Scartare le modifiche non salvate?",
+  "botpage_tab_emoji": "Emoji",
+  "botpage_emoji": "Emoji {{emoji}}",
+  "botpage_emoji_write": "Oppure scrivine uno"
 }
