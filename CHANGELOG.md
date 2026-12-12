@@ -113,6 +113,8 @@ start.
 
 ### Fixed
 
+- A bot's browser is asked to close before it is ended, when it is left alone, turned off or the server stops, so
+  what a site kept just before (the page's own storage, a sign-in's cookie) is there the next time; it was lost.
 - A Claude answer whose last pieces the CLI left out of its stream is shown and kept whole, from the whole block the
   CLI writes after them; it stayed short, in the chat and in what was saved.
 - A card that timed out or was stopped is no longer written in a bot's record as its owner's no.

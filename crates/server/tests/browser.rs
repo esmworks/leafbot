@@ -711,6 +711,35 @@ async fn the_headless_browser_tells_sites_it_is_chrome_with_a_window_and_not_dri
     s.shutdown().await;
 }
 
+/// A bot's browser is closed when it is left alone, when the bot's browser is turned off and when the server stops.
+/// What a site kept just before (a sign-in's cookie, the page's own storage) is still there when it opens again:
+/// a browser ended outright loses what it had not written to its profile yet.
+#[tokio::test]
+async fn what_a_site_kept_just_before_its_browser_closed_is_there_when_it_opens_again() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, bot, _) = caller(&s).await;
+    turn_browser(&s, &bot, true).await;
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/") })).await;
+    assert!(!failed, "{page}");
+    let keep = r#"document.cookie = "kept=yes; max-age=86400"; localStorage.setItem("kept", "yes"); "done""#;
+    let (failed, value) = call(&s, &key, "browser_evaluate", json!({ "script": keep })).await;
+    assert!(!failed, "{value}");
+    s.app.browsers.close(&bot).await;
+    assert!(s.app.browsers.pids().await.is_empty(), "the browser was closed");
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/") })).await;
+    assert!(!failed, "{page}");
+    let (failed, value) = call(&s, &key, "browser_evaluate", json!({ "script": r#"document.cookie + "|" + localStorage.getItem("kept")"# })).await;
+    assert!(!failed, "{value}");
+    assert!(value.contains("kept=yes|yes"), "{value}");
+    s.shutdown().await;
+}
+
 /// On a server elsewhere the headless browser keeps the clock of the place its connections leave from, as a computer
 /// does, here the server's time zone setting while the owner offers no computer of theirs.
 #[tokio::test]
@@ -786,7 +815,7 @@ async fn a_box_is_ticked_once_and_a_control_held_where_a_hand_would_but_a_puzzle
     // A picture is neither clicked nor answered: it is the person's.
     let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/puzzle") })).await;
     assert!(!failed, "{page}");
-    assert!(page.starts_with("[bot-check] status=check mark=puzzle") && page.contains("Tell the person"), "{page}");
+    assert!(page.starts_with("[bot-check] status=check mark=puzzle") && page.contains("Ask the person to open your browser"), "{page}");
     assert!(!page.contains("Title: Clicked"), "{page}");
     s.shutdown().await;
 }
