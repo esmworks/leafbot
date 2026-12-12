@@ -213,6 +213,7 @@ fn reason(kind: Kind, locale: i18n::Locale) -> String {
         Kind::Billing => Key::TroubleBilling,
         Kind::Overloaded => Key::TroubleOverloaded,
         Kind::ModelGone => Key::TroubleModelGone,
+        Kind::Network => Key::TroubleNetwork,
     };
     Text::from(key).render(locale)
 }
@@ -250,6 +251,8 @@ pub async fn recover(app: &App, chat: &ChatRow, a: &mut Attempt, why: &str, cut:
     let step = decide(a, seen.kind, &Options { chain: accounts.as_deref(), resting: &app.runners.resting, now_ms: now, fallback: fallback.as_deref(), failed_model: model, cut });
     let locale = app.locale_of(&chat.owner);
     match step {
+        // A provider out of reach is said in plain words under what the agent said.
+        Step::Fail if seen.kind == Kind::Network => Recovery::Failed(format!("{why}\n\n{}", Text::from(Key::NetworkUnreachable).render(i18n::Locale::En))),
         Step::Fail => Recovery::Pass,
         Step::Account(next) => {
             let label = crate::ai_accounts::label_of(app, &next, locale).await;

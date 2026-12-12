@@ -52,13 +52,15 @@ pub enum Recv {
 /// How an agent process ended: its status and the last lines it wrote to its error output.
 pub struct Exit {
     pub status: String,
+    /// The signal that ended it, if one did.
+    pub signal: Option<i32>,
     pub stderr: Vec<String>,
 }
 
 impl Exit {
     /// What the person is told: the agent's own last words when it had any.
     pub fn reason(&self) -> String {
-        crate::output::stopped_unexpectedly(&self.stderr)
+        crate::output::stopped_unexpectedly(&self.stderr, self.signal)
     }
 }
 
@@ -175,13 +177,14 @@ impl Link {
     /// Whether the process has ended; nothing reads its output while no turn runs, so its end is seen only here.
     pub fn try_exited(&mut self) -> Option<Exit> {
         let status = self.child.try_wait().ok().flatten()?;
-        Some(Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() })
+        Some(Exit { status: format!("{status:?}"), signal: crate::output::signal_of(&status), stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() })
     }
 
     /// The process closed its output: waits briefly for its status.
     pub async fn exited(mut self) -> Exit {
         let status = tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await;
-        Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() }
+        let signal = status.as_ref().ok().and_then(|s| s.as_ref().ok()).and_then(crate::output::signal_of);
+        Exit { status: format!("{status:?}"), signal, stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() }
     }
 
     /// Ends the process: closing its input first, then its process group (it leads one, so this ends the commands
@@ -218,12 +221,21 @@ pub fn error_of(v: &Value) -> Option<&Value> {
     v.get("error").filter(|e| !e.is_null())
 }
 
-/// A JSON-RPC error in words: its details when the agent gives them.
+/// A JSON-RPC error in words: its details when the agent gives them, wherever in `data` it puts them.
 pub fn error_text(e: &Value) -> String {
     let message = e.get("message").and_then(Value::as_str).unwrap_or("error");
-    match e.pointer("/data/details").and_then(Value::as_str) {
-        Some(details) => format!("{message}: {details}"),
-        None => message.to_owned(),
+    let data = e.get("data").unwrap_or(&Value::Null);
+    let details = data
+        .as_str()
+        .or_else(|| ["details", "message", "detail", "error"].iter().find_map(|k| data.get(*k).and_then(Value::as_str)))
+        .map(str::trim)
+        .filter(|d| !d.is_empty() && *d != message);
+    let name = data.get("errorName").and_then(Value::as_str).filter(|n| !n.is_empty() && !message.contains(n));
+    match (name, details) {
+        (Some(name), Some(details)) => format!("{message} ({name}): {details}"),
+        (Some(name), None) => format!("{message} ({name})"),
+        (None, Some(details)) => format!("{message}: {details}"),
+        (None, None) => message.to_owned(),
     }
 }
 
@@ -455,6 +467,15 @@ pub fn end_of(error: Option<&Value>, stop_reason: Option<&str>, stop_requested: 
     }
 }
 
+/// What is said under a turn that ended done but cut short by a limit, by its stop reason.
+pub fn cut_short(stop_reason: Option<&str>) -> Option<crate::Notice> {
+    match stop_reason {
+        Some("max_tokens") => Some(crate::Notice::CutShort { steps: false }),
+        Some("max_turn_requests") => Some(crate::Notice::CutShort { steps: true }),
+        _ => None,
+    }
+}
+
 /// Appends the lines of an agent conversation to a file, for fixtures.
 #[derive(Clone)]
 struct Recorder(Option<Arc<Mutex<std::fs::File>>>);
@@ -476,6 +497,26 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_error_s_details_are_read_wherever_the_agent_puts_them() {
+        let text = |data: Value| error_text(&json!({ "code": -32603, "message": "Internal error", "data": data }));
+        assert_eq!(text(json!({ "details": "quota" })), "Internal error: quota");
+        assert_eq!(text(json!({ "message": "model not found" })), "Internal error: model not found");
+        assert_eq!(text(json!({ "detail": "bad request" })), "Internal error: bad request");
+        assert_eq!(text(json!("socket hang up")), "Internal error: socket hang up");
+        assert_eq!(text(json!({ "errorName": "AbortError", "message": "aborted" })), "Internal error (AbortError): aborted");
+        assert_eq!(text(json!(null)), "Internal error");
+        assert_eq!(text(json!({ "message": "Internal error" })), "Internal error", "the same words are not said twice");
+    }
+
+    #[test]
+    fn a_turn_cut_by_a_limit_stays_done_and_says_so() {
+        assert_eq!(end_of(None, Some("max_tokens"), false), End::Done, "what was written still reaches the person");
+        assert_eq!(cut_short(Some("max_tokens")), Some(crate::Notice::CutShort { steps: false }));
+        assert_eq!(cut_short(Some("max_turn_requests")), Some(crate::Notice::CutShort { steps: true }));
+        assert_eq!(cut_short(Some("end_turn")), None);
+    }
 
     #[test]
     fn tools_are_named_by_kind_and_the_servers_tools_as_mcp_names() {

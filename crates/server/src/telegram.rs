@@ -152,7 +152,7 @@ impl Client {
             .json(&self.place(method, body))
             .send()
             .await
-            .map_err(|e| CallError::Other(e.without_url().to_string()))?;
+            .map_err(|e| CallError::Other(crate::outbound::why(e)))?;
         answer(response).await
     }
 
@@ -171,7 +171,7 @@ impl Client {
             .multipart(form)
             .send()
             .await
-            .map_err(|e| CallError::Other(e.without_url().to_string()))?;
+            .map_err(|e| CallError::Other(crate::outbound::why(e)))?;
         answer(response).await
     }
 

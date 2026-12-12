@@ -243,6 +243,11 @@ impl Runners {
     }
 
     /// Whether a person's message started the chat's running turn, so a person is there to answer a card.
+    /// Whether a person's message started the chat's running turn.
+    pub fn started_by_person(&self, chat: &str) -> bool {
+        self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_some_and(|t| t.person)
+    }
+
     pub fn asked_by_person(&self, chat: &str) -> bool {
         self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_none_or(|t| t.person)
     }
@@ -1377,6 +1382,9 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
                 engine::Notice::Retrying { tries: None, .. } => i18n::Text::from(i18n::Key::ProviderRetryingOnce),
                 engine::Notice::ToolsFailed(names) => i18n::Text::with(i18n::Key::ToolServersFailed, [("names", names.join(", "))]),
                 engine::Notice::Compacted => i18n::Text::with(i18n::Key::ContextCompacted, [("bot", row.bot.name.trim().to_owned())]),
+                engine::Notice::CutShort { steps } => {
+                    i18n::Text::with(if *steps { i18n::Key::AnswerCutSteps } else { i18n::Key::AnswerCutWords }, [("bot", row.bot.name.trim().to_owned())])
+                }
             };
             app.hub.add_system_message(chat, &line.render(app.locale_of(&row.owner))).await.map(|_| ())
         }
@@ -1415,6 +1423,9 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             // A failure carries the agent's own words, which may hold a key it printed.
             let end = match end {
                 End::Failed(why) => &End::Failed(crate::agent_secrets::hidden_in(app, row, why).await),
+                // An agent that ends its turn having said and done nothing gave no answer, though it calls it done.
+                // Only a person waits for an answer: a routine, a bot or the agent's own turn may say nothing.
+                End::Done if app.runners.started_by_person(chat) && app.hub.live_said_nothing(chat).await => &End::Failed(SAID_NOTHING.into()),
                 other => other,
             };
             // A reply that carries the bot's private line has it taken out as the turn ends (`Hub::end_turn`).
@@ -1433,6 +1444,9 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
     }
     None
 }
+
+/// A turn that ended done with no answer.
+const SAID_NOTHING: &str = "The agent ended its turn without an answer. Send a message to try again.";
 
 /// Ends the chat's running turn with `end`: its message, or none when there was no turn or its end could not be saved,
 /// which is then tried again ([`save_ends_later`]).

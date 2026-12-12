@@ -210,7 +210,8 @@ impl Claude {
                     }
                     tracing::warn!(?status, stderr = %crate::output::logged(&tail), "claude exited during a turn");
                     // A process that ends after it was told to stop has stopped as asked.
-                    let end = if self.parser.stop_requested { End::Stopped } else { End::Failed(crate::output::stopped_unexpectedly(&tail)) };
+                    let signal = status.as_ref().ok().and_then(|s| s.as_ref().ok()).and_then(crate::output::signal_of);
+                    let end = if self.parser.stop_requested { End::Stopped } else { End::Failed(crate::output::stopped_unexpectedly(&tail, signal)) };
                     self.queue.push_back(Event::Ended(end));
                 }
             }
@@ -575,6 +576,8 @@ pub struct Parser {
     pub session_reported: bool,
     /// The last `rate_limit_event` of this turn that said requests are refused.
     refused: Option<crate::trouble::Trouble>,
+    /// The turn called a tool.
+    stepped: bool,
     /// What kind of trouble the CLI named on an answer of this turn (its `error` field), which says it more surely
     /// than the words of the failure.
     named: Option<crate::trouble::Kind>,
@@ -607,6 +610,7 @@ impl Parser {
         self.spent.clear();
         self.agents.clear();
         self.refused = None;
+        self.stepped = false;
         self.named = None;
         self.retry_told = false;
         self.steers.clear();
@@ -656,6 +660,7 @@ impl Parser {
                     if let Some(text) = crate::claude_words::answer_text(&v).and_then(|t| self.words.whole_block(t)) {
                         out.push(Output::Event(Event::Text(text)));
                     }
+                    self.stepped |= v.pointer("/message/content").and_then(Value::as_array).is_some_and(|c| c.iter().any(|b| b["type"] == "tool_use"));
                     let titles = tool_titles(&v);
                     for (id, title) in agent_calls(&v, &titles) {
                         self.agents.insert(id, (title, 0));
@@ -870,8 +875,13 @@ impl Parser {
         let failed = v["is_error"].as_bool().unwrap_or(false) || v["subtype"] != "success";
         if self.stop_requested {
             End::Stopped
+        } else if !failed && self.refused.is_some() && !self.words.told() && !self.stepped && v["result"].as_str().is_none_or(|r| r.trim().is_empty()) {
+            // The account's limit refused the request and nothing was said: no answer, though the CLI calls it done.
+            End::Failed("The account's usage limit refused the request.".into())
         } else if !failed {
             End::Done
+        } else if v["subtype"] == "error_max_turns" {
+            End::Failed(crate::OUT_OF_STEPS.into())
         } else {
             let reason = v["result"]
                 .as_str()
@@ -1304,6 +1314,14 @@ mod tests {
         assert_eq!(trouble(&[event("allowed"), other]), Some(Trouble::of(Kind::Other)));
         let done = json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok"}).to_string();
         assert_eq!(trouble(&[event("rejected"), done]), None, "a turn that finished is no failure");
+        // Refused and with nothing said, the CLI's "success" is no answer.
+        let empty = json!({"type": "result", "subtype": "success", "is_error": false, "result": ""}).to_string();
+        assert_eq!(trouble(&[event("rejected"), empty]), Some(Trouble { kind: Kind::Limit, resets_at: Some(1796350200) }));
+        let steps = json!({"type": "result", "subtype": "error_max_turns", "is_error": true}).to_string();
+        let mut p = Parser::default();
+        p.begin_turn();
+        let end = p.feed(&steps).into_iter().find_map(|o| if let Output::Event(Event::Ended(e)) = o { Some(e) } else { None });
+        assert_eq!(end, Some(End::Failed(crate::OUT_OF_STEPS.into())));
     }
 
     /// Both sides of a recorded chat: the driver's stdin decides where turns begin and stops are asked.

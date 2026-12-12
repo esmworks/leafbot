@@ -54,14 +54,18 @@ async fn start(dir: &std::path::Path) -> Server {
     .await
 }
 
-/// The next finished bot message in `chat`.
+/// The next bot message in `chat` not read before: a feed sends a message again when it changes.
 async fn answer(feed: &mut Feed, chat: &str) -> ChatMessage {
     loop {
         let (_, m) = feed.until_bot_message().await;
-        if m.chat == chat {
+        if m.chat == chat && SEEN.with(|seen| seen.borrow_mut().insert(m.id.clone())) {
             return m;
         }
     }
+}
+
+thread_local! {
+    static SEEN: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
 }
 
 #[tokio::test]
@@ -105,9 +109,9 @@ async fn background_work_that_ends_without_an_answer_or_takes_the_agent_with_it_
     let dir = tempfile::tempdir().unwrap();
     let s = start(dir.path()).await;
     // Told background work ended, the agent may still say nothing: the person is held back a few seconds at most.
+    let chat = s.chat().await;
+    let mut feed = s.connect(None).await;
     for (n, words) in [("q", "quiet"), ("d", "die"), ("n", "notify")] {
-        let chat = s.chat().await;
-        let mut feed = s.connect(None).await;
         s.send(&chat, &format!("{n}1"), words).await;
         assert_eq!(text_of(&answer(&mut feed, &chat).await), "started");
         tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
