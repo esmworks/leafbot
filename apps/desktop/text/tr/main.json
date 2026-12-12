@@ -79,10 +79,10 @@
   "selection_quote": "Alıntıla",
   "selection_shown": "“{{text}}”",
   "whats_new_added": "Yeni",
+  "whats_new_all": "Tüm sürüm notları",
   "whats_new_changed": "İyileştirildi",
   "whats_new_done": "Tamam",
   "whats_new_fixed": "Düzeltildi",
-  "whats_new_more.one": "… ve {{count}} tane daha",
-  "whats_new_more.other": "… ve {{count}} tane daha",
-  "whats_new_title": "{{from}} sürümünden bu yana yenilikler (şimdi {{to}})"
+  "whats_new_since": "En son açtığın {{from}} sürümünden bu yana değişenler.",
+  "whats_new_title": "Leaf Bot {{to}} ile gelenler"
 }

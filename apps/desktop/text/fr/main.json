@@ -79,10 +79,10 @@
   "selection_quote": "Citer",
   "selection_shown": "« {{text}} »",
   "whats_new_added": "Nouveau",
+  "whats_new_all": "Toutes les notes de version",
   "whats_new_changed": "Amélioré",
   "whats_new_done": "Compris",
   "whats_new_fixed": "Corrigé",
-  "whats_new_more.one": "… et {{count}} de plus",
-  "whats_new_more.other": "… et {{count}} de plus",
-  "whats_new_title": "Nouveautés depuis {{from}} (maintenant {{to}})"
+  "whats_new_since": "Changements depuis {{from}}, la dernière version ouverte.",
+  "whats_new_title": "Nouveautés de Leaf Bot {{to}}"
 }

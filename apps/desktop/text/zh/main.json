@@ -78,10 +78,10 @@
   "selection_quote": "引用",
   "selection_shown": "“{{text}}”",
   "whats_new_added": "新增",
+  "whats_new_all": "全部版本说明",
   "whats_new_changed": "改进",
   "whats_new_done": "知道了",
   "whats_new_fixed": "修复",
-  "whats_new_more.one": "… 以及另外 {{count}} 项",
-  "whats_new_more.other": "… 以及另外 {{count}} 项",
-  "whats_new_title": "自 {{from}} 以来的新功能（现为 {{to}}）"
+  "whats_new_since": "自你上次打开的 {{from}} 以来的变化。",
+  "whats_new_title": "Leaf Bot {{to}} 的新内容"
 }

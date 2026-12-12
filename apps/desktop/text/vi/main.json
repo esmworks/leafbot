@@ -78,10 +78,10 @@
   "selection_quote": "Trích dẫn",
   "selection_shown": "“{{text}}”",
   "whats_new_added": "Mới",
+  "whats_new_all": "Tất cả ghi chú phát hành",
   "whats_new_changed": "Cải thiện",
   "whats_new_done": "Đã hiểu",
   "whats_new_fixed": "Đã sửa",
-  "whats_new_more.one": "… và {{count}} mục nữa",
-  "whats_new_more.other": "… và {{count}} mục nữa",
-  "whats_new_title": "Có gì mới từ {{from}} (hiện là {{to}})"
+  "whats_new_since": "Những thay đổi từ {{from}}, phiên bản bạn mở lần cuối.",
+  "whats_new_title": "Có gì mới trong Leaf Bot {{to}}"
 }

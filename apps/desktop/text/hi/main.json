@@ -79,10 +79,10 @@
   "selection_quote": "उद्धरण",
   "selection_shown": "“{{text}}”",
   "whats_new_added": "नया",
+  "whats_new_all": "सभी रिलीज़ नोट्स",
   "whats_new_changed": "बेहतर किया गया",
   "whats_new_done": "समझ गया",
   "whats_new_fixed": "ठीक किया गया",
-  "whats_new_more.one": "… और {{count}} और",
-  "whats_new_more.other": "… और {{count}} और",
-  "whats_new_title": "{{from}} के बाद नया क्या है (अब {{to}})"
+  "whats_new_since": "{{from}} से अब तक के बदलाव, जो संस्करण आपने आख़िरी बार खोला था।",
+  "whats_new_title": "Leaf Bot {{to}} में नया क्या है"
 }

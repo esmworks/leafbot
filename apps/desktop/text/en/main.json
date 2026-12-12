@@ -79,10 +79,10 @@
   "selection_quote": "Quote",
   "selection_shown": "“{{text}}”",
   "whats_new_added": "New",
+  "whats_new_all": "All release notes",
   "whats_new_changed": "Improved",
   "whats_new_done": "Got It",
   "whats_new_fixed": "Fixed",
-  "whats_new_more.one": "… and {{count}} more",
-  "whats_new_more.other": "… and {{count}} more",
-  "whats_new_title": "What's new since {{from}} (now {{to}})"
+  "whats_new_since": "Changes since {{from}}, the version you last opened.",
+  "whats_new_title": "What's new in Leaf Bot {{to}}"
 }

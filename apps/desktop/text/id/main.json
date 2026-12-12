@@ -78,10 +78,10 @@
   "selection_quote": "Kutip",
   "selection_shown": "“{{text}}”",
   "whats_new_added": "Baru",
+  "whats_new_all": "Semua catatan rilis",
   "whats_new_changed": "Ditingkatkan",
   "whats_new_done": "Mengerti",
   "whats_new_fixed": "Diperbaiki",
-  "whats_new_more.one": "… dan {{count}} lagi",
-  "whats_new_more.other": "… dan {{count}} lagi",
-  "whats_new_title": "Yang baru sejak {{from}} (sekarang {{to}})"
+  "whats_new_since": "Perubahan sejak {{from}}, versi yang terakhir Anda buka.",
+  "whats_new_title": "Yang baru di Leaf Bot {{to}}"
 }
