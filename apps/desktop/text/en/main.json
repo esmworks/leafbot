@@ -19,6 +19,7 @@
   "main_disconnected": "Connection lost, retrying ({{why}}).",
   "main_file_no_place": "No place found for {{name}}",
   "main_file_open_failed": "Couldn't open the file: {{why}}",
+  "main_file_shown_not_run": "{{name}} runs a program when opened, so it is shown in its folder instead",
   "main_file_pick_failed": "Couldn't pick the file: {{why}}",
   "main_local_server_failed": "Couldn't start the local server ({{dir}}): {{why}}",
   "main_message_group": "Write a message · pick a bot with @",

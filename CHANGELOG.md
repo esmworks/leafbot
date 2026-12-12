@@ -5,6 +5,14 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Fixed
+
+- On the desktop, a file a bot sent that would run a program when opened (a script, an installer, a disk image, a
+  file that points at another program) is shown in its folder instead of opened, with a note why. The app writes
+  such files itself, so the system ran them at once with no warning.
+
 ## 0.22.0 — 2026-12-12
 
 ### Added

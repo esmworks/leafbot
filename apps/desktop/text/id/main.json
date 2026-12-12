@@ -19,6 +19,7 @@
   "main_disconnected": "Koneksi terputus, mencoba lagi ({{why}}).",
   "main_file_no_place": "Tidak ada tempat untuk {{name}}",
   "main_file_open_failed": "Tidak bisa membuka berkas: {{why}}",
+  "main_file_shown_not_run": "{{name}} menjalankan program saat dibuka, jadi ditampilkan di foldernya",
   "main_file_pick_failed": "Tidak bisa memilih berkas: {{why}}",
   "main_local_server_failed": "Tidak bisa memulai server lokal ({{dir}}): {{why}}",
   "main_message_group": "Tulis pesan · pilih bot dengan @",

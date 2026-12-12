@@ -1255,12 +1255,12 @@ impl Host {
                 let at = file_preview::fetch(&api, &source, &name, save).await?;
                 if save {
                     crate::system_open::reveal(&at)?;
-                } else {
-                    crate::system_open::open(&at)?;
+                    return anyhow::Ok(None);
                 }
-                anyhow::Ok(())
+                let opened = crate::system_open::open_file(&at)?;
+                anyhow::Ok((!opened).then(|| Incoming::Failed(t!("main_file_shown_not_run", name = name))))
             };
-            run.await.err().map(|e| Incoming::Failed(t!("main_file_open_failed", why = format!("{e:#}"))))
+            run.await.unwrap_or_else(|e| Some(Incoming::Failed(t!("main_file_open_failed", why = format!("{e:#}")))))
         });
     }
 

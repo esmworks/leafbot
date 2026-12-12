@@ -23,6 +23,7 @@
   "main_disconnected": "Utracono połączenie, ponawiam próbę ({{why}}).",
   "main_file_no_place": "Nie znaleziono miejsca dla {{name}}",
   "main_file_open_failed": "Nie udało się otworzyć pliku: {{why}}",
+  "main_file_shown_not_run": "{{name}} po otwarciu uruchamia program, więc pokazano go w folderze",
   "main_file_pick_failed": "Nie udało się wybrać pliku: {{why}}",
   "main_local_server_failed": "Nie udało się uruchomić lokalnego serwera ({{dir}}): {{why}}",
   "main_message_group": "Napisz wiadomość · wybierz bota przez @",
