@@ -3,7 +3,7 @@
   "services_embeddings": "Поиск по смыслу",
   "services_embeddings_hint": "Боты находят заметки по смыслу, а не только по словам: поиск «жена» найдёт заметку «Ayşe, моя жена». bge-m3 от Ollama работает через ваш собственный endpoint.",
   "services_embeddings_model": "Модель, например text-embedding-3-small или bge-m3",
-  "services_intro": "Модели, которые ваша работа вызывает помимо собственных моделей ботов. Каждая идёт через провайдера, ключ которого сохранён в «Провайдерах», и каждая только ваша: выключена, пока вы её не выберете, потому что то, что она читает, уходит этому провайдеру.",
+  "services_intro": "Модели, которые ваша работа вызывает помимо собственных моделей ботов. Каждая работает через провайдера, ключ которого сохранён в разделе «Провайдеры», и принадлежит только вам. Те, что читают ваши заметки или голос, выключены, пока вы их не выберете, потому что прочитанное уходит этому провайдеру; изображения и видео создаются только по просьбе к боту — у выбранного провайдера, а если он не выбран, у первого с ключом.",
   "services_model": "Модель",
   "services_no_provider": "Сначала подключите провайдера в «Провайдерах»; его ключ используется и здесь.",
   "services_not_kept": "Сервер не сохранил эту настройку; возможно, он старше этого приложения. Обновите сервер и попробуйте снова.",
@@ -14,6 +14,15 @@
   "services_speech": "Синтез речи",
   "services_speech_hint": "Читает ответы вслух этим голосом вместо голоса компьютера. Для Google добавьте https://texttospeech.googleapis.com/v1 как свой endpoint с ключом из Google Cloud, затем выберите модель chirp3-hd и голос вроде tr-TR-Chirp3-HD-Kore.",
   "services_speech_model": "Модель, например gpt-4o-mini-tts или chirp3-hd",
+  "services_image": "Изображения",
+  "services_image_hint": "Боты создают изображение по просьбе и показывают его в чате. Если ничего не выбрано, его создаёт первый из OpenAI, xAI и Google Gemini, у которого есть ключ, своей обычной моделью. Каждое изображение оплачивается этим ключом.",
+  "services_video": "Видео",
+  "services_video_hint": "Боты создают короткое видео по просьбе. Если ничего не выбрано, его создаёт первый из xAI и Google Gemini, у которого есть ключ. Gemini сам выбирает длительность и не делает квадратных видео.",
+  "services_image_model": "Модель, например gpt-image-2 или gemini-3.1-flash-image",
+  "services_video_model": "Модель, например grok-imagine-video-1.5 или gemini-omni-1.1-flash",
+  "services_automatic": "Автоматически",
+  "services_image_no_provider": "Добавьте ключ OpenAI, xAI или Google Gemini в разделе «Провайдеры»; боты создают им изображения.",
+  "services_video_no_provider": "Добавьте ключ xAI или Google Gemini в разделе «Провайдеры»; боты создают им видео.",
   "services_speech_sample": "Здравствуйте, так будут звучать ответы.",
   "services_transcription": "Распознавание речи",
   "services_transcription_hint": "Превращает то, что вы диктуете, и голосовые сообщения из Telegram и WhatsApp в текст, который читает бот.",
@@ -24,5 +33,5 @@
   "services_voice_hint": "Название голоса так, как его пишет провайдер; если пусто, используется собственный голос провайдера.",
   "services_voice_placeholder": "например alloy или tr-TR-Chirp3-HD-Kore",
   "settings_section_services": "ИИ-сервисы",
-  "settings_words_services": "эмбеддинги смысл поиск речь синтез речи транскрипция диктовка голос озвучка embeddings meaning search speech text to speech transcription dictation voice tts stt whisper read aloud"
+  "settings_words_services": "эмбеддинги смысл поиск речь синтез речи транскрипция диктовка голос озвучка embeddings meaning search speech text to speech transcription dictation voice tts stt whisper read aloud изображения картинки видео создать рисовать gemini imagen"
 }

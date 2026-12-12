@@ -5,6 +5,7 @@
 use crate::App;
 use crate::hub::ChatRow;
 use crate::mcp::Caller;
+use crate::media_settings::{self, Media};
 use anyhow::{Context, bail};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -37,25 +38,43 @@ fn payer(chat: &ChatRow) -> &str {
     chat.bot.owner.as_deref().unwrap_or(&chat.owner)
 }
 
-/// The first of `providers` the owner saved a key for.
-pub async fn owner_key(app: &App, chat: &ChatRow, providers: &[&'static str]) -> anyhow::Result<Option<Key>> {
+/// The key and the model for `kind`: the provider the bot's owner chose, or with none chosen the first that makes it
+/// they saved a key for. `None` when none of them has a key.
+pub async fn chosen(app: &App, chat: &ChatRow, kind: Media) -> anyhow::Result<Option<(Key, String)>> {
     let owner = payer(chat);
-    for provider in providers {
-        let Some((sealed, base_url)) = app.hub.provider_key(owner, provider).await? else { continue };
+    let saved = media_settings::saved(app, owner, kind).await?;
+    for (provider, model) in media_settings::candidates(kind, &saved) {
+        let Some((sealed, base_url)) = app.hub.provider_key(owner, provider).await? else {
+            // A provider the person chose is the only one tried, so its missing key is named, not every provider's.
+            if media_settings::chosen(kind, saved.trim()).is_some() {
+                bail!("The key for {provider}, chosen under AI services, is no longer saved; the person adds it again under Settings or clears the choice.");
+            }
+            continue;
+        };
         let secret = app.secrets.open(&sealed, &crate::secrets::provider_bound(owner, provider)).with_context(|| format!("the key for {provider} cannot be read"))?;
-        let given = engine::codezal::Provider { id: (*provider).to_owned(), api_key: secret.clone(), base_url };
+        let given = engine::codezal::Provider { id: provider.to_owned(), api_key: secret.clone(), base_url };
         let (_, base, headers) = engine::codezal::endpoint(&given);
-        return Ok(Some(Key { provider, base, headers, secret }));
+        let (base, headers) = if provider == "gemini" { gemini(&base, &secret) } else { (base, headers) };
+        return Ok(Some((Key { provider, base, headers, secret }, model)));
     }
     Ok(None)
 }
 
-/// Whether the owner has a key for any of `providers`, without opening it: for deciding what to offer.
-pub async fn has_key(app: &App, caller: &Caller, providers: &[&str]) -> bool {
+/// Google's own API, which makes pictures and videos, from its OpenAI-compatible address: one level up, and the key in
+/// a header of its own rather than as a bearer token.
+fn gemini(base: &str, secret: &str) -> (String, Vec<(String, String)>) {
+    let native = base.strip_suffix("/openai").unwrap_or(base).to_owned();
+    (native, vec![("x-goog-api-key".to_owned(), secret.to_owned())])
+}
+
+/// Whether the bot's owner has a key for a provider that would make `kind`, without opening it: for deciding what
+/// to offer.
+pub async fn offered(app: &App, caller: &Caller, kind: Media) -> bool {
     let Ok(Some(chat)) = app.hub.chat(&caller.chat).await else { return false };
     let owner = payer(&chat);
-    for p in providers {
-        if matches!(app.hub.provider_key(owner, p).await, Ok(Some(_))) {
+    let saved = media_settings::saved(app, owner, kind).await.unwrap_or_default();
+    for (provider, _) in media_settings::candidates(kind, &saved) {
+        if matches!(app.hub.provider_key(owner, provider).await, Ok(Some(_))) {
             return true;
         }
     }
@@ -110,6 +129,13 @@ mod tests {
         assert!(!counted("c", "image_create", "t1", 2));
         assert!(counted("c", "video_create", "t1", 2), "each tool counts on its own");
         assert!(counted("c", "image_create", "t2", 2));
+    }
+
+    #[test]
+    fn gemini_is_asked_at_its_own_api_with_its_own_key_header() {
+        let (base, headers) = super::gemini("https://generativelanguage.googleapis.com/v1beta/openai", "k");
+        assert_eq!(base, "https://generativelanguage.googleapis.com/v1beta");
+        assert_eq!(headers, [("x-goog-api-key".to_owned(), "k".to_owned())]);
     }
 
 }

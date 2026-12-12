@@ -77,6 +77,7 @@ pub const PROVIDERS: &[(&str, &str)] = &[
     ("openai", "OpenAI"),
     ("openrouter", "OpenRouter"),
     ("xai", "xAI"),
+    ("gemini", "Google Gemini"),
     ("deepseek", "DeepSeek"),
     // A subscription, not pay-per-use; codezal sends the per-conversation header it requires.
     ("opencode-go", "OpenCode Go"),
@@ -90,6 +91,8 @@ fn wire(provider: &str) -> (&'static str, &'static str) {
         "openai" => ("_openai-responses", "https://api.openai.com/v1"),
         "openrouter" => ("openai", "https://openrouter.ai/api/v1"),
         "xai" => ("_openai-responses", "https://api.x.ai/v1"),
+        // Google's OpenAI-compatible address; its own API, which makes pictures and videos, is one level up.
+        "gemini" => ("openai", "https://generativelanguage.googleapis.com/v1beta/openai"),
         "deepseek" => ("openai", "https://api.deepseek.com"),
         "opencode-go" => ("openai", "https://opencode.ai/inference/go/openai/v1"),
         _ => ("openai", ""),
