@@ -589,11 +589,12 @@ impl Hub {
 
     /// What people wrote in `chat` since `since` that nothing has answered yet, oldest first: who wrote it, and its
     /// parts. Words written after the last turn started are unanswered; a turn cut by a restart is closed when the
-    /// server starts again, after words that waited behind it, so its message does not count as their answer.
+    /// server starts again, after words that waited behind it, so its message does not count as their answer. Only a
+    /// bot's message answers: the server's own lines (a retry, an account resting, a mark) answer nothing.
     pub async fn unanswered_since(&self, chat: &str, since: i64) -> anyhow::Result<Vec<(String, Vec<Part>)>> {
         let rows = sqlx::query(
             "SELECT author_id, parts FROM messages WHERE chat = ? AND author_kind = 'person' AND created_at >= ?
-               AND created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = ? AND author_kind != 'person' AND status != 'interrupted'), 0)
+               AND created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = ? AND author_kind = 'bot' AND status != 'interrupted'), 0)
                AND created_at > COALESCE((SELECT MAX(started_at) FROM turns WHERE chat = ?), 0)
              ORDER BY created_at, rowid",
         )
@@ -694,14 +695,15 @@ impl Hub {
             }
         }
         // Another engine cannot resume the sessions of the one before: each chat gets a new session id, and its
-        // next turn starts that session. The messages stay.
+        // next turn starts that session, told what was said so far, since the messages stay and the person goes on
+        // from them.
         if let Some(engine) = &change.engine {
             let before: String = sqlx::query_scalar("SELECT engine FROM bots WHERE id = ?").bind(id).fetch_one(&mut *tx).await?;
             if &before != engine {
                 sqlx::query("UPDATE bots SET engine = ? WHERE id = ?").bind(engine).bind(id).execute(&mut *tx).await?;
                 let chats: Vec<String> = sqlx::query_scalar("SELECT id FROM chats WHERE bot = ?").bind(id).fetch_all(&mut *tx).await?;
                 for chat in chats {
-                    sqlx::query("UPDATE chats SET session_id = ?, session_started = 0 WHERE id = ?")
+                    sqlx::query("UPDATE chats SET session_id = ?, session_started = 0, handoff = 1 WHERE id = ?")
                         .bind(uuid::Uuid::new_v4().to_string())
                         .bind(&chat)
                         .execute(&mut *tx)
@@ -1204,16 +1206,16 @@ impl Hub {
     /// Deletes messages of `chat`, with their search rows and their entries in the change log, so a client catching
     /// up from the start never gets them. A pin on one of them goes too. What the bot already read stays in its
     /// session.
-    pub async fn delete_messages(&self, chat: &str, ids: &[String]) -> anyhow::Result<()> {
+    pub async fn delete_messages(&self, chat: &str, ids: &[String]) -> anyhow::Result<Vec<String>> {
         let mut inner = self.inner.lock().await;
         let running_turn = inner.live.get(chat).map(|l| l.turn.clone());
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
-        let events = delete_messages_in(&mut tx, chat, ids, running_turn).await?;
+        let (events, hashes) = delete_messages_in(&mut tx, chat, ids, running_turn).await?;
         tx.commit().await?;
         for event in events {
             let _ = self.tx.send(Arc::new(event));
         }
-        Ok(())
+        Ok(hashes)
     }
 
     /// Message `id` and every message of its chat after it, oldest first.
@@ -1253,12 +1255,12 @@ impl Hub {
 
     /// Takes back the person's message `id` and everything after it, and starts the chat's agent session again,
     /// since the session would otherwise still remember what was taken back. Its next turn is told what is left.
-    pub async fn rewind(&self, chat: &str, id: &str) -> anyhow::Result<()> {
+    pub async fn rewind(&self, chat: &str, id: &str) -> anyhow::Result<Vec<String>> {
         let ids = self.messages_from(chat, id).await?;
         let mut inner = self.inner.lock().await;
         let running_turn = inner.live.get(chat).map(|l| l.turn.clone());
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
-        let events = delete_messages_in(&mut tx, chat, &ids, running_turn).await?;
+        let (events, hashes) = delete_messages_in(&mut tx, chat, &ids, running_turn).await?;
         sqlx::query("UPDATE chats SET session_id = ?, session_started = 0, handoff = 1 WHERE id = ?")
             .bind(uuid::Uuid::new_v4().to_string())
             .bind(chat)
@@ -1268,7 +1270,7 @@ impl Hub {
         for event in events {
             let _ = self.tx.send(Arc::new(event));
         }
-        Ok(())
+        Ok(hashes)
     }
 
     /// The chat's next turn told its new session what was said; later turns need not.
@@ -1280,20 +1282,33 @@ impl Hub {
 
     /// The person's and the bots' words in `chat`, oldest first, the last `limit` of them: who wrote, and what. A
     /// chat started over gives only what came after its note; the server's own notes are no one's words.
-    pub async fn handoff_lines(&self, chat: &str, limit: i64) -> anyhow::Result<Vec<(bool, String)>> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT author_kind, text FROM (
-                SELECT author_kind, text, created_at, id FROM messages WHERE chat = ? AND text <> '' AND author_kind <> 'system'
+    pub async fn handoff_lines(&self, chat: &str, limit: i64) -> anyhow::Result<Vec<(Who, String)>> {
+        let rows: Vec<(String, i64, Option<String>, String)> = sqlx::query_as(
+            "SELECT m.author_kind, COALESCE(m.author_id = c.bot, 0), b.name, m.text FROM (
+                SELECT author_kind, author_id, text, created_at, id FROM messages WHERE chat = ? AND text <> '' AND author_kind <> 'system'
                   AND rowid > COALESCE((SELECT m.rowid FROM chats c JOIN messages m ON m.id = c.fresh_from WHERE c.id = ?), 0)
                 ORDER BY created_at DESC, id DESC LIMIT ?
-             ) ORDER BY created_at, id",
+             ) m JOIN chats c ON c.id = ?
+             LEFT JOIN bots b ON m.author_kind = 'bot' AND b.id = m.author_id
+             ORDER BY m.created_at, m.id",
         )
         .bind(chat)
         .bind(chat)
         .bind(limit)
+        .bind(chat)
         .fetch_all(&self.read)
         .await?;
-        Ok(rows.into_iter().map(|(kind, text)| (kind == "bot", text)).collect())
+        Ok(rows
+            .into_iter()
+            .map(|(kind, own, name, text)| {
+                let who = match kind.as_str() {
+                    "bot" if own != 0 => Who::Me,
+                    "bot" => Who::Bot(name.unwrap_or_default()),
+                    _ => Who::Person,
+                };
+                (who, text)
+            })
+            .collect())
     }
 
     /// A new chat with `bot` for `owner` holding copies of `chat`'s messages up to and including `id`, with a session
@@ -1368,6 +1383,12 @@ impl Hub {
     /// Whether the chat is a group chat.
     pub fn is_group_chat(&self, chat: &str) -> bool {
         self.owners.read().unwrap_or_else(std::sync::PoisonError::into_inner).members.contains_key(chat)
+    }
+
+    /// The live feed alone, for a follower inside the server that reads none of the saved changes: the change log
+    /// only grows, and reading it whole holds up every write.
+    pub fn feed(&self) -> Feed {
+        self.tx.subscribe()
     }
 
     /// `hello`, the saved changes after `since`, and the turns running now, followed by the live feed.
@@ -1613,6 +1634,15 @@ impl Hub {
             save_parts(conn, l).await?;
         }
         Ok(())
+    }
+
+    /// Saves what the chat's running turn has written so far, which text saves only now and then: the server is
+    /// stopping, and the next start shows the cut turn with what was saved.
+    pub async fn save_live(&self, chat: &str) -> anyhow::Result<()> {
+        let mut inner = self.inner.lock().await;
+        let Inner { conn, live } = &mut *inner;
+        let Some(l) = live.get_mut(chat) else { return Ok(()) };
+        save_parts(conn, l).await
     }
 
     /// Adds to the thought the bot is writing, or starts one after an answer or a tool call. Saved as often as
@@ -2096,8 +2126,10 @@ pub(crate) async fn group_info(conn: &mut SqliteConnection, chat: &str) -> anyho
 }
 
 /// Deletes messages `ids` of `chat` with their search rows and change-log entries, unpins the chat when its pin is
-/// among them, and writes the entry that tells clients. Gives the events to broadcast once committed.
-async fn delete_messages_in(tx: &mut SqliteConnection, chat: &str, ids: &[String], running_turn: Option<String>) -> anyhow::Result<Vec<ServerMsg>> {
+/// among them, and writes the entry that tells clients. The files sent with them that no other message has go too,
+/// and so do the words their finished turns kept. Gives the events to broadcast once committed, and the content
+/// hashes of the files deleted, whose bytes the caller removes once no file has them.
+async fn delete_messages_in(tx: &mut SqliteConnection, chat: &str, ids: &[String], running_turn: Option<String>) -> anyhow::Result<(Vec<ServerMsg>, Vec<String>)> {
     let list = serde_json::to_string(ids)?;
     let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM messages WHERE chat = ? AND id IN (SELECT value FROM json_each(?))")
         .bind(chat)
@@ -2105,9 +2137,26 @@ async fn delete_messages_in(tx: &mut SqliteConnection, chat: &str, ids: &[String
         .fetch_all(&mut *tx)
         .await?;
     if ids.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let list = serde_json::to_string(&ids)?;
+    let files_of = |which: &str| {
+        format!(
+            "SELECT DISTINCT json_extract(p.value, '$.id') FROM messages m, json_each(m.parts) p
+             WHERE m.id {which} (SELECT value FROM json_each(?)) AND json_extract(p.value, '$.kind') = 'file'"
+        )
+    };
+    let sent: Vec<String> = sqlx::query_scalar(&files_of("IN")).bind(&list).fetch_all(&mut *tx).await?;
+    let gone: Vec<String> = if sent.is_empty() {
+        Vec::new()
+    } else {
+        let elsewhere: Vec<String> = sqlx::query_scalar(&files_of("NOT IN")).bind(&list).fetch_all(&mut *tx).await?;
+        sent.into_iter().filter(|f| !elsewhere.contains(f)).collect()
+    };
+    sqlx::query("UPDATE turns SET parts = '[]' WHERE status != 'running' AND id IN (SELECT turn FROM messages WHERE turn IS NOT NULL AND id IN (SELECT value FROM json_each(?)))")
+        .bind(&list)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM messages_fts WHERE message IN (SELECT value FROM json_each(?))").bind(&list).execute(&mut *tx).await?;
     sqlx::query(
         "DELETE FROM events WHERE chat = ? AND json_extract(payload, '$.type') = 'message'
@@ -2125,7 +2174,12 @@ async fn delete_messages_in(tx: &mut SqliteConnection, chat: &str, ids: &[String
         sqlx::query("UPDATE chats SET pinned = NULL WHERE id = ?").bind(chat).execute(&mut *tx).await?;
         events.push(chat_changed(tx, chat, running_turn).await?.1);
     }
-    Ok(events)
+    let hashes: Vec<String> = if gone.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_scalar("DELETE FROM files WHERE id IN (SELECT value FROM json_each(?)) RETURNING sha256").bind(serde_json::to_string(&gone)?).fetch_all(&mut *tx).await?
+    };
+    Ok((events, hashes))
 }
 
 fn pinned_of(json: Option<String>) -> Option<protocol::Quoted> {
@@ -2133,6 +2187,14 @@ fn pinned_of(json: Option<String>) -> Option<protocol::Quoted> {
 }
 
 /// The first `max` characters of `text` on one line, with an ellipsis when cut.
+/// Who wrote a line of a chat told to a new session: the person, the chat's own bot, or another bot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Who {
+    Person,
+    Me,
+    Bot(String),
+}
+
 pub(crate) fn excerpt(text: &str, max: usize) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= max {

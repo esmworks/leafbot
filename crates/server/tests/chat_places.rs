@@ -90,7 +90,7 @@ async fn starting_over_leaves_a_note_and_a_recap_reads_only_what_came_after_it()
     s.send(&chat, "n2", "yeni konu").await;
     feed.until_bot_message().await;
     let lines = s.app.hub.handoff_lines(&chat, 50).await.unwrap();
-    assert_eq!(lines.first(), Some(&(false, "yeni konu".to_owned())), "{lines:?}");
+    assert_eq!(lines.first(), Some(&(server::hub::Who::Person, "yeni konu".to_owned())), "{lines:?}");
     assert!(lines.iter().all(|(_, t)| !t.contains("eski")), "{lines:?}");
 
     // Not while a turn runs, which would go on in the old session.

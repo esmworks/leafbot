@@ -88,6 +88,9 @@ async fn an_agent_bot_answers_through_acp_and_its_usage_is_counted() {
     let (status, body) = s.http("PATCH", &format!("/api/bots/{}", other.bot.id), Some(&json!({ "engine": "opencode", "model": "" }).to_string()), &[]).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().engine.as_deref(), Some("opencode"));
+    // The new engine's session is told the chat, which the person goes on from.
+    let handoff: i64 = sqlx::query_scalar("SELECT handoff FROM chats WHERE id = ?").bind(&other.chat.id).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(handoff, 1);
     let (status, _) = s.http("PATCH", &format!("/api/bots/{}", other.bot.id), Some(&json!({ "engine": "nope" }).to_string()), &[]).await;
     assert_eq!(status, 400);
     s.shutdown().await;

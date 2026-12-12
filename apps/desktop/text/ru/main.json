@@ -57,6 +57,7 @@
   "main_tray_more_working.one": "Ещё {{count}} бот в работе",
   "main_tray_more_working.other": "Ещё {{count}} бота в работе",
   "main_tray_open": "Открыть окно",
+  "main_tray_server_log": "Показать журнал сервера",
   "main_tray_quit": "Выйти",
   "main_tray_stop": "Остановить {{bot}}",
   "main_tray_update": "Перезапустить для обновления до {{version}}",

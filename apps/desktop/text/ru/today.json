@@ -99,5 +99,11 @@
   "today_week_turns.few": "Ваши боты сделали {{count}} хода",
   "today_week_turns.many": "Ваши боты сделали {{count}} ходов",
   "today_week_turns.one": "Ваши боты сделали {{count}} ход",
-  "today_week_turns.other": "Ваши боты сделали {{count}} хода"
+  "today_week_turns.other": "Ваши боты сделали {{count}} хода",
+  "today_routine_ideas": "Могли бы стать рутинами",
+  "today_routine_idea_days": "Боту {{bot}} вручную в {{days}} дн. за последние четыре недели",
+  "today_routine_idea_make": "Сделать рутину",
+  "today_routine_idea_later": "Не сейчас",
+  "today_arrivals": "Новые на сервере",
+  "today_arrival_when": "Присоединился {{day}}"
 }

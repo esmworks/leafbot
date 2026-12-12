@@ -184,6 +184,10 @@ pub struct Codex {
     compaction_told: bool,
     /// The files a file change item names, by item, so its approval request can say which.
     edits: std::collections::HashMap<String, Vec<String>>,
+    /// The chat's thread could not be resumed, so the one started in its place is told the recap with its first turn.
+    lost: bool,
+    /// The recent exchange, given by the server before a turn for a thread that may be lost.
+    recap: Option<String>,
 }
 
 struct Process {
@@ -221,7 +225,14 @@ impl Codex {
             retry_told: false,
             compaction_told: false,
             edits: Default::default(),
+            lost: false,
+            recap: None,
         }
+    }
+
+    /// Gives the recent exchange, for a thread started in place of a lost one.
+    pub fn set_recap(&mut self, recap: Option<String>) {
+        self.recap = recap;
     }
 
     pub fn is_open(&self) -> bool {
@@ -676,6 +687,7 @@ impl Codex {
                     // The thread is gone (its files were removed): the chat starts a new one.
                     Some(e) if resuming => {
                         tracing::info!("codex has no thread to resume ({}); starting a new one", error_text(e));
+                        self.lost = true;
                         self.forget_thread();
                         return self.open_thread();
                     }
@@ -879,7 +891,12 @@ impl Codex {
             self.queue.push_back(Event::Ended(End::Failed("The agent has no thread.".into())));
             return;
         };
-        let mut input = vec![json!({ "type": "text", "text": text })];
+        // A thread started in place of a lost one has none of the chat: it is told it first.
+        let said = match (std::mem::take(&mut self.lost), self.recap.take()) {
+            (true, Some(recap)) => crate::handoff_text(&recap, text),
+            _ => text.to_owned(),
+        };
+        let mut input = vec![json!({ "type": "text", "text": said })];
         // The pictures sent with the message, for the model to see, not only to open.
         for picture in crate::pictures::in_text(text, &self.setup.workdir) {
             if std::fs::metadata(&picture.path).is_ok_and(|m| m.len() > 0 && m.len() <= crate::pictures::MAX_BYTES) {

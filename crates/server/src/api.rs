@@ -1213,7 +1213,8 @@ async fn delete_message(State(app): State<AppState>, axum::Extension(me): axum::
     if matches!(message.author, Author::Person { .. }) && !app.runners.unqueue(&chat.id, &id).await && app.hub.running(&chat.id).await && !app.hub.answered(&chat.id, &id).await? {
         return Err(busy(Key::MessageUnanswered));
     }
-    app.hub.delete_messages(&chat.id, &[id]).await?;
+    let hashes = app.hub.delete_messages(&chat.id, &[id]).await?;
+    crate::files::remove_unused(&app, hashes).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1273,13 +1274,17 @@ async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extensio
     // written after it go on.
     let mut files = Vec::new();
     if app.runners.unqueue(&chat.id, &id).await {
-        app.hub.delete_messages(&chat.id, std::slice::from_ref(&id)).await?;
+        let hashes = app.hub.delete_messages(&chat.id, std::slice::from_ref(&id)).await?;
+        crate::files::remove_unused(&app, hashes).await?;
     } else if app.hub.running(&chat.id).await {
         return Err(busy(Key::ChatBusy));
     } else {
+        // The threads its turns opened are stopped, so none comes back later with work the person took back.
+        crate::threads::stop_since(&app, &chat.id, message.created_at).await?;
         // The files the turns from it on changed go back first, while their looks are still the chat's.
         files = crate::turn_files::rewind(&app, &chat.id, message.created_at).await;
-        app.hub.rewind(&chat.id, &id).await?;
+        let hashes = app.hub.rewind(&chat.id, &id).await?;
+        crate::files::remove_unused(&app, hashes).await?;
         if let Some(row) = app.hub.chat(&chat.id).await? {
             app.runners.reload(&row).await;
         }
@@ -2176,6 +2181,9 @@ async fn today(
     let since = query.since.unwrap_or_else(|| crate::now_ms() - 24 * 3600 * 1000);
     let mut day = crate::today::of(&app, &caller.person.id, since).await?;
     day.second = crate::second_yes::waiting_for(&app, &caller.person.id, caller.role).await?;
+    if is_manager(&caller) {
+        day.arrivals = crate::today_ideas::arrivals(&app, &caller.person.id, crate::now_ms()).await?;
+    }
     Ok(Json(day))
 }
 

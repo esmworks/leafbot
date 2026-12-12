@@ -73,5 +73,11 @@
   "today_week_runs_failed.one": "{{count}} execução de rotina falhou",
   "today_week_runs_failed.other": "{{count}} execuções de rotina falharam",
   "today_week_turns.one": "Seus bots trabalharam {{count}} vez",
-  "today_week_turns.other": "Seus bots trabalharam {{count}} vezes"
+  "today_week_turns.other": "Seus bots trabalharam {{count}} vezes",
+  "today_routine_ideas": "Podiam ser rotinas",
+  "today_routine_idea_days": "Para {{bot}} à mão em {{days}} dias das últimas quatro semanas",
+  "today_routine_idea_make": "Criar uma rotina",
+  "today_routine_idea_later": "Agora não",
+  "today_arrivals": "Novos no servidor",
+  "today_arrival_when": "Entrou em {{day}}"
 }

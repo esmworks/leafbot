@@ -72,7 +72,20 @@ pub async fn of(app: &App, person: &str, since: i64) -> anyhow::Result<Today> {
         .bind(person)
         .fetch_one(read)
         .await?;
-    Ok(Today { waiting, bots, runs, failing, cost_usd, week, second: Vec::new(), promises, open_flags: open_flags as u32 })
+    let routine_ideas = crate::today_ideas::routine_ideas(app, person, crate::now_ms()).await?;
+    Ok(Today {
+        waiting,
+        bots,
+        runs,
+        failing,
+        cost_usd,
+        week,
+        second: Vec::new(),
+        promises,
+        open_flags: open_flags as u32,
+        routine_ideas,
+        arrivals: Vec::new(),
+    })
 }
 
 /// The person's turns that ended, their routines' runs that ended done or failed, and what their turns cost, since

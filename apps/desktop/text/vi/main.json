@@ -46,6 +46,7 @@
   "main_tray_more_working.one": "Còn {{count}} bot đang làm việc",
   "main_tray_more_working.other": "Còn {{count}} bot đang làm việc",
   "main_tray_open": "Mở cửa sổ",
+  "main_tray_server_log": "Hiện nhật ký máy chủ",
   "main_tray_quit": "Thoát",
   "main_tray_stop": "Dừng {{bot}}",
   "main_tray_update": "Khởi động lại để cập nhật lên {{version}}",

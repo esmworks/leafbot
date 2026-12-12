@@ -47,6 +47,7 @@
   "main_tray_more_working.one": "{{count}} bot daha çalışıyor",
   "main_tray_more_working.other": "{{count}} bot daha çalışıyor",
   "main_tray_open": "Pencereyi aç",
+  "main_tray_server_log": "Sunucu günlüğünü göster",
   "main_tray_quit": "Çık",
   "main_tray_stop": "{{bot}} botunu durdur",
   "main_tray_update": "{{version}} sürümüne geçmek için yeniden başlat",

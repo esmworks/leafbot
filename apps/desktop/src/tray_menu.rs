@@ -27,8 +27,17 @@ pub fn base() -> Vec<TrayItem> {
     if cfg!(target_os = "macos") {
         items.extend([TrayItem::action("screen-ask", t!("screen_ask_tray")), TrayItem::Separator]);
     }
-    items.extend([TrayItem::action("open", t!("main_tray_open")), TrayItem::action("quit", t!("main_tray_quit"))]);
+    items.push(TrayItem::action("check-updates", t!("menu_check_updates")));
+    // The log of the server this app starts on this computer, when there is one, for a person reporting a problem.
+    if server_log().is_file() {
+        items.push(TrayItem::action("server-log", t!("main_tray_server_log")));
+    }
+    items.extend([TrayItem::Separator, TrayItem::action("open", t!("main_tray_open")), TrayItem::action("quit", t!("main_tray_quit"))]);
     items
+}
+
+fn server_log() -> std::path::PathBuf {
+    crate::local_data_dir().join("server.log")
 }
 
 impl Host {
@@ -92,6 +101,11 @@ impl Host {
             self.restart_for_update_asked();
         } else if id == "screen-ask" {
             self.ask_about_screen();
+        } else if id == "check-updates" {
+            self.open_settings();
+            self.check_updates_now();
+        } else if id == "server-log" {
+            let _ = crate::system_open::reveal(&server_log());
         }
     }
 }

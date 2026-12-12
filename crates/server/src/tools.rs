@@ -801,10 +801,15 @@ async fn bot_send(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
 
 async fn bot_chats_read(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
     let (_, me) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
-    if me.manager != Some(true) {
-        bail!("Only a manager bot reads other bots' chats; the person can make this bot one.");
-    }
-    let bot = other_bot(app, caller, args["bot"].as_str().context("bot is needed")?).await?;
+    let name = args["bot"].as_str().map(str::trim).context("bot is needed")?;
+    // Any bot reads its own chats with the person; only a manager reads another bot's.
+    let bot = if name.eq_ignore_ascii_case("me") || name == me.id || name.to_lowercase() == me.name.to_lowercase() {
+        me
+    } else if me.manager != Some(true) {
+        bail!("Only a manager bot reads other bots' chats; the person can make this bot one. Your own chats are read with bot \"me\".");
+    } else {
+        other_bot(app, caller, name).await?
+    };
     crate::bot_chats::read(app, &caller.person, &bot, args).await
 }
 

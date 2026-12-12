@@ -347,6 +347,11 @@ impl Api {
         self.call(self.http.put(self.url("/api/profile/photo")).json(&protocol::ProfilePhoto { photo })).await
     }
 
+    /// Makes someone an admin of the server or a member again; only the owner makes admins.
+    pub async fn set_person_role(&self, person: &str, role: protocol::account::Role) -> anyhow::Result<()> {
+        self.call_empty(self.http.patch(self.url(&format!("/api/account/members/{person}"))).json(&protocol::account::EditMember { role })).await
+    }
+
     /// Takes someone off the server; what is theirs stays.
     pub async fn remove_person(&self, person: &str) -> anyhow::Result<()> {
         self.call_empty(self.http.delete(self.url(&format!("/api/account/members/{person}")))).await

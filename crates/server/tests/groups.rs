@@ -412,6 +412,8 @@ async fn a_search_finds_words_in_the_chats_a_person_can_see_and_no_others() {
     assert!(search_as(&s, Some(BO), "kombi").await.hits.is_empty());
     // A query with no word finds nothing rather than failing.
     assert!(search_as(&s, None, "\" *").await.hits.is_empty());
+    // One letter is a word of its own, not the start of every word.
+    assert!(search_as(&s, None, "k").await.hits.is_empty());
 
     // A file sent in a chat is found by its name, by the people who see that chat only.
     let url = format!("http://127.0.0.1:{}/api/files?name=Teklif-%C4%B0zmir.pdf", s.addr.port());

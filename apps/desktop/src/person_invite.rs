@@ -52,6 +52,21 @@ pub fn remove(s: &Host, p: &Pal, x: &PersonInfo) -> Option<El> {
     }))
 }
 
+/// The control that makes the person an admin, or a member again: the owner's alone, since only the owner makes
+/// admins, and only for someone with an account, where the role is kept.
+pub fn role(s: &Host, p: &Pal, x: &PersonInfo) -> Option<El> {
+    let me = s.me.as_ref().map(|m| m.id.as_str());
+    let owner = s.people.iter().any(|q| Some(q.id.as_str()) == me && q.role == Role::Owner);
+    if !owner || !manageable(s, x) || x.linked != Some(true) || !matches!(x.role, Role::Admin | Role::Member) {
+        return None;
+    }
+    let (id, to, words) = match x.role {
+        Role::Admin => (x.id.clone(), Role::Member, t!("settings_people_make_member")),
+        _ => (x.id.clone(), Role::Admin, t!("settings_people_make_admin")),
+    };
+    Some(button(p, &format!("person-role-{}", x.id), words, Variant::Ghost, None, true).on_press(move |s: &mut Host| s.set_person_role(id.clone(), to)))
+}
+
 /// The control on the person's row.
 pub fn control(s: &Host, p: &Pal, x: &PersonInfo) -> Option<El> {
     if !invitable(s, x) {
@@ -141,6 +156,20 @@ impl Host {
             api.remove_person(&person).await?;
             Ok(Loaded::PersonRemoved(person))
         });
+    }
+
+    fn set_person_role(&self, person: String, role: Role) {
+        let api = self.api.clone();
+        self.act(async move {
+            api.set_person_role(&person, role).await?;
+            Ok(Loaded::PersonRole(person, role))
+        });
+    }
+
+    pub(crate) fn person_role_set(&mut self, person: &str, role: Role) {
+        if let Some(x) = self.people.iter_mut().find(|x| x.id == person) {
+            x.role = role;
+        }
     }
 
     pub(crate) fn person_removed(&mut self, person: &str) {

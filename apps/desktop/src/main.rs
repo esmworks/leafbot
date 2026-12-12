@@ -2177,7 +2177,7 @@ async fn find_local_server(data: &std::path::Path, headless: bool, (inbox, waker
 /// ended is never signalled.
 static STARTED: Mutex<Option<u32>> = Mutex::new(None);
 
-fn local_data_dir() -> std::path::PathBuf {
+pub(crate) fn local_data_dir() -> std::path::PathBuf {
     std::env::var_os("LEAFBOT_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(client::local::default_data_dir)
 }
 
@@ -2741,7 +2741,7 @@ fn main() {
                 let opener = handle.clone();
                 handle.update(move |s: &mut Host, _| {
                     // A question or an update is handled in the window.
-                    if id == "waiting" || id == "update" {
+                    if id == "waiting" || id == "update" || id == "check-updates" {
                         opener.open();
                     }
                     s.tray_picked(&id);

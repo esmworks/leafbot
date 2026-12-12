@@ -47,6 +47,7 @@
   "main_tray_more_working.one": "{{count}} weiterer Bot bei der Arbeit",
   "main_tray_more_working.other": "{{count}} weitere Bots bei der Arbeit",
   "main_tray_open": "Fenster öffnen",
+  "main_tray_server_log": "Server-Protokoll zeigen",
   "main_tray_quit": "Beenden",
   "main_tray_stop": "{{bot}} stoppen",
   "main_tray_update": "Neu starten und auf {{version}} aktualisieren",
