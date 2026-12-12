@@ -13,7 +13,7 @@ services:
     # update does not cut a bot's work; this has to be longer.
     stop_grace_period: 30m
     environment:
-      OPENRUSTBOT_ALLOW_HOSTS: ${OPENRUSTBOT_ALLOW_HOSTS:-}
+      OPENRUSTBOT_ALLOW_HOSTS: ${OPENRUSTBOT_ALLOW_HOSTS:-${LEAFBOT_ALLOW_HOSTS:-}}
     ports:
       - "7420:7420"
     volumes:

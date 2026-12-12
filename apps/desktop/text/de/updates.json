@@ -10,7 +10,7 @@
   "updates_failed_title": "Die Suche nach Updates ist fehlgeschlagen.",
   "updates_install_failed": "Das Update konnte nicht installiert werden: {{why}}",
   "updates_installing": "OpenRustBot {{version}} wird installiert…",
-  "updates_no_description": "Das neueste Release enthält keine Leaf-Bot-App für diesen Mac (HTTP {{status}}).",
+  "updates_no_description": "Das neueste Release enthält keine OpenRustBot-App für diesen Mac (HTTP {{status}}).",
   "updates_no_file": "Die App des Releases konnte nicht heruntergeladen werden (HTTP {{status}}).",
   "updates_not_bundle": "Diese Kopie läuft nicht aus einem App-Paket und aktualisiert sich daher nicht selbst.",
   "updates_not_checked": "Es wurde noch nicht nach Updates gesucht.",

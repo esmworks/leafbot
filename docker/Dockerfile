@@ -47,16 +47,19 @@ COPY --from=build /usr/local/bin/orb-docker /usr/local/bin/orb-docker
 # and every command would fail in it. The container is the boundary, and the server passes the CLIs no secrets in
 # their environment. Chromium's own sandbox needs user namespaces, which those limits refuse too, and a larger
 # /dev/shm than the container's: the browser runs without both, inside the same boundary.
+# The image gives its settings under the names they had while the product was named Leaf Bot, which the server takes
+# only where the new name is not given (`protocol::env`): so a setting given to the container under either name wins
+# over the image's own, as one given as LEAFBOT_* by a server set up then would not if these were OPENRUSTBOT_*.
 ENV LANG=C.UTF-8 \
-    OPENRUSTBOT_BROWSER_SANDBOX=false \
-    OPENRUSTBOT_CLAUDE_ENV_SCRUB=false \
-    OPENRUSTBOT_CLAUDE_SANDBOX=false \
-    OPENRUSTBOT_CODEX_SANDBOX=false \
-    OPENRUSTBOT_DATA_DIR=/data \
-    OPENRUSTBOT_DRAIN_SECS=1500 \
-    OPENRUSTBOT_DOCKER=/usr/local/bin/orb-docker \
-    OPENRUSTBOT_COMPUTER_SOCKET=/run/orb-computer/sock \
-    OPENRUSTBOT_LISTEN=0.0.0.0:7420 \
+    LEAFBOT_BROWSER_SANDBOX=false \
+    LEAFBOT_CLAUDE_ENV_SCRUB=false \
+    LEAFBOT_CLAUDE_SANDBOX=false \
+    LEAFBOT_CODEX_SANDBOX=false \
+    LEAFBOT_DATA_DIR=/data \
+    LEAFBOT_DRAIN_SECS=1500 \
+    LEAFBOT_DOCKER=/usr/local/bin/orb-docker \
+    LEAFBOT_COMPUTER_SOCKET=/run/orb-computer/sock \
+    LEAFBOT_LISTEN=0.0.0.0:7420 \
     PATH=/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 USER leafbot
 WORKDIR /data

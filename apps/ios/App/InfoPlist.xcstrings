@@ -102,7 +102,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein Leaf-Bot-Server befindet sich möglicherweise in diesem Netzwerk."
+            "value" : "Dein OpenRustBot-Server befindet sich möglicherweise in diesem Netzwerk."
           }
         },
         "es" : {
