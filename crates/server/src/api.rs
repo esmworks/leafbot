@@ -243,6 +243,8 @@ pub fn router(app: AppState) -> Router {
         .route(crate::apps::ROW_ADD_PATH, post(crate::page_tables::add))
         .route(crate::apps::ROW_UPDATE_PATH, post(crate::page_tables::update))
         .route(crate::apps::ROW_DELETE_PATH, post(crate::page_tables::delete))
+        // The page's words to its bot, by the same token; see `apps::tell`.
+        .route(crate::apps::tell::PATH, post(crate::apps::tell::tell))
         .layer(middleware::from_fn(localize))
         .with_state(app)
 }

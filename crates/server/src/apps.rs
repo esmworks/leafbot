@@ -10,6 +10,7 @@
 
 mod icon;
 mod kit;
+pub(crate) mod tell;
 pub mod tiles;
 
 use crate::mcp::{Caller, Tool};
@@ -533,7 +534,7 @@ const lbParse=(t)=>{try{return JSON.parse(t)}catch(e){return t}};
 window.leafbot={theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light',
 state:{get:async(k)=>{const v=store.getItem(k);return v===null?null:lbParse(v)},set:(k,v)=>{if(v===undefined||v===null)store.removeItem(k);else store.setItem(k,typeof v==='string'?v:JSON.stringify(v));return q.then(()=>null)},remove:(k)=>{store.removeItem(k);return q.then(()=>null)},keys:async()=>Object.keys(d).sort()},
 data:{tables:()=>T.tables(),rows:(t)=>T.rows(t),row:(t,id)=>T.rows(t).then((r)=>r.find((x)=>x.id===String(id))||null),add:(t,rows)=>Promise.all(lbList(rows).map((v)=>T.addRow(t,v).then((id)=>({id,values:v})))),update:(t,id,v)=>T.updateRow(t,id,v).then(()=>({id:String(id),values:v})),remove:(t,ids)=>Promise.all(lbList(ids).map((id)=>T.deleteRow(t,id))).then((r)=>({removed:r.length})),define:lbNo('Making a table'),query:lbNo('data.query')},
-connectors:{list:async()=>[],call:lbNo('Calling a connected app')},bot:{tell:lbNo('Writing to the bot')}};"#;
+connectors:{list:async()=>[],call:lbNo('Calling a connected app')},bot:{tell:(t)=>T.tell(t)}};"#;
 
 /// The page with the helper first: right after `<head>`, else after `<html>`, else at the very start.
 fn with_helper(page: &str, helper: &str) -> String {
