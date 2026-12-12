@@ -620,7 +620,16 @@ struct ChatView: View {
         if let secret = secretQuestion {
             guard !text.isEmpty else { return }
             draft = ""
-            run { _ = try await api.answerCard(secret.card, values: [CardValue(id: secret.question, values: [text])]) }
+            Task {
+                do {
+                    _ = try await api.answerCard(secret.card, values: [CardValue(id: secret.question, values: [text])])
+                    error = nil
+                } catch {
+                    // The answer comes back to be sent again, unless something new has been written since.
+                    if store.chat == chat && draft.isEmpty { draft = text }
+                    self.error = error.localizedDescription
+                }
+            }
             return
         }
         guard !text.isEmpty || !files.isEmpty else { return }
@@ -650,10 +659,14 @@ struct ChatView: View {
                 TurnActivity.start(chat: chat, bot: open?.group != nil ? open?.title ?? String(localized: "Group") : bot?.name ?? String(localized: "Bot"), api: api)
             } catch {
                 store.dropPending(nonce: nonce)
-                // What was written comes back to be sent again, unless something new has been written since.
-                if store.chat == chat && draft.isEmpty && files.isEmpty {
-                    draft = text
-                    files = sending
+                // What was written comes back to be sent again: into the field, after anything written since, or into
+                // the draft of the chat it was written in when the person has moved to another.
+                if store.chat == chat {
+                    let now = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty { draft = now.isEmpty ? text : text + "\n\n" + draft }
+                    files = sending + files
+                } else if !text.isEmpty {
+                    store.addToDraft(text, in: chat)
                 }
                 self.error = String(localized: "Could not send the message: \(error.localizedDescription)")
             }

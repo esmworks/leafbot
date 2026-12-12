@@ -371,6 +371,13 @@ extension ChatStore {
         drafts[chat] = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
     }
 
+    /// Adds `text` to what is kept for `chat`, after what it holds: words that could not be sent from a chat the
+    /// person has left since.
+    public func addToDraft(_ text: String, in chat: String) {
+        let kept = (drafts[chat] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        keepDraft(kept.isEmpty ? text : kept + "\n\n" + text, in: chat)
+    }
+
     /// What was kept for `chat`, taken out: once back in its field it is the field's.
     public func takeDraft(of chat: String) -> String {
         drafts.removeValue(forKey: chat) ?? ""

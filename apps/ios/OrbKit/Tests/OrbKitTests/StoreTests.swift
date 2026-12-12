@@ -195,4 +195,14 @@ struct StoreTests {
         // Taken once: the field holds it now.
         #expect(store.takeDraft(of: "a") == "")
     }
+
+    @Test func wordsThatCouldNotBeSentWaitInTheirChatsDraft() {
+        let store = ChatStore()
+        store.addToDraft("not sent", in: "a")
+        #expect(store.takeDraft(of: "a") == "not sent")
+        store.keepDraft("half a thought  ", in: "b")
+        store.addToDraft("not sent", in: "b")
+        #expect(store.takeDraft(of: "b") == "half a thought\n\nnot sent")
+        #expect(store.takeDraft(of: "b") == "")
+    }
 }
