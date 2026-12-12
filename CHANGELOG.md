@@ -20,9 +20,10 @@ start.
 - Words written to a Claude bot just as its turn ended wait for the next turn. They were sent into the turn after
   its end was read, where the CLI answered them in a turn of its own that nobody showed, so they went unanswered.
 - A bot on OpenCode that is set to ask first is asked about its commands, edits and web fetches. OpenCode lets
-  them through unless told to ask, so they ran with no card.
-- What a failed turn says is shown without the key the bot runs on, by its value: an added Claude account's secret or
-  a Codezal provider's key, which a provider may echo back. JSON web tokens, AWS access keys, Slack app tokens and
+  them through unless told to ask, so they ran with no card. OpenCode 2 runs one background service for every
+  client and takes these settings only when the server is the one that starts it; one already running keeps its own.
+- What a failed turn says is shown without the keys the bot may run on, by their value: every added Claude account's
+  secret and a Codezal provider's key, which a provider may echo back. JSON web tokens, AWS access keys, Slack app tokens and
   private key blocks are hidden by their shape too, in failures, the log and approval cards.
 - An account session not used for 180 days ends, and the servers it reached end what they made from it: a lost
   device no longer stays signed in for ever. The account service also tells browsers to reach it over HTTPS only.

@@ -5,16 +5,16 @@
 use crate::App;
 use crate::hub::ChatRow;
 
-/// The keys the chat's agent runs on: an added Claude account's secret, and the provider key of a Codezal bot.
-/// (Connections never reach the agent: their tokens stay with the server, which calls them for it.)
+/// The keys the chat's agent may run on: every added Claude account's secret (a turn may have moved to a backup
+/// account, and the one it failed on may rest by now, so which one it was is not asked), and the provider key of a
+/// Codezal bot. (Connections never reach the agent: their tokens stay with the server, which calls them for it.)
 pub async fn given(app: &App, chat: &ChatRow) -> Vec<String> {
     let mut out = vec![];
     if chat.engine == "claude" {
-        let account = crate::turn_trouble::start_account(&app.runners.resting, &chat.bot, crate::now_ms());
-        if account != protocol::DEFAULT_ACCOUNT
-            && let Some((_, credential)) = crate::ai_accounts::credential(app, &account).await
-        {
-            out.push(credential.secret);
+        for account in crate::ai_accounts::list(app).await.unwrap_or_default() {
+            if let Some((_, credential)) = crate::ai_accounts::credential(app, &account.id).await {
+                out.push(credential.secret);
+            }
         }
     }
     if chat.engine == "codezal" {
