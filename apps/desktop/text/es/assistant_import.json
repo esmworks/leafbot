@@ -1,0 +1,13 @@
+{
+  "assistant_import_title": "De otros asistentes",
+  "assistant_import_hint": "Habilidades y servidores MCP configurados en Claude Code, Codex, Cursor y Gemini CLI en este ordenador. Una habilidad va al bot que elijas, solo con su SKILL.md; un servidor pasa a ser una de tus conexiones.",
+  "assistant_import_where": "Claude Code, Codex, Cursor y Gemini CLI en este ordenador",
+  "assistant_import_look": "Buscar",
+  "assistant_import_none": "Ninguno tiene habilidades ni servidores MCP configurados aquí.",
+  "assistant_import_from": "de {{from}}",
+  "assistant_import_skill_add": "Añadir a un bot",
+  "assistant_import_server_add": "Añadir como conexión",
+  "assistant_import_local": "se ejecuta como un comando en este ordenador, así que se queda aquí",
+  "assistant_import_hidden_key": "su clave está en una variable de entorno; añádela a mano en Conexiones",
+  "assistant_import_server_added": "{{name}} se añadió a tus conexiones."
+}

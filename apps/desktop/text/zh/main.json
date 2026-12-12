@@ -46,6 +46,7 @@
   "main_tray_more_working.one": "另有 {{count}} 个机器人在工作",
   "main_tray_more_working.other": "另有 {{count}} 个机器人在工作",
   "main_tray_open": "打开窗口",
+  "main_tray_server_log": "显示服务器日志",
   "main_tray_quit": "退出",
   "main_tray_stop": "停止 {{bot}}",
   "main_tray_update": "重启以更新到 {{version}}",

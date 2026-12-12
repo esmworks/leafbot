@@ -67,6 +67,7 @@
   "main_tray_more_working.two": "{{count}} بوتان آخران يعملان",
   "main_tray_more_working.zero": "{{count}} بوت آخر يعمل",
   "main_tray_open": "فتح النافذة",
+  "main_tray_server_log": "اعرض سجل الخادم",
   "main_tray_quit": "إنهاء",
   "main_tray_stop": "إيقاف {{bot}}",
   "main_tray_update": "أعد التشغيل للتحديث إلى {{version}}",

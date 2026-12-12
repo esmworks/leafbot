@@ -2121,6 +2121,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<NewMeeting>();
     generator.subschema_for::<MeetingTasks>();
     generator.subschema_for::<Today>();
+    generator.subschema_for::<RoutineIdea>();
+    generator.subschema_for::<Arrival>();
     generator.subschema_for::<UsageReport>();
     generator.subschema_for::<MessageHits>();
     generator.subschema_for::<RowCells>();
@@ -3565,6 +3567,37 @@ pub struct Today {
     /// How many gaps in their knowledge the person's bots flagged and nobody answered yet.
     #[serde(default)]
     pub open_flags: u32,
+    /// Words the person kept sending a bot by hand, which a routine could send for them.
+    #[serde(default)]
+    pub routine_ideas: Vec<RoutineIdea>,
+    /// Who joined the server in the last week, the newest first; only a manager has any.
+    #[serde(default)]
+    pub arrivals: Vec<Arrival>,
+}
+
+/// The same words sent to one bot by hand on several days (`Today.routine_ideas`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineIdea {
+    pub bot: String,
+    /// The chat they were last sent in.
+    pub chat: String,
+    /// The words as they were last written.
+    pub text: String,
+    /// On how many days of the last four weeks.
+    pub days: u32,
+    /// Unix milliseconds.
+    pub last_at: i64,
+}
+
+/// Someone new to the server (`Today.arrivals`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Arrival {
+    pub id: String,
+    pub name: String,
+    /// When they joined, Unix milliseconds.
+    pub at: i64,
 }
 
 /// A step of a bot that its owner allowed and that waits for another manager's yes (`GET /api/second-yes`).

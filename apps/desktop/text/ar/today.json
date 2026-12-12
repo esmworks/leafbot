@@ -125,5 +125,11 @@
   "today_week_turns.one": "عملت بوتاتك {{count}} مرة",
   "today_week_turns.other": "عملت بوتاتك {{count}} مرة",
   "today_week_turns.two": "عملت بوتاتك {{count}} مرتين",
-  "today_week_turns.zero": "عملت بوتاتك {{count}} مرة"
+  "today_week_turns.zero": "عملت بوتاتك {{count}} مرة",
+  "today_routine_ideas": "قد تصبح مهامّ دورية",
+  "today_routine_idea_days": "إلى {{bot}} يدويًا في {{days}} أيام من الأسابيع الأربعة الماضية",
+  "today_routine_idea_make": "أنشئ مهمة دورية",
+  "today_routine_idea_later": "ليس الآن",
+  "today_arrivals": "جدد على الخادم",
+  "today_arrival_when": "انضم في {{day}}"
 }

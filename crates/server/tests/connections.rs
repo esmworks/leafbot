@@ -167,9 +167,13 @@ async fn gmail_send_draft(State(f): State<Shared>, axum::Json(v): axum::Json<Val
     axum::Json(json!({ "id": "m10", "threadId": "t10" }))
 }
 
-async fn gmail_message() -> axum::Json<Value> {
+async fn gmail_message(Query(q): Query<HashMap<String, String>>) -> axum::Json<Value> {
+    if q.get("format").map(String::as_str) == Some("raw") {
+        let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("From: Bob <bob@example.com>\r\nSubject: Fiyat\r\n\r\nFiyat listesi ektedir.\r\n");
+        return axum::Json(json!({ "id": "m1", "threadId": "t1", "raw": raw }));
+    }
     axum::Json(json!({ "id": "m1", "threadId": "t1", "payload": { "headers": [
-        { "name": "Message-ID", "value": "<orig@example.com>" }, { "name": "Subject", "value": "Fiyat" } ] } }))
+        { "name": "Message-ID", "value": "<orig@example.com>" }, { "name": "Subject", "value": "Fiyat" }, { "name": "From", "value": "Bob <bob@example.com>" } ] } }))
 }
 
 /// An API that tells what it was sent, key included, and points away with a redirect.
@@ -441,7 +445,7 @@ async fn mail_goes_only_when_the_person_presses_send() {
     let listed = list_tools(&s, &key, "/mcp/c/gmail").await;
     let tools = listed["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["echo", "search_threads", "send_message", "create_draft", "send_draft"]);
+    assert_eq!(names, ["echo", "search_threads", "send_message", "forward_message", "create_draft", "send_draft"]);
     assert!(tools[2]["description"].as_str().unwrap().contains("press Send"), "ours, not Gmail's own");
 
     let mut feed = s.connect(None).await;
@@ -471,6 +475,36 @@ async fn mail_goes_only_when_the_person_presses_send() {
     let got = sent.await.unwrap();
     assert_eq!(got["status"], "not sent", "{got}");
     assert_eq!(f.lock().unwrap().sent.len(), 1);
+
+    // A file from the bot's folder goes with the mail, named on the card with its size; one outside is refused.
+    let workdir = server::project_dir::reachable(&s.app.config.data_dir, &row)[0].clone();
+    std::fs::create_dir_all(&workdir).unwrap();
+    std::fs::write(workdir.join("teklif.pdf"), b"%PDF-1.4 teklif").unwrap();
+    let with_file = json!({ "to": ["ada@example.com"], "subject": "Teklif", "body": "Ekte.", "attachments": ["teklif.pdf"] });
+    let sent = call_tool(&s, &key, "/mcp/c/gmail", "send_message", with_file);
+    let card = asked_card(&mut feed).await;
+    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
+    assert!(questions[0].detail.as_ref().unwrap().contains("teklif.pdf (15 B)"), "{:?}", questions[0].detail);
+    press(&s, &card, "confirm", "yes").await;
+    assert_eq!(sent.await.unwrap()["status"], "sent");
+    let raw = f.lock().unwrap().sent[1]["raw"].as_str().unwrap().to_owned();
+    let raw = String::from_utf8(base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(raw).unwrap()).unwrap();
+    assert!(raw.contains("multipart/mixed") && raw.contains("filename=\"teklif.pdf\"") && raw.contains("application/pdf"), "{raw}");
+    let got = call_tool(&s, &key, "/mcp/c/gmail", "send_message", json!({ "to": ["ada@example.com"], "body": "x", "attachments": ["/etc/hosts"] })).await.unwrap();
+    assert!(got["error"].as_str().is_some_and(|e| e.contains("outside your folders")), "{got}");
+
+    // A forward carries the whole message, as Gmail holds it, and the card names it.
+    let sent = call_tool(&s, &key, "/mcp/c/gmail", "forward_message", json!({ "messageId": "m1", "to": ["ada@example.com"], "body": "Bilgine." }));
+    let card = asked_card(&mut feed).await;
+    let protocol::CardSpec::Question { questions } = &card.spec else { panic!("{:?}", card.spec) };
+    let detail = questions[0].detail.clone().unwrap();
+    assert!(detail.contains("Fwd: Fiyat") && detail.contains("Fiyat (Bob <bob@example.com>)") && detail.ends_with("Bilgine."), "{detail}");
+    press(&s, &card, "confirm", "yes").await;
+    assert_eq!(sent.await.unwrap()["status"], "sent");
+    let raw = f.lock().unwrap().sent[2]["raw"].as_str().unwrap().to_owned();
+    let raw = String::from_utf8(base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(raw).unwrap()).unwrap();
+    assert!(raw.contains("message/rfc822") && raw.contains("Fiyat.eml"), "{raw}");
+    let sent_count = f.lock().unwrap().sent.len();
 
     // A reply joins the thread; a draft is made without asking.
     let draft = call_tool(&s, &key, "/mcp/c/gmail", "create_draft", json!({ "to": ["ada@example.com"], "body": "Tamam", "replyToMessageId": "m1" })).await.unwrap();
@@ -505,7 +539,7 @@ async fn mail_goes_only_when_the_person_presses_send() {
     let alone = s.app.mcp_keys.issue(server::mcp::Caller { chat: row.id.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
     let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_message", mail).await.unwrap();
     assert_eq!(got["status"], "not sent", "{got}");
-    assert_eq!(f.lock().unwrap().sent.len(), 1);
+    assert_eq!(f.lock().unwrap().sent.len(), sent_count);
     s.shutdown().await;
 }
 

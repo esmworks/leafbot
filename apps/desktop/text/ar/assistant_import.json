@@ -1,0 +1,13 @@
+{
+  "assistant_import_title": "من مساعدين آخرين",
+  "assistant_import_hint": "المهارات وخوادم MCP المُعدّة في Claude Code وCodex وCursor وGemini CLI على هذا الحاسوب. تذهب المهارة إلى الروبوت الذي تختاره مع ملف SKILL.md فقط؛ ويصبح الخادم أحد اتصالاتك.",
+  "assistant_import_where": "Claude Code وCodex وCursor وGemini CLI على هذا الحاسوب",
+  "assistant_import_look": "ابحث",
+  "assistant_import_none": "لا يحتوي أيٌّ منها هنا على مهارات أو خوادم MCP.",
+  "assistant_import_from": "من {{from}}",
+  "assistant_import_skill_add": "أضِف إلى روبوت",
+  "assistant_import_server_add": "أضِف كاتصال",
+  "assistant_import_local": "يعمل كأمر على هذا الحاسوب، لذا يبقى هنا",
+  "assistant_import_hidden_key": "مفتاحه في متغير بيئة؛ أضِفه يدويًا من الاتصالات",
+  "assistant_import_server_added": "أُضيف {{name}} إلى اتصالاتك."
+}

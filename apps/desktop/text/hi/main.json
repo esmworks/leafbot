@@ -47,6 +47,7 @@
   "main_tray_more_working.one": "{{count}} और बॉट काम में",
   "main_tray_more_working.other": "{{count}} और बॉट काम में",
   "main_tray_open": "विंडो खोलें",
+  "main_tray_server_log": "सर्वर लॉग दिखाएँ",
   "main_tray_quit": "बाहर निकलें",
   "main_tray_stop": "{{bot}} को रोकें",
   "main_tray_update": "{{version}} में अपडेट करने के लिए फिर से शुरू करें",

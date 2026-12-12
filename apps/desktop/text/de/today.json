@@ -73,5 +73,11 @@
   "today_week_runs_failed.one": "{{count}} Routinelauf fehlgeschlagen",
   "today_week_runs_failed.other": "{{count}} Routineläufe fehlgeschlagen",
   "today_week_turns.one": "Deine Bots liefen {{count}} Mal",
-  "today_week_turns.other": "Deine Bots liefen {{count}} Mal"
+  "today_week_turns.other": "Deine Bots liefen {{count}} Mal",
+  "today_routine_ideas": "Könnten Routinen sein",
+  "today_routine_idea_days": "An {{bot}} von Hand an {{days}} Tagen der letzten vier Wochen",
+  "today_routine_idea_make": "Routine anlegen",
+  "today_routine_idea_later": "Nicht jetzt",
+  "today_arrivals": "Neu auf dem Server",
+  "today_arrival_when": "Beigetreten am {{day}}"
 }

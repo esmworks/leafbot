@@ -1,0 +1,13 @@
+{
+  "assistant_import_title": "Dari asisten lain",
+  "assistant_import_hint": "Skill dan server MCP yang diatur di Claude Code, Codex, Cursor, dan Gemini CLI di komputer ini. Skill masuk ke bot yang Anda pilih, hanya dengan SKILL.md-nya; server menjadi salah satu koneksi Anda.",
+  "assistant_import_where": "Claude Code, Codex, Cursor, dan Gemini CLI di komputer ini",
+  "assistant_import_look": "Lihat",
+  "assistant_import_none": "Tidak ada yang punya skill atau server MCP di sini.",
+  "assistant_import_from": "dari {{from}}",
+  "assistant_import_skill_add": "Tambahkan ke bot",
+  "assistant_import_server_add": "Tambahkan sebagai koneksi",
+  "assistant_import_local": "berjalan sebagai perintah di komputer ini, jadi tetap di sini",
+  "assistant_import_hidden_key": "kuncinya ada di variabel lingkungan; tambahkan sendiri di Koneksi",
+  "assistant_import_server_added": "{{name}} ditambahkan ke koneksi Anda."
+}

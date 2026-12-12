@@ -355,6 +355,7 @@
   "mail_draft_confirm": "{bot} veut envoyer ce brouillon depuis {account}.",
   "mail_plain_differs": "Version en texte brut, qui diffère",
   "mail_attachments": "Pièces jointes",
+  "mail_forwarding": "Transfère : {message}",
   "task_delete_confirm": "{bot} veut supprimer la tâche n° {number} « {title} ».",
   "task_delete_detail": "Elle a {comments} commentaires, qui partent avec elle.",
   "task_delete_detail_chat": "Elle a {comments} commentaires, et la conversation où son bot a travaillé dessus, qui partent tous avec elle.",

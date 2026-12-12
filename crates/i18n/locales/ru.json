@@ -355,6 +355,7 @@
   "mail_draft_confirm": "{bot} хочет отправить этот черновик с {account}.",
   "mail_plain_differs": "Версия простым текстом, которая отличается",
   "mail_attachments": "Вложения",
+  "mail_forwarding": "Пересылает: {message}",
   "task_delete_confirm": "{bot} хочет удалить задачу №{number} «{title}».",
   "task_delete_detail": "В ней комментариев: {comments}; они удаляются вместе с ней.",
   "task_delete_detail_chat": "В ней комментариев: {comments}, а также чат, в котором бот над ней работал; всё это удаляется вместе с ней.",

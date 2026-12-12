@@ -129,6 +129,7 @@ pub mod spaces;
 pub mod subscriptions;
 pub mod tasks;
 pub mod today;
+pub mod today_ideas;
 pub mod workspace_upkeep;
 pub mod usage;
 pub mod usage_routines;

@@ -4,6 +4,7 @@
 use crate::Host;
 use crate::text::{plural, t};
 use rune::El;
+use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 /// How many of a day's times its line names before it counts the rest.
@@ -55,5 +56,32 @@ pub(crate) fn view(s: &Host, p: &Pal) -> Option<El> {
             .collect()
     };
     let hint = (!ahead.more.is_empty()).then(|| t!("routine_days_often").to_owned());
+    let span = |weeks: u32, words: &str| {
+        let days = weeks * 7;
+        let on = span(s) == days;
+        button(p, &format!("routine-days-{weeks}w"), words, if on { Variant::Neutral } else { Variant::Ghost }, None, !on).on_press(move |s: &mut Host| s.show_routine_days(days))
+    };
+    let mut rows = rows;
+    rows.insert(
+        0,
+        crate::settings::item(p, "routine-days-span", None, t!("routine_days_span"), None, vec![span(2, t!("routine_days_two_weeks")), span(4, t!("routine_days_four_weeks"))]),
+    );
     Some(crate::settings::card(p, "routine-days", Some(t!("routine_days_title")), hint, rows))
+}
+
+/// How many days ahead the list looks: two weeks until the person picks another span.
+pub(crate) fn span(s: &Host) -> u32 {
+    match s.settings.upcoming_days {
+        0 => 14,
+        days => days,
+    }
+}
+
+impl Host {
+    /// Reads the routines' days again, this far ahead.
+    fn show_routine_days(&mut self, days: u32) {
+        self.settings.upcoming_days = days;
+        let api = self.api.clone();
+        self.job(async move { Ok(crate::panels::Loaded::Upcoming(api.upcoming_runs(days).await?)) });
+    }
 }

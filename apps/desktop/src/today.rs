@@ -109,6 +109,15 @@ impl Host {
         self.job(async move { Ok(Loaded::Today(api.today(since).await?)) });
     }
 
+    /// Opens a new routine for the bot with the words the person kept sending, named by their first words.
+    fn routine_from_idea(&mut self, bot: &str, text: &str) {
+        self.open_routine(None, bot);
+        let name: String = text.split_whitespace().take(6).collect::<Vec<_>>().join(" ");
+        let name: String = name.chars().take(60).collect();
+        self.routine_page.name = rune::TextEdit::new(&name);
+        self.routine_page.prompt = rune::TextEdit::new(text);
+    }
+
     pub(crate) fn leave_tool(&mut self) {
         self.said = None;
         self.screen = Screen::Chat;
@@ -188,6 +197,14 @@ fn day(s: &Host, p: &Pal) -> Vec<El> {
                 s.open_tab(crate::panels::Tab::Memory);
             });
         out.push(boxed("today-flags-box", p).child(line));
+    }
+    if !d.routine_ideas.is_empty() {
+        out.push(section_title(p, "today-ideas-title", t!("today_routine_ideas")));
+        out.push(routine_ideas(s, p, d));
+    }
+    if !d.arrivals.is_empty() {
+        out.push(section_title(p, "today-arrivals-title", t!("today_arrivals")));
+        out.push(arrivals(p, d));
     }
     out.push(section_title(p, "today-bots-title", t!("today_bots")));
     out.push(bots(s, p, d));
@@ -376,6 +393,47 @@ fn promises(s: &Host, p: &Pal, d: &Today) -> El {
             None => panels::line(format!("promise-{}", promise.id)),
         };
         b = b.child(line.child(words(p, promise.what.clone(), Some(when), late)).child(done));
+    }
+    b
+}
+
+/// Words the person keeps sending a bot by hand: each opens its chat, and offers a routine that sends them instead.
+fn routine_ideas(s: &Host, p: &Pal, d: &Today) -> El {
+    let mut b = boxed("today-ideas", p);
+    for (i, idea) in d.routine_ideas.iter().enumerate() {
+        let said = t!("today_routine_idea_days", bot = bot_name(s, &idea.bot), days = idea.days);
+        let (bot, text) = (idea.bot.clone(), idea.text.clone());
+        let make = session_view::dock::button(p, &format!("idea-make-{i}"), t!("today_routine_idea_make"), session_view::dock::Variant::Neutral, None, true)
+            .on_press(move |s: &mut Host| s.routine_from_idea(&bot, &text));
+        let gone = idea.text.clone();
+        let later = session_view::dock::button(p, &format!("idea-later-{i}"), t!("today_routine_idea_later"), session_view::dock::Variant::Ghost, None, true)
+            .on_press(move |s: &mut Host| {
+                if let Some(d) = s.today.as_mut() {
+                    d.routine_ideas.retain(|x| x.text != gone);
+                }
+            });
+        b = b.child(opens(format!("idea-{i}"), idea.chat.clone(), p).child(words(p, idea.text.clone(), Some(said), false)).child(later).child(make));
+    }
+    b
+}
+
+/// Who joined the server this week, for its managers to greet and set up.
+fn arrivals(p: &Pal, d: &Today) -> El {
+    let mut b = boxed("today-arrivals", p);
+    for a in &d.arrivals {
+        let t = rune::LocalTime::at(a.at);
+        let when = t!("today_arrival_when", day = format!("{:04}-{:02}-{:02}", t.year, t.month, t.day));
+        let line = panels::line(format!("arrival-{}", a.id))
+            .role("button")
+            .label(t!("today_open_settings"))
+            .radius(12.0)
+            .hover(p.layer2)
+            .child(words(p, a.name.clone(), Some(when), false))
+            .on_press(|s: &mut Host| {
+                s.open_settings();
+                s.open_tab(crate::panels::Tab::People);
+            });
+        b = b.child(line);
     }
     b
 }

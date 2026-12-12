@@ -46,6 +46,7 @@
   "main_tray_more_working.one": "{{count}} bot lagi bekerja",
   "main_tray_more_working.other": "{{count}} bot lagi bekerja",
   "main_tray_open": "Buka jendela",
+  "main_tray_server_log": "Tampilkan log server",
   "main_tray_quit": "Keluar",
   "main_tray_stop": "Hentikan {{bot}}",
   "main_tray_update": "Mulai ulang untuk memperbarui ke {{version}}",

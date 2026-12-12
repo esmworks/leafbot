@@ -355,6 +355,7 @@
   "mail_draft_confirm": "{bot} quer enviar este rascunho de {account}.",
   "mail_plain_differs": "Versão em texto simples, que é diferente",
   "mail_attachments": "Anexos",
+  "mail_forwarding": "Encaminha: {message}",
   "task_delete_confirm": "{bot} quer excluir a tarefa #{number} “{title}”.",
   "task_delete_detail": "Ela tem {comments} comentários, que vão com ela.",
   "task_delete_detail_chat": "Ela tem {comments} comentários e a conversa em que o bot trabalhou nela, e tudo isso vai com ela.",

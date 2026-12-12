@@ -1,0 +1,13 @@
+{
+  "assistant_import_title": "Từ trợ lý khác",
+  "assistant_import_hint": "Kỹ năng và máy chủ MCP được thiết lập trong Claude Code, Codex, Cursor và Gemini CLI trên máy tính này. Kỹ năng đến bot bạn chọn, chỉ kèm SKILL.md; máy chủ trở thành một kết nối của bạn.",
+  "assistant_import_where": "Claude Code, Codex, Cursor và Gemini CLI trên máy tính này",
+  "assistant_import_look": "Xem",
+  "assistant_import_none": "Không có kỹ năng hay máy chủ MCP nào được thiết lập ở đây.",
+  "assistant_import_from": "từ {{from}}",
+  "assistant_import_skill_add": "Thêm vào bot",
+  "assistant_import_server_add": "Thêm làm kết nối",
+  "assistant_import_local": "chạy như một lệnh trên máy tính này nên ở lại đây",
+  "assistant_import_hidden_key": "khóa của nó nằm trong biến môi trường; hãy tự thêm trong Kết nối",
+  "assistant_import_server_added": "Đã thêm {{name}} vào kết nối của bạn."
+}

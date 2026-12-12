@@ -17,6 +17,15 @@ start.
 - A script can ask a bot and get its answer back: `POST /api/ask/{bot}` with `{"text": ...}` waits for the bot's
   turn to end (two minutes unless it asks for up to ten). Settings › Connection makes ask keys for scripts, each
   opening that route alone; the words and the answer are in the person's chat with the bot.
+- A bot can attach files from its folders to a Gmail mail or draft, and forward a message with its attachments;
+  the card names the files with their sizes, and the message a forward carries.
+- Settings › Import lists the skills and MCP servers set up in Claude Code, Codex, Cursor and Gemini CLI on this
+  computer; a skill goes to the bot the person picks, a server reached over the network becomes their connection.
+- The owner makes someone an admin, or a member again, from Settings › People.
+- The menu bar icon checks for updates and shows the log of the server the app started.
+- Settings › Routines shows the routines' days two or four weeks ahead.
+- Today shows the words the person sent one bot by hand on three days or more in the last four weeks, with a way
+  to make them a routine, and, to the server's managers, who joined this week.
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
 - Every change to a note is kept for 90 days, by whom (the bot, the weekly review, the tidy, the person), and
@@ -113,6 +122,8 @@ start.
 
 ### Fixed
 
+- A Claude answer whose last pieces the CLI left out of its stream is shown and kept whole, from the whole block the
+  CLI writes after them; it stayed short, in the chat and in what was saved.
 - A card that timed out or was stopped is no longer written in a bot's record as its owner's no.
 
 ## 0.20.1 — 2026-12-11

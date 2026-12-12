@@ -240,7 +240,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::People => people(s, p),
         Tab::Usage => crate::usage::section(s, p),
         Tab::Connection => connection(s, p),
-        Tab::Import => crate::leafbot_import::view(s, p),
+        Tab::Import => crate::leafbot_import::view(s, p).into_iter().chain(std::iter::once(crate::assistant_import::card_of(s, p))).collect(),
         Tab::About => about(s, p),
     };
     col()
@@ -788,6 +788,7 @@ fn people(s: &Host, p: &Pal) -> Vec<El> {
                 controls.push(tag(p, "you", t!("settings_you_tag")));
             }
             controls.extend(crate::person_invite::control(s, p, x));
+            controls.extend(crate::person_invite::role(s, p, x));
             controls.extend(crate::person_invite::remove(s, p, x));
             // Someone brought from a backup signs in with no account until they accept an invite.
             let words = match x.linked {

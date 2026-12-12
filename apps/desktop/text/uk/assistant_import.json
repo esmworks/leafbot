@@ -1,0 +1,13 @@
+{
+  "assistant_import_title": "З інших асистентів",
+  "assistant_import_hint": "Навички й MCP-сервери, налаштовані в Claude Code, Codex, Cursor і Gemini CLI на цьому комп’ютері. Навичка переходить до вибраного бота лише зі своїм SKILL.md; сервер стає одним із ваших підключень.",
+  "assistant_import_where": "Claude Code, Codex, Cursor і Gemini CLI на цьому комп’ютері",
+  "assistant_import_look": "Переглянути",
+  "assistant_import_none": "У жодному з них тут немає навичок чи MCP-серверів.",
+  "assistant_import_from": "з {{from}}",
+  "assistant_import_skill_add": "Додати боту",
+  "assistant_import_server_add": "Додати як підключення",
+  "assistant_import_local": "запускається як команда на цьому комп’ютері, тому лишається тут",
+  "assistant_import_hidden_key": "його ключ у змінній середовища; додайте його вручну в Підключеннях",
+  "assistant_import_server_added": "{{name}} додано до ваших підключень."
+}

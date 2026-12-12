@@ -4612,8 +4612,12 @@ public struct Today: Codable, Sendable, Equatable {
     public var promises: [Promise]?
     /// How many gaps in their knowledge the person's bots flagged and nobody answered yet.
     public var openFlags: UInt32?
+    /// Words the person kept sending a bot by hand, which a routine could send for them.
+    public var routineIdeas: [RoutineIdea]?
+    /// Who joined the server in the last week, the newest first; only a manager has any.
+    public var arrivals: [Arrival]?
 
-    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil, costUsd: Double? = nil, week: Week? = nil, second: [SecondYes]? = nil, promises: [Promise]? = nil, openFlags: UInt32? = nil) {
+    public init(waiting: [Card]? = nil, bots: [BotDay]? = nil, runs: [RoutineRun]? = nil, failing: [String]? = nil, costUsd: Double? = nil, week: Week? = nil, second: [SecondYes]? = nil, promises: [Promise]? = nil, openFlags: UInt32? = nil, routineIdeas: [RoutineIdea]? = nil, arrivals: [Arrival]? = nil) {
         self.waiting = waiting
         self.bots = bots
         self.runs = runs
@@ -4623,6 +4627,8 @@ public struct Today: Codable, Sendable, Equatable {
         self.second = second
         self.promises = promises
         self.openFlags = openFlags
+        self.routineIdeas = routineIdeas
+        self.arrivals = arrivals
     }
 }
 
@@ -4688,6 +4694,41 @@ public struct SecondYes: Codable, Sendable, Equatable {
         self.detail = detail
         self.firstName = firstName
         self.askedAt = askedAt
+    }
+}
+
+/// The same words sent to one bot by hand on several days (`Today.routine_ideas`).
+public struct RoutineIdea: Codable, Sendable, Equatable {
+    public var bot: String
+    /// The chat they were last sent in.
+    public var chat: String
+    /// The words as they were last written.
+    public var text: String
+    /// On how many days of the last four weeks.
+    public var days: UInt32
+    /// Unix milliseconds.
+    public var lastAt: Int64
+
+    public init(bot: String, chat: String, text: String, days: UInt32, lastAt: Int64) {
+        self.bot = bot
+        self.chat = chat
+        self.text = text
+        self.days = days
+        self.lastAt = lastAt
+    }
+}
+
+/// Someone new to the server (`Today.arrivals`).
+public struct Arrival: Codable, Sendable, Equatable {
+    public var id: String
+    public var name: String
+    /// When they joined, Unix milliseconds.
+    public var at: Int64
+
+    public init(id: String, name: String, at: Int64) {
+        self.id = id
+        self.name = name
+        self.at = at
     }
 }
 

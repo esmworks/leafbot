@@ -1,0 +1,13 @@
+{
+  "assistant_import_title": "दूसरे असिस्टेंट से",
+  "assistant_import_hint": "इस कंप्यूटर पर Claude Code, Codex, Cursor और Gemini CLI में सेट की गई स्किल्स और MCP सर्वर। स्किल सिर्फ़ अपनी SKILL.md के साथ आपके चुने बॉट में जाती है; सर्वर आपका एक कनेक्शन बन जाता है।",
+  "assistant_import_where": "इस कंप्यूटर पर Claude Code, Codex, Cursor और Gemini CLI",
+  "assistant_import_look": "देखें",
+  "assistant_import_none": "इनमें से किसी में यहाँ स्किल्स या MCP सर्वर सेट नहीं हैं।",
+  "assistant_import_from": "{{from}} से",
+  "assistant_import_skill_add": "किसी बॉट में जोड़ें",
+  "assistant_import_server_add": "कनेक्शन के रूप में जोड़ें",
+  "assistant_import_local": "इस कंप्यूटर पर कमांड के रूप में चलता है, इसलिए यहीं रहता है",
+  "assistant_import_hidden_key": "इसकी कुंजी एक एनवायरनमेंट वेरिएबल में है; इसे कनेक्शन में ख़ुद जोड़ें",
+  "assistant_import_server_added": "{{name}} आपके कनेक्शन में जोड़ा गया।"
+}

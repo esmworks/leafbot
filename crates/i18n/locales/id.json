@@ -355,6 +355,7 @@
   "mail_draft_confirm": "{bot} ingin mengirim draf ini dari {account}.",
   "mail_plain_differs": "Versi teks biasa, yang berbeda",
   "mail_attachments": "Lampiran",
+  "mail_forwarding": "Meneruskan: {message}",
   "task_delete_confirm": "{bot} ingin menghapus tugas #{number} “{title}”.",
   "task_delete_detail": "Tugas ini punya {comments} komentar, yang ikut terhapus.",
   "task_delete_detail_chat": "Tugas ini punya {comments} komentar, dan obrolan tempat botnya mengerjakannya, semuanya ikut terhapus.",

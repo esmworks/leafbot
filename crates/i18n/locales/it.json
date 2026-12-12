@@ -355,6 +355,7 @@
   "mail_draft_confirm": "{bot} vuole inviare questa bozza da {account}.",
   "mail_plain_differs": "Versione in solo testo, che è diversa",
   "mail_attachments": "Allegati",
+  "mail_forwarding": "Inoltra: {message}",
   "task_delete_confirm": "{bot} vuole eliminare l’attività n. {number} “{title}”.",
   "task_delete_detail": "Ha {comments} commenti, che vanno con lei.",
   "task_delete_detail_chat": "Ha {comments} commenti e la conversazione in cui il suo bot vi ha lavorato, e tutto va con lei.",
