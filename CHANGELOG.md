@@ -19,6 +19,8 @@ start.
   alike. An agent that wrote without ever ending a line filled the server's memory.
 - Words written to a Claude bot just as its turn ended wait for the next turn. They were sent into the turn after
   its end was read, where the CLI answered them in a turn of its own that nobody showed, so they went unanswered.
+- A bot on OpenCode that is set to ask first is asked about its commands, edits and web fetches. OpenCode lets
+  them through unless told to ask, so they ran with no card.
 
 ## 0.22.0 — 2026-12-12
 
