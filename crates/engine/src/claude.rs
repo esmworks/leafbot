@@ -230,7 +230,10 @@ impl Claude {
     /// Sends a person's words into the running turn, for the agent to take up as soon as the step it is on ends;
     /// false when no turn runs to take them (or it is being stopped), and they wait for a turn of their own.
     pub fn steer(&mut self, text: &str) -> bool {
-        if !self.running || self.process.is_none() || self.parser.stop_requested {
+        // A turn whose end is read but not yet taken is over: words sent now would start a turn of the CLI's own,
+        // whose answer nobody waits for. Refused, they wait for the next turn instead.
+        let ended = self.queue.iter().any(|e| matches!(e, Event::Ended(_)));
+        if !self.running || ended || self.process.is_none() || self.parser.stop_requested {
             return false;
         }
         let id = uuid::Uuid::new_v4().to_string();

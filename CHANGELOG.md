@@ -17,6 +17,8 @@ start.
   write outside it without a card.
 - A line an agent writes is kept to 64 MiB and the rest of it passed over, for Claude, Codex and the ACP agents
   alike. An agent that wrote without ever ending a line filled the server's memory.
+- Words written to a Claude bot just as its turn ended wait for the next turn. They were sent into the turn after
+  its end was read, where the CLI answered them in a turn of its own that nobody showed, so they went unanswered.
 
 ## 0.22.0 — 2026-12-12
 
