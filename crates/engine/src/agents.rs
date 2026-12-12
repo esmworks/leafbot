@@ -240,6 +240,8 @@ pub struct Agent {
     /// The turn's text while the process gets ready for it.
     waiting: Option<String>,
     stream: Stream,
+    /// The turn's tool calls, which a permission request may name by id alone.
+    calls: acp::Calls,
     spend: Spend,
     caps: Caps,
     /// The session's options as the agent last listed them: its model, its thinking level.
@@ -270,6 +272,7 @@ impl Agent {
             stop_requested: false,
             waiting: None,
             stream: Stream::default(),
+            calls: acp::Calls::default(),
             spend: Spend::default(),
             caps: Caps::default(),
             options: vec![],
@@ -299,6 +302,7 @@ impl Agent {
         anyhow::ensure!(!self.running, "a turn is already running");
         self.stop_requested = false;
         self.stream.reset();
+        self.calls.clear();
         self.forget_exited();
         if self.link.is_none() {
             self.link = Some(self.spawn()?);
@@ -383,6 +387,7 @@ impl Agent {
                         self.queue.push_back(Event::Spent(Usage { models: vec![m] }));
                     }
                 } else if matches!(self.phase, Phase::Ready { prompt: Some(_) }) {
+                    self.calls.update(u);
                     self.stream.update(u, &mut self.queue);
                 }
             }
@@ -395,6 +400,7 @@ impl Agent {
     /// A request of the agent's. A permission request is decided here; nothing else is implemented.
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
         let reply = if method == "session/request_permission" {
+            let params = &self.calls.complete(params);
             // Inside the folders, and not a command no access lets run (one that names no path, `sh -c "rm -rf /"`, is
             // not caught by the folders alone).
             let never = acp::permission_request(params).command.as_deref().is_some_and(crate::safety::catastrophic);
@@ -977,6 +983,27 @@ mod tests {
         assert!(inside(&work, &work, "sub/../notes.txt"));
         assert!(inside(&work, &work, "new/deeper/file.txt"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_permission_that_names_its_call_by_id_alone_is_judged_by_what_the_call_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("bot");
+        std::fs::create_dir_all(&work).unwrap();
+        let mut calls = acp::Calls::default();
+        calls.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "c1", "kind": "edit", "title": "Write", "locations": [{ "path": "/etc/hosts" }] }));
+        calls.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "c2", "kind": "edit", "rawInput": { "filePath": "notes.md" } }));
+        calls.update(&json!({ "sessionUpdate": "agent_message_chunk", "toolCallId": "c3", "locations": [{ "path": "/etc/x" }] }));
+        let bare = |id: &str| json!({ "toolCall": { "toolCallId": id, "title": "Write" }, "options": [] });
+        assert!(allowed(&work, &[], &bare("c1")), "alone, the request names no path");
+        assert!(!allowed(&work, &[], &calls.complete(&bare("c1"))), "the call it names writes outside the folder");
+        assert!(allowed(&work, &[], &calls.complete(&bare("c2"))));
+        assert!(allowed(&work, &[], &calls.complete(&bare("c3"))), "only tool call updates are kept");
+        let own = json!({ "toolCall": { "toolCallId": "c1", "locations": [{ "path": "notes.md" }] } });
+        assert_eq!(calls.complete(&own)["toolCall"]["locations"], json!([{ "path": "notes.md" }]), "the request's own fields come first");
+        assert_eq!(calls.complete(&own)["toolCall"]["kind"], "edit");
+        calls.clear();
+        assert!(allowed(&work, &[], &calls.complete(&bare("c1"))));
     }
 
     #[cfg(unix)]

@@ -285,6 +285,47 @@ pub fn permission_answer(id: Value, option: Option<String>) -> Value {
     }
 }
 
+/// The tool calls of a turn as the agent has described them so far. A permission request is a tool call update and
+/// may name its call by id alone, with the kind, input and paths given only in the `tool_call` before it; read alone,
+/// it names no path, which would pass as a step inside the working folder.
+#[derive(Default)]
+pub struct Calls(std::collections::HashMap<String, serde_json::Map<String, Value>>);
+
+impl Calls {
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Keeps what a `tool_call` or `tool_call_update` says about its call; a later field replaces an earlier one.
+    pub fn update(&mut self, u: &Value) {
+        if !matches!(u["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) {
+            return;
+        }
+        let Some(id) = u["toolCallId"].as_str() else { return };
+        let call = self.0.entry(id.to_owned()).or_default();
+        for (k, v) in u.as_object().into_iter().flatten().filter(|(k, v)| *k != "sessionUpdate" && !v.is_null()) {
+            call.insert(k.clone(), v.clone());
+        }
+    }
+
+    /// The permission request with its tool call completed from what the agent said of that call before; what the
+    /// request itself says comes first.
+    pub fn complete(&self, params: &Value) -> Value {
+        let mut params = params.clone();
+        let Some(known) = params.pointer("/toolCall/toolCallId").and_then(Value::as_str).and_then(|id| self.0.get(id)) else {
+            return params;
+        };
+        let mut call = known.clone();
+        for (k, v) in params.get("toolCall").and_then(Value::as_object).into_iter().flatten().filter(|(_, v)| !v.is_null()) {
+            call.insert(k.clone(), v.clone());
+        }
+        if let Some(p) = params.as_object_mut() {
+            p.insert("toolCall".into(), Value::Object(call));
+        }
+        params
+    }
+}
+
 /// What a turn has written so far, which decides whether the next text starts a paragraph.
 #[derive(Default)]
 pub struct Stream {

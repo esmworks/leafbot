@@ -12,6 +12,9 @@ start.
 - On the desktop, a file a bot sent that would run a program when opened (a script, an installer, a disk image, a
   file that points at another program) is shown in its folder instead of opened, with a note why. The app writes
   such files itself, so the system ran them at once with no warning.
+- An ACP agent's permission request that names its tool call by id alone is judged with what the agent said of that
+  call before: its kind, input and paths. Read alone it named no path, so a bot kept to its folder could be let
+  write outside it without a card.
 
 ## 0.22.0 — 2026-12-12
 
