@@ -302,6 +302,46 @@ public final class Feed {
         task = nil
     }
 
+    /// Opens the socket anew at once, for an app back on the screen: one left from before the phone slept may be
+    /// cut without having closed, and would otherwise be found out only by the next missed pong.
+    public func wake() {
+        guard task != nil else { return }
+        stop()
+        start()
+    }
+
+    /// How often the feed asks the server for a pong, and how long the answer may take before the socket is taken
+    /// for cut. URLSession answers the server's own pings without telling the feed, so silence alone says nothing.
+    static let pingEvery: Duration = .seconds(20)
+    static let pongWithin: Duration = .seconds(10)
+
+    /// Pings `ws` while it is open and cuts it when a pong does not come in time, so `receive` fails and the feed
+    /// opens a new one.
+    private func keepAlive(_ ws: URLSessionWebSocketTask) -> Task<Void, Never> {
+        Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Feed.pingEvery)
+                if Task.isCancelled { return }
+                if await !Feed.pinged(ws, within: Feed.pongWithin) {
+                    ws.cancel(with: .goingAway, reason: nil)
+                    return
+                }
+            }
+        }
+    }
+
+    /// Whether `ws` answered a ping within `within`.
+    nonisolated static func pinged(_ ws: URLSessionWebSocketTask, within: Duration) async -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let once = Once(continuation)
+            ws.sendPing { error in once.resume(error == nil) }
+            Task {
+                try? await Task.sleep(for: within)
+                once.resume(false)
+            }
+        }
+    }
+
     func run() async {
         var wait = 0.5
         while !Task.isCancelled {
@@ -318,6 +358,8 @@ public final class Feed {
             req.setValue("Bearer \(endpoint.key)", forHTTPHeaderField: "Authorization")
             let ws = URLSession.shared.webSocketTask(with: req)
             ws.resume()
+            let alive = keepAlive(ws)
+            defer { alive.cancel() }
             do {
                 let sub = ClientMsg.subscribe(ClientMsgSubscribe(since: store.lastRev))
                 try await ws.send(.string(String(decoding: try JSONEncoder().encode(sub), as: UTF8.self)))
@@ -374,4 +416,22 @@ private struct Reaction: Encodable {
 
 private struct Pin: Encodable {
     let message: String?
+}
+
+/// Resumes a continuation once, whichever of its callers comes first.
+final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    init(_ continuation: CheckedContinuation<Bool, Never>) {
+        self.continuation = continuation
+    }
+
+    func resume(_ value: Bool) {
+        lock.lock()
+        let waiting = continuation
+        continuation = nil
+        lock.unlock()
+        waiting?.resume(returning: value)
+    }
 }

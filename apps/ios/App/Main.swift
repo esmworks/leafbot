@@ -97,7 +97,10 @@ struct MainView: View {
         .onChange(of: store.skillSuggestionsChanges) { Task { await refreshSuggestions() } }
         // What the phone keeps of the server is written when the app leaves the screen, the moment it may be ended.
         .onChange(of: scenePhase) {
-            if scenePhase != .active { keep() } else if reached { Task { await Shares.send(server: server, api: api) } }
+            if scenePhase != .active { keep() } else {
+                connection?.wake()
+                if reached { Task { await Shares.send(server: server, api: api) } }
+            }
         }
         // Also once the feed has caught up and whenever a bot changes: an app ended without leaving the screen first
         // (stopped from Xcode, or by a crash) otherwise opened next time on the bots as they were long before, their

@@ -11,6 +11,9 @@ start.
 
 - On the desktop, words dictated, or a waiting message taken back to edit, go to the draft of the chat they were
   meant for when the person has moved to another chat meanwhile. They went into the open chat's draft, or were lost.
+- The live feed notices a connection that was cut without closing (a computer or phone that slept, a changed
+  network): the desktop app opens it again after a minute with nothing from the server, and the iPhone app after a
+  missed pong and whenever it comes back on the screen. Both showed as connected while nothing arrived.
 
 ## 0.24.0 — 2026-12-12
 
