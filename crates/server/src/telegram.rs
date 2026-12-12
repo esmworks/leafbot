@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::task::AbortHandle;
 
-/// Telegram's Bot API; `LEAFBOT_TELEGRAM_API` names another (a local Bot API server).
+/// Telegram's Bot API; `OPENRUSTBOT_TELEGRAM_API` names another (a local Bot API server).
 pub const API: &str = "https://api.telegram.org";
 /// How long a pairing link stays valid.
 const PAIR_FOR_MS: i64 = 15 * 60 * 1000;
@@ -64,7 +64,7 @@ impl Telegram {
         if let Some(base) = self.api.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
             return base;
         }
-        std::env::var("LEAFBOT_TELEGRAM_API").map(|b| b.trim_end_matches('/').to_owned()).unwrap_or_else(|_| API.to_owned())
+        std::env::var("OPENRUSTBOT_TELEGRAM_API").map(|b| b.trim_end_matches('/').to_owned()).unwrap_or_else(|_| API.to_owned())
     }
 
     fn stop_typing(&self, chat: &str) {
@@ -152,7 +152,7 @@ impl Client {
             .json(&self.place(method, body))
             .send()
             .await
-            .map_err(|e| CallError::Other(e.without_url().to_string()))?;
+            .map_err(|e| CallError::Other(crate::outbound::why(e)))?;
         answer(response).await
     }
 
@@ -171,7 +171,7 @@ impl Client {
             .multipart(form)
             .send()
             .await
-            .map_err(|e| CallError::Other(e.without_url().to_string()))?;
+            .map_err(|e| CallError::Other(crate::outbound::why(e)))?;
         answer(response).await
     }
 
@@ -348,8 +348,14 @@ fn addressed(m: &Value, text: &str, username: &str) -> Option<String> {
             if text.get(at..at + handle.len()).is_some_and(|h| h.eq_ignore_ascii_case(&handle))
                 && !text[at + handle.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_') =>
         {
-            let rest = format!("{}{}", &text[..at], &text[at + handle.len()..]);
-            Some(rest.split_whitespace().collect::<Vec<_>>().join(" "))
+            // Only the line the name stood on closes up; the message's other lines keep their breaks.
+            let (before, after) = (&text[..at], &text[at + handle.len()..]);
+            let start = before.rfind('\n').map_or(0, |i| i + 1);
+            let end = after.find('\n').map_or(after.len(), |i| i);
+            let line = format!("{}{}", &before[start..], &after[..end]);
+            let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            let rest = format!("{}{line}{}", &before[..start], &after[end..]);
+            Some(rest.trim_matches('\n').trim().to_owned())
         }
         _ if answers => Some(text.to_owned()),
         _ => None,
@@ -827,6 +833,10 @@ async fn on_event(app: &App, msg: &ServerMsg) {
                 let Some((question, detail, rows)) = buttons(card) else { return };
                 let mut words = Text::with(Key::TelegramCardChoose, [("bot", bot), ("question", question)]).render(link.locale());
                 if let Some(detail) = detail {
+                    // One Telegram message holds the card: a long command is cut here saying so, not where the
+                    // message ends, which would hide that it goes on.
+                    let room = CHUNK.saturating_sub(words.chars().count() + 120).max(200);
+                    let detail = crate::approvals::cut_told(&detail, room, link.locale());
                     words = format!("{words}\n\n```\n{detail}\n```");
                 }
                 let client = place.client(app, &link);
@@ -933,15 +943,7 @@ async fn deliver_answer(app: &App, link: &Link, place: &places::Place, m: &ChatM
     if m.created_at <= place.delivered_at {
         return true;
     }
-    let words: Vec<&str> = m
-        .parts
-        .iter()
-        .filter_map(|p| match p {
-            Part::Text { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    let mut text = words.join("\n\n").trim().to_owned();
+    let mut text = crate::chatapp_out::answer_words(&m.parts);
     if m.status == MessageStatus::Failed {
         let why = Text::with(Key::TelegramFailed, [("why", m.error.clone().unwrap_or_default())]).render(link.locale());
         text = if text.is_empty() { why } else { format!("{text}\n\n{why}") };
@@ -1028,12 +1030,12 @@ mod tests {
 
     #[test]
     fn commands_are_told_from_words() {
-        assert_eq!(command("/start abc", "start", "leafbot"), Some("abc"));
-        assert_eq!(command("/start", "start", "leafbot"), Some(""));
-        assert_eq!(command("/new@leafbot", "new", "leafbot"), Some(""));
-        assert_eq!(command("/new@otherbot", "new", "leafbot"), None);
-        assert_eq!(command("/newer", "new", "leafbot"), None);
-        assert_eq!(command("start", "start", "leafbot"), None);
+        assert_eq!(command("/start abc", "start", "openrustbot"), Some("abc"));
+        assert_eq!(command("/start", "start", "openrustbot"), Some(""));
+        assert_eq!(command("/new@openrustbot", "new", "openrustbot"), Some(""));
+        assert_eq!(command("/new@otherbot", "new", "openrustbot"), None);
+        assert_eq!(command("/newer", "new", "openrustbot"), None);
+        assert_eq!(command("start", "start", "openrustbot"), None);
     }
 
     #[test]
@@ -1041,6 +1043,8 @@ mod tests {
         let plain = json!({});
         assert_eq!(addressed(&plain, "@Leaf_Bot what time is it", "leaf_bot").as_deref(), Some("what time is it"));
         assert_eq!(addressed(&plain, "hey @leaf_bot, look", "leaf_bot").as_deref(), Some("hey , look"));
+        assert_eq!(addressed(&plain, "@leaf_bot\nfirst line\n\n  - second", "leaf_bot").as_deref(), Some("first line\n\n  - second"), "the other lines keep their breaks");
+        assert_eq!(addressed(&plain, "list:\n@leaf_bot  add  milk\nthanks", "leaf_bot").as_deref(), Some("list:\nadd milk\nthanks"));
         assert_eq!(addressed(&plain, "/new@leaf_bot", "leaf_bot").as_deref(), Some("/new@leaf_bot"));
         assert_eq!(addressed(&plain, "lunch?", "leaf_bot"), None);
         assert_eq!(addressed(&plain, "@leaf_botter hi", "leaf_bot"), None, "another bot whose name begins the same");

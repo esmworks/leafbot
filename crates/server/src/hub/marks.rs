@@ -8,7 +8,7 @@ impl Hub {
     /// A line from the server in `chat` that tells of `event`.
     pub async fn add_mark(&self, chat: &str, text: &str, event: protocol::ChatEvent) -> anyhow::Result<ChatMessage> {
         let mut inner = self.inner.lock().await;
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::System,
@@ -22,7 +22,7 @@ impl Hub {
             reply_to: None,
             event: Some(event),
         };
-        self.commit_message(&mut inner, &message).await?;
+        self.commit_message(&mut inner, &mut message).await?;
         Ok(message)
     }
 
@@ -45,7 +45,7 @@ impl Hub {
         if let Some(id) = existing {
             return load_message(&mut inner.conn, &id).await;
         }
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::Person { id: person.id.clone(), name: person.name.clone() },
@@ -59,7 +59,7 @@ impl Hub {
             reply_to: None,
             event: Some(event),
         };
-        self.commit_message(&mut inner, &message).await?;
+        self.commit_message(&mut inner, &mut message).await?;
         Ok(message)
     }
 }

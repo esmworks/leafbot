@@ -1,4 +1,4 @@
-# Leaf Bot icon
+# OpenRustBot icon
 
 - `icon.icon/` macOS Icon Composer file (desktop); `AppIcon.icon/` the same for iOS (`squares: shared`)
 - `icon.png` 512 desktop, `icon-1024.png` iOS/App Store, `logo.png` 256
@@ -12,4 +12,5 @@
 - `android-icon-monochrome.png` is colourless and copied as it was; the tray icons' circle and eyes are measured
   from it
 
-Background fill: #2B533D. Bot mid-tone: #4DA573.
+Background fill: #3D4553 (slate). Bot mid-tone: #A54725 (rust). The rust bot on a slate ground keeps the icon apart
+from the earlier Leaf Bot app, which used the same shape in green, and the rust ties it to the name.

@@ -20,11 +20,11 @@ use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
 
 /// The environment variable naming the program to run.
-pub const ENV: &str = "LEAFBOT_CHROMIUM";
+pub const ENV: &str = "OPENRUSTBOT_CHROMIUM";
 /// Set to `false` where the browser's own sandbox cannot run and something else is the boundary, as the container
 /// is in the Docker image: Docker's default limits refuse the user namespaces Chromium's sandbox makes, and its
 /// `/dev/shm` is too small for it.
-pub const SANDBOX_ENV: &str = "LEAFBOT_BROWSER_SANDBOX";
+pub const SANDBOX_ENV: &str = "OPENRUSTBOT_BROWSER_SANDBOX";
 /// A browser nobody used for this long is closed.
 pub const IDLE: Duration = Duration::from_secs(10 * 60);
 /// One DevTools call, and the wait for the browser to say where it listens.
@@ -60,7 +60,7 @@ pub enum Unavailable {
     NotFound,
     /// The only candidate is inside a macOS `.app`, which would put an icon in the Dock.
     InsideApp(PathBuf),
-    /// `LEAFBOT_CHROMIUM` names a path that is not a file.
+    /// `OPENRUSTBOT_CHROMIUM` names a path that is not a file.
     Missing(PathBuf),
 }
 
@@ -76,7 +76,7 @@ impl Unavailable {
 
 const NAMES: [&str; 5] = ["chrome-headless-shell", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable"];
 
-/// The program to run: the one `LEAFBOT_CHROMIUM` names, else the first usual name on `PATH`, else the
+/// The program to run: the one `OPENRUSTBOT_CHROMIUM` names, else the first usual name on `PATH`, else the
 /// headless shell a Playwright install keeps in the user's cache. Nothing is downloaded.
 pub fn find_binary() -> Result<PathBuf, Unavailable> {
     find_in(std::env::var_os(ENV).filter(|v| !v.is_empty()), std::env::var_os("PATH"), engine::platform::home())
@@ -294,6 +294,8 @@ impl Session {
     /// front, and what it keeps goes to the computer's Downloads folder.
     async fn prepare(&mut self) -> anyhow::Result<()> {
         self.call("Page.enable", json!({})).await?;
+        // Told when the tab's page crashes, which otherwise shows only as calls left unanswered.
+        let _ = self.call("Inspector.enable", json!({})).await;
         crate::browser_frames::watch(self, None).await;
         if self.desktop() {
             let _ = self.call("Page.bringToFront", json!({})).await;
@@ -351,6 +353,10 @@ impl Session {
         }
         if event["method"] == "Page.loadEventFired" {
             self.loaded = true;
+        }
+        // The tab's page crashed: nothing more is answered in it, so the session is given up at once.
+        if event["method"] == "Inspector.targetCrashed" && event.get("sessionId").is_none() {
+            self.broken = true;
         }
         // A drag the page began while drags are caught (`browser_drag`): what it carries, to drop it.
         if event["method"] == "Input.dragIntercepted" {
@@ -459,6 +465,11 @@ impl Session {
 
     /// [`Session::call`] in the session of a frame the browser runs apart; none is the tab's own.
     pub(crate) async fn call_in(&mut self, session: Option<&str>, method: &str, params: Value) -> anyhow::Result<Value> {
+        // A session that stopped working since the last call (its page crashed, or the browser stopped answering)
+        // answers nothing more.
+        if self.broken {
+            bail!("The browser stopped working.");
+        }
         self.next_id += 1;
         let id = self.next_id;
         let mut msg = json!({ "id": id, "method": method, "params": params });
@@ -483,6 +494,7 @@ impl Session {
                     }
                     return Ok(v.get("result").cloned().unwrap_or(Value::Null));
                 }
+                Some(_) if self.broken => bail!("The page crashed in the browser while {method} ran."),
                 Some(_) => {}
             }
         }
@@ -655,8 +667,13 @@ fn running_as_root() -> bool {
     std::process::Command::new("id").arg("-u").output().map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0").unwrap_or(false)
 }
 
+/// Whether a browser started here keeps its own sandbox (see [`sandboxed`]).
+pub(crate) fn keeps_sandbox() -> bool {
+    sandboxed(running_as_root(), std::env::var(SANDBOX_ENV).ok().as_deref())
+}
+
 /// Whether the browser keeps its own sandbox: not as root, where Chromium refuses to start with it, and not where
-/// `LEAFBOT_BROWSER_SANDBOX` turns it off.
+/// `OPENRUSTBOT_BROWSER_SANDBOX` turns it off.
 fn sandboxed(root: bool, setting: Option<&str>) -> bool {
     !root && !setting.is_some_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no" | "off"))
 }

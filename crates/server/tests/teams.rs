@@ -183,7 +183,7 @@ fn message(service: &str, id: &str, from: &str, conversation: &str, text: &str) 
         "type": "message", "id": id, "text": text, "serviceUrl": service, "channelId": "msteams",
         "from": { "id": format!("29:{from}"), "aadObjectId": from, "name": "Ada L" },
         "conversation": { "id": conversation, "conversationType": "personal", "tenantId": "t" },
-        "recipient": { "id": format!("28:{APP_ID}"), "name": "leafbot" },
+        "recipient": { "id": format!("28:{APP_ID}"), "name": "openrustbot" },
     })
 }
 
@@ -423,16 +423,16 @@ async fn a_mention_in_a_channel_is_answered_in_its_thread() {
         m["conversation"]["conversationType"] = json!("channel");
         m["channelData"] = json!({ "channel": { "name": "General" }, "team": { "id": "t1" } });
         if mentioned {
-            m["entities"] = json!([{ "type": "mention", "text": "<at>leafbot</at>", "mentioned": { "id": format!("28:{APP_ID}"), "name": "leafbot" } }]);
+            m["entities"] = json!([{ "type": "mention", "text": "<at>openrustbot</at>", "mentioned": { "id": format!("28:{APP_ID}"), "name": "openrustbot" } }]);
         }
         m
     };
 
     // The paired account's mention is answered in the thread, the bot told where it speaks; a stranger's mention and
     // a line without one are not read.
-    assert_eq!(call(&s, &bot, Some(&token), &in_channel("c1", "aad-x", "<at>leafbot</at> me first", true)).await, 200);
+    assert_eq!(call(&s, &bot, Some(&token), &in_channel("c1", "aad-x", "<at>openrustbot</at> me first", true)).await, 200);
     assert_eq!(call(&s, &bot, Some(&token), &in_channel("c2", ME, "no mention here", false)).await, 200);
-    assert_eq!(call(&s, &bot, Some(&token), &in_channel("c3", ME, "<at>leafbot</at> sum up the week", true)).await, 200);
+    assert_eq!(call(&s, &bot, Some(&token), &in_channel("c3", ME, "<at>openrustbot</at> sum up the week", true)).await, 200);
     until_said(&fake, thread, "sum up the week").await;
     let answer = said(&fake, thread).into_iter().find(|w| w.starts_with("You wrote")).unwrap();
     assert!(answer.contains("General on Teams") && !answer.contains("<at>"), "{answer}");
@@ -475,8 +475,8 @@ async fn a_message_in_a_watched_teams_channel_starts_one_run() {
     // One that passes, in a thread of the channel; the same delivered again; another channel's; one without the word;
     // a bot's.
     for m in [
-        line("t1", &format!("{watched};messageid=900"), "Yeni <at>leafbot</at> sipariş geldi"),
-        line("t1", &format!("{watched};messageid=900"), "Yeni <at>leafbot</at> sipariş geldi"),
+        line("t1", &format!("{watched};messageid=900"), "Yeni <at>openrustbot</at> sipariş geldi"),
+        line("t1", &format!("{watched};messageid=900"), "Yeni <at>openrustbot</at> sipariş geldi"),
         line("t2", "19:other@thread.tacv2", "sipariş başka kanalda"),
         line("t3", watched, "merhaba"),
         from_bot,
@@ -497,6 +497,6 @@ async fn a_message_in_a_watched_teams_channel_starts_one_run() {
     }
     assert_eq!(runs, 1);
     let given: String = sqlx::query_scalar("SELECT given FROM routine_runs WHERE routine = ?").bind(&routine.id).fetch_one(&s.app.hub.read).await.unwrap();
-    assert!(given.contains("Yeni leafbot sipariş geldi") && given.contains("Ada L") && given.contains(watched), "{given}");
+    assert!(given.contains("Yeni openrustbot sipariş geldi") && given.contains("Ada L") && given.contains(watched), "{given}");
     s.shutdown().await;
 }

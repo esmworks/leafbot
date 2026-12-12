@@ -39004,91 +39004,91 @@
         }
       }
     },
-    "Write the server's address and the owner's access key. On the server, `leafbot access-key` shows the key; it is also in the access-key file in the server's data folder." : {
+    "Write the server's address and the owner's access key. On the server, `openrustbot access-key` shows the key; it is also in the access-key file in the server's data folder." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "اكتب عنوان الخادم ومفتاح وصول المالك. على الخادم، يعرض الأمر `leafbot access-key` المفتاح؛ وهو موجود أيضًا في ملف access-key داخل مجلد بيانات الخادم."
+            "value" : "اكتب عنوان الخادم ومفتاح وصول المالك. على الخادم، يعرض الأمر `openrustbot access-key` المفتاح؛ وهو موجود أيضًا في ملف access-key داخل مجلد بيانات الخادم."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gib die Adresse des Servers und den Zugangsschlüssel des Eigentümers ein. Auf dem Server zeigt `leafbot access-key` den Schlüssel; er steht auch in der Datei access-key im Datenordner des Servers."
+            "value" : "Gib die Adresse des Servers und den Zugangsschlüssel des Eigentümers ein. Auf dem Server zeigt `openrustbot access-key` den Schlüssel; er steht auch in der Datei access-key im Datenordner des Servers."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escribe la dirección del servidor y la clave de acceso del propietario. En el servidor, `leafbot access-key` muestra la clave; también está en el archivo access-key de la carpeta de datos del servidor."
+            "value" : "Escribe la dirección del servidor y la clave de acceso del propietario. En el servidor, `openrustbot access-key` muestra la clave; también está en el archivo access-key de la carpeta de datos del servidor."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saisissez l’adresse du serveur et la clé d’accès du propriétaire. Sur le serveur, `leafbot access-key` affiche la clé ; elle se trouve aussi dans le fichier access-key du dossier de données du serveur."
+            "value" : "Saisissez l’adresse du serveur et la clé d’accès du propriétaire. Sur le serveur, `openrustbot access-key` affiche la clé ; elle se trouve aussi dans le fichier access-key du dossier de données du serveur."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "सर्वर का पता और मालिक की एक्सेस कुंजी लिखें। सर्वर पर `leafbot access-key` कुंजी दिखाता है; यह सर्वर के डेटा फ़ोल्डर की access-key फ़ाइल में भी है।"
+            "value" : "सर्वर का पता और मालिक की एक्सेस कुंजी लिखें। सर्वर पर `openrustbot access-key` कुंजी दिखाता है; यह सर्वर के डेटा फ़ोल्डर की access-key फ़ाइल में भी है।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tulis alamat server dan kunci akses pemilik. Di server, `leafbot access-key` menampilkan kuncinya; kunci itu juga ada di file access-key dalam folder data server."
+            "value" : "Tulis alamat server dan kunci akses pemilik. Di server, `openrustbot access-key` menampilkan kuncinya; kunci itu juga ada di file access-key dalam folder data server."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scrivi l’indirizzo del server e la chiave di accesso del proprietario. Sul server, `leafbot access-key` mostra la chiave; si trova anche nel file access-key nella cartella dei dati del server."
+            "value" : "Scrivi l’indirizzo del server e la chiave di accesso del proprietario. Sul server, `openrustbot access-key` mostra la chiave; si trova anche nel file access-key nella cartella dei dati del server."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wpisz adres serwera i klucz dostępu właściciela. Na serwerze polecenie `leafbot access-key` pokazuje klucz; jest on też w pliku access-key w folderze danych serwera."
+            "value" : "Wpisz adres serwera i klucz dostępu właściciela. Na serwerze polecenie `openrustbot access-key` pokazuje klucz; jest on też w pliku access-key w folderze danych serwera."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escreva o endereço do servidor e a chave de acesso do proprietário. No servidor, `leafbot access-key` mostra a chave; ela também está no arquivo access-key da pasta de dados do servidor."
+            "value" : "Escreva o endereço do servidor e a chave de acesso do proprietário. No servidor, `openrustbot access-key` mostra a chave; ela também está no arquivo access-key da pasta de dados do servidor."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Введите адрес сервера и ключ доступа владельца. На сервере `leafbot access-key` показывает ключ; он также лежит в файле access-key в папке данных сервера."
+            "value" : "Введите адрес сервера и ключ доступа владельца. На сервере `openrustbot access-key` показывает ключ; он также лежит в файле access-key в папке данных сервера."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sunucunun adresini ve sahibinin erişim anahtarını yazın. Sunucuda `leafbot access-key` anahtarı gösterir; anahtar sunucunun veri klasöründeki access-key dosyasında da bulunur."
+            "value" : "Sunucunun adresini ve sahibinin erişim anahtarını yazın. Sunucuda `openrustbot access-key` anahtarı gösterir; anahtar sunucunun veri klasöründeki access-key dosyasında da bulunur."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Введіть адресу сервера та ключ доступу власника. На сервері `leafbot access-key` показує ключ; він також є у файлі access-key у теці даних сервера."
+            "value" : "Введіть адресу сервера та ключ доступу власника. На сервері `openrustbot access-key` показує ключ; він також є у файлі access-key у теці даних сервера."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nhập địa chỉ máy chủ và khóa truy cập của chủ sở hữu. Trên máy chủ, `leafbot access-key` hiển thị khóa; khóa cũng nằm trong tệp access-key ở thư mục dữ liệu của máy chủ."
+            "value" : "Nhập địa chỉ máy chủ và khóa truy cập của chủ sở hữu. Trên máy chủ, `openrustbot access-key` hiển thị khóa; khóa cũng nằm trong tệp access-key ở thư mục dữ liệu của máy chủ."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "填写服务器地址和所有者的访问密钥。在服务器上运行 `leafbot access-key` 可显示密钥；它也位于服务器数据文件夹中的 access-key 文件里。"
+            "value" : "填写服务器地址和所有者的访问密钥。在服务器上运行 `openrustbot access-key` 可显示密钥；它也位于服务器数据文件夹中的 access-key 文件里。"
           }
         }
       }
@@ -65404,91 +65404,91 @@
         }
       }
     },
-    "Leaf Bot may not use the microphone. Allow it in Settings to send voice notes." : {
+    "OpenRustBot may not use the microphone. Allow it in Settings to send voice notes." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا يُسمح لـ Leaf Bot باستخدام الميكروفون. اسمح بذلك في الإعدادات لإرسال ملاحظات صوتية."
+            "value" : "لا يُسمح لـ OpenRustBot باستخدام الميكروفون. اسمح بذلك في الإعدادات لإرسال ملاحظات صوتية."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot darf das Mikrofon nicht verwenden. Erlaube es in den Einstellungen, um Sprachnotizen zu senden."
+            "value" : "OpenRustBot darf das Mikrofon nicht verwenden. Erlaube es in den Einstellungen, um Sprachnotizen zu senden."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot no puede usar el micrófono. Permítelo en Ajustes para enviar notas de voz."
+            "value" : "OpenRustBot no puede usar el micrófono. Permítelo en Ajustes para enviar notas de voz."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot n’a pas accès au micro. Autorisez-le dans Réglages pour envoyer des notes vocales."
+            "value" : "OpenRustBot n’a pas accès au micro. Autorisez-le dans Réglages pour envoyer des notes vocales."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot माइक्रोफ़ोन का उपयोग नहीं कर सकता। वॉइस नोट भेजने के लिए सेटिंग्स में इसकी अनुमति दें।"
+            "value" : "OpenRustBot माइक्रोफ़ोन का उपयोग नहीं कर सकता। वॉइस नोट भेजने के लिए सेटिंग्स में इसकी अनुमति दें।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot tidak boleh memakai mikrofon. Izinkan di Pengaturan untuk mengirim catatan suara."
+            "value" : "OpenRustBot tidak boleh memakai mikrofon. Izinkan di Pengaturan untuk mengirim catatan suara."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot non può usare il microfono. Consentilo in Impostazioni per inviare note vocali."
+            "value" : "OpenRustBot non può usare il microfono. Consentilo in Impostazioni per inviare note vocali."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot nie może używać mikrofonu. Zezwól na to w Ustawieniach, aby wysyłać notatki głosowe."
+            "value" : "OpenRustBot nie może używać mikrofonu. Zezwól na to w Ustawieniach, aby wysyłać notatki głosowe."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Leaf Bot não pode usar o microfone. Permita nos Ajustes para enviar notas de voz."
+            "value" : "O OpenRustBot não pode usar o microfone. Permita nos Ajustes para enviar notas de voz."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot не может использовать микрофон. Разрешите это в Настройках, чтобы отправлять голосовые заметки."
+            "value" : "OpenRustBot не может использовать микрофон. Разрешите это в Настройках, чтобы отправлять голосовые заметки."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot mikrofonu kullanamıyor. Sesli not göndermek için Ayarlar'dan izin verin."
+            "value" : "OpenRustBot mikrofonu kullanamıyor. Sesli not göndermek için Ayarlar'dan izin verin."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot не може використовувати мікрофон. Дозвольте це в Параметрах, щоб надсилати голосові нотатки."
+            "value" : "OpenRustBot не може використовувати мікрофон. Дозвольте це в Параметрах, щоб надсилати голосові нотатки."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot không được dùng micrô. Hãy cho phép trong Cài đặt để gửi ghi chú thoại."
+            "value" : "OpenRustBot không được dùng micrô. Hãy cho phép trong Cài đặt để gửi ghi chú thoại."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot 无法使用麦克风。请在“设置”中允许，以发送语音消息。"
+            "value" : "OpenRustBot 无法使用麦克风。请在“设置”中允许，以发送语音消息。"
           }
         }
       }
@@ -66027,91 +66027,91 @@
         }
       }
     },
-    "Unlock Leaf Bot" : {
+    "Unlock OpenRustBot" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فتح قفل Leaf Bot"
+            "value" : "فتح قفل OpenRustBot"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot entsperren"
+            "value" : "OpenRustBot entsperren"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquear Leaf Bot"
+            "value" : "Desbloquear OpenRustBot"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Déverrouiller Leaf Bot"
+            "value" : "Déverrouiller OpenRustBot"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot अनलॉक करें"
+            "value" : "OpenRustBot अनलॉक करें"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buka kunci Leaf Bot"
+            "value" : "Buka kunci OpenRustBot"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sblocca Leaf Bot"
+            "value" : "Sblocca OpenRustBot"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Odblokuj Leaf Bot"
+            "value" : "Odblokuj OpenRustBot"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquear o Leaf Bot"
+            "value" : "Desbloquear o OpenRustBot"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Разблокировать Leaf Bot"
+            "value" : "Разблокировать OpenRustBot"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot'un kilidini aç"
+            "value" : "OpenRustBot'un kilidini aç"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Розблокувати Leaf Bot"
+            "value" : "Розблокувати OpenRustBot"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mở khóa Leaf Bot"
+            "value" : "Mở khóa OpenRustBot"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "解锁 Leaf Bot"
+            "value" : "解锁 OpenRustBot"
           }
         }
       }
@@ -66294,91 +66294,91 @@
         }
       }
     },
-    "Leaf Bot asks for %@ each time it comes back to the screen." : {
+    "OpenRustBot asks for %@ each time it comes back to the screen." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يطلب Leaf Bot ‏%@ في كل مرة يعود فيها إلى الشاشة."
+            "value" : "يطلب OpenRustBot ‏%@ في كل مرة يعود فيها إلى الشاشة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot fragt jedes Mal nach %@, wenn es wieder auf den Bildschirm kommt."
+            "value" : "OpenRustBot fragt jedes Mal nach %@, wenn es wieder auf den Bildschirm kommt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot pide %@ cada vez que vuelve a la pantalla."
+            "value" : "OpenRustBot pide %@ cada vez que vuelve a la pantalla."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot demande %@ chaque fois qu’il revient à l’écran."
+            "value" : "OpenRustBot demande %@ chaque fois qu’il revient à l’écran."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot हर बार स्क्रीन पर लौटने पर %@ माँगता है।"
+            "value" : "OpenRustBot हर बार स्क्रीन पर लौटने पर %@ माँगता है।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot meminta %@ setiap kali kembali ke layar."
+            "value" : "OpenRustBot meminta %@ setiap kali kembali ke layar."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot chiede %@ ogni volta che torna sullo schermo."
+            "value" : "OpenRustBot chiede %@ ogni volta che torna sullo schermo."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot prosi o %@ za każdym razem, gdy wraca na ekran."
+            "value" : "OpenRustBot prosi o %@ za każdym razem, gdy wraca na ekran."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Leaf Bot pede %@ sempre que volta à tela."
+            "value" : "O OpenRustBot pede %@ sempre que volta à tela."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot запрашивает %@ каждый раз, когда возвращается на экран."
+            "value" : "OpenRustBot запрашивает %@ каждый раз, когда возвращается на экран."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot her ekrana dönüşünde %@ ister."
+            "value" : "OpenRustBot her ekrana dönüşünde %@ ister."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot запитує %@ щоразу, коли повертається на екран."
+            "value" : "OpenRustBot запитує %@ щоразу, коли повертається на екран."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot yêu cầu %@ mỗi lần quay lại màn hình."
+            "value" : "OpenRustBot yêu cầu %@ mỗi lần quay lại màn hình."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot 每次回到屏幕时都会要求 %@。"
+            "value" : "OpenRustBot 每次回到屏幕时都会要求 %@。"
           }
         }
       }

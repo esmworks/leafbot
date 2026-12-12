@@ -78,7 +78,7 @@ fn answer(fake: Shared, method: String, headers: HeaderMap, form: HashMap<String
         return Json(json!({ "ok": false, "error": "invalid_auth" }));
     }
     Json(match method.as_str() {
-        "auth.test" => json!({ "ok": true, "user_id": "U_BOT", "user": "leafbot", "team": "Acme", "team_id": "T1" }),
+        "auth.test" => json!({ "ok": true, "user_id": "U_BOT", "user": "openrustbot", "team": "Acme", "team_id": "T1" }),
         "apps.connections.open" => {
             f.sockets_opened += 1;
             json!({ "ok": true, "url": f.socket_url })
@@ -262,7 +262,7 @@ async fn the_paired_account_talks_to_the_bot_and_nobody_else_does() {
     assert_eq!(status, 200, "{body}");
     assert!(!body.contains("xoxb-") && !body.contains("xapp-"), "the tokens are never sent back: {body}");
     let l: ChatAppLink = serde_json::from_str(&body).unwrap();
-    assert_eq!((l.name.as_str(), l.paired.as_deref()), ("leafbot (Acme)", None));
+    assert_eq!((l.name.as_str(), l.paired.as_deref()), ("openrustbot (Acme)", None));
     let code = l.pair_code.unwrap();
     let stored: Vec<u8> = sqlx::query_scalar("SELECT token FROM chat_app_links WHERE bot = ?").bind(&bot).fetch_one(&s.app.hub.read).await.unwrap();
     assert!(!String::from_utf8_lossy(&stored).contains("xoxb-"), "the token is sealed at rest");

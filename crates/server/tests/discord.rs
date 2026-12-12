@@ -57,7 +57,7 @@ async fn me(State(fake): State<Shared>, headers: HeaderMap) -> impl IntoResponse
     if !authorized(&fake, &headers) {
         return (StatusCode::UNAUTHORIZED, Json(json!({ "message": "401: Unauthorized", "code": 0 })));
     }
-    (StatusCode::OK, Json(json!({ "id": "4242", "username": "leafbot" })))
+    (StatusCode::OK, Json(json!({ "id": "4242", "username": "openrustbot" })))
 }
 
 async fn gateway_bot(State(fake): State<Shared>, headers: HeaderMap) -> impl IntoResponse {
@@ -265,7 +265,7 @@ async fn the_paired_account_talks_to_the_bot_and_nobody_else_does() {
     assert_eq!(status, 200, "{body}");
     assert!(!body.contains("abcdefghij"), "the token is never sent back: {body}");
     let l: ChatAppLink = serde_json::from_str(&body).unwrap();
-    assert_eq!((l.name.as_str(), l.paired.as_deref()), ("leafbot", None));
+    assert_eq!((l.name.as_str(), l.paired.as_deref()), ("openrustbot", None));
     let code = l.pair_code.unwrap();
     let stored: Vec<u8> = sqlx::query_scalar("SELECT token FROM chat_app_links WHERE bot = ?").bind(&bot).fetch_one(&s.app.hub.read).await.unwrap();
     assert!(!String::from_utf8_lossy(&stored).contains("abcdefghij"), "the token is sealed at rest");
@@ -422,7 +422,7 @@ async fn a_mention_in_a_server_starts_a_chain_of_the_bots_own() {
     // A mention starts a chain: every post replies to the first message, the bot is told where it speaks, and the
     // file sent with it is taken.
     let mut first = in_server("600", ME, "<@4242> what is in this?");
-    first["d"]["mentions"] = json!([{ "id": "4242", "username": "leafbot" }]);
+    first["d"]["mentions"] = json!([{ "id": "4242", "username": "openrustbot" }]);
     first["d"]["attachments"] = json!([{ "id": "a1", "filename": "plan.txt", "content_type": "text/plain", "size": 21, "url": format!("{base}/cdn/plan.txt") }]);
     fake.lock().unwrap().queue.push_back(first);
     until_said(&fake, "5000", "what is in this?").await;

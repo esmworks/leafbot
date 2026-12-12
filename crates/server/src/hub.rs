@@ -84,7 +84,14 @@ impl Owners {
 struct Inner {
     conn: SqliteConnection,
     live: HashMap<String, Live>,
+    /// Turns that ended while their end could not be saved (a full disk), with the message each ended with and how
+    /// often saving it failed, oldest first: saved again later, so the chat stops showing the turn as running once
+    /// the database takes writes.
+    unsaved: Vec<(String, ChatMessage, u32)>,
 }
+
+/// How many times the end of a turn is tried before it is given up (a restart closes its turn).
+const UNSAVED_TRIES: u32 = 150;
 
 /// The turn a chat is running.
 struct Live {
@@ -196,7 +203,7 @@ fn bot_from(r: &sqlx::sqlite::SqliteRow, at: usize) -> protocol::Bot {
 impl Hub {
     pub fn new(conn: SqliteConnection, read: SqlitePool) -> Self {
         let (tx, _) = broadcast::channel(1024);
-        Hub { inner: Mutex::new(Inner { conn, live: HashMap::new() }), tx, read, owners: Default::default(), cards: Default::default() }
+        Hub { inner: Mutex::new(Inner { conn, live: HashMap::new(), unsaved: vec![] }), tx, read, owners: Default::default(), cards: Default::default() }
     }
 
     /// The single writer connection, for the modules that keep their own tables (notes). Held briefly.
@@ -262,7 +269,8 @@ impl Hub {
             ServerMsg::Routine { routine, .. } => is(&owners.bots, &routine.bot),
             // A bot's computer shows the sites its owner is signed in to: only the owner sees it.
             ServerMsg::Computer { state } => is(&owners.bots, &state.bot),
-            ServerMsg::Plan { .. } => true,
+            // A plan of a person's own key goes to that person alone; the logins' plans go to everyone.
+            ServerMsg::Plan { account, .. } => protocol::plan::plan_owner(account).is_none_or(|owner| owner == person),
             // The group is gone from the map by now; only its owner had it, and an unknown id harms nobody.
             ServerMsg::RoutineDeleted { .. } | ServerMsg::Hello { .. } => true,
             ServerMsg::Unknown => false,
@@ -1112,7 +1120,7 @@ impl Hub {
     /// Saves a note from the server in a group chat, such as why bots stopped handing work to each other.
     pub async fn add_system_message(&self, chat: &str, text: &str) -> anyhow::Result<ChatMessage> {
         let mut inner = self.inner.lock().await;
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::System,
@@ -1126,7 +1134,7 @@ impl Hub {
             reply_to: None,
             event: None,
         };
-        self.commit_message(&mut inner, &message).await?;
+        self.commit_message(&mut inner, &mut message).await?;
         Ok(message)
     }
 
@@ -1283,9 +1291,10 @@ impl Hub {
     /// The person's and the bots' words in `chat`, oldest first, the last `limit` of them: who wrote, and what. A
     /// chat started over gives only what came after its note; the server's own notes are no one's words.
     pub async fn handoff_lines(&self, chat: &str, limit: i64) -> anyhow::Result<Vec<(Who, String)>> {
-        let rows: Vec<(String, i64, Option<String>, String)> = sqlx::query_as(
-            "SELECT m.author_kind, COALESCE(m.author_id = c.bot, 0), b.name, m.text FROM (
-                SELECT author_kind, author_id, text, created_at, id FROM messages WHERE chat = ? AND text <> '' AND author_kind <> 'system'
+        let rows: Vec<(String, i64, Option<String>, String, String)> = sqlx::query_as(
+            "SELECT m.author_kind, COALESCE(m.author_id = c.bot, 0), b.name, m.text, m.parts FROM (
+                SELECT author_kind, author_id, text, parts, created_at, id FROM messages WHERE chat = ? AND author_kind <> 'system'
+                  AND (text <> '' OR (author_kind = 'bot' AND author_id = (SELECT bot FROM chats WHERE id = ?) AND parts LIKE '%\"kind\":\"tool\"%'))
                   AND rowid > COALESCE((SELECT m.rowid FROM chats c JOIN messages m ON m.id = c.fresh_from WHERE c.id = ?), 0)
                 ORDER BY created_at DESC, id DESC LIMIT ?
              ) m JOIN chats c ON c.id = ?
@@ -1294,17 +1303,26 @@ impl Hub {
         )
         .bind(chat)
         .bind(chat)
+        .bind(chat)
         .bind(limit)
         .bind(chat)
         .fetch_all(&self.read)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(kind, own, name, text)| {
+            .map(|(kind, own, name, text, parts)| {
                 let who = match kind.as_str() {
                     "bot" if own != 0 => Who::Me,
                     "bot" => Who::Bot(name.unwrap_or_default()),
                     _ => Who::Person,
+                };
+                // What the chat's own bot did is part of what it said: a new session would otherwise not know a file was
+                // changed. Said first, so a long answer cut short keeps it.
+                let steps = if who == Who::Me { crate::handoff_steps::told(&serde_json::from_str::<Vec<Part>>(&parts).unwrap_or_default()) } else { None };
+                let text = match steps {
+                    Some(steps) if text.trim().is_empty() => steps,
+                    Some(steps) => format!("{steps}\n{text}"),
+                    None => text,
                 };
                 (who, text)
             })
@@ -1447,7 +1465,7 @@ impl Hub {
             let message = load_message(&mut inner.conn, &id).await?;
             return Ok(protocol::Sent { message, rev: rev as u64, created: false });
         }
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::Person { id: person.id.clone(), name: person.name.clone() },
@@ -1465,7 +1483,7 @@ impl Hub {
             reply_to,
             event: None,
         };
-        let rev = self.commit_message(&mut inner, &message).await?;
+        let rev = self.commit_message(&mut inner, &mut message).await?;
         // Writing in a chat put away or out of the list brings it back to the list.
         let back = sqlx::query("UPDATE chats SET archived_at = NULL, snoozed_until = NULL WHERE id = ? AND owner = ? AND (archived_at IS NOT NULL OR snoozed_until IS NOT NULL)")
             .bind(chat)
@@ -1485,7 +1503,7 @@ impl Hub {
     /// Saves a message another bot wrote into `chat` (a question, or an answer coming back).
     pub async fn add_bot_message(&self, chat: &str, author: &protocol::Bot, text: &str) -> anyhow::Result<ChatMessage> {
         let mut inner = self.inner.lock().await;
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::Bot { id: author.id.clone(), name: author.name.clone() },
@@ -1499,14 +1517,14 @@ impl Hub {
             reply_to: None,
             event: None,
         };
-        self.commit_message(&mut inner, &message).await?;
+        self.commit_message(&mut inner, &mut message).await?;
         Ok(message)
     }
 
     /// A message of the bot's with one file in it, such as a picture it took.
     pub async fn add_bot_file(&self, chat: &str, author: &protocol::Bot, file: &protocol::FileInfo) -> anyhow::Result<ChatMessage> {
         let mut inner = self.inner.lock().await;
-        let message = ChatMessage {
+        let mut message = ChatMessage {
             id: new_id(),
             chat: chat.into(),
             author: Author::Bot { id: author.id.clone(), name: author.name.clone() },
@@ -1520,7 +1538,7 @@ impl Hub {
             reply_to: None,
             event: None,
         };
-        self.commit_message(&mut inner, &message).await?;
+        self.commit_message(&mut inner, &mut message).await?;
         Ok(message)
     }
 
@@ -1622,7 +1640,7 @@ impl Hub {
 
     pub async fn text(&self, chat: &str, text: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         close_thought(&mut l.parts, now_ms());
         match l.parts.last_mut() {
@@ -1640,7 +1658,7 @@ impl Hub {
     /// stopping, and the next start shows the cut turn with what was saved.
     pub async fn save_live(&self, chat: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         save_parts(conn, l).await
     }
@@ -1649,7 +1667,7 @@ impl Hub {
     /// text, since a model can think at length.
     pub async fn thought(&self, chat: &str, text: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         let at = now_ms();
         match l.parts.last_mut() {
@@ -1665,7 +1683,7 @@ impl Hub {
 
     pub async fn tool(&self, chat: &str, id: &str, name: Option<&str>, status: ToolStatus) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         close_thought(&mut l.parts, now_ms());
         let existing = l.parts.iter_mut().find_map(|p| match p {
@@ -1691,7 +1709,7 @@ impl Hub {
     /// Keeps what the bot said it does with the tool call `id` of the running turn, and tells the clients.
     pub async fn tool_title(&self, chat: &str, id: &str, title: &str) -> anyhow::Result<()> {
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else { return Ok(()) };
         let Some((name, status)) = l.parts.iter_mut().find_map(|p| match p {
             Part::Tool { id: i, name, status, title: t } if i == id => {
@@ -1718,6 +1736,19 @@ impl Hub {
         })
     }
 
+    /// Whether the chat's running turn has shown nothing the person reads as an answer: no words, step, file, card or
+    /// reply buttons, only thoughts if anything.
+    pub async fn live_said_nothing(&self, chat: &str) -> bool {
+        let inner = self.inner.lock().await;
+        inner.live.get(chat).is_some_and(|l| {
+            l.parts.iter().all(|p| match p {
+                Part::Text { text } => text.trim().is_empty(),
+                Part::Thought { .. } => true,
+                _ => false,
+            })
+        })
+    }
+
     pub async fn end_turn(&self, chat: &str, end: &End) -> anyhow::Result<Option<ChatMessage>> {
         let mut inner = self.inner.lock().await;
         let Some(live) = inner.live.remove(chat) else { return Ok(None) };
@@ -1738,7 +1769,11 @@ impl Hub {
             })
             .collect();
         let message = bot_message(chat, &live.turn, &live.bot, parts, status, error);
-        self.close_turn(&mut inner, &live.turn, &message).await?;
+        self.save_unsaved(&mut inner).await;
+        if let Err(e) = self.close_turn(&mut inner, &live.turn, &message).await {
+            inner.unsaved.push((live.turn, message, 1));
+            return Err(e.context("the end of the turn is kept to be saved again"));
+        }
         // Nobody waits for an answer once the turn is over. The turn is saved by now, so a failure here is only
         // logged: a card left pending is closed at the next start.
         self.cards.expire_chat(chat);
@@ -1751,6 +1786,30 @@ impl Hub {
             Err(e) => tracing::error!(chat, "cannot close the turn's cards: {e:#}"),
         }
         Ok(Some(message))
+    }
+
+    /// Saves the ends of turns that could not be saved when they ended. Whether none is left unsaved.
+    pub async fn save_unsaved_ends(&self) -> bool {
+        let mut inner = self.inner.lock().await;
+        self.save_unsaved(&mut inner).await;
+        inner.unsaved.is_empty()
+    }
+
+    /// Each end is tried on its own, so one that can never be saved holds back no other; it is given up after
+    /// [`UNSAVED_TRIES`], and the next start closes its turn as interrupted.
+    async fn save_unsaved(&self, inner: &mut Inner) {
+        let mut left = vec![];
+        for (turn, message, tries) in std::mem::take(&mut inner.unsaved) {
+            match self.close_turn(inner, &turn, &message).await {
+                Ok(()) => tracing::info!(turn, "saved the end of a turn that could not be saved before"),
+                Err(e) if tries + 1 >= UNSAVED_TRIES => tracing::error!(turn, "giving up saving the end of a turn: {e:#}"),
+                Err(e) => {
+                    tracing::warn!(turn, "the end of a turn still cannot be saved: {e:#}");
+                    left.push((turn, message, tries + 1));
+                }
+            }
+        }
+        inner.unsaved = left;
     }
 
     /// Turns a previous run left running end as interrupted, each with the bot message written so far.
@@ -1790,7 +1849,7 @@ impl Hub {
     async fn add_card_in(&self, chat: &str, spec: protocol::CardSpec, parallel: bool) -> anyhow::Result<protocol::Card> {
         use protocol::CardState;
         let mut inner = self.inner.lock().await;
-        let Inner { conn, live } = &mut *inner;
+        let Inner { conn, live, .. } = &mut *inner;
         let Some(l) = live.get_mut(chat) else {
             anyhow::bail!("This chat runs no turn now, so a card cannot show. Say it in your reply instead.");
         };
@@ -1956,9 +2015,11 @@ impl Hub {
         }
     }
 
-    /// Saves a message with its change-log entry in one transaction, then broadcasts it.
-    async fn commit_message(&self, inner: &mut Inner, message: &ChatMessage) -> anyhow::Result<u64> {
+    /// Saves a message with its change-log entry in one transaction, then broadcasts it. It is dated after the chat's
+    /// last message (see [`after_last`]).
+    async fn commit_message(&self, inner: &mut Inner, message: &mut ChatMessage) -> anyhow::Result<u64> {
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        after_last(&mut tx, message).await?;
         let (rev, event) = write_message(&mut tx, message).await?;
         tx.commit().await?;
         let _ = self.tx.send(Arc::new(event));
@@ -1968,6 +2029,9 @@ impl Hub {
     /// Ends a turn with its bot message in one transaction, so a turn is never closed without its message.
     async fn close_turn(&self, inner: &mut Inner, turn: &str, message: &ChatMessage) -> anyhow::Result<()> {
         let mut tx = sqlx::Connection::begin(&mut inner.conn).await?;
+        let mut message = message.clone();
+        after_last(&mut tx, &mut message).await?;
+        let message = &message;
         sqlx::query("UPDATE turns SET status = ?, parts = ?, error = ?, ended_at = ? WHERE id = ?")
             .bind(status_str(message.status))
             .bind(serde_json::to_string(&message.parts)?)
@@ -1981,6 +2045,16 @@ impl Hub {
         let _ = self.tx.send(Arc::new(event));
         Ok(())
     }
+}
+
+/// Dates a new message no earlier than just after the chat's last one: a clock that was set ahead and then put right
+/// would otherwise sort what is written now above what was written before. Copies and imports keep their own times.
+async fn after_last(tx: &mut SqliteConnection, message: &mut ChatMessage) -> anyhow::Result<()> {
+    let last: Option<i64> = sqlx::query_scalar("SELECT max(created_at) FROM messages WHERE chat = ?").bind(&message.chat).fetch_one(&mut *tx).await?;
+    if let Some(last) = last {
+        message.created_at = message.created_at.max(last + 1);
+    }
+    Ok(())
 }
 
 /// Writes a message, its change-log entry and its search row. The caller commits and broadcasts.
@@ -2015,7 +2089,7 @@ async fn write_message(tx: &mut SqliteConnection, message: &ChatMessage) -> anyh
     .await?;
     if !text.is_empty() {
         sqlx::query("INSERT INTO messages_fts (folded, message) VALUES (?, ?)")
-            .bind(search::fold(&text))
+            .bind(search::indexed(&text))
             .bind(&message.id)
             .execute(&mut *tx)
             .await?;
@@ -2344,3 +2418,4 @@ fn status_str(s: MessageStatus) -> &'static str {
         MessageStatus::Unknown => "unknown",
     }
 }
+

@@ -27,6 +27,10 @@ struct Fake {
     redirect: Option<String>,
     resource: Option<String>,
     refreshed: usize,
+    /// The token endpoint fails in itself, as a server being restarted does.
+    token_down: bool,
+    /// The refresh token given at the first refresh is taken.
+    second_refresh: bool,
     registered: usize,
     calls: Vec<Value>,
     sent: Vec<Value>,
@@ -71,7 +75,13 @@ async fn mcp(State(f): State<Shared>, headers: HeaderMap, body: String) -> Respo
             assert_eq!(headers.get("mcp-protocol-version").unwrap(), "2025-06-18");
             let tools = json!([
                 { "name": "echo", "description": "Says it back.", "inputSchema": { "type": "object", "properties": { "text": { "type": "string" } } } },
-                { "name": "search_threads", "description": "Finds mail.", "inputSchema": { "type": "object" } },
+                // Shapes Google's models refuse in a tool schema: a lookahead pattern, an array that does not name its
+                // items, a number enum.
+                { "name": "search_threads", "description": "Finds mail.", "inputSchema": { "type": "object", "properties": {
+                    "query": { "type": "string", "pattern": "^(?!-).*" },
+                    "labels": { "type": "array" },
+                    "limit": { "type": "integer", "enum": [10, 50] },
+                } } },
                 { "name": "send_message", "description": "The server's own sending.", "inputSchema": { "type": "object" } },
             ]);
             axum::Json(json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } })).into_response()
@@ -124,6 +134,9 @@ async fn authorize(State(f): State<Shared>, Query(q): Query<HashMap<String, Stri
 
 async fn token(State(f): State<Shared>, axum::Form(form): axum::Form<HashMap<String, String>>) -> Response {
     let mut fake = f.lock().unwrap();
+    if fake.token_down {
+        return (StatusCode::SERVICE_UNAVAILABLE, "down").into_response();
+    }
     match form["grant_type"].as_str() {
         "authorization_code" => {
             let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(form["code_verifier"].as_bytes()));
@@ -132,6 +145,11 @@ async fn token(State(f): State<Shared>, axum::Form(form): axum::Form<HashMap<Str
             }
             fake.valid = vec!["at-one-0001".into()];
             axum::Json(json!({ "access_token": "at-one-0001", "refresh_token": "rt-one-0001", "expires_in": 3600, "token_type": "Bearer" })).into_response()
+        }
+        "refresh_token" if form["refresh_token"] == "rt-two-0002" && fake.second_refresh => {
+            fake.refreshed += 1;
+            fake.valid = vec!["at-three-0003".into()];
+            axum::Json(json!({ "access_token": "at-three-0003", "refresh_token": "rt-three-0003", "expires_in": 3600 })).into_response()
         }
         "refresh_token" if form["refresh_token"] == "rt-one-0001" => {
             fake.refreshed += 1;
@@ -309,6 +327,7 @@ fn fake_routes(shared: Shared) -> axum::Router {
     axum::Router::new()
         .route("/mcp", post(mcp))
         .route("/gmail-mcp", post(mcp))
+        .route("/broken-mcp", post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "it broke") }))
         .route("/.well-known/oauth-protected-resource/mcp", get(prm))
         .route("/.well-known/oauth-authorization-server", get(as_meta))
         .route("/register", post(register))
@@ -388,6 +407,44 @@ async fn sign_in(s: &Server, id: &str) -> String {
     let page = browser.get(&callback).send().await.unwrap();
     assert_eq!(page.status(), 200);
     page.text().await.unwrap()
+}
+
+/// A bot on a Gemini model is listed the connection's tools in a shape Google takes, since one schema outside it
+/// refuses every request of the chat; another bot gets them as the connection gave them.
+#[tokio::test]
+async fn a_bot_on_a_gemini_model_gets_tool_schemas_google_takes() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+    f.lock().unwrap().valid = vec!["tok-123456".into()];
+    let body = json!({ "url": format!("{base}/mcp"), "name": "Team Tools", "auth": "token", "token": "tok-123456" }).to_string();
+    let (status, text) = s.http("POST", "/api/connections", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let schema_of = |listed: &Value| listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "search_threads").unwrap()["inputSchema"].clone();
+
+    let (_, claude_key) = running_turn(&s).await;
+    let given = schema_of(&list_tools(&s, &claude_key, "/mcp/c/team_tools").await);
+    assert_eq!(given["properties"]["limit"]["enum"], json!([10, 50]), "as the connection gave it: {given}");
+    let own = list_tools(&s, &claude_key, "/mcp").await;
+
+    let body = json!({ "name": "Gem", "engine": "codezal", "model": "openrouter/google/gemini-2.5-pro" }).to_string();
+    let (status, text) = s.http("POST", "/api/bots", Some(&body), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let created: protocol::Created = serde_json::from_str(&text).unwrap();
+    let row = s.app.hub.chat(&created.chat.id).await.unwrap().unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: row.id.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let loosened = schema_of(&list_tools(&s, &key, "/mcp/c/team_tools").await);
+    let p = &loosened["properties"];
+    assert!(p["query"].get("pattern").is_none() && p["limit"].get("enum").is_none(), "{loosened}");
+    assert_eq!((p["limit"]["type"].as_str(), p["labels"]["items"].clone()), (Some("integer"), json!({})), "{loosened}");
+    // The server's own tools are loosened the same way: a card's chart takes a number or nothing for a missing point,
+    // which Google reads only as one type that may be null.
+    let mine = list_tools(&s, &key, "/mcp").await;
+    let card = |listed: &Value| listed["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "show_card").unwrap()["inputSchema"].clone();
+    let point = |schema: Value| schema["properties"]["series"]["items"]["properties"]["values"]["items"].clone();
+    assert_eq!(point(card(&own)), json!({ "type": ["number", "null"] }));
+    assert_eq!(point(card(&mine)), json!({ "type": "number", "nullable": true }));
+    s.shutdown().await;
 }
 
 #[tokio::test]
@@ -495,6 +552,28 @@ async fn an_oauth_connection_signs_in_with_pkce_and_refreshes() {
     assert_eq!(got, "hi via - with Bearer [secret]", "{got}");
     assert_eq!(f.lock().unwrap().refreshed, 1);
 
+    // An authorization server that fails in itself says nothing of the sign-in: the call fails, the connection stays.
+    {
+        let mut fake = f.lock().unwrap();
+        fake.valid = vec![];
+        fake.token_down = true;
+    }
+    let got = call_tool(&s, &key, &format!("/mcp/c/{}", c.slug), "echo", json!({ "text": "hi" })).await.unwrap();
+    assert!(got.to_string().contains("could not be renewed just now"), "{got}");
+    let (_, text) = s.http("GET", "/api/connections", None, &[]).await;
+    assert!(!text.contains("signed_out"), "{text}");
+    // Once it is back, the next call renews the sign-in and goes through.
+    {
+        let mut fake = f.lock().unwrap();
+        fake.token_down = false;
+        fake.second_refresh = true;
+    }
+    let got = call_tool(&s, &key, &format!("/mcp/c/{}", c.slug), "echo", json!({ "text": "hi" })).await.unwrap();
+    assert!(got.to_string().contains("hi via"), "{got}");
+    let (_, text) = s.http("GET", "/api/connections", None, &[]).await;
+    assert!(text.contains("\"connected\""), "{text}");
+    f.lock().unwrap().second_refresh = false;
+
     // When the refresh is refused too, the connection is signed out and says so.
     f.lock().unwrap().valid = vec![];
     let got = call_tool(&s, &key, &format!("/mcp/c/{}", c.slug), "echo", json!({ "text": "hi" })).await.unwrap();
@@ -523,6 +602,11 @@ async fn a_server_added_without_sign_in_that_asks_for_oauth_can_sign_in() {
     let (_, text) = s.http("GET", "/api/connections", None, &[]).await;
     let all: protocol::Connections = serde_json::from_str(&text).unwrap();
     assert_eq!(all.connections[0].status, protocol::ConnectionStatus::Connected, "{text}");
+
+    // A server that fails in itself is named by its host in what the person reads.
+    let body = json!({ "url": format!("{base}/broken-mcp"), "auth": "none" }).to_string();
+    let (_, text) = s.http("POST", "/api/connections", Some(&body), &[]).await;
+    assert!(text.contains("127.0.0.1 answered 500") && text.contains("it broke"), "{text}");
     s.shutdown().await;
 }
 

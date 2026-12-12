@@ -326,9 +326,10 @@ public enum ServerMsg: Codable, Sendable, Equatable {
     /// A bot's computer changed: it woke, slept, a person took or gave back its mouse and keyboard, or the bot began
     /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
     case computer(ServerMsgComputer)
-    /// How much of a Claude account's usage limits is used, newly heard; carries no `rev`. `account` is an id from
-    /// `GET /api/accounts`, `default` for the server's own sign-in. Sent to everyone, as every bot on the account runs
-    /// against it; a client that connects is sent the last one of each account.
+    /// How much of a subscription's usage limits is used, newly heard; carries no `rev`. `account` is a Claude
+    /// account's id from `GET /api/accounts` (`default` for the server's own sign-in), `antigravity` or `codex` for the
+    /// bots' logins, sent to everyone as every bot on it runs against it; or `opencode-go:<person>` for a person's
+    /// OpenCode Go key, sent to that person alone. A client that connects is sent the last one of each it may see.
     case plan(ServerMsgPlan)
     /// A `type` this app does not know yet.
     case unknown(String)
@@ -2525,8 +2526,8 @@ public struct PlanUsage: Codable, Sendable, Equatable {
     }
 }
 
-/// One window of the plan's limit: `five_hour`, `seven_day`, a model's own weekly window (`seven_day_opus`), or one
-/// the account names (`model:Fable`, with `label`).
+/// One window of the plan's limit: `five_hour`, `seven_day`, `month` (thirty days), a model's own weekly window
+/// (`seven_day_opus`), or one the account names (`model:Fable`, with `label`).
 public struct PlanWindow: Codable, Sendable, Equatable {
     public var kind: String
     /// The account's own name for the window, when it gives one.
@@ -3941,6 +3942,32 @@ public struct EditVoiceSettings: Codable, Sendable, Equatable {
         self.transcription = transcription
         self.speech = speech
         self.speechVoice = speechVoice
+    }
+}
+
+/// `GET /api/media` and `PATCH /api/media`: which provider and model make the pictures and videos the person's bots
+/// make, paid with the person's key for that provider.
+public struct MediaSettings: Codable, Sendable, Equatable {
+    /// `provider/model` that makes pictures; empty is the first of OpenAI, xAI and Google Gemini with a key, each
+    /// with its usual model.
+    public var image: String
+    /// `provider/model` that makes videos; empty is the first of xAI and Google Gemini with a key.
+    public var video: String?
+
+    public init(image: String, video: String? = nil) {
+        self.image = image
+        self.video = video
+    }
+}
+
+/// `PATCH /api/media`: only what is given changes.
+public struct EditMediaSettings: Codable, Sendable, Equatable {
+    public var image: String?
+    public var video: String?
+
+    public init(image: String? = nil, video: String? = nil) {
+        self.image = image
+        self.video = video
     }
 }
 
@@ -6591,7 +6618,7 @@ public struct AccountServer: Codable, Sendable, Equatable {
     }
 }
 
-/// A one-time token the server uses to link itself (`leafbot-server link <token>`).
+/// A one-time token the server uses to link itself (`openrustbot-server link <token>`).
 public struct LinkToken: Codable, Sendable, Equatable {
     public var server: String
     public var token: String

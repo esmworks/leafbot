@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_leafbot-server");
+const BIN: &str = env!("CARGO_BIN_EXE_openrustbot-server");
 // The script engine installs no agent CLIs.
 const SCRIPT: &[&str] = &["--engine", "script"];
 
@@ -76,7 +76,6 @@ async fn a_server_started_by_hand_goes_on_when_the_app_quits() {
         .arg(&data)
         .args(["--listen", "127.0.0.1:0"])
         .args(SCRIPT)
-        .env_remove("LEAFBOT_STARTED_BY_DESKTOP")
         .env_remove("OPENRUSTBOT_STARTED_BY_DESKTOP")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -93,36 +92,6 @@ async fn a_server_started_by_hand_goes_on_when_the_app_quits() {
     assert_eq!(joined.stop_on_quit, None);
     client::local::stop(by_hand.id());
     by_hand.wait().unwrap();
-}
-
-#[tokio::test]
-async fn a_server_given_its_settings_under_their_earlier_names_takes_them() {
-    // Compose files and scripts written before the product was named Leaf Bot give OPENRUSTBOT_* settings.
-    let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("data");
-    let mut server = std::process::Command::new(BIN)
-        .args(SCRIPT)
-        .env("OPENRUSTBOT_DATA_DIR", &data)
-        .env("OPENRUSTBOT_LISTEN", "127.0.0.1:0")
-        .env("OPENRUSTBOT_STARTED_BY_DESKTOP", "1")
-        .env_remove("LEAFBOT_DATA_DIR")
-        .env_remove("LEAFBOT_LISTEN")
-        .env_remove("LEAFBOT_STARTED_BY_DESKTOP")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let joined = loop {
-        if let Some(local) = client::local::joined(&data).await {
-            break local;
-        }
-        assert!(Instant::now() < deadline, "the server answers on the folder its earlier setting names");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    };
-    assert_eq!(joined.stop_on_quit, Some(server.id()), "it took the earlier name of the desktop's mark too");
-    client::local::stop(server.id());
-    server.wait().unwrap();
 }
 
 #[tokio::test]

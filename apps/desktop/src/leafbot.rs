@@ -25,9 +25,9 @@ use crate::{Host, Incoming};
 /// Where a server through leafbot.app is kept in the list: its id there, not an address, since it has none.
 pub(crate) const RELAYED: &str = "leafbot:";
 
-/// The account service; `LEAFBOT_ACCOUNT_URL` points a development build at another.
+/// The account service; `OPENRUSTBOT_ACCOUNT_URL` points a development build at another.
 pub(crate) fn account_url() -> String {
-    std::env::var("LEAFBOT_ACCOUNT_URL").unwrap_or_else(|_| DEFAULT_ACCOUNT.to_owned())
+    std::env::var("OPENRUSTBOT_ACCOUNT_URL").unwrap_or_else(|_| DEFAULT_ACCOUNT.to_owned())
 }
 
 /// What is kept on disk.

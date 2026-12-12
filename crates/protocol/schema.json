@@ -613,7 +613,7 @@
             "account",
             "plan"
           ],
-          "description": "How much of a Claude account's usage limits is used, newly heard; carries no `rev`. `account` is an id from\n`GET /api/accounts`, `default` for the server's own sign-in. Sent to everyone, as every bot on the account runs\nagainst it; a client that connects is sent the last one of each account."
+          "description": "How much of a subscription's usage limits is used, newly heard; carries no `rev`. `account` is a Claude\naccount's id from `GET /api/accounts` (`default` for the server's own sign-in), `antigravity` or `codex` for the\nbots' logins, sent to everyone as every bot on it runs against it; or `opencode-go:<person>` for a person's\nOpenCode Go key, sent to that person alone. A client that connects is sent the last one of each it may see."
         }
       ],
       "description": "From the server to a client, over the WebSocket."
@@ -3620,7 +3620,7 @@
       "required": [
         "kind"
       ],
-      "description": "One window of the plan's limit: `five_hour`, `seven_day`, a model's own weekly window (`seven_day_opus`), or one\nthe account names (`model:Fable`, with `label`)."
+      "description": "One window of the plan's limit: `five_hour`, `seven_day`, `month` (thirty days), a model's own weekly window\n(`seven_day_opus`), or one the account names (`model:Fable`, with `label`)."
     },
     "ClientMsg": {
       "oneOf": [
@@ -5882,6 +5882,44 @@
         }
       },
       "description": "`PATCH /api/voice`: only what is given changes."
+    },
+    "MediaSettings": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "description": "`provider/model` that makes pictures; empty is the first of OpenAI, xAI and Google Gemini with a key, each\nwith its usual model."
+        },
+        "video": {
+          "type": "string",
+          "description": "`provider/model` that makes videos; empty is the first of xAI and Google Gemini with a key.",
+          "default": ""
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "description": "`GET /api/media` and `PATCH /api/media`: which provider and model make the pictures and videos the person's bots\nmake, paid with the person's key for that provider."
+    },
+    "EditMediaSettings": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "video": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "`PATCH /api/media`: only what is given changes."
     },
     "Speak": {
       "type": "object",
@@ -10310,7 +10348,7 @@
         "token",
         "expiresAt"
       ],
-      "description": "A one-time token the server uses to link itself (`leafbot-server link <token>`)."
+      "description": "A one-time token the server uses to link itself (`openrustbot-server link <token>`)."
     },
     "Members": {
       "type": "object",

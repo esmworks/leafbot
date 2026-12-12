@@ -114,11 +114,18 @@ pub struct Attempt {
     /// The turn runs again in a new session, its own one lost or full; that is done once.
     pub renewed: bool,
     first_failure: Option<String>,
+    /// The agent started the turn on its own: nothing was asked, so nothing is sent again.
+    pub unasked: bool,
 }
 
 impl Attempt {
     pub fn new(plain: &str, sent: &str, person: bool, account: Option<String>) -> Self {
         Attempt { plain: plain.to_owned(), sent: sent.to_owned(), person, tried: account.iter().cloned().collect(), current: account, ..Default::default() }
+    }
+
+    /// A turn the agent started on its own, on `account`.
+    pub fn unasked(account: Option<String>) -> Self {
+        Attempt { unasked: true, ..Attempt::new("", "", false, account) }
     }
 
     /// Notes what an event of the turn tells: a step taken, or why the turn is about to fail.
@@ -164,7 +171,7 @@ pub struct Options<'a> {
 
 /// Decides from what is known.
 pub fn decide(a: &Attempt, kind: Kind, o: &Options) -> Step {
-    if a.stopped || o.cut {
+    if a.stopped || o.cut || a.unasked {
         return Step::Fail;
     }
     let next = || o.chain.and_then(|c| c.iter().find(|k| !a.tried.contains(k) && !o.resting.is_resting(k, o.now_ms)));
@@ -206,6 +213,7 @@ fn reason(kind: Kind, locale: i18n::Locale) -> String {
         Kind::Billing => Key::TroubleBilling,
         Kind::Overloaded => Key::TroubleOverloaded,
         Kind::ModelGone => Key::TroubleModelGone,
+        Kind::Network => Key::TroubleNetwork,
     };
     Text::from(key).render(locale)
 }
@@ -243,6 +251,8 @@ pub async fn recover(app: &App, chat: &ChatRow, a: &mut Attempt, why: &str, cut:
     let step = decide(a, seen.kind, &Options { chain: accounts.as_deref(), resting: &app.runners.resting, now_ms: now, fallback: fallback.as_deref(), failed_model: model, cut });
     let locale = app.locale_of(&chat.owner);
     match step {
+        // A provider out of reach is said in plain words under what the agent said.
+        Step::Fail if seen.kind == Kind::Network => Recovery::Failed(format!("{why}\n\n{}", Text::from(Key::NetworkUnreachable).render(i18n::Locale::En))),
         Step::Fail => Recovery::Pass,
         Step::Account(next) => {
             let label = crate::ai_accounts::label_of(app, &next, locale).await;
@@ -289,7 +299,10 @@ pub fn session_cannot_go_on(why: &str) -> Option<SessionTrouble> {
     let lower = why.to_lowercase();
     if lower.contains("no conversation found") {
         Some(SessionTrouble::Lost)
-    } else if ["prompt is too long", "context length", "context window", "context_length_exceeded", "too many tokens"].iter().any(|n| lower.contains(n)) {
+    } else if ["prompt is too long", "context length", "context window", "context_length_exceeded", "too many tokens", "request_too_large", "request too large", "exceeds the maximum number of tokens"]
+        .iter()
+        .any(|n| lower.contains(n))
+    {
         Some(SessionTrouble::Full)
     } else {
         None
@@ -346,6 +359,9 @@ mod tests {
     fn a_lost_or_full_session_is_told_apart() {
         assert_eq!(session_cannot_go_on("No conversation found with session ID: 1f3"), Some(SessionTrouble::Lost));
         assert_eq!(session_cannot_go_on("Prompt is too long"), Some(SessionTrouble::Full));
+        assert_eq!(session_cannot_go_on("Codex ran out of room in the model's context window."), Some(SessionTrouble::Full));
+        assert_eq!(session_cannot_go_on("413 request_too_large: Request exceeds the maximum size"), Some(SessionTrouble::Full));
+        assert_eq!(session_cannot_go_on("The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."), Some(SessionTrouble::Full));
         assert_eq!(session_cannot_go_on("The script was asked to fail."), None);
     }
 

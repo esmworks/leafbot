@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "Each run is given what the last good run reported, so it can say what changed.",
   "routine_settings_command": "Run command",
   "routine_settings_command_copy": "Copy run command",
-  "routine_settings_command_hint": "Starts a run from a terminal. It reads the access key from LEAFBOT_ACCESS_KEY, so the key is not written into it.",
+  "routine_settings_command_hint": "Starts a run from a terminal. It reads the access key from OPENRUSTBOT_ACCESS_KEY, so the key is not written into it.",
   "routine_settings_copy": "Copy",
   "routine_settings_copy_example": "Copy example",
   "routine_settings_date_format": "Write the last day as year-month-day, for example 2026-12-31.",

@@ -10,6 +10,8 @@
 //! the commands run in the operating system's sandbox, which hides the home, the server's data and the CLI's own
 //! folder from them, opens the chat's folders again, and lets them write only there.
 
+mod unasked;
+
 use crate::{ChatSetup, Decision, End, Event, ModelUsage, PASSED_ENV, PermissionRequest, Usage, answer_later, write_private};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -69,6 +71,10 @@ pub struct Claude {
     resent: bool,
     /// When a turn told to stop has had time enough to end; after it, its process is ended.
     stop_by: Option<tokio::time::Instant>,
+    /// What the CLI wrote while no turn ran (see [`unasked`]).
+    between: unasked::Between,
+    /// Work the agent started in the background still runs.
+    background: bool,
 }
 
 /// How long a turn told to stop has to end before its process is ended with it.
@@ -102,6 +108,8 @@ impl Claude {
             turn_text: String::new(),
             resent: false,
             stop_by: None,
+            between: Default::default(),
+            background: false,
         }
     }
 
@@ -128,12 +136,13 @@ impl Claude {
             self.parser.new_process();
         }
         if let Some(process) = self.process.as_mut() {
-            // Output written while no turn ran, such as the end of work the agent did on its own, would otherwise
-            // be read as this turn's and could end it at once with words that are not its answer.
+            // Output written while no turn ran and not taken up as a turn of its own would otherwise be read as
+            // this turn's and could end it at once with words that are not its answer.
             while let Ok(line) = process.lines.try_recv() {
                 tracing::info!(line = %line.chars().take(200).collect::<String>(), "dropped claude output from between turns");
             }
         }
+        self.forget_between();
         self.parser.begin_turn();
         self.running = true;
         self.stop_by = None;
@@ -156,6 +165,11 @@ impl Claude {
             if !self.running {
                 return std::future::pending().await;
             }
+            // A turn the agent started on its own: what it wrote before it was taken up comes first.
+            if let Some(line) = self.between.adopted.pop_front() {
+                self.take_line(&line);
+                continue;
+            }
             let Some(process) = self.process.as_mut() else {
                 self.queue.push_back(Event::Ended(End::Failed("The agent is not running.".into())));
                 continue;
@@ -171,20 +185,7 @@ impl Claude {
                 continue;
             };
             match got {
-                Some(line) => {
-                    let outputs = self.parser.feed(&line);
-                    if self.parser.session_reported {
-                        // From now on a new process must resume this session, not create it again.
-                        self.setup.resume = true;
-                    }
-                    for out in outputs {
-                        match out {
-                            Output::Event(e) => self.queue.push_back(e),
-                            Output::Reply(v) => self.send(v),
-                            Output::Ask { id, request } => self.ask_gate(id, request),
-                        }
-                    }
-                }
+                Some(line) => self.take_line(&line),
                 None => {
                     // stdout closed: the process is gone. Wait for it so its status and stderr are known.
                     let Some(mut process) = self.process.take() else { continue };
@@ -209,9 +210,27 @@ impl Claude {
                     }
                     tracing::warn!(?status, stderr = %crate::output::logged(&tail), "claude exited during a turn");
                     // A process that ends after it was told to stop has stopped as asked.
-                    let end = if self.parser.stop_requested { End::Stopped } else { End::Failed(crate::output::stopped_unexpectedly(&tail)) };
+                    let signal = status.as_ref().ok().and_then(|s| s.as_ref().ok()).and_then(crate::output::signal_of);
+                    let end = if self.parser.stop_requested { End::Stopped } else { End::Failed(crate::output::stopped_unexpectedly(&tail, signal)) };
                     self.queue.push_back(Event::Ended(end));
                 }
+            }
+        }
+    }
+
+    /// Reads one line of the running turn.
+    fn take_line(&mut self, line: &str) {
+        self.note_background(line);
+        let outputs = self.parser.feed(line);
+        if self.parser.session_reported {
+            // From now on a new process must resume this session, not create it again.
+            self.setup.resume = true;
+        }
+        for out in outputs {
+            match out {
+                Output::Event(e) => self.queue.push_back(e),
+                Output::Reply(v) => self.send(v),
+                Output::Ask { id, request } => self.ask_gate(id, request),
             }
         }
     }
@@ -225,12 +244,16 @@ impl Claude {
         let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
         tracing::warn!(?status, stderr = %crate::output::logged(&tail), "claude exited between turns; starting it again");
         self.process = None;
+        self.background = false;
     }
 
     /// Sends a person's words into the running turn, for the agent to take up as soon as the step it is on ends;
     /// false when no turn runs to take them (or it is being stopped), and they wait for a turn of their own.
     pub fn steer(&mut self, text: &str) -> bool {
-        if !self.running || self.process.is_none() || self.parser.stop_requested {
+        // A turn whose end is read but not yet taken is over: words sent now would start a turn of the CLI's own,
+        // whose answer nobody waits for. Refused, they wait for the next turn instead.
+        let ended = self.queue.iter().any(|e| matches!(e, Event::Ended(_)));
+        if !self.running || ended || self.process.is_none() || self.parser.stop_requested {
             return false;
         }
         let id = uuid::Uuid::new_v4().to_string();
@@ -294,6 +317,8 @@ impl Claude {
 
     pub async fn close(&mut self) {
         let Some(mut process) = self.process.take() else { return };
+        self.background = false;
+        self.between = Default::default();
         drop(process.to_cli);
         // The CLI leads its own process group; this also ends the helpers it shares the group with. Shell commands
         // it starts lead groups of their own and are not reached (an open item).
@@ -496,15 +521,14 @@ impl Claude {
     }
 }
 
-/// A person's message as the CLI reads it on stdin.
-/// A person's message, with the pictures they sent given as pictures.
+/// A person's message as the CLI reads it on stdin, with the pictures they sent given as pictures.
 fn user_line(text: &str, workdir: &std::path::Path) -> Value {
     use base64::Engine as _;
     let mut content = vec![json!({ "type": "text", "text": text })];
     for picture in crate::pictures::in_text(text, workdir) {
-        if let Some(bytes) = crate::pictures::read(&picture) {
+        if let Some((bytes, kind)) = crate::pictures::read(&picture) {
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-            content.push(json!({ "type": "image", "source": { "type": "base64", "media_type": picture.mime, "data": data } }));
+            content.push(json!({ "type": "image", "source": { "type": "base64", "media_type": kind, "data": data } }));
         }
     }
     json!({
@@ -551,6 +575,8 @@ pub struct Parser {
     pub session_reported: bool,
     /// The last `rate_limit_event` of this turn that said requests are refused.
     refused: Option<crate::trouble::Trouble>,
+    /// The turn called a tool.
+    stepped: bool,
     /// What kind of trouble the CLI named on an answer of this turn (its `error` field), which says it more surely
     /// than the words of the failure.
     named: Option<crate::trouble::Kind>,
@@ -583,6 +609,7 @@ impl Parser {
         self.spent.clear();
         self.agents.clear();
         self.refused = None;
+        self.stepped = false;
         self.named = None;
         self.retry_told = false;
         self.steers.clear();
@@ -632,6 +659,7 @@ impl Parser {
                     if let Some(text) = crate::claude_words::answer_text(&v).and_then(|t| self.words.whole_block(t)) {
                         out.push(Output::Event(Event::Text(text)));
                     }
+                    self.stepped |= v.pointer("/message/content").and_then(Value::as_array).is_some_and(|c| c.iter().any(|b| b["type"] == "tool_use"));
                     let titles = tool_titles(&v);
                     for (id, title) in agent_calls(&v, &titles) {
                         self.agents.insert(id, (title, 0));
@@ -846,8 +874,13 @@ impl Parser {
         let failed = v["is_error"].as_bool().unwrap_or(false) || v["subtype"] != "success";
         if self.stop_requested {
             End::Stopped
+        } else if !failed && self.refused.is_some() && !self.words.told() && !self.stepped && v["result"].as_str().is_none_or(|r| r.trim().is_empty()) {
+            // The account's limit refused the request and nothing was said: no answer, though the CLI calls it done.
+            End::Failed("The account's usage limit refused the request.".into())
         } else if !failed {
             End::Done
+        } else if v["subtype"] == "error_max_turns" {
+            End::Failed(crate::OUT_OF_STEPS.into())
         } else {
             let reason = v["result"]
                 .as_str()
@@ -1280,6 +1313,14 @@ mod tests {
         assert_eq!(trouble(&[event("allowed"), other]), Some(Trouble::of(Kind::Other)));
         let done = json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok"}).to_string();
         assert_eq!(trouble(&[event("rejected"), done]), None, "a turn that finished is no failure");
+        // Refused and with nothing said, the CLI's "success" is no answer.
+        let empty = json!({"type": "result", "subtype": "success", "is_error": false, "result": ""}).to_string();
+        assert_eq!(trouble(&[event("rejected"), empty]), Some(Trouble { kind: Kind::Limit, resets_at: Some(1796350200) }));
+        let steps = json!({"type": "result", "subtype": "error_max_turns", "is_error": true}).to_string();
+        let mut p = Parser::default();
+        p.begin_turn();
+        let end = p.feed(&steps).into_iter().find_map(|o| if let Output::Event(Event::Ended(e)) = o { Some(e) } else { None });
+        assert_eq!(end, Some(End::Failed(crate::OUT_OF_STEPS.into())));
     }
 
     /// Both sides of a recorded chat: the driver's stdin decides where turns begin and stops are asked.
@@ -1511,7 +1552,7 @@ mod tests {
             }).collect()
         };
         let init = json!({ "type": "system", "subtype": "init", "session_id": "s",
-                           "mcp_servers": [{ "name": "leafbot", "status": "connected" }, { "name": "github", "status": "failed" }] });
+                           "mcp_servers": [{ "name": "openrustbot", "status": "connected" }, { "name": "github", "status": "failed" }] });
         assert_eq!(notices(&mut p, init.clone()), [crate::Notice::ToolsFailed(vec!["github".into()])]);
         assert!(notices(&mut p, init).is_empty());
         p.begin_turn();

@@ -77,6 +77,7 @@ pub const PROVIDERS: &[(&str, &str)] = &[
     ("openai", "OpenAI"),
     ("openrouter", "OpenRouter"),
     ("xai", "xAI"),
+    ("gemini", "Google Gemini"),
     ("deepseek", "DeepSeek"),
     // A subscription, not pay-per-use; codezal sends the per-conversation header it requires.
     ("opencode-go", "OpenCode Go"),
@@ -90,6 +91,8 @@ fn wire(provider: &str) -> (&'static str, &'static str) {
         "openai" => ("_openai-responses", "https://api.openai.com/v1"),
         "openrouter" => ("openai", "https://openrouter.ai/api/v1"),
         "xai" => ("_openai-responses", "https://api.x.ai/v1"),
+        // Google's OpenAI-compatible address; its own API, which makes pictures and videos, is one level up.
+        "gemini" => ("openai", "https://generativelanguage.googleapis.com/v1beta/openai"),
         "deepseek" => ("openai", "https://api.deepseek.com"),
         "opencode-go" => ("openai", "https://opencode.ai/inference/go/openai/v1"),
         _ => ("openai", ""),
@@ -407,9 +410,15 @@ impl Codezal {
             Phase::Ready { prompt: Some(want) } if want == id => {
                 self.phase = Phase::Ready { prompt: None };
                 self.deadline = None;
-                let end = acp::end_of(error, v.pointer("/result/stopReason").and_then(Value::as_str), self.stop_requested);
+                let reason = v.pointer("/result/stopReason").and_then(Value::as_str);
+                let end = acp::end_of(error, reason, self.stop_requested);
                 if let Some(usage) = self.usage(v.pointer("/result/usage").unwrap_or(&Value::Null)) {
                     self.queue.push_back(Event::Usage(usage));
+                }
+                if end == End::Done
+                    && let Some(notice) = acp::cut_short(reason)
+                {
+                    self.queue.push_back(Event::Notice(notice));
                 }
                 self.queue.push_back(Event::Ended(end));
             }

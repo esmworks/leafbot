@@ -108,9 +108,10 @@ pub enum ServerMsg {
     /// or ended a step on it; carries no `rev`. Only the bot's owner is sent it.
     #[serde(rename = "computer")]
     Computer { state: ComputerState },
-    /// How much of a Claude account's usage limits is used, newly heard; carries no `rev`. `account` is an id from
-    /// `GET /api/accounts`, `default` for the server's own sign-in. Sent to everyone, as every bot on the account runs
-    /// against it; a client that connects is sent the last one of each account.
+    /// How much of a subscription's usage limits is used, newly heard; carries no `rev`. `account` is a Claude
+    /// account's id from `GET /api/accounts` (`default` for the server's own sign-in), `antigravity` or `codex` for the
+    /// bots' logins, sent to everyone as every bot on it runs against it; or `opencode-go:<person>` for a person's
+    /// OpenCode Go key, sent to that person alone. A client that connects is sent the last one of each it may see.
     #[serde(rename = "plan")]
     Plan { account: String, plan: plan::PlanUsage },
     /// A type this version does not know.
@@ -1279,6 +1280,29 @@ pub struct EditVoiceSettings {
     pub speech_voice: Option<String>,
 }
 
+/// `GET /api/media` and `PATCH /api/media`: which provider and model make the pictures and videos the person's bots
+/// make, paid with the person's key for that provider.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaSettings {
+    /// `provider/model` that makes pictures; empty is the first of OpenAI, xAI and Google Gemini with a key, each
+    /// with its usual model.
+    pub image: String,
+    /// `provider/model` that makes videos; empty is the first of xAI and Google Gemini with a key.
+    #[serde(default)]
+    pub video: String,
+}
+
+/// `PATCH /api/media`: only what is given changes.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditMediaSettings {
+    #[serde(default)]
+    pub image: Option<String>,
+    #[serde(default)]
+    pub video: Option<String>,
+}
+
 /// `POST /api/speech`: words to read aloud with the person's text-to-speech model. The answer is the audio itself.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -1987,6 +2011,10 @@ pub const ONLY_WITH_WORK_ARG: &str = "--only-with-work";
 /// The exit code of a server started with [`ONLY_WITH_WORK_ARG`] that found nothing to run.
 pub const NOTHING_TO_RUN_EXIT: i32 = 3;
 
+/// The exit code of a server whose database was written by a newer version, which it cannot open: the desktop app
+/// then tells the person to update rather than showing the error.
+pub const NEWER_DATA_EXIT: i32 = 4;
+
 /// On Windows a server the desktop app started has no console, so no Ctrl+C reaches it: the app asks it to stop by
 /// making this file in the temporary folder, named for the server's process, and the server watches for it.
 pub fn stop_request_file(pid: u32) -> std::path::PathBuf {
@@ -2099,6 +2127,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditMemorySettings>();
     generator.subschema_for::<VoiceSettings>();
     generator.subschema_for::<EditVoiceSettings>();
+    generator.subschema_for::<MediaSettings>();
+    generator.subschema_for::<EditMediaSettings>();
     generator.subschema_for::<Speak>();
     generator.subschema_for::<TranscribeAvailable>();
     generator.subschema_for::<Transcript>();
@@ -2210,7 +2240,6 @@ pub fn schema() -> serde_json::Value {
 }
 
 pub mod account;
-pub mod env;
 pub mod ai_account;
 pub mod computer;
 pub mod contacts;

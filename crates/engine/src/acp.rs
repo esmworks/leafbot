@@ -52,13 +52,15 @@ pub enum Recv {
 /// How an agent process ended: its status and the last lines it wrote to its error output.
 pub struct Exit {
     pub status: String,
+    /// The signal that ended it, if one did.
+    pub signal: Option<i32>,
     pub stderr: Vec<String>,
 }
 
 impl Exit {
     /// What the person is told: the agent's own last words when it had any.
     pub fn reason(&self) -> String {
-        crate::output::stopped_unexpectedly(&self.stderr)
+        crate::output::stopped_unexpectedly(&self.stderr, self.signal)
     }
 }
 
@@ -175,13 +177,14 @@ impl Link {
     /// Whether the process has ended; nothing reads its output while no turn runs, so its end is seen only here.
     pub fn try_exited(&mut self) -> Option<Exit> {
         let status = self.child.try_wait().ok().flatten()?;
-        Some(Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() })
+        Some(Exit { status: format!("{status:?}"), signal: crate::output::signal_of(&status), stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() })
     }
 
     /// The process closed its output: waits briefly for its status.
     pub async fn exited(mut self) -> Exit {
         let status = tokio::time::timeout(Duration::from_secs(5), self.child.wait()).await;
-        Exit { status: format!("{status:?}"), stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() }
+        let signal = status.as_ref().ok().and_then(|s| s.as_ref().ok()).and_then(crate::output::signal_of);
+        Exit { status: format!("{status:?}"), signal, stderr: self.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect() }
     }
 
     /// Ends the process: closing its input first, then its process group (it leads one, so this ends the commands
@@ -218,12 +221,21 @@ pub fn error_of(v: &Value) -> Option<&Value> {
     v.get("error").filter(|e| !e.is_null())
 }
 
-/// A JSON-RPC error in words: its details when the agent gives them.
+/// A JSON-RPC error in words: its details when the agent gives them, wherever in `data` it puts them.
 pub fn error_text(e: &Value) -> String {
     let message = e.get("message").and_then(Value::as_str).unwrap_or("error");
-    match e.pointer("/data/details").and_then(Value::as_str) {
-        Some(details) => format!("{message}: {details}"),
-        None => message.to_owned(),
+    let data = e.get("data").unwrap_or(&Value::Null);
+    let details = data
+        .as_str()
+        .or_else(|| ["details", "message", "detail", "error"].iter().find_map(|k| data.get(*k).and_then(Value::as_str)))
+        .map(str::trim)
+        .filter(|d| !d.is_empty() && *d != message);
+    let name = data.get("errorName").and_then(Value::as_str).filter(|n| !n.is_empty() && !message.contains(n));
+    match (name, details) {
+        (Some(name), Some(details)) => format!("{message} ({name}): {details}"),
+        (Some(name), None) => format!("{message} ({name})"),
+        (None, Some(details)) => format!("{message}: {details}"),
+        (None, None) => message.to_owned(),
     }
 }
 
@@ -285,12 +297,58 @@ pub fn permission_answer(id: Value, option: Option<String>) -> Value {
     }
 }
 
+/// The tool calls of a turn as the agent has described them so far. A permission request is a tool call update and
+/// may name its call by id alone, with the kind, input and paths given only in the `tool_call` before it; read alone,
+/// it names no path, which would pass as a step inside the working folder.
+#[derive(Default)]
+pub struct Calls(std::collections::HashMap<String, serde_json::Map<String, Value>>);
+
+impl Calls {
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Keeps what a `tool_call` or `tool_call_update` says about its call; a later field replaces an earlier one.
+    pub fn update(&mut self, u: &Value) {
+        if !matches!(u["sessionUpdate"].as_str(), Some("tool_call" | "tool_call_update")) {
+            return;
+        }
+        let Some(id) = u["toolCallId"].as_str() else { return };
+        let call = self.0.entry(id.to_owned()).or_default();
+        for (k, v) in u.as_object().into_iter().flatten().filter(|(k, v)| *k != "sessionUpdate" && !v.is_null()) {
+            call.insert(k.clone(), v.clone());
+        }
+    }
+
+    /// The permission request with its tool call completed from what the agent said of that call before; what the
+    /// request itself says comes first.
+    pub fn complete(&self, params: &Value) -> Value {
+        let mut params = params.clone();
+        let Some(known) = params.pointer("/toolCall/toolCallId").and_then(Value::as_str).and_then(|id| self.0.get(id)) else {
+            return params;
+        };
+        let mut call = known.clone();
+        for (k, v) in params.get("toolCall").and_then(Value::as_object).into_iter().flatten().filter(|(_, v)| !v.is_null()) {
+            call.insert(k.clone(), v.clone());
+        }
+        if let Some(p) = params.as_object_mut() {
+            p.insert("toolCall".into(), Value::Object(call));
+        }
+        params
+    }
+}
+
 /// What a turn has written so far, which decides whether the next text starts a paragraph.
 #[derive(Default)]
 pub struct Stream {
     /// Whether the turn wrote text, and whether the next text follows a tool and so starts a paragraph.
     wrote: bool,
     separate_next: bool,
+    /// The name and title each step of the turn shows, by call, so a later update that names it better replaces it.
+    names: std::collections::HashMap<String, String>,
+    titles: std::collections::HashMap<String, String>,
+    /// The skills the turn's steps were seen to load.
+    skills: std::collections::HashSet<String>,
 }
 
 impl Stream {
@@ -317,18 +375,60 @@ impl Stream {
             "tool_call" => {
                 self.separate_next = true;
                 let id: String = u.get("toolCallId").and_then(Value::as_str).unwrap_or_default().into();
-                queue.push_back(Event::ToolStarted { id: id.clone(), name: tool_name(u) });
+                let name = tool_name(u);
+                self.names.insert(id.clone(), name.clone());
+                queue.push_back(Event::ToolStarted { id: id.clone(), name });
+                self.step_said(&id, u, queue);
                 // Some agents tell of a step only once it is over, with no update that ends it.
                 if let Some(status @ ("completed" | "failed")) = u.get("status").and_then(Value::as_str) {
                     queue.push_back(Event::ToolEnded { id, failed: status == "failed" });
                 }
             }
             "tool_call_update" => {
+                let id: String = u.get("toolCallId").and_then(Value::as_str).unwrap_or_default().into();
+                self.step_said(&id, u, queue);
                 if let Some(status @ ("completed" | "failed")) = u.get("status").and_then(Value::as_str) {
-                    queue.push_back(Event::ToolEnded { id: u.get("toolCallId").and_then(Value::as_str).unwrap_or_default().into(), failed: status == "failed" });
+                    queue.push_back(Event::ToolEnded { id, failed: status == "failed" });
                 }
             }
             _ => {}
+        }
+    }
+}
+
+impl Stream {
+    /// What a step's call or update tells beyond its name: what it does, in the agent's words (often only once its
+    /// input is complete, in an update), and a skill it reads.
+    fn step_said(&mut self, id: &str, u: &Value, queue: &mut VecDeque<Event>) {
+        let name = self.names.get(id).cloned().unwrap_or_else(|| tool_name(u));
+        if let Some(title) = u.get("title").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty())
+            // A title that only names the tool says nothing the name does not.
+            && !name.eq_ignore_ascii_case(title)
+            && !name.starts_with("mcp__")
+            && self.titles.get(id).map(String::as_str) != Some(title)
+        {
+            self.titles.insert(id.to_owned(), title.to_owned());
+            queue.push_back(Event::ToolTitled { id: id.to_owned(), title: title.to_owned() });
+        }
+        // Only a step that reads counts: a shell command that shows the file, or a read of it, not an edit or a search.
+        let input = u.get("rawInput").unwrap_or(&Value::Null);
+        let mut found: Vec<(String, String)> = match name.as_str() {
+            "bash" => input.get("command").and_then(Value::as_str).map(crate::skill_loads::in_command).unwrap_or_default(),
+            _ => vec![],
+        };
+        if name == "read" {
+            let paths = ["filePath", "file_path", "path"].iter().filter_map(|k| input.get(*k).and_then(Value::as_str));
+            let located = u.get("locations").and_then(Value::as_array).into_iter().flatten().filter_map(|l| l.get("path").and_then(Value::as_str));
+            for path in paths.chain(located) {
+                if let Some(skill) = crate::skill_loads::in_path(path) {
+                    found.push((skill, path.to_owned()));
+                }
+            }
+        }
+        for (skill, path) in found {
+            if self.skills.insert(skill.clone()) {
+                queue.push_back(Event::SkillLoaded { skill, path: Some(path) });
+            }
         }
     }
 }
@@ -414,6 +514,15 @@ pub fn end_of(error: Option<&Value>, stop_reason: Option<&str>, stop_requested: 
     }
 }
 
+/// What is said under a turn that ended done but cut short by a limit, by its stop reason.
+pub fn cut_short(stop_reason: Option<&str>) -> Option<crate::Notice> {
+    match stop_reason {
+        Some("max_tokens") => Some(crate::Notice::CutShort { steps: false }),
+        Some("max_turn_requests") => Some(crate::Notice::CutShort { steps: true }),
+        _ => None,
+    }
+}
+
 /// Appends the lines of an agent conversation to a file, for fixtures.
 #[derive(Clone)]
 struct Recorder(Option<Arc<Mutex<std::fs::File>>>);
@@ -435,6 +544,26 @@ impl Recorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_error_s_details_are_read_wherever_the_agent_puts_them() {
+        let text = |data: Value| error_text(&json!({ "code": -32603, "message": "Internal error", "data": data }));
+        assert_eq!(text(json!({ "details": "quota" })), "Internal error: quota");
+        assert_eq!(text(json!({ "message": "model not found" })), "Internal error: model not found");
+        assert_eq!(text(json!({ "detail": "bad request" })), "Internal error: bad request");
+        assert_eq!(text(json!("socket hang up")), "Internal error: socket hang up");
+        assert_eq!(text(json!({ "errorName": "AbortError", "message": "aborted" })), "Internal error (AbortError): aborted");
+        assert_eq!(text(json!(null)), "Internal error");
+        assert_eq!(text(json!({ "message": "Internal error" })), "Internal error", "the same words are not said twice");
+    }
+
+    #[test]
+    fn a_turn_cut_by_a_limit_stays_done_and_says_so() {
+        assert_eq!(end_of(None, Some("max_tokens"), false), End::Done, "what was written still reaches the person");
+        assert_eq!(cut_short(Some("max_tokens")), Some(crate::Notice::CutShort { steps: false }));
+        assert_eq!(cut_short(Some("max_turn_requests")), Some(crate::Notice::CutShort { steps: true }));
+        assert_eq!(cut_short(Some("end_turn")), None);
+    }
 
     #[test]
     fn tools_are_named_by_kind_and_the_servers_tools_as_mcp_names() {
@@ -507,7 +636,33 @@ mod tests {
         stream.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "t", "kind": "execute", "title": "ls" }), &mut queue);
         stream.update(&json!({ "sessionUpdate": "agent_message_chunk", "content": { "text": "two" } }), &mut queue);
         let events: Vec<_> = queue.drain(..).collect();
-        assert_eq!(events[2], Event::Text("\n\ntwo".into()));
+        assert_eq!(events[2], Event::ToolTitled { id: "t".into(), title: "ls".into() });
+        assert_eq!(events[3], Event::Text("\n\ntwo".into()));
+    }
+
+    #[test]
+    fn a_step_shows_what_it_does_once_said_and_the_skills_it_reads() {
+        let (mut stream, mut queue) = (Stream::default(), VecDeque::new());
+        stream.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "t", "kind": "execute", "title": "" }), &mut queue);
+        // The agent names the step once its input is complete.
+        let update = json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t", "title": "cat skills/pdf/SKILL.md", "rawInput": { "command": "cat skills/pdf/SKILL.md" } });
+        stream.update(&update, &mut queue);
+        stream.update(&update, &mut queue);
+        stream.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "r", "kind": "read", "title": "Read", "locations": [{ "path": "/w/.agents/skills/pdf/SKILL.md" }] }), &mut queue);
+        // An edit of a skill is no use of it.
+        stream.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "e", "kind": "edit", "title": "Edit", "locations": [{ "path": "/w/skills/mail/SKILL.md" }] }), &mut queue);
+        let events: Vec<_> = queue.drain(..).collect();
+        assert_eq!(
+            events,
+            [
+                Event::ToolStarted { id: "t".into(), name: "bash".into() },
+                Event::ToolTitled { id: "t".into(), title: "cat skills/pdf/SKILL.md".into() },
+                Event::SkillLoaded { skill: "pdf".into(), path: Some("skills/pdf/SKILL.md".into()) },
+                Event::ToolStarted { id: "r".into(), name: "read".into() },
+                Event::ToolStarted { id: "e".into(), name: "edit".into() },
+            ],
+            "a title or a skill is told once"
+        );
     }
 
     #[test]

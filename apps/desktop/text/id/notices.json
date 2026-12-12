@@ -3,7 +3,7 @@
   "notices_level_all": "Semua",
   "notices_level_needs": "Perlu saya",
   "notices_level_off": "Nonaktif",
-  "notices_mac_bare": "Salinan ini berjalan tanpa paket aplikasi; notifikasi Mac hanya datang di aplikasi Leaf Bot yang terpasang.",
+  "notices_mac_bare": "Salinan ini berjalan tanpa paket aplikasi; notifikasi Mac hanya datang di aplikasi OpenRustBot yang terpasang.",
   "notices_mac_hint": "Saat jendela di latar belakang atau menampilkan obrolan lain, jawaban atau pertanyaan bot datang sebagai notifikasi Mac; mengekliknya membuka obrolan itu.",
   "notices_mac_row": "Notifikasi",
   "notices_mac_title": "Mac ini",

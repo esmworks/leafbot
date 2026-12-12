@@ -3,7 +3,7 @@
   "services_embeddings": "البحث بالمعنى",
   "services_embeddings_hint": "تجد البوتات الملاحظات بمعناها لا بكلماتها فقط: فالبحث عن «زوجتي» يجد الملاحظة «آيشه، زوجتي». يعمل bge-m3 من Ollama عبر نقطة الاتصال الخاصة بك.",
   "services_embeddings_model": "النموذج، مثل text-embedding-3-small أو bge-m3",
-  "services_intro": "نماذج يستدعيها عملك إلى جانب نماذج البوتات نفسها. يمر كل منها عبر مزوّد حُفظ مفتاحه في «المزوّدون»، وهي لك وحدك: متوقفة حتى تختارها، لأن ما تقرؤه يذهب إلى ذلك المزوّد.",
+  "services_intro": "النماذج التي يستدعيها عملك إلى جانب نماذج الروبوتات نفسها. يمر كل منها عبر مزوّد مفتاحه محفوظ في المزوّدين، وهو لك وحدك. ما يقرأ ملاحظاتك أو صوتك يبقى متوقفًا حتى تختاره، لأن ما يقرؤه يذهب إلى ذلك المزوّد؛ أما الصور والفيديو فلا تُصنع إلا عندما يُطلب ذلك من روبوت، عبر المزوّد الذي تختاره أو أول مزوّد لديه مفتاح.",
   "services_model": "النموذج",
   "services_no_provider": "اربط مزوّدًا في «المزوّدون» أولًا؛ يُستخدم مفتاحه هنا أيضًا.",
   "services_not_kept": "لم يحفظ الخادم هذا الإعداد؛ ربما هو أقدم من هذا التطبيق. حدّث الخادم وحاول مرة أخرى.",
@@ -14,6 +14,15 @@
   "services_speech": "تحويل النص إلى كلام",
   "services_speech_hint": "يقرأ الردود بصوت عالٍ بهذا الصوت بدل صوت الحاسوب نفسه. لاستخدام Google، أضف https://texttospeech.googleapis.com/v1 نقطة اتصال خاصة بك بمفتاح من Google Cloud، ثم اختر النموذج chirp3-hd وصوتًا مثل tr-TR-Chirp3-HD-Kore.",
   "services_speech_model": "النموذج، مثل gpt-4o-mini-tts أو chirp3-hd",
+  "services_image": "الصور",
+  "services_image_hint": "تصنع الروبوتات صورة عند الطلب وتعرضها في المحادثة. إن لم تختر شيئًا، يصنعها أول من لديه مفتاح من OpenAI وxAI وGoogle Gemini بنموذجه المعتاد. تُدفع كل صورة بذلك المفتاح.",
+  "services_video": "الفيديو",
+  "services_video_hint": "تصنع الروبوتات فيديو قصيرًا عند الطلب. إن لم تختر شيئًا، يصنعه أول من لديه مفتاح من xAI وGoogle Gemini. يختار Gemini المدة بنفسه ولا يصنع فيديو مربعًا.",
+  "services_image_model": "النموذج، مثل gpt-image-2 أو gemini-3.1-flash-image",
+  "services_video_model": "النموذج، مثل grok-imagine-video-1.5 أو gemini-omni-1.1-flash",
+  "services_automatic": "تلقائي",
+  "services_image_no_provider": "أضف مفتاحًا لـ OpenAI أو xAI أو Google Gemini في المزوّدين؛ تصنع به الروبوتات الصور.",
+  "services_video_no_provider": "أضف مفتاحًا لـ xAI أو Google Gemini في المزوّدين؛ تصنع به الروبوتات الفيديو.",
   "services_speech_sample": "مرحبًا، هكذا ستبدو الردود.",
   "services_transcription": "تحويل الكلام إلى نص",
   "services_transcription_hint": "يحوّل ما تمليه، والملاحظات الصوتية من Telegram وWhatsApp، إلى نص يقرؤه البوت.",
@@ -24,5 +33,5 @@
   "services_voice_hint": "اسم الصوت كما يكتبه المزوّد؛ وإن تُرك فارغًا فصوت المزوّد نفسه.",
   "services_voice_placeholder": "مثل alloy أو tr-TR-Chirp3-HD-Kore",
   "settings_section_services": "خدمات الذكاء الاصطناعي",
-  "settings_words_services": "تضمينات بحث بالمعنى كلام نص إلى كلام تفريغ إملاء صوت tts stt whisper قراءة بصوت عالٍ embeddings speech transcription dictation voice"
+  "settings_words_services": "تضمينات بحث بالمعنى كلام نص إلى كلام تفريغ إملاء صوت tts stt whisper قراءة بصوت عالٍ embeddings speech transcription dictation voice صور صورة فيديو إنشاء رسم gemini imagen"
 }

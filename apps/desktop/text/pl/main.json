@@ -23,8 +23,10 @@
   "main_disconnected": "Utracono połączenie, ponawiam próbę ({{why}}).",
   "main_file_no_place": "Nie znaleziono miejsca dla {{name}}",
   "main_file_open_failed": "Nie udało się otworzyć pliku: {{why}}",
+  "main_file_shown_not_run": "{{name}} po otwarciu uruchamia program, więc pokazano go w folderze",
   "main_file_pick_failed": "Nie udało się wybrać pliku: {{why}}",
   "main_local_server_failed": "Nie udało się uruchomić lokalnego serwera ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "Dane w {{dir}} zapisała nowsza wersja tej aplikacji, więc ta nie może ich otworzyć. Wybierz „Sprawdź aktualizacje…”, aby pobrać tamtą wersję.",
   "main_message_group": "Napisz wiadomość · wybierz bota przez @",
   "main_message_placeholder": "Napisz do: {{bot}}",
   "main_message_plain": "Napisz wiadomość",
@@ -33,10 +35,10 @@
   "main_new_messages.many": "{{count}} nowych wiadomości",
   "main_new_messages.one": "{{count}} nowa wiadomość",
   "main_new_messages.other": "{{count}} nowej wiadomości",
-  "main_no_access_key": "Nie znaleziono klucza dostępu: ustaw LEAFBOT_ACCESS_KEY lub LEAFBOT_DATA_DIR.",
+  "main_no_access_key": "Nie znaleziono klucza dostępu: ustaw OPENRUSTBOT_ACCESS_KEY lub OPENRUSTBOT_DATA_DIR.",
   "main_notice_continued": "Kontynuowano",
   "main_notice_new_reply": "Nowa odpowiedź",
-  "main_quit_working_body": "Jeśli zamkniesz Leaf Bot, serwer na tym komputerze zatrzyma się, a z nim boty. Zostaw go uruchomionego, aby mogły skończyć.",
+  "main_quit_working_body": "Jeśli zamkniesz OpenRustBot, serwer na tym komputerze zatrzyma się, a z nim boty. Zostaw go uruchomionego, aby mogły skończyć.",
   "main_quit_working_keep": "Zostaw uruchomiony",
   "main_quit_working_quit": "Zamknij",
   "main_quit_working_title.few": "{{count}} boty nadal pracują",
@@ -96,5 +98,5 @@
   "whats_new_done": "Rozumiem",
   "whats_new_fixed": "Naprawione",
   "whats_new_since": "Zmiany od wersji {{from}}, ostatnio otwartej.",
-  "whats_new_title": "Nowości w Leaf Bot {{to}}"
+  "whats_new_title": "Nowości w OpenRustBot {{to}}"
 }

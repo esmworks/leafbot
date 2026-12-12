@@ -1,5 +1,5 @@
 //! The relay and the account leafbot.app runs, reached over TLS as a server and a device reach them. Skipped unless
-//! `LEAFBOT_REAL_RELAY=1`, since it needs the network; a made-up ticket must come back refused by the relay,
+//! `OPENRUSTBOT_REAL_RELAY=1`, since it needs the network; a made-up ticket must come back refused by the relay,
 //! not fail in TLS before it gets there.
 // A test crate: a panic here is a failed test, which is what it should be.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -8,7 +8,7 @@ use relay::signal::{DEFAULT_RELAY, RelayRefused, Role, Socket};
 
 #[tokio::test]
 async fn the_real_relay_is_reached_and_refuses_a_made_up_ticket() {
-    if std::env::var("LEAFBOT_REAL_RELAY").as_deref() != Ok("1") {
+    if std::env::var("OPENRUSTBOT_REAL_RELAY").as_deref() != Ok("1") {
         return;
     }
     for role in [Role::Host, Role::Client] {
@@ -19,7 +19,7 @@ async fn the_real_relay_is_reached_and_refuses_a_made_up_ticket() {
 
 #[tokio::test]
 async fn the_real_account_is_reached_and_takes_no_made_up_sign_in() {
-    if std::env::var("LEAFBOT_REAL_RELAY").as_deref() != Ok("1") {
+    if std::env::var("OPENRUSTBOT_REAL_RELAY").as_deref() != Ok("1") {
         return;
     }
     let account = relay::account::Account::new(relay::account::DEFAULT_ACCOUNT, Some("made-up".into())).unwrap();
@@ -33,7 +33,7 @@ async fn the_real_account_is_reached_and_takes_no_made_up_sign_in() {
 /// checks only that the list is taken, not a relayed connection.
 #[tokio::test]
 async fn the_relays_ice_servers_are_taken_and_stun_answers() {
-    if std::env::var("LEAFBOT_REAL_RELAY").as_deref() != Ok("1") {
+    if std::env::var("OPENRUSTBOT_REAL_RELAY").as_deref() != Ok("1") {
         return;
     }
     let h = "turn.leafbot.app";

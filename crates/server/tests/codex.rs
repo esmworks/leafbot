@@ -87,6 +87,44 @@ async fn a_codex_bot_answers_through_the_app_server_and_its_usage_is_counted() {
     s.shutdown().await;
 }
 
+/// A Codex thread that has grown past the model's context fails every turn: the turn runs again once in a new
+/// thread told the recent conversation, as a Claude session does.
+#[tokio::test]
+async fn a_codex_thread_past_its_context_goes_on_in_a_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let config = fake(scratch.path());
+    // The first turn fails as Codex does when the thread is full; the ones after it answer.
+    let full = scratch.path().join("was-full");
+    let failing = format!(
+        "*'\"method\":\"turn/start\"'*)\n      if [ ! -e '{0}' ]; then touch '{0}'; out '{{\"id\":'$id',\"result\":{{\"turn\":{{\"id\":\"tu-0\",\"status\":\"inProgress\",\"items\":[]}}}}}}'; out '{{\"method\":\"turn/completed\",\"params\":{{\"threadId\":\"th-1\",\"turn\":{{\"id\":\"tu-0\",\"status\":\"failed\",\"items\":[],\"error\":{{\"message\":\"Codex ran out of room in the context window of the model.\"}}}}}}}}'; continue; fi\n",
+        full.display()
+    );
+    let script = FAKE.replacen("*'\"method\":\"turn/start\"'*)\n", &failing, 1);
+    assert_ne!(script, FAKE);
+    std::fs::write(&config.bin, script).unwrap();
+    let s = Server::start_with(dir.path(), |c| c.codex = config).await;
+    let created = codex_bot(&s, Some("gpt-a")).await;
+    let mut feed = s.connect(None).await;
+    s.send(&created.chat.id, "n1", "selam").await;
+    let answer = loop {
+        let (_, m) = feed.until_bot_message().await;
+        if m.chat == created.chat.id && m.turn.is_some() {
+            break m;
+        }
+    };
+    assert!(full.exists(), "the full thread was met");
+    assert_eq!(answer.status, MessageStatus::Done, "{:?}", answer.error);
+    assert_eq!(text_of(&answer), "merhaba");
+    let notes: Vec<String> = sqlx::query_scalar("SELECT text FROM messages WHERE chat = ? AND author_kind = 'system'")
+        .bind(&created.chat.id)
+        .fetch_all(&s.app.hub.read)
+        .await
+        .unwrap();
+    assert_eq!(notes.len(), 1, "the chat says why: {notes:?}");
+    s.shutdown().await;
+}
+
 #[tokio::test]
 async fn codex_models_are_listed_from_the_app_server_with_the_efforts_this_app_knows() {
     let dir = tempfile::tempdir().unwrap();

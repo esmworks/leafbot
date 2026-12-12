@@ -5,7 +5,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// The servers the phone keeps live in the Keychain (`Phone`). One comes from pairing: the QR code the desktop shows,
-/// or the same link opened or pasted (`leafbot://pair?...`, or `openrustbot://pair?...` from before); from signing in
+/// or the same link opened or pasted (`openrustbot://pair?...`); from signing in
 /// to leafbot.app and opening a server of the account; or from typing the address and the owner's access key. Launch
 /// arguments `-serverURL` and `-accessKey` open one in the simulator.
 @main

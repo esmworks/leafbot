@@ -32,8 +32,10 @@ while IFS= read -r line; do
       out '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32000,"message":"Authentication required"}}' ;;
     *'"method":"session/new"'*)
       if [ "$LOGIN" = 1 ]; then out '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32000,"message":"Authentication required"}}'; continue; fi
+      if [ -f "$DIR/flaky" ]; then rm "$DIR/flaky"; out '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32603,"message":"Internal error"}}'; continue; fi
       touch "$DIR/ses"
-      out '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"fake-ses","configOptions":'"$OPTIONS"'}}' ;;
+      opts="$OPTIONS"; [ -f "$DIR/late-effort" ] && opts=$(printf '%s' "$OPTIONS" | sed 's/,{"id":"effort".*\]}\]$/]/')
+      out '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"fake-ses","configOptions":'"$opts"'}}' ;;
     *'"method":"session/resume"'*|*'"method":"session/load"'*)
       if [ -f "$DIR/ses" ]; then out '{"jsonrpc":"2.0","id":'$id',"result":{}}'
       else out '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32002,"message":"session not found"}}'; fi ;;
@@ -378,4 +380,28 @@ async fn with_a_gate_a_permission_inside_the_folder_is_decided_by_it_and_outside
         assert_eq!(gate.asked.lock().unwrap().len(), 1);
         agent.close().await;
     }
+}
+
+#[tokio::test]
+async fn an_agent_that_fails_inside_while_opening_its_session_is_started_once_more() {
+    let rig = rig(true, true, true, false);
+    std::fs::write(rig.dir.path().join("flaky"), "").unwrap();
+    let mut agent = rig.driver();
+    let events = turn(&mut agent, "echo again").await;
+    assert_eq!(events.last(), Some(&Event::Ended(End::Done)), "{events:?}");
+    assert!(said(&events).ends_with("echo again"), "{events:?}");
+    assert_eq!(rig.log().matches(r#""method":"initialize""#).count(), 2, "a second process was started");
+}
+
+#[tokio::test]
+async fn the_effort_is_set_from_the_levels_the_bot_s_model_offers() {
+    let rig = rig(true, true, true, false);
+    // The effort is offered only once the model is chosen.
+    std::fs::write(rig.dir.path().join("late-effort"), "").unwrap();
+    let mut agent = rig.driver();
+    let events = turn(&mut agent, "echo hi").await;
+    assert_eq!(events.last(), Some(&Event::Ended(End::Done)), "{events:?}");
+    let log = rig.log();
+    assert!(log.contains(r#""configId":"model","value":"m/b""#), "{log}");
+    assert!(log.contains(r#""configId":"effort","value":"high""#), "{log}");
 }

@@ -36,12 +36,12 @@ fn share(v: f64) -> Option<f64> {
 
 /// A time to the nearest minute: the two sources tell the same reset a fraction of a second apart, and shown to the
 /// minute it would read as two times.
-fn to_minute(ms: i64) -> i64 {
+pub(crate) fn to_minute(ms: i64) -> i64 {
     (ms + 30_000).div_euclid(60_000) * 60_000
 }
 
 /// An ISO time (`2026-12-08T16:30:00.27+00:00`) in milliseconds since the epoch.
-fn iso_ms(v: &Value) -> Option<i64> {
+pub fn iso_ms(v: &Value) -> Option<i64> {
     let ts: jiff::Timestamp = v.as_str()?.parse().ok()?;
     Some(to_minute(ts.as_millisecond()))
 }

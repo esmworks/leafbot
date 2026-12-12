@@ -257,7 +257,10 @@ pub async fn create(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<
         Some(tz) => tz,
         None => match routines_of(app, caller, &whose.bot.id).await?.last() {
             Some(r) => r.timezone.clone(),
-            None => own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
+            None => match own_routines(app, caller).await?.last() {
+                Some(r) => r.timezone.clone(),
+                None => crate::usage::zone_name(app).await,
+            },
         },
     };
     let new = protocol::NewRoutine {

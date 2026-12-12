@@ -80,6 +80,9 @@ const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a turn that was asked to stop may take to end before the process is closed instead.
 const STOP_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Times a turn may sum up its history in a row without writing or taking a step before it is ended.
+const COMPACTIONS_WITHOUT_PROGRESS: u32 = 3;
+
 /// The home's `config.toml`: see the module comment.
 const HOME_CONFIG: &str = r#"# Written by the server at every start; the person's own Codex settings do not apply to bots.
 project_root_markers = []
@@ -182,6 +185,11 @@ pub struct Codex {
     retry_told: bool,
     /// The turn's summed-up history was told.
     compaction_told: bool,
+    /// Times the history was summed up since the turn last wrote or took a step, and which of Codex's two ways of
+    /// telling it is counted (versions differ; one that tells both is counted once).
+    compactions: (u32, Option<&'static str>),
+    /// Why the turn was ended by the driver, which Codex then reports as interrupted.
+    gave_up: Option<String>,
     /// The files a file change item names, by item, so its approval request can say which.
     edits: std::collections::HashMap<String, Vec<String>>,
     /// The chat's thread could not be resumed, so the one started in its place is told the recap with its first turn.
@@ -224,6 +232,8 @@ impl Codex {
             named: None,
             retry_told: false,
             compaction_told: false,
+            compactions: (0, None),
+            gave_up: None,
             edits: Default::default(),
             lost: false,
             recap: None,
@@ -256,6 +266,8 @@ impl Codex {
         self.named = None;
         self.retry_told = false;
         self.compaction_told = false;
+        self.compactions = (0, None);
+        self.gave_up = None;
         self.forget_exited();
         self.before = self.carried;
         if self.process.is_none() {
@@ -265,7 +277,7 @@ impl Codex {
             self.deadline = Some((Instant::now() + SETUP_TIMEOUT, Deadline::Setup));
             let id = self.request(
                 "initialize",
-                json!({ "clientInfo": { "name": "openrustbot", "title": "Leaf Bot", "version": env!("CARGO_PKG_VERSION") }, "capabilities": { "experimentalApi": false } }),
+                json!({ "clientInfo": { "name": "openrustbot", "title": "OpenRustBot", "version": env!("CARGO_PKG_VERSION") }, "capabilities": { "experimentalApi": false } }),
             );
             self.phase = Phase::Initialize(id);
             self.waiting = Some(text.to_owned());
@@ -302,7 +314,11 @@ impl Codex {
                             // The turn did not end after the stop: the process goes, and so does the turn.
                             Deadline::Stop => {
                                 self.close_process().await;
-                                self.queue.push_back(Event::Ended(End::Stopped));
+                                let end = match self.gave_up.take() {
+                                    Some(why) => End::Failed(why),
+                                    None => End::Stopped,
+                                };
+                                self.queue.push_back(Event::Ended(end));
                             }
                         }
                         continue;
@@ -319,7 +335,8 @@ impl Codex {
                     let status = tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await;
                     let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
                     tracing::warn!(?status, stderr = %crate::output::logged(&tail), "codex exited during a turn");
-                    let reason = crate::output::stopped_unexpectedly(&tail);
+                    let signal = status.as_ref().ok().and_then(|s| s.as_ref().ok()).and_then(crate::output::signal_of);
+                    let reason = crate::output::stopped_unexpectedly(&tail, signal);
                     self.queue.push_back(Event::Ended(if self.stop_requested { End::Stopped } else { End::Failed(reason) }));
                 }
             }
@@ -483,6 +500,14 @@ impl Codex {
     /// What the running turn reports. Events of other turns (Codex repeats the last usage of a thread when it is
     /// resumed) are not this turn's.
     fn notification(&mut self, method: &str, p: &Value) {
+        // The login's limits, as they change while it works: a part of them at a time, the rest kept as last heard.
+        if method == "account/rateLimits/updated" {
+            let windows = crate::codex_plan::from_snapshot(&p["rateLimits"]);
+            if !windows.is_empty() {
+                self.queue.push_back(Event::Plan(windows));
+            }
+            return;
+        }
         if !matches!(self.phase, Phase::Ready { .. }) {
             return;
         }
@@ -513,14 +538,28 @@ impl Codex {
             return;
         }
         // Codex tells of a summed-up history both ways, by version; one line in the chat is enough.
-        if method == "thread/compacted"
-            || (method == "item/completed" && p.pointer("/item/type").and_then(Value::as_str) == Some("contextCompaction"))
-        {
-            if p["threadId"].as_str() == self.thread.as_deref() && !self.compaction_told {
-                self.compaction_told = true;
-                self.queue.push_back(Event::Notice(crate::Notice::Compacted));
+        let compacted = if method == "thread/compacted" {
+            Some("thread")
+        } else if method == "item/completed" && p.pointer("/item/type").and_then(Value::as_str) == Some("contextCompaction") {
+            Some("item")
+        } else {
+            None
+        };
+        if let Some(way) = compacted {
+            if p["threadId"].as_str() == self.thread.as_deref() {
+                if !self.compaction_told {
+                    self.compaction_told = true;
+                    self.queue.push_back(Event::Notice(crate::Notice::Compacted));
+                }
+                self.count_compaction(way);
             }
             return;
+        }
+        // Words or a step are progress: summing up again after them is no loop. Its reasoning and the summing up
+        // itself are not.
+        let step = method == "item/started" && !matches!(p.pointer("/item/type").and_then(Value::as_str), Some("reasoning" | "contextCompaction" | "userMessage") | None);
+        if method == "item/agentMessage/delta" || step {
+            self.compactions.0 = 0;
         }
         if method == "turn/started" {
             if self.turn.is_none() && p["threadId"].as_str() == self.thread.as_deref() {
@@ -597,9 +636,28 @@ impl Codex {
         }
     }
 
+    /// Notes that the history was summed up; a turn that keeps doing so without getting any further is ended, as
+    /// each time leaves it no room to go on and it would loop until its time runs out.
+    fn count_compaction(&mut self, way: &'static str) {
+        if *self.compactions.1.get_or_insert(way) != way || self.gave_up.is_some() {
+            return;
+        }
+        self.compactions.0 += 1;
+        if self.compactions.0 >= COMPACTIONS_WITHOUT_PROGRESS {
+            tracing::warn!(times = self.compactions.0, "codex keeps summing up its history without getting further; ending the turn");
+            self.gave_up = Some(format!(
+                "The agent summed up its conversation {} times without getting any further, so the turn was stopped. Send a message to carry on, or start a new chat if it happens again.",
+                self.compactions.0
+            ));
+            self.deadline = Some((Instant::now() + STOP_TIMEOUT, Deadline::Stop));
+            self.send_interrupt();
+        }
+    }
+
     /// The turn's end: its usage, then how it ended.
     fn completed(&mut self, turn: &Value) {
         let end = match turn["status"].as_str() {
+            _ if self.gave_up.is_some() => End::Failed(self.gave_up.take().unwrap_or_default()),
             Some("interrupted") => End::Stopped,
             Some("failed") => {
                 let named = named_trouble(turn.pointer("/error/codexErrorInfo").unwrap_or(&Value::Null)).or(self.named.take());
@@ -902,7 +960,7 @@ impl Codex {
         let mut input = vec![json!({ "type": "text", "text": said })];
         // The pictures sent with the message, for the model to see, not only to open.
         for picture in crate::pictures::in_text(text, &self.setup.workdir) {
-            if std::fs::metadata(&picture.path).is_ok_and(|m| m.len() > 0 && m.len() <= crate::pictures::MAX_BYTES) {
+            if crate::pictures::givable(&picture) {
                 input.push(json!({ "type": "localImage", "path": picture.path }));
             }
         }
@@ -1080,6 +1138,32 @@ pub struct Model {
 /// The models Codex offers this login, from `model/list`, read by a process of its own in `scratch` (a folder the
 /// caller removes afterwards).
 pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<Model>> {
+    let result = ask_once(config, scratch, "model/list", json!({ "includeHidden": false }), "list its models").await?;
+    Ok(result
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let id = m["model"].as_str().or_else(|| m["id"].as_str())?.to_owned();
+            Some(Model {
+                name: m["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&id).to_owned(),
+                is_default: m["isDefault"].as_bool().unwrap_or(false),
+                efforts: m["supportedReasoningEfforts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| e["reasoningEffort"].as_str().or_else(|| e.as_str()).map(str::to_owned))
+                    .collect(),
+                id,
+            })
+        })
+        .collect())
+}
+
+/// The result of one request to Codex, asked by a process of its own in `scratch` (a folder the caller removes
+/// afterwards) that starts no thread, so no model runs. `what` says what it was asked, for the error when it is late.
+pub(crate) async fn ask_once(config: &CodexConfig, scratch: &Path, method: &str, params: Value, what: &str) -> anyhow::Result<Value> {
     std::fs::create_dir_all(scratch)?;
     let mut process = spawn_process(config, &scratch.join("codex-home"), scratch, None)?;
     let read = tokio::time::timeout(Duration::from_secs(30), async {
@@ -1099,31 +1183,9 @@ pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<
             match v.get("id").and_then(Value::as_u64) {
                 Some(1) => {
                     let _ = process.to_cli.send(json!({ "jsonrpc": "2.0", "method": "initialized" }).to_string() + "\n");
-                    send(&process, 2, "model/list", json!({ "includeHidden": false }));
+                    send(&process, 2, method, params.clone());
                 }
-                Some(2) => {
-                    let list = v
-                        .pointer("/result/data")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|m| {
-                            let id = m["model"].as_str().or_else(|| m["id"].as_str())?.to_owned();
-                            Some(Model {
-                                name: m["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&id).to_owned(),
-                                is_default: m["isDefault"].as_bool().unwrap_or(false),
-                                efforts: m["supportedReasoningEfforts"]
-                                    .as_array()
-                                    .into_iter()
-                                    .flatten()
-                                    .filter_map(|e| e["reasoningEffort"].as_str().or_else(|| e.as_str()).map(str::to_owned))
-                                    .collect(),
-                                id,
-                            })
-                        })
-                        .collect();
-                    return Ok(list);
-                }
+                Some(2) => return Ok(v.get("result").cloned().unwrap_or(Value::Null)),
                 _ => {}
             }
         }
@@ -1134,7 +1196,7 @@ pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<
     if let Err(e) = keep_renewed_login(config, &scratch.join("codex-home")) {
         tracing::warn!("cannot keep Codex's renewed login: {e:#}");
     }
-    read.map_err(|_| anyhow::anyhow!("Codex did not list its models in time"))?
+    read.map_err(|_| anyhow::anyhow!("Codex did not {what} in time"))?
 }
 
 /// The kind of trouble a turn error's `codexErrorInfo` names: a name, or an object holding one with its details.
@@ -1322,5 +1384,32 @@ mod tests {
         c.notification("item/completed", &json!({ "threadId": "t", "turnId": "u", "item": { "type": "contextCompaction", "id": "c" } }));
         let events: Vec<_> = c.queue.drain(..).collect();
         assert_eq!(events, [Event::Notice(crate::Notice::Compacted)]);
+    }
+
+    #[test]
+    fn a_turn_that_keeps_summing_up_without_getting_further_is_ended() {
+        let mut c = Codex::new(CodexConfig::default(), ChatSetup::default());
+        c.phase = Phase::Ready { start: None };
+        c.thread = Some("t".into());
+        c.running = true;
+        c.turn_known(Some("u"));
+        let compact = |c: &mut Codex| {
+            c.notification("thread/compacted", &json!({ "threadId": "t", "turnId": "u" }));
+            c.notification("item/completed", &json!({ "threadId": "t", "turnId": "u", "item": { "type": "contextCompaction", "id": "c" } }));
+        };
+        compact(&mut c);
+        // Its reasoning is no progress.
+        c.notification("item/started", &json!({ "threadId": "t", "turnId": "u", "item": { "type": "reasoning", "id": "r" } }));
+        compact(&mut c);
+        // Words written between are progress.
+        c.notification("item/agentMessage/delta", &json!({ "threadId": "t", "turnId": "u", "delta": "Still here." }));
+        compact(&mut c);
+        compact(&mut c);
+        assert!(c.gave_up.is_none(), "told both ways, each summing up counts once");
+        compact(&mut c);
+        assert!(c.gave_up.is_some());
+        c.completed(&json!({ "id": "u", "status": "interrupted" }));
+        let end = c.queue.drain(..).find_map(|e| if let Event::Ended(end) = e { Some(end) } else { None });
+        assert!(matches!(&end, Some(End::Failed(why)) if why.contains("3 times")), "{end:?}");
     }
 }

@@ -23,6 +23,9 @@ use std::time::{Duration, Instant};
 const DIR: &str = "password-managers";
 /// How long a manager's list of logins is used before it is read again.
 const LIST_FOR: Duration = Duration::from_secs(10 * 60);
+/// How old a kept list must be before a page it has no login for reads the manager again: a site the person keeps no
+/// login for in any manager would otherwise start the manager's program at every sign-in.
+const REREAD_AFTER: Duration = Duration::from_secs(60);
 const SECRET_MAX: usize = 4000;
 const SCOPE_MAX: usize = 200;
 /// What a login read from a manager is called among the vault's: this, the manager's row and the manager's own id.
@@ -33,11 +36,12 @@ pub struct Managers {
     drivers: tokio::sync::Mutex<HashMap<String, Arc<Driver>>>,
     lists: tokio::sync::Mutex<HashMap<String, (Instant, Vec<Entry>)>>,
     programs: std::sync::Mutex<(PathBuf, PathBuf)>,
+    reread_after: std::sync::Mutex<Duration>,
 }
 
 impl Default for Managers {
     fn default() -> Self {
-        Managers { drivers: Default::default(), lists: Default::default(), programs: std::sync::Mutex::new(("bw".into(), "pass-cli".into())) }
+        Managers { drivers: Default::default(), lists: Default::default(), programs: std::sync::Mutex::new(("bw".into(), "pass-cli".into())), reread_after: std::sync::Mutex::new(REREAD_AFTER) }
     }
 }
 
@@ -46,6 +50,11 @@ impl Managers {
     /// stand-ins in their place).
     pub fn use_programs(&self, bitwarden: PathBuf, proton_pass: PathBuf) {
         *self.programs.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = (bitwarden, proton_pass);
+    }
+
+    /// How old a kept list must be before a page it has no login for reads the manager again (tests make it none).
+    pub fn reread_after(&self, after: Duration) {
+        *self.reread_after.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = after;
     }
 
     fn program(&self, kind: PasswordManagerKind) -> PathBuf {
@@ -211,7 +220,17 @@ pub async fn for_host(app: &App, owner: &str, host: &str) -> Vec<Opened> {
     let private = crate::connections::private_allowed(app, owner);
     let mut out = vec![];
     for r in &rows {
-        let Ok(list) = entries(app, r, false).await else { continue };
+        let id: String = r.get("id");
+        let kept_for = app.managers.lists.lock().await.get(&id).map(|(at, _)| at.elapsed()).filter(|age| *age < LIST_FOR);
+        let Ok(mut list) = entries(app, r, false).await else { continue };
+        let fit = |list: &[Entry]| list.iter().any(|e| fits(&e.urls, host, private).is_some());
+        // A login saved in the manager after its list was kept is not in it: a kept list that is not new is read once
+        // more before saying none. One read in this call, or a moment ago, is not.
+        let floor = *app.managers.reread_after.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !fit(&list) && kept_for.is_some_and(|age| age >= floor) {
+            let Ok(fresh) = entries(app, r, true).await else { continue };
+            list = fresh;
+        }
         let fitting: Vec<(&Entry, String)> = list.iter().filter_map(|e| fits(&e.urls, host, private).map(|s| (e, s))).collect();
         if fitting.is_empty() {
             continue;
@@ -244,6 +263,16 @@ pub async fn for_host(app: &App, owner: &str, host: &str) -> Vec<Opened> {
         }
     }
     out
+}
+
+/// The person's password managers whose last read failed, by kind: their logins were not looked at.
+pub async fn unreadable(app: &App, owner: &str) -> Vec<&'static str> {
+    let rows = sqlx::query(&format!("SELECT {COLUMNS} FROM password_managers WHERE owner = ? AND problem IS NOT NULL ORDER BY created_at"))
+        .bind(owner)
+        .fetch_all(&app.hub.read)
+        .await
+        .unwrap_or_default();
+    rows.iter().map(|r| kind_name(view(r).kind)).collect()
 }
 
 // ---- The API --------------------------------------------------------------------------------------------------

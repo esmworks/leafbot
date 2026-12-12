@@ -132,7 +132,10 @@ pub async fn call(app: &App, caller: &Caller, _name: &str, args: &Value) -> anyh
     let say = |t: Text| anyhow::anyhow!(t.render(locale));
     let timezone = match plan.timezone.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
         Some(tz) => tz.to_owned(),
-        None => crate::routines::list(app, &caller.person).await?.into_iter().rev().find(|r| r.bot == caller.bot).map_or_else(|| "UTC".to_owned(), |r| r.timezone),
+        None => match crate::routines::list(app, &caller.person).await?.into_iter().rev().find(|r| r.bot == caller.bot) {
+            Some(r) => r.timezone,
+            None => crate::usage::zone_name(app).await,
+        },
     };
     crate::schedule::time_zone(&timezone).map_err(say)?;
 

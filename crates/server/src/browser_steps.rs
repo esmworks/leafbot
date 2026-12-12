@@ -66,7 +66,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "browser_press",
             description: "Press a key where the page has the focus: Enter, Escape, Tab, Backspace, Delete, Space, the \
-                          arrows (ArrowDown…), Home, End, PageUp, PageDown, F1–F12, one character, or a combination such \
+                          arrows (ArrowDown…), Home, End, PageUp, PageDown, Insert, F1–F24, one character, or a combination such \
                           as Shift+Tab or Control+a. Returns the page afterwards, with new numbers.",
             input_schema: json!({
                 "type": "object",
@@ -484,7 +484,9 @@ fn parse_key(spec: &str) -> anyhow::Result<KeyPress> {
         "end" => named("End", "End", 35, None),
         "pageup" => named("PageUp", "PageUp", 33, None),
         "pagedown" => named("PageDown", "PageDown", 34, None),
-        f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<i64>().is_ok_and(|n| (1..=12).contains(&n)) => {
+        "insert" | "ins" => named("Insert", "Insert", 45, None),
+        // F13 to F24 follow F12 in the key codes; some apps bind their shortcuts to them.
+        f if f.len() >= 2 && f.starts_with('f') && f[1..].parse::<i64>().is_ok_and(|n| (1..=24).contains(&n)) => {
             let n: i64 = f[1..].parse()?;
             (format!("F{n}"), format!("F{n}"), 111 + n, None)
         }
@@ -604,6 +606,9 @@ mod tests {
         assert_eq!((back.key.as_str(), back.modifiers), ("Tab", 8));
         assert_eq!(parse_key("Shift+x").unwrap().text.as_deref(), Some("X"));
         assert_eq!(parse_key("F5").unwrap().vk, 116);
+        assert_eq!(parse_key("F24").unwrap().vk, 135);
+        assert_eq!(parse_key("Insert").unwrap().vk, 45);
+        assert!(parse_key("F25").is_err());
         assert_eq!(parse_key("Control++").unwrap().key, "+");
         assert!(parse_key("Hyper+a").is_err() && parse_key("Banana").is_err());
     }

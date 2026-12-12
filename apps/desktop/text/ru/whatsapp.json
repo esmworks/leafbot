@@ -23,7 +23,7 @@
   "whatsapp_error_expired": "QR-код не отсканировали вовремя. Привяжите заново, чтобы получить новый код.",
   "whatsapp_error_logged_out": "WhatsApp удалил это устройство. Привяжите заново и отсканируйте QR-код.",
   "whatsapp_error_other": "Связь прервана: {{reason}}",
-  "whatsapp_error_outdated": "WhatsApp больше не принимает эту версию Leaf Bot. Обновите Leaf Bot и привяжите заново.",
+  "whatsapp_error_outdated": "WhatsApp больше не принимает эту версию OpenRustBot. Обновите OpenRustBot и привяжите заново.",
   "whatsapp_error_replaced": "Аккаунт открыли в другом месте, поэтому связь прервана. Привяжите заново, чтобы пользоваться им здесь.",
   "whatsapp_error_unreachable": "Не удалось связаться с WhatsApp. Проверьте интернет и попробуйте снова.",
   "whatsapp_group": "Группа",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up the Leaf Bot server on a fresh Ubuntu or Debian machine in one go: Docker, the server from its
+# Sets up the OpenRustBot server on a fresh Ubuntu or Debian machine in one go: Docker, the server from its
 # published image, HTTPS through Caddy, and the link to the owner's leafbot.app account. Running it again updates
 # the installation and keeps its settings and data. See "On a server of your own" in README.md.
 #
@@ -13,12 +13,12 @@
 # The account's "Add a server" page on leafbot.app gives the same command with an install code in a line before
 # the script, so the server joins the account at the end of the install and nobody types anything:
 #
-#   { echo LEAFBOT_INSTALL_CODE=ABCDE-FGHJK-LMNPQ-RSTUV; curl -fsSL https://leafbot.app/install.sh; } | sudo bash -s
+#   { echo OPENRUSTBOT_INSTALL_CODE=ABCDE-FGHJK-LMNPQ-RSTUV; curl -fsSL https://leafbot.app/install.sh; } | sudo bash -s
 #
 # The line sets a variable in the shell that runs the script. The code is not an argument or a sudo variable
 # because sudo's log and `ps` show both.
 #
-# Afterwards the `leafbot` command runs the saved copy of this script: leafbot update | status | logs |
+# Afterwards the `openrustbot` command runs the saved copy of this script: openrustbot update | status | logs |
 # restart | access-key | link | claude-login | compose.
 #
 # Everything below is in functions and the last line calls main: piped into bash, the whole script is read before
@@ -28,9 +28,9 @@ set -euo pipefail
 
 # Where the script and the server come from. Kept as single settings, so moving either to another address is a
 # change of one line.
-SCRIPT_URL=${LEAFBOT_SCRIPT_URL:-https://leafbot.app/install.sh}
-IMAGE_REPO=${LEAFBOT_IMAGE_REPO:-ghcr.io/esmworks/openrustbot-server}
-COMPUTER_REPO=${LEAFBOT_COMPUTER_REPO:-ghcr.io/esmworks/openrustbot-computer}
+SCRIPT_URL=${OPENRUSTBOT_SCRIPT_URL:-https://leafbot.app/install.sh}
+IMAGE_REPO=${OPENRUSTBOT_IMAGE_REPO:-ghcr.io/esmworks/openrustbot-server}
+COMPUTER_REPO=${OPENRUSTBOT_COMPUTER_REPO:-ghcr.io/esmworks/openrustbot-computer}
 # Caddy pinned by digest: an image swapped under the tag cannot change what runs in front of the server.
 CADDY_IMAGE=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 
@@ -43,7 +43,7 @@ COMPUTER=
 ASSUME_YES=
 LANG_GIVEN=
 # An install code from leafbot.app (see the top of the file); LINKED says whether it was redeemed.
-INSTALL_CODE=${LEAFBOT_INSTALL_CODE:-}
+INSTALL_CODE=${OPENRUSTBOT_INSTALL_CODE:-}
 LINKED=
 
 # Messages in Turkish or English: --lang, else the shell's language. A fresh server is usually C.UTF-8.
@@ -61,7 +61,7 @@ die() {
 usage() {
   if [ "$UI" = tr ]; then
     cat <<'EOF'
-Leaf Bot sunucusunu kurar ya da günceller.
+OpenRustBot sunucusunu kurar ya da günceller.
 
 Kullanım: install.sh [komut] [seçenekler]
 
@@ -90,7 +90,7 @@ Seçenekler:
 EOF
   else
     cat <<'EOF'
-Installs or updates the Leaf Bot server.
+Installs or updates the OpenRustBot server.
 
 Usage: install.sh [command] [options]
 
@@ -126,7 +126,7 @@ need_value() { [ "$2" -ge 2 ] || die "$1 bir değer ister" "$1 needs a value"; }
 REST=()
 
 parse_args() {
-  # The command is the first bare word, wherever it stands: the `leafbot` command puts --dir before it.
+  # The command is the first bare word, wherever it stands: the `openrustbot` command puts --dir before it.
   local given=
   while [ $# -gt 0 ]; do
     if [ -z "$given" ]; then
@@ -167,28 +167,12 @@ parse_args() {
 
 ENV_FILE() { printf '%s/.env' "$DIR"; }
 
-# The last value of KEY in the env file, or nothing. An installation made before the product was named Leaf Bot keeps
-# its settings as OPENRUSTBOT_* until its next install or update renames them (`rename_earlier_settings`), so the
-# earlier name is read when the new one is not there.
+# The last value of KEY in the env file, or nothing.
 get_env() {
-  local file value
+  local file
   file=$(ENV_FILE)
   [ -f "$file" ] || return 0
-  value=$(sed -n "s/^$1=//p" "$file" | tail -n 1)
-  [ -n "$value" ] || [ "${1#LEAFBOT_}" = "$1" ] || value=$(sed -n "s/^OPENRUSTBOT_${1#LEAFBOT_}=//p" "$file" | tail -n 1)
-  printf '%s' "$value"
-}
-
-# Renames OPENRUSTBOT_* settings in the env file to LEAFBOT_*, the names the compose file written beside it reads.
-# Only done as that file is written again: until then the one written before still reads the earlier names.
-rename_earlier_settings() {
-  local file tmp
-  file=$(ENV_FILE)
-  [ -f "$file" ] && grep -q '^OPENRUSTBOT_' "$file" || return 0
-  tmp=$(mktemp "$DIR/.env.XXXXXX")
-  sed 's/^OPENRUSTBOT_/LEAFBOT_/' "$file" >"$tmp"
-  chmod 600 "$tmp"
-  mv "$tmp" "$file"
+  sed -n "s/^$1=//p" "$file" | tail -n 1
 }
 
 # Replaces KEY's line in the env file, or appends it. The file may come to hold secrets, so it stays 0600.
@@ -220,7 +204,7 @@ require_installed() {
 
 compose() {
   local profiles=()
-  [ "$(get_env LEAFBOT_EDGE)" != caddy ] || profiles=(--profile caddy)
+  [ "$(get_env OPENRUSTBOT_EDGE)" != caddy ] || profiles=(--profile caddy)
   docker compose --project-directory "$DIR" -f "$DIR/compose.yaml" --env-file "$(ENV_FILE)" "${profiles[@]}" "$@"
 }
 
@@ -332,8 +316,8 @@ check_project_free() {
   [ -n "$id" ] || return 0
   dir=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id" 2>/dev/null || true)
   [ -z "$dir" ] || [ "$(realpath -m "$dir")" = "$DIR" ] ||
-    die "Bu makinede $dir klasöründen kurulmuş bir Leaf Bot zaten var; onu yönetin: sudo bash $dir/install.sh status" \
-      "This machine already has Leaf Bot installed from $dir; manage that one: sudo bash $dir/install.sh status"
+    die "Bu makinede $dir klasöründen kurulmuş bir OpenRustBot zaten var; onu yönetin: sudo bash $dir/install.sh status" \
+      "This machine already has OpenRustBot installed from $dir; manage that one: sudo bash $dir/install.sh status"
 }
 
 # Caddy runs on the host's network, so the host's own firewall decides whether 80 and 443 reach it (a port Docker
@@ -356,7 +340,7 @@ web_ports_free() {
 # EDGE=none: the server on the loopback only, beside a program that already holds 80 and 443. Saved, so an update
 # keeps it.
 choose_edge() {
-  EDGE=$(get_env LEAFBOT_EDGE)
+  EDGE=$(get_env OPENRUSTBOT_EDGE)
   case $EDGE in caddy | none) ;; *) EDGE= ;; esac
   [ -z "$WEB" ] || EDGE=$WEB
   if [ -z "$EDGE" ]; then
@@ -380,7 +364,7 @@ choose_edge() {
 
 choose_domain() {
   # An installed server keeps the address its apps and pairing links already use.
-  DOMAIN=${DOMAIN:-$(get_env LEAFBOT_DOMAIN)}
+  DOMAIN=${DOMAIN:-$(get_env OPENRUSTBOT_DOMAIN)}
   [ "$EDGE" = caddy ] || { [ -z "$DOMAIN" ] || normalize_domain; return 0; }
   local ip
   ip=$(public_ipv4 || true)
@@ -415,7 +399,7 @@ normalize_domain() {
 # second program on the machine that holds 7420 does not stop the install.
 server_port() {
   local port
-  port=$(get_env LEAFBOT_PORT)
+  port=$(get_env OPENRUSTBOT_PORT)
   if [ -z "$port" ]; then
     port=7420
     if [ -z "$(own_container openrustbot)" ]; then
@@ -425,7 +409,7 @@ server_port() {
   printf '%s' "$port"
 }
 
-# Keeps this script in the installation folder, for the `leafbot` command and later updates. A run from a
+# Keeps this script in the installation folder, for the `openrustbot` command and later updates. A run from a
 # file copies that file; a run piped from the internet fetches the script again from where it came.
 save_script() {
   local tmp
@@ -441,14 +425,12 @@ save_script() {
   chmod 755 "$tmp"
   # A new file put in place, not the old one written over: a bash already running the old one keeps reading it.
   mv "$tmp" "$DIR/install.sh"
-  cat >/usr/local/bin/leafbot <<EOF
+  cat >/usr/local/bin/openrustbot <<EOF
 #!/bin/sh
-# Manages the Leaf Bot installation in $DIR; see $DIR/install.sh --help.
+# Manages the OpenRustBot installation in $DIR; see $DIR/install.sh --help.
 exec bash "$DIR/install.sh" --dir "$DIR" "\$@"
 EOF
-  chmod 755 /usr/local/bin/leafbot
-  # The command's name before the product was named Leaf Bot, which people and their notes from then still type.
-  ln -sf leafbot /usr/local/bin/openrustbot
+  chmod 755 /usr/local/bin/openrustbot
 }
 
 # The bots' computers (docker/computer.Dockerfile): a Linux desktop with a browser for each bot, every one in a
@@ -461,19 +443,19 @@ prepare_computer() {
   local chosen want mem_mb
   mem_mb=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
   # Only a choice made with the options is kept; the memory is looked at again each time.
-  [ -z "$COMPUTER" ] || set_env LEAFBOT_COMPUTER "$COMPUTER"
-  chosen=$(get_env LEAFBOT_COMPUTER)
+  [ -z "$COMPUTER" ] || set_env OPENRUSTBOT_COMPUTER "$COMPUTER"
+  chosen=$(get_env OPENRUSTBOT_COMPUTER)
   want=$chosen
   if [ -z "$want" ]; then
     want=0
     [ "${mem_mb:-0}" -lt 7400 ] || want=1
   fi
   # Whether this install set them up, which the compose file is written from.
-  set_env LEAFBOT_COMPUTER_RUNS 0
+  set_env OPENRUSTBOT_COMPUTER_RUNS 0
   if [ "$want" != 1 ]; then
     [ -n "$chosen" ] ||
-      say "Botların bilgisayarı kapalı (${mem_mb} MB bellek; 8 GB'tan başlayarak kendiliğinden açılır). Açmak için: sudo leafbot update --computer" \
-        "The bots' computers are off (${mem_mb} MB of memory; on by themselves from 8 GB). To turn them on: sudo leafbot update --computer"
+      say "Botların bilgisayarı kapalı (${mem_mb} MB bellek; 8 GB'tan başlayarak kendiliğinden açılır). Açmak için: sudo openrustbot update --computer" \
+        "The bots' computers are off (${mem_mb} MB of memory; on by themselves from 8 GB). To turn them on: sudo openrustbot update --computer"
     return 0
   fi
   step "Botların bilgisayarı hazırlanıyor" "Preparing the bots' computers"
@@ -482,7 +464,7 @@ prepare_computer() {
       "${mem_mb} MB of memory: the bots' computers take at least 2 GB, which leaves the server little; 8 GB is recommended."
   computer_host_ready || return 0
   local tag image box
-  tag=${VERSION:-$(get_env LEAFBOT_VERSION)}
+  tag=${VERSION:-$(get_env OPENRUSTBOT_VERSION)}
   image=$COMPUTER_REPO:${tag:-latest}
   if ! docker pull --quiet "$image" >/dev/null 2>&1; then
     warn "$image indirilemedi (yayınlanmamış ya da herkese açık değil olabilir); botların bilgisayarı olmadan kuruluyor." \
@@ -501,7 +483,7 @@ prepare_computer() {
   docker rm -f "$box" >/dev/null
   host_apparmor || return 0
   size_computer "$mem_mb"
-  set_env LEAFBOT_COMPUTER_RUNS 1
+  set_env OPENRUSTBOT_COMPUTER_RUNS 1
 }
 
 # What the sandboxes need of the kernel: user namespaces for an unprivileged user, and a TUN device for each
@@ -512,9 +494,9 @@ computer_host_ready() {
   clone=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo 1)
   if [ "$max" = 0 ] || [ "$clone" = 0 ]; then
     warn "Bu makinede kullanıcı ad alanları kapalı; botların bilgisayarı olmadan kuruluyor. Açıp yeniden kurmak için:
-  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-leafbot.conf && sysctl --system && leafbot update" \
+  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-openrustbot.conf && sysctl --system && openrustbot update" \
       "User namespaces are off on this machine; installing without the bots' computers. To turn them on and install again:
-  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-leafbot.conf && sysctl --system && leafbot update"
+  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-openrustbot.conf && sysctl --system && openrustbot update"
     return 1
   fi
   if [ ! -c /dev/net/tun ]; then
@@ -524,7 +506,7 @@ computer_host_ready() {
   fi
 }
 
-# The AppArmor profile the container runs under, kept as LEAFBOT_APPARMOR. Without AppArmor none is given. Where
+# The AppArmor profile the container runs under, kept as OPENRUSTBOT_APPARMOR. Without AppArmor none is given. Where
 # AppArmor is on but leaves user namespaces alone (Debian 12), `unconfined`: Docker's default profile refuses the
 # mounts bubblewrap makes. Where it restricts them (Ubuntu 23.10 and later), the restriction covers unconfined
 # processes too, so only a profile that allows them works: leafbot-userns, loaded here.
@@ -551,15 +533,15 @@ host_apparmor() {
     fi
     value=leafbot-userns
   fi
-  set_env LEAFBOT_APPARMOR "$value"
+  set_env OPENRUSTBOT_APPARMOR "$value"
 }
 
 # The container's memory and how many desktops run at once, from this machine: half of what is left after a gigabyte
 # for the system, Docker and Caddy, and a gigabyte for each desktop, which leaves its browser room for a few tabs.
 # Worked out again at every install and update, so a server moved to a bigger machine grows with it;
-# LEAFBOT_SIZING=manual in .env keeps numbers set there by hand.
+# OPENRUSTBOT_SIZING=manual in .env keeps numbers set there by hand.
 size_computer() {
-  [ "$(get_env LEAFBOT_SIZING)" != manual ] || return 0
+  [ "$(get_env OPENRUSTBOT_SIZING)" != manual ] || return 0
   local usable=$(($1 - 1024)) memory desktops
   memory=$((usable / 2))
   [ "$memory" -ge 2048 ] || memory=2048
@@ -575,7 +557,7 @@ computer_service() {
   cat <<EOF
 
   computer:
-    image: $COMPUTER_REPO:\${LEAFBOT_VERSION:-latest}
+    image: $COMPUTER_REPO:\${OPENRUSTBOT_VERSION:-latest}
     pull_policy: always
     restart: unless-stopped
     security_opt:
@@ -603,29 +585,26 @@ write_files() {
   step "Ayarlar yazılıyor ($DIR)" "Writing the settings ($DIR)"
   local port tag
   port=$(server_port)
-  tag=${VERSION:-$(get_env LEAFBOT_VERSION)}
+  tag=${VERSION:-$(get_env OPENRUSTBOT_VERSION)}
   tag=${tag:-latest}
-  rename_earlier_settings
-  set_env LEAFBOT_EDGE "$EDGE"
-  set_env LEAFBOT_PORT "$port"
-  set_env LEAFBOT_VERSION "$tag"
-  set_env LEAFBOT_DOMAIN "$DOMAIN"
-  set_env LEAFBOT_INSTALL_LANG "$UI"
+  set_env OPENRUSTBOT_EDGE "$EDGE"
+  set_env OPENRUSTBOT_PORT "$port"
+  set_env OPENRUSTBOT_VERSION "$tag"
+  set_env OPENRUSTBOT_DOMAIN "$DOMAIN"
+  set_env OPENRUSTBOT_INSTALL_LANG "$UI"
 
   # The server takes requests for its public name only, and puts that address in the pairing links phones scan.
   # Left out without a name: an empty value would be read as a name. The image sets everything else.
   local environment=''
-  # Given under its earlier name as well, for an image from before the product was named Leaf Bot: a tag pinned with
-  # --version, or `latest` while the image of the newest script is still being built.
-  [ -z "$DOMAIN" ] || environment=$'    environment:\n      LEAFBOT_PUBLIC_URL: https://${LEAFBOT_DOMAIN}\n      OPENRUSTBOT_PUBLIC_URL: https://${LEAFBOT_DOMAIN}\n'
+  [ -z "$DOMAIN" ] || environment=$'    environment:\n      OPENRUSTBOT_PUBLIC_URL: https://${OPENRUSTBOT_DOMAIN}\n'
 
   # The bots' computers, when prepare_computer set them up. The server reaches the service only through the socket in
   # the volume they share; the service is on a network of its own, with the internet the desktops browse and nothing
   # of the server's. Left out otherwise, so a service from an earlier install goes as an orphan, its files kept.
   local computer_mount='' computer='' computer_volumes='' computer_networks=''
-  if [ "$(get_env LEAFBOT_COMPUTER_RUNS)" = 1 ]; then
+  if [ "$(get_env OPENRUSTBOT_COMPUTER_RUNS)" = 1 ]; then
     local apparmor
-    apparmor=$(get_env LEAFBOT_APPARMOR)
+    apparmor=$(get_env OPENRUSTBOT_APPARMOR)
     computer_mount=$'      - computer-socket:/run/orb-computer\n'
     computer=$(computer_service "${apparmor:+      - apparmor=$apparmor
 }")$'\n'
@@ -637,7 +616,7 @@ write_files() {
 name: openrustbot
 services:
   openrustbot:
-    image: $IMAGE_REPO:\${LEAFBOT_VERSION:-latest}
+    image: $IMAGE_REPO:\${OPENRUSTBOT_VERSION:-latest}
     pull_policy: always
     restart: unless-stopped
     security_opt:
@@ -647,7 +626,7 @@ services:
 ${environment}    # The loopback only: Caddy (or the machine's own proxy) brings the internet to it, so the server's plain HTTP
     # never faces the internet.
     ports:
-      - "127.0.0.1:\${LEAFBOT_PORT:-7420}:7420"
+      - "127.0.0.1:\${OPENRUSTBOT_PORT:-7420}:7420"
     volumes:
       - openrustbot-data:/data
 ${computer_mount}${computer}
@@ -658,8 +637,8 @@ ${computer_mount}${computer}
     # On the host's network, so it reaches the server's loopback port and sees the visitors' own addresses.
     network_mode: host
     environment:
-      LEAFBOT_DOMAIN: \${LEAFBOT_DOMAIN:-}
-      LEAFBOT_PORT: \${LEAFBOT_PORT:-7420}
+      OPENRUSTBOT_DOMAIN: \${OPENRUSTBOT_DOMAIN:-}
+      OPENRUSTBOT_PORT: \${OPENRUSTBOT_PORT:-7420}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -687,11 +666,11 @@ EOF
 	admin off
 }
 
-{$LEAFBOT_DOMAIN} {
+{$OPENRUSTBOT_DOMAIN} {
 	# Browsers that have once opened the site go straight to HTTPS from then on, so a network in the middle
 	# cannot keep them on plain HTTP and read the session.
 	header >Strict-Transport-Security "max-age=31536000"
-	reverse_proxy 127.0.0.1:{$LEAFBOT_PORT:7420}
+	reverse_proxy 127.0.0.1:{$OPENRUSTBOT_PORT:7420}
 }
 EOF
 }
@@ -699,18 +678,18 @@ EOF
 start_containers() {
   step "Sunucu imajı indiriliyor ve başlatılıyor" "Pulling the server image and starting it"
   compose pull --quiet ||
-    die "$IMAGE_REPO:$(get_env LEAFBOT_VERSION) indirilemedi. İmaj yayınlanmamış ya da herkese açık değil olabilir." \
-      "Could not pull $IMAGE_REPO:$(get_env LEAFBOT_VERSION). The image may not be published or not public."
+    die "$IMAGE_REPO:$(get_env OPENRUSTBOT_VERSION) indirilemedi. İmaj yayınlanmamış ya da herkese açık değil olabilir." \
+      "Could not pull $IMAGE_REPO:$(get_env OPENRUSTBOT_VERSION). The image may not be published or not public."
   # A Caddy left from an install that had one goes when this one has none.
   [ "$EDGE" = caddy ] || [ -z "$(own_container caddy)" ] || docker rm -f "$(own_container caddy)" >/dev/null
   if ! compose up -d --remove-orphans; then
-    [ "$(get_env LEAFBOT_COMPUTER_RUNS)" = 1 ] ||
+    [ "$(get_env OPENRUSTBOT_COMPUTER_RUNS)" = 1 ] ||
       die "Kapsayıcılar başlatılamadı (nedeni yukarıda)." "The containers could not be started (see above)."
     # Docker can refuse the computer service's limits on a host the checks above let through: the server comes up
     # without it rather than not at all.
     warn "Botların bilgisayarı başlatılamadı (nedeni yukarıda); sunucu onsuz başlatılıyor." \
       "The bots' computers could not be started (see above); starting the server without them."
-    set_env LEAFBOT_COMPUTER_RUNS 0
+    set_env OPENRUSTBOT_COMPUTER_RUNS 0
     write_files
     compose up -d --remove-orphans
   fi
@@ -719,7 +698,7 @@ start_containers() {
 # Whether the server answers within TRIES two-second tries (three minutes by default).
 wait_healthy() {
   local tries=${1:-90} port
-  port=$(get_env LEAFBOT_PORT)
+  port=$(get_env OPENRUSTBOT_PORT)
   step "Sunucunun yanıt vermesi bekleniyor" "Waiting for the server to answer"
   for _ in $(seq "$tries"); do
     if curl -fsS -o /dev/null "http://127.0.0.1:${port:-7420}/api/health"; then
@@ -727,7 +706,7 @@ wait_healthy() {
     fi
     sleep 2
   done
-  die "Sunucu yanıt vermedi; kayıtlar için: sudo leafbot logs" "The server did not answer; see the logs: sudo leafbot logs"
+  die "Sunucu yanıt vermedi; kayıtlar için: sudo openrustbot logs" "The server did not answer; see the logs: sudo openrustbot logs"
 }
 
 # Waits up to two minutes for the certificate; DNS that does not point here yet only warns, Caddy keeps trying.
@@ -751,18 +730,11 @@ redeem_code() {
   local container
   container=$(server_container)
   [ -n "$container" ] || return 1
-  # An image from before the product was named Leaf Bot has the server under its earlier name, and reads the code
-  # under the earlier name too; docker answers 126 or 127 when the program is not there.
-  local status=0
-  LEAFBOT_LINK_TOKEN=$1 docker exec -e LEAFBOT_LINK_TOKEN "$container" leafbot-server link || status=$?
-  case $status in
-    126 | 127) OPENRUSTBOT_LINK_TOKEN=$1 docker exec -e OPENRUSTBOT_LINK_TOKEN "$container" openrustbot-server link ;;
-    *) return $status ;;
-  esac
+  OPENRUSTBOT_LINK_TOKEN=$1 docker exec -e OPENRUSTBOT_LINK_TOKEN "$container" openrustbot-server link
 }
 
 # Redeems the install code the command came with. A code lasts 15 minutes and the install may take longer, so a
-# code that no longer works never fails the install: the summary then points at `leafbot link`.
+# code that no longer works never fails the install: the summary then points at `openrustbot link`.
 link_account() {
   [ -n "$INSTALL_CODE" ] || return 0
   step "Sunucu leafbot.app hesabınıza bağlanıyor" "Linking the server to your leafbot.app account"
@@ -773,12 +745,12 @@ link_account() {
   if redeem_code "$INSTALL_CODE"; then
     LINKED=1
   else
-    warn "Sunucu hesabınıza bağlanamadı. Kurulum tamam; bağlamak için: sudo leafbot link" \
-      "The server could not be linked to your account. The install is complete; to link it: sudo leafbot link"
+    warn "Sunucu hesabınıza bağlanamadı. Kurulum tamam; bağlamak için: sudo openrustbot link" \
+      "The server could not be linked to your account. The install is complete; to link it: sudo openrustbot link"
   fi
 }
 
-# `leafbot link`: asks for a code from the account's "Add a server" page, at the terminal.
+# `openrustbot link`: asks for a code from the account's "Add a server" page, at the terminal.
 link_interactive() {
   local code=${INSTALL_CODE:-}
   if [ -z "$code" ]; then
@@ -790,21 +762,21 @@ link_interactive() {
   fi
   code=$(printf '%s' "$code" | tr -d '[:space:]')
   valid_code "$code" || die "Bu bir kurulum kodu değil (XXXXX-XXXXX-XXXXX-XXXXX)." "That is not an install code (XXXXX-XXXXX-XXXXX-XXXXX)."
-  [ -n "$(server_container)" ] || die "Sunucu çalışmıyor: sudo leafbot restart" "The server is not running: sudo leafbot restart"
+  [ -n "$(server_container)" ] || die "Sunucu çalışmıyor: sudo openrustbot restart" "The server is not running: sudo openrustbot restart"
   redeem_code "$code" || exit 1
 }
 
-# `leafbot login`: the server asks for the person's email and the code the account sends, and links itself.
+# `openrustbot login`: the server asks for the person's email and the code the account sends, and links itself.
 login_interactive() {
   local container status=0
   [ -r /dev/tty ] || die "E-posta ve kod sorulacak terminal yok; komutu bir terminalden çalıştırın." "No terminal to ask for the email and code on; run the command from a terminal."
   container=$(server_container)
-  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo leafbot restart" "The server is not running: sudo leafbot restart"
-  docker exec -it "$container" leafbot-server login </dev/tty || status=$?
+  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo openrustbot restart" "The server is not running: sudo openrustbot restart"
+  docker exec -it "$container" openrustbot-server login </dev/tty || status=$?
   case $status in
     0) ;;
     # An image from before `login` was there: the newest one has it.
-    126 | 127) die "Bu sunucu sürümünde login yok; önce güncelleyin: sudo leafbot update" "This server version has no login; update it first: sudo leafbot update" ;;
+    126 | 127) die "Bu sunucu sürümünde login yok; önce güncelleyin: sudo openrustbot update" "This server version has no login; update it first: sudo openrustbot update" ;;
     *) exit "$status" ;;
   esac
 }
@@ -812,17 +784,17 @@ login_interactive() {
 access_key() {
   local container
   container=$(server_container)
-  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo leafbot restart" "The server is not running: sudo leafbot restart"
+  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo openrustbot restart" "The server is not running: sudo openrustbot restart"
   docker exec "$container" cat /data/access-key
 }
 
 claude_login() {
   local container
   container=$(server_container)
-  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo leafbot restart" "The server is not running: sudo leafbot restart"
+  [ -n "$container" ] || die "Sunucu çalışmıyor: sudo openrustbot restart" "The server is not running: sudo openrustbot restart"
   docker exec "$container" sh -c 'ls -d /data/runtimes/claude/*/package/claude' >/dev/null 2>&1 ||
-    die "Claude Code henüz kurulmadı; sunucu ilk açılışta indirir. Birkaç dakika sonra yeniden deneyin (kayıtlar: sudo leafbot logs)." \
-      "Claude Code is not installed yet; the server downloads it on its first start. Try again in a few minutes (logs: sudo leafbot logs)."
+    die "Claude Code henüz kurulmadı; sunucu ilk açılışta indirir. Birkaç dakika sonra yeniden deneyin (kayıtlar: sudo openrustbot logs)." \
+      "Claude Code is not installed yet; the server downloads it on its first start. Try again in a few minutes (logs: sudo openrustbot logs)."
   say "Claude Code açılıyor; içinde /login yazın, bitince /exit." "Opening Claude Code; type /login in it, then /exit."
   # Claude Code strips login secrets from a bot's commands only through bubblewrap, which cannot run in the
   # container; the container is the boundary instead (see the image's Dockerfile).
@@ -833,15 +805,15 @@ claude_login() {
 status() {
   compose ps
   local port
-  port=$(get_env LEAFBOT_PORT)
+  port=$(get_env OPENRUSTBOT_PORT)
   if curl -fsS -o /dev/null "http://127.0.0.1:${port:-7420}/api/health"; then
     say "Sunucu yanıt veriyor." "The server answers."
   else
-    say "Sunucu yanıt vermiyor; kayıtlar için: sudo leafbot logs" "The server does not answer; see the logs: sudo leafbot logs"
+    say "Sunucu yanıt vermiyor; kayıtlar için: sudo openrustbot logs" "The server does not answer; see the logs: sudo openrustbot logs"
   fi
 }
 
-# `leafbot update`: fetches the newest script and hands over to it, so the new compose file and steps go with
+# `openrustbot update`: fetches the newest script and hands over to it, so the new compose file and steps go with
 # the new server.
 update() {
   local tmp
@@ -862,14 +834,14 @@ update() {
 
 summary() {
   printf '\n'
-  say "Leaf Bot hazır." "Leaf Bot is ready."
+  say "OpenRustBot hazır." "OpenRustBot is ready."
   if [ "$EDGE" = caddy ]; then
     say "  Adres:           https://$DOMAIN" "  Address:     https://$DOMAIN"
   else
-    say "  Adres:           http://127.0.0.1:$(get_env LEAFBOT_PORT) (yalnızca bu makineden)" \
-      "  Address:     http://127.0.0.1:$(get_env LEAFBOT_PORT) (from this machine only)"
+    say "  Adres:           http://127.0.0.1:$(get_env OPENRUSTBOT_PORT) (yalnızca bu makineden)" \
+      "  Address:     http://127.0.0.1:$(get_env OPENRUSTBOT_PORT) (from this machine only)"
   fi
-  if [ "$(get_env LEAFBOT_COMPUTER_RUNS)" = 1 ]; then
+  if [ "$(get_env OPENRUSTBOT_COMPUTER_RUNS)" = 1 ]; then
     say "  Botların bilgisayarı: açık, aynı anda $(get_env ORB_COMPUTER_MAX) masaüstü" \
       "  Bots' computers: on, $(get_env ORB_COMPUTER_MAX) desktops at once"
   else
@@ -880,20 +852,20 @@ summary() {
   if [ -t 1 ]; then
     say "  Erişim anahtarı: $(access_key)" "  Access key:  $(access_key)"
   else
-    say "  Erişim anahtarı: sudo leafbot access-key ile görün" "  Access key:  see it with sudo leafbot access-key"
+    say "  Erişim anahtarı: sudo openrustbot access-key ile görün" "  Access key:  see it with sudo openrustbot access-key"
   fi
   printf '\n'
   if [ -n "$LINKED" ]; then
     say "Sunucu leafbot.app hesabınıza bağlandı; davet ettiğiniz kişiler hesaplarıyla girebilir." \
       "The server is linked to your leafbot.app account; people you invite sign in with their accounts."
   else
-    say "leafbot.app hesabınıza bağlamak için: sudo leafbot link" \
-      "To link it to your leafbot.app account: sudo leafbot link"
+    say "leafbot.app hesabınıza bağlamak için: sudo openrustbot link" \
+      "To link it to your leafbot.app account: sudo openrustbot link"
   fi
-  say "Claude Code girişi için (sunucu ilk açılışta indirdikten sonra): sudo leafbot claude-login" \
-    "For Claude Code's login (once the server has downloaded it on its first start): sudo leafbot claude-login"
-  say "Komutlar: leafbot status | logs | update | restart | access-key | link | claude-login | compose" \
-    "Commands: leafbot status | logs | update | restart | access-key | link | claude-login | compose"
+  say "Claude Code girişi için (sunucu ilk açılışta indirdikten sonra): sudo openrustbot claude-login" \
+    "For Claude Code's login (once the server has downloaded it on its first start): sudo openrustbot claude-login"
+  say "Komutlar: openrustbot status | logs | update | restart | access-key | link | claude-login | compose" \
+    "Commands: openrustbot status | logs | update | restart | access-key | link | claude-login | compose"
   say "Yedek: $DIR/.env ile openrustbot_openrustbot-data Docker birimi, ya da uygulamadaki şifreli yedek." \
     "Backups: $DIR/.env together with the openrustbot_openrustbot-data Docker volume, or the sealed backup in the app."
 }
@@ -926,7 +898,7 @@ main() {
   # An installed server keeps the language it was installed in, unless --lang says otherwise.
   if [ -z "$LANG_GIVEN" ]; then
     local saved
-    saved=$(get_env LEAFBOT_INSTALL_LANG)
+    saved=$(get_env OPENRUSTBOT_INSTALL_LANG)
     [ -z "$saved" ] || UI=$saved
   fi
   case $COMMAND in

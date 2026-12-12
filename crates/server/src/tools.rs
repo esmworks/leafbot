@@ -448,6 +448,12 @@ async fn call_with_pictures(app: &App, caller: &Caller, name: &str, args: Value)
         let (text, png) = crate::browser_tools::screenshot(app, caller).await?;
         return Ok((text, vec![crate::pdf_read::Picture { mime: "image/png", data: png }]));
     }
+    // The bot sees its page before the person does.
+    if name == "page_preview" {
+        guard(app, caller, name, &args).await?;
+        let (text, png) = crate::apps::preview(app, caller, &args).await?;
+        return Ok((text, vec![crate::pdf_read::Picture { mime: "image/png", data: png }]));
+    }
     if name == crate::pdf_read::NAME && crate::pdf_read::offered() {
         guard(app, caller, name, &args).await?;
         return crate::pdf_read::call(app, caller, &args).await;
@@ -696,12 +702,13 @@ async fn bots_list(app: &App, caller: &Caller) -> anyhow::Result<String> {
 async fn other_bot(app: &App, caller: &Caller, name: &str) -> anyhow::Result<protocol::Bot> {
     let name = name.trim();
     let bots = app.hub.bots(&caller.person).await?;
+    let near = crate::near_names::did_you_mean(name, bots.iter().filter(|b| b.id != caller.bot && b.archived != Some(true)).map(|b| b.name.as_str()));
     let found: Vec<protocol::Bot> = match bots.iter().find(|b| b.id == name) {
         Some(b) => vec![b.clone()],
         None => bots.into_iter().filter(|b| b.name.eq_ignore_ascii_case(name) || b.name.to_lowercase() == name.to_lowercase()).collect(),
     };
     match found.as_slice() {
-        [] => bail!("There is no bot {name}; bots_list shows them."),
+        [] => bail!("There is no bot {name};{near} bots_list shows them."),
         [b] if b.id == caller.bot => bail!("That is you."),
         [b] if b.archived == Some(true) => bail!("{} is archived and takes no messages.", b.name),
         [b] => Ok(b.clone()),
@@ -854,7 +861,10 @@ async fn followup_add(app: &App, caller: &Caller, args: &Value) -> anyhow::Resul
     let note = args["note"].as_str().context("note is needed")?;
     let zone = match args["timezone"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
         Some(tz) => tz.to_owned(),
-        None => crate::routine_tools::own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
+        None => match crate::routine_tools::own_routines(app, caller).await?.last() {
+            Some(r) => r.timezone.clone(),
+            None => crate::usage::zone_name(app).await,
+        },
     };
     let tz = crate::schedule::time_zone(&zone).map_err(|e| anyhow::anyhow!("{}", e.render(i18n::Locale::En)))?;
     let due = crate::followups::parse_when(when, crate::now_ms(), &tz).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -917,7 +927,7 @@ async fn task_bot(app: &App, caller: &Caller, name: &str) -> anyhow::Result<prot
         None => bots.iter().filter(|b| b.name.to_lowercase() == name.to_lowercase()).collect(),
     };
     match found.as_slice() {
-        [] => bail!("There is no bot {name} to give it to; bots_list shows them."),
+        [] => bail!("There is no bot {name} to give it to;{} bots_list shows them.", crate::near_names::did_you_mean(name, bots.iter().map(|b| b.name.as_str()))),
         [b] => Ok((*b).clone()),
         _ => bail!("Several bots are called {name}; give the id from bots_list."),
     }

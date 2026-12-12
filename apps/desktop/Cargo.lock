@@ -809,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "client"
-version = "0.22.0"
+version = "0.35.0"
 dependencies = [
  "anyhow",
  "egress",
@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "egress"
-version = "0.22.0"
+version = "0.35.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2440,49 +2440,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
-name = "leafbot-desktop"
-version = "0.22.0"
-dependencies = [
- "anyhow",
- "authenticator",
- "base64 0.22.1",
- "block2 0.6.2",
- "client",
- "egress",
- "emojis",
- "image",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-core-text",
- "objc2-foundation 0.3.2",
- "objc2-user-notifications 0.3.2",
- "objc2-web-kit",
- "opencode-feature-find",
- "opencode-i18n",
- "opencode-kernel",
- "opencode-kit",
- "png 0.18.1",
- "protocol",
- "qrcode",
- "relay",
- "reqwest",
- "rune",
- "rune-i18n",
- "rune-kit",
- "rune-knobs",
- "rune-notify",
- "rune-theme-opencode",
- "serde_cbor",
- "serde_json",
- "session-view",
- "sha2",
- "tokio",
- "uuid",
- "winapi",
-]
-
-[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3395,6 +3352,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "openrustbot-desktop"
+version = "0.35.0"
+dependencies = [
+ "anyhow",
+ "authenticator",
+ "base64 0.22.1",
+ "block2 0.6.2",
+ "client",
+ "egress",
+ "emojis",
+ "image",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-text",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
+ "objc2-web-kit",
+ "opencode-feature-find",
+ "opencode-i18n",
+ "opencode-kernel",
+ "opencode-kit",
+ "png 0.18.1",
+ "protocol",
+ "qrcode",
+ "relay",
+ "reqwest",
+ "rune",
+ "rune-i18n",
+ "rune-kit",
+ "rune-knobs",
+ "rune-notify",
+ "rune-theme-opencode",
+ "serde_cbor",
+ "serde_json",
+ "session-view",
+ "sha2",
+ "tokio",
+ "uuid",
+ "winapi",
+]
+
+[[package]]
 name = "openssl-probe"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3826,7 +3826,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "protocol"
-version = "0.22.0"
+version = "0.35.0"
 dependencies = [
  "schemars",
  "serde",
@@ -4124,7 +4124,7 @@ checksum = "ad8553b9b26413251cbf30e620595c7a41b3887f03da04579c0e6b0d6a06b4b2"
 
 [[package]]
 name = "relay"
-version = "0.22.0"
+version = "0.35.0"
 dependencies = [
  "anyhow",
  "async-trait",

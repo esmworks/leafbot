@@ -213,7 +213,7 @@ async fn authorization_server(client: &reqwest::Client, issuer: &str, private_al
 
 async fn register(client: &reqwest::Client, endpoint: &str, redirect_uri: &str) -> anyhow::Result<(String, Option<String>)> {
     let body = serde_json::json!({
-        "client_name": "Leaf Bot",
+        "client_name": "OpenRustBot",
         "redirect_uris": [redirect_uri],
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
@@ -277,6 +277,19 @@ pub async fn exchange(client: &reqwest::Client, state: &mut State, code: &str, v
 }
 
 /// A new access token from the refresh token. Fails when there is none or the server refuses it.
+/// The authorization server could not be reached or failed in itself (5xx, too many requests): no answer about the
+/// sign-in, which may well still be good.
+#[derive(Debug)]
+pub struct Unreachable(pub String);
+
+impl std::fmt::Display for Unreachable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unreachable {}
+
 pub async fn refresh(client: &reqwest::Client, state: &mut State) -> anyhow::Result<()> {
     let token = state.refresh_token.clone().context("there is no refresh token; sign in again")?;
     let form = vec![("grant_type", "refresh_token".to_owned()), ("refresh_token", token), ("resource", state.resource.clone())];
@@ -293,9 +306,12 @@ async fn token_request(client: &reqwest::Client, state: &mut State, mut form: Ve
         }
         (None, _) => form.push(("client_id", state.client_id.clone())),
     }
-    let resp = req.form(&form).send().await.map_err(|e| anyhow::anyhow!("asking for a token: {}", outbound::why(e)))?;
+    let resp = req.form(&form).send().await.map_err(|e| Unreachable(format!("asking for a token: {}", outbound::why(e))))?;
     let status = resp.status();
     let v: Value = resp.json().await.unwrap_or_default();
+    if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(Unreachable(format!("the authorization server answered {status}")).into());
+    }
     if !status.is_success() {
         bail!("the authorization server refused: {}", v.get("error_description").and_then(Value::as_str).or(v.get("error").and_then(Value::as_str)).unwrap_or(status.as_str()));
     }

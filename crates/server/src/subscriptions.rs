@@ -75,14 +75,30 @@ async fn signed_in(app: &App, cli: &Cli) -> bool {
             {
                 return yes;
             }
-            let yes = engine::sign_in::claude_signed_in(bin, config_dir.as_deref()).await.unwrap_or(false);
-            *app.sign_ins.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((std::time::Instant::now(), yes));
+            // Asked twice before it counts as no answer: a CLI that is slow or busy updating gives none now and then.
+            let fresh = match engine::sign_in::claude_signed_in(bin, config_dir.as_deref()).await {
+                Ok(yes) => Some(yes),
+                Err(e) => {
+                    tracing::info!("Claude Code did not say whether it is signed in, asking once more: {e:#}");
+                    engine::sign_in::claude_signed_in(bin, config_dir.as_deref()).await.ok()
+                }
+            };
+            let mut last = app.sign_ins.1.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (yes, kept) = settle(*last, fresh, std::time::Instant::now());
+            *last = Some(kept);
             yes
         }
         Cli::Codex { login_home, .. } => engine::sign_in::codex_login(login_home).is_file(),
         Cli::Antigravity { home, .. } => engine::sign_in::antigravity_login(home).is_file(),
         Cli::Missing => false,
     }
+}
+
+/// What is shown and kept after Claude Code was asked whether it is signed in. No answer is not a sign-out: the last
+/// answer stands. Either way the time is kept, so a CLI that does not answer is not started again at each look.
+fn settle(last: Option<(std::time::Instant, bool)>, fresh: Option<bool>, now: std::time::Instant) -> (bool, (std::time::Instant, bool)) {
+    let yes = fresh.unwrap_or_else(|| last.is_some_and(|(_, yes)| yes));
+    (yes, (now, yes))
 }
 
 fn kind(id: &str) -> Result<(&'static str, &'static str, &'static str), Failure> {
@@ -194,4 +210,17 @@ pub async fn cancel_route(
     let k = kind(&id)?;
     app.sign_ins.0.lock().await.remove(k.0);
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_answer_keeps_the_last_one_and_waits_before_asking_again() {
+        let (then, now) = (std::time::Instant::now(), std::time::Instant::now() + std::time::Duration::from_secs(90));
+        assert_eq!(settle(Some((then, true)), None, now), (true, (now, true)), "signed in, then no answer");
+        assert_eq!(settle(Some((then, true)), Some(false), now), (false, (now, false)), "an answer wins");
+        assert_eq!(settle(None, None, now), (false, (now, false)), "nothing known yet");
+    }
 }

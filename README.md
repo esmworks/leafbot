@@ -1,4 +1,4 @@
-# Leaf Bot
+# OpenRustBot
 
 ## On a server of your own
 
@@ -26,23 +26,23 @@ The "Add a server" page of a leafbot.app account gives the same command with an 
 script, and the server joins that account at the end of the install:
 
 ```sh
-{ echo LEAFBOT_INSTALL_CODE=ABCDE-FGHJK-LMNPQ-RSTUV; curl -fsSL https://leafbot.app/install.sh; } | sudo bash -s
+{ echo OPENRUSTBOT_INSTALL_CODE=ABCDE-FGHJK-LMNPQ-RSTUV; curl -fsSL https://leafbot.app/install.sh; } | sudo bash -s
 ```
 
 The code is not an argument or a sudo variable, because sudo's log and `ps` show both. It lasts 15 minutes; one that
 no longer works leaves the server installed and unlinked.
 
-Afterwards the `leafbot` command manages the installation (`openrustbot` still works on installations from before):
+Afterwards the `openrustbot` command manages the installation:
 
 ```sh
-sudo leafbot status        # the containers and whether the server answers
-sudo leafbot logs          # logs (openrustbot, caddy)
-sudo leafbot update        # the newest script and server; settings and data stay
-sudo leafbot access-key    # the key the desktop app asks for
-sudo leafbot login         # link to your leafbot.app account with your email and the code sent to it
-sudo leafbot link          # link to a leafbot.app account with an install code
-sudo leafbot claude-login  # Claude Code's login; type /login in it
-sudo leafbot compose ...   # docker compose with this installation's files
+sudo openrustbot status        # the containers and whether the server answers
+sudo openrustbot logs          # logs (openrustbot, caddy)
+sudo openrustbot update        # the newest script and server; settings and data stay
+sudo openrustbot access-key    # the key the desktop app asks for
+sudo openrustbot login         # link to your leafbot.app account with your email and the code sent to it
+sudo openrustbot link          # link to a leafbot.app account with an install code
+sudo openrustbot claude-login  # Claude Code's login; type /login in it
+sudo openrustbot compose ...   # docker compose with this installation's files
 ```
 
 ## Running the server in Docker
@@ -52,7 +52,7 @@ docker compose -f docker/compose.yaml up -d
 docker compose -f docker/compose.yaml exec openrustbot cat /data/access-key
 ```
 
-The data folder is the `openrustbot-data` volume. Set `LEAFBOT_ALLOW_HOSTS` to the names clients use to reach the
+The data folder is the `openrustbot-data` volume. Set `OPENRUSTBOT_ALLOW_HOSTS` to the names clients use to reach the
 host (for example its address on the local network). The agent CLIs are not in the image: the server downloads them
 on its first start (see below), so that start needs the internet.
 
@@ -75,8 +75,8 @@ file tools stay in the chat's folders everywhere. Programs installed in the home
 sign-ins kept there (ssh keys, `gh`) are out of reach of the commands.
 
 In the image, Claude Code does not strip login secrets from the environment of a bot's commands
-(`LEAFBOT_CLAUDE_ENV_SCRUB=false`) or keep them in its sandbox (`LEAFBOT_CLAUDE_SANDBOX=false`), and Codex is told
-its sandbox is outside it (`LEAFBOT_CODEX_SANDBOX=false`), so it runs a bot's commands as they are: on Linux all three
+(`OPENRUSTBOT_CLAUDE_ENV_SCRUB=false`) or keep them in its sandbox (`OPENRUSTBOT_CLAUDE_SANDBOX=false`), and Codex is told
+its sandbox is outside it (`OPENRUSTBOT_CODEX_SANDBOX=false`), so it runs a bot's commands as they are: on Linux all three
 need bubblewrap, which a container's default limits do not let run. The container is the boundary, and the server
 passes the CLIs no secrets in their environment. On a Linux host without Docker, install bubblewrap and socat instead:
 a Claude chat does not start without them.
@@ -86,29 +86,29 @@ runs, the image included: Landlock on Linux, which a container's default limits 
 macOS. It reads and writes its own folders, its owner's shared folder and its chat's codezal home, and nothing else
 there; in the image, where the home is the data folder, its tools get a home of the chat's own. A codezal chat does
 not start where Landlock is missing (a Linux kernel before 5.13, or one that leaves it out); turn the walls off with
-`LEAFBOT_CODEZAL_SANDBOX=false` only where something else keeps bots from the data.
+`OPENRUSTBOT_CODEZAL_SANDBOX=false` only where something else keeps bots from the data.
 
 The image carries Chromium for the bots' own browser, which runs without its own sandbox there
-(`LEAFBOT_BROWSER_SANDBOX=false`) for the same reason, and without `/dev/shm`, which a container keeps small.
+(`OPENRUSTBOT_BROWSER_SANDBOX=false`) for the same reason, and without `/dev/shm`, which a container keeps small.
 
 ### On a Dokploy server
 
 1. Add a Compose service from this repository and set its Compose Path to `./docker/compose.dokploy.yaml`. That file
    binds no host port: the proxy brings the domain to the server, and the server's plain HTTP stays off the internet.
-2. In Environment, set `LEAFBOT_PUBLIC_URL=https://bots.example.com`, the address people will use. The server
+2. In Environment, set `OPENRUSTBOT_PUBLIC_URL=https://bots.example.com`, the address people will use. The server
    takes requests for that name only.
 3. In Domains, add that name for the service `openrustbot`, port `7420`, with HTTPS, and point its DNS record at the
    server.
 4. Deploy. The image is built on the server, so the first deploy takes a while; then the server downloads the agent
    CLIs, which needs the internet.
-5. Put the server on your leafbot.app account: in the service's container terminal, `leafbot-server login` asks for
+5. Put the server on your leafbot.app account: in the service's container terminal, `openrustbot-server login` asks for
    your email and the code sent to it. The account's server list then shows it, and the desktop app opens it from
    there. Alternatively, `cat /data/access-key` gives the key to add it in the desktop app by its address (Settings ›
    Bağlantı); signed in to leafbot.app there, the app's Link to account button puts it on the account too. Then sign
    the CLIs in from the app's Settings › Subscriptions.
 
 Everything the server keeps is in the `openrustbot-data` volume; back it up with Dokploy's volume backups or with
-`leafbot-server backup` (below).
+`openrustbot-server backup` (below).
 
 #### The bots' computers
 
@@ -128,22 +128,22 @@ sudo install -m 0644 docker/apparmor/leafbot-userns /etc/apparmor.d/leafbot-user
 sudo apparmor_parser -r /etc/apparmor.d/leafbot-userns
 ```
 
-A host without AppArmor sets `LEAFBOT_APPARMOR=unconfined` in the Environment tab instead. At most
+A host without AppArmor sets `OPENRUSTBOT_APPARMOR=unconfined` in the Environment tab instead. At most
 `ORB_COMPUTER_MAX` computers (4) run at once, in `ORB_COMPUTER_MEMORY` (10g) together; one left unused sleeps after 30
 minutes. Where the service cannot start sandboxes, it says why in its log, and bots browse with the server's Chromium.
 
 ## The desktop app and its local server
 
-Started without `LEAFBOT_URL`, the desktop app runs the server on this computer: it joins the server already
-running on its data folder (`~/Library/Application Support/openrustbot` on macOS, or `LEAFBOT_DATA_DIR`), or
-starts `leafbot-server` from next to itself (or `LEAFBOT_SERVER_BIN`) as a process of its own, writing to
+Started without `OPENRUSTBOT_URL`, the desktop app runs the server on this computer: it joins the server already
+running on its data folder (`~/Library/Application Support/openrustbot` on macOS, or `OPENRUSTBOT_DATA_DIR`), or
+starts `openrustbot-server` from next to itself (or `OPENRUSTBOT_SERVER_BIN`) as a process of its own, writing to
 `server.log` in that folder. Closing the window, or the app failing, leaves the server and its bots running.
 "Quit" in the menu bar stops a server the desktop app started, also one it started before it was reopened; a
 server started by hand goes on. Only one server works on a data folder: a second one, or an import, refuses to
 start while it runs. A running server names its pid and port in
 `server.json` in the data folder; the app trusts that file only once the port answers with the folder's key.
 
-With `LEAFBOT_URL` (and `LEAFBOT_ACCESS_KEY`), the app talks to that server instead.
+With `OPENRUSTBOT_URL` (and `OPENRUSTBOT_ACCESS_KEY`), the app talks to that server instead.
 
 The app can also keep other servers and move between them without being restarted: the menu over the person at the
 foot of the list, and Settings › Bağlantı, list this computer's server first and the others under it. A server is
@@ -151,7 +151,7 @@ added by its address and access key, or by the pairing link its own Bağlantı p
 device session of its own (listed, and ended, among that server's signed-in devices). The app checks that the server
 answers and takes the key before it saves or opens it. Moving to another server makes the window anew on it; this
 computer's server keeps running meanwhile. The list and the one open last are kept in `desktop-servers` in the
-platform's app data folder, beside the app's other choices and readable by this user alone, and the app opens on that server next time; `LEAFBOT_URL` still wins over
+platform's app data folder, beside the app's other choices and readable by this user alone, and the app opens on that server next time; `OPENRUSTBOT_URL` still wins over
 it.
 
 The window has three columns. On the left are the bots by group, each with its face, its latest line, when it was
@@ -176,7 +176,7 @@ masks what is typed.
 
 The server reads what Claude Code and codezal print, so it runs the versions it was tested with, pinned with their
 digests in `crates/runtimes/runtimes.lock.json`. Unless it is given a CLI with `--claude-bin` and `--codezal-bin`
-(or `LEAFBOT_CLAUDE_BIN` and `LEAFBOT_CODEZAL_BIN`), it downloads each into `<data>/runtimes/` in the background when it
+(or `OPENRUSTBOT_CLAUDE_BIN` and `OPENRUSTBOT_CODEZAL_BIN`), it downloads each into `<data>/runtimes/` in the background when it
 starts, checks the digest before unpacking anything, and keeps Claude Code from updating itself. A turn that comes
 before the download is done says so. Pinned builds exist for macOS and for Linux with the GNU C library (2.39 or newer for codezal), on arm64 and
 x64; elsewhere, give the CLIs. Backups leave `runtimes/` out; it is downloaded again on the next start. A CLI given by
@@ -199,7 +199,7 @@ curl -X PUT -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' 
   http://127.0.0.1:7420/api/providers/openrouter -d '{"key":"sk-or-…"}'
 ```
 
-Keys are stored sealed with the server's secret key (`<data>/secret-key`, or `LEAFBOT_SECRET_KEY` with 32 random
+Keys are stored sealed with the server's secret key (`<data>/secret-key`, or `OPENRUSTBOT_SECRET_KEY` with 32 random
 bytes in base64) and are never sent back. They reach codezal over its standard input, not its command line or
 environment. A bot with full access runs as the same user as the server and can read them anyway; give a shared bot
 a key you can revoke.
@@ -279,21 +279,20 @@ phone trades it for a session of its own. Start the server with `--public-url` (
 carries an address the phone can reach.
 
 The iPhone app is in `apps/ios`: run `xcodegen` there and open `OrbPhone.xcodeproj`. It scans the QR code, or takes
-the same `leafbot://pair?...` link opened or pasted (an older `openrustbot://pair?...` one works too), and keeps its
-session in the Keychain. Typing the address and the access key is the fallback.
+the same `openrustbot://pair?...` link opened or pasted, and keeps its session in the Keychain. Typing the address and the access key is the fallback.
 
-To let other people in, link the server to a Leaf Bot account on leafbot.app. On the machine it runs on (in a
-container, `docker exec -it <container> leafbot-server login`):
+To let other people in, link the server to an OpenRustBot account on leafbot.app. On the machine it runs on (in a
+container, `docker exec -it <container> openrustbot-server login`):
 
 ```sh
-leafbot-server login
+openrustbot-server login
 ```
 
 It asks for the owner's email and the code leafbot.app sends to it, signs in once to make an install code for the
 server, links the server with it and signs out again. A desktop app signed in to leafbot.app does the same for a
 server it has open by its address (Link to account on Settings › Bağlantı), and for its own server without being
-asked. An install code from the site's "Add a server" page works too: `leafbot-server link` redeems it, read from
-`LEAFBOT_LINK_TOKEN` so it stays out of the command line.
+asked. An install code from the site's "Add a server" page works too: `openrustbot-server link` redeems it, read from
+`OPENRUSTBOT_LINK_TOKEN` so it stays out of the command line.
 
 The server gives itself an id, makes an Ed25519 key and signs the code with it; leafbot.app keeps the key and gives
 the server a token for its own calls. The id outlives an unlink, so a server linked again by the same owner comes
@@ -307,7 +306,7 @@ ticket lasts at most ten minutes, so a signed-out device loses the server within
 linked this way is not settled yet; for now they reach it at its own address.
 
 The server's own account service (below) still works the same way, with the token from its server list:
-`leafbot-server link --account https://account.example.com --token "$LINK_TOKEN"`. The owner then invites people
+`openrustbot-server link --account https://account.example.com --token "$LINK_TOKEN"`. The owner then invites people
 by email there. Each person signs in with their account, has their own bots, chats, notes and routines, and sees
 nobody else's. Removing someone there, or signing out one of their devices, signs them out of the server within a
 minute.
@@ -320,13 +319,13 @@ server's files whoever talks to it, so share one only with people you trust with
 
 ## The account service
 
-`apps/account` is a Leaf Bot account service to run yourself: people sign in with a code sent to their email,
+`apps/account` is an OpenRustBot account service to run yourself: people sign in with a code sent to their email,
 link their servers, invite others by address and get short tickets a server checks on its own, against the keys
 the service publishes at `/.well-known/jwks.json`.
 
 ```sh
-cargo run -p leafbot-account -- --data-dir ./account-data --issuer https://account.example.com \
-  --smtp-url 'smtps://user:password@smtp.example.com:465' --mail-from 'Leaf Bot <hello@example.com>'
+cargo run -p openrustbot-account -- --data-dir ./account-data --issuer https://account.example.com \
+  --smtp-url 'smtps://user:password@smtp.example.com:465' --mail-from 'OpenRustBot <hello@example.com>'
 ```
 
 `--mail-to-log` writes the emails to the log instead, for trying the service out; the sign-in codes are then in the
@@ -338,25 +337,25 @@ The server binary writes the whole data folder (the access key and CLI logins in
 password of at least 12 characters. It can run while the server runs.
 
 ```sh
-LEAFBOT_BACKUP_PASSWORD=… leafbot-server backup --data-dir data --out ~/backups/leafbot.orb
-LEAFBOT_BACKUP_PASSWORD=… leafbot-server verify ~/backups/leafbot.orb
-LEAFBOT_BACKUP_PASSWORD=… leafbot-server restore ~/backups/leafbot.orb --data-dir new-data
+OPENRUSTBOT_BACKUP_PASSWORD=… openrustbot-server backup --data-dir data --out ~/backups/openrustbot.orb
+OPENRUSTBOT_BACKUP_PASSWORD=… openrustbot-server verify ~/backups/openrustbot.orb
+OPENRUSTBOT_BACKUP_PASSWORD=… openrustbot-server restore ~/backups/openrustbot.orb --data-dir new-data
 ```
 
 The archive must be written outside the data folder; keep it somewhere else too. When the secret key is given with
-`LEAFBOT_SECRET_KEY` it is not in the archive: keep it as well, or set the provider keys again after a restore. `restore` needs a missing or
+`OPENRUSTBOT_SECRET_KEY` it is not in the archive: keep it as well, or set the provider keys again after a restore. `restore` needs a missing or
 empty data folder and refuses a backup from a newer server. In Docker, write the backup to `/tmp` in the container,
 copy it out with `docker cp`, and restore it into a new volume with a one-off container.
 
 ## Moving from the earlier Leaf Bot app
 
-This Leaf Bot replaces the earlier one (its Node server and Electron apps) and does not update it in place. What
+OpenRustBot replaces the earlier Leaf Bot app (its Node server and Electron apps) and does not update it in place. What
 changes for someone coming from it:
 
 - The apps: a Mac app and an iPhone app. There is no Windows or Linux desktop app, no Android app, no Chrome
   extension, and no web app; www.leafbot.app/bots and the earlier phone app cannot open this server. The iPhone app
   is a new app, not an update of the earlier one, so it is installed and paired again.
-- A server of your own: `docker/install.sh` installs into `/opt/openrustbot`, on loopback port 7420, and its `leafbot`
+- A server of your own: `docker/install.sh` installs into `/opt/openrustbot`, on loopback port 7420, and its `openrustbot`
   command takes the place of the earlier one at `/usr/local/bin/leafbot`. It does not read the earlier installation
   in `/opt/leafbot` or its data, and when the earlier Caddy still holds ports 80 and 443 it installs without one. Bring
   the data over with a backup (below) and stop the earlier installation before installing this one.
@@ -368,7 +367,7 @@ at version 161); an older one is refused, and updating it and backing up again f
 Settings › İçe aktar takes the file and its password while the server runs. On the server's computer the same is:
 
 ```sh
-LEAFBOT_IMPORT_PASSWORD=… leafbot-server import-leafbot ~/Downloads/leafbot.ybk --data-dir data
+OPENRUSTBOT_IMPORT_PASSWORD=… openrustbot-server import-leafbot ~/Downloads/leafbot.ybk --data-dir data
 ```
 
 with the server stopped.
@@ -393,7 +392,7 @@ Rust Foundation.
 
 ## License
 
-Leaf Bot is licensed under the PolyForm Noncommercial License 1.0.0: any noncommercial use is permitted, and
+OpenRustBot is licensed under the PolyForm Noncommercial License 1.0.0: any noncommercial use is permitted, and
 other use needs a separate commercial license. The full text is in [LICENSE](LICENSE) and the required notice in
 [NOTICE](NOTICE). Code copied from other projects keeps its own license; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

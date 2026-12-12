@@ -1,6 +1,7 @@
 {
   "plan_meter_five_hour": "Fenêtre de 5 heures",
-  "plan_meter_label": "Forfait Claude : {{percent}} % utilisé ({{window}})",
+  "plan_meter_label": "Forfait {{plan}} : {{percent}} % utilisé ({{window}})",
+  "plan_meter_month": "Mensuel",
   "plan_meter_none": "Limite atteinte",
   "plan_meter_resets": "Réinitialisation {{time}}",
   "plan_meter_seen": "Dernier signe de vie {{time}}",
@@ -8,5 +9,8 @@
   "plan_meter_seven_day_opus": "Hebdomadaire, Opus",
   "plan_meter_seven_day_sonnet": "Hebdomadaire, Sonnet",
   "plan_meter_title": "Forfait Claude",
+  "plan_meter_title_chatgpt": "Forfait ChatGPT",
+  "plan_meter_title_gemini": "Forfait Gemini",
+  "plan_meter_title_opencode_go": "Forfait OpenCode Go",
   "plan_meter_used": "{{percent}} % utilisé"
 }

@@ -4,7 +4,7 @@
 //! the search indexes, the event log and many tables, and one column left out would break the promise. With it on, a
 //! copy of `openrustbot.sqlite` alone (a disk image, a file sync, a stolen backup of that file) reads as noise.
 //!
-//! The key is derived from the server's secret key (`secret-key` in the data folder, or `LEAFBOT_SECRET_KEY`).
+//! The key is derived from the server's secret key (`secret-key` in the data folder, or `OPENRUSTBOT_SECRET_KEY`).
 //! By default that file sits in the same folder and goes into the server's backups, so a backup restores whole;
 //! whoever has the whole folder has the key too. Without the key the database cannot be read at all.
 //!
@@ -102,7 +102,7 @@ pub fn key_for(data_dir: &Path, secrets: Option<&crate::secrets::Sealer>) -> any
     match stored(data_dir)? {
         Stored::Encrypted => {
             let Some(s) = secrets else {
-                bail!("the database is encrypted, and there is no secret key to open it: keep secret-key in the data folder or set LEAFBOT_SECRET_KEY")
+                bail!("the database is encrypted, and there is no secret key to open it: keep secret-key in the data folder or set OPENRUSTBOT_SECRET_KEY")
             };
             Ok(Some(*s.database_key()))
         }
@@ -110,9 +110,9 @@ pub fn key_for(data_dir: &Path, secrets: Option<&crate::secrets::Sealer>) -> any
     }
 }
 
-/// As `key_for`, with the secret key of `data_dir` or of `LEAFBOT_SECRET_KEY`, as the server would find it.
+/// As `key_for`, with the secret key of `data_dir` or of `OPENRUSTBOT_SECRET_KEY`, as the server would find it.
 pub fn folder_key(data_dir: &Path) -> anyhow::Result<Option<[u8; 32]>> {
-    let given = std::env::var("LEAFBOT_SECRET_KEY").ok();
+    let given = std::env::var("OPENRUSTBOT_SECRET_KEY").ok();
     key_for(data_dir, crate::secrets::Sealer::read(data_dir, given.as_deref())?.as_ref())
 }
 
@@ -174,7 +174,7 @@ async fn check_opens(path: &Path, key: Option<&[u8; 32]>) -> anyhow::Result<()> 
     };
     if let Err(e) = opened.await {
         bail!(
-            "{} is encrypted with another key ({e}); start the server with the secret key it was encrypted with (secret-key in the data folder or LEAFBOT_SECRET_KEY)",
+            "{} is encrypted with another key ({e}); start the server with the secret key it was encrypted with (secret-key in the data folder or OPENRUSTBOT_SECRET_KEY)",
             path.display()
         );
     }
@@ -259,6 +259,9 @@ pub fn server_options(data_dir: &Path, key: Option<&[u8; 32]>) -> SqliteConnectO
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(5))
+        // 8 MiB of pages per connection, not SQLite's 2: a search or a long chat read again then stays in memory. It
+        // is filled only as pages are read, and the five connections stay well under what the app uses otherwise.
+        .pragma("cache_size", "-8192")
 }
 
 type AppState = std::sync::Arc<crate::App>;

@@ -18,6 +18,8 @@ pub enum Kind {
     Overloaded,
     /// The model is gone or the account has no access to it.
     ModelGone,
+    /// The provider could not be reached: the connection failed before any answer.
+    Network,
     Other,
 }
 
@@ -61,8 +63,31 @@ pub fn classify(text: &str) -> Trouble {
         Kind::Billing
     } else if status(&["401", "403"]) || has(&["invalid api key", "invalid x-api-key", "invalid_api_key", "authentication", "unauthorized", "not logged in", "please run /login", "oauth token has expired", "token has been revoked"]) {
         Kind::Auth
-    } else if status(&["529", "503"]) || has(&["overloaded", "service unavailable", "temporarily unavailable"]) {
+    } else if status(&["529", "503", "502", "504"]) || has(&["overloaded", "service unavailable", "temporarily unavailable", "bad gateway", "gateway timeout"]) {
         Kind::Overloaded
+    } else if lower.contains("model") && (status(&["410"]) || has(&["no longer available", "no longer supported"])) {
+        Kind::ModelGone
+    } else if has(&[
+        "error sending request",
+        "connection refused",
+        "connection reset",
+        "econnrefused",
+        "econnreset",
+        "etimedout",
+        "enotfound",
+        "eai_again",
+        "dns error",
+        "failed to lookup address",
+        "could not resolve host",
+        "getaddrinfo",
+        "network is unreachable",
+        "socket hang up",
+        "fetch failed",
+        "unable to connect",
+        "connection timed out",
+        "connect timeout",
+    ]) {
+        Kind::Network
     } else {
         Kind::Other
     };
@@ -75,7 +100,8 @@ pub fn from_status(status: u64) -> Option<Kind> {
         429 => Some(Kind::Limit),
         401 | 403 => Some(Kind::Auth),
         402 => Some(Kind::Billing),
-        529 | 503 => Some(Kind::Overloaded),
+        529 | 503 | 502 | 504 => Some(Kind::Overloaded),
+        410 => Some(Kind::ModelGone),
         _ => None,
     }
 }
@@ -116,6 +142,17 @@ mod tests {
         assert_eq!(kind("You exceeded your current quota, check your billing details"), Kind::Billing);
         assert_eq!(kind("The model `gpt-9` does not exist"), Kind::ModelGone);
         assert_eq!(kind("model: claude-x not found"), Kind::ModelGone);
+        assert_eq!(kind("502 Bad Gateway"), Kind::Overloaded);
+        assert_eq!(kind("upstream error: gateway timeout"), Kind::Overloaded);
+        assert_eq!(kind("410 Gone: model gpt-4-0314"), Kind::ModelGone);
+        assert_eq!(kind("410 Gone"), Kind::Other, "a 410 that names no model is not one");
+        assert_eq!(kind("Node 16 is no longer supported"), Kind::Other);
+        assert_eq!(kind("This model is no longer available"), Kind::ModelGone);
+        assert_eq!(kind("error sending request for url (https://api.openai.com/v1/responses)"), Kind::Network);
+        assert_eq!(kind("TypeError: fetch failed (cause: getaddrinfo ENOTFOUND api.anthropic.com)"), Kind::Network);
+        assert_eq!(kind("connect ECONNREFUSED 127.0.0.1:11434"), Kind::Network);
+        assert_eq!(from_status(502), Some(Kind::Overloaded));
+        assert_eq!(from_status(410), Some(Kind::ModelGone));
     }
 
     #[test]

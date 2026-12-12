@@ -123,9 +123,7 @@ impl Host {
             None => false,
         };
         if !shown {
-            if let Err(e) = crate::system_open::open(&preview.at) {
-                self.say(t!("main_file_open_failed", why = format!("{e:#}")), None);
-            }
+            open_outside(self, &preview.at, &preview.name);
             return;
         }
         self.apps.open = None;
@@ -137,6 +135,15 @@ impl Host {
         self.preview = None;
         crate::web_pane::close();
         self.version += 1;
+    }
+}
+
+/// Opens a fetched file in its own program; one that would run a program is shown in its folder, with a word why.
+fn open_outside(s: &mut Host, at: &std::path::Path, name: &str) {
+    match crate::system_open::open_file(at) {
+        Ok(true) => {}
+        Ok(false) => s.say(t!("main_file_shown_not_run", name = name), None),
+        Err(e) => s.say(t!("main_file_open_failed", why = format!("{e:#}")), None),
     }
 }
 
@@ -153,7 +160,8 @@ pub(crate) fn in_sight(s: &Host) -> bool {
 
 /// The file in the chat's place: a bar with its name, and below it the place the web view is laid over.
 pub fn view(p: &Pal, preview: &Preview) -> El {
-    let (open_at, save_from, save_name) = (preview.at.clone(), preview.source.clone(), preview.name.clone());
+    let (open_at, open_name) = (preview.at.clone(), preview.name.clone());
+    let (save_from, save_name) = (preview.source.clone(), preview.name.clone());
     let bar = row()
         .key("file-preview-bar")
         .w_full()
@@ -165,11 +173,8 @@ pub fn view(p: &Pal, preview: &Preview) -> El {
         .child(crate::botpage::round(p, "file-preview-back", &CHEVRON_LEFT, t!("preview_back")).on_press(|s: &mut Host| s.close_preview()))
         .child(text(preview.name.clone()).font(TextStyle::new(15.0, 600.0)).color(p.text).truncate().shrink().min_w(0.0).grow(1.0))
         .child(
-            crate::botpage::round(p, "file-preview-outside", &EXTERNAL_LINK, t!("preview_open_outside")).on_press(move |s: &mut Host| {
-                if let Err(e) = crate::system_open::open(&open_at) {
-                    s.say(t!("main_file_open_failed", why = format!("{e:#}")), None);
-                }
-            }),
+            crate::botpage::round(p, "file-preview-outside", &EXTERNAL_LINK, t!("preview_open_outside"))
+                .on_press(move |s: &mut Host| open_outside(s, &open_at, &open_name)),
         )
         .child(
             crate::botpage::round(p, "file-preview-save", &DOWNLOAD, &t!("cards_save_file", name = preview.name))

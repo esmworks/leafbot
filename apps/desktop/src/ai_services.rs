@@ -1,13 +1,14 @@
 //! Settings › AI services: the models the person's work calls besides the bots' own. Search by meaning over notes
-//! (embeddings), speech to text for dictation and voice notes, and text to speech for reading replies aloud. Each goes
-//! through a provider whose key is saved under Providers, so the key is given once; each is the person's own, and is
-//! off until they choose it, because what it reads goes to that provider.
+//! (embeddings), speech to text for dictation and voice notes, text to speech for reading replies aloud, and the
+//! pictures and videos bots make. Each goes through a provider whose key is saved under Providers, so the key is given
+//! once; each is the person's own. The first three are off until chosen, because what they read goes to that provider;
+//! pictures and videos are made only when a bot is asked, so with none chosen the first provider with a key makes them.
 
 use crate::panels::Loaded;
 use crate::settings::{card, empty, inline_field, item};
 use crate::text::t;
 use crate::{Host, ui};
-use protocol::EditVoiceSettings;
+use protocol::{EditMediaSettings, EditVoiceSettings};
 use rune::tok::type_;
 use rune::{El, TextEdit, Tx, row, spacer, text};
 use rune_kit::{Select, SelectAppearance};
@@ -20,6 +21,8 @@ pub(crate) enum Kind {
     Embeddings,
     Transcription,
     Speech,
+    Image,
+    Video,
 }
 
 impl Kind {
@@ -28,6 +31,8 @@ impl Kind {
             Kind::Embeddings => "services-embeddings",
             Kind::Transcription => "services-transcription",
             Kind::Speech => "services-speech",
+            Kind::Image => "services-image",
+            Kind::Video => "services-video",
         }
     }
 
@@ -36,6 +41,8 @@ impl Kind {
             Kind::Embeddings => "services-embeddings-provider",
             Kind::Transcription => "services-transcription-provider",
             Kind::Speech => "services-speech-provider",
+            Kind::Image => "services-image-provider",
+            Kind::Video => "services-video-provider",
         }
     }
 
@@ -45,8 +52,27 @@ impl Kind {
             (Kind::Embeddings, "openai") => Some(("text-embedding-3-small", "")),
             (Kind::Transcription, "openai") => Some(("gpt-4o-mini-transcribe", "")),
             (Kind::Speech, "openai") => Some(("gpt-4o-mini-tts", "alloy")),
+            (Kind::Image, "openai") => Some(("gpt-image-2", "")),
+            (Kind::Image, "xai") => Some(("grok-imagine-image-2.0", "")),
+            (Kind::Image, "gemini") => Some(("gemini-3.1-flash-image", "")),
+            (Kind::Video, "xai") => Some(("grok-imagine-video-1.5", "")),
+            (Kind::Video, "gemini") => Some(("gemini-omni-1.1-flash", "")),
             _ => None,
         }
+    }
+
+    /// The providers that serve this, when only some do: the server makes pictures and videos with these alone.
+    fn only(self) -> Option<&'static [&'static str]> {
+        match self {
+            Kind::Image => Some(&["openai", "xai", "gemini"]),
+            Kind::Video => Some(&["xai", "gemini"]),
+            _ => None,
+        }
+    }
+
+    /// Whether nothing chosen means the server picks, rather than off.
+    fn automatic(self) -> bool {
+        self.only().is_some()
     }
 }
 
@@ -77,6 +103,8 @@ pub struct Services {
     pub embeddings: Service,
     pub transcription: Service,
     pub speech: Service,
+    pub image: Service,
+    pub video: Service,
     /// What a save on its way should come back as: a server without the setting answers without it, and is told so
     /// rather than called saved.
     pub(crate) sent: Option<(Kind, String, String)>,
@@ -88,6 +116,8 @@ impl Services {
             Kind::Embeddings => &mut self.embeddings,
             Kind::Transcription => &mut self.transcription,
             Kind::Speech => &mut self.speech,
+            Kind::Image => &mut self.image,
+            Kind::Video => &mut self.video,
         }
     }
 
@@ -96,13 +126,29 @@ impl Services {
             Kind::Embeddings => &self.embeddings,
             Kind::Transcription => &self.transcription,
             Kind::Speech => &self.speech,
+            Kind::Image => &self.image,
+            Kind::Video => &self.video,
         }
     }
 }
 
-/// The providers that can serve these: those with a key, but Anthropic, whose API has no embeddings or audio.
-fn providers(s: &Host) -> Vec<(String, String)> {
-    s.settings.providers.iter().flatten().filter(|x| x.set && x.id != "anthropic").map(|x| (x.id.clone(), x.name.clone())).collect()
+/// The providers that can serve `kind`: those with a key, but Anthropic, whose API has no embeddings or audio, and for
+/// pictures and videos only those the server makes them with.
+fn providers(s: &Host, kind: Kind) -> Vec<(String, String)> {
+    s.settings
+        .providers
+        .iter()
+        .flatten()
+        .filter(|x| x.set && x.id != "anthropic" && kind.only().is_none_or(|only| only.contains(&x.id.as_str())))
+        .map(|x| (x.id.clone(), x.name.clone()))
+        .collect()
+}
+
+/// Reads which provider and model make pictures and videos; an older server has no such setting, and the cards stay
+/// hidden.
+pub(crate) fn load_media(s: &Host) {
+    let api = s.api.clone();
+    s.job(async move { Ok(api.media_settings().await.map(Loaded::Media).unwrap_or(Loaded::Done)) });
 }
 
 pub(crate) fn view(s: &Host, p: &Pal) -> Vec<El> {
@@ -114,14 +160,23 @@ pub(crate) fn view(s: &Host, p: &Pal) -> Vec<El> {
         out.push(service_card(s, p, Kind::Transcription, t!("services_transcription"), t!("services_transcription_hint")));
         out.push(service_card(s, p, Kind::Speech, t!("services_speech"), t!("services_speech_hint")));
     }
+    if s.settings.media.is_some() {
+        out.push(service_card(s, p, Kind::Image, t!("services_image"), t!("services_image_hint")));
+        out.push(service_card(s, p, Kind::Video, t!("services_video"), t!("services_video_hint")));
+    }
     out
 }
 
 fn service_card(s: &Host, p: &Pal, kind: Kind, title: &str, hint: &str) -> El {
-    let all = providers(s);
+    let all = providers(s, kind);
     let f = s.settings.services.get(kind);
     if all.is_empty() && f.provider.is_empty() {
-        return card(p, kind.key(), Some(title), Some(hint.to_owned()), vec![empty(p, "none", t!("services_no_provider"))]);
+        let none = match kind {
+            Kind::Image => t!("services_image_no_provider"),
+            Kind::Video => t!("services_video_no_provider"),
+            _ => t!("services_no_provider"),
+        };
+        return card(p, kind.key(), Some(title), Some(hint.to_owned()), vec![empty(p, "none", none)]);
     }
     let names: Vec<String> = all.iter().map(|(_, n)| n.clone()).collect();
     // A provider saved earlier that lost its key stays named, so the list never reads as nothing chosen.
@@ -132,16 +187,22 @@ fn service_card(s: &Host, p: &Pal, kind: Kind, title: &str, hint: &str) -> El {
         Kind::Embeddings => (|s| &mut s.settings.services.embeddings.model, |s| &mut s.settings.services.embeddings.voice),
         Kind::Transcription => (|s| &mut s.settings.services.transcription.model, |s| &mut s.settings.services.transcription.voice),
         Kind::Speech => (|s| &mut s.settings.services.speech.model, |s| &mut s.settings.services.speech.voice),
+        Kind::Image => (|s| &mut s.settings.services.image.model, |s| &mut s.settings.services.image.voice),
+        Kind::Video => (|s| &mut s.settings.services.video.model, |s| &mut s.settings.services.video.voice),
     };
     let save: fn(&mut Host) = match kind {
         Kind::Embeddings => |s| s.save_service(Kind::Embeddings),
         Kind::Transcription => |s| s.save_service(Kind::Transcription),
         Kind::Speech => |s| s.save_service(Kind::Speech),
+        Kind::Image => |s| s.save_service(Kind::Image),
+        Kind::Video => |s| s.save_service(Kind::Video),
     };
     let placeholder = match kind {
         Kind::Embeddings => t!("services_embeddings_model"),
         Kind::Transcription => t!("services_transcription_model"),
         Kind::Speech => t!("services_speech_model"),
+        Kind::Image => t!("services_image_model"),
+        Kind::Video => t!("services_video_model"),
     };
     rows.push(item(p, "model", None, t!("services_model"), None, vec![inline_field(p, &format!("{}-model", kind.key()), placeholder, &f.model, model_get, save)]));
     if kind == Kind::Speech {
@@ -182,10 +243,12 @@ const SAMPLE: &str = "services-speech-sample";
 
 fn provider_list(s: &Host, p: &Pal, kind: Kind, names: &[String], now: Option<&str>) -> El {
     let key = kind.provider_key();
+    // With nothing chosen, pictures and videos are still made, by the first provider with a key.
+    let placeholder = if kind.automatic() { t!("services_automatic") } else { t!("services_pick_provider") };
     let select = Select::new(key, names)
         .label(t!("services_provider"))
         .current(now)
-        .placeholder(t!("services_pick_provider"))
+        .placeholder(placeholder)
         .appearance(SelectAppearance::Field)
         .width(240.0)
         .menu_width(260.0)
@@ -194,7 +257,7 @@ fn provider_list(s: &Host, p: &Pal, kind: Kind, names: &[String], now: Option<&s
         .on_close(|s: &mut Host| s.settings.select_open = None)
         .on_choose(move |s: &mut Host, chosen: &str, _: &mut Tx| {
             s.settings.select_open = None;
-            if let Some((id, _)) = providers(s).into_iter().find(|(_, n)| n == chosen) {
+            if let Some((id, _)) = providers(s, kind).into_iter().find(|(_, n)| n == chosen) {
                 s.pick_service_provider(kind, id);
             }
         });
@@ -216,6 +279,13 @@ impl Host {
         self.settings.services.speech = Service::from_saved(&v.speech, &v.speech_voice);
         self.services_kept(Kind::Transcription, &v.transcription, "");
         self.services_kept(Kind::Speech, &v.speech, &v.speech_voice);
+    }
+
+    pub(crate) fn services_from_media(&mut self, m: &protocol::MediaSettings) {
+        self.settings.services.image = Service::from_saved(&m.image, "");
+        self.settings.services.video = Service::from_saved(&m.video, "");
+        self.services_kept(Kind::Image, &m.image, "");
+        self.services_kept(Kind::Video, &m.video, "");
     }
 
     /// Says whether a save came back as sent.
@@ -264,6 +334,14 @@ impl Host {
                 let change = EditVoiceSettings { speech: Some(model), speech_voice: Some(voice), ..Default::default() };
                 self.job(async move { Ok(Loaded::Voice(api.edit_voice_settings(&change).await?)) });
             }
+            Kind::Image => {
+                let change = EditMediaSettings { image: Some(model), ..Default::default() };
+                self.job(async move { Ok(Loaded::Media(api.edit_media_settings(&change).await?)) });
+            }
+            Kind::Video => {
+                let change = EditMediaSettings { video: Some(model), ..Default::default() };
+                self.job(async move { Ok(Loaded::Media(api.edit_media_settings(&change).await?)) });
+            }
         }
     }
 
@@ -287,5 +365,16 @@ mod tests {
         assert_eq!(Service::from_saved("", "").written(), "");
         let half = Service { provider: "openai".into(), model: TextEdit::new("  "), voice: TextEdit::new("") };
         assert_eq!(half.written(), "", "a provider without a model is off");
+    }
+
+    #[test]
+    fn pictures_and_videos_are_offered_only_providers_that_make_them_and_are_automatic_when_unchosen() {
+        assert_eq!(Kind::Video.only(), Some(&["xai", "gemini"][..]), "OpenAI makes no videos here");
+        assert!(Kind::Image.only().is_some_and(|o| o.contains(&"openai") && o.contains(&"gemini")));
+        assert!(Kind::Image.automatic() && !Kind::Speech.automatic(), "speech stays off until chosen");
+        assert_eq!(Kind::Video.usual("gemini"), Some(("gemini-omni-1.1-flash", "")));
+        for p in Kind::Image.only().unwrap() {
+            assert!(Kind::Image.usual(p).is_some(), "{p} has a model filled in when picked");
+        }
     }
 }

@@ -1,4 +1,4 @@
-//! The docker commands the Leaf Bot server gives for its bots' computers, read from their arguments. Only what the server
+//! The docker commands the OpenRustBot server gives for its bots' computers, read from their arguments. Only what the server
 //! sends is understood; anything else is refused by name, so a change on the server's side shows at once.
 
 /// The image every sandbox runs: the desktop this service is built with. The server names it by a tag that is a hash of

@@ -1,7 +1,7 @@
 //! Secrets at rest: provider keys are sealed with AES-256-GCM under the server's secret key before they reach
 //! the database.
 //!
-//! The secret key comes from `LEAFBOT_SECRET_KEY` (32 bytes, base64) or from `<data>/secret-key` (0600),
+//! The secret key comes from `OPENRUSTBOT_SECRET_KEY` (32 bytes, base64) or from `<data>/secret-key` (0600),
 //! made on first start. The file is inside the data folder, so a backup carries it; with the variable, the
 //! person keeps the key apart from the backups, and a restore needs it again to read the keys.
 //!

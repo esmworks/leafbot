@@ -1,6 +1,7 @@
 {
   "plan_meter_five_hour": "Janela de 5 horas",
-  "plan_meter_label": "Plano do Claude: {{percent}}% usado ({{window}})",
+  "plan_meter_label": "Plano do {{plan}}: {{percent}}% usado ({{window}})",
+  "plan_meter_month": "Mensal",
   "plan_meter_none": "Limite atingido",
   "plan_meter_resets": "Reinicia {{time}}",
   "plan_meter_seen": "Última resposta {{time}}",
@@ -8,5 +9,8 @@
   "plan_meter_seven_day_opus": "Semanal, Opus",
   "plan_meter_seven_day_sonnet": "Semanal, Sonnet",
   "plan_meter_title": "Plano do Claude",
+  "plan_meter_title_chatgpt": "Plano do ChatGPT",
+  "plan_meter_title_gemini": "Plano do Gemini",
+  "plan_meter_title_opencode_go": "Plano do OpenCode Go",
   "plan_meter_used": "{{percent}}% usado"
 }

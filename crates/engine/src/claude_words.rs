@@ -17,6 +17,11 @@ pub(crate) struct Words {
 }
 
 impl Words {
+    /// Whether text was told in this turn.
+    pub(crate) fn told(&self) -> bool {
+        self.told
+    }
+
     /// A text block starts (`content_block_start`).
     pub(crate) fn block_started(&mut self) {
         self.block.clear();

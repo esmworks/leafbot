@@ -7,7 +7,7 @@
 mod common;
 
 use common::{KEY, Server};
-use leafbot_account::mail::Memory;
+use openrustbot_account::mail::Memory;
 use protocol::account::{LinkToken, SignedIn};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -48,12 +48,12 @@ async fn account_service(apns: &str) -> (String, Arc<Memory>, tempfile::TempDir)
     let dir = tempfile::tempdir().unwrap();
     let key = p256::ecdsa::SigningKey::from_slice(&[5u8; 32]).unwrap();
     let mail = Arc::new(Memory::default());
-    let app = leafbot_account::open(leafbot_account::Config {
+    let app = openrustbot_account::open(openrustbot_account::Config {
         data_dir: dir.path().to_owned(),
         issuer: "https://account.example.com".into(),
         mailer: mail.clone(),
-        clock: leafbot_account::system_clock(),
-        apns: Some(leafbot_account::push::ApnsConfig {
+        clock: openrustbot_account::system_clock(),
+        apns: Some(openrustbot_account::push::ApnsConfig {
             key_pem: key.to_pkcs8_pem(p256::pkcs8::LineEnding::LF).unwrap().to_string(),
             key_id: "K".into(),
             team_id: "T".into(),
@@ -66,7 +66,7 @@ async fn account_service(apns: &str) -> (String, Arc<Memory>, tempfile::TempDir)
     .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(leafbot_account::serve(app, listener, std::future::pending()));
+    tokio::spawn(openrustbot_account::serve(app, listener, std::future::pending()));
     (url, mail, dir)
 }
 
@@ -145,6 +145,21 @@ async fn answers_cards_and_failures_reach_the_phone_sealed_for_it_alone() {
     assert_eq!(opened["b"], "You wrote: merhaba");
     assert_eq!(opened["c"], chat.as_str());
     assert!(server::push::open(&[4u8; 32], reply.payload["sealed"].as_str().unwrap()).is_none());
+
+    // An answer to another bot's question is that bot's to tell, not the phone's; the person's own message in that chat
+    // still is.
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let asked = s.app.hub.create_bot(&row.owner, &protocol::CreateBot { name: "Bora".into(), ..Default::default() }, "script").await.unwrap().bot;
+    let mcp_key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let before = alerts(&seen).len();
+    let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "bot_ask", "arguments": { "bot": "Bora", "message": "Kaç fatura var?" } } });
+    let (status, text) = s.http("POST", "/mcp", Some(&ask.to_string()), &[("Authorization", &format!("Bearer {mcp_key}"))]).await;
+    assert!(status == 200 && text.contains("You wrote"), "{text}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(alerts(&seen).len(), before, "no notice for a bot's question to another, nor for its answer");
+    let between = s.app.hub.exchange_chat(&row.owner, &asked, &row.bot).await.unwrap();
+    s.send(&between.id, "x-1", "and from me").await;
+    until("the notice of an answer to the person there", async || alerts(&seen).len() > before).await;
 
     // Failed work.
     s.send(&chat, "n-2", "please fail").await;

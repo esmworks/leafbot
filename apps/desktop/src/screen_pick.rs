@@ -92,7 +92,7 @@ fn with_handle(f: impl FnOnce(&OverlayHandle<Pick>)) {
 
 /// Adds the layer to the app, hidden until the person asks about the screen.
 pub fn install(app: &mut rune::App<Host>) {
-    let spec = OverlaySpec::new("Leaf Bot", (800.0, 600.0), view).options(OverlayOptions {
+    let spec = OverlaySpec::new("OpenRustBot", (800.0, 600.0), view).options(OverlayOptions {
         placement: Some(OverlayPlacement::FullScreen),
         level: OverlayLevel::AboveOverlays,
         keys: KeyPolicy::OnDemand,

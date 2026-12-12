@@ -1,9 +1,272 @@
 # Changelog
 
-Notable changes to Leaf Bot, newest first. This is the Rust Leaf Bot; it continues the version numbers of the
-earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over sees a newer release, not an older one.
+Notable changes to OpenRustBot, newest first. It was released as Leaf Bot from 0.18.0 to 0.33.0, and continues the
+version numbers of the earlier Leaf Bot app, whose last release was 0.17.1, so that a person moving over sees a newer
+release, not an older one.
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
+
+## 0.35.0 — 2026-12-12
+
+### Changed
+
+- The product is named OpenRustBot again, in the apps, the server's pages and messages, and the docs. "Leaf Bot" now
+  names only the earlier app, whose backups can still be imported.
+- Settings are named `OPENRUSTBOT_*` again, and `LEAFBOT_*` ones are no longer read: give them under the new name
+  (a Dokploy service's `OPENRUSTBOT_PUBLIC_URL`, an installation's `.env`). The installer's command is `openrustbot`
+  only, and a routine command reads its inputs as `OPENRUSTBOT_INPUT_<NAME>`.
+- The programs are `openrustbot-server`, `openrustbot-computer`, `openrustbot-account` and `openrustbot-desktop`, and
+  the image's user is `openrustbot` (the same user id).
+- The Mac app is `OpenRustBot.app`, and updates come from the `esmworks/openrustbot` releases, described as
+  `openrustbot-desktop-mac-<arch>.json`. An installed `Leaf Bot.app` does not find this version: install it once from
+  the disk image.
+- The apps' links are `openrustbot://` only: a pairing QR code, a chat's address. The phone still takes the
+  leafbot.app website's `leafbot://` sign-in and connect links, which move with the domain.
+
+### Added
+
+- A bot can make a small CRM as a page. The page kit has stat figures with change and trend, a meter, tabs, windows,
+  a searchable and sortable table, forms made from a table's columns, a customer list with add and edit, a stage
+  board whose cards move by button or drag, stacked bar, line and funnel charts, and a view that refreshes itself.
+  It writes its own words in Turkish or English and keeps one palette, checked for colour blindness, light and dark.
+- A page's button can write to its bot (`openrustbot.tell`): the bot gets it in the main chat, marked as from the
+  page, a few times a minute at most, and it never answers a card that waits.
+- A bot looks at its page before it shows it (`page_preview`): a picture, desktop or phone, light or dark, after
+  pressing buttons if asked, with the script errors, blocked requests and overflow found. The person sees nothing of
+  it. It needs a browser on the server.
+- `page_guide` gives a bot the kit, the tables API and a worked CRM example, read once in a chat.
+- The plan meter in a chat's header shows ChatGPT's limits for a bot on Codex and OpenCode Go's for a bot on an
+  OpenCode Go model, beside Claude's and Gemini's. Codex tells its login's windows as a turn runs and is asked once
+  when an app connects; OpenCode Go is asked at its usage address with the bot owner's key, and that plan is sent to
+  the owner alone. A monthly window (ChatGPT's free plan, OpenCode Go's allowance) counts toward the header's figure.
+
+### Fixed
+
+- Search finds a word inside Chinese, Japanese or Korean text, which is written without spaces; messages, notes and
+  meetings already kept are indexed again once, as the server starts.
+- A file is sent in the part a player asks for (a byte range), so a video can be skipped through without
+  fetching all of it first.
+- An empty file is refused when sent, and a file name typed on a Mac (`é` as `e` and an accent) is kept in the one
+  form other systems use, so the same name matches.
+- A server given data a newer version wrote says so and stops, and the desktop app says to check for updates rather
+  than showing the database's error.
+- A message written after the computer's clock was put back still comes after the ones written before.
+- A file or page put in a library folder stays in it when 300 newer ones come after it.
+- Use of a model the price list did not know yet is priced once the list, or a new version, knows it.
+- The database keeps more of itself in memory, so a search or a long chat opened again reads less from the disk.
+
+## 0.34.0 — 2026-12-12
+
+### Fixed
+
+- A chat app gets the words a bot wrote after its last step, not each short "let me check" it wrote on the way;
+  an answer written before a closing step is still sent whole.
+- Telegram: naming the bot in a group no longer joins the message's lines into one, and a GIF is taken once rather
+  than as a document and an animation; marks that cross (`**a *b** c*`) no longer make Telegram refuse the message.
+- Slack: a bot's mention of a person or channel (`<@U123>`, `<#C123>`) reaches them and a quote shows as one, while
+  a call to everyone stays plain text; a user group no longer reads as "@@design", nor a mail link as its address
+  twice. The history a bot reads names the files sent.
+- Discord: a reply to a picture, a link card or a forwarded message brings what it answers, and a forwarded message
+  reaches the bot with its words and files.
+- A webhook call or trigger item longer than a run takes tells the bot it was cut.
+- A message one bot writes to another, and the answer to it, send no notice to the phone; the asking bot tells the
+  person what came of it. A failure there is still told.
+- A Live Activity's updates are sent at the priority Apple asks for them, so they are not dropped once its budget
+  for urgent ones runs out; the end still shows at once.
+- Sign-in mail says a program sent it, so an out-of-office reply does not answer it.
+
+## 0.33.0 — 2026-12-12
+
+### Added
+
+- Settings › AI services has a Pictures and a Videos card: the provider and model bots make them with. With nothing
+  chosen the first provider with a key makes them, with its usual model, as before.
+- Google Gemini is a provider. Its key makes pictures (`gemini-3.1-flash-image` by default) and videos
+  (`gemini-omni-1.1-flash`, landscape or portrait, its own length), and it is listed for codezal bots through
+  Google's OpenAI-compatible address.
+- The browser takes F13 to F24 and Insert as keys.
+
+### Fixed
+
+- A video job that was asked about while xAI was busy is asked again rather than lost after it was paid for, and
+  one that cannot be fetched names its job at xAI.
+- A picture sent with a message is given to the model as the kind its bytes are, so a JPEG saved as `.png` no longer
+  makes the provider refuse the whole message; a file that is no picture stays a file.
+- A login just saved in a password manager is found at once, and a manager that could not be read is named when no
+  login is found, rather than the page being said to have none.
+- A password manager's export whose logins are "password" items is imported.
+- On a page that also offers to make an account, the sign-in's own fields get the login; a code field known only by
+  its label is found.
+- A browser reload fetches the page again rather than showing the cached copy, and a crashed page ends the browser
+  session at once instead of after each call's wait.
+
+## 0.32.0 — 2026-12-12
+
+### Fixed
+
+- The desktop app starts its server with the search path of the person's own shell, so an agent or tool installed
+  through a version manager or Homebrew is found when the app was opened from the Finder.
+- A connection whose authorization server fails in itself or cannot be reached keeps its sign-in and tries again on
+  the next call, instead of being signed out; a refusal still signs it out.
+- A connection's server that refuses the connection is tried once more half a second later, and an error from it
+  names its host.
+- Whether Claude Code is signed in is asked twice before a missing answer counts, and a missing answer keeps the
+  last one rather than showing the account as signed out.
+- A password manager's program gets the server's proxy and certificate settings, so it reaches its server behind a
+  company proxy.
+- A Codex sign-in that fails says to check that sign-in with a device code is allowed in ChatGPT's security
+  settings.
+
+## 0.31.0 — 2026-12-12
+
+### Fixed
+
+- Deleting a routine stops the run it has going, and a run still waiting in a chat's queue is dropped; before, the
+  run went on with nothing to report to.
+- A routine edited or deleted while the scheduler was starting it keeps the edit, or stays deleted, instead of the
+  scheduler writing its older copy back.
+- A routine or follow-up a bot sets up without a time zone takes the server's (Settings, or the machine's own),
+  not UTC, which put a 09:00 report hours off for most people.
+- An interval routine may run in a window over midnight, such as from 22:00 to 06:00.
+- A routine run is told not to end on a question, as nobody answers one in its chat; one that runs only when
+  started is no longer told a time zone.
+- An approval card shows a long command whole, up to 6000 characters, and says in the card's language how much it
+  leaves out past that, also on Telegram, so a command is not approved for a part no one read.
+- An interval window over midnight can be set in the desktop app too.
+- A bot is told whether the person skipped a sign-in card, let it time out, or sent it empty, rather than the same
+  words for all three.
+
+## 0.30.0 — 2026-12-12
+
+### Fixed
+
+- A bot that answers another and fails part way tells the asking bot what it had written and how many steps it took,
+  not only that it failed, so the work is not done twice.
+- A new session told the chat (after a session was lost or the bot moved to another engine) is told the steps the
+  bot took, each tool and what it did, and not only what it said.
+- A bot's tools that change a bot refuse a field they do not take by its name, rather than passing it over as if it
+  had been set, and a bot name a letter or two off gets "Did you mean …?".
+- Replying to a bot's message that holds only a file quotes the file's name to the bot, rather than nothing.
+
+## 0.29.0 — 2026-12-12
+
+### Fixed
+
+- An ACP agent (OpenCode, Gemini CLI and the others) that hangs or fails inside while it starts or opens the chat's
+  session is started once more before the turn fails, as a first start after an update often does. An agent that
+  hangs is reported after both starts have waited.
+- The thinking level of a bot on an ACP agent is set from the levels its own model offers: when the agent lists them
+  only after the model is chosen, the effort was never set.
+- An ACP agent's steps show what they do once the agent says it, often only in an update after the step started,
+  instead of a bare "bash"; and a skill such an agent reads (a read of its SKILL.md, or a shell command showing it) is
+  counted as used, as it is for Claude and Codex.
+
+## 0.28.0 — 2026-12-12
+
+### Fixed
+
+- A turn a person started that the agent calls done, but in which it said and did nothing, now fails with "The agent
+  ended its turn without an answer" instead of showing an empty answer as if it were one; a routine's, a bot's or the
+  agent's own turn may still say nothing. A Claude turn the account's limit refused, which the CLI ends as a success
+  with nothing said and no step taken, fails as a limit, so a backup account or the fallback model takes it (taken
+  from reports of that shape, not seen here).
+- A turn cut short by the model's limit on one answer or on a turn's steps says so and that "continue" lets it go on:
+  an ACP agent's (`max_tokens`, `max_turn_requests`) keeps what it wrote and gets a line under it, and Claude's
+  `error_max_turns` failure is put in words instead of its code.
+- A failure that reads as a provider out of reach ("error sending request", connection refused, a name that does not
+  resolve) gets a plain sentence to check the network, a proxy or a firewall, and the fallback model is tried when one
+  is set. 502 and 504 from a provider count as a brief outage like 503, and a 410 or "no longer available" that names
+  a model as a model that is gone.
+- An agent that stops in the middle of a turn says why when its exit tells: killed (most often out of memory), an
+  instruction the processor lacks, a crash, or a sandbox that needs user namespaces.
+- An ACP agent's error shows the details it gives under `data` in any of the usual places (a plain string,
+  `message`, `detail`, `errorName`), and an agent that does not get ready in time says what it was doing.
+- A Codex turn that keeps summing up its conversation without writing or taking a step is ended after three times,
+  rather than looping until the turn's time runs out (not tried against Codex itself).
+- Telegram and the other outgoing requests say what kept a connection from being made (a name not found, an untrusted
+  certificate, a refused connection, no route) instead of "error sending request" or "it cannot be reached".
+
+## 0.27.0 — 2026-12-12
+
+### Fixed
+
+- A Claude bot that leaves a command running in the background now says what came of it when the command ends, as
+  a message of its own in the chat. Until now that answer came after the bot's turn had ended, was read as the start
+  of the person's next turn and dropped. Words written while the bot is about to answer this way wait for that
+  answer, a few seconds at most, and then get their own. While such work runs, the bot's process is kept for up to
+  six hours instead of being closed after ten idle minutes, which lost the answer; a change to the bot's settings
+  still closes it. Tried against the Claude CLI with a background shell command; other engines are unchanged.
+
+## 0.26.0 — 2026-12-12
+
+### Fixed
+
+- A bot on a Gemini model (the Gemini CLI, Antigravity, or a Gemini model through OpenCode or codezal) is listed its
+  tools in a shape Google takes: a lookahead pattern, a number enum, a list of types or an array that does not name
+  its items is loosened, and what was taken off is said in the tool's description. One such schema in a connection
+  could refuse every message of the chat. Which shapes Google refuses is taken from reports, not tried here.
+- A message to a bot in WhatsApp's chat with oneself that WhatsApp hands over late (the computer slept) is answered
+  when it was written after the bot's last answer and while the server ran, up to twelve hours back. A run of such
+  messages arriving at once no longer pauses the talk as a flood. They were dropped as history after two minutes;
+  what was written while the server was stopped still is.
+- A bot's answer that WhatsApp would not take, or that was written while the link was down, is sent before the next
+  answer or when the link connects again, in order, up to twelve hours back. It was only logged and never reached
+  the person.
+
+## 0.25.0 — 2026-12-12
+
+### Fixed
+
+- On the desktop, words dictated, or a waiting message taken back to edit, go to the draft of the chat they were
+  meant for when the person has moved to another chat meanwhile. They went into the open chat's draft, or were lost.
+- The live feed notices a connection that died without closing (a Mac or phone that slept, another Wi-Fi network,
+  a VPN switched on or off) and opens it again: after a minute with nothing from the server, message or pong, or
+  half a minute for an opening that never finishes. A reply the server had saved never reached the chat, which
+  kept showing "working" until the app was restarted.
+- On the iPhone, the words of a message that could not be sent come back to be sent again even when something was
+  written since or the person moved to another chat: into the field, or into that chat's draft. Its files come back
+  while the chat is open, and a secret answer that could not be sent while its card still asks it. They were lost.
+- The iPhone app keeps what was written and not sent in each chat when it is ended, not only while it runs; a secret
+  being typed for a card is never kept.
+
+## 0.24.0 — 2026-12-12
+
+### Fixed
+
+- A turn whose end the database refused (a full disk) is saved again every half minute, so the chat stops showing
+  it as running once there is room. It showed as running until the server restarted.
+- A Codex, ACP or Codezal chat whose session has grown past what the model takes in goes on in a new session told
+  the recent conversation, as a Claude chat does. Every turn after it failed until the person started the chat over.
+- A message that waits because every account of a Claude bot rests is weighed again when the bot changes and every
+  minute: a backup account added answers it at once, and a fallback model set answers it within a minute, instead
+  of after the rest.
+- A question a script asks through the ask API while the person's turn runs gets a turn and an answer of its own.
+  It was sent into the person's turn, so the script waited for an answer that never came.
+- A bot switched to full access while an approval card waits goes on with that step allowed. The card stayed open,
+  and the turn waited until it expired and the step was refused. A step that needs two people is still asked.
+
+## 0.23.0 — 2026-12-12
+
+### Fixed
+
+- On the desktop, a file a bot sent that would run a program when opened (a script, an installer, a disk image, a
+  file that points at another program) is shown in its folder instead of opened, with a note why. The app writes
+  such files itself, so the system ran them at once with no warning.
+- An ACP agent's permission request that names its tool call by id alone is judged with what the agent said of that
+  call before: its kind, input and paths. Read alone it named no path, so a bot kept to its folder could be let
+  write outside it without a card.
+- A line an agent writes is kept to 64 MiB and the rest of it passed over, for Claude, Codex and the ACP agents
+  alike. An agent that wrote without ever ending a line filled the server's memory.
+- Words written to a Claude bot just as its turn ended wait for the next turn. They were sent into the turn after
+  its end was read, where the CLI answered them in a turn of its own that nobody showed, so they went unanswered.
+- A bot on OpenCode that is set to ask first is asked about its commands, edits and web fetches. OpenCode lets
+  them through unless told to ask, so they ran with no card. OpenCode 2 runs one background service for every
+  client and takes these settings only when the server is the one that starts it; one already running keeps its own.
+- What a failed turn says is shown without the keys the bot may run on, by their value: every added Claude account's
+  secret and a Codezal provider's key, which a provider may echo back. JSON web tokens, AWS access keys, Slack app tokens and
+  private key blocks are hidden by their shape too, in failures, the log and approval cards.
+- An account session not used for 180 days ends, and the servers it reached end what they made from it: a lost
+  device no longer stays signed in for ever. The account service also tells browsers to reach it over HTTPS only.
 
 ## 0.22.0 — 2026-12-12
 

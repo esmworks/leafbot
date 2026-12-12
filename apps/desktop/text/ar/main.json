@@ -27,8 +27,10 @@
   "main_disconnected": "انقطع الاتصال، جارٍ إعادة المحاولة ({{why}}).",
   "main_file_no_place": "لم يُعثر على مكان لـ {{name}}",
   "main_file_open_failed": "تعذّر فتح الملف: {{why}}",
+  "main_file_shown_not_run": "يشغّل {{name}} برنامجًا عند فتحه، لذا عُرض في مجلده بدلًا من فتحه",
   "main_file_pick_failed": "تعذّر اختيار الملف: {{why}}",
   "main_local_server_failed": "تعذّر تشغيل الخادم المحلي ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "حُفظت البيانات في {{dir}} بإصدار أحدث من هذا التطبيق، لذا لا يستطيع هذا الإصدار فتحها. اختر «التحقق من التحديثات…» للحصول على ذلك الإصدار.",
   "main_message_group": "اكتب رسالة · اختر بوتًا بـ @",
   "main_message_placeholder": "رسالة إلى {{bot}}",
   "main_message_plain": "اكتب رسالة",
@@ -39,10 +41,10 @@
   "main_new_messages.other": "{{count}} رسالة جديدة",
   "main_new_messages.two": "{{count}} رسالتان جديدتان",
   "main_new_messages.zero": "{{count}} رسالة جديدة",
-  "main_no_access_key": "لم يُعثر على مفتاح وصول: اضبط LEAFBOT_ACCESS_KEY أو LEAFBOT_DATA_DIR.",
+  "main_no_access_key": "لم يُعثر على مفتاح وصول: اضبط OPENRUSTBOT_ACCESS_KEY أو OPENRUSTBOT_DATA_DIR.",
   "main_notice_continued": "تمت المتابعة",
   "main_notice_new_reply": "رد جديد",
-  "main_quit_working_body": "إذا أغلقت Leaf Bot يتوقف الخادم على هذا الحاسوب وتتوقف معه. أبقِه يعمل ليُنهيَ عمله.",
+  "main_quit_working_body": "إذا أغلقت OpenRustBot يتوقف الخادم على هذا الحاسوب وتتوقف معه. أبقِه يعمل ليُنهيَ عمله.",
   "main_quit_working_keep": "إبقاؤه يعمل",
   "main_quit_working_quit": "إنهاء",
   "main_quit_working_title.few": "{{count}} بوتات ما زالت تعمل",
@@ -108,5 +110,5 @@
   "whats_new_done": "فهمت",
   "whats_new_fixed": "إصلاحات",
   "whats_new_since": "التغييرات منذ {{from}}، آخر إصدار فتحته.",
-  "whats_new_title": "الجديد في Leaf Bot {{to}}"
+  "whats_new_title": "الجديد في OpenRustBot {{to}}"
 }

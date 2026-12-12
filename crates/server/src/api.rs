@@ -69,6 +69,7 @@ pub fn router(app: AppState) -> Router {
         .route("/api/profile", get(crate::profile::get).put(crate::profile::put))
         .route("/api/profile/photo", get(crate::profile::get_photo).put(crate::profile::put_photo))
         .route("/api/voice", get(crate::voice_settings::get).patch(crate::voice_settings::edit))
+        .route("/api/media", get(crate::media_settings::get).patch(crate::media_settings::edit))
         .route("/api/transcribe", get(crate::transcribe::available).post(crate::transcribe::post))
         .route("/api/speech", post(crate::speech::post))
         .route("/api/routines", get(list_routines))
@@ -243,6 +244,8 @@ pub fn router(app: AppState) -> Router {
         .route(crate::apps::ROW_ADD_PATH, post(crate::page_tables::add))
         .route(crate::apps::ROW_UPDATE_PATH, post(crate::page_tables::update))
         .route(crate::apps::ROW_DELETE_PATH, post(crate::page_tables::delete))
+        // The page's words to its bot, by the same token; see `apps::tell`.
+        .route(crate::apps::tell::PATH, post(crate::apps::tell::tell))
         .layer(middleware::from_fn(localize))
         .with_state(app)
 }
@@ -641,6 +644,10 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
     }
     let paused_at = app.hub.paused_at(&bot).await?;
     let mut updated = app.hub.update_bot(&bot, &change).await?;
+    // Switched to full access, what the bot waits on would not be asked now.
+    if change.approval.as_deref() == Some("full") && matches!(current.approval.as_deref(), Some("ask" | "plan")) {
+        crate::approvals::allow_on_full_access(app, &bot).await;
+    }
     // A manager's tools follow its team, so the managers the bot leaves and joins start their chats again.
     if let Some(manager) = &change.reports_to {
         for m in [current.reports_to.as_deref(), Some(manager.as_str())].into_iter().flatten().filter(|m| !m.is_empty()) {
@@ -1151,7 +1158,12 @@ pub(crate) async fn deliver_with(
                     Part::Text { text } => Some(text.as_str()),
                     _ => None,
                 }).collect();
-                Some((protocol::Quoted { id: m.id.clone(), text: crate::hub::excerpt(&words.join(" "), 160) }, words.join("\n\n")))
+                let files: Vec<&str> = m.parts.iter().filter_map(|p| if let Part::File { name, .. } = p { Some(name.as_str()) } else { None }).collect();
+                // What the apps show over the reply: the words, or the file's name when the message is only a file.
+                let shown = if words.is_empty() { files.join(", ") } else { words.join(" ") };
+                // The bot is told the files the message carried too, so a reply to a file quotes something.
+                let told = words.iter().map(|w| (*w).to_owned()).chain(files.iter().map(|f| format!("[file: {f}]"))).collect::<Vec<_>>().join("\n\n");
+                Some((protocol::Quoted { id: m.id.clone(), text: crate::hub::excerpt(&shown, 160) }, told))
             }
             _ => return Err(bad(Key::ReplyBotOnly)),
         },
@@ -1175,7 +1187,10 @@ pub(crate) async fn deliver_with(
                 None => said,
             };
             let said = format!("{}{said}", aside.unwrap_or_default());
-            app.runners.send(chat, Command::Said { text: said, message: sent.message.id.clone() }).await;
+            // A question through the ask API waits for the turn that answers it (`ask_api`), so it is not steered into one
+            // already going.
+            let steer = !nonce.starts_with(crate::ask_api::NONCE_PREFIX);
+            app.runners.send(chat, Command::Said { text: said, message: sent.message.id.clone(), steer }).await;
         }
     }
     Ok(sent)
@@ -1436,6 +1451,7 @@ async fn upload_file(
             Text::with(Key::FileTooLarge, [("mb", (crate::files::MAX_BYTES >> 20).to_string())]),
         )),
         Err(crate::files::Refused::BadName) => Err(bad(Key::FileName)),
+        Err(crate::files::Refused::Empty) => Err(bad(Key::FileEmpty)),
         Err(crate::files::Refused::Other(e)) => Err(e.into()),
     }
 }
@@ -1451,26 +1467,45 @@ async fn download_file(
     State(app): State<AppState>,
     axum::Extension(me): axum::Extension<Person>,
     Path(id): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Response, Failure> {
     let Some((info, path)) = crate::files::get(&app, &me.id, &id).await? else {
         return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchFile.into()));
     };
-    // A file is at most `files::MAX_BYTES`, so it is read whole.
-    let bytes = tokio::fs::read(&path).await.map_err(anyhow::Error::from)?;
+    // A file is at most `files::MAX_BYTES`, so it is read whole, and the part a player seeks to is cut from it.
+    let mut bytes = tokio::fs::read(&path).await.map_err(anyhow::Error::from)?;
+    let len = bytes.len() as u64;
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    let (status, content_range) = match crate::files::wanted(range, len) {
+        crate::files::Wanted::Whole => (StatusCode::OK, None),
+        crate::files::Wanted::Part(start, end) => {
+            bytes = bytes.get(start as usize..=end as usize).unwrap_or_default().to_vec();
+            (StatusCode::PARTIAL_CONTENT, Some(format!("bytes {start}-{end}/{len}")))
+        }
+        crate::files::Wanted::Beyond => {
+            return Ok((StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{len}"))]).into_response());
+        }
+    };
     let encoded: String = info
         .name
         .bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-._".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect();
-    Ok((
+    let mut response = (
+        status,
         [
             (header::CONTENT_TYPE, info.mime.clone()),
             (header::CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{encoded}")),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+            (header::ACCEPT_RANGES, "bytes".to_owned()),
         ],
         bytes,
     )
-        .into_response())
+        .into_response();
+    if let Some(r) = content_range.and_then(|r| header::HeaderValue::from_str(&r).ok()) {
+        response.headers_mut().insert(header::CONTENT_RANGE, r);
+    }
+    Ok(response)
 }
 
 async fn stop(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<StatusCode, Failure> {
@@ -1556,11 +1591,17 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
             socket.send(WsMessage::Text(text(&msg)?.into())).await?;
         }
     }
-    // Nor do the accounts' plans: the last of each heard, and the sign-in's asked for anew when it is stale.
+    // Nor do the accounts' plans: the last of each heard, and the sign-in's and Antigravity's asked for anew when stale.
     for (account, plan) in app.plan.all() {
-        socket.send(WsMessage::Text(text(&ServerMsg::Plan { account, plan })?.into())).await?;
+        let msg = ServerMsg::Plan { account, plan };
+        if shows(&msg) {
+            socket.send(WsMessage::Text(text(&msg)?.into())).await?;
+        }
     }
     app.plan.refresh(&app, protocol::DEFAULT_ACCOUNT);
+    app.plan.refresh_antigravity(&app);
+    app.plan.refresh_codex(&app);
+    app.plan.refresh_opencode_go(&app, &me.id);
     // A session made from a ticket ends with its lease; the socket goes with it.
     let lease = caller.expires_at.map(|at| Duration::from_millis((at - crate::now_ms()).max(0) as u64));
     let lease_end = tokio::time::sleep(lease.unwrap_or(Duration::from_secs(86_400 * 365)));
@@ -2042,7 +2083,7 @@ async fn routine_hook(
     {
         return Ok((StatusCode::OK, Json(serde_json::json!({ "repeated": true }))).into_response());
     }
-    let given: String = String::from_utf8_lossy(&bytes).chars().take(crate::routines::GIVEN_MAX).collect();
+    let given = crate::routines::given_cut(&String::from_utf8_lossy(&bytes));
     match crate::routines::run_from_hook(&app, &owner, &routine, given).await {
         Ok(run) => Ok((StatusCode::ACCEPTED, Json(run)).into_response()),
         Err(crate::notes::Error::Refused(why)) => Err(Failure(StatusCode::TOO_MANY_REQUESTS, ErrorCode::Busy, why)),

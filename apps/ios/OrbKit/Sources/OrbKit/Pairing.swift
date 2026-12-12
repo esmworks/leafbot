@@ -1,18 +1,15 @@
 import Foundation
 import Security
 
-/// The scheme of links people see and share, after the product's name.
-public let linkScheme = "leafbot"
-/// Links the app writes for itself, and pairing links from before the name: the older Leaf Bot app also answers
-/// `leafbot://`, so a link only this app must open uses this one.
-public let ownScheme = "openrustbot"
+/// The scheme of the app's links: a pairing QR code, a chat's address, a notice opening its chat.
+public let linkScheme = "openrustbot"
 
 extension PairCode {
-    /// The link in the QR code: `leafbot://pair?url=…&code=…&server=…`, the same the server's other clients
-    /// make (`PairCode::to_link`). One written with `openrustbot://` before still pairs.
+    /// The link in the QR code: `openrustbot://pair?url=…&code=…&server=…`, the same the server's other clients
+    /// make (`PairCode::to_link`).
     public init?(link: String) {
         guard let parts = URLComponents(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let scheme = parts.scheme, [linkScheme, ownScheme].contains(scheme), parts.host == "pair" else { return nil }
+              parts.scheme == linkScheme, parts.host == "pair" else { return nil }
         let items = parts.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
         guard let url = value("url"), let code = value("code"), !code.isEmpty,

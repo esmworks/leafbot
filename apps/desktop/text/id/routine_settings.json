@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "Setiap proses diberi apa yang dilaporkan proses sukses terakhir, sehingga bisa menyebut apa yang berubah.",
   "routine_settings_command": "Perintah jalankan",
   "routine_settings_command_copy": "Salin perintah jalankan",
-  "routine_settings_command_hint": "Memulai sebuah proses dari terminal. Perintah ini membaca kunci akses dari LEAFBOT_ACCESS_KEY, jadi kunci tidak tertulis di dalamnya.",
+  "routine_settings_command_hint": "Memulai sebuah proses dari terminal. Perintah ini membaca kunci akses dari OPENRUSTBOT_ACCESS_KEY, jadi kunci tidak tertulis di dalamnya.",
   "routine_settings_copy": "Salin",
   "routine_settings_copy_example": "Salin contoh",
   "routine_settings_date_format": "Tulis hari terakhir sebagai tahun-bulan-hari, misalnya 2026-12-31.",

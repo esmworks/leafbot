@@ -146,7 +146,7 @@
   "routine_window_days": "Nestes dias",
   "routine_window_from": "De",
   "routine_window_hint": "Deixe ambos vazios para o dia todo. Uma execução fora do intervalo espera a próxima abertura.",
-  "routine_window_order": "Informe início e fim, o início primeiro.",
+  "routine_window_order": "Indica uma hora de início e outra de fim diferentes; um início mais tarde que o fim passa da meia-noite.",
   "routine_window_to": "Até",
   "routine_with_before": "Adicionar o que a etapa anterior deixou"
 }

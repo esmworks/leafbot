@@ -1,12 +1,35 @@
-//! How much of a Claude account's usage limits is used. Each account the server's Claude bots run on (its own sign-in
-//! and those added beside it) has its own plan; the server sends one as `plan` whenever it learns more of it (a turn
-//! on that account tells it, or the CLI is asked).
+//! How much of a subscription's usage limits is used. Each account the server's Claude bots run on (its own sign-in
+//! and those added beside it) has its own plan, and so do the bots' Antigravity (Gemini) and Codex (ChatGPT) logins
+//! and each person's OpenCode Go key; the server sends one as `plan` whenever it learns more of it (a turn on that
+//! account tells it, or the CLI or the provider is asked).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// One window of the plan's limit: `five_hour`, `seven_day`, a model's own weekly window (`seven_day_opus`), or one
-/// the account names (`model:Fable`, with `label`).
+/// The `account` the plan of the bots' Antigravity (Gemini) login is sent under, beside the Claude accounts' ids. An
+/// added account cannot have it: their ids are made by the server and are UUIDs.
+pub const ANTIGRAVITY_PLAN: &str = "antigravity";
+
+/// The `account` the plan of the bots' Codex (ChatGPT) login is sent under. Like Antigravity's, there is one for the
+/// server.
+pub const CODEX_PLAN: &str = "codex";
+
+/// What the plan of a person's OpenCode Go key is sent under starts with this, followed by the person's id: the key is
+/// the person's own, so the plan is sent to them alone.
+const OPENCODE_GO_PLAN: &str = "opencode-go:";
+
+/// The `account` the plan of `person`'s OpenCode Go key is sent under.
+pub fn opencode_go_plan(person: &str) -> String {
+    format!("{OPENCODE_GO_PLAN}{person}")
+}
+
+/// Whose plan `account` is, when it is one person's alone; `None` for a plan of the server's.
+pub fn plan_owner(account: &str) -> Option<&str> {
+    account.strip_prefix(OPENCODE_GO_PLAN)
+}
+
+/// One window of the plan's limit: `five_hour`, `seven_day`, `month` (thirty days), a model's own weekly window
+/// (`seven_day_opus`), or one the account names (`model:Fable`, with `label`).
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanWindow {
@@ -42,9 +65,13 @@ pub enum PlanTone {
 const HOUR_MS: i64 = 3_600_000;
 
 impl PlanWindow {
-    /// How long the window lasts: five hours, else a week.
+    /// How long the window lasts: five hours, thirty days for a month, else a week.
     pub fn length_ms(&self) -> i64 {
-        if self.kind == "five_hour" { 5 * HOUR_MS } else { 7 * 24 * HOUR_MS }
+        match self.kind.as_str() {
+            "five_hour" => 5 * HOUR_MS,
+            "month" => 30 * 24 * HOUR_MS,
+            _ => 7 * 24 * HOUR_MS,
+        }
     }
 
     /// The whole percent used, 0–100.
@@ -84,11 +111,11 @@ impl PlanUsage {
         self.windows.iter().filter(move |w| !w.over(now) && w.used.is_some())
     }
 
-    /// The window that says how much is left: the fuller of the five-hour and weekly windows. A model's own weekly
-    /// window is left out, as it holds back only the bots on that model.
+    /// The window that says how much is left: the fullest of the five-hour, weekly and monthly windows. A model's own
+    /// weekly window is left out, as it holds back only the bots on that model.
     pub fn headline(&self, now: i64) -> Option<&PlanWindow> {
         self.current(now)
-            .filter(|w| w.kind == "five_hour" || w.kind == "seven_day")
+            .filter(|w| matches!(w.kind.as_str(), "five_hour" | "seven_day" | "month"))
             .fold(None, |best: Option<&PlanWindow>, w| match best {
                 Some(b) if b.used >= w.used => Some(b),
                 _ => Some(w),
@@ -120,6 +147,23 @@ mod tests {
         let plan = PlanUsage { windows: vec![w("five_hour", 0.12, 2), w("seven_day", 0.64, 40), w("model:Fable", 0.99, 40)], at: 0 };
         assert_eq!(plan.headline(0).map(|w| w.kind.as_str()), Some("seven_day"));
         assert_eq!(plan.headline(0).map(PlanWindow::percent), Some(64));
+    }
+
+    #[test]
+    fn a_month_counts_toward_the_headline_and_its_tone_follows_thirty_days() {
+        // ChatGPT's free plan has only a thirty-day window.
+        let plan = PlanUsage { windows: vec![w("month", 0.4, 24)], at: 0 };
+        assert_eq!(plan.headline(0).map(|w| w.kind.as_str()), Some("month"));
+        // Over half used with a day of thirty left: fine, as most of the month has gone.
+        assert_eq!(w("month", 0.6, 24).tone(0), PlanTone::Fine);
+        assert_eq!(w("month", 0.6, 29 * 24).tone(0), PlanTone::Ahead);
+    }
+
+    #[test]
+    fn an_opencode_go_plan_belongs_to_its_person_and_the_servers_to_nobody() {
+        assert_eq!(plan_owner(&opencode_go_plan("p1")), Some("p1"));
+        assert_eq!(plan_owner(CODEX_PLAN), None);
+        assert_eq!(plan_owner(ANTIGRAVITY_PLAN), None);
     }
 
     #[test]

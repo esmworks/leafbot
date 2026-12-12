@@ -341,7 +341,8 @@ async fn run(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Re
             with_page(app, bot, async |s| {
                 if to == "reload" {
                     s.quiet().await?;
-                    s.call("Page.reload", json!({})).await?;
+                    // A reload is asked for to see the page as it is now, not as the cache kept it.
+                    s.call("Page.reload", json!({ "ignoreCache": true })).await?;
                     let loaded = s.settle(Duration::ZERO).await?;
                     return page(s, loaded).await;
                 }
@@ -707,6 +708,7 @@ async fn show_screenshot(app: &App, caller: &Caller, png: Vec<u8>) -> anyhow::Re
         Ok(i) => i,
         Err(crate::files::Refused::TooLarge) => bail!("The picture is too large to keep."),
         Err(crate::files::Refused::BadName) => bail!("The picture could not be named."),
+        Err(crate::files::Refused::Empty) => bail!("The picture is empty."),
         Err(crate::files::Refused::Other(e)) => return Err(e),
     };
     let (_, bot) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;

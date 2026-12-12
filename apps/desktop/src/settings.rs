@@ -1067,7 +1067,7 @@ fn about(s: &Host, p: &Pal) -> Vec<El> {
             col()
                 .key("about-words")
                 .gap(2.0)
-                .child(text("Leaf Bot").font(TextStyle::new(20.0, 600.0)).color(p.text))
+                .child(text("OpenRustBot").font(TextStyle::new(20.0, 600.0)).color(p.text))
                 .child(text(t!("settings_version", version = env!("CARGO_PKG_VERSION"))).color(p.muted)),
         ),
         crate::updates::view(s, p),
@@ -1081,7 +1081,7 @@ fn about(s: &Host, p: &Pal) -> Vec<El> {
                     p,
                     "license-own",
                     None,
-                    "Leaf Bot",
+                    "OpenRustBot",
                     Some(t!("settings_license_own").into()),
                     vec![],
                 ),

@@ -105,7 +105,8 @@ fn read(text: &str) -> File {
         }
         let skip = |reason| VaultImportSkip { line, site: site.clone(), username: name.clone(), reason };
         let k = cell(kind).to_lowercase();
-        if !k.is_empty() && k != "login" {
+        // Some managers call a site's login a "password" item.
+        if !k.is_empty() && k != "login" && k != "password" {
             skipped.push(skip(VaultImportReason::NotLogin));
             continue;
         }
@@ -204,5 +205,8 @@ mod tests {
         assert_eq!(l[0].totp.as_deref(), Some("JBSWY3DPEHPK3PXP"));
         assert_eq!(s.iter().map(|s| (s.line, s.reason)).collect::<Vec<_>>(), [(3, VaultImportReason::NotLogin), (4, VaultImportReason::NoPassword)]);
         assert!(matches!(read("title,notes\na,b\n"), File::Unknown));
+        // A manager whose logins are "password" items.
+        let File::Logins(l, s) = read("type,url,username,password\npassword,z.com,ada,pw\nnote,,,\n") else { panic!() };
+        assert_eq!((l.len(), s.len()), (1, 1));
     }
 }

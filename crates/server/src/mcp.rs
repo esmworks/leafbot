@@ -112,7 +112,7 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
     let result = match (&served, method) {
         (_, "initialize") => {
             let (name, instructions) = match &served {
-                Served::Own => ("openrustbot".to_owned(), "Tools of the Leaf Bot server this bot runs on.".to_owned()),
+                Served::Own => ("openrustbot".to_owned(), "Tools of the OpenRustBot server this bot runs on.".to_owned()),
                 Served::Connection(slug) => match crate::connections::describe(&app, &caller, slug).await {
                     Ok(text) => (slug.clone(), text),
                     Err(e) => return rpc_error(id, -32002, &format!("{e:#}")),
@@ -132,10 +132,10 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
                 .into_iter()
                 .map(|t| json!({ "name": t.name, "description": t.description, "inputSchema": t.input_schema }))
                 .collect();
-            json!({ "tools": tools })
+            json!({ "tools": for_model(&app, &caller, tools).await })
         }
         (Served::Connection(slug), "tools/list") => match crate::connections::tools(&app, &caller, slug).await {
-            Ok(tools) => json!({ "tools": tools }),
+            Ok(tools) => json!({ "tools": for_model(&app, &caller, tools).await }),
             Err(e) => return rpc_error(id, -32002, &format!("{e:#}")),
         },
         (_, "tools/call") => {
@@ -157,6 +157,18 @@ async fn serve(app: Arc<App>, headers: HeaderMap, body: String, served: Served) 
         (_, other) => return rpc_error(id, -32601, &format!("method not found: {other}")),
     };
     Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
+}
+
+/// The tools as the bot's model takes them: Google's refuses a whole request over one schema outside what it reads.
+async fn for_model(app: &App, caller: &Caller, mut tools: Vec<Value>) -> Vec<Value> {
+    let google = match app.hub.bot(&caller.bot).await {
+        Ok(Some((_, bot))) => crate::google_schema::sends_to_google(bot.engine.as_deref(), bot.model.as_deref()),
+        _ => false,
+    };
+    if google {
+        tools.iter_mut().filter_map(Value::as_object_mut).for_each(crate::google_schema::tool_for_google);
+    }
+    tools
 }
 
 fn rpc_error(id: Value, code: i64, message: &str) -> Response {

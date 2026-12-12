@@ -14,6 +14,7 @@
 //! that much so far. `which account` answers `account: <key>, credential: <kind>` of the account the chat's agent was
 //! started on (`default`, `sign-in` for the server's own sign-in). `limit-on:<key>` ends the turn failed with a usage
 //! limit when it runs on that account, after whatever else it did, so a turn that acted can be told from one that did not.
+//! `fail-saying:<text>` ends the turn failed with the rest of the message as what it failed with.
 
 use crate::{Decision, End, Event, Gate, ModelUsage, PermissionRequest, Usage};
 use std::collections::VecDeque;
@@ -176,6 +177,8 @@ impl Script {
             End::Failed("You've hit your limit · resets 3pm".into())
         } else if text.contains("lose-session") && !text.contains("continues in a new session") {
             End::Failed("No conversation found with session ID: script".into())
+        } else if let Some((_, said)) = text.split_once("fail-saying:") {
+            End::Failed(said.trim().to_owned())
         } else if text.contains("fail") {
             End::Failed("The script was asked to fail.".into())
         } else {

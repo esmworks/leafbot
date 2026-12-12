@@ -82,7 +82,7 @@ pub const AGENTS: &[AgentSpec] = &[
     AgentSpec { id: "cursor", name: "Cursor", bin: "cursor-agent", args: &["acp"], env: &[], login: "cursor-agent login", on_path: true },
     // Unverified: Copilot documents `copilot --acp` (a server for the protocol) and `copilot login`.
     AgentSpec { id: "copilot", name: "GitHub Copilot", bin: "copilot", args: &["--acp"], env: &[], login: "copilot login", on_path: true },
-    // Its sign-in, and a session without a login, were run with 1.5.4; a turn not yet. Its folders are given as flags
+    // Its sign-in, a session without a login and a turn were run with 1.5.4. Its folders are given as flags
     // ([`agent_args`]); it signs in from the desktop app's settings.
     AgentSpec {
         id: "antigravity",
@@ -147,7 +147,10 @@ fn agent_args(spec: &AgentSpec) -> Vec<String> {
 }
 
 /// What an agent is started with besides the passed environment.
-fn agent_env(spec: &AgentSpec) -> Vec<(&'static str, OsString)> {
+///
+/// A bot that asks first has its steps decided by the server's gate, which hears only of the steps the agent asks
+/// about: OpenCode is then made to ask about its commands, edits and fetches too, or it would run them unasked.
+fn agent_env(spec: &AgentSpec, asks: bool) -> Vec<(&'static str, OsString)> {
     let mut env: Vec<_> = spec.env.iter().map(|(k, v)| (*k, OsString::from(v))).collect();
     if spec.id == "opencode" {
         // OpenCode lets every step through unless its settings say to ask. What reaches outside the bot's folder
@@ -156,9 +159,14 @@ fn agent_env(spec: &AgentSpec) -> Vec<(&'static str, OsString)> {
         // each ignores the other's spelling.) OpenCode 2 runs one background service for every client, and these
         // settings reach it only when this process is the one that starts it (and then they apply to the person's
         // own OpenCode as well); a service that already runs keeps the settings it has.
+        let (old, new): (&[&str], &[&str]) = if asks {
+            (&["external_directory", "bash", "edit", "webfetch"], &["external_directory", "shell", "edit", "webfetch"])
+        } else {
+            (&["external_directory"], &["external_directory"])
+        };
         let rules = json!({
-            "permission": { "external_directory": "ask" },
-            "permissions": [{ "action": "external_directory", "resource": "*", "effect": "ask" }],
+            "permission": old.iter().map(|k| ((*k).to_owned(), json!("ask"))).collect::<serde_json::Map<_, _>>(),
+            "permissions": new.iter().map(|a| json!({ "action": a, "resource": "*", "effect": "ask" })).collect::<Vec<_>>(),
         });
         env.push(("OPENCODE_CONFIG_CONTENT", rules.to_string().into()));
     }
@@ -167,6 +175,9 @@ fn agent_env(spec: &AgentSpec) -> Vec<(&'static str, OsString)> {
 
 /// How long a new process may take to start, connect the server's tools and open its session.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// JSON-RPC's code for an error inside the agent, which a new process may not meet again.
+const INTERNAL_ERROR: i64 = -32603;
 
 /// How long an agent that was asked to authenticate has to do it.
 const AUTHENTICATE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -240,6 +251,8 @@ pub struct Agent {
     /// The turn's text while the process gets ready for it.
     waiting: Option<String>,
     stream: Stream,
+    /// The turn's tool calls, which a permission request may name by id alone.
+    calls: acp::Calls,
     spend: Spend,
     caps: Caps,
     /// The session's options as the agent last listed them: its model, its thinking level.
@@ -250,6 +263,8 @@ pub struct Agent {
     intro: bool,
     /// A session the chat had could not be opened again, so the new one is told the exchange so far.
     lost: bool,
+    /// The process that could not get ready was started again once for this turn.
+    setup_retried: bool,
     /// The recent exchange, given by the server before a turn for a session that may be lost.
     recap: Option<String>,
     authenticated: bool,
@@ -270,12 +285,14 @@ impl Agent {
             stop_requested: false,
             waiting: None,
             stream: Stream::default(),
+            calls: acp::Calls::default(),
             spend: Spend::default(),
             caps: Caps::default(),
             options: vec![],
             todo: VecDeque::new(),
             intro: false,
             lost: false,
+            setup_retried: false,
             recap: None,
             authenticated: false,
         }
@@ -299,6 +316,7 @@ impl Agent {
         anyhow::ensure!(!self.running, "a turn is already running");
         self.stop_requested = false;
         self.stream.reset();
+        self.calls.clear();
         self.forget_exited();
         if self.link.is_none() {
             self.link = Some(self.spawn()?);
@@ -348,7 +366,18 @@ impl Agent {
                         self.queue.push_back(Event::Ended(End::Stopped));
                     }
                     _ if matches!(self.phase, Phase::Authenticate(_)) => self.login_missing("it did not sign in").await,
-                    _ => self.fail_setup(&format!("{} did not get ready in time.", self.spec.name)).await,
+                    _ => {
+                        let doing = match self.phase {
+                            Phase::Initialize(_) => " (it was starting up)",
+                            Phase::Session { .. } => " (it was opening the chat's session)",
+                            Phase::Config { .. } => " (it was setting the model)",
+                            Phase::Authenticate(_) | Phase::Ready { .. } => "",
+                        };
+                        let why = format!("{} did not get ready in time{doing}.", self.spec.name);
+                        if !self.retry_setup(&why).await {
+                            self.fail_setup(&why).await;
+                        }
+                    }
                 },
                 Recv::Closed => {
                     let Some(link) = self.link.take() else { continue };
@@ -383,6 +412,7 @@ impl Agent {
                         self.queue.push_back(Event::Spent(Usage { models: vec![m] }));
                     }
                 } else if matches!(self.phase, Phase::Ready { prompt: Some(_) }) {
+                    self.calls.update(u);
                     self.stream.update(u, &mut self.queue);
                 }
             }
@@ -395,6 +425,7 @@ impl Agent {
     /// A request of the agent's. A permission request is decided here; nothing else is implemented.
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
         let reply = if method == "session/request_permission" {
+            let params = &self.calls.complete(params);
             // Inside the folders, and not a command no access lets run (one that names no path, `sh -c "rm -rf /"`, is
             // not caught by the folders alone).
             let never = acp::permission_request(params).command.as_deref().is_some_and(crate::safety::catastrophic);
@@ -434,7 +465,11 @@ impl Agent {
         match self.phase {
             Phase::Initialize(want) if want == id => {
                 if let Some(e) = error {
-                    return self.fail_setup(&format!("{name} did not start: {}", acp::error_text(e))).await;
+                    let why = format!("{name} did not start: {}", acp::error_text(e));
+                    if e["code"].as_i64() == Some(INTERNAL_ERROR) && self.retry_setup(&why).await {
+                        return;
+                    }
+                    return self.fail_setup(&why).await;
                 }
                 self.caps = Caps::read(&v["result"]);
                 self.open_session();
@@ -457,7 +492,13 @@ impl Agent {
                         self.open_session();
                         return;
                     }
-                    Some(e) => return self.fail_setup(&format!("{name} could not open the chat's session: {}", acp::error_text(e))).await,
+                    Some(e) => {
+                        let why = format!("{name} could not open the chat's session: {}", acp::error_text(e));
+                        if e["code"].as_i64() == Some(INTERNAL_ERROR) && self.retry_setup(&why).await {
+                            return;
+                        }
+                        return self.fail_setup(&why).await;
+                    }
                     None => {}
                 }
                 if how == How::New {
@@ -490,14 +531,24 @@ impl Agent {
                 } else if let Some(options) = v.pointer("/result/configOptions").and_then(Value::as_array) {
                     self.options = options.clone();
                 }
+                // The model is set: its own levels decide the effort.
+                if required && self.todo.is_empty() {
+                    self.plan_effort();
+                }
                 self.next_config().await;
             }
             Phase::Ready { prompt: Some(want) } if want == id => {
                 self.phase = Phase::Ready { prompt: None };
                 self.deadline = None;
-                let end = acp::end_of(error, v.pointer("/result/stopReason").and_then(Value::as_str), self.stop_requested);
+                let reason = v.pointer("/result/stopReason").and_then(Value::as_str);
+                let end = acp::end_of(error, reason, self.stop_requested);
                 if let Some(usage) = self.usage(v.pointer("/result/usage").unwrap_or(&Value::Null)) {
                     self.queue.push_back(Event::Usage(usage));
+                }
+                if end == End::Done
+                    && let Some(notice) = acp::cut_short(reason)
+                {
+                    self.queue.push_back(Event::Notice(notice));
                 }
                 self.queue.push_back(Event::Ended(end));
             }
@@ -548,6 +599,16 @@ impl Agent {
                 None => return Err(format!("{} does not let a bot choose its model.", self.spec.name)),
             }
         }
+        // A model to set first may offer other levels: the effort is planned once it is set.
+        if self.todo.is_empty() {
+            self.plan_effort();
+        }
+        Ok(())
+    }
+
+    /// The bot's thinking level, when the agent offers one near it and the session is not on it yet.
+    fn plan_effort(&mut self) {
+        let find = |options: &[Value], category: &str| options.iter().find(|o| o["category"].as_str() == Some(category) || o["id"].as_str() == Some(category)).cloned();
         if let (Some(effort), Some(option)) = (self.setup.effort.clone(), find(&self.options, "thought_level")) {
             let offered = values(&option);
             if let Some(level) = thought_level(&effort, &offered.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>())
@@ -556,7 +617,6 @@ impl Agent {
                 self.todo.push_back((option.get("id").and_then(Value::as_str).unwrap_or("thought_level").to_owned(), level.to_owned(), false));
             }
         }
-        Ok(())
     }
 
     async fn next_config(&mut self) {
@@ -570,6 +630,7 @@ impl Agent {
     /// The session is open: the turn waiting for it is sent.
     fn ready(&mut self) {
         self.deadline = None;
+        self.setup_retried = false;
         self.phase = Phase::Ready { prompt: None };
         if self.stop_requested {
             self.queue.push_back(Event::Ended(End::Stopped));
@@ -638,7 +699,26 @@ impl Agent {
     }
 
     /// The process could not get ready: it is closed and the turn fails.
+    /// Starts a process that could not get ready (it hung or failed inside) once more for the waiting turn, as a
+    /// first start after an update or a busy moment often does; false when it was tried already.
+    async fn retry_setup(&mut self, why: &str) -> bool {
+        if self.setup_retried || self.stop_requested {
+            return false;
+        }
+        let Some(text) = self.waiting.take() else { return false };
+        tracing::warn!(agent = self.spec.id, "{why} Starting it once more.");
+        self.setup_retried = true;
+        self.close_process().await;
+        self.running = false;
+        if let Err(e) = self.start_turn(&text).await {
+            self.running = true;
+            self.queue.push_back(Event::Ended(End::Failed(format!("{e:#}"))));
+        }
+        true
+    }
+
     async fn fail_setup(&mut self, why: &str) {
+        self.setup_retried = false;
         tracing::warn!(agent = self.spec.id, "setup failed: {why}");
         self.close_process().await;
         self.queue.push_back(Event::Ended(End::Failed(why.into())));
@@ -757,7 +837,7 @@ impl Agent {
     fn spawn(&self) -> anyhow::Result<Link> {
         std::fs::create_dir_all(&self.setup.workdir)?;
         let bin = self.config.find(self.spec).ok_or_else(|| anyhow::anyhow!("{} is not installed on the server", self.spec.name))?;
-        let env = agent_env(self.spec);
+        let env = agent_env(self.spec, self.setup.permissions.is_some());
         let args = agent_args(self.spec);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let (bin, args) = crate::seatbelt::wrap(self.spec.id, &bin, &args, &self.setup);
@@ -912,7 +992,7 @@ pub struct AgentModels {
 pub async fn models(config: &AgentsConfig, spec: &'static AgentSpec, scratch: &Path) -> anyhow::Result<AgentModels> {
     std::fs::create_dir_all(scratch)?;
     let bin = config.find(spec).ok_or_else(|| anyhow::anyhow!("{} is not installed on the server", spec.name))?;
-    let env = agent_env(spec);
+    let env = agent_env(spec, false);
     let args = agent_args(spec);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut link = Link::spawn(Launch { bin: &bin, args: &args, cwd: scratch, env: &env, transcript: None, hide: None, walls: None })?;
@@ -977,6 +1057,45 @@ mod tests {
         assert!(inside(&work, &work, "sub/../notes.txt"));
         assert!(inside(&work, &work, "new/deeper/file.txt"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn opencode_asks_about_its_commands_and_edits_only_for_a_bot_that_asks_first() {
+        let opencode = AGENTS.iter().find(|s| s.id == "opencode").expect("opencode is an agent");
+        let rules = |asks| {
+            let env = agent_env(opencode, asks);
+            let (_, v) = env.iter().find(|(k, _)| *k == "OPENCODE_CONFIG_CONTENT").expect("rules are given").clone();
+            serde_json::from_str::<Value>(v.to_str().unwrap()).unwrap()
+        };
+        let asking = rules(true);
+        assert_eq!(asking["permission"], json!({ "external_directory": "ask", "bash": "ask", "edit": "ask", "webfetch": "ask" }));
+        let actions: Vec<&str> = asking["permissions"].as_array().unwrap().iter().map(|r| r["action"].as_str().unwrap()).collect();
+        assert_eq!(actions, ["external_directory", "shell", "edit", "webfetch"]);
+        assert!(asking["permissions"].as_array().unwrap().iter().all(|r| r["effect"] == "ask" && r["resource"] == "*"));
+        let free = rules(false);
+        assert_eq!(free["permission"], json!({ "external_directory": "ask" }));
+        assert_eq!(free["permissions"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_permission_that_names_its_call_by_id_alone_is_judged_by_what_the_call_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("bot");
+        std::fs::create_dir_all(&work).unwrap();
+        let mut calls = acp::Calls::default();
+        calls.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "c1", "kind": "edit", "title": "Write", "locations": [{ "path": "/etc/hosts" }] }));
+        calls.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "c2", "kind": "edit", "rawInput": { "filePath": "notes.md" } }));
+        calls.update(&json!({ "sessionUpdate": "agent_message_chunk", "toolCallId": "c3", "locations": [{ "path": "/etc/x" }] }));
+        let bare = |id: &str| json!({ "toolCall": { "toolCallId": id, "title": "Write" }, "options": [] });
+        assert!(allowed(&work, &[], &bare("c1")), "alone, the request names no path");
+        assert!(!allowed(&work, &[], &calls.complete(&bare("c1"))), "the call it names writes outside the folder");
+        assert!(allowed(&work, &[], &calls.complete(&bare("c2"))));
+        assert!(allowed(&work, &[], &calls.complete(&bare("c3"))), "only tool call updates are kept");
+        let own = json!({ "toolCall": { "toolCallId": "c1", "locations": [{ "path": "notes.md" }] } });
+        assert_eq!(calls.complete(&own)["toolCall"]["locations"], json!([{ "path": "notes.md" }]), "the request's own fields come first");
+        assert_eq!(calls.complete(&own)["toolCall"]["kind"], "edit");
+        calls.clear();
+        assert!(allowed(&work, &[], &calls.complete(&bare("c1"))));
     }
 
     #[cfg(unix)]

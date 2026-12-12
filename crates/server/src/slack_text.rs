@@ -1,6 +1,8 @@
 //! A bot's Markdown as Slack's own marks (mrkdwn): Slack bolds `*words*`, slants `_words_`, strikes `~words~` and
 //! writes a link as `<address|words>`, so Markdown's `**bold**` and `[words](address)` showed with their marks.
-//! Code and code blocks are the same in both and pass as they are; `&`, `<` and `>` are escaped as Slack asks.
+//! Code and code blocks are the same in both and pass as they are; `&`, `<` and `>` are escaped as Slack asks, except
+//! in Slack's mentions of a person or a channel (`<@U123>`, `<#C123>`), which a bot writes to reach someone, and a
+//! quote's `>`. One that calls everyone (`<!channel>`, `<!here>`) stays escaped: a bot does not page a whole channel.
 
 /// `markdown` as Slack mrkdwn.
 pub(crate) fn mrkdwn(markdown: &str) -> String {
@@ -22,6 +24,8 @@ pub(crate) fn mrkdwn(markdown: &str) -> String {
         let marks = trimmed.chars().take_while(|c| *c == '#').count();
         if (1..=6).contains(&marks) && trimmed[marks..].starts_with(' ') {
             out.push(format!("*{}*", inline(trimmed[marks..].trim()).replace('*', "")));
+        } else if let Some(quoted) = trimmed.strip_prefix("> ").or_else(|| (trimmed == ">").then_some("")) {
+            out.push(format!("{indent}> {}", inline(quoted)).trim_end().to_owned());
         } else if let Some(item) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")).or_else(|| trimmed.strip_prefix("+ ")) {
             out.push(format!("{indent}• {}", inline(item)));
         } else {
@@ -33,6 +37,33 @@ pub(crate) fn mrkdwn(markdown: &str) -> String {
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// [`escape`], with Slack's mentions of a person or a channel kept as they are.
+fn escape_words(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('<') {
+        let after = &rest[open + 1..];
+        let end = after.find('>').filter(|&end| {
+            let inner = &after[..end];
+            let mut chars = inner.chars();
+            matches!(chars.next(), Some('@' | '#')) && chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && !inner.contains(['<', '\n']) && inner.len() <= 120
+        });
+        match end {
+            Some(end) => {
+                out.push_str(&escape(&rest[..open]));
+                out.push_str(&rest[open..open + 1 + end + 1]);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str(&escape(&rest[..=open]));
+                rest = after;
+            }
+        }
+    }
+    out.push_str(&escape(rest));
+    out
 }
 
 /// A line's marks, leaving code as it is.
@@ -72,7 +103,7 @@ fn words(text: &str) -> String {
 
 /// `**bold**` and `__bold__` to `*bold*`, `*slanted*` to `_slanted_`, `~~struck~~` to `~struck~`.
 fn emphasis(text: &str) -> String {
-    let mut out = escape(text);
+    let mut out = escape_words(text);
     // Bold first, held apart while single stars become slants.
     for (mark, into) in [("**", "\u{1}"), ("__", "\u{1}"), ("~~", "~")] {
         out = pair(&out, mark, into);
@@ -113,5 +144,7 @@ mod tests {
         assert_eq!(mrkdwn("x < y & `a**b**<c>`"), "x &lt; y &amp; `a**b**&lt;c&gt;`");
         assert_eq!(mrkdwn("```rust\nlet a = **b**;\n```"), "```\nlet a = **b**;\n```");
         assert_eq!(mrkdwn("2 * 3 * 4 and snake_case"), "2 * 3 * 4 and snake_case");
+        assert_eq!(mrkdwn("ask <@U123> and <!here> in <#C9|plans>, not <b>"), "ask <@U123> and &lt;!here&gt; in <#C9|plans>, not &lt;b&gt;");
+        assert_eq!(mrkdwn("> said **this**\n>\nok"), "> said *this*\n>\nok");
     }
 }

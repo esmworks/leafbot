@@ -19,17 +19,19 @@
   "main_disconnected": "Mất kết nối, đang thử lại ({{why}}).",
   "main_file_no_place": "Không tìm thấy chỗ cho {{name}}",
   "main_file_open_failed": "Không thể mở tệp: {{why}}",
+  "main_file_shown_not_run": "{{name}} sẽ chạy một chương trình khi mở, nên được hiển thị trong thư mục của nó",
   "main_file_pick_failed": "Không thể chọn tệp: {{why}}",
   "main_local_server_failed": "Không thể khởi động máy chủ cục bộ ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "Dữ liệu trong {{dir}} được lưu bởi phiên bản mới hơn của ứng dụng này nên phiên bản này không mở được. Chọn Kiểm tra cập nhật… để lấy phiên bản đó.",
   "main_message_group": "Viết tin nhắn · chọn bot bằng @",
   "main_message_placeholder": "Nhắn cho {{bot}}",
   "main_message_plain": "Viết tin nhắn",
   "main_message_secret": "Gõ câu trả lời bí mật: nó không được lưu, chỉ gửi đến bot.",
   "main_new_messages.other": "{{count}} tin nhắn mới",
-  "main_no_access_key": "Không tìm thấy khóa truy cập: hãy đặt LEAFBOT_ACCESS_KEY hoặc LEAFBOT_DATA_DIR.",
+  "main_no_access_key": "Không tìm thấy khóa truy cập: hãy đặt OPENRUSTBOT_ACCESS_KEY hoặc OPENRUSTBOT_DATA_DIR.",
   "main_notice_continued": "Đã tiếp tục",
   "main_notice_new_reply": "Có câu trả lời mới",
-  "main_quit_working_body": "Nếu bạn thoát Leaf Bot, máy chủ trên máy tính này sẽ dừng và các bot cũng vậy. Hãy để nó chạy để chúng làm xong.",
+  "main_quit_working_body": "Nếu bạn thoát OpenRustBot, máy chủ trên máy tính này sẽ dừng và các bot cũng vậy. Hãy để nó chạy để chúng làm xong.",
   "main_quit_working_keep": "Tiếp tục chạy",
   "main_quit_working_quit": "Thoát",
   "main_quit_working_title.one": "{{count}} bot vẫn đang làm việc",
@@ -83,5 +85,5 @@
   "whats_new_done": "Đã hiểu",
   "whats_new_fixed": "Đã sửa",
   "whats_new_since": "Những thay đổi từ {{from}}, phiên bản bạn mở lần cuối.",
-  "whats_new_title": "Có gì mới trong Leaf Bot {{to}}"
+  "whats_new_title": "Có gì mới trong OpenRustBot {{to}}"
 }

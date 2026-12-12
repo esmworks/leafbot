@@ -4,9 +4,11 @@
 
 pub mod acp;
 pub mod agents;
+pub mod antigravity_plan;
 pub mod claude;
 mod claude_words;
 pub mod codex;
+pub mod codex_plan;
 pub mod codezal;
 pub mod complete;
 pub mod locked;
@@ -20,6 +22,9 @@ pub mod seatbelt;
 pub mod sign_in;
 pub mod skill_loads;
 pub mod trouble;
+
+/// A turn that ended because the agent took as many steps as it may in one turn.
+pub const OUT_OF_STEPS: &str = "The agent took as many steps as it may in one turn. Send \"continue\" to let it go on.";
 pub mod walls;
 
 use std::path::PathBuf;
@@ -66,6 +71,9 @@ pub enum Notice {
     ToolsFailed(Vec<String>),
     /// The agent summed up the earlier conversation to make room, so details from long ago may be missed.
     Compacted,
+    /// The answer was cut short by the model's limit on one answer (`steps` false) or on a turn's steps (true); what
+    /// was written stays, and "continue" lets the agent go on.
+    CutShort { steps: bool },
 }
 
 /// What one turn used, per model, as the engine reports it.
@@ -316,6 +324,39 @@ impl Driver {
     }
 
     /// The next event of the running turn. `None` when no turn runs. Cancel-safe.
+    /// Waits, while no turn runs, until the agent starts answering on its own (only Claude does, about background
+    /// work that ended); the driver then runs that answer as a turn. Never ends for the other agents.
+    pub async fn unasked(&mut self) {
+        match self {
+            Driver::Claude(d) => d.unasked().await,
+            _ => std::future::pending().await,
+        }
+    }
+
+    /// Takes up, before a turn starts, an answer the agent began (or is about to begin) on its own: true when the
+    /// driver now runs it.
+    pub async fn adopt_waiting(&mut self) -> bool {
+        match self {
+            Driver::Claude(d) => d.adopt_waiting().await,
+            _ => false,
+        }
+    }
+
+    /// Whether work the agent started in the background still runs, so its process is not closed for being idle.
+    pub fn works_in_background(&self) -> bool {
+        match self {
+            Driver::Claude(d) => d.works_in_background(),
+            _ => false,
+        }
+    }
+
+    /// Lets go of an answer taken up that could not be opened as a turn.
+    pub fn abandon_unasked(&mut self) {
+        if let Driver::Claude(d) = self {
+            d.abandon_unasked();
+        }
+    }
+
     pub async fn next_event(&mut self) -> Option<Event> {
         match self {
             Driver::Claude(d) => d.next_event().await,
@@ -371,6 +412,7 @@ impl Driver {
     pub fn idle_close(&self, idle: std::time::Duration) -> std::time::Duration {
         match self {
             Driver::Codezal(d) => d.idle_close(idle),
+            Driver::Claude(d) => d.idle_close(idle),
             _ => idle,
         }
     }
@@ -458,6 +500,6 @@ mod tests {
         for name in ["HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"] {
             assert!(PASSED_ENV.contains(&name), "{name}");
         }
-        assert!(!PASSED_ENV.iter().any(|n| n.starts_with("ORB_") || n.starts_with("LEAFBOT_") || n.contains("KEY") || n.contains("TOKEN")));
+        assert!(!PASSED_ENV.iter().any(|n| n.starts_with("ORB_") || n.starts_with("OPENRUSTBOT_") || n.contains("KEY") || n.contains("TOKEN")));
     }
 }

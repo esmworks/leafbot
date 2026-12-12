@@ -257,7 +257,7 @@ mod mac {
 
     /// A PNG of `frame`, at the pixels of the display it is on.
     pub fn capture(frame: Frame) -> Result<Vec<u8>, String> {
-        let path = std::env::temp_dir().join(format!("leafbot-screen-{}-{}.png", std::process::id(), crate::now_ms()));
+        let path = std::env::temp_dir().join(format!("openrustbot-screen-{}-{}.png", std::process::id(), crate::now_ms()));
         let rect = format!("-R{},{},{},{}", frame.x.round(), frame.y.round(), frame.w.round(), frame.h.round());
         let status = std::process::Command::new("/usr/sbin/screencapture")
             .args(["-x", "-t", "png", &rect])

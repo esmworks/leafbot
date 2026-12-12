@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "Her çalışmaya, iyi biten son çalışmanın raporu verilir; neyin değiştiğini söyleyebilsin.",
   "routine_settings_command": "Çalıştırma komutu",
   "routine_settings_command_copy": "Çalıştırma komutunu kopyala",
-  "routine_settings_command_hint": "Bir terminalden çalışma başlatır. Erişim anahtarını LEAFBOT_ACCESS_KEY'den okur; anahtar komuta yazılmaz.",
+  "routine_settings_command_hint": "Bir terminalden çalışma başlatır. Erişim anahtarını OPENRUSTBOT_ACCESS_KEY'den okur; anahtar komuta yazılmaz.",
   "routine_settings_copy": "Kopyala",
   "routine_settings_copy_example": "Örneği kopyala",
   "routine_settings_date_format": "Son günü yıl-ay-gün olarak yaz, örneğin 2026-12-31.",

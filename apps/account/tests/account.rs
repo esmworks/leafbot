@@ -3,7 +3,7 @@
 // A test crate: a panic here is a failed test, which is what it should be.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use leafbot_account::mail::{Mailer, Memory};
+use openrustbot_account::mail::{Mailer, Memory};
 use protocol::account::*;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -24,12 +24,12 @@ impl Service {
         Service::start_with(None).await
     }
 
-    async fn start_with(apns: Option<leafbot_account::push::ApnsConfig>) -> Service {
+    async fn start_with(apns: Option<openrustbot_account::push::ApnsConfig>) -> Service {
         let dir = tempfile::tempdir().unwrap();
         let mail = Arc::new(Memory::default());
         let clock = Arc::new(AtomicI64::new(1_800_000_000_000));
         let c = clock.clone();
-        let app = leafbot_account::open(leafbot_account::Config {
+        let app = openrustbot_account::open(openrustbot_account::Config {
             data_dir: dir.path().to_owned(),
             issuer: ISSUER.into(),
             mailer: mail.clone(),
@@ -40,7 +40,7 @@ impl Service {
         .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(leafbot_account::serve(app, listener, std::future::pending()));
+        tokio::spawn(openrustbot_account::serve(app, listener, std::future::pending()));
         Service { addr, mail, clock, _dir: dir }
     }
 
@@ -103,7 +103,7 @@ async fn people_sign_in_with_a_code_and_keep_device_sessions() {
     // Five wrong tries end the code, the right one included.
     let finish = |code: &str| s.http("POST", "/v1/signin/finish", None, Some(json!({ "email": "ada@example.com", "code": code, "device": "Mac" })));
     let wrong = if code == "000000" { "111111" } else { "000000" };
-    for _ in 0..leafbot_account::CODE_TRIES {
+    for _ in 0..openrustbot_account::CODE_TRIES {
         assert_eq!(finish(wrong).await.0, 400);
     }
     assert_eq!(finish(&code).await.0, 400);
@@ -126,7 +126,7 @@ async fn people_sign_in_with_a_code_and_keep_device_sessions() {
     s.later(31_000);
     assert_eq!(start("ada@example.com").await.0, 204);
     let late = s.code_for("ada@example.com");
-    s.later(leafbot_account::CODE_TTL_MS);
+    s.later(openrustbot_account::CODE_TTL_MS);
     assert_eq!(finish(&late).await.0, 400);
     // At most five codes an hour to one address: three sent so far.
     for _ in 0..2 {
@@ -151,6 +151,28 @@ async fn people_sign_in_with_a_code_and_keep_device_sessions() {
     assert_eq!(s.http("GET", "/v1/me", Some("garbage"), None).await.0, 401);
     assert_eq!(s.http("POST", "/v1/signout", Some(&ada.token), None).await.0, 204);
     assert_eq!(s.http("GET", "/v1/me", Some(&ada.token), None).await.0, 401);
+}
+
+#[tokio::test]
+async fn a_session_unused_for_half_a_year_ends_and_answers_say_https_only() {
+    let s = Service::start().await;
+    let ada = s.sign_in("ada@example.com", "Mac").await;
+    let old = s.sign_in("ada@example.com", "Old phone").await;
+    // The Mac keeps being used; the old phone is not.
+    for _ in 0..6 {
+        s.later(openrustbot_account::SESSION_IDLE_MS / 6);
+        assert_eq!(s.http("GET", "/v1/me", Some(&ada.token), None).await.0, 200);
+    }
+    s.later(1);
+    assert_eq!(s.http("GET", "/v1/me", Some(&old.token), None).await.0, 401);
+    let list: DeviceSessions = s.ok("GET", "/v1/sessions", Some(&ada.token), None).await;
+    assert_eq!(list.sessions.iter().map(|x| x.device.as_str()).collect::<Vec<_>>(), vec!["Mac"], "the idle one is ended, not only refused");
+
+    let mut stream = tokio::net::TcpStream::connect(s.addr).await.unwrap();
+    stream.write_all(b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
+    let mut out = String::new();
+    stream.read_to_string(&mut out).await.unwrap();
+    assert!(out.to_ascii_lowercase().contains("strict-transport-security: max-age=31536000"), "{out}");
 }
 
 #[tokio::test]
@@ -253,7 +275,7 @@ async fn a_linked_server_has_members_invites_and_an_owner_nobody_removes() {
     // A link token expires; a new one links the server again with a new secret.
     let again: LinkToken = s.ok("POST", &format!("/v1/servers/{server}/link"), a, None).await;
     assert_eq!(s.http("POST", &format!("/v1/servers/{server}/link"), b, None).await.0, 403);
-    s.later(leafbot_account::LINK_TTL_MS + 1);
+    s.later(openrustbot_account::LINK_TTL_MS + 1);
     assert_eq!(s.http("POST", "/v1/host/link", None, Some(json!({ "token": again.token, "ownerPerson": "p-ada" }))).await.0, 400);
 }
 
@@ -296,8 +318,8 @@ async fn mail_goes_out_through_smtp() {
         }
         data
     });
-    let smtp = leafbot_account::mail::Smtp::new(&format!("smtp://127.0.0.1:{port}"), "Leaf Bot <hello@example.com>").unwrap();
-    let mail = leafbot_account::mail::Mail { to: "ada@example.com".into(), subject: "123456 is your code".into(), text: "Your code is 123456.".into() };
+    let smtp = openrustbot_account::mail::Smtp::new(&format!("smtp://127.0.0.1:{port}"), "OpenRustBot <hello@example.com>").unwrap();
+    let mail = openrustbot_account::mail::Mail { to: "ada@example.com".into(), subject: "123456 is your code".into(), text: "Your code is 123456.".into() };
     smtp.send(&mail).await.unwrap();
     drop(smtp);
     let data = tokio::time::timeout(std::time::Duration::from_secs(10), server).await.unwrap().unwrap();
@@ -310,6 +332,7 @@ struct Delivered {
     env: &'static str,
     token: String,
     push_type: String,
+    priority: String,
     topic: String,
     collapse: Option<String>,
     payload: Value,
@@ -349,6 +372,7 @@ async fn fake_apns(key: p256::ecdsa::VerifyingKey) -> (String, String, Arc<std::
                             env,
                             token: token.clone(),
                             push_type: h("apns-push-type").unwrap_or_default(),
+                            priority: h("apns-priority").unwrap_or_default(),
                             topic: h("apns-topic").unwrap_or_default(),
                             collapse: h("apns-collapse-id"),
                             payload,
@@ -375,7 +399,7 @@ async fn the_relay_sends_sealed_notices_to_the_phones_a_server_registered() {
     let key = p256::ecdsa::SigningKey::from_slice(&[7u8; 32]).unwrap();
     let pem = key.to_pkcs8_pem(p256::pkcs8::LineEnding::LF).unwrap().to_string();
     let (production, sandbox, seen) = fake_apns(*key.verifying_key()).await;
-    let s = Service::start_with(Some(leafbot_account::push::ApnsConfig {
+    let s = Service::start_with(Some(openrustbot_account::push::ApnsConfig {
         key_pem: pem,
         key_id: "KEY123".into(),
         team_id: "TEAM45".into(),
@@ -457,6 +481,7 @@ async fn the_relay_sends_sealed_notices_to_the_phones_a_server_registered() {
         assert_eq!(seen[0].payload["aps"]["content-state"], json!({ "phase": "waiting", "since": 1_800_000_000.0 }));
         assert!(seen[0].payload["aps"]["stale-date"].is_i64());
         assert_eq!(seen[1].payload["aps"]["event"], "end");
+        assert_eq!((seen[0].priority.as_str(), seen[1].priority.as_str()), ("5", "10"), "an update may wait, the end may not");
     }
 
     // The server forgets a phone; a notice to it then finds nothing.

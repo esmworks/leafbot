@@ -24,6 +24,8 @@ const PERSON_WAIT: Duration = Duration::from_secs(15 * 60);
 const FINISH_WAIT: Duration = Duration::from_secs(90);
 /// What is kept of a CLI's output while looking for its link.
 const MAX_OUTPUT: usize = 64 * 1024;
+/// How long what a CLI wrote just before it ended is waited for, when a process it started keeps its output open.
+const LAST_WORDS_WAIT: Duration = Duration::from_secs(2);
 
 /// What the person is shown to go on.
 #[derive(Debug, Clone, PartialEq)]
@@ -263,6 +265,16 @@ where
         }
     };
     let exit = tokio::time::timeout(FINISH_WAIT, finish).await.map_err(|_| anyhow::anyhow!("the code was not accepted"))??;
+    // The exit can be seen before `forward` has passed on the last words the CLI wrote, which say why it refused the
+    // code: they are read to the end of the output first.
+    if open {
+        let rest = async {
+            while let Some(c) = out.recv().await {
+                keep_last_line(&mut last, &c);
+            }
+        };
+        let _ = tokio::time::timeout(LAST_WORDS_WAIT, rest).await;
+    }
     if !exit.success() {
         // The CLI's last words say why, unless they repeat the code.
         let why = last.trim();
@@ -381,7 +393,11 @@ pub async fn codex(bin: &Path, login_home: &Path) -> anyhow::Result<SignIn> {
                 .await
                 .map_err(|_| anyhow::anyhow!("the code ran out; start the sign-in again"))??;
             if !done.get("success").and_then(Value::as_bool).unwrap_or(false) {
-                anyhow::bail!("{}", done.get("error").and_then(Value::as_str).unwrap_or("the sign-in was not completed"));
+                // A ChatGPT account may have sign-in by device code turned off, which the CLI does not say.
+                anyhow::bail!(
+                    "{}. If it keeps failing, check that sign-in with a device code is allowed in ChatGPT's security settings.",
+                    done.get("error").and_then(Value::as_str).unwrap_or("the sign-in was not completed").trim_end_matches('.')
+                );
             }
             let _ = state_tx.send(State::Checking);
             send(&mut stdin, json!({ "id": 3, "method": "account/read", "params": { "refreshToken": false } })).await?;
@@ -468,6 +484,29 @@ mod tests {
         assert!(pasted_code("").is_err());
         assert!(pasted_code("a\nb").is_err());
         assert!(pasted_code(&"x".repeat(5000)).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_reason_a_cli_gives_is_kept_when_its_exit_is_seen_first() {
+        // The CLI reads the code and ends at once; what it wrote comes through only after its exit is seen.
+        let mut child = Command::new("sh")
+            .args(["-c", "read code; exit 1"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let (out_tx, out) = mpsc::channel(8);
+        let (code_tx, codes) = mpsc::channel(1);
+        let (state, _seen) = watch::channel(State::Waiting);
+        code_tx.send("wrong".into()).await.unwrap();
+        let late = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            out_tx.send("OAuth error: Invalid code\n".to_owned()).await.unwrap();
+        });
+        let err = finish_paste(child, stdin, out, codes, &state, || async { Ok(false) }).await.unwrap_err();
+        late.await.unwrap();
+        assert_eq!(format!("{err:#}"), "the code was not accepted: OAuth error: Invalid code");
     }
 
     #[test]

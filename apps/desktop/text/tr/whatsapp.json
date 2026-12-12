@@ -22,7 +22,7 @@
   "whatsapp_error_logged_out": "WhatsApp bu cihazın bağlantısını kaldırdı. Yeniden bağlayıp QR kodunu okutun.",
   "whatsapp_error_unreachable": "WhatsApp'a ulaşılamadı. İnternet bağlantısını kontrol edip yeniden deneyin.",
   "whatsapp_error_banned": "WhatsApp bu hesabı bir süreliğine kısıtladı. Hesabın durumuna WhatsApp uygulamasından bakın.",
-  "whatsapp_error_outdated": "WhatsApp Leaf Bot'un bu sürümünü artık kabul etmiyor. Leaf Bot'u güncelleyip yeniden bağlayın.",
+  "whatsapp_error_outdated": "WhatsApp OpenRustBot'un bu sürümünü artık kabul etmiyor. OpenRustBot'u güncelleyip yeniden bağlayın.",
   "whatsapp_error_replaced": "Hesap başka bir yerde açıldı, bu yüzden bağlantı durdu. Burada kullanmak için yeniden bağlayın.",
   "whatsapp_error_other": "Bağlantı durdu: {{reason}}",
   "whatsapp_account_new": "Yeni hesap",

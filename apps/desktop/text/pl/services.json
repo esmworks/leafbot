@@ -3,7 +3,7 @@
   "services_embeddings": "Szukaj według znaczenia",
   "services_embeddings_hint": "Boty znajdują notatki po tym, co znaczą, a nie tylko po słowach: wyszukanie „żona” znajdzie notatkę „Ayşe, moja żona”. bge-m3 z Ollamy działa przez twój własny endpoint.",
   "services_embeddings_model": "Model, np. text-embedding-3-small lub bge-m3",
-  "services_intro": "Modele, które twoja praca wywołuje poza własnymi modelami botów. Każdy działa przez dostawcę, którego klucz jest zapisany w sekcji Dostawcy, i jest tylko twój: wyłączony, dopóki go nie wybierzesz, bo to, co czyta, trafia do tego dostawcy.",
+  "services_intro": "Modele, z których korzysta Twoja praca oprócz modeli botów. Każdy działa przez dostawcę, którego klucz zapisano w sekcji Dostawcy, i należy tylko do Ciebie. Te, które czytają Twoje notatki lub głos, są wyłączone, dopóki ich nie wybierzesz, bo to, co czytają, trafia do tego dostawcy; obrazy i filmy powstają tylko na prośbę skierowaną do bota, u wybranego dostawcy, a jeśli żadnego nie wybrano, u pierwszego z kluczem.",
   "services_model": "Model",
   "services_no_provider": "Najpierw połącz dostawcę w sekcji Dostawcy; jego klucz jest używany także tutaj.",
   "services_not_kept": "Serwer nie zachował tego ustawienia; może być starszy niż ta aplikacja. Zaktualizuj serwer i spróbuj ponownie.",
@@ -14,6 +14,15 @@
   "services_speech": "Zamiana tekstu na mowę",
   "services_speech_hint": "Czyta odpowiedzi na głos tym głosem zamiast głosem komputera. Dla Google dodaj https://texttospeech.googleapis.com/v1 jako własny endpoint z kluczem z Google Cloud, a następnie wybierz model chirp3-hd i głos taki jak tr-TR-Chirp3-HD-Kore.",
   "services_speech_model": "Model, np. gpt-4o-mini-tts lub chirp3-hd",
+  "services_image": "Obrazy",
+  "services_image_hint": "Boty tworzą obraz na prośbę i pokazują go w czacie. Gdy nic nie wybrano, tworzy go pierwszy z OpenAI, xAI i Google Gemini, który ma klucz, swoim zwykłym modelem. Każdy obraz jest opłacany tym kluczem.",
+  "services_video": "Filmy",
+  "services_video_hint": "Boty tworzą krótki film na prośbę. Gdy nic nie wybrano, tworzy go pierwszy z xAI i Google Gemini, który ma klucz. Gemini sam wybiera długość i nie tworzy kwadratowych filmów.",
+  "services_image_model": "Model, np. gpt-image-2 lub gemini-3.1-flash-image",
+  "services_video_model": "Model, np. grok-imagine-video-1.5 lub gemini-omni-1.1-flash",
+  "services_automatic": "Automatycznie",
+  "services_image_no_provider": "Dodaj klucz OpenAI, xAI lub Google Gemini w sekcji Dostawcy; boty tworzą nim obrazy.",
+  "services_video_no_provider": "Dodaj klucz xAI lub Google Gemini w sekcji Dostawcy; boty tworzą nim filmy.",
   "services_speech_sample": "Cześć, tak będą brzmiały odpowiedzi.",
   "services_transcription": "Zamiana mowy na tekst",
   "services_transcription_hint": "Zamienia to, co dyktujesz, oraz notatki głosowe z Telegrama i WhatsAppa w tekst, który czyta bot.",
@@ -24,5 +33,5 @@
   "services_voice_hint": "Nazwa głosu tak, jak zapisuje ją dostawca; puste oznacza własny głos dostawcy.",
   "services_voice_placeholder": "np. alloy lub tr-TR-Chirp3-HD-Kore",
   "settings_section_services": "Usługi AI",
-  "settings_words_services": "embeddings meaning search speech text to speech transcription dictation voice tts stt whisper read aloud osadzenia wyszukiwanie według znaczenia mowa zamiana tekstu na mowę transkrypcja dyktowanie głos czytanie na głos"
+  "settings_words_services": "embeddings meaning search speech text to speech transcription dictation voice tts stt whisper read aloud osadzenia wyszukiwanie według znaczenia mowa zamiana tekstu na mowę transkrypcja dyktowanie głos czytanie na głos obrazy wideo filmy tworzenie rysowanie gemini imagen"
 }

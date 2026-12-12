@@ -3,7 +3,7 @@
   "services_embeddings": "Cari menurut makna",
   "services_embeddings_hint": "Bot menemukan catatan menurut maknanya, bukan hanya katanya: pencarian “istri” menemukan catatan “Ayşe, istri saya”. bge-m3 dari Ollama bekerja lewat endpoint Anda sendiri.",
   "services_embeddings_model": "Model, mis. text-embedding-3-small atau bge-m3",
-  "services_intro": "Model yang dipanggil pekerjaan Anda selain model milik bot. Masing-masing lewat penyedia yang kuncinya disimpan di Penyedia, dan masing-masing hanya milik Anda: mati sampai Anda memilihnya, karena apa yang dibacanya dikirim ke penyedia itu.",
+  "services_intro": "Model yang dipanggil pekerjaan Anda selain model bot sendiri. Masing-masing melalui penyedia yang kuncinya tersimpan di Penyedia, dan hanya milik Anda. Yang membaca catatan atau suara Anda mati sampai Anda memilihnya, karena yang dibacanya dikirim ke penyedia itu; gambar dan video hanya dibuat saat bot diminta, oleh penyedia yang Anda pilih atau, jika tidak, oleh penyedia pertama yang punya kunci.",
   "services_model": "Model",
   "services_no_provider": "Hubungkan penyedia di Penyedia dulu; kuncinya dipakai di sini juga.",
   "services_not_kept": "Server tidak menyimpan pengaturan ini; mungkin versinya lebih lama dari aplikasi ini. Perbarui server lalu coba lagi.",
@@ -14,6 +14,15 @@
   "services_speech": "Teks ke suara",
   "services_speech_hint": "Membacakan balasan dengan suara ini, bukan suara komputer. Untuk Google, tambahkan https://texttospeech.googleapis.com/v1 sebagai endpoint Anda sendiri dengan kunci dari Google Cloud, lalu pilih model chirp3-hd dan suara seperti tr-TR-Chirp3-HD-Kore.",
   "services_speech_model": "Model, mis. gpt-4o-mini-tts atau chirp3-hd",
+  "services_image": "Gambar",
+  "services_image_hint": "Bot membuat gambar saat diminta dan menampilkannya di obrolan. Jika tidak ada yang dipilih, yang pertama dari OpenAI, xAI, dan Google Gemini yang punya kunci membuatnya dengan model biasanya. Setiap gambar dibayar dengan kunci itu.",
+  "services_video": "Video",
+  "services_video_hint": "Bot membuat video pendek saat diminta. Jika tidak ada yang dipilih, yang pertama dari xAI dan Google Gemini yang punya kunci membuatnya. Gemini memilih durasinya sendiri dan tidak membuat video persegi.",
+  "services_image_model": "Model, mis. gpt-image-2 atau gemini-3.1-flash-image",
+  "services_video_model": "Model, mis. grok-imagine-video-1.5 atau gemini-omni-1.1-flash",
+  "services_automatic": "Otomatis",
+  "services_image_no_provider": "Tambahkan kunci OpenAI, xAI, atau Google Gemini di Penyedia; bot membuat gambar dengannya.",
+  "services_video_no_provider": "Tambahkan kunci xAI atau Google Gemini di Penyedia; bot membuat video dengannya.",
   "services_speech_sample": "Halo, beginilah suara balasan nanti.",
   "services_transcription": "Suara ke teks",
   "services_transcription_hint": "Mengubah apa yang Anda dikte, dan pesan suara dari Telegram dan WhatsApp, menjadi teks yang dibaca bot.",
@@ -24,5 +33,5 @@
   "services_voice_hint": "Nama suara seperti yang ditulis penyedia; kosong berarti milik penyedia sendiri.",
   "services_voice_placeholder": "mis. alloy atau tr-TR-Chirp3-HD-Kore",
   "settings_section_services": "Layanan AI",
-  "settings_words_services": "embeddings makna pencarian suara teks ke suara transkripsi dikte tts stt whisper baca nyaring"
+  "settings_words_services": "embeddings makna pencarian suara teks ke suara transkripsi dikte tts stt whisper baca nyaring gambar video buat menggambar gemini imagen"
 }

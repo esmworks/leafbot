@@ -1,13 +1,13 @@
-//! The Leaf Bot desktop app: one chat with a server, drawn by `session-view`.
+//! The OpenRustBot desktop app: one chat with a server, drawn by `session-view`.
 //!
 //! A background thread keeps the server connection (`client::connect`) and hands events to the window
 //! through `inbox`, waking it. The window applies them to a `client::ChatStore` and draws the store as a
 //! `session-view` transcript (`transcript`): that function is the only place that knows both shapes.
 //!
-//! Server: with `LEAFBOT_URL`, that server, its key from `LEAFBOT_ACCESS_KEY` or the `access-key` file in
-//! `LEAFBOT_DATA_DIR`. Without it, the server last opened from the list of servers (`servers`), or local mode:
-//! the server running on the data folder (`LEAFBOT_DATA_DIR`, else the platform's app data folder) is joined,
-//! or `leafbot-server` next to this program (`LEAFBOT_SERVER_BIN`) is started there as a process of its
+//! Server: with `OPENRUSTBOT_URL`, that server, its key from `OPENRUSTBOT_ACCESS_KEY` or the `access-key` file in
+//! `OPENRUSTBOT_DATA_DIR`. Without it, the server last opened from the list of servers (`servers`), or local mode:
+//! the server running on the data folder (`OPENRUSTBOT_DATA_DIR`, else the platform's app data folder) is joined,
+//! or `openrustbot-server` next to this program (`OPENRUSTBOT_SERVER_BIN`) is started there as a process of its
 //! own; quitting the app stops a server the desktop app started (also before it was reopened), never one started
 //! by hand. Moving to another server from the list makes the window anew on it.
 //!
@@ -264,7 +264,7 @@ struct Host {
     chat_chosen: bool,
     /// The chat a link that started the app named, opened once the chats have come.
     link_waiting: Option<String>,
-    /// Whether a newer Leaf Bot is out, and where its download is.
+    /// Whether a newer OpenRustBot is out, and where its download is.
     updates: updates::Updates,
     me: Option<protocol::Person>,
     connected: bool,
@@ -452,24 +452,24 @@ impl Host {
         let mut notes = vec![];
         let servers = servers::Servers::load();
         // A server given at start wins over the one remembered; the list still offers the others.
-        let remembered = std::env::var_os("LEAFBOT_URL").is_none().then(|| servers.opened()).flatten();
+        let remembered = std::env::var_os("OPENRUSTBOT_URL").is_none().then(|| servers.opened()).flatten();
         // A server through leafbot.app has no address until its tunnel is up: the window opens on this computer's
         // server and moves once the tunnel answers.
         let (remembered, then_open) = match remembered {
             Some(r) if r.relayed().is_some() => (None, Some(servers::Open::Remote(r.id.clone()))),
             other => (other, None),
         };
-        let open = match (std::env::var_os("LEAFBOT_URL"), remembered) {
+        let open = match (std::env::var_os("OPENRUSTBOT_URL"), remembered) {
             (Some(_), _) => servers::Open::Given,
             (None, Some(remote)) => servers::Open::Remote(remote.id.clone()),
             (None, None) => servers::Open::Here,
         };
         let local_data = (open == servers::Open::Here).then(local_data_dir);
-        let endpoint = match (std::env::var("LEAFBOT_URL"), remembered) {
+        let endpoint = match (std::env::var("OPENRUSTBOT_URL"), remembered) {
             (Err(_), Some(remote)) => Endpoint { base: remote.base.clone(), key: remote.key.clone() },
             (Ok(base), _) => {
-                let key = std::env::var("LEAFBOT_ACCESS_KEY").ok().or_else(|| {
-                    let dir = std::env::var("LEAFBOT_DATA_DIR").unwrap_or_else(|_| "data".into());
+                let key = std::env::var("OPENRUSTBOT_ACCESS_KEY").ok().or_else(|| {
+                    let dir = std::env::var("OPENRUSTBOT_DATA_DIR").unwrap_or_else(|_| "data".into());
                     std::fs::read_to_string(std::path::Path::new(&dir).join("access-key")).ok().map(|k| k.trim().to_owned())
                 });
                 if key.is_none() {
@@ -707,6 +707,9 @@ impl Host {
         if self.chat.as_deref() == Some(chat) && !words.is_empty() {
             self.edit.replace_text(words);
             self.edit.focused = true;
+        } else if !words.is_empty() {
+            // The person moved to another chat while the message was taken back: the words wait in its draft.
+            add_to_draft(&mut self.drafts, chat, &words, "\n\n");
         }
         self.rebuild();
     }
@@ -1255,12 +1258,12 @@ impl Host {
                 let at = file_preview::fetch(&api, &source, &name, save).await?;
                 if save {
                     crate::system_open::reveal(&at)?;
-                } else {
-                    crate::system_open::open(&at)?;
+                    return anyhow::Ok(None);
                 }
-                anyhow::Ok(())
+                let opened = crate::system_open::open_file(&at)?;
+                anyhow::Ok((!opened).then(|| Incoming::Failed(t!("main_file_shown_not_run", name = name))))
             };
-            run.await.err().map(|e| Incoming::Failed(t!("main_file_open_failed", why = format!("{e:#}"))))
+            run.await.unwrap_or_else(|e| Some(Incoming::Failed(t!("main_file_open_failed", why = format!("{e:#}")))))
         });
     }
 
@@ -2184,7 +2187,7 @@ async fn find_local_server(data: &std::path::Path, headless: bool, (inbox, waker
 static STARTED: Mutex<Option<u32>> = Mutex::new(None);
 
 pub(crate) fn local_data_dir() -> std::path::PathBuf {
-    std::env::var_os("LEAFBOT_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(client::local::default_data_dir)
+    std::env::var_os("OPENRUSTBOT_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(client::local::default_data_dir)
 }
 
 /// Local mode: joins the server on the data folder or starts one. A headless check only joins.
@@ -2201,7 +2204,13 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
         if headless {
             client::local::joined(data).await.ok_or_else(|| "no server runs there".to_owned())
         } else {
-            client::local::join_or_start(data, &client::local::server_bin(), &[]).await.map_err(|e| format!("{e:#}"))
+            client::local::join_or_start(data, &client::local::server_bin(), &[]).await.map_err(|e| {
+                if e.is::<client::local::NewerData>() {
+                    NEWER_DATA.to_owned()
+                } else {
+                    format!("{e:#}")
+                }
+            })
         }
     });
     match found {
@@ -2209,12 +2218,19 @@ fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
             *STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = local.stop_on_quit;
             local.endpoint
         }
+        Err(e) if e == NEWER_DATA => {
+            notes.push(t!("main_data_from_newer_version", dir = data.display()));
+            Endpoint { base: "http://127.0.0.1:7420".into(), key: String::new() }
+        }
         Err(e) => {
             notes.push(t!("main_local_server_failed", dir = data.display(), why = e));
             Endpoint { base: "http://127.0.0.1:7420".into(), key: String::new() }
         }
     }
 }
+
+/// Stands for [`client::local::NewerData`] in [`local_server`]'s text errors.
+const NEWER_DATA: &str = "\u{0}newer data";
 
 /// Stops the server the desktop app started; one started by hand goes on. A headless check leaves it running: it only
 /// joins the server the person's own app may be using, and must not cut that app off when it quits.
@@ -2245,7 +2261,7 @@ fn stop_started_server() {
 }
 
 fn tracing_note(msg: &str) {
-    eprintln!("leafbot-desktop: {msg}");
+    eprintln!("openrustbot-desktop: {msg}");
 }
 
 impl Host {
@@ -2677,9 +2693,6 @@ fn set_dock_icon() {
 }
 
 fn main() {
-    // Settings given under their earlier OPENRUSTBOT_* names are read as LEAFBOT_*.
-    // SAFETY: first thing, before the runtime or anything else starts a thread.
-    unsafe { protocol::env::adopt_earlier_names() };
     // Before the first HTTP client is built: see `relay::install_default_crypto`.
     relay::install_default_crypto();
     let headless = rune::is_headless();
@@ -2689,7 +2702,7 @@ fn main() {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("Leaf Bot", (1440.0, 900.0), Host::from_args, view)
+        ..AppSpec::new("OpenRustBot", (1440.0, 900.0), Host::from_args, view)
     };
     // The window's controls sit in a band as tall as the list's top row, so the traffic lights line up with its
     // buttons.
@@ -2728,8 +2741,8 @@ fn main() {
             opener.open();
             opener.update(move |s: &mut Host, _| s.open_waiting(&chat));
         });
-        let spec = rune::TraySpec::new("openrustbot", "Leaf Bot", tray_icon())
-            .tooltip("Leaf Bot")
+        let spec = rune::TraySpec::new("openrustbot", "OpenRustBot", tray_icon())
+            .tooltip("OpenRustBot")
             .menu(tray_menu::base());
         match rune::Tray::new(spec, move |ev| match ev {
             rune::TrayEvent::Activate { .. } => handle.open(),
@@ -2797,10 +2810,30 @@ fn swap_draft<A>(drafts: &mut std::collections::HashMap<String, (String, Vec<A>)
     drafts.remove(to).unwrap_or_default()
 }
 
+/// Adds `words` to the draft kept for `chat`, a chat not open now, after what it holds and `between` them; its files
+/// stay.
+fn add_to_draft<A>(drafts: &mut std::collections::HashMap<String, (String, Vec<A>)>, chat: &str, words: &str, between: &str) {
+    let (draft, _) = drafts.entry(chat.to_owned()).or_insert_with(|| (String::new(), vec![]));
+    let kept = draft.trim_end();
+    *draft = if kept.is_empty() { words.to_owned() } else { format!("{kept}{between}{words}") };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use protocol::ChatMessage;
+
+    #[test]
+    fn words_for_a_chat_not_open_wait_in_its_draft() {
+        let mut drafts = std::collections::HashMap::new();
+        add_to_draft(&mut drafts, "a", "dictated", " ");
+        assert_eq!(drafts["a"], ("dictated".to_owned(), vec![]));
+        drafts.insert("b".into(), ("half a thought  ".into(), vec![7]));
+        add_to_draft(&mut drafts, "b", "taken back", "\n\n");
+        assert_eq!(drafts["b"], ("half a thought\n\ntaken back".to_owned(), vec![7]));
+        // It comes back when the chat is opened.
+        assert_eq!(swap_draft(&mut drafts, None, "b", String::new(), vec![]), ("half a thought\n\ntaken back".to_owned(), vec![7]));
+    }
 
     #[test]
     fn a_draft_stays_with_its_chat_and_comes_back_when_it_is_opened_again() {

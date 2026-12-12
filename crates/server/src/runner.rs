@@ -25,8 +25,10 @@ const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished.
 pub enum Command {
     /// A person's message, already saved.
     Message(String),
-    /// A person's message, already saved as `message`: until a turn takes it, deleting it takes it back.
-    Said { text: String, message: String },
+    /// A person's message, already saved as `message`: until a turn takes it, deleting it takes it back. With
+    /// `steer`, it may go into the person's running turn; a script that waits for the turn answering it is not
+    /// steered, since no turn would start after it.
+    Said { text: String, message: String, steer: bool },
     /// Takes the saved message back from the queue, if no turn took it yet; `done` learns whether it did.
     Unqueue { message: String, done: tokio::sync::oneshot::Sender<bool> },
     /// Another bot's message, already saved; `prompt` is what the agent reads.
@@ -152,6 +154,8 @@ pub(crate) struct TurnInfo {
     /// Messages to other bots sent from this turn.
     sent: u32,
     budget: Budget,
+    /// The routine run it is, if one.
+    run: Option<String>,
 }
 
 impl TurnInfo {
@@ -162,7 +166,12 @@ impl TurnInfo {
 
     fn new(depth: u32, budget: Option<Budget>) -> Self {
         let budget = budget.unwrap_or_else(|| std::sync::Arc::new(crate::tools::SENDS_IN_ALL.into()));
-        TurnInfo { depth, person: true, sent: 0, budget }
+        TurnInfo { depth, person: true, sent: 0, budget, run: None }
+    }
+
+    /// A turn the agent started on its own; no person asked it.
+    pub(crate) fn unasked() -> Self {
+        TurnInfo { person: false, ..TurnInfo::new(0, None) }
     }
 }
 
@@ -233,6 +242,19 @@ impl Runners {
         }
         waits.insert(chat.to_owned(), on.to_owned());
         Some(Waiting { runners: self, chat: chat.to_owned() })
+    }
+
+    /// Whether a person's message started the chat's running turn.
+    pub fn started_by_person(&self, chat: &str) -> bool {
+        self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_some_and(|t| t.person)
+    }
+
+    /// Stops the chat's running turn if it is the routine run `run`'s, and not a person's or another run's.
+    pub async fn stop_run(&self, chat: &str, run: &str) {
+        let its = self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(chat).is_some_and(|t| t.run.as_deref() == Some(run));
+        if its {
+            self.stop(chat).await;
+        }
     }
 
     /// Whether a person's message started the chat's running turn, so a person is there to answer a card.
@@ -400,6 +422,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             chat = *changed;
             (driver, _key) = make_driver(&app, &chat).await;
             on = account_now(&app, &chat);
+            // A backup account added to the bot may answer now: what waits is weighed again.
+            held = None;
         }
         // A paused bot keeps what is written to it until it is resumed, which reloads the chat.
         let paused = chat.bot.paused == Some(true);
@@ -415,6 +439,16 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             }
         }
         let draining = *app.draining.borrow();
+        // An answer the agent began on its own comes before what waits, or its end would end the next turn.
+        if !running && !paused && held.is_none() && !draining && !queue.is_empty() && driver.adopt_waiting().await && crate::runner_unasked::open(&app, &chat, &mut driver).await {
+            answering = Origin::Wake;
+            attempt = crate::turn_trouble::Attempt::unasked(on.clone());
+            running = true;
+            heard = tokio::time::Instant::now();
+            open_tools.clear();
+            streak = Default::default();
+            looped = None;
+        }
         if !running
             && !paused
             && held.is_none()
@@ -432,7 +466,14 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     queued_ids.pop_front();
                 }
             }
-            let info = TurnInfo { person: matches!(from, Origin::Person), ..TurnInfo::new(from.depth(), from.budget()) };
+            // A run whose routine was deleted while it waited here is dropped.
+            if let Origin::Routine(run) = &from
+                && !crate::routines::run_exists(&app, run).await
+            {
+                continue;
+            }
+            let run = if let Origin::Routine(run) = &from { Some(run.clone()) } else { None };
+            let info = TurnInfo { person: matches!(from, Origin::Person), run, ..TurnInfo::new(from.depth(), from.budget()) };
             app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(chat.id.clone(), info);
             let person = matches!(from, Origin::Person) && text != CONTINUE_PROMPT;
             answering = from;
@@ -462,7 +503,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             driver.set_person(person);
             // The bot's folder as the person's turn finds it, so a rewind can put its files back.
             let looked = if person { crate::turn_files::before(&app, &chat).await } else { None };
-            match start(&app, &chat, &mut driver, &text).await {
+            match start(&app, &chat, &mut driver, &text, matches!(answering, Origin::Bot(_))).await {
                 Ok(()) => {
                     if let Some(looked) = looked
                         && let Some(turn) = app.hub.running_turn(&chat.id).await
@@ -494,17 +535,19 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
             }
         }
-        app.runners.note_idle(&chat.id, !running && driver.is_open()).await;
+        // One whose background work still runs is not idle: its end is answered only by the process that started it.
+        app.runners.note_idle(&chat.id, !running && driver.is_open() && !driver.works_in_background()).await;
         // Codezal keeps a person's turn's cache alive for a while after it, and needs its process for that.
         let idle_for = driver.idle_close(idle);
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(Command::Message(text)) => queue.push_back((text, Origin::Person)),
-                Some(Command::Said { text, message }) => {
+                Some(Command::Said { text, message, steer }) => {
                     // Words written while the bot answers the person go into that answer, taken up as soon as the
                     // step the agent is on ends, as one would turn to a colleague mid-task; nothing else waits
                     // before them, and the agent on the fallback model or one that cannot take them in queues them.
-                    let steered = running
+                    let steered = steer
+                        && running
                         && matches!(answering, Origin::Person)
                         && queue.is_empty()
                         && parked.is_none()
@@ -578,7 +621,22 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     return;
                 }
             },
-            event = driver.next_event(), if running => {
+            next = crate::runner_unasked::next(&mut driver, running), if running || (!paused && held.is_none() && !draining && parked.is_none()) => {
+                let event = match next {
+                    crate::runner_unasked::Next::Event(event) => event,
+                    crate::runner_unasked::Next::Unasked => {
+                        if crate::runner_unasked::open(&app, &chat, &mut driver).await {
+                            answering = Origin::Wake;
+                            attempt = crate::turn_trouble::Attempt::unasked(on.clone());
+                            running = true;
+                            heard = tokio::time::Instant::now();
+                            open_tools.clear();
+                            streak = Default::default();
+                            looped = None;
+                        }
+                        continue;
+                    }
+                };
                 heard = tokio::time::Instant::now();
                 match &event {
                     Some(Event::ToolStarted { id, .. }) => {
@@ -618,10 +676,12 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     _ => None,
                 };
                 // A session that is gone or full fails every turn after it: the turn runs again once, in a new session
-                // told the recent conversation, when it had done nothing yet.
-                let renew = failed.as_deref().and_then(crate::turn_trouble::session_cannot_go_on).filter(|_| {
-                    !attempt.acted && !attempt.renewed && !attempt.stopped && !watch.was_cut() && parked.is_none() && matches!(chat.engine.as_str(), "claude" | "script")
-                });
+                // told the recent conversation, when it had done nothing yet. Every engine keys its session to the
+                // chat's session id, so a new id is a new session for each.
+                let renew = failed
+                    .as_deref()
+                    .and_then(crate::turn_trouble::session_cannot_go_on)
+                    .filter(|_| !attempt.acted && !attempt.renewed && !attempt.stopped && !attempt.unasked && !watch.was_cut() && parked.is_none());
                 let failed = if renew.is_some() { None } else { failed };
                 if let Some(trouble) = renew {
                     attempt.renewed = true;
@@ -721,7 +781,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                         driver = own;
                         fallback_row = None;
                         _fallback_key = None;
-                    } else if message.as_ref().is_some_and(|m| m.status == protocol::MessageStatus::Done) {
+                    } else if !attempt.unasked && message.as_ref().is_some_and(|m| m.status == protocol::MessageStatus::Done) {
                         // The chat's own session answered, so it read what it had missed with this turn.
                         missed.clear();
                     }
@@ -763,7 +823,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
                 ended(&app, &chat, std::mem::take(&mut answering), message).await;
             }
-            _ = tokio::time::sleep_until(held.unwrap_or_else(tokio::time::Instant::now)), if held.is_some() => {
+            // Weighed again at least every minute, not only when the rest ends: a fallback model set meanwhile, or an
+            // account that answers again sooner, lets what waits go.
+            _ = tokio::time::sleep_until(held.map_or_else(tokio::time::Instant::now, |h| h.min(tokio::time::Instant::now() + HOLD_CHECK))), if held.is_some() => {
                 held = None;
             }
             _ = tokio::time::sleep(idle_for), if !running && driver.is_open() => {
@@ -793,6 +855,9 @@ async fn hold_for(app: &App, chat: &ChatRow) -> Option<std::time::Duration> {
     }
     Some(std::time::Duration::from_millis(u64::try_from(until - now).unwrap_or(0)))
 }
+
+/// How often what waits for a resting account is weighed again.
+const HOLD_CHECK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// `chat` with its session known to have started, for an agent made again while the session goes on.
 fn with_session(chat: &ChatRow, started: bool) -> ChatRow {
@@ -1205,18 +1270,23 @@ pub(crate) async fn codezal_provider(app: &App, chat: &ChatRow, model: &str) -> 
 }
 
 /// Starts a turn. When the agent cannot start, the failure is saved as the turn's message and returned; when
-/// the turn cannot even be saved, it is only logged.
-pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Result<(), Option<protocol::ChatMessage>> {
-    if let Err(e) = app.hub.start_turn(chat).await {
-        tracing::error!(chat = chat.id, "cannot open a turn: {e:#}");
-        return Err(None);
+/// the turn cannot even be saved, it is only logged. A turn that answers another bot (`for_bot`) is kept from the
+/// phone before it can end.
+pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str, for_bot: bool) -> Result<(), Option<protocol::ChatMessage>> {
+    match app.hub.start_turn(chat).await {
+        Ok(turn) if for_bot => app.push.hush(&turn),
+        Ok(_) => {}
+        Err(e) => {
+            tracing::error!(chat = chat.id, "cannot open a turn: {e:#}");
+            return Err(None);
+        }
     }
     // A limit holds every turn back, whoever or whatever asked for it; one that runs already finishes. The text is
     // saved with the turn, so it is written once, in English, like the other reasons a turn fails.
     match crate::usage::reached(app, chat).await {
         Ok(Some(why)) => {
             let why = why.render(i18n::Locale::En);
-            return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
+            return Err(end_turn(app, &chat.id, &End::Failed(why)).await);
         }
         Ok(None) => {}
         Err(e) => tracing::error!(chat = chat.id, "cannot check the spending limits: {e:#}"),
@@ -1224,13 +1294,13 @@ pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: 
     // A bot brought over from elsewhere may use an engine this server does not run (yet).
     if !runnable(&chat.engine) {
         let why = unrunnable(&chat.engine);
-        return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
+        return Err(end_turn(app, &chat.id, &End::Failed(why)).await);
     }
     match driver.start_turn(text).await {
         Ok(()) => Ok(()),
         Err(e) => {
             tracing::warn!(chat = chat.id, "turn did not start: {e:#}");
-            Err(app.hub.end_turn(&chat.id, &End::Failed(format!("{e:#}"))).await.ok().flatten())
+            Err(end_turn(app, &chat.id, &End::Failed(format!("{e:#}"))).await)
         }
     }
 }
@@ -1302,10 +1372,18 @@ pub fn answer_text(m: &protocol::ChatMessage) -> String {
         .collect::<Vec<_>>()
         .join("\n\n");
     let text = text.trim();
+    // What a failed turn wrote and did is kept: the asking bot should not do again what was done.
+    let steps = m.parts.iter().filter(|p| matches!(p, protocol::Part::Tool { .. })).count();
+    let after = match steps {
+        0 => String::new(),
+        1 => " after it took 1 step".into(),
+        n => format!(" after it took {n} steps"),
+    };
     match m.status {
         protocol::MessageStatus::Done if text.is_empty() => "(It answered without text.)".into(),
         protocol::MessageStatus::Done => text.into(),
-        protocol::MessageStatus::Failed => format!("(Its turn failed: {})", m.error.as_deref().unwrap_or("no reason given")),
+        protocol::MessageStatus::Failed if text.is_empty() => format!("(Its turn failed{after}: {})", m.error.as_deref().unwrap_or("no reason given")),
+        protocol::MessageStatus::Failed => format!("{text}\n\n(Its turn failed{after}: {})", m.error.as_deref().unwrap_or("no reason given")),
         _ if text.is_empty() => "(Its turn stopped before it answered.)".into(),
         _ => format!("{text}\n\n(Its turn stopped before it finished.)"),
     }
@@ -1319,8 +1397,12 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
         // Checked against the turn's limit before it gets here.
         Event::Spent(_) => Ok(()),
         // The turn runs on the account the runner starts it on: the bot's first that does not rest.
+        // A Codex turn tells its login's limits, which are the bots' one ChatGPT plan.
         Event::Plan(windows) => {
-            app.plan.take(app, &account_now(app, row).unwrap_or_else(|| protocol::DEFAULT_ACCOUNT.into()), windows.clone());
+            let account = if row.engine == "codex" { Some(protocol::plan::CODEX_PLAN.to_owned()) } else { account_now(app, row) };
+            if let Some(account) = account {
+                app.plan.take(app, &account, windows.clone());
+            }
             Ok(())
         }
         // Read by the runner before it gets here.
@@ -1334,6 +1416,9 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
                 engine::Notice::Retrying { tries: None, .. } => i18n::Text::from(i18n::Key::ProviderRetryingOnce),
                 engine::Notice::ToolsFailed(names) => i18n::Text::with(i18n::Key::ToolServersFailed, [("names", names.join(", "))]),
                 engine::Notice::Compacted => i18n::Text::with(i18n::Key::ContextCompacted, [("bot", row.bot.name.trim().to_owned())]),
+                engine::Notice::CutShort { steps } => {
+                    i18n::Text::with(if *steps { i18n::Key::AnswerCutSteps } else { i18n::Key::AnswerCutWords }, [("bot", row.bot.name.trim().to_owned())])
+                }
             };
             app.hub.add_system_message(chat, &line.render(app.locale_of(&row.owner))).await.map(|_| ())
         }
@@ -1366,10 +1451,20 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             // A turn tells only part of its account's plan; the rest is asked for when it is stale.
             if let Some(account) = account_now(app, row) {
                 app.plan.refresh(app, &account);
+            } else if row.engine == "antigravity" {
+                app.plan.refresh_antigravity(app);
+            } else if row.engine == "codex" {
+                app.plan.refresh_codex(app);
+            } else if row.engine == "codezal" && row.bot.model.as_deref().is_some_and(|m| m.starts_with("opencode-go/")) {
+                // The bot runs on its owner's key, so that is whose plan moved.
+                app.plan.refresh_opencode_go(app, row.bot.owner.as_deref().unwrap_or(&row.owner));
             }
             // A failure carries the agent's own words, which may hold a key it printed.
             let end = match end {
-                End::Failed(why) => &End::Failed(engine::output::without_secrets(why)),
+                End::Failed(why) => &End::Failed(crate::agent_secrets::hidden_in(app, row, why).await),
+                // An agent that ends its turn having said and done nothing gave no answer, though it calls it done.
+                // Only a person waits for an answer: a routine, a bot or the agent's own turn may say nothing.
+                End::Done if app.runners.started_by_person(chat) && app.hub.live_said_nothing(chat).await => &End::Failed(SAID_NOTHING.into()),
                 other => other,
             };
             // A reply that carries the bot's private line has it taken out as the turn ends (`Hub::end_turn`).
@@ -1380,16 +1475,41 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             if let Some(turn) = app.hub.running_turn(chat).await {
                 crate::turn_files::ended(app, chat, &turn).await;
             }
-            return Some(app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
-                tracing::error!(chat, "cannot save the end of a turn: {e:#}");
-                None
-            }));
+            return Some(end_turn(app, chat, end).await);
         }
     };
     if let Err(e) = result {
         tracing::error!(chat, "cannot save a turn event: {e:#}");
     }
     None
+}
+
+/// A turn that ended done with no answer.
+const SAID_NOTHING: &str = "The agent ended its turn without an answer. Send a message to try again.";
+
+/// Ends the chat's running turn with `end`: its message, or none when there was no turn or its end could not be saved,
+/// which is then tried again ([`save_ends_later`]).
+async fn end_turn(app: &App, chat: &str, end: &End) -> Option<protocol::ChatMessage> {
+    app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
+        tracing::error!(chat, "cannot save the end of a turn: {e:#}");
+        save_ends_later(app);
+        None
+    })
+}
+
+/// Tries again, for a while, to save the ends of turns the database refused (a full disk), so the chats stop showing
+/// them as running once it takes writes again; a restart closes what is still left. The server is not kept for it.
+pub(crate) fn save_ends_later(app: &App) {
+    let Some(app) = app.runners.app().map(|a| Arc::downgrade(&a)) else { return };
+    tokio::spawn(async move {
+        for _ in 0..120 {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let Some(app) = app.upgrade() else { return };
+            if app.hub.save_unsaved_ends().await {
+                return;
+            }
+        }
+    });
 }
 
 /// A step of a bot nothing decides (full access, or a plan already approved) is written down as it starts; a bot that
@@ -1415,6 +1535,24 @@ async fn note_free_step(app: &App, row: &ChatRow, step: &str, tool: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_answer_keeps_what_it_wrote_and_how_far_it_got() {
+        let message = |parts: serde_json::Value, status: &str| -> protocol::ChatMessage {
+            serde_json::from_value(serde_json::json!({
+                "id": "m", "chat": "c", "author": { "kind": "bot", "id": "b", "name": "B" }, "parts": parts,
+                "createdAt": 0, "status": status, "error": "the model is overloaded"
+            }))
+            .unwrap()
+        };
+        let tool = serde_json::json!({ "kind": "tool", "id": "t", "name": "Bash", "status": "completed" });
+        let text = serde_json::json!({ "kind": "text", "text": "Half the report is written." });
+        assert_eq!(answer_text(&message(serde_json::json!([]), "failed")), "(Its turn failed: the model is overloaded)");
+        assert_eq!(
+            answer_text(&message(serde_json::json!([text, tool, tool]), "failed")),
+            "Half the report is written.\n\n(Its turn failed after it took 2 steps: the model is overloaded)"
+        );
+    }
     use crate::tools::{SENDS_IN_ALL, SENDS_PER_TURN};
 
     #[test]

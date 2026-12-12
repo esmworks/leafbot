@@ -95,7 +95,7 @@ fn ics(name: &str, runs: &[(i64, Routine, String)], now: i64) -> String {
     let mut lines = vec![
         "BEGIN:VCALENDAR".to_owned(),
         "VERSION:2.0".to_owned(),
-        "PRODID:-//Leaf Bot//Routines//EN".to_owned(),
+        "PRODID:-//OpenRustBot//Routines//EN".to_owned(),
         "CALSCALE:GREGORIAN".to_owned(),
         "METHOD:PUBLISH".to_owned(),
         format!("NAME:{}", text(name)),

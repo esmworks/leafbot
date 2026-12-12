@@ -23,7 +23,7 @@
   "whatsapp_error_expired": "Kode QR tidak dipindai tepat waktu. Tautkan lagi untuk mendapat kode baru.",
   "whatsapp_error_logged_out": "WhatsApp menghapus perangkat ini. Tautkan lagi dan pindai kode QR.",
   "whatsapp_error_other": "Tautan berhenti: {{reason}}",
-  "whatsapp_error_outdated": "WhatsApp tidak lagi menerima versi Leaf Bot ini. Perbarui Leaf Bot lalu tautkan lagi.",
+  "whatsapp_error_outdated": "WhatsApp tidak lagi menerima versi OpenRustBot ini. Perbarui OpenRustBot lalu tautkan lagi.",
   "whatsapp_error_replaced": "Akun dibuka di tempat lain, jadi tautan berhenti. Tautkan lagi untuk memakainya di sini.",
   "whatsapp_error_unreachable": "WhatsApp tidak dapat dijangkau. Periksa internet lalu coba lagi.",
   "whatsapp_group": "Grup",

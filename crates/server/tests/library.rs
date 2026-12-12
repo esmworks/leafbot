@@ -251,3 +251,40 @@ async fn a_person_sorts_the_library_into_folders_of_their_own() {
     assert_eq!(l.items.len(), 1);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_filed_entry_stays_in_its_folder_behind_many_newer_ones() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let plan = upload(&s, KEY, "plan.txt", b"plan").await;
+    let send = format!(r#"{{"clientNonce":"n1","text":"Bak","files":["{}"]}}"#, plan.id);
+    assert_eq!(s.http("POST", &format!("/api/chats/{chat}/messages"), Some(&send), &[]).await.0, 200);
+    let (status, body) = folders(&s, &bot, json!({ "type": "create", "name": "Teklifler", "items": [plan.id] }), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let top = serde_json::from_str::<Library>(&body).unwrap().folders[0].id.clone();
+
+    // Three hundred files sent after it, more than the library lists.
+    let mut conn = db(&data).await;
+    let after = server::now_ms() + 1000;
+    for n in 0..300 {
+        let parts = json!([{ "kind": "file", "id": format!("f-{n}"), "name": format!("{n}.txt"), "mime": "text/plain", "size": 1 }]);
+        sqlx::query("INSERT INTO messages (id, chat, author_kind, author_id, parts, text, status, created_at, rev) VALUES (?, ?, 'person', ?, ?, '', 'done', ?, 0)")
+            .bind(format!("m-{n}"))
+            .bind(&chat)
+            .bind(&s.app.owner.id)
+            .bind(parts.to_string())
+            .bind(after + n)
+            .execute(&mut conn)
+            .await
+            .unwrap();
+    }
+    let l = library(&s, &bot, &[]).await;
+    assert!(l.items.iter().any(|i| i.file.as_ref().is_some_and(|f| f.id == plan.id)), "the filed one is still listed");
+    assert_eq!(l.placement.get(&plan.id), Some(&top));
+    assert_eq!(l.items.len(), 301);
+    s.shutdown().await;
+}

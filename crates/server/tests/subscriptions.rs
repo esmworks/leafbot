@@ -132,6 +132,37 @@ async fn the_owner_signs_codex_in_with_a_device_code_and_claude_with_a_pasted_co
 }
 
 #[tokio::test]
+async fn claude_code_that_gives_no_status_once_is_asked_again_rather_than_counted_signed_out() {
+    let dir = tempfile::tempdir().unwrap();
+    // The first status call prints nothing, as a CLI busy updating itself may; the second answers.
+    let claude = script(
+        dir.path(),
+        "claude",
+        r#"#!/bin/sh
+dir="${CLAUDE_CONFIG_DIR:?}"
+if [ "$1 $2" = "auth status" ]; then
+  if [ -f "$dir/asked" ]; then echo '{"loggedIn":true}'; else touch "$dir/asked"; fi
+fi
+"#,
+    );
+    let claude_dir = dir.path().join("claude-config");
+    std::fs::create_dir_all(&claude_dir).unwrap();
+    let s = Server::start_with(&dir.path().join("data"), |c| {
+        c.engine = server::EngineChoice::Claude(engine::claude::ClaudeConfig {
+            bin: claude,
+            model: None,
+            config_dir: Some(claude_dir.clone()),
+            scrub_env: true,
+            transcript: None,
+            sandbox: None,
+        });
+    })
+    .await;
+    assert!(one(&s, "claude").await.signed_in);
+    s.shutdown().await;
+}
+
+#[tokio::test]
 async fn someone_who_is_not_the_owner_or_an_admin_sees_which_are_signed_in_and_nothing_more() {
     use sha2::Digest;
     let dir = tempfile::tempdir().unwrap();

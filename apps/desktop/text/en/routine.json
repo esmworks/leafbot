@@ -146,7 +146,7 @@
   "routine_window_days": "On these days",
   "routine_window_from": "From",
   "routine_window_hint": "Leave both empty to run all day. A run that would fall outside waits for the next opening.",
-  "routine_window_order": "Give both a start and an end time, the start first.",
+  "routine_window_order": "Give a start and an end time that differ; a start later than the end runs past midnight.",
   "routine_window_to": "To",
   "routine_with_before": "Add the previous step's result"
 }

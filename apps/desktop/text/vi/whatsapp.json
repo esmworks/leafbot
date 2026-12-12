@@ -23,7 +23,7 @@
   "whatsapp_error_expired": "Mã QR không được quét kịp. Liên kết lại để nhận mã mới.",
   "whatsapp_error_logged_out": "WhatsApp đã gỡ thiết bị này. Liên kết lại và quét mã QR.",
   "whatsapp_error_other": "Liên kết đã dừng: {{reason}}",
-  "whatsapp_error_outdated": "WhatsApp không còn nhận phiên bản Leaf Bot này. Cập nhật Leaf Bot rồi liên kết lại.",
+  "whatsapp_error_outdated": "WhatsApp không còn nhận phiên bản OpenRustBot này. Cập nhật OpenRustBot rồi liên kết lại.",
   "whatsapp_error_replaced": "Tài khoản đã được mở ở nơi khác nên liên kết đã dừng. Liên kết lại để dùng ở đây.",
   "whatsapp_error_unreachable": "Không kết nối được WhatsApp. Kiểm tra internet rồi thử lại.",
   "whatsapp_group": "Nhóm",

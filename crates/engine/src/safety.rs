@@ -313,7 +313,7 @@ mod tests {
         for cmd in [
             "rm -rf ./build",
             "rm -rf node_modules dist",
-            "rm -rf /tmp/leafbot-test",
+            "rm -rf /tmp/openrustbot-test",
             "rm -rf ~/project/cache",
             "ls /",
             "dd if=in.img of=out.img",

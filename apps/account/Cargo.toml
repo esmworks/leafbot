@@ -1,13 +1,13 @@
 [package]
-name = "leafbot-account"
-description = "The Leaf Bot account service: sign-in by email code, servers, members, invites and tickets."
+name = "openrustbot-account"
+description = "The OpenRustBot account service: sign-in by email code, servers, members, invites and tickets."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "leafbot-account"
+name = "openrustbot-account"
 path = "src/main.rs"
 
 [dependencies]

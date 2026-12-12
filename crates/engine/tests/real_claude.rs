@@ -208,3 +208,45 @@ async fn walls(sandboxed: bool) {
         assert_eq!(std::fs::read_to_string(work.join("net.txt")).unwrap().trim(), "200", "commands reach the internet");
     }
 }
+
+#[tokio::test]
+#[ignore = "spends real turns on the person's Claude login"]
+async fn the_agent_s_answer_when_its_background_command_ends_is_taken_up_as_a_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = ChatSetup {
+        workdir: dir.path().join("work"),
+        private_dir: dir.path().join("private"),
+        session_id: uuid::Uuid::new_v4().to_string(),
+        resume: false,
+        ..Default::default()
+    };
+    let mut driver = Driver::Claude(Box::new(Claude::new(config(), setup)));
+    let (said, tools, end) = turn(
+        &mut driver,
+        "Run the Bash command `sleep 8 && echo finished-xyz` with run_in_background set to true. Do not wait for it or \
+         check on it: reply only 'started' and end your turn. When it finishes later, tell me its output.",
+        None,
+    )
+    .await;
+    println!("turn 1: {said:?} tools {tools:?} {end:?}");
+    assert_eq!(end, End::Done);
+    assert!(driver.idle_close(Duration::from_secs(600)) > Duration::from_secs(600), "the work runs, so the process is kept");
+
+    tokio::time::timeout(Duration::from_secs(90), driver.unasked()).await.expect("the agent answers on its own");
+    let (mut said, mut tools) = (String::new(), vec![]);
+    let end = loop {
+        match tokio::time::timeout(Duration::from_secs(120), driver.next_event()).await.expect("its turn ends").unwrap() {
+            Event::Text(t) => said.push_str(&t),
+            Event::ToolStarted { name, .. } => tools.push(name),
+            Event::Ended(end) => break end,
+            _ => {}
+        }
+    };
+    println!("unasked turn: {said:?} tools {tools:?} {end:?}");
+    assert_eq!(end, End::Done);
+    assert!(said.contains("finished-xyz"), "{said}");
+    assert_eq!(driver.idle_close(Duration::from_secs(600)), Duration::from_secs(600), "the work ended");
+    // Nothing more comes on its own.
+    assert!(tokio::time::timeout(Duration::from_secs(5), driver.unasked()).await.is_err());
+    driver.close().await;
+}

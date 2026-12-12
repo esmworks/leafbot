@@ -555,7 +555,7 @@ pub(crate) async fn history(app: &App, link: &Link, channel: &str, limit: u64) -
     let mut names: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     let mut out = Vec::new();
     for m in got.get("messages").and_then(Value::as_array).into_iter().flatten() {
-        let Some(text) = m.get("text").and_then(Value::as_str).filter(|t| !t.trim().is_empty()) else { continue };
+        let Some(text) = said(m, bot) else { continue };
         let who = match m.get("user").and_then(Value::as_str) {
             Some(u) if u == bot => match m.get("ts").and_then(Value::as_str) {
                 Some(ts) => format!("the bot (message {ts})"),
@@ -571,11 +571,19 @@ pub(crate) async fn history(app: &App, link: &Link, channel: &str, limit: u64) -
             },
             None => m.get("username").and_then(Value::as_str).unwrap_or("someone").to_owned(),
         };
-        out.push((who, plain_text(text, bot)));
+        out.push((who, text));
     }
     // Slack gives the newest first.
     out.reverse();
     Ok(out)
+}
+
+/// A message's words read back later, with the names of the files sent with it: a message of a file alone is not
+/// nothing.
+fn said(m: &Value, bot: &str) -> Option<String> {
+    let mut out: Vec<String> = m.get("text").and_then(Value::as_str).map(|t| plain_text(t, bot)).filter(|t| !t.is_empty()).into_iter().collect();
+    out.extend(m.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(|f| f.get("name").or_else(|| f.get("title")).and_then(Value::as_str)).map(|n| format!("[file: {n}]")));
+    (!out.is_empty()).then(|| out.join("\n"))
 }
 
 /// Messages of a thread given to a bot called into it.
@@ -617,26 +625,30 @@ fn plain_text(raw: &str, bot: &str) -> String {
             Some((t, l)) => (t, Some(l)),
             None => (inner, None),
         };
+        // A label may carry its own mark already (a user group's is "@design").
         if let Some(id) = target.strip_prefix('@') {
             if id != bot {
                 out.push('@');
-                out.push_str(label.unwrap_or(id));
+                out.push_str(label.unwrap_or(id).trim_start_matches('@'));
             }
         } else if let Some(id) = target.strip_prefix('#') {
             out.push('#');
-            out.push_str(label.unwrap_or(id));
+            out.push_str(label.unwrap_or(id).trim_start_matches('#'));
         } else if let Some(special) = target.strip_prefix('!') {
             out.push('@');
-            out.push_str(label.unwrap_or(special.split('^').next().unwrap_or(special)));
+            out.push_str(label.unwrap_or(special.split('^').next().unwrap_or(special)).trim_start_matches('@'));
         } else {
+            // An address Slack made a link of shows its own words, "mailto:" and all, only when they differ.
+            let shown = |t: &str| t.strip_prefix("mailto:").unwrap_or(t).to_owned();
             match label {
-                Some(l) if l != target => {
+                Some(l) if shown(l) != shown(target) => {
                     out.push_str(l);
                     out.push_str(" (");
                     out.push_str(target);
                     out.push(')');
                 }
-                _ => out.push_str(target),
+                Some(l) => out.push_str(l),
+                None => out.push_str(target),
             }
         }
         rest = &after[close + 1..];
@@ -682,6 +694,9 @@ mod tests {
         assert_eq!(plain_text("<@UB>  hi <@U2|ada>, see <https://x.io|docs> and <https://y.io> <!here>", "UB"), "hi @ada, see docs (https://x.io) and https://y.io @here");
         assert_eq!(plain_text("a &lt;b&gt; &amp; <@UB>", "UB"), "a <b> &");
         assert_eq!(plain_text("open < only", "UB"), "open < only");
+        assert_eq!(plain_text("<!subteam^S1|@design> and <mailto:a@b.com|a@b.com>", "UB"), "@design and a@b.com");
+        assert_eq!(said(&json!({ "text": "", "files": [{ "name": "q3.pdf" }] }), "UB").as_deref(), Some("[file: q3.pdf]"));
+        assert_eq!(said(&json!({ "text": " " }), "UB"), None);
     }
 
     #[test]

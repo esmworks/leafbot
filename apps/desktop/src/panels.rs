@@ -203,6 +203,8 @@ pub struct Settings {
     pub note: TextEdit,
     /// How the person's bots keep notes.
     pub memory: Option<protocol::MemorySettings>,
+    /// Which provider and model make pictures and videos; `None` until read, and on a server without the setting.
+    pub media: Option<protocol::MediaSettings>,
     /// The latest changes to the person's notes, read with the Memory page.
     pub note_history: Option<protocol::NoteHistory>,
     /// When the person's routines run in the days ahead.
@@ -317,8 +319,9 @@ pub enum Loaded {
     /// A WhatsApp change that failed, and why.
     WhatsAppFailed(String),
     Voice(protocol::VoiceSettings),
-    /// The words of a dictation, or why there are none.
-    Dictated(Result<String, String>),
+    Media(protocol::MediaSettings),
+    /// The words of a dictation, or why there are none, with the chat it was started in.
+    Dictated(Option<String>, Result<String, String>),
     Agents(Vec<protocol::AgentInfo>),
     Connections(protocol::Connections),
     /// The list after a connection was added: the form closes.
@@ -566,12 +569,16 @@ impl Host {
                 self.services_from_voice(&v);
                 self.voice_loaded(v);
             }
+            Loaded::Media(m) => {
+                self.services_from_media(&m);
+                self.settings.media = Some(m);
+            }
             Loaded::WhatsApp(links) => self.whatsapp_loaded(links),
             Loaded::WhatsAppLink(status) => self.whatsapp_link_loaded(status),
             Loaded::WhatsAppChats(link, chats) => self.whatsapp_chats_loaded(link, chats),
             Loaded::WhatsAppDrafts(drafts) => self.whatsapp_drafts_loaded(drafts),
             Loaded::WhatsAppFailed(why) => self.whatsapp_failed(why),
-            Loaded::Dictated(heard) => self.voice_heard(heard),
+            Loaded::Dictated(chat, heard) => self.voice_heard(chat, heard),
             Loaded::Agents(list) => self.settings.agents = Some(list),
             Loaded::Connections(list) => self.settings.connect.list = Some(list),
             Loaded::ConnectionAdded(list) => {
@@ -908,6 +915,7 @@ impl Host {
         self.settings.doctor = None;
         self.settings.doctor_error = None;
         self.load_voice_settings();
+        crate::ai_services::load_media(self);
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         self.load_sessions();

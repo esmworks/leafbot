@@ -21,6 +21,9 @@ use sqlx::Row;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// What the nonce of a message sent through the ask API starts with.
+pub(crate) const NONCE_PREFIX: &str = "ask:";
+
 type AppState = Arc<App>;
 
 /// What a key's id starts with, so a key is told from a device's session at a glance.
@@ -161,9 +164,9 @@ async fn ask(State(app): State<AppState>, Path(bot): Path<String>, headers: Head
     // A turn already going answers what came before; the answer looked for is from a turn after it.
     let before = app.hub.running_turn(&chat.id).await;
     let nonce = match body.nonce.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        Some(n) if n.len() <= 100 => format!("ask:{n}"),
+        Some(n) if n.len() <= 100 => format!("{NONCE_PREFIX}{n}"),
         Some(_) => return Err(Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, i18n::Text::Raw("A nonce is 100 characters at most.".into()))),
-        None => format!("ask:{}", crate::new_id()),
+        None => format!("{NONCE_PREFIX}{}", crate::new_id()),
     };
     let sent = crate::api::deliver(&app, &me, &chat, &nonce, text, vec![], None).await?;
     let wait = Duration::from_secs(u64::from(body.wait.unwrap_or(WAIT).clamp(1, WAIT_MAX)));

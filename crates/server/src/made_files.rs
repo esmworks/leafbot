@@ -24,7 +24,8 @@ pub async fn hand_over(app: &App, caller: &Caller, name: &str, mime: &str, data:
     let rel = dir.join(name).display().to_string();
     let info = match crate::files::save(app, &caller.person, name, Some(mime), axum::body::Body::from(data)).await {
         Ok(i) => i,
-        Err(crate::files::Refused::TooLarge) => return Ok((None, rel)),
+        // Kept in the folder, though not shown in the chat.
+        Err(crate::files::Refused::TooLarge | crate::files::Refused::Empty) => return Ok((None, rel)),
         Err(crate::files::Refused::BadName) => bail!("The file could not be named."),
         Err(crate::files::Refused::Other(e)) => return Err(e),
     };
@@ -50,6 +51,7 @@ fn free_name(dir: &std::path::Path, name: &str) -> String {
 pub fn handed(what: &str, shown: Option<String>, path: &str) -> String {
     match shown {
         Some(name) => format!("Made {what} and showed it in the chat as {name}; a copy is at {path} for you to work on."),
+        None if std::fs::metadata(path).is_ok_and(|m| m.len() == 0) => format!("Made {what}, but it is empty, so it was not shown; it is at {path}."),
         None => format!(
             "Made {what}, but it is larger than a chat holds ({} MB), so it was not shown; it is at {path}.",
             crate::files::MAX_BYTES >> 20

@@ -98,6 +98,15 @@ async fn a_card_is_answered_allow_deny_or_always_and_always_is_remembered() {
     assert_eq!(answer_with(&s, &card, "deny").await.0, 200);
     bot_message(&mut feed).await;
 
+    // A long command reaches the card whole, its end included, and is not cut where a short card would cut it.
+    let long = format!("echo {} END-OF-COMMAND", "a".repeat(2000));
+    s.send(&chat, "n7", &format!("long permit Bash \"{long}\"")).await;
+    let card = pending(&mut feed).await;
+    let detail = question(&card).detail.clone().unwrap_or_default();
+    assert!(detail.contains("END-OF-COMMAND") && !detail.contains("not shown"), "{}", &detail[detail.len().saturating_sub(80)..]);
+    assert_eq!(answer_with(&s, &card, "deny").await.0, 200);
+    bot_message(&mut feed).await;
+
     // The always-ask list wins over the allow rule.
     let (status, body) = patch_bot(&s, &bot, json!({ "askRules": ["Bash(git status)"] })).await;
     assert_eq!(status, 200, "{body}");
@@ -163,6 +172,21 @@ async fn full_access_is_never_asked() {
     let (seen, message) = feed.until_bot_message().await;
     assert!(text_of(&message).contains("permit: allowed"));
     assert!(!seen.iter().any(|m| matches!(m, ServerMsg::Card { .. })), "no card for a bot with full access");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_bot_given_full_access_while_a_card_waits_goes_on_without_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = asking(&s).await;
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "f1", "run permit Bash \"git status -s\"").await;
+    let card = pending(&mut feed).await;
+    assert_eq!(patch_bot(&s, &bot, json!({ "approval": "full" })).await.0, 200);
+    let said = text_of(&bot_message(&mut feed).await);
+    assert!(said.contains("permit: allowed"), "{said}");
+    assert_eq!(s.app.hub.card(&card.id).await.unwrap().unwrap().state, CardState::Answered);
     s.shutdown().await;
 }
 

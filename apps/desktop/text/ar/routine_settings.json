@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "يُعطى كل تشغيل ما أبلغ به آخر تشغيل ناجح، ليتمكن من ذكر ما تغيّر.",
   "routine_settings_command": "أمر التشغيل",
   "routine_settings_command_copy": "نسخ أمر التشغيل",
-  "routine_settings_command_hint": "يبدأ تشغيلًا من الطرفية. يقرأ مفتاح الوصول من LEAFBOT_ACCESS_KEY، فلا يُكتب المفتاح فيه.",
+  "routine_settings_command_hint": "يبدأ تشغيلًا من الطرفية. يقرأ مفتاح الوصول من OPENRUSTBOT_ACCESS_KEY، فلا يُكتب المفتاح فيه.",
   "routine_settings_copy": "نسخ",
   "routine_settings_copy_example": "نسخ المثال",
   "routine_settings_date_format": "اكتب اليوم الأخير بصيغة سنة-شهر-يوم، مثل 2026-12-31.",

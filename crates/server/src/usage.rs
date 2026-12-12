@@ -167,6 +167,15 @@ pub async fn edit_settings(app: &App, e: EditServerSettings) -> Result<ServerSet
     Ok(settings(app).await?)
 }
 
+/// The zone a bot's new routine or follow-up takes when neither it nor its earlier routines name one: the server's,
+/// which its person set or which the machine runs in, rather than UTC, which is hours off for most people.
+pub(crate) async fn zone_name(app: &App) -> String {
+    match zone(app).await {
+        Ok((name, tz)) if tz != TimeZone::UTC || name == "UTC" => name,
+        _ => "UTC".to_owned(),
+    }
+}
+
 /// The server's time zone, by name and as a zone. A name that no longer reads falls back to UTC.
 pub(crate) async fn zone(app: &App) -> anyhow::Result<(String, TimeZone)> {
     let name = setting(app, "timezone").await?.unwrap_or_else(system_zone);
@@ -221,6 +230,44 @@ pub async fn record_skill(app: &App, chat: &ChatRow, skill: &str, path: Option<&
         .execute(&mut *w)
         .await?;
     Ok(())
+}
+
+/// Prices the use kept without a cost because no list knew its model then, now that one does: a model released after
+/// this server, priced once the list is fetched again or the server is updated. Use with no tokens counted stays
+/// unpriced. Gives how many were priced.
+pub async fn reprice(app: &App) -> anyhow::Result<u64> {
+    use sqlx::Row;
+    let rows = sqlx::query(
+        "SELECT turn, model, engine, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM turn_usage
+          WHERE cost_usd IS NULL AND input_tokens + output_tokens + cache_read_tokens + cache_write_tokens > 0",
+    )
+    .fetch_all(&app.hub.read)
+    .await?;
+    let mut priced = Vec::new();
+    for r in &rows {
+        let m = engine::ModelUsage {
+            model: r.get(1),
+            input_tokens: r.get::<i64, _>(3) as u64,
+            output_tokens: r.get::<i64, _>(4) as u64,
+            cache_read_tokens: r.get::<i64, _>(5) as u64,
+            cache_write_tokens: r.get::<i64, _>(6) as u64,
+            cost_usd: None,
+        };
+        if let Some(cost) = app.prices.cost(&r.get::<String, _>(2), &m) {
+            priced.push((r.get::<String, _>(0), m.model, cost));
+        }
+    }
+    if priced.is_empty() {
+        return Ok(0);
+    }
+    let mut w = app.hub.writer().await;
+    let mut tx = sqlx::Connection::begin(&mut *w).await?;
+    for (turn, model, cost) in &priced {
+        sqlx::query("UPDATE turn_usage SET cost_usd = ? WHERE turn = ? AND model = ? AND cost_usd IS NULL").bind(cost).bind(turn).bind(model).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    tracing::info!(rows = priced.len(), "priced earlier use of models the price list did not know then");
+    Ok(priced.len() as u64)
 }
 
 /// Writes what was used for `turn` of `chat`, which may have ended since.

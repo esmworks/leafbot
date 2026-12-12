@@ -58,8 +58,14 @@ pub(super) fn schedule(v: Option<&Value>) -> Schedule {
         Some("cron") => text("expr").map(|expr| Schedule::Cron { expr }),
         _ => None,
     };
+    // A window whose start comes after its end runs over midnight here; what the earlier app meant by one is not
+    // known, so it comes over without a schedule.
+    let backwards = |s: &Schedule| match s {
+        Schedule::Interval { from: Some(f), to: Some(t), .. } => crate::schedule::parse_time(f).ok() > crate::schedule::parse_time(t).ok(),
+        _ => false,
+    };
     match mapped {
-        Some(s) if crate::schedule::check(&s).is_ok() => s,
+        Some(s) if crate::schedule::check(&s).is_ok() && !backwards(&s) => s,
         _ => Schedule::Unknown,
     }
 }

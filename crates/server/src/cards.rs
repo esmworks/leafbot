@@ -675,7 +675,17 @@ pub struct LoginCard {
 /// Asks the person for a username and its password on one card, the password in a masked field; both come back
 /// here only. `account` fills the username in beforehand. `None` when they did not give both on the card: words
 /// written in the chat are not taken, since they might be the password.
-pub async fn ask_login(app: &App, caller: &Caller, card: LoginCard, account: Option<&str>) -> anyhow::Result<Option<(String, String)>> {
+/// How a sign-in card ended: the agent is told which, since one the person skipped is not asked again as one that
+/// timed out may be.
+pub enum Login {
+    Filled(String, String),
+    Skipped,
+    Expired,
+    /// Sent without a name or a password.
+    Empty,
+}
+
+pub async fn ask_login(app: &App, caller: &Caller, card: LoginCard, account: Option<&str>) -> anyhow::Result<Login> {
     let field = |id: &str, label: String, secret: bool, value: Option<String>| FormField {
         id: id.into(),
         kind: FieldKind::Text,
@@ -697,9 +707,13 @@ pub async fn ask_login(app: &App, caller: &Caller, card: LoginCard, account: Opt
         submit: Some(card.submit.chars().take(LABEL_MAX).collect()),
         total: None,
     };
-    let Outcome::Answered(a) = ask_here(app, caller, spec).await? else { return Ok(None) };
+    let a = match ask_here(app, caller, spec).await? {
+        Outcome::Answered(a) => a,
+        Outcome::Skipped => return Ok(Login::Skipped),
+        Outcome::Expired => return Ok(Login::Expired),
+    };
     let value = |id: &str| a.values.iter().find(|v| v.id == id).and_then(|v| v.values.first().cloned()).filter(|v| !v.trim().is_empty());
-    Ok(value("username").zip(value("password")))
+    Ok(value("username").zip(value("password")).map_or(Login::Empty, |(u, p)| Login::Filled(u, p)))
 }
 
 /// Waits for an approval card to be answered, at most [`Waits::approval`]; a card not answered by then is closed as

@@ -151,7 +151,9 @@ impl Apns {
         if environment == "sandbox" { &self.sandbox } else { &self.production }
     }
 
-    async fn send(&self, environment: &str, token: &str, push_type: &str, collapse: Option<&str>, payload: &Value) -> Sent {
+    /// `soon` asks Apple to show it at once; without it Apple may hold it to save the phone's power. A Live Activity's
+    /// updates go without it: Apple counts the ones sent at once against a budget, and drops them when it runs out.
+    async fn send(&self, environment: &str, token: &str, push_type: &str, collapse: Option<&str>, payload: &Value, soon: bool) -> Sent {
         let topic = if push_type == "liveactivity" { format!("{}.push-type.liveactivity", self.topic) } else { self.topic.clone() };
         let url = format!("{}/3/device/{token}", self.base(environment));
         for attempt in 0..2 {
@@ -161,7 +163,7 @@ impl Apns {
                 .header("authorization", format!("bearer {}", self.jwt(attempt > 0)))
                 .header("apns-topic", &topic)
                 .header("apns-push-type", push_type)
-                .header("apns-priority", "10")
+                .header("apns-priority", if soon { "10" } else { "5" })
                 .json(payload);
             if let Some(c) = collapse {
                 req = req.header("apns-collapse-id", c);
@@ -186,10 +188,10 @@ impl Apns {
     }
 
     /// Sends to the token's environment, or finds it; the environment it went to.
-    async fn deliver(&self, known: Option<&str>, token: &str, push_type: &str, collapse: Option<&str>, payload: &Value) -> Result<&'static str, Sent> {
+    async fn deliver(&self, known: Option<&str>, token: &str, push_type: &str, collapse: Option<&str>, payload: &Value, soon: bool) -> Result<&'static str, Sent> {
         let order: [&'static str; 2] = if known == Some("sandbox") { ["sandbox", "production"] } else { ["production", "sandbox"] };
         for env in order {
-            match self.send(env, token, push_type, collapse, payload).await {
+            match self.send(env, token, push_type, collapse, payload, soon).await {
                 Sent::Ok => return Ok(env),
                 Sent::OtherEnvironment => continue,
                 other => return Err(other),
@@ -259,14 +261,14 @@ pub(crate) async fn unregister(State(app): State<Arc<App>>, Extension(Host(serve
 fn words(kind: PushKind, lang: Option<&str>) -> (&'static str, &'static str) {
     let tr = lang.is_some_and(|l| l.starts_with("tr"));
     match (kind, tr) {
-        (PushKind::Reply, true) => ("Leaf Bot", "Yeni bir cevap var"),
-        (PushKind::Reply, false) => ("Leaf Bot", "There is a new answer"),
-        (PushKind::NeedsYou, true) => ("Leaf Bot", "Bir bot seni bekliyor"),
-        (PushKind::NeedsYou, false) => ("Leaf Bot", "A bot is waiting for you"),
-        (PushKind::Error, true) => ("Leaf Bot", "Bir iş yarıda kaldı"),
-        (PushKind::Error, false) => ("Leaf Bot", "A task stopped before it finished"),
-        (PushKind::Test, true) => ("Leaf Bot", "Bildirimler çalışıyor"),
-        (PushKind::Test, false) => ("Leaf Bot", "Notifications work"),
+        (PushKind::Reply, true) => ("OpenRustBot", "Yeni bir cevap var"),
+        (PushKind::Reply, false) => ("OpenRustBot", "There is a new answer"),
+        (PushKind::NeedsYou, true) => ("OpenRustBot", "Bir bot seni bekliyor"),
+        (PushKind::NeedsYou, false) => ("OpenRustBot", "A bot is waiting for you"),
+        (PushKind::Error, true) => ("OpenRustBot", "Bir iş yarıda kaldı"),
+        (PushKind::Error, false) => ("OpenRustBot", "A task stopped before it finished"),
+        (PushKind::Test, true) => ("OpenRustBot", "Bildirimler çalışıyor"),
+        (PushKind::Test, false) => ("OpenRustBot", "Notifications work"),
     }
 }
 
@@ -333,7 +335,7 @@ pub(crate) async fn push(State(app): State<Arc<App>>, Extension(Host(server)): E
             payload.insert("aps".into(), aps);
         }
         let collapse = chat.map(|c| format!("{}:{c}", kind_name(given.kind)));
-        match apns.deliver(environment.as_deref(), &token, "alert", collapse.as_deref(), &payload).await {
+        match apns.deliver(environment.as_deref(), &token, "alert", collapse.as_deref(), &payload, true).await {
             Ok(env) => {
                 result.sent += 1;
                 sqlx::query("UPDATE push_devices SET environment = ?, last_sent_at = ? WHERE server = ? AND id = ?")
@@ -389,7 +391,8 @@ pub(crate) async fn activity(State(app): State<Arc<App>>, Extension(Host(server)
             aps.insert("stale-date".into(), json!(secs + 1800));
         }
     }
-    let gone = match apns.deliver(None, &token, "liveactivity", None, &json!({ "aps": aps })).await {
+    // The end shows at once; the updates before it may wait.
+    let gone = match apns.deliver(None, &token, "liveactivity", None, &json!({ "aps": aps }), given.end).await {
         Ok(_) => false,
         Err(Sent::Gone) => true,
         Err(e) => {

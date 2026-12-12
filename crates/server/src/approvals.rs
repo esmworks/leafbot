@@ -89,6 +89,19 @@ async fn allow_covered(app: &App, bot: &str, rule: &str) {
     }
 }
 
+/// Allows the bot's waiting cards, as their owner, once the bot is switched to full access: none of them would be
+/// asked now, and its turn would otherwise wait out each card. A card that needs two people is not among them
+/// ([`WAITING`]), so it stays asked.
+pub async fn allow_on_full_access(app: &App, bot: &str) {
+    let cards: Vec<(String, String)> = waiting().iter().filter(|(_, (b, _, _))| b == bot).map(|(card, (_, owner, _))| (card.clone(), owner.clone())).collect();
+    let yes = [protocol::CardValue { id: APPROVAL.into(), values: vec!["allow".into()] }];
+    for (card, owner) in cards {
+        if let Err(e) = cards::settle(app, &owner, &card, Some(&yes)).await {
+            tracing::warn!(card, "cannot allow a waiting card of a bot given full access: {e:#}");
+        }
+    }
+}
+
 /// The engines whose permission requests reach the server for every step, so "ask first" can hold them. The other
 /// agents decide most steps themselves (an ACP agent asks only for what its own settings say to ask about), so a bot
 /// on one of them cannot be put in this mode: it would show "ask first" while running with full access.
@@ -118,7 +131,8 @@ const RUNS_CODE: &[&str] = &[
 const RULE_MAX: usize = 200;
 const RULES_MAX: usize = 200;
 const WHAT_MAX: usize = 160;
-const DETAIL_MAX: usize = 900;
+/// A command is shown whole up to this, as a plan is: one cut short could be approved for a part the person never read.
+const DETAIL_MAX: usize = 6000;
 
 // ---- Rules ----------------------------------------------------------------------------------------------------
 
@@ -429,7 +443,9 @@ pub fn redact(text: &str, secrets: &[String]) -> String {
         let n = name.trim_start_matches('-').to_uppercase();
         ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL"].iter().any(|w| n.contains(w))
     };
-    let shaped = |t: &str| ["sk-", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "AIza"].iter().any(|p| t.starts_with(p));
+    let shaped = |t: &str| {
+        ["sk-", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "AIza"].iter().any(|p| t.starts_with(p)) || engine::output::looks_like_key(t)
+    };
     let mysql = text.contains("mysql");
     let mut out = String::with_capacity(text.len());
     let mut mask_next = false;
@@ -566,7 +582,18 @@ pub fn describe(request: &PermissionRequest, secrets: &[String]) -> (String, Opt
         (None, Some(s)) => Some(s),
         (None, None) => None,
     };
-    (cut(&what, WHAT_MAX + 40), detail.map(|d| cut(&d, DETAIL_MAX)))
+    (cut(&what, WHAT_MAX + 40), detail)
+}
+
+/// `text` cut to `max`, saying in `locale` how much was left out, so a card does not look whole when it is not.
+pub(crate) fn cut_told(text: &str, max: usize, locale: i18n::Locale) -> String {
+    let text = text.trim();
+    let count = text.chars().count();
+    if count <= max {
+        return text.to_owned();
+    }
+    let kept: String = text.chars().take(max).collect();
+    format!("{kept}…\n\n{}", Text::with(Key::ApprovalCut, [("count", (count - max).to_string())]).render(locale))
 }
 
 // ---- Looking only ---------------------------------------------------------------------------------------------
@@ -597,6 +624,7 @@ const READING_OWN: &[&str] = &[
     "quick_replies",
     "apps_list",
     "app_data",
+    "page_guide",
     "table_rows",
     "web_fetch",
     "browser_open",
@@ -771,6 +799,7 @@ async fn decide(app: &Arc<App>, chat: &str, bot: &str, owner: &str, secrets: &[S
     // A rule is the owner's to make: someone the bot is shared with answers for this chat only.
     let keep = remembered(&request).filter(|_| bot_owner == owner && !plan && second.is_none() && imitates.is_none());
     let (what, detail) = if plan { plan_words(&request, secrets, locale) } else { describe(&request, secrets) };
+    let detail = detail.map(|d| cut_told(&d, DETAIL_MAX, locale));
     let mut options = vec![
         CardOption { id: "allow".into(), label: Text::from(Key::ApprovalAllow).render(locale), description: None },
         CardOption { id: "deny".into(), label: Text::from(Key::ApprovalDeny).render(locale), description: None },
@@ -1082,5 +1111,9 @@ mod tests {
         let (what, detail) = describe(&bash(&format!("echo {long}\nsecond line")), &[]);
         assert!(what.starts_with("Bash: echo xxx") && what.chars().count() <= WHAT_MAX + 40);
         assert!(detail.unwrap().contains("second line"));
+        // A command longer than a card holds says how much it leaves out.
+        let longest = "y".repeat(DETAIL_MAX + 250);
+        let detail = cut_told(&describe(&bash(&format!("echo {longest}")), &[]).1.unwrap(), DETAIL_MAX, i18n::Locale::En);
+        assert!(detail.ends_with("(255 more characters are not shown.)"), "{}", &detail[detail.len() - 60..]);
     }
 }

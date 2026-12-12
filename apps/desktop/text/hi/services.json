@@ -3,7 +3,7 @@
   "services_embeddings": "अर्थ से खोज",
   "services_embeddings_hint": "बॉट नोट उनके शब्दों से ही नहीं, उनके अर्थ से भी ढूँढते हैं: “पत्नी” की खोज “आयशा, मेरी पत्नी” नोट को ढूँढ लेती है। Ollama का bge-m3 आपके अपने एंडपॉइंट से काम करता है।",
   "services_embeddings_model": "मॉडल, जैसे text-embedding-3-small या bge-m3",
-  "services_intro": "बॉट के अपने मॉडल के अलावा वे मॉडल जिन्हें आपका काम बुलाता है। हर एक किसी ऐसे प्रोवाइडर से होकर जाता है जिसकी कुंजी प्रोवाइडर में सहेजी है, और हर एक सिर्फ़ आपका है: जब तक आप न चुनें, बंद रहता है, क्योंकि वह जो पढ़ता है वह उस प्रोवाइडर को जाता है।",
+  "services_intro": "बॉट के अपने मॉडल के अलावा आपका काम जिन मॉडलों को बुलाता है। हर एक ऐसे प्रदाता से होकर जाता है जिसकी कुंजी प्रदाता में सहेजी है, और केवल आपका है। जो आपके नोट्स या आवाज़ पढ़ते हैं वे तब तक बंद रहते हैं जब तक आप उन्हें न चुनें, क्योंकि पढ़ी गई चीज़ उस प्रदाता को जाती है; चित्र और वीडियो केवल तब बनते हैं जब किसी बॉट से कहा जाए, आपके चुने प्रदाता से या नहीं तो कुंजी वाले पहले प्रदाता से।",
   "services_model": "मॉडल",
   "services_no_provider": "पहले प्रोवाइडर में कोई प्रोवाइडर जोड़ें; उसकी कुंजी यहाँ भी इस्तेमाल होती है।",
   "services_not_kept": "सर्वर ने यह सेटिंग नहीं रखी; हो सकता है वह इस ऐप से पुराना हो। सर्वर अपडेट करें और फिर कोशिश करें।",
@@ -14,6 +14,15 @@
   "services_speech": "टेक्स्ट से आवाज़",
   "services_speech_hint": "जवाब कंप्यूटर की अपनी आवाज़ के बजाय इस आवाज़ में ज़ोर से पढ़ता है। Google के लिए, Google Cloud की कुंजी के साथ https://texttospeech.googleapis.com/v1 को अपने एंडपॉइंट के रूप में जोड़ें, फिर मॉडल chirp3-hd और tr-TR-Chirp3-HD-Kore जैसी आवाज़ चुनें।",
   "services_speech_model": "मॉडल, जैसे gpt-4o-mini-tts या chirp3-hd",
+  "services_image": "चित्र",
+  "services_image_hint": "बॉट कहने पर चित्र बनाते हैं और चैट में दिखाते हैं। कुछ न चुनने पर OpenAI, xAI और Google Gemini में से कुंजी वाला पहला प्रदाता अपने सामान्य मॉडल से बनाता है। हर चित्र का भुगतान उसी कुंजी से होता है।",
+  "services_video": "वीडियो",
+  "services_video_hint": "बॉट कहने पर छोटा वीडियो बनाते हैं। कुछ न चुनने पर xAI और Google Gemini में से कुंजी वाला पहला प्रदाता बनाता है। Gemini अवधि खुद चुनता है और वर्गाकार वीडियो नहीं बनाता।",
+  "services_image_model": "मॉडल, जैसे gpt-image-2 या gemini-3.1-flash-image",
+  "services_video_model": "मॉडल, जैसे grok-imagine-video-1.5 या gemini-omni-1.1-flash",
+  "services_automatic": "स्वचालित",
+  "services_image_no_provider": "प्रदाता में OpenAI, xAI या Google Gemini की कुंजी जोड़ें; बॉट उससे चित्र बनाते हैं।",
+  "services_video_no_provider": "प्रदाता में xAI या Google Gemini की कुंजी जोड़ें; बॉट उससे वीडियो बनाते हैं।",
   "services_speech_sample": "नमस्ते, जवाब ऐसे सुनाई देंगे।",
   "services_transcription": "आवाज़ से टेक्स्ट",
   "services_transcription_hint": "आप जो बोलकर लिखवाते हैं, और Telegram और WhatsApp के वॉइस नोट, उन्हें बॉट के पढ़ने लायक टेक्स्ट में बदलता है।",
@@ -24,5 +33,5 @@
   "services_voice_hint": "आवाज़ का नाम जैसा प्रोवाइडर लिखता है; खाली होने पर प्रोवाइडर की अपनी आवाज़।",
   "services_voice_placeholder": "जैसे alloy या tr-TR-Chirp3-HD-Kore",
   "settings_section_services": "AI सेवाएँ",
-  "settings_words_services": "एम्बेडिंग अर्थ खोज आवाज़ टेक्स्ट से आवाज़ ट्रांसक्रिप्शन बोलकर लिखना embeddings meaning search speech text to speech transcription dictation voice tts stt whisper read aloud"
+  "settings_words_services": "एम्बेडिंग अर्थ खोज आवाज़ टेक्स्ट से आवाज़ ट्रांसक्रिप्शन बोलकर लिखना embeddings meaning search speech text to speech transcription dictation voice tts stt whisper read aloud चित्र तस्वीर वीडियो बनाना gemini imagen"
 }

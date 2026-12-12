@@ -11,9 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// What the server is told so it marks itself as the desktop's (`server::STARTED_BY_DESKTOP`).
-const STARTED_BY_DESKTOP: &str = "LEAFBOT_STARTED_BY_DESKTOP";
-/// The same under its name from before the product was named Leaf Bot, which a server built then reads.
-const STARTED_BY_DESKTOP_EARLIER: &str = "OPENRUSTBOT_STARTED_BY_DESKTOP";
+const STARTED_BY_DESKTOP: &str = "OPENRUSTBOT_STARTED_BY_DESKTOP";
 
 /// How long a starting server has to answer.
 pub const START_WAIT: Duration = Duration::from_secs(30);
@@ -96,10 +94,9 @@ pub async fn health(data_dir: &Path, within: Duration) -> Health {
     }
 }
 
-/// Whether `pid` runs the server program, under its name or the one it had before the product was named Leaf Bot,
-/// which a server an earlier app started still runs under.
+/// Whether `pid` runs the server program.
 fn is_server(pid: u32) -> bool {
-    crate::process::program_name(pid).is_some_and(|n| n == "leafbot-server" || n == "openrustbot-server")
+    crate::process::program_name(pid).is_some_and(|n| n == "openrustbot-server")
 }
 
 /// Ends the server `pid` that stopped answering and starts `server_bin` in its place. It is asked to stop first,
@@ -154,6 +151,18 @@ pub async fn find_or_restart(data_dir: &Path, server_bin: &Path, extra: &[&str])
 #[derive(Debug)]
 struct NothingToRun;
 
+/// The server would not open the folder's data: a newer version saved it.
+#[derive(Debug)]
+pub struct NewerData;
+
+impl std::fmt::Display for NewerData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the data was saved by a newer version")
+    }
+}
+
+impl std::error::Error for NewerData {}
+
 impl std::fmt::Display for NothingToRun {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("the server has nothing to run on its own and stopped")
@@ -183,13 +192,17 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
     let log_path = data_dir.join("server.log");
     let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_path)?;
     let mut command = Command::new(server_bin);
+    // The person's shell's search path, so the server finds the agents and tools installed for them.
+    let path = tokio::task::spawn_blocking(|| crate::login_path::widened(std::env::var_os("PATH"))).await.ok().flatten();
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
     command
         .arg("--data-dir")
         .arg(data_dir)
         .args(["--listen", "127.0.0.1:0"])
         .args(extra)
         .env(STARTED_BY_DESKTOP, "1")
-        .env(STARTED_BY_DESKTOP_EARLIER, "1")
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -205,6 +218,9 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
             }
             if status.code() == Some(protocol::NOTHING_TO_RUN_EXIT) {
                 return Err(NothingToRun.into());
+            }
+            if status.code() == Some(protocol::NEWER_DATA_EXIT) {
+                return Err(NewerData.into());
             }
             bail!("the server stopped as it started ({status}); see {}", log_path.display());
         }
@@ -250,11 +266,11 @@ pub fn default_data_dir() -> PathBuf {
     }
 }
 
-/// The server executable: `LEAFBOT_SERVER_BIN`, else `leafbot-server` next to this program.
+/// The server executable: `OPENRUSTBOT_SERVER_BIN`, else `openrustbot-server` next to this program.
 pub fn server_bin() -> PathBuf {
-    if let Some(bin) = std::env::var_os("LEAFBOT_SERVER_BIN") {
+    if let Some(bin) = std::env::var_os("OPENRUSTBOT_SERVER_BIN") {
         return bin.into();
     }
     let me = std::env::current_exe().unwrap_or_default();
-    me.with_file_name(format!("leafbot-server{}", std::env::consts::EXE_SUFFIX))
+    me.with_file_name(format!("openrustbot-server{}", std::env::consts::EXE_SUFFIX))
 }

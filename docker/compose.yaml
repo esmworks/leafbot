@@ -1,19 +1,19 @@
 # Run from the repository root: docker compose -f docker/compose.yaml up -d
-# Clients reach the server by the names in LEAFBOT_ALLOW_HOSTS (the host's name or address).
+# Clients reach the server by the names in OPENRUSTBOT_ALLOW_HOSTS (the host's name or address).
 services:
   openrustbot:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: leafbot-server:local
+    image: openrustbot-server:local
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    # The server waits up to 25 minutes (LEAFBOT_DRAIN_SECS) for the turns running to end before it stops, so an
+    # The server waits up to 25 minutes (OPENRUSTBOT_DRAIN_SECS) for the turns running to end before it stops, so an
     # update does not cut a bot's work; this has to be longer.
     stop_grace_period: 30m
     environment:
-      LEAFBOT_ALLOW_HOSTS: ${LEAFBOT_ALLOW_HOSTS:-}
+      OPENRUSTBOT_ALLOW_HOSTS: ${OPENRUSTBOT_ALLOW_HOSTS:-}
     ports:
       - "7420:7420"
     volumes:

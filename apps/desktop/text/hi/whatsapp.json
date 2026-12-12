@@ -23,7 +23,7 @@
   "whatsapp_error_expired": "QR कोड समय पर स्कैन नहीं हुआ। नया कोड पाने के लिए फिर से लिंक करें।",
   "whatsapp_error_logged_out": "WhatsApp ने यह डिवाइस हटा दिया। फिर से लिंक करें और QR कोड स्कैन करें।",
   "whatsapp_error_other": "लिंक रुक गया: {{reason}}",
-  "whatsapp_error_outdated": "WhatsApp अब Leaf Bot का यह संस्करण नहीं लेता। Leaf Bot अपडेट करें, फिर लिंक करें।",
+  "whatsapp_error_outdated": "WhatsApp अब OpenRustBot का यह संस्करण नहीं लेता। OpenRustBot अपडेट करें, फिर लिंक करें।",
   "whatsapp_error_replaced": "खाता किसी और जगह खोला गया, इसलिए लिंक रुक गया। यहाँ इस्तेमाल के लिए फिर से लिंक करें।",
   "whatsapp_error_unreachable": "WhatsApp तक नहीं पहुँच सके। इंटरनेट जाँचें और फिर कोशिश करें।",
   "whatsapp_group": "ग्रुप",

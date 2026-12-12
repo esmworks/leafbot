@@ -1,6 +1,7 @@
 {
   "plan_meter_five_hour": "نافذة 5 ساعات",
-  "plan_meter_label": "خطة Claude: استُخدم {{percent}}% ({{window}})",
+  "plan_meter_label": "خطة {{plan}}: استُخدم {{percent}}% ({{window}})",
+  "plan_meter_month": "شهري",
   "plan_meter_none": "بلغت الحد",
   "plan_meter_resets": "يتجدد {{time}}",
   "plan_meter_seen": "آخر اتصال {{time}}",
@@ -8,5 +9,8 @@
   "plan_meter_seven_day_opus": "أسبوعي، Opus",
   "plan_meter_seven_day_sonnet": "أسبوعي، Sonnet",
   "plan_meter_title": "خطة Claude",
+  "plan_meter_title_chatgpt": "خطة ChatGPT",
+  "plan_meter_title_gemini": "خطة Gemini",
+  "plan_meter_title_opencode_go": "خطة OpenCode Go",
   "plan_meter_used": "استُخدم {{percent}}%"
 }

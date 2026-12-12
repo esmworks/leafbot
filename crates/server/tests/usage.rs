@@ -301,3 +301,28 @@ async fn a_routine_s_runs_are_counted_on_their_own_and_the_days_come_as_csv() {
     assert_eq!(call(&s, "GET", "/api/usage/csv?days=12", None, None).await.0, 400);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn use_kept_without_a_price_is_priced_once_the_list_knows_the_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let s = Server::start(&data).await;
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(data.join("openrustbot.sqlite"));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    // As kept by a server whose list did not have the model yet, and a turn that told no tokens.
+    for (turn, model, input) in [("t1", "claude-haiku-4-5", 1_000_000), ("t2", "claude-haiku-4-5", 0), ("t3", "no-such-model", 1000)] {
+        sqlx::query("INSERT INTO turn_usage (turn, model, bot, person, engine, input_tokens, cost_usd, at) VALUES (?, ?, 'b', 'p', 'claude', ?, NULL, 1)")
+            .bind(turn)
+            .bind(model)
+            .bind(input)
+            .execute(&mut conn)
+            .await
+            .unwrap();
+    }
+    assert_eq!(server::usage::reprice(&s.app).await.unwrap(), 1);
+    let costs: Vec<(String, Option<f64>)> = sqlx::query_as("SELECT turn, cost_usd FROM turn_usage ORDER BY turn").fetch_all(&mut conn).await.unwrap();
+    assert!(costs[0].1.is_some_and(|c| c > 0.0), "{costs:?}");
+    assert_eq!((costs[1].1, costs[2].1), (None, None), "no tokens, or a model still unknown, stays unpriced");
+    assert_eq!(server::usage::reprice(&s.app).await.unwrap(), 0, "priced once");
+    s.shutdown().await;
+}

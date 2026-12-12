@@ -1,6 +1,7 @@
 {
   "plan_meter_five_hour": "5 小时窗口",
-  "plan_meter_label": "Claude 套餐：已用 {{percent}}%（{{window}}）",
+  "plan_meter_label": "{{plan}} 套餐：已用 {{percent}}%（{{window}}）",
+  "plan_meter_month": "每月",
   "plan_meter_none": "已达限额",
   "plan_meter_resets": "{{time}} 重置",
   "plan_meter_seen": "最后收到消息：{{time}}",
@@ -8,5 +9,8 @@
   "plan_meter_seven_day_opus": "每周，Opus",
   "plan_meter_seven_day_sonnet": "每周，Sonnet",
   "plan_meter_title": "Claude 套餐",
+  "plan_meter_title_chatgpt": "ChatGPT 套餐",
+  "plan_meter_title_gemini": "Gemini 套餐",
+  "plan_meter_title_opencode_go": "OpenCode Go 套餐",
   "plan_meter_used": "已用 {{percent}}%"
 }
