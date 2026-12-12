@@ -1,11 +1,27 @@
 # Changelog
 
-Notable changes to Leaf Bot, newest first. This is the Rust Leaf Bot; it continues the version numbers of the
-earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over sees a newer release, not an older one.
+Notable changes to OpenRustBot, newest first. It was released as Leaf Bot from 0.18.0 to 0.33.0, and continues the
+version numbers of the earlier Leaf Bot app, whose last release was 0.17.1, so that a person moving over sees a newer
+release, not an older one.
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
 ## Unreleased
+
+### Changed
+
+- The product is named OpenRustBot again, in the apps, the server's pages and messages, and the docs. "Leaf Bot" now
+  names only the earlier app, whose backups can still be imported.
+- Settings are named `OPENRUSTBOT_*` again, and `LEAFBOT_*` ones are no longer read: give them under the new name
+  (a Dokploy service's `OPENRUSTBOT_PUBLIC_URL`, an installation's `.env`). The installer's command is `openrustbot`
+  only, and a routine command reads its inputs as `OPENRUSTBOT_INPUT_<NAME>`.
+- The programs are `openrustbot-server`, `openrustbot-computer`, `openrustbot-account` and `openrustbot-desktop`, and
+  the image's user is `openrustbot` (the same user id).
+- The Mac app is `OpenRustBot.app`, and updates come from the `esmworks/openrustbot` releases, described as
+  `openrustbot-desktop-mac-<arch>.json`. An installed `Leaf Bot.app` does not find this version: install it once from
+  the disk image.
+- The apps' links are `openrustbot://` only: a pairing QR code, a chat's address. The phone still takes the
+  leafbot.app website's `leafbot://` sign-in and connect links, which move with the domain.
 
 ### Added
 

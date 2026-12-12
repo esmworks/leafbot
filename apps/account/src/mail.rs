@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn a_sign_in_mail_says_a_program_sent_it() {
         let mail = Mail { to: "ada@example.com".into(), subject: "Code".into(), text: "123456".into() };
-        let sent = String::from_utf8(message(&"Leaf Bot <no-reply@example.com>".parse().unwrap(), &mail).unwrap().formatted()).unwrap();
+        let sent = String::from_utf8(message(&"OpenRustBot <no-reply@example.com>".parse().unwrap(), &mail).unwrap().formatted()).unwrap();
         assert!(sent.contains("Auto-Submitted: auto-generated\r\n") && sent.contains("X-Auto-Response-Suppress: All\r\n"), "{sent}");
     }
 
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn lettre_takes_the_urls() {
-        let from = "Leaf Bot <hello@example.com>";
+        let from = "OpenRustBot <hello@example.com>";
         for url in ["smtp://u:p@smtp.example.com:587", "smtps://u:p@smtp.example.com:465", "smtp://127.0.0.1:2525"] {
             assert!(Smtp::new(url, from).is_ok(), "{url}");
         }

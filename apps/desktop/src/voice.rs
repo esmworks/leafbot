@@ -153,7 +153,7 @@ impl Host {
         if matches!(Recorder::permission(), MicPermission::Denied | MicPermission::Restricted) {
             return self.voice_say(t!("voice_mic_denied").into());
         }
-        let dir = std::env::temp_dir().join(format!("leaf-bot-voice-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openrustbot-voice-{}", std::process::id()));
         if let Err(e) = std::fs::create_dir_all(&dir) {
             return self.voice_say(t!("voice_failed", why = e));
         }

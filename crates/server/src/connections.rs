@@ -1028,7 +1028,7 @@ async fn for_caller(app: &App, caller: &Caller, slug: &str) -> anyhow::Result<Ro
 /// `initialize` for an agent: what the connection is.
 pub async fn describe(app: &App, caller: &Caller, slug: &str) -> anyhow::Result<String> {
     let row = for_caller(app, caller, slug).await?;
-    Ok(format!("Tools of the person's connection \"{}\", passed on by the Leaf Bot server.", row.name))
+    Ok(format!("Tools of the person's connection \"{}\", passed on by the OpenRustBot server.", row.name))
 }
 
 /// `tools/list` for an agent.

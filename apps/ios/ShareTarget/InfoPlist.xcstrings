@@ -7,85 +7,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يقفل Face ID تطبيق Leaf Bot، عند تفعيل ذلك، كي لا يقرأ محادثاتك أحد سواك."
+            "value" : "يقفل Face ID تطبيق OpenRustBot، عند تفعيل ذلك، كي لا يقرأ محادثاتك أحد سواك."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID sperrt Leaf Bot, wenn du das einschaltest, damit nur du deine Chats liest."
+            "value" : "Face ID sperrt OpenRustBot, wenn du das einschaltest, damit nur du deine Chats liest."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID bloquea Leaf Bot, si lo activas, para que solo tú leas tus chats."
+            "value" : "Face ID bloquea OpenRustBot, si lo activas, para que solo tú leas tus chats."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID verrouille Leaf Bot, si vous l’activez, pour que vous seul lisiez vos discussions."
+            "value" : "Face ID verrouille OpenRustBot, si vous l’activez, pour que vous seul lisiez vos discussions."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "जब आप इसे चालू करते हैं, Face ID Leaf Bot को लॉक करता है ताकि आपकी चैट केवल आप पढ़ें।"
+            "value" : "जब आप इसे चालू करते हैं, Face ID OpenRustBot को लॉक करता है ताकि आपकी चैट केवल आप पढ़ें।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID mengunci Leaf Bot, jika Anda mengaktifkannya, agar hanya Anda yang membaca obrolan Anda."
+            "value" : "Face ID mengunci OpenRustBot, jika Anda mengaktifkannya, agar hanya Anda yang membaca obrolan Anda."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID blocca Leaf Bot, se lo attivi, così solo tu leggi le tue chat."
+            "value" : "Face ID blocca OpenRustBot, se lo attivi, così solo tu leggi le tue chat."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID blokuje Leaf Bot, gdy to włączysz, aby tylko Ty czytał swoje czaty."
+            "value" : "Face ID blokuje OpenRustBot, gdy to włączysz, aby tylko Ty czytał swoje czaty."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Face ID bloqueia o Leaf Bot, quando você ativa isso, para que só você leia suas conversas."
+            "value" : "O Face ID bloqueia o OpenRustBot, quando você ativa isso, para que só você leia suas conversas."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID блокирует Leaf Bot, если вы это включите, чтобы ваши чаты читали только вы."
+            "value" : "Face ID блокирует OpenRustBot, если вы это включите, чтобы ваши чаты читали только вы."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID, açtığınızda sohbetlerinizi yalnızca sizin görmeniz için Leaf Bot'u kilitler."
+            "value" : "Face ID, açtığınızda sohbetlerinizi yalnızca sizin görmeniz için OpenRustBot'u kilitler."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID блокує Leaf Bot, якщо ви це ввімкнете, щоб ваші чати читали лише ви."
+            "value" : "Face ID блокує OpenRustBot, якщо ви це ввімкнете, щоб ваші чати читали лише ви."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID khóa Leaf Bot khi bạn bật tính năng này, để chỉ bạn đọc được các cuộc trò chuyện."
+            "value" : "Face ID khóa OpenRustBot khi bạn bật tính năng này, để chỉ bạn đọc được các cuộc trò chuyện."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启后，Face ID 会锁定 Leaf Bot，只有你能阅读你的聊天。"
+            "value" : "开启后，Face ID 会锁定 OpenRustBot，只有你能阅读你的聊天。"
           }
         }
       }

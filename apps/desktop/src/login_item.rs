@@ -1,4 +1,4 @@
-//! Starting Leaf Bot when the person signs in to their computer, so routines, notices and the bots' way out through
+//! Starting OpenRustBot when the person signs in to their computer, so routines, notices and the bots' way out through
 //! this computer work without the app being opened by hand. It starts with its window hidden ([`FLAG`]), in the menu
 //! bar, as the app is after its window is closed.
 //!
@@ -106,7 +106,7 @@ fn desktop_entry(command: &[String]) -> String {
         format!("\"{}\"", escaped.replace('%', "%%"))
     };
     let exec: Vec<String> = command.iter().map(quote).collect();
-    format!("[Desktop Entry]\nType=Application\nName=Leaf Bot\nExec={}\nX-GNOME-Autostart-enabled=true\n", exec.join(" "))
+    format!("[Desktop Entry]\nType=Application\nName=OpenRustBot\nExec={}\nX-GNOME-Autostart-enabled=true\n", exec.join(" "))
 }
 
 #[cfg(target_os = "macos")]
@@ -117,7 +117,7 @@ fn place() -> Option<PathBuf> {
 #[cfg(target_os = "linux")]
 fn place() -> Option<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME").filter(|c| !c.is_empty()).map(PathBuf::from).or_else(|| Some(home()?.join(".config")))?;
-    Some(config.join("autostart").join("leafbot.desktop"))
+    Some(config.join("autostart").join("openrustbot.desktop"))
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -157,14 +157,14 @@ fn reg(args: &[&str]) -> std::io::Result<std::process::Output> {
 
 #[cfg(windows)]
 fn read() -> bool {
-    reg(&["query", RUN, "/v", "Leaf Bot"]).is_ok_and(|o| o.status.success())
+    reg(&["query", RUN, "/v", "OpenRustBot"]).is_ok_and(|o| o.status.success())
 }
 
 #[cfg(windows)]
 fn write() -> std::io::Result<()> {
     let command = command(&program()?);
     let line: Vec<String> = command.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect();
-    let out = reg(&["add", RUN, "/v", "Leaf Bot", "/t", "REG_SZ", "/d", &line.join(" "), "/f"])?;
+    let out = reg(&["add", RUN, "/v", "OpenRustBot", "/t", "REG_SZ", "/d", &line.join(" "), "/f"])?;
     if out.status.success() { Ok(()) } else { Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned())) }
 }
 
@@ -173,7 +173,7 @@ fn remove() -> std::io::Result<()> {
     if !read() {
         return Ok(());
     }
-    let out = reg(&["delete", RUN, "/v", "Leaf Bot", "/f"])?;
+    let out = reg(&["delete", RUN, "/v", "OpenRustBot", "/f"])?;
     if out.status.success() { Ok(()) } else { Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned())) }
 }
 
@@ -198,13 +198,13 @@ mod tests {
 
     #[test]
     fn on_a_mac_the_bundle_is_opened_hidden_and_a_bare_program_is_run_itself() {
-        let in_bundle = command(Path::new("/Applications/Leaf Bot.app/Contents/MacOS/leafbot-desktop"));
+        let in_bundle = command(Path::new("/Applications/OpenRustBot.app/Contents/MacOS/openrustbot-desktop"));
         if cfg!(target_os = "macos") {
-            assert_eq!(in_bundle, ["/usr/bin/open", "-a", "/Applications/Leaf Bot.app", "--args", FLAG]);
+            assert_eq!(in_bundle, ["/usr/bin/open", "-a", "/Applications/OpenRustBot.app", "--args", FLAG]);
         } else {
             assert_eq!(in_bundle.last().map(String::as_str), Some(FLAG));
         }
-        assert_eq!(command(Path::new("/opt/leafbot/leafbot-desktop")), ["/opt/leafbot/leafbot-desktop", FLAG]);
+        assert_eq!(command(Path::new("/opt/openrustbot/openrustbot-desktop")), ["/opt/openrustbot/openrustbot-desktop", FLAG]);
     }
 
     #[test]

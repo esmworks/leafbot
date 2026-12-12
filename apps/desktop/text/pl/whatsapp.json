@@ -23,7 +23,7 @@
   "whatsapp_error_expired": "Kod QR nie został zeskanowany na czas. Połącz ponownie, aby dostać nowy kod.",
   "whatsapp_error_logged_out": "WhatsApp usunął to urządzenie. Połącz ponownie i zeskanuj kod QR.",
   "whatsapp_error_other": "Połączenie zostało przerwane: {{reason}}",
-  "whatsapp_error_outdated": "WhatsApp nie przyjmuje już tej wersji Leaf Bot. Zaktualizuj Leaf Bot i połącz ponownie.",
+  "whatsapp_error_outdated": "WhatsApp nie przyjmuje już tej wersji OpenRustBot. Zaktualizuj OpenRustBot i połącz ponownie.",
   "whatsapp_error_replaced": "Konto otwarto w innym miejscu, więc połączenie zostało przerwane. Połącz ponownie, aby używać go tutaj.",
   "whatsapp_error_unreachable": "Nie udało się połączyć z WhatsApp. Sprawdź internet i spróbuj ponownie.",
   "whatsapp_group": "Grupa",

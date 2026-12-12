@@ -23,7 +23,7 @@
   "whatsapp_error_expired": "El código QR no se escaneó a tiempo. Vuelve a vincular para obtener uno nuevo.",
   "whatsapp_error_logged_out": "WhatsApp quitó este dispositivo. Vuelve a vincular y escanea el código QR.",
   "whatsapp_error_other": "El vínculo se detuvo: {{reason}}",
-  "whatsapp_error_outdated": "WhatsApp ya no acepta esta versión de Leaf Bot. Actualiza Leaf Bot y vuelve a vincular.",
+  "whatsapp_error_outdated": "WhatsApp ya no acepta esta versión de OpenRustBot. Actualiza OpenRustBot y vuelve a vincular.",
   "whatsapp_error_replaced": "La cuenta se abrió en otro lugar, así que el vínculo se detuvo. Vuelve a vincular para usarla aquí.",
   "whatsapp_error_unreachable": "No se pudo llegar a WhatsApp. Revisa la conexión a internet e inténtalo de nuevo.",
   "whatsapp_group": "Grupo",

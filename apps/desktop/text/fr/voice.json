@@ -5,7 +5,7 @@
   "settings_voice_title": "Voix",
   "voice_dictate": "Dicter",
   "voice_failed": "L’enregistrement a échoué : {{why}}",
-  "voice_mic_denied": "Leaf Bot ne peut pas utiliser le microphone. Autorisez-le dans Réglages Système > Confidentialité et sécurité > Microphone, puis réessayez.",
+  "voice_mic_denied": "OpenRustBot ne peut pas utiliser le microphone. Autorisez-le dans Réglages Système > Confidentialité et sécurité > Microphone, puis réessayez.",
   "voice_note": "Message vocal",
   "voice_nothing_heard": "Aucun mot n’a été entendu dans l’enregistrement.",
   "voice_too_big": "L’enregistrement dépasse {{mb}} Mo."

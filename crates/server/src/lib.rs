@@ -1,4 +1,4 @@
-//! The Leaf Bot server: HTTP API, live events over WebSocket, SQLite storage and one turn runner per chat.
+//! The OpenRustBot server: HTTP API, live events over WebSocket, SQLite storage and one turn runner per chat.
 
 pub mod access;
 mod advisor;
@@ -534,7 +534,7 @@ pub fn lock_data_dir(data_dir: &std::path::Path) -> anyhow::Result<std::fs::File
 }
 
 /// Set by the desktop app on a server it starts, so quitting the app stops it, also after the app reopened.
-pub const STARTED_BY_DESKTOP: &str = "LEAFBOT_STARTED_BY_DESKTOP";
+pub const STARTED_BY_DESKTOP: &str = "OPENRUSTBOT_STARTED_BY_DESKTOP";
 
 /// `server.json` while this server serves, so the desktop app joins it instead of starting another. It is not
 /// removed on drop: an error or a panic that ends the server leaves it, as a crash.

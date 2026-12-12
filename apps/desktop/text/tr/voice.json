@@ -1,7 +1,7 @@
 {
   "voice_dictate": "Dikte et",
   "voice_note": "Sesli not",
-  "voice_mic_denied": "Leaf Bot mikrofonu kullanamıyor. Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon bölümünden izin verip tekrar deneyin.",
+  "voice_mic_denied": "OpenRustBot mikrofonu kullanamıyor. Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon bölümünden izin verip tekrar deneyin.",
   "voice_failed": "Kayıt başarısız oldu: {{why}}",
   "voice_nothing_heard": "Kayıtta söz duyulmadı.",
   "voice_too_big": "Kayıt {{mb}} MB'tan büyük.",

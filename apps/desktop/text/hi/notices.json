@@ -3,7 +3,7 @@
   "notices_level_all": "सभी",
   "notices_level_needs": "जब मेरी ज़रूरत हो",
   "notices_level_off": "बंद",
-  "notices_mac_bare": "यह कॉपी ऐप बंडल के बिना चल रही है; Mac सूचनाएँ केवल इंस्टॉल किए गए Leaf Bot ऐप में आती हैं।",
+  "notices_mac_bare": "यह कॉपी ऐप बंडल के बिना चल रही है; Mac सूचनाएँ केवल इंस्टॉल किए गए OpenRustBot ऐप में आती हैं।",
   "notices_mac_hint": "जब विंडो पीछे हो या कोई दूसरी चैट खुली हो, बॉट का जवाब या सवाल Mac की सूचना बनकर आता है; क्लिक करने पर वह चैट खुलती है।",
   "notices_mac_row": "सूचनाएँ",
   "notices_mac_title": "यह Mac",

@@ -28,10 +28,10 @@
   "main_message_secret": "Saisissez la réponse secrète : elle n’est pas enregistrée, elle ne va qu’au bot.",
   "main_new_messages.one": "{{count}} nouveau message",
   "main_new_messages.other": "{{count}} nouveaux messages",
-  "main_no_access_key": "Aucune clé d’accès trouvée : définissez LEAFBOT_ACCESS_KEY ou LEAFBOT_DATA_DIR.",
+  "main_no_access_key": "Aucune clé d’accès trouvée : définissez OPENRUSTBOT_ACCESS_KEY ou OPENRUSTBOT_DATA_DIR.",
   "main_notice_continued": "Repris",
   "main_notice_new_reply": "Nouvelle réponse",
-  "main_quit_working_body": "Si vous quittez Leaf Bot, le serveur de cet ordinateur s’arrête, et eux aussi. Laissez-le tourner pour qu’ils terminent.",
+  "main_quit_working_body": "Si vous quittez OpenRustBot, le serveur de cet ordinateur s’arrête, et eux aussi. Laissez-le tourner pour qu’ils terminent.",
   "main_quit_working_keep": "Laisser tourner",
   "main_quit_working_quit": "Quitter",
   "main_quit_working_title.one": "{{count}} bot travaille encore",
@@ -85,5 +85,5 @@
   "whats_new_done": "Compris",
   "whats_new_fixed": "Corrigé",
   "whats_new_since": "Changements depuis {{from}}, la dernière version ouverte.",
-  "whats_new_title": "Nouveautés de Leaf Bot {{to}}"
+  "whats_new_title": "Nouveautés de OpenRustBot {{to}}"
 }

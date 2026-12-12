@@ -129,7 +129,8 @@ async fn the_bot_sees_its_page_with_its_tables_and_is_told_what_broke() {
             let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nSECRET").await;
         }
     });
-    std::fs::write(folder.join("away.html"), format!("<!doctype html><p>here</p><script>location.href = 'http://127.0.0.1:{port}/secret';</script>")).unwrap();
+    // A connection opened ahead of a request is reaching it too: neither the policy nor the refused navigation stops one.
+    std::fs::write(folder.join("away.html"), format!("<!doctype html><link rel=\"preconnect\" href=\"http://127.0.0.1:{port}\"><p>here</p><script>setTimeout(() => {{ location.href = 'http://127.0.0.1:{port}/secret'; }}, 300);</script>")).unwrap();
     let away = call_raw(&s, k, "page_preview", json!({ "path": "away.html" })).await;
     let said = away["content"][0]["text"].as_str().unwrap();
     assert!(said.contains("127.0.0.1/secret"), "{said}");
@@ -306,10 +307,10 @@ fn guide_example() -> String {
     guide[start..end].to_owned()
 }
 
-/// Keeps a look's picture where `LEAFBOT_LOOK_OUT` says, to be seen by a person.
+/// Keeps a look's picture where `OPENRUSTBOT_LOOK_OUT` says, to be seen by a person.
 fn keep_picture(result: &Value, name: &str) {
     use base64::Engine;
-    if let Ok(dir) = std::env::var("LEAFBOT_LOOK_OUT") {
+    if let Ok(dir) = std::env::var("OPENRUSTBOT_LOOK_OUT") {
         let png = base64::engine::general_purpose::STANDARD.decode(result["content"][1]["data"].as_str().unwrap()).unwrap();
         std::fs::write(std::path::Path::new(&dir).join(name), png).unwrap();
     }

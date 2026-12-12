@@ -57,15 +57,15 @@ targets:
       base:
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
-        # The `leafbot://` and `openrustbot://` links; the generated keys below are added to it.
+        # The `openrustbot://` links, and `leafbot://` for the leafbot.app website's; the generated keys below are added to it.
         INFOPLIST_FILE: Info.plist
         INFOPLIST_KEY_NSCameraUsageDescription: "The camera reads the QR code that connects this phone to your server."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "The microphone records the voice notes you send your bots."
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID locks Leaf Bot, when you turn that on, so only you read your chats."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID locks OpenRustBot, when you turn that on, so only you read your chats."
         # A server on the local network is often plain http.
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your Leaf Bot server may be on this network."
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Your OpenRustBot server may be on this network."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
+        INFOPLIST_KEY_CFBundleDisplayName: OpenRustBot
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         # Names the `.icon` file above.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -89,7 +89,7 @@ targets:
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: NoticeService/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
+        INFOPLIST_KEY_CFBundleDisplayName: OpenRustBot
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone.notices
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
   # A chat's running work on the Lock Screen and in the Dynamic Island.
@@ -106,10 +106,10 @@ targets:
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: TurnWidget/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
+        INFOPLIST_KEY_CFBundleDisplayName: OpenRustBot
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone.turns
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
-  # Leaf Bot in other apps' share sheet: what is shared goes to a bot's chat.
+  # OpenRustBot in other apps' share sheet: what is shared goes to a bot's chat.
   ShareTarget:
     type: app-extension
     platform: iOS
@@ -127,7 +127,7 @@ targets:
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: ShareTarget/Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: Leaf Bot
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID locks Leaf Bot, when you turn that on, so only you read your chats."
+        INFOPLIST_KEY_CFBundleDisplayName: OpenRustBot
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID locks OpenRustBot, when you turn that on, so only you read your chats."
         PRODUCT_BUNDLE_IDENTIFIER: com.openrustbot.phone.share
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"

@@ -21,11 +21,11 @@ pub fn render(outcome: &Result<String, String>) -> String {
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
          <meta name=\"color-scheme\" content=\"light dark\">\
-         <title>{title} · Leaf Bot</title><style>{STYLE}</style></head>\
+         <title>{title} · OpenRustBot</title><style>{STYLE}</style></head>\
          <body><main class=\"card {kind}\">\
          <div class=\"mark\">{FACE}<span class=\"badge\">{badge}</span></div>\
          <h1>{title}</h1><p class=\"detail\">{detail}</p><p class=\"hint\">{hint}</p>\
-         </main><footer>Leaf Bot</footer></body></html>"
+         </main><footer>OpenRustBot</footer></body></html>"
     )
 }
 

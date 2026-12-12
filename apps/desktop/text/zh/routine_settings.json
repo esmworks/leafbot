@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "每次运行都会得到上一次成功运行的报告，因此能说出有什么变化。",
   "routine_settings_command": "运行命令",
   "routine_settings_command_copy": "复制运行命令",
-  "routine_settings_command_hint": "在终端中启动一次运行。它从 LEAFBOT_ACCESS_KEY 读取访问密钥，所以密钥不会写在命令里。",
+  "routine_settings_command_hint": "在终端中启动一次运行。它从 OPENRUSTBOT_ACCESS_KEY 读取访问密钥，所以密钥不会写在命令里。",
   "routine_settings_copy": "复制",
   "routine_settings_copy_example": "复制示例",
   "routine_settings_date_format": "最后一天请按年-月-日书写，例如 2026-12-31。",

@@ -15,7 +15,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
-const BIN: &str = env!("CARGO_BIN_EXE_leafbot-server");
+const BIN: &str = env!("CARGO_BIN_EXE_openrustbot-server");
 const EMAIL: &str = "ada@example.com";
 const CODE: &str = "123456";
 const TOKEN: &str = "session-token-ada";
@@ -105,7 +105,7 @@ async fn login(data: &std::path::Path, server: &str, account: &str, typed: &'sta
         let mut child = Command::new(BIN)
             .args(["login", "--name", "Test box", "--server", &server, "--account", &account, "--data-dir"])
             .arg(&data)
-            .env_remove("LEAFBOT_PUBLIC_URL")
+            .env_remove("OPENRUSTBOT_PUBLIC_URL")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

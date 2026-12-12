@@ -3,7 +3,7 @@
   "notices_level_all": "Toutes",
   "notices_level_needs": "Quand il me faut",
   "notices_level_off": "Désactivé",
-  "notices_mac_bare": "Cette copie tourne sans le paquet de l'app ; les notifications du Mac n'arrivent que dans l'app Leaf Bot installée.",
+  "notices_mac_bare": "Cette copie tourne sans le paquet de l'app ; les notifications du Mac n'arrivent que dans l'app OpenRustBot installée.",
   "notices_mac_hint": "Quand la fenêtre est en arrière-plan ou montre une autre conversation, la réponse ou la question d'un bot arrive en notification du Mac ; un clic ouvre cette conversation.",
   "notices_mac_row": "Notifications",
   "notices_mac_title": "Ce Mac",

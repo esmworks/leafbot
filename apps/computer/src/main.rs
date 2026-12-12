@@ -1,4 +1,4 @@
-//! The bots' computers on a server whose container has no Docker. Run as `leafbot-computer serve` it is the computer
+//! The bots' computers on a server whose container has no Docker. Run as `openrustbot-computer serve` it is the computer
 //! service, in a container of its own; run as `orb-docker` (a link to it) it is the docker program the server is given.
 
 mod args;
@@ -11,8 +11,6 @@ mod wire;
 use std::path::PathBuf;
 
 fn main() {
-    // SAFETY: first thing, before the runtime starts a thread.
-    unsafe { adopt_earlier_names() };
     let mut all = std::env::args();
     let called = all.next().unwrap_or_default();
     let rest: Vec<String> = all.collect();
@@ -40,27 +38,8 @@ fn main() {
     } else if let Some(("docker", docker_args)) = rest.split_first().map(|(first, others)| (first.as_str(), others)) {
         runtime.block_on(client::run(docker_args.to_vec()))
     } else {
-        eprintln!("usage: leafbot-computer serve | leafbot-computer docker <docker arguments> | orb-docker <docker arguments>");
+        eprintln!("usage: openrustbot-computer serve | openrustbot-computer docker <docker arguments> | orb-docker <docker arguments>");
         2
     };
     std::process::exit(code);
-}
-
-/// Sets `LEAFBOT_X` from `OPENRUSTBOT_X` wherever only the earlier name is given: the settings had those names before
-/// the product was named Leaf Bot, and a compose file written then still gives them. The server does the same
-/// (`protocol::env`); this program keeps its few dependencies and has its own copy.
-///
-/// # Safety
-///
-/// Changes the process's environment: only before any other thread exists.
-unsafe fn adopt_earlier_names() {
-    let vars: Vec<_> = std::env::vars_os().collect();
-    for (name, value) in &vars {
-        let Some(rest) = name.to_str().and_then(|n| n.strip_prefix("OPENRUSTBOT_")) else { continue };
-        let new = format!("LEAFBOT_{rest}");
-        if std::env::var_os(&new).is_none() {
-            // SAFETY: the caller runs this before any other thread exists.
-            unsafe { std::env::set_var(new, value) };
-        }
-    }
 }

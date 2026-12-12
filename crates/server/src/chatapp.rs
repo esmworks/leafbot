@@ -98,15 +98,15 @@ impl ChatApps {
     }
 
     /// Slack's Web API, Discord's REST API or the Microsoft sign-in address Teams asks tokens from;
-    /// `LEAFBOT_SLACK_API`, `LEAFBOT_DISCORD_API` and `LEAFBOT_TEAMS_LOGIN` name others.
+    /// `OPENRUSTBOT_SLACK_API`, `OPENRUSTBOT_DISCORD_API` and `OPENRUSTBOT_TEAMS_LOGIN` name others.
     pub(crate) fn base(&self, kind: Kind) -> String {
         if let Some(base) = self.apis.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&kind).cloned() {
             return base;
         }
         let (var, default) = match kind {
-            Kind::Slack => ("LEAFBOT_SLACK_API", "https://slack.com/api"),
-            Kind::Discord => ("LEAFBOT_DISCORD_API", "https://discord.com/api/v10"),
-            Kind::Teams => ("LEAFBOT_TEAMS_LOGIN", "https://login.microsoftonline.com"),
+            Kind::Slack => ("OPENRUSTBOT_SLACK_API", "https://slack.com/api"),
+            Kind::Discord => ("OPENRUSTBOT_DISCORD_API", "https://discord.com/api/v10"),
+            Kind::Teams => ("OPENRUSTBOT_TEAMS_LOGIN", "https://login.microsoftonline.com"),
         };
         std::env::var(var).map(|b| b.trim_end_matches('/').to_owned()).unwrap_or_else(|_| default.to_owned())
     }

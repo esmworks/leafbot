@@ -157,7 +157,7 @@ struct ManualView: View {
         FormScreen {
             Mark()
             FormTitle(text: "Connect by hand")
-            FormHint(text: "Write the server's address and the owner's access key. On the server, `leafbot access-key` shows the key; it is also in the access-key file in the server's data folder.")
+            FormHint(text: "Write the server's address and the owner's access key. On the server, `openrustbot access-key` shows the key; it is also in the access-key file in the server's data folder.")
             TextField("Address", text: $url)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

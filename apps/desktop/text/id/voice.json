@@ -5,7 +5,7 @@
   "settings_voice_title": "Suara",
   "voice_dictate": "Dikte",
   "voice_failed": "Rekaman gagal: {{why}}",
-  "voice_mic_denied": "Leaf Bot tidak bisa memakai mikrofon. Izinkan di Pengaturan Sistem > Privasi & Keamanan > Mikrofon, lalu coba lagi.",
+  "voice_mic_denied": "OpenRustBot tidak bisa memakai mikrofon. Izinkan di Pengaturan Sistem > Privasi & Keamanan > Mikrofon, lalu coba lagi.",
   "voice_note": "Pesan suara",
   "voice_nothing_heard": "Tidak ada kata yang terdengar di rekaman.",
   "voice_too_big": "Rekaman lebih besar dari {{mb}} MB."

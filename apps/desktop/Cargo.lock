@@ -2440,49 +2440,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
-name = "leafbot-desktop"
-version = "0.34.0"
-dependencies = [
- "anyhow",
- "authenticator",
- "base64 0.22.1",
- "block2 0.6.2",
- "client",
- "egress",
- "emojis",
- "image",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-core-text",
- "objc2-foundation 0.3.2",
- "objc2-user-notifications 0.3.2",
- "objc2-web-kit",
- "opencode-feature-find",
- "opencode-i18n",
- "opencode-kernel",
- "opencode-kit",
- "png 0.18.1",
- "protocol",
- "qrcode",
- "relay",
- "reqwest",
- "rune",
- "rune-i18n",
- "rune-kit",
- "rune-knobs",
- "rune-notify",
- "rune-theme-opencode",
- "serde_cbor",
- "serde_json",
- "session-view",
- "sha2",
- "tokio",
- "uuid",
- "winapi",
-]
-
-[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3392,6 +3349,49 @@ dependencies = [
  "rune-theme-opencode",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "openrustbot-desktop"
+version = "0.34.0"
+dependencies = [
+ "anyhow",
+ "authenticator",
+ "base64 0.22.1",
+ "block2 0.6.2",
+ "client",
+ "egress",
+ "emojis",
+ "image",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-text",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
+ "objc2-web-kit",
+ "opencode-feature-find",
+ "opencode-i18n",
+ "opencode-kernel",
+ "opencode-kit",
+ "png 0.18.1",
+ "protocol",
+ "qrcode",
+ "relay",
+ "reqwest",
+ "rune",
+ "rune-i18n",
+ "rune-kit",
+ "rune-knobs",
+ "rune-notify",
+ "rune-theme-opencode",
+ "serde_cbor",
+ "serde_json",
+ "session-view",
+ "sha2",
+ "tokio",
+ "uuid",
+ "winapi",
 ]
 
 [[package]]

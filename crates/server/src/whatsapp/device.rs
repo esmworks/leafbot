@@ -41,7 +41,7 @@ impl Library for Real {
             // The phone's chat history is not wanted: only what comes after the person chose what to read is kept.
             .skip_history_sync()
             // How the device is named in the phone's Linked devices.
-            .with_device_props(DevicePropsOverride::new().with_os("Leaf Bot").with_platform_type(PlatformType::Chrome))
+            .with_device_props(DevicePropsOverride::new().with_os("OpenRustBot").with_platform_type(PlatformType::Chrome))
             .on_event(move |event, client| {
                 let told = told(&event);
                 let batch = match event.as_ref() {

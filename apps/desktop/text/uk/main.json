@@ -34,10 +34,10 @@
   "main_new_messages.many": "{{count}} нових повідомлень",
   "main_new_messages.one": "{{count}} нове повідомлення",
   "main_new_messages.other": "{{count}} нового повідомлення",
-  "main_no_access_key": "Ключ доступу не знайдено: задайте LEAFBOT_ACCESS_KEY або LEAFBOT_DATA_DIR.",
+  "main_no_access_key": "Ключ доступу не знайдено: задайте OPENRUSTBOT_ACCESS_KEY або OPENRUSTBOT_DATA_DIR.",
   "main_notice_continued": "Продовжено",
   "main_notice_new_reply": "Нова відповідь",
-  "main_quit_working_body": "Якщо вийти з Leaf Bot, сервер на цьому комп’ютері зупиниться, а разом з ним і вони. Залиште його працювати, щоб вони завершили.",
+  "main_quit_working_body": "Якщо вийти з OpenRustBot, сервер на цьому комп’ютері зупиниться, а разом з ним і вони. Залиште його працювати, щоб вони завершили.",
   "main_quit_working_keep": "Залишити працювати",
   "main_quit_working_quit": "Вийти",
   "main_quit_working_title.few": "{{count}} боти ще працюють",
@@ -97,5 +97,5 @@
   "whats_new_done": "Зрозуміло",
   "whats_new_fixed": "Виправлено",
   "whats_new_since": "Зміни від версії {{from}}, яку ви відкривали востаннє.",
-  "whats_new_title": "Що нового в Leaf Bot {{to}}"
+  "whats_new_title": "Що нового в OpenRustBot {{to}}"
 }

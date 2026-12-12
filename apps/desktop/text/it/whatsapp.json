@@ -23,7 +23,7 @@
   "whatsapp_error_expired": "Il codice QR non è stato inquadrato in tempo. Ricollega per avere un nuovo codice.",
   "whatsapp_error_logged_out": "WhatsApp ha rimosso questo dispositivo. Ricollega e inquadra il codice QR.",
   "whatsapp_error_other": "Il collegamento si è interrotto: {{reason}}",
-  "whatsapp_error_outdated": "WhatsApp non accetta più questa versione di Leaf Bot. Aggiorna Leaf Bot e ricollega.",
+  "whatsapp_error_outdated": "WhatsApp non accetta più questa versione di OpenRustBot. Aggiorna OpenRustBot e ricollega.",
   "whatsapp_error_replaced": "L’account è stato aperto altrove, quindi il collegamento si è interrotto. Ricollega per usarlo qui.",
   "whatsapp_error_unreachable": "Impossibile raggiungere WhatsApp. Controlla la connessione internet e riprova.",
   "whatsapp_group": "Gruppo",

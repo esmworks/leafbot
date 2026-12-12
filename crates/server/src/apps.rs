@@ -56,7 +56,10 @@ pub const ROW_DELETE_PATH: &str = "/p/{token}/rows/delete";
 
 /// Hosts a page may load its libraries from. Nothing else is reached over the network, so a page cannot send what it
 /// keeps anywhere but back here.
-const LIBRARIES: &str = "https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com";
+pub(crate) const LIBRARIES: &str = "https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com";
+/// Where a page's web fonts come from: their style sheets and the files.
+pub(crate) const FONT_STYLES: &str = "https://fonts.googleapis.com";
+pub(crate) const FONT_FILES: &str = "https://fonts.gstatic.com";
 
 fn link(token: &str) -> String {
     format!("/p/{token}")
@@ -416,7 +419,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 (false, other) => other,
             };
             let elsewhere = elsewhere.map_or_else(String::new, |channel| {
-                let at = crate::access::public_url(app).map_or_else(|| " in the Leaf Bot app".to_owned(), |base| format!(" at {base}{}", kept.link));
+                let at = crate::access::public_url(app).map_or_else(|| " in the OpenRustBot app".to_owned(), |base| format!(" at {base}{}", kept.link));
                 format!(" This chat is linked to {channel}, where the card does not show: if the person writes from there, say in your reply that the page opens{at}.")
             });
             Ok(format!("Showed {rel} in the chat as {}. The person opens it from the card and can keep it among their apps.{saved}{elsewhere}", kept.name))
@@ -539,8 +542,8 @@ fn policy(headers: &HeaderMap) -> String {
         "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads".to_owned(),
         "default-src 'none'".to_owned(),
         format!("script-src 'unsafe-inline' 'unsafe-eval' {LIBRARIES}"),
-        format!("style-src 'unsafe-inline' {LIBRARIES} https://fonts.googleapis.com"),
-        format!("font-src data: {LIBRARIES} https://fonts.gstatic.com"),
+        format!("style-src 'unsafe-inline' {LIBRARIES} {FONT_STYLES}"),
+        format!("font-src data: {LIBRARIES} {FONT_FILES}"),
         "img-src data: blob:".to_owned(),
         "media-src data: blob:".to_owned(),
         connect,

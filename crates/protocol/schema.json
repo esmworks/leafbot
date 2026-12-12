@@ -10348,7 +10348,7 @@
         "token",
         "expiresAt"
       ],
-      "description": "A one-time token the server uses to link itself (`leafbot-server link <token>`)."
+      "description": "A one-time token the server uses to link itself (`openrustbot-server link <token>`)."
     },
     "Members": {
       "type": "object",

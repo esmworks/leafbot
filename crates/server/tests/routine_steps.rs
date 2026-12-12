@@ -160,7 +160,7 @@ async fn a_value_with_shell_syntax_is_data_to_the_command_not_part_of_it() {
     }
 
     // The variable itself is there for a command that wants it.
-    let steps = json!([{ "id": "env", "kind": "command", "command": "printf %s \"$LEAFBOT_INPUT_KONU\"" }]);
+    let steps = json!([{ "id": "env", "kind": "command", "command": "printf %s \"$OPENRUSTBOT_INPUT_KONU\"" }]);
     let (_, run) = run_with(&s, &bot, "başla", json!({ "inputs": [{ "name": "konu", "value": "İzmir" }] }), steps).await;
     assert_eq!(output(&run, 1), "İzmir");
     s.shutdown().await;

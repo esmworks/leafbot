@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::task::AbortHandle;
 
-/// Telegram's Bot API; `LEAFBOT_TELEGRAM_API` names another (a local Bot API server).
+/// Telegram's Bot API; `OPENRUSTBOT_TELEGRAM_API` names another (a local Bot API server).
 pub const API: &str = "https://api.telegram.org";
 /// How long a pairing link stays valid.
 const PAIR_FOR_MS: i64 = 15 * 60 * 1000;
@@ -64,7 +64,7 @@ impl Telegram {
         if let Some(base) = self.api.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
             return base;
         }
-        std::env::var("LEAFBOT_TELEGRAM_API").map(|b| b.trim_end_matches('/').to_owned()).unwrap_or_else(|_| API.to_owned())
+        std::env::var("OPENRUSTBOT_TELEGRAM_API").map(|b| b.trim_end_matches('/').to_owned()).unwrap_or_else(|_| API.to_owned())
     }
 
     fn stop_typing(&self, chat: &str) {
@@ -1030,12 +1030,12 @@ mod tests {
 
     #[test]
     fn commands_are_told_from_words() {
-        assert_eq!(command("/start abc", "start", "leafbot"), Some("abc"));
-        assert_eq!(command("/start", "start", "leafbot"), Some(""));
-        assert_eq!(command("/new@leafbot", "new", "leafbot"), Some(""));
-        assert_eq!(command("/new@otherbot", "new", "leafbot"), None);
-        assert_eq!(command("/newer", "new", "leafbot"), None);
-        assert_eq!(command("start", "start", "leafbot"), None);
+        assert_eq!(command("/start abc", "start", "openrustbot"), Some("abc"));
+        assert_eq!(command("/start", "start", "openrustbot"), Some(""));
+        assert_eq!(command("/new@openrustbot", "new", "openrustbot"), Some(""));
+        assert_eq!(command("/new@otherbot", "new", "openrustbot"), None);
+        assert_eq!(command("/newer", "new", "openrustbot"), None);
+        assert_eq!(command("start", "start", "openrustbot"), None);
     }
 
     #[test]

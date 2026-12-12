@@ -20,11 +20,11 @@ use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
 
 /// The environment variable naming the program to run.
-pub const ENV: &str = "LEAFBOT_CHROMIUM";
+pub const ENV: &str = "OPENRUSTBOT_CHROMIUM";
 /// Set to `false` where the browser's own sandbox cannot run and something else is the boundary, as the container
 /// is in the Docker image: Docker's default limits refuse the user namespaces Chromium's sandbox makes, and its
 /// `/dev/shm` is too small for it.
-pub const SANDBOX_ENV: &str = "LEAFBOT_BROWSER_SANDBOX";
+pub const SANDBOX_ENV: &str = "OPENRUSTBOT_BROWSER_SANDBOX";
 /// A browser nobody used for this long is closed.
 pub const IDLE: Duration = Duration::from_secs(10 * 60);
 /// One DevTools call, and the wait for the browser to say where it listens.
@@ -60,7 +60,7 @@ pub enum Unavailable {
     NotFound,
     /// The only candidate is inside a macOS `.app`, which would put an icon in the Dock.
     InsideApp(PathBuf),
-    /// `LEAFBOT_CHROMIUM` names a path that is not a file.
+    /// `OPENRUSTBOT_CHROMIUM` names a path that is not a file.
     Missing(PathBuf),
 }
 
@@ -76,7 +76,7 @@ impl Unavailable {
 
 const NAMES: [&str; 5] = ["chrome-headless-shell", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable"];
 
-/// The program to run: the one `LEAFBOT_CHROMIUM` names, else the first usual name on `PATH`, else the
+/// The program to run: the one `OPENRUSTBOT_CHROMIUM` names, else the first usual name on `PATH`, else the
 /// headless shell a Playwright install keeps in the user's cache. Nothing is downloaded.
 pub fn find_binary() -> Result<PathBuf, Unavailable> {
     find_in(std::env::var_os(ENV).filter(|v| !v.is_empty()), std::env::var_os("PATH"), engine::platform::home())
@@ -673,7 +673,7 @@ pub(crate) fn keeps_sandbox() -> bool {
 }
 
 /// Whether the browser keeps its own sandbox: not as root, where Chromium refuses to start with it, and not where
-/// `LEAFBOT_BROWSER_SANDBOX` turns it off.
+/// `OPENRUSTBOT_BROWSER_SANDBOX` turns it off.
 fn sandboxed(root: bool, setting: Option<&str>) -> bool {
     !root && !setting.is_some_and(|s| matches!(s.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no" | "off"))
 }

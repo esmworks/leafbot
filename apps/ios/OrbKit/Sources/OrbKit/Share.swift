@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// What the app leaves in the app group for its share extension, which runs on its own when something is shared to
-/// Leaf Bot: the open server's bots, each with the chat a share goes to. It holds no key; the key of a server with
+/// OpenRustBot: the open server's bots, each with the chat a share goes to. It holds no key; the key of a server with
 /// an address is in the group's Keychain (`ShareKey`).
 public struct ShareDirectory: Codable, Sendable, Equatable {
     public struct Bot: Codable, Sendable, Equatable, Identifiable {

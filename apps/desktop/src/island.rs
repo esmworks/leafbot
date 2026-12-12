@@ -155,7 +155,7 @@ thread_local! {
 
 /// Adds the strip to the app, hidden until something waits or a bot works.
 pub fn install(app: &mut rune::App<Host>) {
-    let spec = OverlaySpec::new("Leaf Bot", ROOM, view).options(OverlayOptions {
+    let spec = OverlaySpec::new("OpenRustBot", ROOM, view).options(OverlayOptions {
         level: OverlayLevel::AboveStatus,
         keys: KeyPolicy::OnDemand,
         input: OverlayInput::Regions,

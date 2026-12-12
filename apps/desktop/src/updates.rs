@@ -1,6 +1,6 @@
-//! The app updates itself from Leaf Bot's releases on GitHub, the same place the earlier app's releases are.
+//! The app updates itself from OpenRustBot's releases on GitHub.
 //!
-//! Each release carries, per processor, a small description of the app (`leafbot-desktop-mac-<arch>.json`: its
+//! Each release carries, per processor, a small description of the app (`openrustbot-desktop-mac-<arch>.json`: its
 //! version, file name, SHA-256 and size) next to the zipped app. The app reads the latest release's description at
 //! start and every few hours. A newer version is downloaded, checked against the description, unpacked with `ditto`
 //! (which keeps the links and attributes a signature covers) and taken only when it is signed by the same developer
@@ -27,9 +27,9 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 /// Where releases are published: public, so the app reads them without signing in.
-pub const RELEASES: &str = "https://github.com/esmworks/leafbot/releases";
+pub const RELEASES: &str = "https://github.com/esmworks/openrustbot/releases";
 /// Stands in for [`RELEASES`] in a test, with the same `latest/download/…` and `download/v…/…` paths under it.
-const FEED_ENV: &str = "LEAFBOT_UPDATE_FEED";
+const FEED_ENV: &str = "OPENRUSTBOT_UPDATE_FEED";
 const BUNDLE_ID: &str = "com.openrustbot.desktop";
 /// How often a running app looks for a new release after the look at start.
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -132,7 +132,7 @@ pub fn newer(offered: &str, running: &str) -> bool {
 }
 
 pub fn manifest_name(arch: &str) -> String {
-    format!("leafbot-desktop-mac-{arch}.json")
+    format!("openrustbot-desktop-mac-{arch}.json")
 }
 
 pub fn parse_manifest(body: &[u8]) -> Result<Manifest, String> {
@@ -183,7 +183,7 @@ fn team_of(app: &Path) -> Option<String> {
 }
 
 fn writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".leafbot-update-probe-{}", std::process::id()));
+    let probe = dir.join(format!(".openrustbot-update-probe-{}", std::process::id()));
     let ok = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).is_ok();
     let _ = std::fs::remove_file(&probe);
     ok
@@ -214,7 +214,7 @@ fn http() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(60))
-        .user_agent(concat!("LeafBot-desktop/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("OpenRustBot-desktop/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| e.to_string())
 }
@@ -375,7 +375,7 @@ fn relaunch(app: &Path) {
 pub fn install_on_quit() {
     let Some((app, staged)) = STAGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() else { return };
     if let Err(e) = install(&app, &staged, &work_dir()) {
-        eprintln!("leafbot-desktop: the update was not installed: {e}");
+        eprintln!("openrustbot-desktop: the update was not installed: {e}");
     }
 }
 
@@ -614,9 +614,9 @@ mod tests {
     #[test]
     fn a_description_is_read_and_held_to_its_shape() {
         let sum = "a".repeat(64);
-        let good = format!(r#"{{"version":"0.18.1","name":"LeafBot-0.18.1-aarch64-mac.zip","sha256":"{}","size":12}}"#, sum.to_uppercase());
+        let good = format!(r#"{{"version":"0.18.1","name":"OpenRustBot-0.18.1-aarch64-mac.zip","sha256":"{}","size":12}}"#, sum.to_uppercase());
         let m = parse_manifest(good.as_bytes()).unwrap();
-        assert_eq!(m, Manifest { version: "0.18.1".into(), name: "LeafBot-0.18.1-aarch64-mac.zip".into(), sha256: sum.clone(), size: 12 });
+        assert_eq!(m, Manifest { version: "0.18.1".into(), name: "OpenRustBot-0.18.1-aarch64-mac.zip".into(), sha256: sum.clone(), size: 12 });
         for name in ["../x.zip", "a/b.zip", ".x.zip", "x.dmg", ""] {
             let bad = format!(r#"{{"version":"0.18.1","name":"{name}","sha256":"{sum}","size":12}}"#);
             assert!(parse_manifest(bad.as_bytes()).is_err(), "{name}");
@@ -628,17 +628,17 @@ mod tests {
 
     #[test]
     fn disk_images_and_read_only_copies_are_updated_by_hand() {
-        assert!(transient(Path::new("/Volumes/Leaf Bot/Leaf Bot.app")));
-        assert!(transient(Path::new("/private/var/folders/x/AppTranslocation/ABC/d/Leaf Bot.app")));
-        assert!(!transient(Path::new("/Applications/Leaf Bot.app")));
-        assert!(!transient(Path::new("/Users/someone/Downloads/Leaf Bot.app")));
+        assert!(transient(Path::new("/Volumes/OpenRustBot/OpenRustBot.app")));
+        assert!(transient(Path::new("/private/var/folders/x/AppTranslocation/ABC/d/OpenRustBot.app")));
+        assert!(!transient(Path::new("/Applications/OpenRustBot.app")));
+        assert!(!transient(Path::new("/Users/someone/Downloads/OpenRustBot.app")));
     }
 
     #[test]
     fn a_swap_puts_the_new_app_in_and_a_failed_one_leaves_the_old() {
-        let dir = std::env::temp_dir().join(format!("leafbot-swap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openrustbot-swap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let (app, new, aside) = (dir.join("Leaf Bot.app"), dir.join("new.app"), dir.join("old.app"));
+        let (app, new, aside) = (dir.join("OpenRustBot.app"), dir.join("new.app"), dir.join("old.app"));
         std::fs::create_dir_all(&app).unwrap();
         std::fs::write(app.join("v"), "old").unwrap();
         std::fs::create_dir_all(&new).unwrap();
@@ -658,22 +658,22 @@ mod tests {
     /// A zipped app with this app's bundle id and version 9.9.9, signed ad hoc, under `dir`.
     #[cfg(target_os = "macos")]
     fn adhoc_zip(dir: &Path) -> PathBuf {
-        let app = dir.join("build/Leaf Bot.app");
+        let app = dir.join("build/OpenRustBot.app");
         std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
-        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/leafbot-desktop")).unwrap();
+        std::fs::copy("/usr/bin/true", app.join("Contents/MacOS/openrustbot-desktop")).unwrap();
         let plist = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string><key>CFBundleExecutable</key><string>leafbot-desktop</string><key>CFBundleShortVersionString</key><string>9.9.9</string></dict></plist>"#
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string><key>CFBundleExecutable</key><string>openrustbot-desktop</string><key>CFBundleShortVersionString</key><string>9.9.9</string></dict></plist>"#
         );
         std::fs::write(app.join("Contents/Info.plist"), plist).unwrap();
         run(Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(&app)).unwrap();
         assert_eq!(team_of(&app), None, "an ad hoc signature names no team");
-        let zip = dir.join("LeafBot-9.9.9-aarch64-mac.zip");
+        let zip = dir.join("OpenRustBot-9.9.9-aarch64-mac.zip");
         run(Command::new("/usr/bin/ditto").args(["-c", "-k", "--keepParent"]).arg(&app).arg(&zip)).unwrap();
         zip
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("leafbot-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openrustbot-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -715,7 +715,7 @@ mod tests {
         relay::install_default_crypto();
         let dir = scratch("fetch");
         let body = std::fs::read(adhoc_zip(&dir)).unwrap();
-        let manifest = |sha256: String, size: u64| Manifest { version: "9.9.9".into(), name: "LeafBot-9.9.9-aarch64-mac.zip".into(), sha256, size };
+        let manifest = |sha256: String, size: u64| Manifest { version: "9.9.9".into(), name: "OpenRustBot-9.9.9-aarch64-mac.zip".into(), sha256, size };
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let get = |m: Manifest| {
             let feed = serve(body.clone());
@@ -732,7 +732,7 @@ mod tests {
     #[test]
     fn an_install_replaces_the_app_and_a_failed_one_keeps_the_copy_for_another_try() {
         let dir = scratch("install");
-        let (app, staged, work) = (dir.join("apps/Leaf Bot.app"), dir.join("work/x.unpacked/Leaf Bot.app"), dir.join("work"));
+        let (app, staged, work) = (dir.join("apps/OpenRustBot.app"), dir.join("work/x.unpacked/OpenRustBot.app"), dir.join("work"));
         for (at, v) in [(&app, "old"), (&staged, "new")] {
             std::fs::create_dir_all(at).unwrap();
             std::fs::write(at.join("v"), v).unwrap();
@@ -741,10 +741,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(app.join("v")).unwrap(), "new");
         assert!(!staged.exists());
         assert_eq!(std::fs::read_to_string(work.join(format!("replaced-{}/v", std::process::id()))).unwrap(), "old");
-        assert!(!dir.join("apps/.Leaf Bot.app.update").exists());
+        assert!(!dir.join("apps/.OpenRustBot.app.update").exists());
 
         // No app where it was: nothing is put there, and the checked copy waits at its place again.
-        let gone = dir.join("elsewhere/Leaf Bot.app");
+        let gone = dir.join("elsewhere/OpenRustBot.app");
         std::fs::create_dir_all(gone.parent().unwrap()).unwrap();
         std::fs::create_dir_all(&staged).unwrap();
         std::fs::write(staged.join("v"), "newer").unwrap();
@@ -761,7 +761,7 @@ mod tests {
         let zip = adhoc_zip(&dir);
         let refused = unpack_and_check(&zip, "9.9.9", "ABCDE12345").unwrap_err();
         assert_eq!(refused, t!("updates_bad_signature"));
-        assert!(dir.join("LeafBot-9.9.9-aarch64-mac.unpacked/Leaf Bot.app/Contents/Info.plist").exists(), "it was unpacked first");
+        assert!(dir.join("OpenRustBot-9.9.9-aarch64-mac.unpacked/OpenRustBot.app/Contents/Info.plist").exists(), "it was unpacked first");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

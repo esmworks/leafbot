@@ -500,6 +500,6 @@ mod tests {
         for name in ["HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"] {
             assert!(PASSED_ENV.contains(&name), "{name}");
         }
-        assert!(!PASSED_ENV.iter().any(|n| n.starts_with("ORB_") || n.starts_with("LEAFBOT_") || n.contains("KEY") || n.contains("TOKEN")));
+        assert!(!PASSED_ENV.iter().any(|n| n.starts_with("ORB_") || n.starts_with("OPENRUSTBOT_") || n.contains("KEY") || n.contains("TOKEN")));
     }
 }

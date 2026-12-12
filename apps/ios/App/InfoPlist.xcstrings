@@ -96,85 +96,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "قد يكون خادم Leaf Bot الخاص بك على هذه الشبكة."
+            "value" : "قد يكون خادم OpenRustBot الخاص بك على هذه الشبكة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein Leaf-Bot-Server befindet sich möglicherweise in diesem Netzwerk."
+            "value" : "Dein OpenRustBot-Server befindet sich möglicherweise in diesem Netzwerk."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu servidor de Leaf Bot puede estar en esta red."
+            "value" : "Tu servidor de OpenRustBot puede estar en esta red."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre serveur Leaf Bot se trouve peut-être sur ce réseau."
+            "value" : "Votre serveur OpenRustBot se trouve peut-être sur ce réseau."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "आपका Leaf Bot सर्वर इसी नेटवर्क पर हो सकता है।"
+            "value" : "आपका OpenRustBot सर्वर इसी नेटवर्क पर हो सकता है।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Server Leaf Bot Anda mungkin berada di jaringan ini."
+            "value" : "Server OpenRustBot Anda mungkin berada di jaringan ini."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il tuo server Leaf Bot potrebbe trovarsi su questa rete."
+            "value" : "Il tuo server OpenRustBot potrebbe trovarsi su questa rete."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Twój serwer Leaf Bot może być w tej sieci."
+            "value" : "Twój serwer OpenRustBot może być w tej sieci."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu servidor Leaf Bot pode estar nesta rede."
+            "value" : "Seu servidor OpenRustBot pode estar nesta rede."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваш сервер Leaf Bot может находиться в этой сети."
+            "value" : "Ваш сервер OpenRustBot может находиться в этой сети."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot sunucunuz bu ağda olabilir."
+            "value" : "OpenRustBot sunucunuz bu ağda olabilir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваш сервер Leaf Bot може бути в цій мережі."
+            "value" : "Ваш сервер OpenRustBot може бути в цій мережі."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Máy chủ Leaf Bot của bạn có thể ở trong mạng này."
+            "value" : "Máy chủ OpenRustBot của bạn có thể ở trong mạng này."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的 Leaf Bot 服务器可能在此网络中。"
+            "value" : "你的 OpenRustBot 服务器可能在此网络中。"
           }
         }
       }
@@ -274,85 +274,85 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يقفل Face ID تطبيق Leaf Bot، عند تفعيل ذلك، كي لا يقرأ محادثاتك أحد سواك."
+            "value" : "يقفل Face ID تطبيق OpenRustBot، عند تفعيل ذلك، كي لا يقرأ محادثاتك أحد سواك."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID sperrt Leaf Bot, wenn du das einschaltest, damit nur du deine Chats liest."
+            "value" : "Face ID sperrt OpenRustBot, wenn du das einschaltest, damit nur du deine Chats liest."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID bloquea Leaf Bot, si lo activas, para que solo tú leas tus chats."
+            "value" : "Face ID bloquea OpenRustBot, si lo activas, para que solo tú leas tus chats."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID verrouille Leaf Bot, si vous l’activez, pour que vous seul lisiez vos discussions."
+            "value" : "Face ID verrouille OpenRustBot, si vous l’activez, pour que vous seul lisiez vos discussions."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "जब आप इसे चालू करते हैं, Face ID Leaf Bot को लॉक करता है ताकि आपकी चैट केवल आप पढ़ें।"
+            "value" : "जब आप इसे चालू करते हैं, Face ID OpenRustBot को लॉक करता है ताकि आपकी चैट केवल आप पढ़ें।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID mengunci Leaf Bot, jika Anda mengaktifkannya, agar hanya Anda yang membaca obrolan Anda."
+            "value" : "Face ID mengunci OpenRustBot, jika Anda mengaktifkannya, agar hanya Anda yang membaca obrolan Anda."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID blocca Leaf Bot, se lo attivi, così solo tu leggi le tue chat."
+            "value" : "Face ID blocca OpenRustBot, se lo attivi, così solo tu leggi le tue chat."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID blokuje Leaf Bot, gdy to włączysz, aby tylko Ty czytał swoje czaty."
+            "value" : "Face ID blokuje OpenRustBot, gdy to włączysz, aby tylko Ty czytał swoje czaty."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Face ID bloqueia o Leaf Bot, quando você ativa isso, para que só você leia suas conversas."
+            "value" : "O Face ID bloqueia o OpenRustBot, quando você ativa isso, para que só você leia suas conversas."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID блокирует Leaf Bot, если вы это включите, чтобы ваши чаты читали только вы."
+            "value" : "Face ID блокирует OpenRustBot, если вы это включите, чтобы ваши чаты читали только вы."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID, açtığınızda sohbetlerinizi yalnızca sizin görmeniz için Leaf Bot'u kilitler."
+            "value" : "Face ID, açtığınızda sohbetlerinizi yalnızca sizin görmeniz için OpenRustBot'u kilitler."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID блокує Leaf Bot, якщо ви це ввімкнете, щоб ваші чати читали лише ви."
+            "value" : "Face ID блокує OpenRustBot, якщо ви це ввімкнете, щоб ваші чати читали лише ви."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Face ID khóa Leaf Bot khi bạn bật tính năng này, để chỉ bạn đọc được các cuộc trò chuyện."
+            "value" : "Face ID khóa OpenRustBot khi bạn bật tính năng này, để chỉ bạn đọc được các cuộc trò chuyện."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启后，Face ID 会锁定 Leaf Bot，只有你能阅读你的聊天。"
+            "value" : "开启后，Face ID 会锁定 OpenRustBot，只有你能阅读你的聊天。"
           }
         }
       }

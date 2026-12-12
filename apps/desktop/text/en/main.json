@@ -28,10 +28,10 @@
   "main_message_secret": "Type the secret answer: it isn't saved, it goes only to the bot.",
   "main_new_messages.one": "{{count}} new message",
   "main_new_messages.other": "{{count}} new messages",
-  "main_no_access_key": "No access key found: set LEAFBOT_ACCESS_KEY or LEAFBOT_DATA_DIR.",
+  "main_no_access_key": "No access key found: set OPENRUSTBOT_ACCESS_KEY or OPENRUSTBOT_DATA_DIR.",
   "main_notice_continued": "Continued",
   "main_notice_new_reply": "New reply",
-  "main_quit_working_body": "If you quit Leaf Bot, the server on this computer stops and so do they. Keep it running to let them finish.",
+  "main_quit_working_body": "If you quit OpenRustBot, the server on this computer stops and so do they. Keep it running to let them finish.",
   "main_quit_working_keep": "Keep Running",
   "main_quit_working_quit": "Quit",
   "main_quit_working_title.one": "{{count}} bot is still working",
@@ -85,5 +85,5 @@
   "whats_new_done": "Got It",
   "whats_new_fixed": "Fixed",
   "whats_new_since": "Changes since {{from}}, the version you last opened.",
-  "whats_new_title": "What's new in Leaf Bot {{to}}"
+  "whats_new_title": "What's new in OpenRustBot {{to}}"
 }
