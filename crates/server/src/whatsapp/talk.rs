@@ -249,6 +249,33 @@ pub async fn on_event(app: &App, msg: &ServerMsg) {
     }
 }
 
+/// The most answers sent again at once when a link comes back.
+const CATCH_UP: i64 = 20;
+
+/// The bot's answers that did not go out (WhatsApp refused them, or the link was down when they were written) go now
+/// that the link is connected again, oldest first; one that fails again leaves the rest for the next time.
+pub async fn catch_up(app: &App, link: &str) -> anyhow::Result<()> {
+    let talk: Option<(String, i64)> = sqlx::query_as("SELECT chat, delivered_at FROM whatsapp_talk WHERE link = ?").bind(link).fetch_optional(&app.hub.read).await?;
+    let Some((chat, delivered_at)) = talk else { return Ok(()) };
+    let payloads: Vec<String> = sqlx::query_scalar(
+        "SELECT e.payload FROM messages m JOIN events e ON e.rev = m.rev
+         WHERE m.chat = ? AND m.author_kind = 'bot' AND m.created_at > ? ORDER BY m.created_at, m.rowid LIMIT ?",
+    )
+    .bind(&chat)
+    .bind(delivered_at)
+    .bind(CATCH_UP)
+    .fetch_all(&app.hub.read)
+    .await?;
+    for payload in payloads {
+        let Ok(ServerMsg::Message { message, .. }) = serde_json::from_str::<ServerMsg>(&payload) else { continue };
+        if matches!(message.status, MessageStatus::Unknown) {
+            continue;
+        }
+        answer(app, link, &message).await?;
+    }
+    Ok(())
+}
+
 async fn answer(app: &App, link: &str, message: &ChatMessage) -> anyhow::Result<()> {
     let row = super::row(app, link).await?.context("the link is gone")?;
     let number = row.number.context("the link has no number yet")?;

@@ -38,6 +38,8 @@ struct Fake {
     subjects: std::collections::HashMap<String, String>,
     /// The groups asked their subject, in order.
     asked: Vec<String>,
+    /// WhatsApp refuses every message sent while this is set.
+    refuse: bool,
 }
 
 #[derive(Clone, Default)]
@@ -80,6 +82,9 @@ impl Session for FakeSession {
 
     async fn send_text(&self, chat: &str, text: &str) -> anyhow::Result<String> {
         let mut f = self.0.lock().unwrap();
+        if f.refuse {
+            anyhow::bail!("not connected");
+        }
         f.sent.push((chat.to_owned(), text.to_owned()));
         Ok(format!("SENT{}", f.sent.len()))
     }
@@ -1103,6 +1108,44 @@ async fn messages_written_while_the_server_slept_are_answered_when_they_come() {
     let sent = sent_when(&fake, |s| s.iter().any(|(_, t)| t.contains("late 8"))).await;
     assert!(!sent.iter().any(|(_, t)| t.contains("faster than a person writes")), "{sent:?}");
     assert!(!sent.iter().any(|(_, t)| t.contains("written before the pick")), "{sent:?}");
+    s.shutdown().await;
+}
+
+/// A bot's answer WhatsApp would not take goes once the link is connected again, instead of being lost.
+#[tokio::test]
+async fn an_answer_whatsapp_refused_goes_when_the_link_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    connected(&s, &fake).await;
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    fake.message(to_myself("P1", &format!("/bot {}", state.bots[0].name)));
+    sent_when(&fake, |s| s.len() == 1).await;
+
+    fake.0.lock().unwrap().refuse = true;
+    fake.message(to_myself("Q1", "while it slips"));
+    // The turn runs and its answer is refused.
+    let chat: String = sqlx::query_scalar("SELECT chat FROM whatsapp_talk").fetch_one(&s.app.hub.read).await.unwrap();
+    for _ in 0..200 {
+        let answered: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE chat = ? AND author_kind = 'bot'").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+        if answered > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fake.sent().len(), 1, "{:?}", fake.sent());
+
+    fake.0.lock().unwrap().refuse = false;
+    fake.tell(Event::Disconnected);
+    fake.tell(Event::Connected);
+    let sent = sent_when(&fake, |s| s.iter().any(|(_, t)| t.contains("You wrote: while it slips"))).await;
+    // Sent once, and not again on the next reconnect.
+    fake.tell(Event::Disconnected);
+    fake.tell(Event::Connected);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fake.sent().len(), sent.len(), "{:?}", fake.sent());
     s.shutdown().await;
 }
 

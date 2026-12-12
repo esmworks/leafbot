@@ -16,6 +16,8 @@ start.
 - A message to a bot in WhatsApp's chat with oneself that WhatsApp hands over late (the computer slept) is answered
   when it was written after the bot's last answer, up to twelve hours back. A run of such messages arriving at once
   no longer pauses the talk as a flood. They were dropped as history after two minutes.
+- A bot's answer that WhatsApp would not take, or that was written while the link was down, is sent when the link
+  connects again. It was only logged and never reached the person.
 
 ## 0.25.0 — 2026-12-12
 
