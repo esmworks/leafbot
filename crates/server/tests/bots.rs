@@ -113,9 +113,11 @@ async fn bots_ask_each_other_and_answers_come_back() {
     let (failed, said) = call(&s, &key, "bot_send", json!({ "bot": "Cem", "message": "  " })).await;
     assert!(failed && said.contains("message is needed"), "{said}");
 
-    // Only a manager reads other bots' chats.
+    // Only a manager reads other bots' chats; any bot reads its own.
     let (failed, said) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora" })).await;
     assert!(failed && said.contains("Only a manager"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_chats_read", json!({ "bot": "me" })).await;
+    assert!(!failed && said.contains("Chat \""), "{said}");
     let (status, body) = s.http("PATCH", &format!("/api/bots/{}", me.id), Some(&json!({ "manager": true }).to_string()), &[]).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().manager, Some(true));

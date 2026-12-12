@@ -375,11 +375,14 @@ impl Driver {
         }
     }
 
-    /// Gives an agent that cannot open its session again the recent exchange, to tell a new session. The other
-    /// engines start their lost sessions without it.
+    /// Gives an agent whose session may be lost the recent exchange, to tell the new session it starts in its place.
+    /// Claude's lost session is renewed by the server instead, and a script has none.
     pub fn set_recap(&mut self, recap: Option<String>) {
-        if let Driver::Agent(d) = self {
-            d.set_recap(recap);
+        match self {
+            Driver::Agent(d) => d.set_recap(recap),
+            Driver::Codex(d) => d.set_recap(recap),
+            Driver::Codezal(d) => d.set_recap(recap),
+            Driver::Claude(_) | Driver::Script(_) | Driver::Unavailable(_) => {}
         }
     }
 

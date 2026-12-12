@@ -55,7 +55,7 @@ pub(crate) async fn answer_left_unanswered(app: Arc<App>) {
     let chats: Vec<String> = match sqlx::query_scalar(
         "SELECT c.id FROM chats c WHERE c.group_chat = 0 AND EXISTS (
            SELECT 1 FROM messages m WHERE m.chat = c.id AND m.author_kind = 'person' AND m.created_at >= ?
-             AND m.created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = c.id AND author_kind != 'person' AND status != 'interrupted'), 0))",
+             AND m.created_at > COALESCE((SELECT MAX(created_at) FROM messages WHERE chat = c.id AND author_kind = 'bot' AND status != 'interrupted'), 0))",
     )
     .bind(since)
     .fetch_all(&app.hub.read)

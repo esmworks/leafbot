@@ -147,6 +147,20 @@ pub async fn stop(app: &App, owner: &str, id: &str) -> anyhow::Result<bool> {
     Ok(true)
 }
 
+/// Stops the threads opened from `parent` at or after `since` that still work: the person took back what opened them,
+/// and a stopped thread reports nothing back to the chat.
+pub async fn stop_since(app: &App, parent: &str, since: i64) -> anyhow::Result<()> {
+    for thread in of_chat(app, parent).await? {
+        if thread.status == ThreadStatus::Running
+            && thread.created_at >= since
+            && let Some(chat) = thread.chat
+        {
+            app.runners.stop(&chat).await;
+        }
+    }
+    Ok(())
+}
+
 /// After a thread's turn: the thread keeps how it ended, and the chat it came from hears of it.
 pub async fn finished(app: &App, id: &str, message: Option<&protocol::ChatMessage>) {
     let (status, report) = match message {

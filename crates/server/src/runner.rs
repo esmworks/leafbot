@@ -363,6 +363,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     let mut parked: Option<Driver> = None;
     let mut fallback_row: Option<ChatRow> = None;
     let mut _fallback_key: Option<McpKey> = None;
+    // What turns the fallback answered asked and got, for the chat's own session, which saw none of it: told with
+    // the next turn it starts.
+    let mut missed: Vec<String> = Vec::new();
     let mut queue: VecDeque<(String, Origin)> = VecDeque::new();
     // The saved person's message each queued item came from, where it is one, lined up with the front of `queue`:
     // items queued without one may be missing at its end, which is filled in before an id is added or looked for.
@@ -434,7 +437,13 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             let person = matches!(from, Origin::Person) && text != CONTINUE_PROMPT;
             answering = from;
             let plain = text.clone();
-            let text = if chat.handoff { with_handoff(&app, &chat.id, person, &text).await } else { text };
+            let text = if chat.handoff {
+                with_handoff(&app, &chat.id, person, &text).await
+            } else if !missed.is_empty() {
+                format!("{}\n\n{text}", missed_note(&missed))
+            } else {
+                text
+            };
             // The account due now is not the one the agent runs on (the one it ran on rested, or has recovered): the
             // same session goes on under the other, which the CLI reads from the same folder.
             if let Some(want) = account_now(&app, &chat)
@@ -447,8 +456,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             }
             attempt = crate::turn_trouble::Attempt::new(&plain, &text, person, on.clone());
             // An agent that cannot open the chat's session again starts a new one that has to be told the chat.
-            if matches!(driver, Driver::Agent(_)) && !driver.is_open() {
-                driver.set_recap(recap(&app, &chat.id, person, HANDOFF_MESSAGES).await);
+            if matches!(driver, Driver::Agent(_) | Driver::Codex(_) | Driver::Codezal(_)) && !driver.is_open() {
+                driver.set_recap(recap(&app, &chat.id, person, &plain, HANDOFF_MESSAGES).await);
             }
             driver.set_person(person);
             // The bot's folder as the person's turn finds it, so a rewind can put its files back.
@@ -461,6 +470,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                         crate::turn_files::started(&app, &chat, &turn, looked).await;
                     }
                     running = true;
+                    missed.clear();
                     heard = tokio::time::Instant::now();
                     open_tools.clear();
                     streak = Default::default();
@@ -560,7 +570,10 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     }
                     if running {
                         // The server is stopping mid-turn: leave the turn running in the database, so the
-                        // next start marks it interrupted with what was written.
+                        // next start marks it interrupted with what was written, up to its last words.
+                        if let Err(e) = app.hub.save_live(&chat.id).await {
+                            tracing::error!(chat = chat.id, "cannot save the turn's last words: {e:#}");
+                        }
                         tracing::info!(chat = chat.id, "closed during a turn");
                     }
                     return;
@@ -702,6 +715,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat.id);
                     // The chat's own agent takes the next turn; the fallback's was for this one.
                     if let Some(own) = parked.take() {
+                        missed.push(fallback_note(&attempt.plain, message.as_ref()));
                         driver.close().await;
                         driver = own;
                         fallback_row = None;
@@ -734,6 +748,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 let started = session_saved || (parked.is_none() && driver.session_started());
                 driver.close().await;
                 if let Some(own) = parked.take() {
+                    missed.push(fallback_note(&attempt.plain, message.as_ref()));
                     driver = own;
                     fallback_row = None;
                     _fallback_key = None;
@@ -786,19 +801,38 @@ async fn failed_model(app: &App, chat: &ChatRow) -> String {
 /// How many of the chat's last messages a new session is told.
 const HANDOFF_MESSAGES: i64 = 40;
 
+/// What a turn answered by the fallback model was asked and answered, for the chat's own session.
+fn fallback_note(asked: &str, answer: Option<&protocol::ChatMessage>) -> String {
+    let said: Vec<&str> = answer
+        .map(|m| m.parts.iter().filter_map(|p| if let protocol::Part::Text { text } = p { Some(text.as_str()) } else { None }).collect())
+        .unwrap_or_default();
+    let said = if said.is_empty() { "(no answer)".to_owned() } else { crate::hub::excerpt(&said.join("\n"), 4000) };
+    format!("Asked: {}\nAnswered: {said}", crate::hub::excerpt(asked, 2000))
+}
+
+/// Tells the chat's own session what the fallback model answered while it could not.
+fn missed_note(missed: &[String]) -> String {
+    format!(
+        "While your session could not answer, another model answered in this chat; you have not seen it. What was asked and \
+         answered, oldest first:\n\n{}\n\nThe chat goes on:",
+        missed.join("\n\n")
+    )
+}
+
 /// `text` with the chat so far before it, for an agent session that started again (the chat was taken back to an
 /// earlier message, or copied from another): the new session remembers nothing of it. `person` says the newest
 /// saved message is the one being sent now, so it is not told twice.
 pub(crate) async fn with_handoff(app: &App, chat: &str, person: bool, text: &str) -> String {
-    match recap(app, chat, person, HANDOFF_MESSAGES).await {
+    match recap(app, chat, person, text, HANDOFF_MESSAGES).await {
         Some(said) => engine::handoff_text(&said, text),
         None => text.to_owned(),
     }
 }
 
 /// The chat's last `limit` messages, oldest first, for a session that remembers none of it; `None` when there are
-/// none. `person` is as for [`with_handoff`].
-async fn recap(app: &App, chat: &str, person: bool, limit: i64) -> Option<String> {
+/// none. `person` is as for [`with_handoff`]; the newest message is left out too when `sent`, what the turn is sent,
+/// holds it (another bot's message, a routine's prompt), since the turn tells it.
+async fn recap(app: &App, chat: &str, person: bool, sent: &str, limit: i64) -> Option<String> {
     let mut lines = match app.hub.handoff_lines(chat, limit + 1).await {
         Ok(lines) => lines,
         Err(e) => {
@@ -806,13 +840,26 @@ async fn recap(app: &App, chat: &str, person: bool, limit: i64) -> Option<String
             return None;
         }
     };
-    if person && lines.last().is_some_and(|(bot, _)| !bot) {
+    let told_now = |(who, words): &(crate::hub::Who, String)| {
+        (person && *who == crate::hub::Who::Person) || (*who != crate::hub::Who::Me && !words.trim().is_empty() && sent.contains(words.trim()))
+    };
+    if lines.last().is_some_and(told_now) {
         lines.pop();
     }
     if lines.len() as i64 > limit {
         lines.remove(0);
     }
-    let said: Vec<String> = lines.iter().map(|(bot, words)| format!("{}: {}", if *bot { "You" } else { "Person" }, crate::hub::excerpt(words, 2000))).collect();
+    let said: Vec<String> = lines
+        .iter()
+        .map(|(who, words)| {
+            let who = match who {
+                crate::hub::Who::Person => "Person".to_owned(),
+                crate::hub::Who::Me => "You".to_owned(),
+                crate::hub::Who::Bot(name) => format!("The bot {name}"),
+            };
+            format!("{who}: {}", crate::hub::excerpt(words, 2000))
+        })
+        .collect();
     (!said.is_empty()).then(|| said.join("\n\n"))
 }
 

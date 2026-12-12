@@ -1213,8 +1213,19 @@ async fn delete_message(State(app): State<AppState>, axum::Extension(me): axum::
     if matches!(message.author, Author::Person { .. }) && !app.runners.unqueue(&chat.id, &id).await && app.hub.running(&chat.id).await && !app.hub.answered(&chat.id, &id).await? {
         return Err(busy(Key::MessageUnanswered));
     }
-    app.hub.delete_messages(&chat.id, &[id]).await?;
+    let hashes = app.hub.delete_messages(&chat.id, &[id]).await?;
+    remove_unused_bytes(&app, hashes).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes the bytes of deleted files that no file has any more.
+async fn remove_unused_bytes(app: &crate::App, hashes: Vec<String>) -> anyhow::Result<()> {
+    for sha in hashes {
+        if !app.hub.file_bytes_used(&sha).await? {
+            crate::files::remove_bytes(app, &sha).await;
+        }
+    }
+    Ok(())
 }
 
 /// Puts one emoji on a bot's message, or takes it off.
@@ -1273,13 +1284,17 @@ async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extensio
     // written after it go on.
     let mut files = Vec::new();
     if app.runners.unqueue(&chat.id, &id).await {
-        app.hub.delete_messages(&chat.id, std::slice::from_ref(&id)).await?;
+        let hashes = app.hub.delete_messages(&chat.id, std::slice::from_ref(&id)).await?;
+        remove_unused_bytes(&app, hashes).await?;
     } else if app.hub.running(&chat.id).await {
         return Err(busy(Key::ChatBusy));
     } else {
+        // The threads its turns opened are stopped, so none comes back later with work the person took back.
+        crate::threads::stop_since(&app, &chat.id, message.created_at).await?;
         // The files the turns from it on changed go back first, while their looks are still the chat's.
         files = crate::turn_files::rewind(&app, &chat.id, message.created_at).await;
-        app.hub.rewind(&chat.id, &id).await?;
+        let hashes = app.hub.rewind(&chat.id, &id).await?;
+        remove_unused_bytes(&app, hashes).await?;
         if let Some(row) = app.hub.chat(&chat.id).await? {
             app.runners.reload(&row).await;
         }

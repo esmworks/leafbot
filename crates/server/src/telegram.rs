@@ -772,13 +772,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
         for bot in &bots {
             start_missing(&app, bot);
         }
-        let mut feed = match app.hub.subscribe(None).await {
-            Ok((_, feed)) => feed,
-            Err(e) => {
-                tracing::error!("cannot follow the hub for Telegram: {e:#}");
-                return;
-            }
-        };
+        let mut feed = app.hub.feed();
         let mut stopping = app.stopping.subscribe();
         catch_up(&app).await;
         let mut retry = tokio::time::interval(RETRY_EVERY);

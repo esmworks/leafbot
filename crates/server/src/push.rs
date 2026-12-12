@@ -473,13 +473,7 @@ fn words(parts: &[Part]) -> String {
 /// Follows the hub and tells people's phones; ends with the server.
 pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let mut feed = match app.hub.subscribe(None).await {
-            Ok((_, feed)) => feed,
-            Err(e) => {
-                tracing::error!("cannot follow the hub for notices: {e:#}");
-                return;
-            }
-        };
+        let mut feed = app.hub.feed();
         let mut stopping = app.stopping.subscribe();
         loop {
             tokio::select! {

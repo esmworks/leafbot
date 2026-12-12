@@ -662,13 +662,7 @@ pub fn spawn(app: Arc<App>) -> tokio::task::JoinHandle<()> {
                 start(&app, bot, kind);
             }
         }
-        let mut feed = match app.hub.subscribe(None).await {
-            Ok((_, feed)) => feed,
-            Err(e) => {
-                tracing::error!("cannot follow the hub for the chat apps: {e:#}");
-                return;
-            }
-        };
+        let mut feed = app.hub.feed();
         let mut stopping = app.stopping.subscribe();
         crate::chatapp_out::catch_up(&app).await;
         let mut retry = tokio::time::interval(RETRY_EVERY);

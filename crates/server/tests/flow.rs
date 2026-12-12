@@ -368,6 +368,8 @@ async fn words_waiting_behind_a_turn_when_the_server_stopped_are_answered_when_i
     s.send(&chat, "1", "slowest words cut by the restart").await;
     s.send(&chat, "2", "say \"answered after the restart\"").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
+    // A line of the server's own after the words (a retry, an account resting) does not answer them.
+    s.app.hub.add_system_message(&chat, "Trying again on another account.").await.unwrap();
     s.shutdown().await;
 
     let s = Server::start(dir.path()).await;

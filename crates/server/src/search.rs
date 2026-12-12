@@ -38,16 +38,20 @@ pub(crate) fn match_terms(query: &str) -> Option<String> {
     terms(query, "")
 }
 
-/// As [`match_terms`], each word also matching the longer words it begins, for a search typed letter by letter.
+/// As [`match_terms`], each word also matching the longer words it begins, for a search typed letter by letter. A
+/// single letter matches only itself: as the start of a word it would match nearly every message, each ranked.
 fn prefix_terms(query: &str) -> Option<String> {
     terms(query, "*")
 }
+
+/// The shortest word that also matches the longer words it begins.
+const PREFIX_MIN: usize = 2;
 
 fn terms(query: &str, after: &str) -> Option<String> {
     let terms: Vec<String> = fold(query)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
-        .map(|w| format!("\"{w}\"{after}"))
+        .map(|w| if w.chars().count() >= PREFIX_MIN { format!("\"{w}\"{after}") } else { format!("\"{w}\"") })
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))
 }

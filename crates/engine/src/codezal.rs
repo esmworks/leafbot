@@ -188,6 +188,11 @@ pub struct Codezal {
     spend: Spend,
     /// The coming or last turn is a person's, whose cache is kept alive after it ([`KEEP_WARM_MINUTES`]).
     person: bool,
+    /// The chat's session could not be resumed, so the one started in its place is told the recap with its first
+    /// turn.
+    lost: bool,
+    /// The recent exchange, given by the server before a turn for a session that may be lost.
+    recap: Option<String>,
 }
 
 impl Codezal {
@@ -207,7 +212,14 @@ impl Codezal {
             stream: Stream::default(),
             spend: Spend::default(),
             person: false,
+            lost: false,
+            recap: None,
         }
+    }
+
+    /// Gives the recent exchange, for a session started in place of a lost one.
+    pub fn set_recap(&mut self, recap: Option<String>) {
+        self.recap = recap;
     }
 
     /// Says whether the coming turn is a person's.
@@ -356,6 +368,7 @@ impl Codezal {
                     // The session is gone (its files were removed): the chat starts a new one.
                     Some(e) if resuming && e["code"].as_i64() == Some(NOT_FOUND) => {
                         tracing::info!("codezal has no session to resume; starting a new one");
+                        self.lost = true;
                         self.forget_session();
                         self.open_session();
                         return;
@@ -563,7 +576,12 @@ impl Codezal {
         };
         self.spend.prompt();
         let keep = if self.person { KEEP_WARM_MINUTES } else { 0 };
-        let id = self.request("session/prompt", prompt_params(&session, text, keep));
+        // A session started in place of a lost one has none of the chat: it is told it first.
+        let said = match (std::mem::take(&mut self.lost), self.recap.take()) {
+            (true, Some(recap)) => crate::handoff_text(&recap, text),
+            _ => text.to_owned(),
+        };
+        let id = self.request("session/prompt", prompt_params(&session, &said, keep));
         self.phase = Phase::Ready { prompt: Some(id) };
     }
 
