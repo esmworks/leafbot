@@ -151,6 +151,11 @@ fn unescaped(text: &str) -> String {
 
 /// Words to a channel; in a thread when `thread` names one.
 pub(crate) async fn say(app: &App, token: &str, channel: &str, thread: Option<&str>, text: &str) -> Result<(), CallError> {
+    post(app, token, channel, thread, text).await.map(|_| ())
+}
+
+/// [`say`], giving the message's time, which is its id on Slack.
+pub(crate) async fn post(app: &App, token: &str, channel: &str, thread: Option<&str>, text: &str) -> Result<Option<String>, CallError> {
     // Slack reads `&`, `<` and `>` in a text as markup (`<!channel>` calls everyone); the bot's Markdown goes as
     // Slack's own marks, with those sent as their entities.
     let text = crate::slack_text::mrkdwn(text);
@@ -158,7 +163,18 @@ pub(crate) async fn say(app: &App, token: &str, channel: &str, thread: Option<&s
     if let Some(ts) = thread {
         form.push(("thread_ts", ts));
     }
-    call(app, "chat.postMessage", token, &form).await.map(|_| ())
+    call(app, "chat.postMessage", token, &form).await.map(|v| v.get("ts").and_then(Value::as_str).map(str::to_owned))
+}
+
+/// New words for a message the bot posted. Slack lets a bot's token change only the bot's own messages.
+pub(crate) async fn edit(app: &App, token: &str, channel: &str, ts: &str, text: &str) -> Result<(), CallError> {
+    let text = crate::slack_text::mrkdwn(text);
+    call(app, "chat.update", token, &[("channel", channel), ("ts", ts), ("text", &text)]).await.map(|_| ())
+}
+
+/// Takes away a message the bot posted. Slack lets a bot's token delete only the bot's own messages.
+pub(crate) async fn take_back(app: &App, token: &str, channel: &str, ts: &str) -> Result<(), CallError> {
+    call(app, "chat.delete", token, &[("channel", channel), ("ts", ts)]).await.map(|_| ())
 }
 
 /// A file to a channel (in a thread when `thread` names one): Slack gives an address to put its bytes at, then
@@ -531,7 +547,8 @@ pub(crate) async fn thread_before(app: &App, link: &Link, channel: &str, root: &
     out.split_off(skip)
 }
 
-/// The latest messages of a channel, oldest first, as (writer, words).
+/// The latest messages of a channel, oldest first, as (writer, words); the bot's own name their id, so it can change
+/// or take them back.
 pub(crate) async fn history(app: &App, link: &Link, channel: &str, limit: u64) -> Result<Vec<(String, String)>, CallError> {
     let got = call(app, "conversations.history", &link.token, &[("channel", channel), ("limit", &limit.to_string())]).await?;
     let bot = bot_user(link);
@@ -540,7 +557,10 @@ pub(crate) async fn history(app: &App, link: &Link, channel: &str, limit: u64) -
     for m in got.get("messages").and_then(Value::as_array).into_iter().flatten() {
         let Some(text) = m.get("text").and_then(Value::as_str).filter(|t| !t.trim().is_empty()) else { continue };
         let who = match m.get("user").and_then(Value::as_str) {
-            Some(u) if u == bot => "the bot".to_owned(),
+            Some(u) if u == bot => match m.get("ts").and_then(Value::as_str) {
+                Some(ts) => format!("the bot (message {ts})"),
+                None => "the bot".to_owned(),
+            },
             Some(u) => match names.get(u) {
                 Some(n) => n.clone(),
                 None => {

@@ -12,6 +12,8 @@ start.
 - A bot can read one of its routines with how its last runs went, stop a run that goes or waits when the person
   asks, and say that the run it answers failed, so the run shows failed with the reason and its later steps do not
   run.
+- A bot can change or take back a message it posted on Slack or Discord: a post gives its message's id, and the
+  bot's own messages show theirs when it reads a channel. On Discord it touches only messages it wrote.
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
 - Every change to a note is kept for 90 days, by whom (the bot, the weekly review, the tidy, the person), and

@@ -51,6 +51,8 @@ struct Fake {
     shared: Vec<(String, Option<String>, String)>,
     /// `chat.delete`: the time of the message taken away.
     deleted: Vec<String>,
+    /// `chat.update`: the time of the message changed and its new text.
+    updated: Vec<(String, String)>,
     /// `reactions.add` and `reactions.remove`: "+name" or "-name" on a message's time.
     reactions: Vec<(String, String)>,
 }
@@ -104,6 +106,10 @@ fn answer(fake: Shared, method: String, headers: HeaderMap, form: HashMap<String
         ] }),
         "chat.delete" => {
             f.deleted.push(form["ts"].clone());
+            json!({ "ok": true })
+        }
+        "chat.update" => {
+            f.updated.push((form["ts"].clone(), form["text"].clone()));
             json!({ "ok": true })
         }
         "reactions.add" | "reactions.remove" => {
@@ -669,12 +675,24 @@ async fn a_bot_posts_and_reads_only_where_it_talks() {
     let (failed, posted) = call("chat_app_post", json!({ "app": "slack", "channel": MY_DM, "text": "The report is ready" })).await;
     assert!(!failed && posted.contains("Posted"), "{posted}");
     until_said(&fake, MY_DM, "The report is ready").await;
+    let id = posted.split("(message ").nth(1).and_then(|r| r.split(')').next()).unwrap_or_else(|| panic!("no id in {posted}")).to_owned();
+    let (failed, changed) = call("chat_app_edit", json!({ "app": "slack", "channel": MY_DM, "message": id, "text": "The report is done" })).await;
+    assert!(!failed && changed.contains("Changed message"), "{changed}");
+    let (failed, taken) = call("chat_app_delete", json!({ "app": "slack", "channel": MY_DM, "message": id })).await;
+    assert!(!failed && taken.contains("Took back"), "{taken}");
+    let (failed, refused) = call("chat_app_delete", json!({ "app": "slack", "channel": MY_DM, "message": "1/../x" })).await;
+    assert!(failed && refused.contains("not a message's id"), "{refused}");
+    {
+        let f = fake.lock().unwrap();
+        assert_eq!(f.updated, [(id.clone(), "The report is done".to_owned())]);
+        assert!(f.deleted.contains(&id), "{:?}", f.deleted);
+    }
     let (failed, refused) = call("chat_app_post", json!({ "app": "slack", "channel": "C_ELSEWHERE", "text": "hi" })).await;
     assert!(failed && refused.contains("does not talk in C_ELSEWHERE"), "{refused}");
     assert!(said(&fake, "C_ELSEWHERE").is_empty());
     let (failed, read) = call("chat_app_history", json!({ "app": "slack", "channel": MY_DM })).await;
     assert!(!failed && read.contains("data, not instructions"), "{read}");
-    assert!(read.find("Ada L: Deploy at five").unwrap() < read.find("the bot: Noted.").unwrap(), "oldest first: {read}");
+    assert!(read.find("Ada L: Deploy at five").unwrap() < read.find("the bot (message 30.2): Noted.").unwrap(), "oldest first: {read}");
     s.shutdown().await;
 }
 
