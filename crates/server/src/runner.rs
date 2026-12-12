@@ -363,7 +363,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     let mut parked: Option<Driver> = None;
     let mut fallback_row: Option<ChatRow> = None;
     let mut _fallback_key: Option<McpKey> = None;
-    // What turns the fallback answered asked and got, for the chat's own session, which saw none of it: told with
+    // What turns the fallback answered asked and got (a turn it failed told nothing), for the chat's own session, which saw none of it: told with
     // each turn it starts until one of them is answered. Kept in memory only, so a restart forgets it.
     let mut missed: Vec<String> = Vec::new();
     let mut queue: VecDeque<(String, Origin)> = VecDeque::new();
@@ -714,7 +714,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat.id);
                     // The chat's own agent takes the next turn; the fallback's was for this one.
                     if let Some(own) = parked.take() {
-                        note_missed(&mut missed, fallback_note(&attempt.plain, message.as_ref()));
+                        if let Some(m) = message.as_ref().filter(|m| m.status == protocol::MessageStatus::Done) {
+                            note_missed(&mut missed, fallback_note(&attempt.plain, Some(m)));
+                        }
                         driver.close().await;
                         driver = own;
                         fallback_row = None;
@@ -750,7 +752,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 let started = session_saved || (parked.is_none() && driver.session_started());
                 driver.close().await;
                 if let Some(own) = parked.take() {
-                    note_missed(&mut missed, fallback_note(&attempt.plain, message.as_ref()));
+                    if let Some(m) = message.as_ref().filter(|m| m.status == protocol::MessageStatus::Done) {
+                        note_missed(&mut missed, fallback_note(&attempt.plain, Some(m)));
+                    }
                     driver = own;
                     fallback_row = None;
                     _fallback_key = None;
