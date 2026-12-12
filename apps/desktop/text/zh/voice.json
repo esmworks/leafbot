@@ -1,4 +1,5 @@
 {
+  "voice_interrupted": "麦克风已不可用，录音已停止；已录下的部分会被使用。",
   "settings_voice_model": "语音转文字模型",
   "settings_voice_model_hint": "把你的口述转成文字，并为机器人读取语音消息。写下提供方和模型，例如 openai/gpt-4o-mini-transcribe、openai/whisper-1，或用 custom/<model> 表示任何兼容 OpenAI 的服务。录音会连同你的密钥发送给该提供方。留空为关闭。",
   "settings_voice_model_placeholder": "提供方/模型，留空为关闭",

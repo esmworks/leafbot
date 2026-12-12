@@ -36,6 +36,8 @@ struct ChatView: View {
     @State private var replying: ChatMessage?
     @State private var voice = VoiceNote()
     @State private var error: String?
+    /// Whether the list is read at its end; new words then keep it there.
+    @State private var atEnd = true
     @State private var files: [Picked] = []
     @State private var importing = false
     @State private var choosingPhotos = false
@@ -171,7 +173,7 @@ struct ChatView: View {
                                        failed: { error = $0 })
                                 .id(m.id)
                                 .background(lit == m.id ? Palette.brand.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 16))
-                                .animation(.easeInOut(duration: 0.3), value: lit)
+                                .animation(motion(.easeInOut(duration: 0.3)), value: lit)
                         }
                         if store.resumableTurn != nil, m.id == store.messages.last?.id {
                             Button("Continue") { run { try await api.continueTurn(chat: m.chat) } }
@@ -180,6 +182,10 @@ struct ChatView: View {
                     }
                     if let live = store.live {
                         PartsView(turn: live.turn, parts: live.parts, writing: true, store: store, api: api, opened: $opened, showAll: showAll)
+                    }
+                    // A card the bot waits on whose turn is older than the messages read, so it is answered here too.
+                    ForEach(store.unplacedCards(shown: Array(all.suffix(shown))), id: \.id) { card in
+                        CardView(card: card, api: api)
                     }
                     if let error {
                         Text(error).font(.system(size: 15)).foregroundStyle(Palette.destructive)
@@ -203,12 +209,37 @@ struct ChatView: View {
                 if store.jumpTo == nil { proxy.scrollTo("end", anchor: .bottom) } else { jump(proxy) }
             }
             .onChange(of: writing) {
-                if writing { withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+                if writing { withMotion { proxy.scrollTo("end", anchor: .bottom) } }
             }
-            .onChange(of: store.messages.count + store.pending.count) {
-                if store.jumpTo != nil { jump(proxy) } else if lit == nil { proxy.scrollTo("end", anchor: .bottom) }
+            // Read further up, the person keeps their place as words come; one of their own takes them to the end.
+            .onScrollGeometryChange(for: Bool.self) { g in
+                g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 120
+            } action: { _, now in
+                atEnd = now
             }
-            .onChange(of: store.live) { if lit == nil { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: store.messages.count + store.pending.count) { old, new in
+                if store.jumpTo != nil {
+                    jump(proxy)
+                } else if lit == nil, atEnd || (new > old && store.pending.count > 0) {
+                    proxy.scrollTo("end", anchor: .bottom)
+                }
+            }
+            .onChange(of: store.live) { if lit == nil, atEnd { proxy.scrollTo("end", anchor: .bottom) } }
+            .overlay(alignment: .bottomTrailing) {
+                if !atEnd {
+                    Button {
+                        withMotion { proxy.scrollTo("end", anchor: .bottom) }
+                    } label: {
+                        Glyph.chevronDown.image()
+                            .frame(width: 40, height: 40)
+                            .background(Palette.background, in: Circle())
+                            .overlay(Circle().stroke(Palette.border, lineWidth: 1))
+                    }
+                    .foregroundStyle(Palette.foreground)
+                    .padding(12)
+                    .accessibilityLabel(Text("Go to the latest message"))
+                }
+            }
             .onChange(of: store.jumpTo) { jump(proxy) }
             // A draft belongs to the chat it was written in: kept when another chat takes this one's place, and back
             // when it returns.
@@ -258,7 +289,7 @@ struct ChatView: View {
         Task {
             // The rows just added to the list need a moment to be measured before it can scroll to one.
             try? await Task.sleep(for: .milliseconds(100))
-            withAnimation { proxy.scrollTo(target, anchor: .center) }
+            withMotion { proxy.scrollTo(target, anchor: .center) }
             try? await Task.sleep(for: .seconds(2))
             if lit == target { lit = nil }
         }
@@ -541,7 +572,7 @@ struct ChatView: View {
             }
             Group {
                 if voice.recording, let started = voice.started {
-                    RecordingStrip(started: started) { voice.cancel() }
+                    RecordingStrip(started: started, stopped: voice.stopped) { voice.cancel() }
                 } else if secretQuestion != nil {
                     SecureField("Secret answer", text: $draft)
                 } else {

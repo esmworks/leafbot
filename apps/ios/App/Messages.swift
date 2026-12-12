@@ -1,5 +1,6 @@
 import Charts
 import OrbKit
+import QuickLook
 import SwiftUI
 
 struct MessageRow: View {
@@ -190,7 +191,7 @@ struct PartsView: View {
                 switch part {
                 case .text(let t):
                     if open || keep[i], !t.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Bubble { Text(LocalizedStringKey(t.text)) }
+                        Bubble { Text(shownWords(t.text)) }
                     }
                 case .tool(let t):
                     if open {
@@ -210,21 +211,7 @@ struct PartsView: View {
                             .background(Palette.muted, in: RoundedRectangle(cornerRadius: 16))
                     }
                 case .file(let f):
-                    HStack(spacing: 8) {
-                        (isVoiceNote(f.name) ? Glyph.mic : Glyph.file).image()
-                            .frame(width: 32, height: 32)
-                            .background(Palette.muted, in: RoundedRectangle(cornerRadius: 9))
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(verbatim: isVoiceNote(f.name) ? String(localized: "Voice note") : f.name).font(.system(size: 16)).lineLimit(1)
-                            Text(verbatim: ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file))
-                                .font(.system(size: 13))
-                                .foregroundStyle(Palette.mutedText)
-                        }
-                    }
-                    .foregroundStyle(Palette.foreground)
-                    .padding(5)
-                    .padding(.trailing, 8)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.border, lineWidth: 1))
+                    FileChip(file: f, api: api)
                 case .card(let c):
                     if let card = store.cards[c.id] {
                         CardView(card: card, api: api)
@@ -391,8 +378,8 @@ struct CardView: View {
     }
 
     @ViewBuilder func question(_ q: CardQuestion, alone: Bool) -> some View {
-        Text(q.question).font(.system(size: 17, weight: .semibold))
-        if let d = q.detail { Text(d).font(.system(size: 15)).foregroundStyle(Palette.mutedText) }
+        Text(shownWords(q.question)).font(.system(size: 17, weight: .semibold))
+        if let d = q.detail { Text(shownWords(d)).font(.system(size: 15)).foregroundStyle(Palette.mutedText) }
         let options = q.options ?? []
         let given = card.answer?.values?.first { $0.id == q.id }?.values ?? []
         if !options.isEmpty {
@@ -574,11 +561,66 @@ struct CardField: ViewModifier {
 func plain(_ parts: [Part]) -> String {
     parts.compactMap {
         switch $0 {
-        case .text(let t): t.text
+        case .text(let t): t.text.trimmingCharacters(in: .whitespacesAndNewlines)
         case .file(let f): isVoiceNote(f.name) ? "🎙 " + String(localized: "Voice note") : "📎 \(f.name)"
         default: nil
         }
     }.joined(separator: "\n")
+}
+
+/// A file sent in the chat. A tap fetches it and shows it with Quick Look, which can also share it or save it to Files.
+struct FileChip: View {
+    let file: PartFile
+    let api: Api
+    @State private var shown: URL?
+    @State private var fetching = false
+    @State private var failed: String?
+
+    var body: some View {
+        Button { Task { await open() } } label: {
+            HStack(spacing: 8) {
+                Group {
+                    if fetching { ProgressView().controlSize(.small) } else { (isVoiceNote(file.name) ? Glyph.mic : Glyph.file).image() }
+                }
+                .frame(width: 32, height: 32)
+                .background(Palette.muted, in: RoundedRectangle(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: isVoiceNote(file.name) ? String(localized: "Voice note") : file.name).font(.system(size: 16)).lineLimit(1)
+                    Text(verbatim: failed ?? ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file))
+                        .font(.system(size: 13))
+                        .foregroundStyle(failed == nil ? Palette.mutedText : Palette.destructive)
+                        .lineLimit(2)
+                }
+            }
+            .foregroundStyle(Palette.foreground)
+            .padding(5)
+            .padding(.trailing, 8)
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(fetching)
+        .quickLookPreview($shown)
+    }
+
+    /// Fetches the file into a folder of its own under its name, which Quick Look shows and shares it by.
+    func open() async {
+        fetching = true
+        failed = nil
+        defer { fetching = false }
+        do {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("files", isDirectory: true).appendingPathComponent(file.id, isDirectory: true)
+            let name = (file.name as NSString).lastPathComponent
+            let at = folder.appendingPathComponent(name.isEmpty || name == "." || name == ".." ? "file" : name)
+            if !FileManager.default.fileExists(atPath: at.path) {
+                let data = try await api.download(file: file.id)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try data.write(to: at, options: .atomic)
+            }
+            shown = at
+        } catch {
+            failed = error.localizedDescription
+        }
+    }
 }
 
 /// The start of another message's words, shown above the one that names it.

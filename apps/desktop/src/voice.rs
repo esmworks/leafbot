@@ -254,6 +254,11 @@ impl Host {
     /// the view should be drawn again.
     pub(crate) fn voice_poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let Some((recorder, _, _)) = &self.voice.on else { return false };
+        // A page over the chat ends the recording: words caught on, unseen, would surprise the person later.
+        if self.screen != crate::panels::Screen::Chat {
+            self.voice_finish();
+            return true;
+        }
         match recorder.state() {
             RecorderState::Failed(why) => {
                 let denied = matches!(Recorder::permission(), MicPermission::Denied | MicPermission::Restricted);
@@ -266,6 +271,7 @@ impl Host {
             // The input went away: what was caught is kept and used as if the person had stopped.
             RecorderState::Interrupted(_) => {
                 self.voice_finish();
+                self.voice_say(t!("voice_interrupted").into());
                 true
             }
             _ => {

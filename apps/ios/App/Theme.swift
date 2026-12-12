@@ -293,7 +293,7 @@ struct BotGlow: View {
             .frame(height: full ? g.size.height * 0.6 : (barBottom > 0 ? barBottom : 116))
         }
         .allowsHitTesting(false)
-        .animation(.easeInOut(duration: 0.4), value: full)
+        .animation(motion(.easeInOut(duration: 0.4)), value: full)
     }
 }
 
@@ -332,4 +332,14 @@ struct BarBlur: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .allowsHitTesting(false)
     }
+}
+
+/// The app's movement, or none with Reduce Motion on in the system's settings: changes then show at once.
+func motion(_ animation: Animation = .default) -> Animation? {
+    UIAccessibility.isReduceMotionEnabled ? nil : animation
+}
+
+/// `withAnimation` that follows Reduce Motion.
+func withMotion(_ animation: Animation = .default, _ change: () -> Void) {
+    withAnimation(motion(animation), change)
 }

@@ -1,4 +1,5 @@
 {
+  "voice_interrupted": "Das Mikrofon ist weg, daher endete die Aufnahme; das Aufgenommene wird verwendet.",
   "settings_voice_model": "Modell für Sprache zu Text",
   "settings_voice_model_hint": "Verwandelt, was du diktierst, in Text und liest Sprachnachrichten für den Bot. Schreibe einen Anbieter und ein Modell, wie openai/gpt-4o-mini-transcribe, openai/whisper-1, oder custom/<model> für jeden OpenAI-kompatiblen Dienst. Die Aufnahme wird mit deinem Schlüssel an diesen Anbieter gesendet. Leer ist aus.",
   "settings_voice_model_placeholder": "anbieter/modell, leer ist aus",

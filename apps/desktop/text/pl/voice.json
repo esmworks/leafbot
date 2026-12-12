@@ -1,4 +1,5 @@
 {
+  "voice_interrupted": "Mikrofon zniknął, więc nagrywanie się zatrzymało; użyto tego, co nagrano.",
   "settings_voice_model": "Model zamiany mowy na tekst",
   "settings_voice_model_hint": "Zamienia to, co dyktujesz, na tekst i czyta notatki głosowe dla bota. Wpisz dostawcę i model, np. openai/gpt-4o-mini-transcribe, openai/whisper-1 albo custom/<model> dla dowolnej usługi zgodnej z OpenAI. Nagranie jest wysyłane do tego dostawcy z twoim kluczem. Puste oznacza wyłączone.",
   "settings_voice_model_placeholder": "dostawca/model, puste oznacza wyłączone",

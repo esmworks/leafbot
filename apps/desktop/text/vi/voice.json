@@ -1,4 +1,5 @@
 {
+  "voice_interrupted": "Micrô không còn, nên đã dừng ghi; phần đã ghi được dùng.",
   "settings_voice_model": "Mô hình chuyển giọng nói thành văn bản",
   "settings_voice_model_hint": "Biến những gì bạn đọc cho máy ghi thành văn bản, và đọc tin nhắn thoại cho bot. Hãy viết một nhà cung cấp và một mô hình, như openai/gpt-4o-mini-transcribe, openai/whisper-1, hoặc custom/<model> cho bất kỳ dịch vụ nào tương thích OpenAI. Bản ghi âm được gửi đến nhà cung cấp đó bằng khóa của bạn. Để trống là tắt.",
   "settings_voice_model_placeholder": "nhà-cung-cấp/mô-hình, để trống là tắt",

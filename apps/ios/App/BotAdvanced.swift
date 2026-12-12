@@ -30,7 +30,7 @@ struct AdvancedSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             PageSection {
-                Button { withAnimation { open.toggle() } } label: {
+                Button { withMotion { open.toggle() } } label: {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Advanced settings").font(.system(size: 17)).foregroundStyle(Palette.foreground)

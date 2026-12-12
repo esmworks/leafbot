@@ -6,6 +6,22 @@ release, not an older one.
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Fixed
+
+- iPhone: a file in a chat opens with a tap, in Quick Look, where it can be shared or saved to Files.
+- iPhone: a bot's words show their headings, lists and code blocks, and are no longer read as the app's own texts;
+  its card questions are drawn as Markdown too.
+- iPhone: a card the bot waits on shows in the chat though its turn is older than the messages loaded or folded
+  away above them.
+- iPhone: reading further up, the chat keeps its place as words come, with a button to the latest message.
+- iPhone: a voice note that reached its longest, or lost the microphone to a call, says so and keeps what was
+  recorded.
+- iPhone: an address pasted without `https://` connects; a day of another year shows its year; the system's Reduce
+  Motion setting is followed.
+- Desktop: dictation ends when a page covers the chat, and says so when the microphone went away.
+
 ## 0.36.0 — 2026-12-12
 
 ### Fixed

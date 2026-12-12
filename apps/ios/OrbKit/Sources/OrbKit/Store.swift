@@ -184,6 +184,19 @@ public final class ChatStore {
             .map(\.element)
     }
 
+    /// The open chat's waiting cards that none of the messages shown holds: its turn is older than the messages
+    /// loaded, or folded away above them, or its part has not come. They are shown after the messages, as the bot
+    /// waits on them all the same.
+    public func unplacedCards(shown: [ChatMessage]) -> [Card] {
+        var placed = Set<String>()
+        for parts in shown.map(\.parts) + [live?.parts ?? []] {
+            for case .card(let c) in parts { placed.insert(c.id) }
+        }
+        return cards.values
+            .filter { $0.chat == chat && $0.state == .pending && !placed.contains($0.id) }
+            .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+
     /// The card that waits for an answer in the chat; what is written there answers it.
     public var waitingCard: Card? {
         cards.values.first { $0.chat == chat && $0.state == .pending }

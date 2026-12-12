@@ -196,12 +196,12 @@ struct BotRail: ViewModifier {
         bots = railBots(store, keeping: current)
         aim = nil
         guard !bots.isEmpty else { return }
-        withAnimation(.snappy) { shown = true }
+        withMotion(.snappy) { shown = true }
     }
 
     func close() {
         aim = nil
-        withAnimation(.snappy) { shown = false }
+        withMotion(.snappy) { shown = false }
     }
 
     func pick(_ bot: Bot) {
@@ -229,7 +229,7 @@ private struct RailItem: View {
                 .padding(.horizontal, 4)
         }
         .scaleEffect(aimed ? 1.14 : 1)
-        .animation(.snappy(duration: 0.18), value: aimed)
+        .animation(motion(.snappy(duration: 0.18)), value: aimed)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: bot.name))
         .accessibilityAddTraits(here ? .isSelected : [])

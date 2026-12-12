@@ -51,6 +51,17 @@ struct StoreTests {
         #expect(store.lastRev == 4)
     }
 
+    @Test func aWaitingCardNoLoadedMessageHoldsIsStillShown() throws {
+        let store = ChatStore()
+        store.select(chat: "c1")
+        let card = #"{"type":"card","rev":4,"card":{"id":"k9","chat":"c1","turn":"old","bot":"b1","spec":{"kind":"question","questions":[{"id":"q1","question":"Hangi gün?","options":[]}]},"state":"pending","createdAt":1}}"#
+        store.apply(json: Data(card.utf8))
+        #expect(store.unplacedCards(shown: store.messages).map(\.id) == ["k9"])
+        store.apply(json: Data(#"{"type":"turn.started","chat":"c1","turn":"old","bot":"b1"}"#.utf8))
+        store.apply(json: Data(card.replacingOccurrences(of: "\"rev\":4", with: "\"rev\":5").utf8))
+        #expect(store.unplacedCards(shown: store.messages).isEmpty, "shown in its turn, not twice")
+    }
+
     @Test func pendingCopyGoesWhenTheServerSavesIt() throws {
         let store = ChatStore()
         store.select(chat: "c1")

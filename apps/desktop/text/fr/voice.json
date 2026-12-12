@@ -1,4 +1,5 @@
 {
+  "voice_interrupted": "Le micro n’est plus disponible, l’enregistrement s’est arrêté ; ce qui a été capté est utilisé.",
   "settings_voice_model": "Modèle de reconnaissance vocale",
   "settings_voice_model_hint": "Transforme ce que vous dictez en texte, et lit les messages vocaux pour le bot. Écrivez un fournisseur et un modèle, comme openai/gpt-4o-mini-transcribe, openai/whisper-1, ou custom/<modèle> pour tout service compatible OpenAI. L’enregistrement est envoyé à ce fournisseur avec votre clé. Vide, c’est désactivé.",
   "settings_voice_model_placeholder": "fournisseur/modèle, vide = désactivé",

@@ -1,4 +1,5 @@
 {
+  "voice_interrupted": "Il microfono non è più disponibile, quindi la registrazione si è fermata; si usa quanto registrato.",
   "settings_voice_model": "Modello di dettatura",
   "settings_voice_model_hint": "Trasforma ciò che detti in testo e legge le note vocali per il bot. Scrivi un provider e un modello, come openai/gpt-4o-mini-transcribe, openai/whisper-1, o custom/<modello> per qualsiasi servizio compatibile con OpenAI. La registrazione viene inviata a quel provider con la tua chiave. Vuoto è disattivato.",
   "settings_voice_model_placeholder": "provider/modello, vuoto è disattivato",

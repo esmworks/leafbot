@@ -97,6 +97,11 @@ public struct Api: Sendable {
         _ = try await raw("DELETE", "/api/messages/\(id)", body: nil)
     }
 
+    /// The bytes of a file sent in a chat the person is in.
+    public func download(file id: String) async throws -> Data {
+        try await raw("GET", "/api/files/\(id)", body: nil)
+    }
+
     /// Sends a file for a later message.
     public func upload(name: String, mime: String, data: Data) async throws -> FileInfo {
         let reply = try await raw("POST", "/api/files", body: data, contentType: mime, query: [URLQueryItem(name: "name", value: name)])
