@@ -448,6 +448,12 @@ async fn call_with_pictures(app: &App, caller: &Caller, name: &str, args: Value)
         let (text, png) = crate::browser_tools::screenshot(app, caller).await?;
         return Ok((text, vec![crate::pdf_read::Picture { mime: "image/png", data: png }]));
     }
+    // The bot sees its page before the person does.
+    if name == "page_preview" {
+        guard(app, caller, name, &args).await?;
+        let (text, png) = crate::apps::preview(app, caller, &args).await?;
+        return Ok((text, vec![crate::pdf_read::Picture { mime: "image/png", data: png }]));
+    }
     if name == crate::pdf_read::NAME && crate::pdf_read::offered() {
         guard(app, caller, name, &args).await?;
         return crate::pdf_read::call(app, caller, &args).await;

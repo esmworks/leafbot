@@ -10,6 +10,7 @@
 
 mod icon;
 mod kit;
+pub(crate) mod preview;
 pub(crate) mod tell;
 pub mod tiles;
 
@@ -288,6 +289,24 @@ pub fn tools() -> Vec<Tool> {
             }),
         },
         Tool {
+            name: "page_preview",
+            description: "Look at a page you made before you show it: it opens on the server as it will for the person \
+                          (their tables, what it kept, the same rules), and you get a picture of it with its script \
+                          errors, blocked or failed requests, its height and anything wider than the window. Nothing is \
+                          shown to the person. Its scripts run for real, so a page that writes rows when it opens writes \
+                          them now too. Look after you write or change a page and fix what you see first; look at the \
+                          phone window too when the person uses the phone.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "The page's .html file in your folder." },
+                    "window": { "type": "string", "enum": ["desktop", "phone"], "description": "The window it is opened in: desktop (1100 px, the default) or phone (390 px)." },
+                    "dark": { "type": "boolean", "description": "Look at it in dark mode." }
+                },
+                "required": ["path"]
+            }),
+        },
+        Tool {
             name: "app_save",
             description: "Keep a page you made among the person's apps (Uygulamalar), as the Save button on its card does. Use \
                           it when the person asks to have the page among their apps. Saving the same file again brings the \
@@ -341,12 +360,30 @@ pub fn tools() -> Vec<Tool> {
 }
 
 pub fn is_tool(name: &str) -> bool {
-    matches!(name, "show_page" | "app_save" | "app_icon" | "apps_list" | "app_data")
+    matches!(name, "show_page" | "page_preview" | "app_save" | "app_icon" | "apps_list" | "app_data")
+}
+
+/// `page_preview`: the page as it opens for the person, pictured, with what went wrong on the way told in words.
+pub async fn preview(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<(String, Vec<u8>)> {
+    let path = args["path"].as_str().map(str::trim).filter(|v| !v.is_empty()).context("path is needed: the page's .html file")?;
+    let window = preview::Window::of(args["window"].as_str())?;
+    let dark = args["dark"].as_bool().unwrap_or(false);
+    let (rel, page) = page_file(app, caller, path).await?;
+    // Kept as `show_page` keeps it, so the look opens the address the person's app opens, with the page's tables.
+    let kept = keep(app, caller, &rel, &page, None, None, false).await?;
+    // The server is reached where its own tools reach it (`App::mcp_url`).
+    let port = app.port.get().context("The server is not listening yet.")?;
+    // Errors are told at the page's own lines, without those of the helper put in its head.
+    let offset = helper(&Map::new()).matches('\n').count() as u64;
+    let look = preview::look(app, &format!("http://127.0.0.1:{port}{}", kept.link), window, dark, offset).await?;
+    Ok((format!("Looked at {rel} as it opens for the person (nothing was shown to them).\n{}", look.told()), look.png))
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|v| !v.is_empty());
     match name {
+        // Answered with its picture through `tools::call_content`; an engine that takes words alone gets the words.
+        "page_preview" => Ok(preview(app, caller, args).await?.0),
         "show_page" => {
             let path = text("path").context("path is needed: the page's .html file")?;
             let title = clean_name(text("title"))?;
