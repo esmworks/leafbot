@@ -205,8 +205,10 @@ pub struct Settings {
     pub memory: Option<protocol::MemorySettings>,
     /// The latest changes to the person's notes, read with the Memory page.
     pub note_history: Option<protocol::NoteHistory>,
-    /// When the person's routines run in the two weeks ahead.
+    /// When the person's routines run in the days ahead.
     pub upcoming: Option<protocol::UpcomingRuns>,
+    /// How far ahead the days of the routines look, once the person picked; see `routine_days::span`.
+    pub upcoming_days: u32,
     /// The gaps the person's bots flagged, the one being answered, and its answer as written.
     pub memory_flags: Option<protocol::MemoryFlags>,
     pub flag_answering: Option<String>,
@@ -302,6 +304,8 @@ pub enum Loaded {
     PersonInviteFailed(String),
     /// Someone taken off the server, by id.
     PersonRemoved(String),
+    /// Someone's role on the server changed.
+    PersonRole(String, protocol::account::Role),
     /// The person's WhatsApp accounts.
     WhatsApp(Vec<protocol::WhatsAppStatus>),
     /// One WhatsApp account, linking or changed.
@@ -548,6 +552,7 @@ impl Host {
             Loaded::PersonInvited(person) => self.person_invited(person),
             Loaded::PersonInviteFailed(why) => self.person_invite_failed(why),
             Loaded::PersonRemoved(person) => self.person_removed(&person),
+            Loaded::PersonRole(person, role) => self.person_role_set(&person, role),
             Loaded::Memory(m) => {
                 self.services_from_memory(&m);
                 self.settings.memory = Some(m);
@@ -904,7 +909,8 @@ impl Host {
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::RoutineFeed(api.routine_feed().await?)) });
         let api = self.api.clone();
-        self.job(async move { Ok(Loaded::Upcoming(api.upcoming_runs(14).await?)) });
+        let days = crate::routine_days::span(self);
+        self.job(async move { Ok(Loaded::Upcoming(api.upcoming_runs(days).await?)) });
         self.load_access_changes(None);
     }
 

@@ -57,6 +57,7 @@
   "main_tray_more_working.one": "Ще {{count}} бот працює",
   "main_tray_more_working.other": "Ще {{count}} бота працюють",
   "main_tray_open": "Відкрити вікно",
+  "main_tray_server_log": "Показати журнал сервера",
   "main_tray_quit": "Вийти",
   "main_tray_stop": "Зупинити {{bot}}",
   "main_tray_update": "Перезапустити для оновлення до {{version}}",
