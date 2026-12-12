@@ -6,6 +6,23 @@ release, not an older one.
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Fixed
+
+- Desktop: opening a chat puts the cursor in its message box, and coming back to the window gives it back where it
+  was.
+- Desktop: Return answers yes in a box that asks; making someone an admin or a member, and disconnecting a chat app
+  or Telegram, are asked first.
+- Desktop: a message search in the finder that fails says so, with a way to try again, instead of showing nothing.
+- Desktop: a sent message shows from the server's answer, so it is not missing until the chat is read again when the
+  live feed missed it.
+- Desktop: the strip over the menu bar says when an answer given there did not go.
+- Desktop: a card's question or note written in Markdown is drawn as Markdown.
+- Desktop: the system's Reduce motion setting is followed.
+- Desktop: a bot's row shows the last words of its chats with the person, not of its routine runs; the providers in
+  the model menu are read again each time it opens; an update that could not be installed as the app quit is told at
+  the next start; an account file that cannot be read is copied aside before a new one is written.
 ## 0.35.0 — 2026-12-12
 
 ### Changed

@@ -1,4 +1,8 @@
 {
+  "settings_people_make_admin_title": "Сделать {{name}} администратором?",
+  "settings_people_make_admin_words": "{{name}} сможет управлять людьми и настройками этого сервера.",
+  "settings_people_make_member_title": "Сделать {{name}} участником?",
+  "settings_people_make_member_words": "{{name}} больше не сможет управлять людьми и настройками этого сервера.",
   "doctor_cards": "Оставшиеся вопросы",
   "doctor_cards_found": "{{count}} вопрос(ов) ждут вне идущего хода",
   "doctor_cards_ok": "Нет",

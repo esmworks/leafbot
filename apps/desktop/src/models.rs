@@ -95,10 +95,9 @@ impl Host {
         // question leaves every engine in the menu.
         let api = self.api.clone();
         self.spawn(async move { api.subscriptions().await.ok().map(|list| crate::Incoming::Panel(Loaded::Subscriptions(list))) });
-        if self.settings.providers.is_none() {
-            let api = self.api.clone();
-            self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
-        }
+        // Read again each time, as a provider added or signed in to since must show; the list kept shows meanwhile.
+        let api = self.api.clone();
+        self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         match kept {
             Some(list) => {
                 self.model_lists.insert(viewed.clone(), Some(list));

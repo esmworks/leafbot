@@ -1,4 +1,8 @@
 {
+  "settings_people_make_admin_title": "{{name}} yönetici yapılsın mı?",
+  "settings_people_make_admin_words": "{{name}} bu sunucunun kişilerini ve ayarlarını yönetebilecek.",
+  "settings_people_make_member_title": "{{name}} üye yapılsın mı?",
+  "settings_people_make_member_words": "{{name}} artık bu sunucunun kişilerini ve ayarlarını yönetemeyecek.",
   "doctor_cards": "Bekleyip kalmış sorular",
   "doctor_cards_found": "Çalışan bir tur dışında bekleyen {{count}} soru",
   "doctor_cards_ok": "Yok",

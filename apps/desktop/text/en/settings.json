@@ -1,4 +1,8 @@
 {
+  "settings_people_make_admin_title": "Make {{name}} an admin?",
+  "settings_people_make_admin_words": "{{name}} will be able to manage the people and the settings of this server.",
+  "settings_people_make_member_title": "Make {{name}} a member?",
+  "settings_people_make_member_words": "{{name}} will no longer manage the people or the settings of this server.",
   "doctor_cards": "Questions left waiting",
   "doctor_cards_found": "{{count}} question(s) waiting outside any running turn",
   "doctor_cards_ok": "None",

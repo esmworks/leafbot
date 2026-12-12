@@ -1,4 +1,6 @@
 {
+  "chatapps_disconnect_title": "Putuskan {{app}}?",
+  "chatapps_disconnect_words": "Bot berhenti menjawab di {{app}} sampai dihubungkan lagi.",
   "chatapps_code_expired": "Kode pemasangan telah kedaluwarsa; minta kode baru.",
   "chatapps_connect": "Hubungkan",
   "chatapps_connected": "{{name}} terhubung",

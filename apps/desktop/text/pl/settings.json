@@ -1,4 +1,8 @@
 {
+  "settings_people_make_admin_title": "Uczynić {{name}} administratorem?",
+  "settings_people_make_admin_words": "{{name}} będzie mógł zarządzać osobami i ustawieniami tego serwera.",
+  "settings_people_make_member_title": "Uczynić {{name}} członkiem?",
+  "settings_people_make_member_words": "{{name}} nie będzie już zarządzać osobami ani ustawieniami tego serwera.",
   "doctor_cards": "Pytania, które czekają",
   "doctor_cards_found": "{{count}} pytań czeka poza trwającą turą",
   "doctor_cards_ok": "Brak",

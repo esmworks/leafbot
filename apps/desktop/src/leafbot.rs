@@ -74,8 +74,20 @@ impl Saved {
     }
 }
 
-static SAVED: LazyLock<Mutex<Saved>> =
-    LazyLock::new(|| Mutex::new(file().and_then(|f| std::fs::read_to_string(f).ok()).map(|s| Saved::parse(&s)).unwrap_or_default()));
+static SAVED: LazyLock<Mutex<Saved>> = LazyLock::new(|| Mutex::new(file().map(|f| load(&f)).unwrap_or_default()));
+
+/// What `file` keeps. A file that is there but cannot be read as one is copied aside first: the next change writes a
+/// new one, and this computer's key in the old one, which its tickets are bound to, would be lost with it.
+fn load(file: &std::path::Path) -> Saved {
+    let Ok(text) = std::fs::read_to_string(file) else { return Saved::default() };
+    if serde_json::from_str::<Value>(&text).is_err() && !text.trim().is_empty() {
+        let aside = file.with_extension("unreadable");
+        if std::fs::copy(file, &aside).is_ok() {
+            eprintln!("openrustbot-desktop: {} could not be read; it was copied to {}", file.display(), aside.display());
+        }
+    }
+    Saved::parse(&text)
+}
 
 /// The account as kept now.
 pub(crate) fn saved() -> Saved {
@@ -414,9 +426,20 @@ mod tests {
         let saved = Saved { email: Some("ada@example.com".into()), token: Some("t".into()), device_key: Some([7; 32]) };
         assert_eq!(Saved::parse(&saved.render()), saved);
         assert_eq!(saved.signed_in(), Some("ada@example.com"));
-        let out = Saved { token: None, ..saved };
+        let out = Saved { token: None, ..saved.clone() };
         assert_eq!(Saved::parse(&out.render()).signed_in(), None, "signed out, the key kept");
         assert_eq!(Saved::parse(&out.render()).device_key, Some([7; 32]));
         assert_eq!(Saved::parse("{broken"), Saved::default());
+        let dir = std::env::temp_dir().join(format!("account-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("desktop-account");
+        std::fs::write(&f, "{broken").unwrap();
+        assert_eq!(load(&f), Saved::default());
+        assert_eq!(std::fs::read_to_string(f.with_extension("unreadable")).unwrap(), "{broken", "kept aside before it is written over");
+        std::fs::write(&f, saved.render()).unwrap();
+        std::fs::remove_file(f.with_extension("unreadable")).unwrap();
+        assert_eq!(load(&f), saved);
+        assert!(!f.with_extension("unreadable").exists(), "a file read well is not copied");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

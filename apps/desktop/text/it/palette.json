@@ -1,4 +1,6 @@
 {
+  "palette_messages_failed": "Impossibile cercare nei messaggi.",
+  "palette_messages_retry": "Riprova",
   "palette_chat_of": "Conversazione di {{bot}}",
   "palette_find_hint": "Trova un bot, una routine o una conversazione per nome, o una parola in un messaggio, oppure scrivi cosa fare: nuovo bot, tema, impostazioni.",
   "palette_find_label": "Cerca",

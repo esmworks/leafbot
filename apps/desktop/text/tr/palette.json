@@ -1,4 +1,6 @@
 {
+  "palette_messages_failed": "Mesajlarda aranamadı.",
+  "palette_messages_retry": "Tekrar dene",
   "palette_chat_of": "{{bot}} sohbeti",
   "palette_find_hint": "Bir botu, rutini ya da sohbeti adıyla, ya da bir mesajdaki kelimeyi bul; ya da ne yapılacağını yaz: yeni bot, tema, ayarlar.",
   "palette_find_label": "Ara",

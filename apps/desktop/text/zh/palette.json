@@ -1,4 +1,6 @@
 {
+  "palette_messages_failed": "无法搜索消息。",
+  "palette_messages_retry": "重试",
   "palette_chat_of": "{{bot}} 的会话",
   "palette_find_hint": "按名称查找机器人、例程或会话，或查找消息中的词语，或输入要做的事：新机器人、主题、设置。",
   "palette_find_label": "搜索",

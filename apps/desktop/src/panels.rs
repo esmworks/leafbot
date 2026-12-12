@@ -285,6 +285,8 @@ pub enum Loaded {
     Updates(crate::updates::Event),
     /// Messages found for what ⌘K was given.
     MessageHits(String, Vec<protocol::MessageHit>),
+    /// The search for these words failed.
+    MessageHitsFailed(String),
     Notes(Option<String>, protocol::Notes),
     Providers(Vec<protocol::Provider>),
     /// The named browser profiles, with the one just made, for the page to pick.
@@ -703,6 +705,10 @@ impl Host {
             }
             Loaded::Today(day) => self.today = Some(day),
             Loaded::MessageHits(query, hits) => self.message_hits_loaded(query, hits),
+            Loaded::MessageHitsFailed(query) => {
+                self.message_hits_loaded(query, Vec::new());
+                self.message_hits_failed = true;
+            }
             Loaded::Usage(report, settings) => self.usage_loaded(report, settings),
             Loaded::ServerSettings(settings) => self.server_settings_loaded(settings),
             Loaded::Spoken(id, made) => self.spoken(id, made),

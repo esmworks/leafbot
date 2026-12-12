@@ -148,6 +148,10 @@ pub(crate) enum YesFor {
     StopHere,
     /// Take someone off the server, by their id.
     RemovePerson(String),
+    /// Make a person an admin, or a member again.
+    SetPersonRole(String, protocol::account::Role),
+    DisconnectChatApp(crate::chatapps::App),
+    DisconnectTelegram,
     /// Quit and open the downloaded version of the app.
     RestartForUpdate,
     /// Restart into the update once no bot is at work.
@@ -395,7 +399,7 @@ impl Host {
         }
     }
 
-    fn yes_given(&mut self) {
+    pub(crate) fn yes_given(&mut self) {
         let Some(Ask::Yes { then, .. }) = self.asking.take() else { return };
         let api = self.api.clone();
         match then {
@@ -452,6 +456,9 @@ impl Host {
             YesFor::ForgetServer(id) => self.forget_server(&id),
             YesFor::StopHere => self.stop_here(),
             YesFor::RemovePerson(person) => self.remove_person(person),
+            YesFor::SetPersonRole(person, role) => self.set_person_role(person, role),
+            YesFor::DisconnectChatApp(app) => self.disconnect_chat_app(app),
+            YesFor::DisconnectTelegram => self.disconnect_telegram(),
             YesFor::RestartForUpdate => self.restart_for_update(),
             YesFor::RestartWhenIdle => {
                 self.updates.when_idle = true;

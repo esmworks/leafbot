@@ -1,4 +1,6 @@
 {
+  "chatapps_disconnect_title": "Desconectar {{app}}?",
+  "chatapps_disconnect_words": "O bot para de responder no {{app}} até ser conectado de novo.",
   "chatapps_code_expired": "O código de pareamento expirou; peça um novo.",
   "chatapps_connect": "Conectar",
   "chatapps_connected": "{{name}} conectado",

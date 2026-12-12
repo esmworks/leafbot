@@ -1,4 +1,6 @@
 {
+  "palette_messages_failed": "Nie udało się przeszukać wiadomości.",
+  "palette_messages_retry": "Spróbuj ponownie",
   "palette_chat_of": "Rozmowa: {{bot}}",
   "palette_find_hint": "Znajdź bota, rutynę lub rozmowę po nazwie albo słowo w wiadomości, albo wpisz, co zrobić: nowy bot, motyw, ustawienia.",
   "palette_find_label": "Szukaj",

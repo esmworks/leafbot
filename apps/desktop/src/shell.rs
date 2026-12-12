@@ -734,6 +734,8 @@ impl Host {
             .chats()
             .iter()
             .filter(|c| c.bot == bot && c.meeting.is_none() && c.thread_of.is_none() && c.group.is_none() && c.from_bot.is_none())
+            // A routine's runs are read on the routine's page; the bot's row shows what was said with the person.
+            .filter(|c| c.routine.is_none())
             .filter_map(|c| self.store.messages(&c.id).last())
             .max_by_key(|m| m.created_at)
     }

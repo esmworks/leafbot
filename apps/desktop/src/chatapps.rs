@@ -15,7 +15,7 @@ use crate::panels::{self, BotPanel, ChatAppPanel, Loaded};
 use crate::text::t;
 
 /// Which app a section is for.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum App {
     Slack,
     Discord,
@@ -287,6 +287,13 @@ pub fn section(p: &Pal, f: &BotPanel, app: App, link: Option<&ChatAppLink>) -> E
             .key(format!("{key}-actions"))
             .gap(8.0)
             .child(button(p, &format!("{key}-pair"), renew, Variant::Neutral, None, true).on_press(move |s: &mut Host| s.pair_chat_app(app)))
-            .child(button(p, &format!("{key}-disconnect"), t!("chatapps_disconnect"), Variant::Neutral, None, true).on_press(move |s: &mut Host| s.disconnect_chat_app(app))),
+            .child(button(p, &format!("{key}-disconnect"), t!("chatapps_disconnect"), Variant::Neutral, None, true).on_press(move |s: &mut Host| {
+                s.asking = Some(crate::ui::Ask::Yes {
+                    title: t!("chatapps_disconnect_title", app = app.label()),
+                    words: t!("chatapps_disconnect_words", app = app.label()),
+                    yes: t!("chatapps_disconnect"),
+                    then: crate::ui::YesFor::DisconnectChatApp(app),
+                });
+            })),
     )
 }

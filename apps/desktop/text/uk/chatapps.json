@@ -1,4 +1,6 @@
 {
+  "chatapps_disconnect_title": "Від’єднати {{app}}?",
+  "chatapps_disconnect_words": "Бот перестане відповідати в {{app}}, доки його не під’єднають знову.",
   "chatapps_code_expired": "Термін дії коду сполучення минув; отримайте новий.",
   "chatapps_connect": "Підключити",
   "chatapps_connected": "{{name}} підключено",

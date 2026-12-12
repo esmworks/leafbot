@@ -1,4 +1,6 @@
 {
+  "palette_messages_failed": "تعذّر البحث في الرسائل.",
+  "palette_messages_retry": "أعد المحاولة",
   "palette_chat_of": "محادثة {{bot}}",
   "palette_find_hint": "ابحث عن بوت أو روتين أو محادثة بالاسم، أو عن كلمة في رسالة، أو اكتب ما تريد فعله: بوت جديد، المظهر، الإعدادات.",
   "palette_find_label": "بحث",

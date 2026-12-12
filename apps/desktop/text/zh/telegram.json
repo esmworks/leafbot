@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "断开 Telegram？",
   "telegram_connect": "连接",
   "telegram_connected": "已连接 @{{name}}",
   "telegram_disconnect": "断开连接",
