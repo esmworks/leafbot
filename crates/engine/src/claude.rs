@@ -563,8 +563,8 @@ pub struct Parser {
     /// started on them. The CLI ends what it was doing with a `result` of its own before it starts on them, so a
     /// `result` while one has not started does not end the turn.
     steers: Vec<(String, bool)>,
-    text_blocks: u32,
-    separate_next: bool,
+    /// The answer's text told so far, so a whole block fills in pieces the stream left out.
+    words: crate::claude_words::Words,
     /// What this process had used per model at its last `result`. The CLI reports totals since the process
     /// started, so a turn's share is the difference.
     used: std::collections::HashMap<String, ModelUsage>,
@@ -586,8 +586,7 @@ impl Parser {
         self.named = None;
         self.retry_told = false;
         self.steers.clear();
-        self.text_blocks = 0;
-        self.separate_next = false;
+        self.words = Default::default();
     }
 
     /// Words with id `id` were sent into the running turn.
@@ -630,6 +629,9 @@ impl Parser {
                 }
                 let mut out = self.spending(v.get("message").unwrap_or(&Value::Null));
                 if top_level {
+                    if let Some(text) = crate::claude_words::answer_text(&v).and_then(|t| self.words.whole_block(t)) {
+                        out.push(Output::Event(Event::Text(text)));
+                    }
                     let titles = tool_titles(&v);
                     for (id, title) in agent_calls(&v, &titles) {
                         self.agents.insert(id, (title, 0));
@@ -731,9 +733,7 @@ impl Parser {
                     // is thinking, which is shown while it lasts.
                     Some("thinking") => vec![Output::Event(Event::Thought(String::new()))],
                     Some("text") => {
-                        // Two text blocks in a row would otherwise run together.
-                        self.separate_next = self.text_blocks > 0;
-                        self.text_blocks += 1;
+                        self.words.block_started();
                         vec![]
                     }
                     _ => vec![],
@@ -747,11 +747,7 @@ impl Parser {
             }
             "content_block_delta" if e.pointer("/delta/type").and_then(Value::as_str) == Some("text_delta") => {
                 let text = e.pointer("/delta/text").and_then(Value::as_str).unwrap_or_default();
-                if text.is_empty() {
-                    return vec![];
-                }
-                let text = if std::mem::take(&mut self.separate_next) { format!("\n\n{text}") } else { text.into() };
-                vec![Output::Event(Event::Text(text))]
+                self.words.piece(text).map(|t| Output::Event(Event::Text(t))).into_iter().collect()
             }
             _ => vec![],
         }

@@ -113,6 +113,8 @@ start.
 
 ### Fixed
 
+- A Claude answer whose last pieces the CLI left out of its stream is shown and kept whole, from the whole block the
+  CLI writes after them; it stayed short, in the chat and in what was saved.
 - A card that timed out or was stopped is no longer written in a bot's record as its owner's no.
 
 ## 0.20.1 — 2026-12-11
