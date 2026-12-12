@@ -1,6 +1,7 @@
 {
   "plan_meter_five_hour": "Okno 5-godzinne",
-  "plan_meter_label": "Plan Claude: wykorzystano {{percent}}% ({{window}})",
+  "plan_meter_label": "Plan {{plan}}: wykorzystano {{percent}}% ({{window}})",
+  "plan_meter_month": "Miesięczny",
   "plan_meter_none": "Limit osiągnięty",
   "plan_meter_resets": "Reset {{time}}",
   "plan_meter_seen": "Ostatnio słyszano {{time}}",
@@ -8,6 +9,8 @@
   "plan_meter_seven_day_opus": "Tygodniowo, Opus",
   "plan_meter_seven_day_sonnet": "Tygodniowo, Sonnet",
   "plan_meter_title": "Plan Claude",
+  "plan_meter_title_chatgpt": "Plan ChatGPT",
   "plan_meter_title_gemini": "Plan Gemini",
+  "plan_meter_title_opencode_go": "Plan OpenCode Go",
   "plan_meter_used": "Wykorzystano {{percent}}%"
 }

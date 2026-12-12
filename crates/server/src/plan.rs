@@ -1,14 +1,17 @@
-//! How much of each Claude account's usage limits is used, and of the bots' Antigravity login's, kept in memory and
-//! sent to the apps as `plan`.
+//! How much of each Claude account's usage limits is used, of the bots' Antigravity and Codex (ChatGPT) logins', and
+//! of each person's OpenCode Go key, kept in memory and sent to the apps as `plan`.
 //!
 //! Every account the Claude bots run on (the server's own sign-in, `default`, and those added beside it) has its own
 //! plan. Every Claude turn tells its account's five-hour and weekly windows as it goes; the CLI is asked, as that
 //! account, at most once every few minutes: when an app connects (the sign-in) and after a turn on the account ends.
 //! Only the CLI tells a model's own weekly window. An Antigravity turn tells nothing of its limits, so its CLI is
-//! asked the same way, under [`ANTIGRAVITY_PLAN`]. Nothing is stored: after a restart it is asked again.
+//! asked the same way, under [`ANTIGRAVITY_PLAN`]. A Codex turn tells its login's limits as they change, and the
+//! app-server is asked the same way, under [`CODEX_PLAN`]. OpenCode Go answers its own usage address with the person's
+//! key; that plan is the person's alone and is sent to them only. Nothing is stored: after a restart it is asked again.
 
 use crate::{App, EngineChoice};
-use protocol::plan::{ANTIGRAVITY_PLAN, PlanUsage, PlanWindow};
+use protocol::plan::{ANTIGRAVITY_PLAN, CODEX_PLAN, PlanUsage, PlanWindow};
+use serde_json::Value;
 use protocol::{DEFAULT_ACCOUNT, ServerMsg};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -145,6 +148,62 @@ impl Plan {
         });
     }
 
+    /// Asks Codex for the bots' login's plan on a task of its own, unless it was asked for lately, is being asked, or
+    /// Codex is not signed in on the server.
+    pub fn refresh_codex(&self, app: &App) {
+        if !app.config.codex.login_home().join("auth.json").is_file() || !self.claim(CODEX_PLAN) {
+            return;
+        }
+        let Some(app) = app.runners.app() else {
+            self.done(CODEX_PLAN, false);
+            return;
+        };
+        tokio::spawn(async move {
+            let scratch = app.config.data_dir.join("private").join(format!("plan-{}", uuid::Uuid::new_v4()));
+            let read = engine::codex_plan::usage(&app.config.codex, &scratch).await;
+            let _ = tokio::fs::remove_dir_all(&scratch).await;
+            match read {
+                Ok(windows) if windows.is_empty() => app.plan.done(CODEX_PLAN, true),
+                Ok(windows) => {
+                    app.plan.done(CODEX_PLAN, false);
+                    app.plan.take(&app, CODEX_PLAN, windows);
+                }
+                // A login of an OpenAI key has no plan, and asking again soon would say the same.
+                Err(e) => {
+                    app.plan.done(CODEX_PLAN, true);
+                    tracing::debug!("cannot ask Codex for the plan's usage: {e:#}");
+                }
+            }
+        });
+    }
+
+    /// Asks OpenCode Go for the usage of `person`'s key on a task of its own, unless it was asked for lately or is
+    /// being asked. Without a key nothing is asked.
+    pub fn refresh_opencode_go(&self, app: &App, person: &str) {
+        let account = protocol::plan::opencode_go_plan(person);
+        if !self.claim(&account) {
+            return;
+        }
+        let Some(app) = app.runners.app() else {
+            self.done(&account, false);
+            return;
+        };
+        let person = person.to_owned();
+        tokio::spawn(async move {
+            match opencode_go_usage(&app, &person).await {
+                Ok(windows) if windows.is_empty() => app.plan.done(&account, true),
+                Ok(windows) => {
+                    app.plan.done(&account, false);
+                    app.plan.take(&app, &account, windows);
+                }
+                Err(e) => {
+                    app.plan.done(&account, false);
+                    tracing::debug!("cannot ask OpenCode Go for the plan's usage: {e:#}");
+                }
+            }
+        });
+    }
+
     /// Marks `account` as being asked, unless it was asked for lately or is being asked; then `false`.
     fn claim(&self, account: &str) -> bool {
         let mut accounts = self.lock();
@@ -166,5 +225,75 @@ impl Plan {
         if quiet {
             entry.next_ask = Some(Instant::now() + ASK_QUIET);
         }
+    }
+}
+
+/// The usage of `person`'s OpenCode Go key, from the address beside its API (`…/go/openai/v1` → `…/go/v1/usage`).
+/// Empty without a key, or when the key has no Go subscription (refused with 401 or 403).
+async fn opencode_go_usage(app: &App, person: &str) -> anyhow::Result<Vec<engine::plan::PlanWindow>> {
+    use anyhow::Context;
+    let Some((sealed, base_url)) = app.hub.provider_key(person, "opencode-go").await? else { return Ok(vec![]) };
+    let api_key = app.secrets.open(&sealed, &crate::secrets::provider_bound(person, "opencode-go")).context("the OpenCode Go key cannot be read")?;
+    let (_, base, headers) = engine::codezal::endpoint(&engine::codezal::Provider { id: "opencode-go".into(), api_key, base_url });
+    let mut request = app.http.get(usage_address(&base)).timeout(std::time::Duration::from_secs(20)).header("accept", "application/json");
+    for (k, v) in &headers {
+        request = request.header(k, v);
+    }
+    // The error leaves the address out: nothing of the key is in it, but nothing else is needed.
+    let response = request.send().await.map_err(|e| anyhow::anyhow!("OpenCode Go could not be reached: {}", e.without_url()))?;
+    let status = response.status();
+    if matches!(status.as_u16(), 401 | 403) {
+        return Ok(vec![]);
+    }
+    anyhow::ensure!(status.is_success(), "OpenCode Go answered HTTP {status}");
+    Ok(from_opencode_go(&response.json().await.unwrap_or(Value::Null)))
+}
+
+/// Where OpenCode Go tells a key's usage: the API's address without its `openai` part.
+fn usage_address(base: &str) -> String {
+    let go = base.trim_end_matches('/').trim_end_matches("/v1").trim_end_matches("/openai");
+    format!("{go}/v1/usage")
+}
+
+/// The windows of OpenCode Go's answer: `usage.rolling` is the five-hour limit, then `weekly` and `monthly`, each a
+/// whole `percent` used and a `resetsAt` time.
+fn from_opencode_go(answer: &Value) -> Vec<engine::plan::PlanWindow> {
+    [("rolling", "five_hour"), ("weekly", "seven_day"), ("monthly", "month")]
+        .into_iter()
+        .filter_map(|(meter, kind)| {
+            let m = answer.pointer(&format!("/usage/{meter}"))?;
+            let used = m.get("percent")?.as_f64().filter(|p| p.is_finite())?;
+            Some(engine::plan::PlanWindow {
+                kind: kind.to_owned(),
+                label: None,
+                used: Some((used / 100.0).clamp(0.0, 1.0)),
+                resets_at: m.get("resetsAt").and_then(engine::plan::iso_ms),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn opencode_gos_usage_is_beside_its_api() {
+        assert_eq!(usage_address("https://opencode.ai/inference/go/openai/v1"), "https://opencode.ai/inference/go/v1/usage");
+        assert_eq!(usage_address("http://127.0.0.1:9/go/openai/v1/"), "http://127.0.0.1:9/go/v1/usage");
+    }
+
+    #[test]
+    fn opencode_gos_three_meters_are_the_five_hour_weekly_and_monthly_windows() {
+        let answer = json!({ "usage": {
+            "rolling": { "status": "ok", "percent": 30, "resetsAt": "2026-11-21T15:00:00.000Z" },
+            "weekly": { "status": "rate-limited", "percent": 100, "resetsAt": "2026-11-23T00:00:00.000Z" },
+            "monthly": { "status": "ok", "percent": 50 }
+        } });
+        let w = from_opencode_go(&answer);
+        assert_eq!(w.iter().map(|w| (w.kind.as_str(), w.used)).collect::<Vec<_>>(), [("five_hour", Some(0.3)), ("seven_day", Some(1.0)), ("month", Some(0.5))]);
+        assert!(w[0].resets_at.is_some() && w[2].resets_at.is_none());
+        assert!(from_opencode_go(&json!({ "type": "error" })).is_empty());
     }
 }

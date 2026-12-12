@@ -1,6 +1,7 @@
-//! How much of the plan is used, at the left of a Claude or Antigravity (Gemini) bot's chat header: a ring and the
-//! share used of the fuller of the five-hour and weekly windows, and every window with when it starts over on a press.
-//! Nothing shows until the server has heard the plan (an API key never tells one).
+//! How much of the plan is used, at the left of the chat header of a bot on Claude, Antigravity (Gemini), Codex
+//! (ChatGPT) or an OpenCode Go model: a ring and the share used of the fullest of the five-hour, weekly and monthly
+//! windows, and every window with when it starts over on a press. Nothing shows until the server has heard the plan
+//! (an API key never tells one).
 
 use crate::Host;
 use crate::text::t;
@@ -85,6 +86,7 @@ fn window_name(w: &PlanWindow) -> String {
         "seven_day" => t!("plan_meter_seven_day").into(),
         "seven_day_opus" => t!("plan_meter_seven_day_opus").into(),
         "seven_day_sonnet" => t!("plan_meter_seven_day_sonnet").into(),
+        "month" => t!("plan_meter_month").into(),
         other => other.into(),
     }
 }
@@ -94,22 +96,53 @@ fn window_name(w: &PlanWindow) -> String {
 enum Maker {
     Claude,
     Gemini,
+    ChatGpt,
+    OpenCodeGo,
+}
+
+impl Maker {
+    /// The plan's name in the header, as its maker calls it.
+    fn brand(self) -> &'static str {
+        match self {
+            Maker::Claude => "Claude",
+            Maker::Gemini => "Gemini",
+            Maker::ChatGpt => "ChatGPT",
+            Maker::OpenCodeGo => "OpenCode Go",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Maker::Claude => t!("plan_meter_title"),
+            Maker::Gemini => t!("plan_meter_title_gemini"),
+            Maker::ChatGpt => t!("plan_meter_title_chatgpt"),
+            Maker::OpenCodeGo => t!("plan_meter_title_opencode_go"),
+        }
+    }
 }
 
 fn maker(bot: &Bot) -> Option<Maker> {
     match crate::models::connection_of(bot).as_str() {
         c if c == crate::models::CLAUDE => Some(Maker::Claude),
+        c if c == crate::models::CODEX => Some(Maker::ChatGpt),
         "antigravity" => Some(Maker::Gemini),
+        "opencode-go" => Some(Maker::OpenCodeGo),
         _ => None,
     }
 }
 
-/// The plan the bot runs on, when the server has told it: on Claude its account's, on Antigravity the server's one
-/// login's. A bot on a backup account while its own rests still shows its own, used up: that is why it moved.
+/// The plan the bot runs on, when the server has told it: on Claude its account's, on Antigravity and Codex the
+/// server's one login's, on OpenCode Go its owner's key's (told only to the owner). A bot on a backup account while its
+/// own rests still shows its own, used up: that is why it moved.
 fn plan_for<'a>(s: &'a Host, bot: &Bot) -> Option<&'a PlanUsage> {
     match maker(bot)? {
         Maker::Claude => s.store.plan(bot.account.as_deref().unwrap_or(protocol::DEFAULT_ACCOUNT)),
         Maker::Gemini => s.store.plan(protocol::plan::ANTIGRAVITY_PLAN),
+        Maker::ChatGpt => s.store.plan(protocol::plan::CODEX_PLAN),
+        Maker::OpenCodeGo => {
+            let owner = bot.owner.as_deref().or_else(|| s.me.as_ref().map(|m| m.id.as_str()))?;
+            s.store.plan(&protocol::plan::opencode_go_plan(owner))
+        }
     }
 }
 
@@ -118,7 +151,7 @@ pub fn chip(s: &Host, p: &Pal, bot: &Bot) -> Option<El> {
     let now = crate::now_ms();
     let head = plan_for(s, bot)?.headline(now)?;
     let (percent, tone) = (head.percent(), head.tone(now));
-    let label = t!("plan_meter_label", percent = percent, window = window_name(head));
+    let label = t!("plan_meter_label", plan = maker(bot).map_or("", Maker::brand), percent = percent, window = window_name(head));
     let color = tone_color(tone, p.dark);
     Some(
         row()
@@ -184,10 +217,7 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
         .fill(p.layer1)
         .border(1.0, p.border)
         .shadow(8.0, 24.0, p.shadow)
-        .child(text(match maker(bot) {
-            Some(Maker::Gemini) => t!("plan_meter_title_gemini"),
-            _ => t!("plan_meter_title"),
-        }).font(style(14.0, 600.0)).color(p.text));
+        .child(text(maker(bot).map_or(t!("plan_meter_title"), Maker::title)).font(style(14.0, 600.0)).color(p.text));
     for w in plan.current(now) {
         body = body.child(window_row(p, w, now));
     }
@@ -201,6 +231,16 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bot_shows_the_plan_of_what_it_runs_on() {
+        let bot = |engine: &str, model: &str| Bot { engine: Some(engine.into()), model: Some(model.into()), ..Bot::default() };
+        assert_eq!(maker(&bot("codex", "gpt-5.5")), Some(Maker::ChatGpt));
+        assert_eq!(maker(&bot("codezal", "opencode-go/kimi-k3")), Some(Maker::OpenCodeGo));
+        assert_eq!(maker(&bot("codezal", "openrouter/moonshotai/kimi-k2")), None, "a pay-per-use key has no plan");
+        assert_eq!(maker(&bot("antigravity", "")), Some(Maker::Gemini));
+        assert_eq!(maker(&Bot::default()), Some(Maker::Claude));
+    }
 
     #[test]
     fn the_ring_draws_its_share_and_an_empty_one_only_its_track() {
