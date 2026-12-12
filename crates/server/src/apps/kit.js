@@ -14,6 +14,9 @@ return withUnit(fmt({minimumFractionDigits:d,maximumFractionDigits:d}).format(n)
 const compact=(v,o={})=>{const n=toNum(v);if(!isFinite(n)||Math.abs(n)<10000)return number(v,o);
 return withUnit(fmt({notation:'compact',maximumSignificantDigits:3}).format(n),o.unit)};
 // Only a number is written as one: text such as a date (25.11) or a code stays as it was given.
+// One count of decimals for a whole column or list, so its amounts line up: none when they reach a thousand or are
+// all whole.
+const places=(vs)=>{const ns=vs.filter((v)=>typeof v==='number'&&isFinite(v));return ns.some((v)=>Math.abs(v)>=1000)||ns.every((v)=>Number.isInteger(v))?0:2};
 const shown=(v,o={})=>typeof v==='number'&&isFinite(v)?(o.compact?compact(v,o):number(v,o)):v===null||v===undefined?'':String(v);
 const opts=(o)=>typeof o==='string'?{title:o}:o||{};
 
@@ -27,13 +30,13 @@ add(c,parts);if(o.note)c.append(el('p','lb-note',o.note));if(o.source)c.append(e
 const stat=(o={})=>{const s=el('div','lb-stat');if(o.label)s.append(el('div','lb-stat-label',o.label));
 s.append(el('div','lb-stat-value',shown(o.value,o)));if(o.sub)s.append(el('div','lb-stat-sub',o.sub));return s};
 const stats=(list)=>add(el('div','lb-stats'),(list||[]).map((s)=>stat(s)));
-const rows=(list,o={})=>{const d=el('dl','lb-rows');
+const rows=(list,o={})=>{const d=el('dl','lb-rows');const dec=o.decimals!==undefined?o.decimals:places([...(list||[]),o.total||{}].map((r)=>r.value));
 const line=(r,cls)=>{const row=el('div','lb-row'+(cls||''));const dt=el('dt','',r.label);if(r.note)dt.append(el('span','lb-row-note',r.note));
-row.append(dt,el('dd','',shown(r.value,{unit:r.unit!==undefined?r.unit:o.unit,decimals:r.decimals!==undefined?r.decimals:o.decimals,compact:o.compact})));d.append(row)};
+row.append(dt,el('dd','',shown(r.value,{unit:r.unit!==undefined?r.unit:o.unit,decimals:r.decimals!==undefined?r.decimals:dec,compact:o.compact})));d.append(row)};
 for(const r of list||[])line(r);if(o.total)line(o.total,' lb-total');return d};
 const table=(o={})=>{const cols=(o.columns||[]).map((c,i)=>Object.assign({i},typeof c==='string'?{label:c,key:c}:c));const list=o.rows||[];
 const cell=(r,c)=>Array.isArray(r)?r[c.i]:r?r[c.key!==undefined?c.key:c.label]:undefined;
-for(const c of cols)if(c.number===undefined){const vs=list.map((r)=>cell(r,c)).filter((v)=>v!==null&&v!==undefined&&v!=='');c.number=vs.length>0&&vs.every((v)=>typeof v==='number')}
+for(const c of cols){if(c.decimals===undefined)c.decimals=places(list.map((r)=>cell(r,c)));if(c.number!==undefined)continue;const vs=list.map((r)=>cell(r,c)).filter((v)=>v!==null&&v!==undefined&&v!=='');c.number=vs.length>0&&vs.every((v)=>typeof v==='number')}
 const td=(r,c)=>{const v=cell(r,c);return el('td',c.number?'lb-num':'',c.number?shown(v,{unit:c.unit,decimals:c.decimals,compact:c.compact}):v)};
 const t=el('table','lb-table');const head=el('tr');for(const c of cols)head.append(el('th',c.number?'lb-num':'',c.label));t.append(add(el('thead'),head));
 const body=el('tbody');for(const r of list){const tr=el('tr');for(const c of cols)tr.append(td(r,c));body.append(tr)}t.append(body);
