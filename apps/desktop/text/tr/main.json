@@ -31,7 +31,7 @@
   "main_no_access_key": "Erişim anahtarı bulunamadı: LEAFBOT_ACCESS_KEY ya da LEAFBOT_DATA_DIR verin.",
   "main_notice_continued": "Devamı",
   "main_notice_new_reply": "Yeni cevap",
-  "main_quit_working_body": "Leaf Bot'tan çıkarsan bu bilgisayardaki sunucu ve onlar da durur. Bitirmeleri için açık bırak.",
+  "main_quit_working_body": "OpenRustBot'tan çıkarsan bu bilgisayardaki sunucu ve onlar da durur. Bitirmeleri için açık bırak.",
   "main_quit_working_keep": "Açık Bırak",
   "main_quit_working_quit": "Çık",
   "main_quit_working_title.one": "{{count}} bot hâlâ çalışıyor",
@@ -85,5 +85,5 @@
   "whats_new_done": "Tamam",
   "whats_new_fixed": "Düzeltildi",
   "whats_new_since": "En son açtığın {{from}} sürümünden bu yana değişenler.",
-  "whats_new_title": "Leaf Bot {{to}} ile gelenler"
+  "whats_new_title": "OpenRustBot {{to}} ile gelenler"
 }

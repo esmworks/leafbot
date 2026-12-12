@@ -5,7 +5,7 @@
   "settings_voice_title": "Voz",
   "voice_dictate": "Ditar",
   "voice_failed": "A gravação falhou: {{why}}",
-  "voice_mic_denied": "O Leaf Bot não pode usar o microfone. Permita em Ajustes do Sistema > Privacidade e Segurança > Microfone e tente de novo.",
+  "voice_mic_denied": "O OpenRustBot não pode usar o microfone. Permita em Ajustes do Sistema > Privacidade e Segurança > Microfone e tente de novo.",
   "voice_note": "Mensagem de voz",
   "voice_nothing_heard": "Nenhuma palavra foi ouvida na gravação.",
   "voice_too_big": "A gravação é maior que {{mb}} MB."

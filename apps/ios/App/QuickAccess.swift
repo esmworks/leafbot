@@ -103,7 +103,7 @@ final class AppLock {
     static func prove() async -> Bool {
         let context = LAContext()
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
-        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock Leaf Bot"))) ?? false
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock OpenRustBot"))) ?? false
     }
 
     func attach(_ scene: UIWindowScene) {
@@ -188,7 +188,7 @@ struct LockSection: View {
         if let method = AppLock.method {
             PageSection(
                 title: String(localized: "Privacy"),
-                footer: String(localized: "Leaf Bot asks for \(method) each time it comes back to the screen.")
+                footer: String(localized: "OpenRustBot asks for \(method) each time it comes back to the screen.")
             ) {
                 ToggleRow(label: String(localized: "Lock with \(method)"), isOn: Binding(get: { lock.on }, set: { want in
                     // Turning it off is proven first, so someone holding the phone cannot.

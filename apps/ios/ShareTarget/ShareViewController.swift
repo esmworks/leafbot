@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Leaf Bot in the share sheet of other apps: what was shared goes to a bot's chat. With the open server's key in the
+/// OpenRustBot in the share sheet of other apps: what was shared goes to a bot's chat. With the open server's key in the
 /// app group the extension sends it itself; otherwise, or when sending fails, the share waits in the app group and the
 /// app sends it once it is open.
 final class ShareViewController: UIViewController {
@@ -96,7 +96,7 @@ final class ShareModel {
             stage = .loading
         }
         guard let directory = ShareDirectory.load(), !directory.bots.isEmpty else {
-            stage = .note(String(localized: "Open Leaf Bot and connect to a server first; its bots are then listed here."), openApp: true)
+            stage = .note(String(localized: "Open OpenRustBot and connect to a server first; its bots are then listed here."), openApp: true)
             return
         }
         self.directory = directory
@@ -113,7 +113,7 @@ final class ShareModel {
     static func prove() async -> Bool {
         let context = LAContext()
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return true }
-        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock Leaf Bot"))) ?? false
+        return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "Unlock OpenRustBot"))) ?? false
     }
 
     /// The shared words and links go to the message; pictures and files are copied into the share's folder, one at a
@@ -202,7 +202,7 @@ final class ShareModel {
             ShareQueue.remove(id)
             finish()
         } catch {
-            stage = .note(String(localized: "Could not send: \(Self.reason(error)). Leaf Bot sends it the next time it opens."), openApp: true)
+            stage = .note(String(localized: "Could not send: \(Self.reason(error)). OpenRustBot sends it the next time it opens."), openApp: true)
         }
     }
 
@@ -235,7 +235,7 @@ struct ShareView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Leaf Bot")
+                .navigationTitle("OpenRustBot")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -262,7 +262,7 @@ struct ShareView: View {
             }
         case .locked:
             VStack(spacing: 16) {
-                Text("Leaf Bot is locked.")
+                Text("OpenRustBot is locked.")
                 Button(String(localized: "Unlock")) { Task { await model.start() } }
                     .buttonStyle(.borderedProminent)
             }
@@ -270,7 +270,7 @@ struct ShareView: View {
             VStack(spacing: 16) {
                 Text(words).multilineTextAlignment(.center)
                 if openApp {
-                    Button(String(localized: "Open Leaf Bot")) { model.openApp() }
+                    Button(String(localized: "Open OpenRustBot")) { model.openApp() }
                         .buttonStyle(.borderedProminent)
                 }
             }

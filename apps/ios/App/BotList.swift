@@ -117,7 +117,7 @@ struct BotList: View {
 
     var header: some View {
         HStack(spacing: 4) {
-            Text(verbatim: "Leaf Bot")
+            Text(verbatim: "OpenRustBot")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Palette.foreground)
                 .frame(maxWidth: .infinity, alignment: .leading)

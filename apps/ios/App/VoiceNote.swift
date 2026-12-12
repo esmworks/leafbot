@@ -25,7 +25,7 @@ final class VoiceNote {
     /// still what they want once it answers.
     func start(wanted: () -> Bool) async -> String? {
         guard await AVAudioApplication.requestRecordPermission() else {
-            return String(localized: "Leaf Bot may not use the microphone. Allow it in Settings to send voice notes.")
+            return String(localized: "OpenRustBot may not use the microphone. Allow it in Settings to send voice notes.")
         }
         guard wanted(), !recording else { return nil }
         do {

@@ -22,7 +22,7 @@
   "whatsapp_error_logged_out": "WhatsApp removed this device. Link again and scan the QR code.",
   "whatsapp_error_unreachable": "WhatsApp could not be reached. Check the internet connection and try again.",
   "whatsapp_error_banned": "WhatsApp restricted this account for a while. Check the account in the WhatsApp app.",
-  "whatsapp_error_outdated": "WhatsApp no longer accepts this version of Leaf Bot. Update Leaf Bot, then link again.",
+  "whatsapp_error_outdated": "WhatsApp no longer accepts this version of OpenRustBot. Update OpenRustBot, then link again.",
   "whatsapp_error_replaced": "The account was opened in another place, so the link stopped. Link again to use it here.",
   "whatsapp_error_other": "The link stopped: {{reason}}",
   "whatsapp_account_new": "New account",

@@ -1,4 +1,4 @@
-# Leaf Bot
+# OpenRustBot
 
 ## On a server of your own
 
@@ -282,7 +282,7 @@ The iPhone app is in `apps/ios`: run `xcodegen` there and open `OrbPhone.xcodepr
 the same `leafbot://pair?...` link opened or pasted (an older `openrustbot://pair?...` one works too), and keeps its
 session in the Keychain. Typing the address and the access key is the fallback.
 
-To let other people in, link the server to a Leaf Bot account on leafbot.app. On the machine it runs on (in a
+To let other people in, link the server to an OpenRustBot account on leafbot.app. On the machine it runs on (in a
 container, `docker exec -it <container> leafbot-server login`):
 
 ```sh
@@ -320,13 +320,13 @@ server's files whoever talks to it, so share one only with people you trust with
 
 ## The account service
 
-`apps/account` is a Leaf Bot account service to run yourself: people sign in with a code sent to their email,
+`apps/account` is an OpenRustBot account service to run yourself: people sign in with a code sent to their email,
 link their servers, invite others by address and get short tickets a server checks on its own, against the keys
 the service publishes at `/.well-known/jwks.json`.
 
 ```sh
 cargo run -p leafbot-account -- --data-dir ./account-data --issuer https://account.example.com \
-  --smtp-url 'smtps://user:password@smtp.example.com:465' --mail-from 'Leaf Bot <hello@example.com>'
+  --smtp-url 'smtps://user:password@smtp.example.com:465' --mail-from 'OpenRustBot <hello@example.com>'
 ```
 
 `--mail-to-log` writes the emails to the log instead, for trying the service out; the sign-in codes are then in the
@@ -350,7 +350,7 @@ copy it out with `docker cp`, and restore it into a new volume with a one-off co
 
 ## Moving from the earlier Leaf Bot app
 
-This Leaf Bot replaces the earlier one (its Node server and Electron apps) and does not update it in place. What
+OpenRustBot replaces the earlier Leaf Bot app (its Node server and Electron apps) and does not update it in place. What
 changes for someone coming from it:
 
 - The apps: a Mac app and an iPhone app. There is no Windows or Linux desktop app, no Android app, no Chrome
@@ -393,7 +393,7 @@ Rust Foundation.
 
 ## License
 
-Leaf Bot is licensed under the PolyForm Noncommercial License 1.0.0: any noncommercial use is permitted, and
+OpenRustBot is licensed under the PolyForm Noncommercial License 1.0.0: any noncommercial use is permitted, and
 other use needs a separate commercial license. The full text is in [LICENSE](LICENSE) and the required notice in
 [NOTICE](NOTICE). Code copied from other projects keeps its own license; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

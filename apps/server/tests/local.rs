@@ -97,7 +97,7 @@ async fn a_server_started_by_hand_goes_on_when_the_app_quits() {
 
 #[tokio::test]
 async fn a_server_given_its_settings_under_their_earlier_names_takes_them() {
-    // Compose files and scripts written before the product was named Leaf Bot give OPENRUSTBOT_* settings.
+    // Compose files and scripts written before the product was named OpenRustBot give OPENRUSTBOT_* settings.
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let mut server = std::process::Command::new(BIN)

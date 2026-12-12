@@ -90,7 +90,7 @@ pub async fn start(app: &App, chat: &str, bot: &str, person: &str, language: &st
 fn prompt(bot: &str, person: &str, language: &str) -> String {
     let person = if person.trim().is_empty() { "the person".to_owned() } else { person.trim().to_owned() };
     format!(
-        "[Not written by the person: Leaf Bot starts this turn because {person} has just made you, named {bot}, with no \
+        "[Not written by the person: OpenRustBot starts this turn because {person} has just made you, named {bot}, with no \
          instructions yet. They do not see this message; do not mention it. Set yourself up now by talking with them. \
          Write in {language}, unless they write to you in another language; then write in theirs.]\n\n\
          1. Greet {person} in one or two short sentences: say you are {bot}, their new assistant, ready to learn what \

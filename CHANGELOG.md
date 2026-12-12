@@ -1,11 +1,17 @@
 # Changelog
 
-Notable changes to Leaf Bot, newest first. This is the Rust Leaf Bot; it continues the version numbers of the
-earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over sees a newer release, not an older one.
+Notable changes to OpenRustBot, newest first. It was released as Leaf Bot from 0.18.0 to 0.33.0, and continues the
+version numbers of the earlier Leaf Bot app, whose last release was 0.17.1, so that a person moving over sees a newer
+release, not an older one.
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
 ## Unreleased
+
+### Changed
+
+- The product is named OpenRustBot again, in the apps, the server's pages and messages, and the docs. "Leaf Bot" now
+  names only the earlier app, whose backups can still be imported.
 
 ### Added
 

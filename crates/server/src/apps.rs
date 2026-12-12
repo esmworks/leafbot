@@ -416,7 +416,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
                 (false, other) => other,
             };
             let elsewhere = elsewhere.map_or_else(String::new, |channel| {
-                let at = crate::access::public_url(app).map_or_else(|| " in the Leaf Bot app".to_owned(), |base| format!(" at {base}{}", kept.link));
+                let at = crate::access::public_url(app).map_or_else(|| " in the OpenRustBot app".to_owned(), |base| format!(" at {base}{}", kept.link));
                 format!(" This chat is linked to {channel}, where the card does not show: if the person writes from there, say in your reply that the page opens{at}.")
             });
             Ok(format!("Showed {rel} in the chat as {}. The person opens it from the card and can keep it among their apps.{saved}{elsewhere}", kept.name))

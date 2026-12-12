@@ -394,7 +394,7 @@
   "routine_run_body": "运行的正文是带有“inputs”列表的 JSON，每一项有“name”和“value”：{why}",
   "hook_too_long": "随调用而来的内容超过 {max} 个字符。",
   "hook_signature": "调用的签名与给例程的 webhook 设置的密钥不匹配。",
-  "routine_feed_name": "Leaf Bot 例程",
+  "routine_feed_name": "OpenRustBot 例程",
   "run_not_retried": "只有例程最近的一次运行，在它自己提示词之后的某一步失败时，才能重新接续。",
   "routine_send_to": "发送回答的频道需要一个聊天应用（slack、discord 或 teams）和频道 ID，不含空格。",
   "routine_not_sent": "无法把此回答发送到 {app}：{why}。",

@@ -394,7 +394,7 @@
   "routine_run_body": "Phần thân của một lần chạy là JSON với danh sách \"inputs\", mỗi mục gồm \"name\" và \"value\": {why}",
   "hook_too_long": "Nội dung đi kèm lệnh gọi dài hơn {max} ký tự.",
   "hook_signature": "Chữ ký của lệnh gọi không khớp với khóa đã đặt cho webhook của quy trình.",
-  "routine_feed_name": "Quy trình Leaf Bot",
+  "routine_feed_name": "Quy trình OpenRustBot",
   "run_not_retried": "Chỉ lần chạy mới nhất của quy trình mới được tiếp tục lại, khi một bước sau lời nhắc của chính nó thất bại.",
   "routine_send_to": "Kênh để gửi câu trả lời cần một ứng dụng chat (slack, discord hoặc teams) và ID của kênh, không có dấu cách.",
   "routine_not_sent": "Không gửi được câu trả lời này đến {app}: {why}.",

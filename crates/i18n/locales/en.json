@@ -395,7 +395,7 @@
   "routine_run_body": "A run's body is JSON with an \"inputs\" list, each item a \"name\" and a \"value\": {why}",
   "hook_too_long": "What came with the call is longer than {max} characters.",
   "hook_signature": "The call's signature does not match the secret the routine's webhook was given.",
-  "routine_feed_name": "Leaf Bot routines",
+  "routine_feed_name": "OpenRustBot routines",
   "run_not_retried": "Only the routine's latest run can be taken up again, when a step after its own prompt failed.",
   "routine_send_to": "A channel to send answers to needs a chat app (slack, discord or teams) and the channel's id, without spaces.",
   "routine_not_sent": "This answer could not be sent to {app}: {why}.",

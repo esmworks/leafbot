@@ -31,7 +31,7 @@
   "main_no_access_key": "Nessuna chiave di accesso trovata: imposta LEAFBOT_ACCESS_KEY o LEAFBOT_DATA_DIR.",
   "main_notice_continued": "Proseguito",
   "main_notice_new_reply": "Nuova risposta",
-  "main_quit_working_body": "Se esci da Leaf Bot, il server su questo computer si ferma e con lui i bot. Lascialo in esecuzione perché finiscano.",
+  "main_quit_working_body": "Se esci da OpenRustBot, il server su questo computer si ferma e con lui i bot. Lascialo in esecuzione perché finiscano.",
   "main_quit_working_keep": "Lascia in esecuzione",
   "main_quit_working_quit": "Esci",
   "main_quit_working_title.one": "{{count}} bot sta ancora lavorando",
@@ -85,5 +85,5 @@
   "whats_new_done": "Ho capito",
   "whats_new_fixed": "Corretto",
   "whats_new_since": "Modifiche dalla {{from}}, l’ultima versione che hai aperto.",
-  "whats_new_title": "Novità di Leaf Bot {{to}}"
+  "whats_new_title": "Novità di OpenRustBot {{to}}"
 }

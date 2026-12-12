@@ -1,4 +1,4 @@
-# Leaf Bot
+# OpenRustBot
 
 Notes for people and coding agents working on this repository.
 

@@ -30,7 +30,7 @@
   "main_no_access_key": "Kunci akses tidak ditemukan: atur LEAFBOT_ACCESS_KEY atau LEAFBOT_DATA_DIR.",
   "main_notice_continued": "Dilanjutkan",
   "main_notice_new_reply": "Balasan baru",
-  "main_quit_working_body": "Jika Anda keluar dari Leaf Bot, server di komputer ini berhenti dan mereka juga. Biarkan tetap berjalan agar mereka bisa selesai.",
+  "main_quit_working_body": "Jika Anda keluar dari OpenRustBot, server di komputer ini berhenti dan mereka juga. Biarkan tetap berjalan agar mereka bisa selesai.",
   "main_quit_working_keep": "Tetap jalankan",
   "main_quit_working_quit": "Keluar",
   "main_quit_working_title.one": "{{count}} bot masih bekerja",
@@ -84,5 +84,5 @@
   "whats_new_done": "Mengerti",
   "whats_new_fixed": "Diperbaiki",
   "whats_new_since": "Perubahan sejak {{from}}, versi yang terakhir Anda buka.",
-  "whats_new_title": "Yang baru di Leaf Bot {{to}}"
+  "whats_new_title": "Yang baru di OpenRustBot {{to}}"
 }

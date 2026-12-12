@@ -274,7 +274,7 @@ pub async fn mute(app: &App, caller: &Caller, bot: &str, until: Option<Option<i6
 /// `POST /api/push/test`: a notice to the person's phones; how many took it.
 pub async fn test(app: &App, caller: &Caller) -> Result<u32, Failure> {
     let words = Text::from(Key::PushTestBody).render(app.locale_of(&caller.person.id));
-    let sent = notify(app, &caller.person.id, PushKind::Test, None, None, "Leaf Bot", &words).await.map_err(|why| bad(Text::Raw(why)))?;
+    let sent = notify(app, &caller.person.id, PushKind::Test, None, None, "OpenRustBot", &words).await.map_err(|why| bad(Text::Raw(why)))?;
     Ok(sent)
 }
 

@@ -277,7 +277,7 @@ async fn start_sign_in(State(app): State<Arc<App>>, b: Body<StartSignIn>) -> Res
     .execute(&app.db)
     .await?;
     // The same mail whether or not the address has an account: the first sign-in makes one.
-    app.send(&address, &format!("{code} is your Leaf Bot code"), format!("Your Leaf Bot sign-in code is {code}.\n\nIt works for ten minutes. If you did not ask for it, you can ignore this email.\n")).await?;
+    app.send(&address, &format!("{code} is your OpenRustBot code"), format!("Your OpenRustBot sign-in code is {code}.\n\nIt works for ten minutes. If you did not ask for it, you can ignore this email.\n")).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -653,7 +653,7 @@ async fn invite(State(app): State<Arc<App>>, Extension(me): Extension<Me>, Path(
         &address,
         &format!("{who} invited you to {}", invite.server_name),
         format!(
-            "{who} invited you to use the Leaf Bot server {}.\n\nSign in to Leaf Bot with this address ({address}) to accept. The invite works for a week.\n",
+            "{who} invited you to use the OpenRustBot server {}.\n\nSign in to OpenRustBot with this address ({address}) to accept. The invite works for a week.\n",
             invite.server_name
         ),
     )

@@ -325,8 +325,8 @@ pub(crate) fn device_name() -> String {
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
     match computer {
-        Some(c) => format!("Leaf Bot masaüstü · {c}"),
-        None => "Leaf Bot masaüstü".into(),
+        Some(c) => format!("OpenRustBot masaüstü · {c}"),
+        None => "OpenRustBot masaüstü".into(),
     }
 }
 

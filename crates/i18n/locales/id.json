@@ -394,7 +394,7 @@
   "routine_run_body": "Body sebuah proses adalah JSON dengan daftar \"inputs\", tiap item berisi \"name\" dan \"value\": {why}",
   "hook_too_long": "Isi yang datang bersama panggilan lebih panjang dari {max} karakter.",
   "hook_signature": "Tanda tangan panggilan tidak cocok dengan secret yang diberikan ke webhook rutin.",
-  "routine_feed_name": "Rutin Leaf Bot",
+  "routine_feed_name": "Rutin OpenRustBot",
   "run_not_retried": "Hanya proses terbaru sebuah rutin yang bisa dilanjutkan lagi, saat langkah setelah prompt-nya sendiri gagal.",
   "routine_send_to": "Channel tujuan jawaban memerlukan aplikasi obrolan (slack, discord, atau teams) dan ID channel, tanpa spasi.",
   "routine_not_sent": "Jawaban ini tidak bisa dikirim ke {app}: {why}.",

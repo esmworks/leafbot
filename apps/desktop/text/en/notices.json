@@ -3,7 +3,7 @@
   "notices_level_all": "All",
   "notices_level_needs": "Needs me",
   "notices_level_off": "Off",
-  "notices_mac_bare": "This copy runs without the app bundle; Mac notifications come only in the installed Leaf Bot app.",
+  "notices_mac_bare": "This copy runs without the app bundle; Mac notifications come only in the installed OpenRustBot app.",
   "notices_mac_hint": "While the window is in the background or shows another chat, a bot's answer or question comes as a Mac notification; clicking it opens that chat.",
   "notices_mac_row": "Notifications",
   "notices_mac_title": "This Mac",

@@ -1,4 +1,4 @@
-# Leaf Bot icon
+# OpenRustBot icon
 
 - `icon.icon/` macOS Icon Composer file (desktop); `AppIcon.icon/` the same for iOS (`squares: shared`)
 - `icon.png` 512 desktop, `icon-1024.png` iOS/App Store, `logo.png` 256

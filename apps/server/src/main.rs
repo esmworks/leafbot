@@ -23,7 +23,7 @@ fn agent_bin(text: &str) -> Result<(String, PathBuf), String> {
 }
 
 #[derive(Parser)]
-#[command(version, about = "The Leaf Bot server", args_conflicts_with_subcommands = true)]
+#[command(version, about = "The OpenRustBot server", args_conflicts_with_subcommands = true)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,

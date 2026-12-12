@@ -3,7 +3,7 @@ import Security
 
 /// The scheme of links people see and share, after the product's name.
 public let linkScheme = "leafbot"
-/// Links the app writes for itself, and pairing links from before the name: the older Leaf Bot app also answers
+/// Links the app writes for itself, and pairing links from before the name: the older OpenRustBot app also answers
 /// `leafbot://`, so a link only this app must open uses this one.
 public let ownScheme = "openrustbot"
 

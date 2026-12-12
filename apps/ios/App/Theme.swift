@@ -2,7 +2,7 @@ import OrbKit
 import SwiftUI
 import UIKit
 
-/// The colours the app draws with, light and dark, so the phone looks like the other Leaf Bot apps.
+/// The colours the app draws with, light and dark, so the phone looks like the other OpenRustBot apps.
 enum Palette {
     static let background = pair(0xFAFAFA, 0x070707)
     static let foreground = pair(0x121212, 0xEEEEEE)

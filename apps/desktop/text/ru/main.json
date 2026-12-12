@@ -37,7 +37,7 @@
   "main_no_access_key": "Ключ доступа не найден: задайте LEAFBOT_ACCESS_KEY или LEAFBOT_DATA_DIR.",
   "main_notice_continued": "Продолжено",
   "main_notice_new_reply": "Новый ответ",
-  "main_quit_working_body": "Если выйти из Leaf Bot, сервер на этом компьютере остановится, а вместе с ним и они. Оставьте его работать, чтобы они закончили.",
+  "main_quit_working_body": "Если выйти из OpenRustBot, сервер на этом компьютере остановится, а вместе с ним и они. Оставьте его работать, чтобы они закончили.",
   "main_quit_working_keep": "Оставить работать",
   "main_quit_working_quit": "Выйти",
   "main_quit_working_title.few": "{{count}} бота ещё работают",
@@ -97,5 +97,5 @@
   "whats_new_done": "Понятно",
   "whats_new_fixed": "Исправлено",
   "whats_new_since": "Изменения с версии {{from}}, открытой в последний раз.",
-  "whats_new_title": "Что нового в Leaf Bot {{to}}"
+  "whats_new_title": "Что нового в OpenRustBot {{to}}"
 }

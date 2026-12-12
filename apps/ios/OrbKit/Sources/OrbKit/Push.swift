@@ -105,7 +105,7 @@ extension Api {
 }
 
 /// A chat link the app opens: `openrustbot://chat/<id>`, from a notice or a Live Activity. It keeps the app's own
-/// scheme so the older Leaf Bot app, which also answers `leafbot://`, never gets it.
+/// scheme so the older OpenRustBot app, which also answers `leafbot://`, never gets it.
 public func chatLink(_ chat: String) -> URL? {
     var parts = URLComponents()
     parts.scheme = ownScheme

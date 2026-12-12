@@ -265,354 +265,354 @@
         }
       }
     },
-    "Unlock Leaf Bot" : {
+    "Unlock OpenRustBot" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "فتح قفل Leaf Bot"
+            "value" : "فتح قفل OpenRustBot"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot entsperren"
+            "value" : "OpenRustBot entsperren"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquear Leaf Bot"
+            "value" : "Desbloquear OpenRustBot"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Déverrouiller Leaf Bot"
+            "value" : "Déverrouiller OpenRustBot"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot अनलॉक करें"
+            "value" : "OpenRustBot अनलॉक करें"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buka kunci Leaf Bot"
+            "value" : "Buka kunci OpenRustBot"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sblocca Leaf Bot"
+            "value" : "Sblocca OpenRustBot"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Odblokuj Leaf Bot"
+            "value" : "Odblokuj OpenRustBot"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desbloquear o Leaf Bot"
+            "value" : "Desbloquear o OpenRustBot"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Разблокировать Leaf Bot"
+            "value" : "Разблокировать OpenRustBot"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot'un kilidini aç"
+            "value" : "OpenRustBot'un kilidini aç"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Розблокувати Leaf Bot"
+            "value" : "Розблокувати OpenRustBot"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mở khóa Leaf Bot"
+            "value" : "Mở khóa OpenRustBot"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "解锁 Leaf Bot"
+            "value" : "解锁 OpenRustBot"
           }
         }
       }
     },
-    "Leaf Bot is locked." : {
+    "OpenRustBot is locked." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot مقفل."
+            "value" : "OpenRustBot مقفل."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot ist gesperrt."
+            "value" : "OpenRustBot ist gesperrt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot está bloqueado."
+            "value" : "OpenRustBot está bloqueado."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot est verrouillé."
+            "value" : "OpenRustBot est verrouillé."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot लॉक है।"
+            "value" : "OpenRustBot लॉक है।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot terkunci."
+            "value" : "OpenRustBot terkunci."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot è bloccato."
+            "value" : "OpenRustBot è bloccato."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot jest zablokowany."
+            "value" : "OpenRustBot jest zablokowany."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Leaf Bot está bloqueado."
+            "value" : "O OpenRustBot está bloqueado."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot заблокирован."
+            "value" : "OpenRustBot заблокирован."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot kilitli."
+            "value" : "OpenRustBot kilitli."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot заблоковано."
+            "value" : "OpenRustBot заблоковано."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot đang khóa."
+            "value" : "OpenRustBot đang khóa."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot 已锁定。"
+            "value" : "OpenRustBot 已锁定。"
           }
         }
       }
     },
-    "Open Leaf Bot" : {
+    "Open OpenRustBot" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "افتح Leaf Bot"
+            "value" : "افتح OpenRustBot"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot öffnen"
+            "value" : "OpenRustBot öffnen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir Leaf Bot"
+            "value" : "Abrir OpenRustBot"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrir Leaf Bot"
+            "value" : "Ouvrir OpenRustBot"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot खोलें"
+            "value" : "OpenRustBot खोलें"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buka Leaf Bot"
+            "value" : "Buka OpenRustBot"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apri Leaf Bot"
+            "value" : "Apri OpenRustBot"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwórz Leaf Bot"
+            "value" : "Otwórz OpenRustBot"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir o Leaf Bot"
+            "value" : "Abrir o OpenRustBot"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открыть Leaf Bot"
+            "value" : "Открыть OpenRustBot"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leaf Bot'u aç"
+            "value" : "OpenRustBot'u aç"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Відкрити Leaf Bot"
+            "value" : "Відкрити OpenRustBot"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mở Leaf Bot"
+            "value" : "Mở OpenRustBot"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开 Leaf Bot"
+            "value" : "打开 OpenRustBot"
           }
         }
       }
     },
-    "Open Leaf Bot and connect to a server first; its bots are then listed here." : {
+    "Open OpenRustBot and connect to a server first; its bots are then listed here." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "افتح Leaf Bot واتصل بخادم أولًا؛ ستظهر روبوتاته هنا بعد ذلك."
+            "value" : "افتح OpenRustBot واتصل بخادم أولًا؛ ستظهر روبوتاته هنا بعد ذلك."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffne zuerst Leaf Bot und verbinde dich mit einem Server; dann erscheinen seine Bots hier."
+            "value" : "Öffne zuerst OpenRustBot und verbinde dich mit einem Server; dann erscheinen seine Bots hier."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abre primero Leaf Bot y conéctate a un servidor; después sus bots aparecen aquí."
+            "value" : "Abre primero OpenRustBot y conéctate a un servidor; después sus bots aparecen aquí."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrez d’abord Leaf Bot et connectez-vous à un serveur ; ses bots apparaîtront ensuite ici."
+            "value" : "Ouvrez d’abord OpenRustBot et connectez-vous à un serveur ; ses bots apparaîtront ensuite ici."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "पहले Leaf Bot खोलें और किसी सर्वर से जुड़ें; फिर उसके बॉट यहाँ दिखेंगे।"
+            "value" : "पहले OpenRustBot खोलें और किसी सर्वर से जुड़ें; फिर उसके बॉट यहाँ दिखेंगे।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Buka Leaf Bot dan hubungkan ke server dulu; bot-botnya lalu tampil di sini."
+            "value" : "Buka OpenRustBot dan hubungkan ke server dulu; bot-botnya lalu tampil di sini."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apri prima Leaf Bot e collegati a un server; poi i suoi bot compaiono qui."
+            "value" : "Apri prima OpenRustBot e collegati a un server; poi i suoi bot compaiono qui."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Najpierw otwórz Leaf Bot i połącz się z serwerem; potem jego boty pojawią się tutaj."
+            "value" : "Najpierw otwórz OpenRustBot i połącz się z serwerem; potem jego boty pojawią się tutaj."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abra o Leaf Bot e conecte-se a um servidor primeiro; depois os bots dele aparecem aqui."
+            "value" : "Abra o OpenRustBot e conecte-se a um servidor primeiro; depois os bots dele aparecem aqui."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сначала откройте Leaf Bot и подключитесь к серверу; затем его боты появятся здесь."
+            "value" : "Сначала откройте OpenRustBot и подключитесь к серверу; затем его боты появятся здесь."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Önce Leaf Bot'u açıp bir sunucuya bağlan; botları sonra burada listelenir."
+            "value" : "Önce OpenRustBot'u açıp bir sunucuya bağlan; botları sonra burada listelenir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Спершу відкрийте Leaf Bot і підключіться до сервера; тоді його боти з’являться тут."
+            "value" : "Спершу відкрийте OpenRustBot і підключіться до сервера; тоді його боти з’являться тут."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hãy mở Leaf Bot và kết nối tới một máy chủ trước; sau đó các bot của nó sẽ hiện ở đây."
+            "value" : "Hãy mở OpenRustBot và kết nối tới một máy chủ trước; sau đó các bot của nó sẽ hiện ở đây."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先打开 Leaf Bot 并连接到服务器；之后它的机器人会列在这里。"
+            "value" : "请先打开 OpenRustBot 并连接到服务器；之后它的机器人会列在这里。"
           }
         }
       }
@@ -793,90 +793,90 @@
         }
       }
     },
-    "Could not send: %@. Leaf Bot sends it the next time it opens." : {
+    "Could not send: %@. OpenRustBot sends it the next time it opens." : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "تعذّر الإرسال: %@. سيرسله Leaf Bot عند فتحه في المرة القادمة."
+            "value" : "تعذّر الإرسال: %@. سيرسله OpenRustBot عند فتحه في المرة القادمة."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Senden nicht möglich: %@. Leaf Bot sendet es, wenn es das nächste Mal geöffnet wird."
+            "value" : "Senden nicht möglich: %@. OpenRustBot sendet es, wenn es das nächste Mal geöffnet wird."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo enviar: %@. Leaf Bot lo enviará la próxima vez que se abra."
+            "value" : "No se pudo enviar: %@. OpenRustBot lo enviará la próxima vez que se abra."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Envoi impossible : %@. Leaf Bot l’enverra à sa prochaine ouverture."
+            "value" : "Envoi impossible : %@. OpenRustBot l’enverra à sa prochaine ouverture."
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "भेजा नहीं जा सका: %@। Leaf Bot अगली बार खुलने पर इसे भेज देगा।"
+            "value" : "भेजा नहीं जा सका: %@। OpenRustBot अगली बार खुलने पर इसे भेज देगा।"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tidak dapat mengirim: %@. Leaf Bot mengirimnya saat dibuka lagi."
+            "value" : "Tidak dapat mengirim: %@. OpenRustBot mengirimnya saat dibuka lagi."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossibile inviare: %@. Leaf Bot lo invierà alla prossima apertura."
+            "value" : "Impossibile inviare: %@. OpenRustBot lo invierà alla prossima apertura."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nie udało się wysłać: %@. Leaf Bot wyśle to przy następnym otwarciu."
+            "value" : "Nie udało się wysłać: %@. OpenRustBot wyśle to przy następnym otwarciu."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível enviar: %@. O Leaf Bot envia na próxima vez que for aberto."
+            "value" : "Não foi possível enviar: %@. O OpenRustBot envia na próxima vez que for aberto."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не удалось отправить: %@. Leaf Bot отправит это при следующем открытии."
+            "value" : "Не удалось отправить: %@. OpenRustBot отправит это при следующем открытии."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gönderilemedi: %@. Leaf Bot bir dahaki açılışında gönderir."
+            "value" : "Gönderilemedi: %@. OpenRustBot bir dahaki açılışında gönderir."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не вдалося надіслати: %@. Leaf Bot надішле це під час наступного відкриття."
+            "value" : "Не вдалося надіслати: %@. OpenRustBot надішле це під час наступного відкриття."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Không gửi được: %@. Leaf Bot sẽ gửi vào lần mở tới."
+            "value" : "Không gửi được: %@. OpenRustBot sẽ gửi vào lần mở tới."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法发送：%@。Leaf Bot 下次打开时会发送。"
+            "value" : "无法发送：%@。OpenRustBot 下次打开时会发送。"
           }
         }
       }
@@ -1409,7 +1409,7 @@
         }
       }
     },
-    "Leaf Bot" : {
+    "OpenRustBot" : {
       "shouldTranslate" : false
     }
   },

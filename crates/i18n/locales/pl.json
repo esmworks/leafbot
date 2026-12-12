@@ -394,7 +394,7 @@
   "routine_run_body": "Treść uruchomienia to JSON z listą \"inputs\", której każdy element ma \"name\" i \"value\": {why}",
   "hook_too_long": "To, co przyszło z wywołaniem, jest dłuższe niż {max} znaków.",
   "hook_signature": "Podpis wywołania nie zgadza się z sekretem nadanym webhookowi rutyny.",
-  "routine_feed_name": "Rutyny Leaf Bot",
+  "routine_feed_name": "Rutyny OpenRustBot",
   "run_not_retried": "Wznowić można tylko ostatnie uruchomienie rutyny, gdy nie powiódł się krok po jej własnym prompcie.",
   "routine_send_to": "Kanał do wysyłania odpowiedzi wymaga komunikatora (slack, discord lub teams) i id kanału, bez spacji.",
   "routine_not_sent": "Nie udało się wysłać tej odpowiedzi do {app}: {why}.",

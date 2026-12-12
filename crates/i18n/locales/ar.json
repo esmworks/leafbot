@@ -394,7 +394,7 @@
   "routine_run_body": "متن التشغيل هو JSON فيه قائمة \"inputs\"، لكل عنصر \"name\" و\"value\": {why}",
   "hook_too_long": "ما جاء مع الاستدعاء أطول من {max} حرفًا.",
   "hook_signature": "توقيع الاستدعاء لا يطابق السر الذي أُعطي لـ webhook الروتين.",
-  "routine_feed_name": "روتينات Leaf Bot",
+  "routine_feed_name": "روتينات OpenRustBot",
   "run_not_retried": "لا يمكن استئناف إلا آخر تشغيل للروتين، عندما فشلت خطوة بعد نصّه.",
   "routine_send_to": "تحتاج القناة التي تُرسل إليها الأجوبة إلى تطبيق محادثة (slack أو discord أو teams) ومعرّف القناة، بلا فراغات.",
   "routine_not_sent": "تعذّر إرسال هذا الجواب إلى {app}: {why}.",

@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn lettre_takes_the_urls() {
-        let from = "Leaf Bot <hello@example.com>";
+        let from = "OpenRustBot <hello@example.com>";
         for url in ["smtp://u:p@smtp.example.com:587", "smtps://u:p@smtp.example.com:465", "smtp://127.0.0.1:2525"] {
             assert!(Smtp::new(url, from).is_ok(), "{url}");
         }

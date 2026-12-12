@@ -204,7 +204,7 @@ fn typing(s: &Host, p: &Pal) -> El {
     )
 }
 
-/// Whether Leaf Bot starts with the computer, what the system's list says, changed there or here; and whether the
+/// Whether OpenRustBot starts with the computer, what the system's list says, changed there or here; and whether the
 /// strip at the top of the screen shows what the bots wait for.
 fn start(s: &Host, p: &Pal) -> El {
     let on = crate::login_item::is_on();

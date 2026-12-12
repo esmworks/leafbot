@@ -47,7 +47,7 @@ fn main() {
 }
 
 /// Sets `LEAFBOT_X` from `OPENRUSTBOT_X` wherever only the earlier name is given: the settings had those names before
-/// the product was named Leaf Bot, and a compose file written then still gives them. The server does the same
+/// the product was named OpenRustBot, and a compose file written then still gives them. The server does the same
 /// (`protocol::env`); this program keeps its few dependencies and has its own copy.
 ///
 /// # Safety

@@ -394,7 +394,7 @@
   "routine_run_body": "El cuerpo de una ejecución es JSON con una lista \"inputs\", cada elemento con un \"name\" y un \"value\": {why}",
   "hook_too_long": "Lo que llegó con la llamada tiene más de {max} caracteres.",
   "hook_signature": "La firma de la llamada no coincide con el secreto que se dio al webhook de la rutina.",
-  "routine_feed_name": "Rutinas de Leaf Bot",
+  "routine_feed_name": "Rutinas de OpenRustBot",
   "run_not_retried": "Solo se puede retomar la última ejecución de la rutina, cuando falló un paso posterior a su propio prompt.",
   "routine_send_to": "Un canal al que enviar respuestas necesita una app de chat (slack, discord o teams) y el ID del canal, sin espacios.",
   "routine_not_sent": "Esta respuesta no se pudo enviar a {app}: {why}.",

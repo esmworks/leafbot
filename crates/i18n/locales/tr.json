@@ -395,7 +395,7 @@
   "routine_run_body": "Çalıştırmanın gövdesi, her biri \"name\" ve \"value\" taşıyan bir \"inputs\" listesi olan JSON olmalı: {why}",
   "hook_too_long": "Çağrıyla gelen metin {max} karakterden uzun.",
   "hook_signature": "Çağrının imzası, rutinin webhook'una verilen sırla uyuşmuyor.",
-  "routine_feed_name": "Leaf Bot rutinleri",
+  "routine_feed_name": "OpenRustBot rutinleri",
   "run_not_retried": "Yalnızca rutinin son koşusu, kendi isteminden sonraki bir adımı başarısız olduysa yeniden sürdürülebilir.",
   "routine_send_to": "Cevapların gideceği kanal için bir sohbet uygulaması (slack, discord ya da teams) ve boşluksuz kanal kimliği gerekir.",
   "routine_not_sent": "Bu cevap {app} uygulamasına gönderilemedi: {why}.",

@@ -1,4 +1,4 @@
-//! The Leaf Bot desktop app: one chat with a server, drawn by `session-view`.
+//! The OpenRustBot desktop app: one chat with a server, drawn by `session-view`.
 //!
 //! A background thread keeps the server connection (`client::connect`) and hands events to the window
 //! through `inbox`, waking it. The window applies them to a `client::ChatStore` and draws the store as a
@@ -264,7 +264,7 @@ struct Host {
     chat_chosen: bool,
     /// The chat a link that started the app named, opened once the chats have come.
     link_waiting: Option<String>,
-    /// Whether a newer Leaf Bot is out, and where its download is.
+    /// Whether a newer OpenRustBot is out, and where its download is.
     updates: updates::Updates,
     me: Option<protocol::Person>,
     connected: bool,

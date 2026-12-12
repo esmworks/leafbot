@@ -245,11 +245,11 @@ pub fn write(deck: &Deck) -> anyhow::Result<Vec<u8>> {
     parts.push(("ppt/theme/theme1.xml".to_owned(), theme(font).into_bytes()));
     parts.push((
         "docProps/core.xml".to_owned(),
-        format!(r#"{DECL}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{}</dc:title><dc:creator>Leaf Bot</dc:creator></cp:coreProperties>"#, esc(&deck.title)).into_bytes(),
+        format!(r#"{DECL}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{}</dc:title><dc:creator>OpenRustBot</dc:creator></cp:coreProperties>"#, esc(&deck.title)).into_bytes(),
     ));
     parts.push((
         "docProps/app.xml".to_owned(),
-        format!(r#"{DECL}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Leaf Bot</Application><Slides>{}</Slides></Properties>"#, deck.slides.len()).into_bytes(),
+        format!(r#"{DECL}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>OpenRustBot</Application><Slides>{}</Slides></Properties>"#, deck.slides.len()).into_bytes(),
     ));
     parts.push((
         "_rels/.rels".to_owned(),

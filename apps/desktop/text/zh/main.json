@@ -30,7 +30,7 @@
   "main_no_access_key": "未找到访问密钥：请设置 LEAFBOT_ACCESS_KEY 或 LEAFBOT_DATA_DIR。",
   "main_notice_continued": "已继续",
   "main_notice_new_reply": "新回复",
-  "main_quit_working_body": "如果你退出 Leaf Bot，这台电脑上的服务器会停止，它们也会停止。保持运行可让它们完成。",
+  "main_quit_working_body": "如果你退出 OpenRustBot，这台电脑上的服务器会停止，它们也会停止。保持运行可让它们完成。",
   "main_quit_working_keep": "保持运行",
   "main_quit_working_quit": "退出",
   "main_quit_working_title.one": "{{count}} 个机器人仍在工作",
@@ -84,5 +84,5 @@
   "whats_new_done": "知道了",
   "whats_new_fixed": "修复",
   "whats_new_since": "自你上次打开的 {{from}} 以来的变化。",
-  "whats_new_title": "Leaf Bot {{to}} 的新内容"
+  "whats_new_title": "OpenRustBot {{to}} 的新内容"
 }

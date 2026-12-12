@@ -1,6 +1,6 @@
 [package]
 name = "leafbot-computer"
-description = "The bots' computers on a server without Docker: one bubblewrap sandbox per bot, driven by the docker commands the Leaf Bot server already gives."
+description = "The bots' computers on a server without Docker: one bubblewrap sandbox per bot, driven by the docker commands the OpenRustBot server already gives."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

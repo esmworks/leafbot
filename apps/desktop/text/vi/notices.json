@@ -3,7 +3,7 @@
   "notices_level_all": "Tất cả",
   "notices_level_needs": "Cần tôi",
   "notices_level_off": "Tắt",
-  "notices_mac_bare": "Bản này chạy không có gói ứng dụng; thông báo của Mac chỉ đến trong ứng dụng Leaf Bot đã cài.",
+  "notices_mac_bare": "Bản này chạy không có gói ứng dụng; thông báo của Mac chỉ đến trong ứng dụng OpenRustBot đã cài.",
   "notices_mac_hint": "Khi cửa sổ ở phía sau hoặc đang mở cuộc trò chuyện khác, câu trả lời hay câu hỏi của bot đến dưới dạng thông báo của Mac; bấm vào sẽ mở cuộc trò chuyện đó.",
   "notices_mac_row": "Thông báo",
   "notices_mac_title": "Máy Mac này",

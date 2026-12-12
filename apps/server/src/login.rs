@@ -83,9 +83,9 @@ pub(crate) async fn login(data_dir: &Path, server: &str, account_url: &str, emai
     let _ = account.sign_out().await;
     let status = linked?;
     if account_url == relay::account::DEFAULT_ACCOUNT {
-        println!("Leaf Bot is connected to {email}'s account as \"{name}\"; it shows at https://leafbot.app/account.");
+        println!("OpenRustBot is connected to {email}'s account as \"{name}\"; it shows at https://leafbot.app/account.");
     } else {
-        println!("Leaf Bot is connected to {email}'s account at {account_url} as \"{name}\".");
+        println!("OpenRustBot is connected to {email}'s account at {account_url} as \"{name}\".");
     }
     print_linked(&status);
     Ok(())
@@ -98,7 +98,7 @@ fn default_name() -> String {
         .ok()
         .and_then(|u| u.split("://").nth(1).map(|rest| rest.split(['/', ':']).next().unwrap_or_default().to_owned()))
         .filter(|h| !h.is_empty())
-        .unwrap_or_else(|| "Leaf Bot".to_owned())
+        .unwrap_or_else(|| "OpenRustBot".to_owned())
 }
 
 /// Reads one line from the terminal after showing `prompt`.
@@ -153,6 +153,6 @@ mod tests {
         unsafe { std::env::set_var("LEAFBOT_PUBLIC_URL", "https://bots.example.com:8443/x") };
         assert_eq!(default_name(), "bots.example.com");
         unsafe { std::env::remove_var("LEAFBOT_PUBLIC_URL") };
-        assert_eq!(default_name(), "Leaf Bot");
+        assert_eq!(default_name(), "OpenRustBot");
     }
 }

@@ -277,7 +277,7 @@ impl Codex {
             self.deadline = Some((Instant::now() + SETUP_TIMEOUT, Deadline::Setup));
             let id = self.request(
                 "initialize",
-                json!({ "clientInfo": { "name": "openrustbot", "title": "Leaf Bot", "version": env!("CARGO_PKG_VERSION") }, "capabilities": { "experimentalApi": false } }),
+                json!({ "clientInfo": { "name": "openrustbot", "title": "OpenRustBot", "version": env!("CARGO_PKG_VERSION") }, "capabilities": { "experimentalApi": false } }),
             );
             self.phase = Phase::Initialize(id);
             self.waiting = Some(text.to_owned());

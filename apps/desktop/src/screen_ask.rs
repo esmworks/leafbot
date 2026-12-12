@@ -107,7 +107,7 @@ fn with_handle(f: impl FnOnce(&OverlayHandle<Ask>)) {
 /// the menu bar icon's row still starts it.
 pub fn install(mut app: rune::App<Host>) -> rune::App<Host> {
     screen_pick::install(&mut app);
-    let spec = OverlaySpec::new("Leaf Bot", (W, H), view).options(OverlayOptions {
+    let spec = OverlaySpec::new("OpenRustBot", (W, H), view).options(OverlayOptions {
         placement: Some(OverlayPlacement::Rect { x: 0.0, y: 0.0, width: W, height: H }),
         display: DisplayTarget::Primary,
         level: OverlayLevel::AboveOverlays,

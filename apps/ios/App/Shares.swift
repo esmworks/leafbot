@@ -1,7 +1,7 @@
 import OrbKit
 import SwiftUI
 
-/// The app's side of sharing to Leaf Bot from another app: it tells the share extension which bots the open server
+/// The app's side of sharing to OpenRustBot from another app: it tells the share extension which bots the open server
 /// has, and sends the shares the extension could not send itself.
 @MainActor
 enum Shares {

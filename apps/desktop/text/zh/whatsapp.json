@@ -23,7 +23,7 @@
   "whatsapp_error_expired": "二维码未及时扫描。请重新关联以获取新代码。",
   "whatsapp_error_logged_out": "WhatsApp 已移除此设备。请重新关联并扫描二维码。",
   "whatsapp_error_other": "连接已停止：{{reason}}",
-  "whatsapp_error_outdated": "WhatsApp 不再接受此版本的 Leaf Bot。请更新 Leaf Bot 后重新关联。",
+  "whatsapp_error_outdated": "WhatsApp 不再接受此版本的 OpenRustBot。请更新 OpenRustBot 后重新关联。",
   "whatsapp_error_replaced": "该账号已在别处打开，因此连接已停止。请重新关联以在此使用。",
   "whatsapp_error_unreachable": "无法连接 WhatsApp。请检查网络后重试。",
   "whatsapp_group": "群组",
