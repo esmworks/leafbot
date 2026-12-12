@@ -52,6 +52,16 @@ start.
   The Slack app needs the `reaction_added` event and the `reactions:read` permission, now in its setup text.
 - A routine can run for each message in a Microsoft Teams channel the bot's Teams app reads, with a filter on who
   wrote it and what it says.
+- A manager bot lists, makes, changes, runs and deletes the routines of the person's other bots itself, naming the bot,
+  instead of asking that bot to; each change leaves its line in the manager's chat. Other bots keep to their own, and
+  another manager's routines stay the person's. It reads and stops their runs the same way.
+
+### Changed
+
+- Every bot changes its own name, description, color, engine, model and effort, and takes a catalog skill, when the
+  person asks it, without a card; a manager changes the other bots the same way. Only new instructions still ask on a
+  card. In a turn a routine, a task or another bot started, a change of what a bot runs on, or a skill given or taken
+  away, still waits for a card.
 
 ## 0.21.0 — 2026-12-12
 

@@ -301,6 +301,67 @@ async fn a_bot_changes_and_runs_its_routine_from_the_chat_and_the_run_comes_afte
     s.shutdown().await;
 }
 
+#[tokio::test]
+async fn a_manager_fixes_another_bots_routines_itself_and_no_other_bot_may() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let me = row.bot.clone();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: me.id.clone(), person: row.owner.clone() });
+    let pasa = new_bot(&s, "Paşa").await;
+    let senkron = json!({ "name": "Senkron", "prompt": "DEVAM", "schedule": { "type": "daily", "time": "08:00" }, "timezone": "Europe/Istanbul" });
+    let (status, body) = s.http("POST", &format!("/api/bots/{}/routines", pasa.id), Some(&senkron.to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let id = serde_json::from_str::<Routine>(&body).unwrap().id;
+
+    // A bot that is not a manager keeps to its own.
+    let (failed, said) = mcp_call(&s, &key, "routines_list", json!({ "bot": "Paşa" })).await;
+    assert!(failed && said.contains("Only a manager"), "{said}");
+    let (failed, said) = mcp_call(&s, &key, "routine_update", json!({ "id": id, "enabled": false })).await;
+    assert!(failed && said.contains("You have no routine"), "{said}");
+    // Naming itself is its own routines.
+    assert_eq!(mcp_call(&s, &key, "routines_list", json!({ "bot": me.name })).await.1, "You have no routines.");
+
+    // A manager lists, fixes, makes, runs and deletes them, with no card to wait for.
+    s.app.hub.update_bot(&me.id, &protocol::UpdateBot { manager: Some(true), ..Default::default() }).await.unwrap();
+    let (failed, list) = mcp_call(&s, &key, "routines_list", json!({ "bot": "paşa" })).await;
+    assert!(!failed && list.contains(&format!("Senkron (id {id})")), "{list}");
+    let (failed, said) = mcp_call(&s, &key, "routine_update", json!({ "bot": "Paşa", "id": id, "prompt": "Siparişleri eşitle." })).await;
+    assert!(!failed && said.starts_with("Changed the routine Senkron"), "{said}");
+    assert_eq!(routine(&s, &id).await.prompt, "Siparişleri eşitle.");
+    assert_eq!(routine(&s, &id).await.bot, pasa.id);
+    assert!(chat_texts(&s, &chat).await.iter().any(|t| t == "Routine changed: Senkron (Paşa)"));
+    let (failed, said) = mcp_call(&s, &key, "routine_create", json!({ "bot": "Paşa", "name": "Rapor", "prompt": "Raporu yaz.", "schedule": { "type": "manual" } })).await;
+    assert!(!failed && said.contains("Rapor for Paşa") && said.contains("Europe/Istanbul"), "{said}");
+    let (failed, list) = mcp_call(&s, &key, "routines_list", json!({ "bot": pasa.id })).await;
+    assert!(!failed && list.contains("Rapor (id"), "{list}");
+    // The manager's own routines stay apart.
+    assert_eq!(mcp_call(&s, &key, "routines_list", json!({})).await.1, "You have no routines.");
+    let (failed, said) = mcp_call(&s, &key, "routine_delete", json!({ "bot": "Paşa", "id": id })).await;
+    assert!(!failed, "{said}");
+    let (failed, said) = mcp_call(&s, &key, "routine_update", json!({ "bot": "Paşa", "id": id, "enabled": true })).await;
+    assert!(failed && said.contains("Paşa has no routine"), "{said}");
+    let (failed, said) = mcp_call(&s, &key, "routines_list", json!({ "bot": "Kimse" })).await;
+    assert!(failed && said.contains("There is no bot"), "{said}");
+
+    // The whole prompt comes with routine_read, before the manager replaces it.
+    let long = "Siparişleri eşitle.\nSonra termin listesini güncelle.";
+    let (_, made) = mcp_call(&s, &key, "routine_create", json!({ "bot": "Paşa", "name": "Uzun", "prompt": long, "schedule": { "type": "manual" } })).await;
+    let uzun = made.split("(id ").nth(1).unwrap().split(')').next().unwrap().to_owned();
+    let (_, list) = mcp_call(&s, &key, "routines_list", json!({ "bot": "Paşa" })).await;
+    assert!(!list.contains("termin listesi"), "{list}");
+    let (failed, one) = mcp_call(&s, &key, "routine_read", json!({ "bot": "Paşa", "id": uzun })).await;
+    assert!(!failed && one.contains(long) && one.contains("It has not run yet."), "{one}");
+
+    // Another manager's routines are the person's.
+    let mira = new_bot(&s, "Mira").await;
+    s.app.hub.update_bot(&mira.id, &protocol::UpdateBot { manager: Some(true), ..Default::default() }).await.unwrap();
+    let (failed, said) = mcp_call(&s, &key, "routines_list", json!({ "bot": "Mira" })).await;
+    assert!(failed && said.contains("manager too"), "{said}");
+    s.shutdown().await;
+}
+
 /// A new bot of the person's, by name.
 async fn new_bot(s: &Server, name: &str) -> protocol::Bot {
     let (status, body) = s.http("POST", "/api/bots", Some(&json!({ "name": name }).to_string()), &[]).await;

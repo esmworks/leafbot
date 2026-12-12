@@ -1,7 +1,8 @@
 //! The tools a bot keeps its own routines with: list, read, make, change, run now, stop and delete them, and say that
-//! the run it is answering failed. A change leaves a line in
-//! the chat it was asked in, so the person sees it happen where they asked for it; a run asked for in the chat its
-//! result goes to starts once the bot has answered, so the run's line comes after the bot's word that it starts it.
+//! the run it is answering failed. A manager bot keeps the other bots' routines with them too, naming the bot, so it
+//! can fix a routine it finds wrong instead of asking that bot to. A change leaves a line in the chat it was asked in,
+//! so the person sees it happen where they asked for it; a run asked for in the chat its result goes to starts once the
+//! bot has answered, so the run's line comes after the bot's word that it starts it.
 
 use crate::App;
 use crate::mcp::{Caller, Tool};
@@ -43,29 +44,42 @@ fn schedule_schema() -> Value {
     })
 }
 
+fn bot_schema() -> Value {
+    json!({
+        "type": "string",
+        "description": "Manager only: another bot's name or id, from bots_list, to work on its routines. Leave out for your own."
+    })
+}
+
 pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "routines_list",
-            description: "List your routines: prompts you run on a schedule.",
-            input_schema: json!({ "type": "object", "properties": {} }),
+            description: "List your routines: prompts you run on a schedule. A manager lists another bot's with bot. \
+                          The list shows each prompt's first line; routine_read gives the whole prompt, to read before \
+                          you change it, as routine_update replaces the whole prompt.",
+            input_schema: json!({
+                "type": "object",
+                "properties": { "bot": bot_schema() }
+            }),
         },
         Tool {
             name: "routine_read",
-            description: "Read one of your routines: its prompt, schedule, whether it is on, and how its last runs went.",
+            description: "Read one of your routines: its prompt, schedule, whether it is on, and how its last runs went. \
+                          A manager reads another bot's with bot.",
             input_schema: json!({
                 "type": "object",
-                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." } },
+                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." }, "bot": bot_schema() },
                 "required": ["id"]
             }),
         },
         Tool {
             name: "routine_stop",
             description: "Stop the run of one of your routines that is going or waiting, when the person asks for it. \
-                          The routine stays on; only this run ends.",
+                          The routine stays on; only this run ends. A manager stops another bot's with bot.",
             input_schema: json!({
                 "type": "object",
-                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." } },
+                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." }, "bot": bot_schema() },
                 "required": ["id"]
             }),
         },
@@ -92,7 +106,8 @@ pub fn tools() -> Vec<Tool> {
                     "name": { "type": "string" },
                     "prompt": { "type": "string", "description": "What to do on each run." },
                     "schedule": schedule_schema(),
-                    "timezone": { "type": "string", "description": "The person's IANA time zone, like Europe/Istanbul. When left out: the zone of your other routines, else UTC." }
+                    "timezone": { "type": "string", "description": "The person's IANA time zone, like Europe/Istanbul. When left out: the zone of your other routines, else UTC." },
+                    "bot": bot_schema()
                 },
                 "required": ["name", "prompt", "schedule"]
             }),
@@ -100,7 +115,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "routine_update",
             description: "Change one of your routines: its name, prompt, schedule, time zone, or whether it is on. \
-                          Give only what changes.",
+                          Give only what changes. A manager changes another bot's with bot.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -109,7 +124,8 @@ pub fn tools() -> Vec<Tool> {
                     "prompt": { "type": "string", "description": "What to do on each run." },
                     "schedule": schedule_schema(),
                     "timezone": { "type": "string" },
-                    "enabled": { "type": "boolean", "description": "false pauses it; true turns it back on." }
+                    "enabled": { "type": "boolean", "description": "false pauses it; true turns it back on." },
+                    "bot": bot_schema()
                 },
                 "required": ["id"]
             }),
@@ -122,7 +138,7 @@ pub fn tools() -> Vec<Tool> {
                           result comes here after it.",
             input_schema: json!({
                 "type": "object",
-                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." } },
+                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." }, "bot": bot_schema() },
                 "required": ["id"]
             }),
         },
@@ -131,7 +147,7 @@ pub fn tools() -> Vec<Tool> {
             description: "Delete one of your routines. Its chat stays.",
             input_schema: json!({
                 "type": "object",
-                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." } },
+                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." }, "bot": bot_schema() },
                 "required": ["id"]
             }),
         },
@@ -140,34 +156,70 @@ pub fn tools() -> Vec<Tool> {
 
 /// The caller's bot's routines.
 pub(crate) async fn own_routines(app: &App, caller: &Caller) -> anyhow::Result<Vec<Routine>> {
-    Ok(crate::routines::list(app, &caller.person).await?.into_iter().filter(|r| r.bot == caller.bot).collect())
+    routines_of(app, caller, &caller.bot).await
 }
 
-async fn own_routine(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Routine> {
+/// The person's routines of one bot.
+async fn routines_of(app: &App, caller: &Caller, bot: &str) -> anyhow::Result<Vec<Routine>> {
+    Ok(crate::routines::list(app, &caller.person).await?.into_iter().filter(|r| r.bot == bot).collect())
+}
+
+/// The bot a call works on the routines of: the caller itself, or the bot it names. Only a manager names another, and
+/// it needs no card for it: the person made it a manager to look after the other bots, and each change still leaves its
+/// line in the manager's chat. Another manager's routines are left to the person, as its settings are.
+async fn whose(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Whose> {
+    let (_, me) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
+    let Some(name) = text_of(args, "bot") else { return Ok(Whose { bot: me, other: false }) };
+    let bot = crate::bot_managing::target(app, caller, &name).await?;
+    if bot.id == me.id {
+        return Ok(Whose { bot: me, other: false });
+    }
+    if me.manager != Some(true) {
+        bail!("Only a manager bot works on another bot's routines; leave bot out for your own, or ask {} with bot_ask.", bot.name);
+    }
+    if bot.manager == Some(true) {
+        bail!("{} is a manager too; only the person changes another manager's routines.", bot.name);
+    }
+    Ok(Whose { bot, other: true })
+}
+
+/// The bot whose routines a call works on, and whether it is another than the caller.
+struct Whose {
+    bot: protocol::Bot,
+    other: bool,
+}
+
+async fn routine_of(app: &App, caller: &Caller, whose: &Whose, args: &Value) -> anyhow::Result<Routine> {
     let id = args["id"].as_str().context("id is needed")?;
-    match own_routines(app, caller).await?.into_iter().find(|r| r.id == id) {
+    match routines_of(app, caller, &whose.bot.id).await?.into_iter().find(|r| r.id == id) {
         Some(r) => Ok(r),
+        None if whose.other => bail!("{} has no routine {id}; routines_list with bot shows them.", whose.bot.name),
         None => bail!("You have no routine {id}; routines_list shows them."),
     }
 }
 
 /// Leaves the line that the routine was made, changed or deleted in the chat the bot was asked in. The change is made
 /// whether or not the line can be written.
-async fn mark(app: &App, caller: &Caller, routine: &Routine, change: RoutineChange) {
+async fn mark(app: &App, caller: &Caller, whose: &Whose, routine: &Routine, change: RoutineChange) {
     let done = match change {
         RoutineChange::Created => "made",
         RoutineChange::Updated => "changed",
         _ => "deleted",
     };
-    let text = format!("Routine {done}: {}", routine.name);
+    let text = if whose.other {
+        format!("Routine {done}: {} ({})", routine.name, whose.bot.name)
+    } else {
+        format!("Routine {done}: {}", routine.name)
+    };
     let event = ChatEvent::Routine { routine: routine.id.clone(), name: routine.name.clone(), change };
     if let Err(e) = app.hub.add_mark(&caller.chat, &text, event).await {
         tracing::warn!(chat = caller.chat, "cannot show a routine's change in the chat: {e:#}");
     }
 }
 
-pub async fn list(app: &App, caller: &Caller) -> anyhow::Result<String> {
-    let lines: Vec<String> = own_routines(app, caller)
+pub async fn list(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let whose = whose(app, caller, args).await?;
+    let lines: Vec<String> = routines_of(app, caller, &whose.bot.id)
         .await?
         .into_iter()
         .map(|r| {
@@ -179,7 +231,11 @@ pub async fn list(app: &App, caller: &Caller) -> anyhow::Result<String> {
             format!("- {} (id {}): {} in {}; {next}\n  {}", r.name, r.id, crate::schedule::describe(&r.schedule), r.timezone, r.prompt.lines().next().unwrap_or(""))
         })
         .collect();
-    Ok(if lines.is_empty() { "You have no routines.".into() } else { lines.join("\n") })
+    Ok(match (lines.is_empty(), whose.other) {
+        (false, _) => lines.join("\n"),
+        (true, true) => format!("{} has no routines.", whose.bot.name),
+        (true, false) => "You have no routines.".into(),
+    })
 }
 
 fn schedule_of(args: &Value) -> anyhow::Result<Option<protocol::Schedule>> {
@@ -194,10 +250,15 @@ fn text_of(args: &Value, key: &str) -> Option<String> {
 }
 
 pub async fn create(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let whose = whose(app, caller, args).await?;
     let schedule = schedule_of(args)?.context("schedule is needed")?;
+    // The bot's own routines say its zone best; a bot with none yet takes the manager's.
     let timezone = match text_of(args, "timezone") {
         Some(tz) => tz,
-        None => own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
+        None => match routines_of(app, caller, &whose.bot.id).await?.last() {
+            Some(r) => r.timezone.clone(),
+            None => own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
+        },
     };
     let new = protocol::NewRoutine {
         name: args["name"].as_str().unwrap_or_default().into(),
@@ -210,13 +271,13 @@ pub async fn create(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<
         layout: None,
         notes: None,
     };
-    let (_, bot) = app.hub.bot(&caller.bot).await?.context("this bot is gone")?;
-    let routine = crate::routines::create(app, &caller.person, &bot, &new).await?;
-    mark(app, caller, &routine, RoutineChange::Created).await;
+    let routine = crate::routines::create(app, &caller.person, &whose.bot, &new).await?;
+    mark(app, caller, &whose, &routine, RoutineChange::Created).await;
     let next = routine.next_run_at.map_or_else(|| "nothing is due".to_owned(), |at| format!("the first run is at {}", iso(at)));
     Ok(format!(
-        "Made the routine {} (id {}): {} in {}; {next}.",
+        "Made the routine {}{} (id {}): {} in {}; {next}.",
         routine.name,
+        if whose.other { format!(" for {}", whose.bot.name) } else { String::new() },
         routine.id,
         crate::schedule::describe(&routine.schedule),
         routine.timezone
@@ -224,7 +285,8 @@ pub async fn create(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<
 }
 
 pub async fn update(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
-    let routine = own_routine(app, caller, args).await?;
+    let whose = whose(app, caller, args).await?;
+    let routine = routine_of(app, caller, &whose, args).await?;
     let change = EditRoutine {
         name: text_of(args, "name"),
         prompt: text_of(args, "prompt"),
@@ -237,7 +299,7 @@ pub async fn update(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<
         bail!("Nothing to change: give a name, prompt, schedule, timezone or enabled.");
     }
     let routine = crate::routines::edit(app, &caller.person, routine, &change).await?;
-    mark(app, caller, &routine, RoutineChange::Updated).await;
+    mark(app, caller, &whose, &routine, RoutineChange::Updated).await;
     let state = match (routine.enabled, routine.next_run_at) {
         (false, _) => "it is off".to_owned(),
         (true, Some(at)) => format!("the next run is at {}", iso(at)),
@@ -247,9 +309,10 @@ pub async fn update(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<
 }
 
 pub async fn delete(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
-    let routine = own_routine(app, caller, args).await?;
+    let whose = whose(app, caller, args).await?;
+    let routine = routine_of(app, caller, &whose, args).await?;
     crate::routines::delete(app, &caller.person, &routine.id).await?;
-    mark(app, caller, &routine, RoutineChange::Deleted).await;
+    mark(app, caller, &whose, &routine, RoutineChange::Deleted).await;
     Ok(format!("Deleted the routine {}.", routine.name))
 }
 
@@ -267,7 +330,8 @@ async fn turn_of_run(app: &App, turn: &str) -> anyhow::Result<bool> {
 }
 
 pub async fn run(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
-    let routine = own_routine(app, caller, args).await?;
+    let whose = whose(app, caller, args).await?;
+    let routine = routine_of(app, caller, &whose, args).await?;
     let answering = app.hub.running_turn(&caller.chat).await;
     // A run that starts runs could keep two routines starting each other for ever.
     if let Some(turn) = &answering
@@ -279,6 +343,9 @@ pub async fn run(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Str
         bail!("{} is running already; its result comes when it ends.", routine.name);
     }
     if app.hub.bot(&routine.bot).await?.is_some_and(|(_, b)| b.paused == Some(true)) {
+        if whose.other {
+            bail!("{} is paused, so the routine does not run; the person can resume it.", whose.bot.name);
+        }
         bail!("You are paused, so the routine does not run; the person can resume you.");
     }
     let place = crate::run_place::chat_for_run(app, &caller.person, &routine).await?;
@@ -314,6 +381,8 @@ pub async fn run(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Str
         format!("{} started in this chat; its result comes here.", routine.name)
     } else if place == routine.chat {
         format!("{} started in its own chat; its result is written there.", routine.name)
+    } else if whose.other {
+        format!("{} started in {}'s main chat with the person; its result is written there.", routine.name, whose.bot.name)
     } else {
         format!("{} started in your main chat with the person; its result is written there.", routine.name)
     })
@@ -326,7 +395,8 @@ async fn answering_run(app: &App, caller: &Caller) -> anyhow::Result<Option<Stri
 }
 
 pub async fn read(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
-    let r = own_routine(app, caller, args).await?;
+    let whose = whose(app, caller, args).await?;
+    let r = routine_of(app, caller, &whose, args).await?;
     let state = match (r.enabled, r.next_run_at) {
         (false, _) => "off".to_owned(),
         (true, Some(at)) => format!("on; next run {}", iso(at)),
@@ -361,7 +431,8 @@ pub async fn read(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
 }
 
 pub async fn stop(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
-    let routine = own_routine(app, caller, args).await?;
+    let whose = whose(app, caller, args).await?;
+    let routine = routine_of(app, caller, &whose, args).await?;
     let going = crate::routines::runs(app, &routine.id, 1).await?.into_iter().next().filter(|r| matches!(r.status, protocol::RunStatus::Running | protocol::RunStatus::Waiting));
     let Some(run) = going else { bail!("{} has no run going.", routine.name) };
     if answering_run(app, caller).await?.as_deref() == Some(run.id.as_str()) {

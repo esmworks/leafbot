@@ -283,7 +283,7 @@ async fn a_manager_sets_up_bots_only_when_the_person_says_yes() {
 }
 
 #[tokio::test]
-async fn a_manager_changes_archives_and_gives_skills_with_the_persons_yes() {
+async fn a_bot_changes_itself_and_a_manager_the_others_with_a_card_only_for_new_instructions() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let chat = s.chat().await;
@@ -298,17 +298,30 @@ async fn a_manager_changes_archives_and_gives_skills_with_the_persons_yes() {
     let mira = s.app.hub.create_bot(&owner, &make("Mira"), "script").await.unwrap().bot;
     s.app.hub.update_bot(&mira.id, &protocol::UpdateBot { manager: Some(true), ..Default::default() }).await.unwrap();
 
-    // Only a manager may.
+    // A bot that is not a manager changes only itself, at once when the person asks, and archives nobody.
     let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": "Cem", "description": "x" })).await;
     assert!(failed && said.contains("Only a manager"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": me.name, "description": "Kendi işini bilir.", "effort": "high" })).await;
+    assert!(!failed && said.ends_with(" updated."), "{said}");
+    let mine = bot(&s, &me.id).await;
+    assert_eq!((mine.description.as_deref(), mine.effort.as_deref()), (Some("Kendi işini bilir."), Some("high")));
+    let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": me.name, "reports_to": "Mira" })).await;
+    assert!(failed && said.contains("Only a manager sets"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "fact-check", "on": true })).await;
+    assert!(failed && said.contains("Only a manager"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_archive", json!({ "bot": "Cem" })).await;
+    assert!(failed && said.contains("Only a manager"), "{said}");
+    let offered = server::tools::list(&s.app, &caller).await;
+    assert!(offered.iter().any(|t| t.name == "bot_update") && !offered.iter().any(|t| t.name == "bot_archive"));
     let (status, body) = s.http("PATCH", &format!("/api/bots/{}", me.id), Some(&json!({ "manager": true }).to_string()), &[]).await;
     assert_eq!(status, 200, "{body}");
-    assert!(server::tools::list(&s.app, &caller).await.iter().any(|t| t.name == "bot_update"));
+    assert!(server::tools::list(&s.app, &caller).await.iter().any(|t| t.name == "bot_archive"));
 
-    // What only names or describes a bot needs no card.
-    let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": "cem", "description": "Defteri tutar." })).await;
+    // What a bot is called, describes it or runs it changes at once in the person's turn.
+    let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": "cem", "description": "Defteri tutar.", "effort": "low" })).await;
     assert!(!failed && said == "Cem updated.", "{said}");
     assert_eq!(bot(&s, &cem.id).await.description.as_deref(), Some("Defteri tutar."));
+    assert_eq!(bot(&s, &cem.id).await.effort.as_deref(), Some("low"));
 
     // Another manager, and an agent that runs without a sandbox, are the person's.
     let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": "Mira", "description": "x" })).await;
@@ -338,18 +351,14 @@ async fn a_manager_changes_archives_and_gives_skills_with_the_persons_yes() {
     let (_, said) = asked.await.unwrap();
     assert!(said.contains("was not changed"), "{said}");
 
-    // A catalog skill given after a yes, and taken away after another.
-    let asked = call_later(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "fact-check", "on": true }));
-    press(&s, &pending_card(&mut feed).await, "yes").await;
-    let (failed, said) = asked.await.unwrap();
+    // A catalog skill given and taken away at once in the person's turn.
+    let (failed, said) = call(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "fact-check", "on": true })).await;
     assert!(!failed && said.contains("is on for Cem"), "{said}");
     let skills = || server::skills::list(&s.app.config.data_dir, &cem.id).unwrap().into_iter().map(|k| k.name).collect::<Vec<_>>();
     assert!(skills().contains(&"fact-check".to_owned()));
     let (failed, said) = call(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "no-such-skill", "on": true })).await;
     assert!(failed && said.contains("In the catalog"), "{said}");
-    let asked = call_later(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "fact-check", "on": false }));
-    press(&s, &pending_card(&mut feed).await, "yes").await;
-    let (failed, said) = asked.await.unwrap();
+    let (failed, said) = call(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "fact-check", "on": false })).await;
     assert!(!failed, "{said}");
     assert!(!skills().contains(&"fact-check".to_owned()));
 

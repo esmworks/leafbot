@@ -49,9 +49,10 @@ pub async fn list(app: &App, caller: &Caller) -> Vec<Tool> {
     if !app.hub.is_group_chat(&caller.chat) {
         tools.extend(crate::waits::offered());
     }
-    if app.hub.bot(&caller.bot).await.ok().flatten().is_some_and(|(_, b)| b.manager == Some(true)) {
+    let manager = app.hub.bot(&caller.bot).await.ok().flatten().is_some_and(|(_, b)| b.manager == Some(true));
+    tools.extend(crate::bot_managing::tools(manager));
+    if manager {
         tools.extend(crate::bot_making::tools());
-        tools.extend(crate::bot_managing::tools());
         if crate::team::has_team(app, &caller.bot).await {
             tools.extend(crate::team::tools());
         }
@@ -506,7 +507,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: Value) -> anyhow
         "bot_ask" => bot_ask(app, caller, &args).await,
         "bot_send" => bot_send(app, caller, &args).await,
         "bot_chats_read" => bot_chats_read(app, caller, &args).await,
-        "routines_list" => crate::routine_tools::list(app, caller).await,
+        "routines_list" => crate::routine_tools::list(app, caller, &args).await,
         "routine_create" => crate::routine_tools::create(app, caller, &args).await,
         "routine_update" => crate::routine_tools::update(app, caller, &args).await,
         "routine_run" => crate::routine_tools::run(app, caller, &args).await,
