@@ -75,7 +75,7 @@ mod imp {
     define_class!(
         #[unsafe(super(NSObject))]
         #[thread_kind = MainThreadOnly]
-        #[name = "LeafBotPageDelegate"]
+        #[name = "OpenRustBotPageDelegate"]
         #[ivars = Ivars]
         struct Delegate;
 

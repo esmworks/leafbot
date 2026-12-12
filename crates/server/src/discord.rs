@@ -261,7 +261,7 @@ async fn session(app: &Arc<App>, link: &Link, resume: &mut Resume, stopping: &mu
         _ => json!({ "op": 2, "d": {
             "token": link.token,
             "intents": INTENTS,
-            "properties": { "os": std::env::consts::OS, "browser": "leafbot", "device": "leafbot" },
+            "properties": { "os": std::env::consts::OS, "browser": "openrustbot", "device": "openrustbot" },
         } }),
     };
     if ws.send(send(hand)).await.is_err() {

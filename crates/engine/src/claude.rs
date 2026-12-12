@@ -1552,7 +1552,7 @@ mod tests {
             }).collect()
         };
         let init = json!({ "type": "system", "subtype": "init", "session_id": "s",
-                           "mcp_servers": [{ "name": "leafbot", "status": "connected" }, { "name": "github", "status": "failed" }] });
+                           "mcp_servers": [{ "name": "openrustbot", "status": "connected" }, { "name": "github", "status": "failed" }] });
         assert_eq!(notices(&mut p, init.clone()), [crate::Notice::ToolsFailed(vec!["github".into()])]);
         assert!(notices(&mut p, init).is_empty());
         p.begin_turn();

@@ -1032,12 +1032,12 @@ mod tests {
 
     #[test]
     fn commands_are_told_from_words() {
-        assert_eq!(command("/start abc", "start", "leafbot"), Some("abc"));
-        assert_eq!(command("/start", "start", "leafbot"), Some(""));
-        assert_eq!(command("/new@leafbot", "new", "leafbot"), Some(""));
-        assert_eq!(command("/new@otherbot", "new", "leafbot"), None);
-        assert_eq!(command("/newer", "new", "leafbot"), None);
-        assert_eq!(command("start", "start", "leafbot"), None);
+        assert_eq!(command("/start abc", "start", "openrustbot"), Some("abc"));
+        assert_eq!(command("/start", "start", "openrustbot"), Some(""));
+        assert_eq!(command("/new@openrustbot", "new", "openrustbot"), Some(""));
+        assert_eq!(command("/new@otherbot", "new", "openrustbot"), None);
+        assert_eq!(command("/newer", "new", "openrustbot"), None);
+        assert_eq!(command("start", "start", "openrustbot"), None);
     }
 
     #[test]

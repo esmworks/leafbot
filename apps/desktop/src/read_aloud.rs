@@ -15,7 +15,7 @@ pub(crate) fn through_server(s: &Host) -> bool {
 /// A file of its own for each reading, so one being removed never takes another's place.
 fn audio_file() -> PathBuf {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    std::env::temp_dir().join(format!("leafbot-speech-{}-{nanos}.mp3", std::process::id()))
+    std::env::temp_dir().join(format!("openrustbot-speech-{}-{nanos}.mp3", std::process::id()))
 }
 
 impl Host {

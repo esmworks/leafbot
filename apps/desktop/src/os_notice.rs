@@ -59,7 +59,7 @@ mod imp {
 
     define_class!(
         #[unsafe(super(NSObject))]
-        #[name = "LeafBotNoticeDelegate"]
+        #[name = "OpenRustBotNoticeDelegate"]
         #[ivars = ()]
         struct Delegate;
 
