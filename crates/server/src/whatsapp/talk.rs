@@ -2,8 +2,10 @@
 //! they write there goes to it and its answers come back there; `/bot off` ends it, and before a pick the chat is the
 //! person's own notes as it was. Only the linked account's own chat with itself, so nobody else reaches a bot this
 //! way. What the server sends there comes back as the person's own message too; those are known by their words while
-//! on their way and by their ids after, and left alone. Messages older than a little while (a history WhatsApp sends
-//! again after a reconnect) are not taken, nor one taken before, and a run of messages too fast for a person to write
+//! on their way and by their ids after, and left alone. A message older than a little while is taken only when it was
+//! written after the talk's last answer and within [`LATE_MS`]: one written while the server could not hear (the
+//! computer asleep) and handed over late. Older ones (a history WhatsApp sends again after a reconnect, the notes from
+//! before a bot was picked) are not taken, nor one taken before, and a run of messages too fast for a person to write
 //! (another bot answering on the same number) pauses the talk for a while.
 
 use crate::App;
@@ -20,8 +22,11 @@ const LIMITS: [(i64, usize); 2] = [(60_000, 8), (600_000, 30)];
 const PAUSE_MS: i64 = 10 * 60_000;
 /// How many of the server's own messages are remembered, per link.
 const SENT_KEPT: usize = 200;
-/// The oldest a message may be and still be taken for a bot: older ones come from a history sent again.
+/// The oldest a message may be and be taken for a bot whatever came before it.
 const FRESH_MS: i64 = 2 * 60_000;
+/// The oldest a message written after the talk's last answer may be and still be taken: one handed over late, from a
+/// computer that slept. Past this its answer would come too late to be of use.
+const LATE_MS: i64 = 12 * 60 * 60_000;
 
 #[derive(Default)]
 struct Talk {
@@ -79,18 +84,24 @@ pub async fn heard(app: &App, link: &str, m: &Said) -> bool {
     if ours(link, m) {
         return true;
     }
-    let talking: Option<String> = sqlx::query_scalar("SELECT bot FROM whatsapp_talk WHERE link = ?").bind(link).fetch_optional(&app.hub.read).await.ok().flatten();
+    let talking: Option<i64> = sqlx::query_scalar("SELECT delivered_at FROM whatsapp_talk WHERE link = ?").bind(link).fetch_optional(&app.hub.read).await.ok().flatten();
     // Before a bot is picked, the chat stays the person's notes; only `/bot` speaks to the server there.
     if talking.is_none() && !is_command(&m.text) {
         return false;
     }
-    if crate::now_ms() - m.at > FRESH_MS {
+    if !in_time(m.at, talking, crate::now_ms()) {
         return true;
     }
     if let Err(e) = take(app, link, &row.person, m).await {
         tracing::warn!(link, "cannot pass a WhatsApp message to a bot: {e:#}");
     }
     true
+}
+
+/// Whether a message written at `at` is still one to take, given when the talk last answered (or its bot was picked).
+fn in_time(at: i64, last_answer: Option<i64>, now: i64) -> bool {
+    let age = now - at;
+    age <= FRESH_MS || (age <= LATE_MS && last_answer.is_some_and(|answered| at > answered))
 }
 
 /// `/bot`, alone or with words after it.
@@ -121,15 +132,17 @@ async fn take(app: &App, link: &str, person: &str, m: &Said) -> anyhow::Result<(
         return say(app, link, &m.chat, &Text::with(Key::WhatsappTalkPick, [("bots", names)]).render(locale)).await;
     };
     let now = crate::now_ms();
+    // Counted when it was written: messages handed over late all at once were written as fast as a person writes.
+    let written = m.at.min(now);
     let held = with(link, |t| {
         if now < t.paused_until {
             return Some(false);
         }
-        t.asked.push_back(now);
-        while t.asked.front().is_some_and(|at| now - at > LIMITS[1].0) {
+        t.asked.push_back(written);
+        while t.asked.front().is_some_and(|at| written - at > LIMITS[1].0) {
             t.asked.pop_front();
         }
-        let flood = LIMITS.iter().any(|(ms, count)| t.asked.iter().filter(|at| now - **at <= *ms).count() > *count);
+        let flood = LIMITS.iter().any(|(ms, count)| t.asked.iter().filter(|at| (written - **at).abs() <= *ms).count() > *count);
         if flood {
             t.paused_until = now + PAUSE_MS;
             t.asked.clear();
@@ -251,4 +264,23 @@ async fn answer(app: &App, link: &str, message: &ChatMessage) -> anyhow::Result<
     let mut w = app.hub.writer().await;
     sqlx::query("UPDATE whatsapp_talk SET delivered_at = MAX(delivered_at, ?) WHERE link = ?").bind(message.created_at).bind(link).execute(&mut *w).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_handed_over_late_is_taken_when_written_after_the_last_answer() {
+        let now = 100 * 60 * 60_000;
+        let hour = 60 * 60_000;
+        // Fresh: taken whatever came before.
+        assert!(in_time(now - 60_000, None, now));
+        // Late, but written after the last answer: the computer slept.
+        assert!(in_time(now - 3 * hour, Some(now - 4 * hour), now));
+        // Written before the last answer (history again) or the pick (notes), or too long ago: left.
+        assert!(!in_time(now - 3 * hour, Some(now - 2 * hour), now));
+        assert!(!in_time(now - 13 * hour, Some(now - 14 * hour), now));
+        assert!(!in_time(now - 3 * hour, None, now));
+    }
 }

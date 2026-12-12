@@ -1075,6 +1075,37 @@ async fn sent_when(fake: &FakeLibrary, ready: impl Fn(&[(String, String)]) -> bo
     panic!("never sent: {:?}", fake.sent());
 }
 
+/// Messages to a bot written while the server could not hear them (the computer asleep) come in late, all at once:
+/// they are answered, and counted as written, not as a flood. One written before the talk's last answer is not.
+#[tokio::test]
+async fn messages_written_while_the_server_slept_are_answered_when_they_come() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    connected(&s, &fake).await;
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    fake.message(to_myself("P1", &format!("/bot {}", state.bots[0].name)));
+    sent_when(&fake, |s| s.len() == 1).await;
+    // The bot was picked three hours ago and has not answered since.
+    let now = server::now_ms();
+    let hour = 3_600_000;
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(s.app.config.data_dir.join(server::db_seal::DB));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("UPDATE whatsapp_talk SET delivered_at = ?").bind(now - 3 * hour).execute(&mut conn).await.unwrap();
+
+    let late = |id: &str, text: &str, at: i64| Incoming { from_me: true, ..incoming("905321234567", id, "Ada", text, at) };
+    fake.message(late("BEFORE", "written before the pick", now - 4 * hour));
+    // Nine messages a minute apart, two hours ago: more than a minute's worth when counted as they arrive.
+    for i in 0..9 {
+        fake.message(late(&format!("L{i}"), &format!("late {i}"), now - 2 * hour + i * 60_000));
+    }
+    let sent = sent_when(&fake, |s| s.iter().any(|(_, t)| t.contains("late 8"))).await;
+    assert!(!sent.iter().any(|(_, t)| t.contains("faster than a person writes")), "{sent:?}");
+    assert!(!sent.iter().any(|(_, t)| t.contains("written before the pick")), "{sent:?}");
+    s.shutdown().await;
+}
+
 #[tokio::test]
 async fn the_person_talks_to_a_bot_in_their_chat_with_themselves() {
     let dir = tempfile::tempdir().unwrap();
