@@ -121,7 +121,8 @@ async fn bots_ask_each_other_and_answers_come_back() {
     assert_eq!(serde_json::from_str::<protocol::Bot>(&body).unwrap().manager, Some(true));
     let (failed, said) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora", "limit": 5 })).await;
     assert!(!failed, "{said}");
-    assert!(said.contains(&format!("From {} · {} ·", me.name, me.name)) && said.contains("Kaç fatura var?"), "{said}");
+    assert!(said.contains(&format!("Chat \"From {}\"", me.name)) && said.contains(&format!("[{} · ", me.name)), "{said}");
+    assert!(said.contains("Kaç fatura var?"), "{said}");
     s.shutdown().await;
 }
 
@@ -410,5 +411,73 @@ async fn a_bot_made_a_manager_is_pinned_for_its_owner_and_unpinning_it_keeps_it_
     manager(false).await;
     manager(true).await;
     assert!(pinned().await);
+    s.shutdown().await;
+}
+
+/// The text between `start` and the next `"` after it.
+fn quoted_after<'a>(text: &'a str, start: &str) -> Option<&'a str> {
+    let rest = &text[text.find(start)? + start.len()..];
+    Some(&rest[..rest.find('"')?])
+}
+
+#[tokio::test]
+async fn a_manager_reads_another_bots_chats_in_parts_and_misses_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let owner = row.owner.clone();
+    let me = row.bot.clone();
+    let (status, body) = s.http("PATCH", &format!("/api/bots/{}", me.id), Some(&json!({ "manager": true }).to_string()), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let bora = s.app.hub.create_bot(&owner, &protocol::CreateBot { name: "Bora".into(), ..Default::default() }, "script").await.unwrap().bot;
+    let books = s.app.hub.create_chat(&owner, &bora.id, "Kitaplar").await.unwrap();
+    let bills = s.app.hub.create_chat(&owner, &bora.id, "Faturalar").await.unwrap();
+    for i in 0..30 {
+        s.app.hub.add_bot_message(&books.id, &bora, &format!("kitap-{i}-son {}", "ı".repeat(380))).await.unwrap();
+    }
+    let long = format!("fatura-başı {} fatura-sonu", "ş".repeat(9_000 - 24));
+    assert_eq!(long.chars().count(), 9_000);
+    s.app.hub.add_bot_message(&bills.id, &bora, &long).await.unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: me.id.clone(), person: owner.clone() });
+
+    // One answer stays within its budget, says where the older messages are and cuts the long one with a way on.
+    let (failed, first) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora" })).await;
+    assert!(!failed, "{first}");
+    assert!(first.chars().count() <= 8_100, "{}", first.chars().count());
+    assert!(first.contains("Chat \"Faturalar\"") && first.contains("fatura-başı") && !first.contains("fatura-sonu"), "{first}");
+    assert!(first.contains("500 of 9000 characters"), "{first}");
+
+    // Following before reaches every message once, and the last page says nothing is older.
+    let mut seen = Vec::new();
+    let mut page = first.clone();
+    for _ in 0..40 {
+        seen.extend((0..30).filter(|i| page.contains(&format!("kitap-{i}-son"))));
+        let Some(before) = quoted_after(&page, "Older messages: before \"") else { break };
+        let (failed, next) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora", "before": before })).await;
+        assert!(!failed, "{next}");
+        page = next;
+    }
+    seen.sort_unstable();
+    assert_eq!(seen, (0..30).collect::<Vec<_>>());
+
+    // chat keeps to one chat.
+    let (_, only) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora", "chat": bills.id })).await;
+    assert!(only.contains("fatura-başı") && !only.contains("kitap-"), "{only}");
+
+    // message with offset reads the long one to its end.
+    let id = quoted_after(&first, "characters; message \"").unwrap().to_owned();
+    let (_, part) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora", "message": id })).await;
+    assert!(part.contains("fatura-başı") && part.contains("offset 6000 reads on"), "{part}");
+    let (_, rest) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora", "message": id, "offset": 6000 })).await;
+    assert!(rest.contains("fatura-sonu") && rest.contains("characters 6000–9000 of 9000") && !rest.contains("reads on"), "{rest}");
+
+    // Mistakes are told.
+    let (failed, said) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora", "offset": 10 })).await;
+    assert!(failed && said.contains("offset goes with message"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora", "before": "nope" })).await;
+    assert!(failed && said.contains("has no message nope"), "{said}");
+    let (failed, said) = call(&s, &key, "bot_chats_read", json!({ "bot": "Bora", "chat": chat })).await;
+    assert!(failed && said.contains("has no chat"), "{said}");
     s.shutdown().await;
 }
