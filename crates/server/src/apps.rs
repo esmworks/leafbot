@@ -9,6 +9,7 @@
 //! written for the earlier Leaf Bot) is sent back here and handed to the page again the next time it opens.
 
 mod icon;
+mod kit;
 pub mod tiles;
 
 use crate::mcp::{Caller, Tool};
@@ -259,7 +260,22 @@ pub fn tools() -> Vec<Tool> {
                           checked against its column's kind as row_add checks it, and a refused call throws an Error \
                           with the reason, so show it to the person. The page cannot make or delete a table. It \
                           cannot reach the person's account. To change the page, write the file again and show it \
-                          again: the same file stays the same app and keeps its data.",
+                          again: the same file stays the same app and keeps its data. \
+                          For numbers, tables and charts build the page from `openrustbot.ui` rather than drawing your \
+                          own: its pieces look clean and alike in the person's light or dark theme, and take text \
+                          safely. Each call gives an element: `ui.page({title, subtitle}, ...parts)` (append it to \
+                          document.body), `ui.grid(...cards)`, `ui.card({title, badge, warn, note, source, wide}, \
+                          ...parts)` (`wide` spans the row, for a chart or a long table; `warn` marks the badge), and \
+                          inside a card `ui.stat({label, value, unit, sub})` or several side by side with \
+                          `ui.stats([...])`, `ui.rows([{label, value, unit, note}], {unit, total: {label, value}})` for \
+                          label and amount lines, `ui.table({columns: [{label, key, unit}], rows, total})`, \
+                          `ui.bars({data: [{label, value}], unit, horizontal})` (columns for days or months, \
+                          `horizontal` for named things), `ui.list([text])`. `ui.number(v, {unit, decimals})` and \
+                          `ui.compact(v, {unit})` write a number in the page's language (set `<html lang>`): whole from \
+                          a thousand up, and short (2,13 Mn) where it is read at a glance. Put each fact once: the \
+                          date the data is from in the subtitle or one badge, not on every card. If you draw a chart \
+                          yourself, keep it under about 240px tall, its text the page's size and not scaled with it, \
+                          and its numbers short.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -498,9 +514,12 @@ const s={{}};const session={{getItem:(k)=>Object.prototype.hasOwnProperty.call(s
 try{{Object.defineProperty(window,'localStorage',{{value:store,configurable:true}})}}catch(e){{}}
 try{{Object.defineProperty(window,'sessionStorage',{{value:session,configurable:true}})}}catch(e){{}}
 {tables}
-window.openrustbot={{storage:store,saved:()=>q,...T}};
-{leafbot}}})()</script>"#,
+{kit}
+window.openrustbot={{storage:store,saved:()=>q,...T,ui:UI}};
+{leafbot}}})()</script>{style}"#,
         tables = crate::page_tables::HELPER,
+        kit = kit::SCRIPT,
+        style = kit::STYLE,
         leafbot = LEAFBOT_HELPER
     )
 }
@@ -736,10 +755,12 @@ mod tests {
         let h = helper(&Map::new());
         let at = |what: &str| h.find(what).unwrap_or_else(|| panic!("no {what} in {h}"));
         assert!(at("window.leafbot={") > at("window.openrustbot={"));
+        // The kit is set before the page's object, which hands it on.
+        assert!(at("const UI=") < at("window.openrustbot={") && at("ui:UI}") > at("window.openrustbot={"));
         for call in ["state:{get:", "set:(k,v)", "data:{tables:", "bot:{tell:"] {
             at(call);
         }
-        assert!(h.ends_with("})()</script>"), "{h}");
+        assert!(h.contains("})()</script><style>") && h.ends_with("</style>"), "{h}");
     }
 
     #[test]
