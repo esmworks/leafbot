@@ -213,9 +213,9 @@ mod tests {
 
     #[test]
     fn on_a_mac_the_bundle_is_opened_hidden_and_a_bare_program_is_run_itself() {
-        let in_bundle = command(Path::new("/Applications/Leaf Bot.app/Contents/MacOS/openrustbot-desktop"));
+        let in_bundle = command(Path::new("/Applications/OpenRustBot.app/Contents/MacOS/openrustbot-desktop"));
         if cfg!(target_os = "macos") {
-            assert_eq!(in_bundle, ["/usr/bin/open", "-a", "/Applications/Leaf Bot.app", "--args", FLAG]);
+            assert_eq!(in_bundle, ["/usr/bin/open", "-a", "/Applications/OpenRustBot.app", "--args", FLAG]);
         } else {
             assert_eq!(in_bundle.last().map(String::as_str), Some(FLAG));
         }
