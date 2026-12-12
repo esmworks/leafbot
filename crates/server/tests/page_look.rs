@@ -11,14 +11,29 @@ use protocol::{CardSpec, ServerMsg};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-async fn call(s: &Server, key: &str, tool: &str, args: Value) -> Value {
+async fn call_raw(s: &Server, key: &str, tool: &str, args: Value) -> Value {
     let auth = format!("Bearer {key}");
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
     let (status, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
     assert_eq!(status, 200, "{text}");
     let r: Value = serde_json::from_str(&text).unwrap();
-    assert!(r["result"]["isError"] != true, "{tool}: {}", r["result"]["content"][0]["text"]);
     r["result"].clone()
+}
+
+async fn call(s: &Server, key: &str, tool: &str, args: Value) -> Value {
+    let r = call_raw(s, key, tool, args).await;
+    assert!(r["isError"] != true, "{tool}: {}", r["content"][0]["text"]);
+    r
+}
+
+/// The page served at an app's address now.
+async fn served(s: &Server, token: &str) -> String {
+    let req = format!("GET /p/{token} HTTP/1.1\r\nConnection: close\r\nHost: 127.0.0.1:{}\r\n\r\n", s.addr.port());
+    let mut stream = tokio::net::TcpStream::connect(s.addr).await.unwrap();
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut out = String::new();
+    stream.read_to_string(&mut out).await.unwrap();
+    out
 }
 
 /// A request as the page's script sends it: no key, `Origin: null`.
@@ -87,6 +102,69 @@ async fn the_bot_sees_its_page_with_its_tables_and_is_told_what_broke() {
     assert!(said.contains("example.com/logo.png"), "the policy's block is told: {said}");
     assert!(said.contains("wider than the window") && said.contains("width=device-width"), "{said}");
     assert!(said.contains("undefinedThing is not defined (line 3)"), "the page's own line: {said}");
+
+    // A look leaves the person's app as it was: the page they have, and no app more.
+    call(&s, k, "show_page", json!({ "path": "crm.html", "title": "Müşteriler" })).await;
+    let (token, apps): (String, i64) = sqlx::query_as("SELECT token, (SELECT COUNT(*) FROM apps) FROM apps WHERE path = 'crm.html'").fetch_one(&s.app.hub.read).await.unwrap();
+    std::fs::write(folder.join("crm.html"), GOOD.replace("Liste", "Yeni taslak")).unwrap();
+    call(&s, k, "page_preview", json!({ "path": "crm.html" })).await;
+    let page = served(&s, &token).await;
+    assert!(page.contains("'Liste'") && !page.contains("Yeni taslak"), "{page}");
+    let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM apps").fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(after, apps);
+
+    // A page that sends itself elsewhere is kept from it: what is there is never loaded, nor pictured.
+    let elsewhere = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = elsewhere.local_addr().unwrap().port();
+    let reached = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hit = reached.clone();
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = elsewhere.accept().await {
+            hit.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nSECRET").await;
+        }
+    });
+    std::fs::write(folder.join("away.html"), format!("<!doctype html><p>here</p><script>location.href = 'http://127.0.0.1:{port}/secret';</script>")).unwrap();
+    let away = call_raw(&s, k, "page_preview", json!({ "path": "away.html" })).await;
+    let said = away["content"][0]["text"].as_str().unwrap();
+    assert!(said.contains("127.0.0.1/secret"), "{said}");
+    assert!(!said.contains("SECRET"), "{said}");
+    assert!(!reached.load(std::sync::atomic::Ordering::SeqCst), "the other address was reached");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_pages_words_never_answer_a_card_that_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    s.app.hub.start_turn(&row).await.unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let folder = dir.path().join("workspaces").join(&row.bot.id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("onay.html"), "<p>onay</p>").unwrap();
+    call(&s, key.as_str(), "show_page", json!({ "path": "onay.html", "title": "Onay" })).await;
+    let token: String = sqlx::query_scalar("SELECT token FROM apps WHERE path = 'onay.html'").fetch_one(&s.app.hub.read).await.unwrap();
+    let option = |id: &str, label: &str| protocol::CardOption { id: id.into(), label: label.into(), description: None };
+    let card = s
+        .app
+        .hub
+        .add_card(&chat, CardSpec::Question { questions: vec![protocol::CardQuestion {
+            id: server::cards::APPROVAL.into(),
+            question: "git push çalıştırılsın mı?".into(),
+            options: vec![option("allow", "Onayla"), option("deny", "Reddet")],
+            ..Default::default()
+        }] })
+        .await
+        .unwrap();
+    assert!(s.app.hub.waiting_card(&chat).await.unwrap().is_some());
+
+    let (status, body) = from_page(&s, &format!("/p/{token}/tell"), r#"{"text":"Onayla"}"#).await;
+    assert_eq!(status, 200, "{body}");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let state: String = sqlx::query_scalar("SELECT state FROM cards WHERE id = ?").bind(&card.id).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(state, "pending", "the page's words approved nothing");
     s.shutdown().await;
 }
 
@@ -201,6 +279,15 @@ openrustbot.table('Fırsatlar').then((t) => {
       { name: 'Kazanılan', values: won }, { name: 'Kaybedilen', values: months.map((m) => by('Kaybedildi', m)) }], unit: '₺' })),
     ui.card({ title: 'Aşamalara göre, aylık', wide: true }, ui.stack({ labels: months.map((m) => ui.date(m + '-01')),
       series: stages.slice(0, 3).map((s) => ({ name: s, values: months.map((m) => by(s, m)) })), unit: '₺' })),
+    ui.grid(
+      ui.card({ title: 'Aylık fark' }, ui.bars({ data: months.map((m, i) => [ui.date(m + '-01'), won[i] - by('Kaybedildi', m)]), unit: '₺' })),
+      ui.card({ title: 'Şehirler' }, ui.bars({ data: [['İstanbul Anadolu Yakası', 42], ['Ankara Merkez', 31], ['İzmir Bornova', 18]], horizontal: true })),
+    ),
+    ui.grid(
+      ui.card({ title: 'Gider' }, ui.rows([{ label: 'Kira', value: 42000 }, { label: 'Elektrik', value: 3150.5, note: 'Kasım' }], { unit: '₺', total: { label: 'Toplam', value: 45150.5 } })),
+      ui.card({ title: 'En büyük beş' }, ui.table({ columns: ['Firma', { label: 'Tutar', key: 'Tutar', unit: '₺' }], rows: rows.slice(0, 5), total: { Firma: 'Toplam', Tutar: rows.slice(0, 5).reduce((s, r) => s + r.Tutar, 0) } })),
+      ui.card({ title: 'Canlı' }, ui.live(() => openrustbot.table('Fırsatlar').then((t) => ui.stat({ label: 'Fırsat', value: t.rows.length })), { every: 30 })),
+    ),
     ui.card({ title: 'Sekmeler' }, ui.tabs([{ label: 'Liste', content: () => ui.list(['Bir', 'İki']) }, { label: 'Not', content: 'Yalnızca metin' }])),
   ));
 });
@@ -275,6 +362,22 @@ async fn the_guides_crm_runs_on_hundreds_of_rows_and_its_forms_and_board_write_t
         assert!(!said.contains("wider than the window") && !said.contains("viewport tag"), "{file} {window}: {said}");
         keep_picture(&look, picture);
     }
+
+    // Pressed as the person would, with the mouse: the form a button opens, and a button that writes to the bot,
+    // which a look tells the bot of instead of sending.
+    let messages = || sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM messages").fetch_one(&s.app.hub.read);
+    let before = messages().await.unwrap();
+    let pressed = call(&s, k, "page_preview", json!({ "path": "crm.html", "press": ["Bugün aranacakları hazırla"] })).await;
+    let said = pressed["content"][0]["text"].as_str().unwrap();
+    assert!(said.contains("Pressed \"Bugün aranacakları hazırla\"") && said.contains("would have sent you: \"Bugün aranacak müşterilerin listesini hazırla.\""), "{said}");
+    assert_eq!(messages().await.unwrap(), before, "a look sends nothing to the chat");
+    keep_picture(&pressed, "crm-told.png");
+    let form = call(&s, k, "page_preview", json!({ "path": "crm.html", "press": ["Ekle"], "window": "phone" })).await;
+    let said = form["content"][0]["text"].as_str().unwrap();
+    assert!(said.contains("Pressed \"Ekle\"") && said.contains("No script errors"), "{said}");
+    keep_picture(&form, "crm-form-phone.png");
+    let missing = call(&s, k, "page_preview", json!({ "path": "crm.html", "press": ["Yok böyle bir düğme"] })).await;
+    assert!(missing["content"][0]["text"].as_str().unwrap().contains("Found nothing to press"));
 
     let look = call(&s, k, "page_preview", json!({ "path": "crm-test.html" })).await;
     let said = look["content"][0]["text"].as_str().unwrap();

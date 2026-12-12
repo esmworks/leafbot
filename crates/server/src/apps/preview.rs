@@ -1,18 +1,25 @@
-//! A bot looks at its page before the person does: the page is opened in a browser of its own on the server, at the
-//! same address the person's app opens, so its scripts read the bot's tables as they will for the person. The bot gets
-//! a picture of the page and, in words, what went wrong on the way: script errors, what the page's policy blocked,
-//! requests that failed, content wider than the window, and the page's height. A page that throws on load or draws
-//! nothing is then fixed before it is shown, not after the person reports a blank screen.
+//! A bot looks at its page before the person does: the page is opened in a browser of its own on the server, served
+//! as the person's app serves it, so its scripts read the bot's tables as they will for the person. The bot gets a
+//! picture of the page and, in words, what went wrong on the way: script errors, what the page's policy blocked,
+//! requests that failed, content wider than the window, and the page's height. It can have buttons pressed first, to
+//! see a form or a window the page opens. A page that throws on load or draws nothing is then fixed before it is
+//! shown, not after the person reports a blank screen.
+//!
+//! The file is served as a draft under an address of its own that lasts the look: the person's app keeps showing the
+//! page it had, what the page keeps is not changed, and what it would send the bot is told to the bot here instead.
+//! Its writes to the bot's tables are real, as they would be for the person.
 //!
 //! Each look starts a headless browser with an empty profile and ends it afterwards, one look at a time on the server.
-//! The page runs under the policy it always has (its own server and the library hosts only), and the browser opens no
-//! window the page asks for, so a page cannot use the look to reach anything else from the server.
+//! The page runs under the policy it always has (its own server and the library hosts only), the browser opens no
+//! window the page asks for, and a document other than the draft is refused, so a page cannot use the look to reach
+//! anything else from the server.
 
 use crate::App;
 use anyhow::{Context, bail};
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
@@ -30,6 +37,84 @@ const SETTLE_MAX: Duration = Duration::from_secs(6);
 const PICTURE_MAX: u32 = 2400;
 /// The most problems told of each kind.
 const TOLD_MAX: usize = 12;
+
+/// Presses made before the picture is taken, at most.
+pub const PRESSES_MAX: usize = 5;
+
+/// The address a draft is served at starts so, which no kept app's token does.
+const DRAFT: &str = "look-";
+
+/// A page served for a look.
+#[derive(Clone)]
+pub(crate) struct Draft {
+    pub owner: String,
+    pub bot: String,
+    pub page: String,
+    /// What the kept app of the same file keeps, so the draft starts from it; changes to it are not kept.
+    pub kept: Map<String, Value>,
+}
+
+/// The drafts being looked at, by their token, with what each would have told the bot.
+type Drafts = HashMap<String, (Draft, Vec<String>)>;
+static DRAFTS: Mutex<Option<Drafts>> = Mutex::new(None);
+
+/// The draft served at `token`, while its look lasts.
+pub(crate) fn draft(token: &str) -> Option<Draft> {
+    if !token.starts_with(DRAFT) {
+        return None;
+    }
+    DRAFTS.lock().ok()?.as_ref()?.get(token).map(|(d, _)| d.clone())
+}
+
+/// Notes what the draft at `token` would have told the bot; false when `token` is no draft.
+pub(crate) fn told(token: &str, text: &str) -> bool {
+    let Ok(mut drafts) = DRAFTS.lock() else { return false };
+    match drafts.as_mut().and_then(|d| d.get_mut(token)) {
+        Some((_, said)) => {
+            said.push(text.to_owned());
+            true
+        }
+        None => false,
+    }
+}
+
+/// A draft served while this lives.
+struct Served(String);
+
+impl Served {
+    fn new(draft: Draft) -> Served {
+        let token = format!("{DRAFT}{}", super::new_token());
+        if let Ok(mut drafts) = DRAFTS.lock() {
+            drafts.get_or_insert_with(HashMap::new).insert(token.clone(), (draft, vec![]));
+        }
+        Served(token)
+    }
+
+    /// What the page would have told the bot.
+    fn said(&self) -> Vec<String> {
+        DRAFTS.lock().ok().and_then(|d| d.as_ref()?.get(&self.0).map(|(_, said)| said.clone())).unwrap_or_default()
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        if let Ok(mut drafts) = DRAFTS.lock()
+            && let Some(drafts) = drafts.as_mut()
+        {
+            drafts.remove(&self.0);
+        }
+    }
+}
+
+/// What a look is asked for.
+pub struct Ask {
+    pub window: Window,
+    pub dark: bool,
+    /// The lines the server puts before the page's own, taken off the lines errors are told at.
+    pub offset: u64,
+    /// Buttons, links or other elements to press in turn: a CSS selector or the words on it.
+    pub press: Vec<String>,
+}
 
 /// The window a page is looked at in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,13 +160,22 @@ pub struct Look {
     pub text: u64,
     /// Looked at as on a phone, with no viewport tag: the phone lays it out as a desktop page and shrinks it.
     pub shrunk: bool,
+    /// What was pressed, or could not be found to press.
+    pub pressed: Vec<String>,
+    /// Addresses the page tried to go to instead of staying.
+    pub strayed: Vec<String>,
+    /// What the page would have sent the bot.
+    pub said: Vec<String>,
 }
 
 impl Look {
     /// What the bot is told beside the picture.
     pub fn told(&self) -> String {
-        let mut out = vec![format!("The page is {} px tall in a window {} px wide; it shows {} characters of text.", self.height, self.window, self.text)];
-        if self.height > u64::from(PICTURE_MAX) {
+        let mut out = self.pressed.clone();
+        out.push(format!("The page is {} px tall in a window {} px wide; it shows {} characters of text.", self.height, self.window, self.text));
+        if !self.pressed.is_empty() {
+            out.push("The picture shows the window as it is after the presses.".into());
+        } else if self.height > u64::from(PICTURE_MAX) {
             out.push(format!("The picture shows its top {PICTURE_MAX} px."));
         }
         if self.shrunk {
@@ -97,6 +191,12 @@ impl Look {
         if self.width > self.window + 1 {
             let what = if self.wide.is_empty() { String::new() } else { format!(" Reaching past the edge: {}.", self.wide.join(", ")) };
             out.push(format!("It is {} px wide, wider than the window, so it scrolls sideways.{what}", self.width));
+        }
+        for url in &self.strayed {
+            out.push(format!("The page tried to open {url} in place of itself; a look keeps to the page, and so should it."));
+        }
+        for text in &self.said {
+            out.push(format!("The page would have sent you: {text:?} (not sent, as this was a look)."));
         }
         if self.errors.is_empty() && self.failed.is_empty() {
             out.push("No script errors and no failed requests.".into());
@@ -115,18 +215,23 @@ impl Look {
 static ONE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 /// Opens `url` in a browser of its own and looks at it.
-/// `offset` is the lines the server puts before the page's own, taken off the lines errors are told at.
-pub async fn look(app: &App, url: &str, window: Window, dark: bool, offset: u64) -> anyhow::Result<Look> {
+/// Serves `draft` for the look and looks at it; `port` is where this server listens.
+pub async fn look(app: &App, port: u16, draft: Draft, ask: &Ask) -> anyhow::Result<Look> {
     let _turn = tokio::time::timeout(Duration::from_secs(60), ONE.acquire()).await.context("Another page is being looked at; try again in a minute.")??;
     let binary = crate::browser::find_binary().map_err(|why| anyhow::anyhow!("No browser on this server to look with: {}", why.text().render(i18n::Locale::En)))?;
     let profile = app.config.data_dir.join("browsers").join(format!("look-{}", crate::new_id()));
     tokio::fs::create_dir_all(&profile).await?;
-    let done = run(&binary, &profile, url, window, dark, offset).await;
+    let served = Served::new(draft);
+    let url = format!("http://127.0.0.1:{port}/p/{}", served.0);
+    let mut done = run(&binary, &profile, &url, ask).await;
     let _ = tokio::fs::remove_dir_all(&profile).await;
+    if let Ok(look) = done.as_mut() {
+        look.said = served.said();
+    }
     done
 }
 
-async fn run(binary: &std::path::Path, profile: &std::path::Path, url: &str, window: Window, dark: bool, offset: u64) -> anyhow::Result<Look> {
+async fn run(binary: &std::path::Path, profile: &std::path::Path, url: &str, ask: &Ask) -> anyhow::Result<Look> {
     let mut command = Command::new(binary);
     if binary.file_stem().is_none_or(|n| n != "chrome-headless-shell") {
         command.arg("--headless");
@@ -169,8 +274,8 @@ async fn run(binary: &std::path::Path, profile: &std::path::Path, url: &str, win
         let page = targets.as_array().and_then(|t| t.iter().find(|t| t["type"] == "page")).and_then(|t| t["webSocketDebuggerUrl"].as_str()).context("The browser has no page")?.to_owned();
         let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
         let (ws, _) = tokio::time::timeout(START, tokio_tungstenite::client_async(page.as_str(), tcp)).await.context("The page did not answer")??;
-        let mut cdp = Cdp { ws, next: 0, events: vec![] };
-        visit(&mut cdp, url, window, dark, offset).await
+        let mut cdp = Cdp { ws, next: 0, events: vec![], page: url.to_owned(), strayed: vec![] };
+        visit(&mut cdp, url, ask).await
     }
     .await;
     engine::platform::kill_group(pid);
@@ -184,6 +289,10 @@ struct Cdp {
     next: u64,
     /// Events read while waiting for answers, in order.
     events: Vec<Value>,
+    /// The draft's address: the one document the browser may load.
+    page: String,
+    /// Documents the page tried to load in its place, refused.
+    strayed: Vec<String>,
 }
 
 impl Cdp {
@@ -213,10 +322,37 @@ impl Cdp {
                 Err(_) => return Ok(None),
                 Ok(None) => bail!("The browser closed."),
                 Ok(Some(Err(e))) => return Err(e.into()),
-                Ok(Some(Ok(Message::Text(t)))) => return Ok(Some(serde_json::from_str(&t)?)),
+                Ok(Some(Ok(Message::Text(t)))) => {
+                    let msg: Value = serde_json::from_str(&t)?;
+                    if msg.get("method").and_then(Value::as_str) == Some("Fetch.requestPaused") {
+                        self.allow(&msg).await?;
+                        continue;
+                    }
+                    return Ok(Some(msg));
+                }
                 Ok(Some(Ok(_))) => {}
             }
         }
+    }
+
+    /// Lets the draft load and nothing else in its place: a page that sends itself elsewhere (`location`, a refresh
+    /// tag, a form) would otherwise show the bot what is there.
+    async fn allow(&mut self, paused: &Value) -> anyhow::Result<()> {
+        let id = paused.pointer("/params/requestId").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let url = paused.pointer("/params/request/url").and_then(Value::as_str).unwrap_or_default();
+        let ours = url.split('#').next() == Some(self.page.as_str());
+        if !ours {
+            let url = short(url);
+            if !self.strayed.contains(&url) {
+                self.strayed.push(url);
+            }
+        }
+        self.next += 1;
+        let (method, params) =
+            if ours { ("Fetch.continueRequest", json!({ "requestId": id })) } else { ("Fetch.failRequest", json!({ "requestId": id, "errorReason": "BlockedByClient" })) };
+        // Its answer is read and dropped with the other messages.
+        self.ws.send(Message::Text(json!({ "id": self.next, "method": method, "params": params }).to_string().into())).await?;
+        Ok(())
     }
 
     /// Reads events until `end`.
@@ -246,12 +382,42 @@ const MEASURE: &str = r#"(() => {
   return { height: d.scrollHeight, width: d.scrollWidth, window: w, text: document.body ? document.body.innerText.trim().length : 0, wide, viewport };
 })()"#;
 
-async fn visit(cdp: &mut Cdp, url: &str, window: Window, dark: bool, offset: u64) -> anyhow::Result<Look> {
+/// Finds what to press, by a CSS selector or by its words, in an open window over the page first; scrolls it into
+/// view and gives its middle.
+const FIND: &str = r#"((w) => {
+  const seen = (e) => e.getClientRects().length > 0;
+  const scope = document.querySelector('dialog[open]') || document;
+  let e = null;
+  try { e = [...scope.querySelectorAll(w)].find(seen) || null; } catch (x) {}
+  if (!e) {
+    const t = w.trim().toLocaleLowerCase();
+    const all = [...scope.querySelectorAll('button, a, [role=button], [role=tab], summary, label, input[type=submit], .lb-item, tr.lb-click')].filter(seen);
+    const words = (x) => (x.innerText || x.value || x.getAttribute('aria-label') || '').trim().toLocaleLowerCase();
+    e = all.find((x) => words(x) === t) || all.find((x) => words(x).includes(t)) || null;
+  }
+  if (!e) return null;
+  e.scrollIntoView({ block: 'center' });
+  const r = e.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+})"#;
+
+/// Gives the page time for what it does: a moment, longer while its requests are out.
+async fn settle(cdp: &mut Cdp, floor: Duration) -> anyhow::Result<()> {
+    let from = Instant::now();
+    cdp.pump(from + floor).await?;
+    while open_requests(&cdp.events) > 0 && Instant::now() < from + SETTLE_MAX {
+        cdp.pump(Instant::now() + Duration::from_millis(300)).await?;
+    }
+    Ok(())
+}
+
+async fn visit(cdp: &mut Cdp, url: &str, ask: &Ask) -> anyhow::Result<Look> {
     for method in ["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"] {
         cdp.call(method, json!({})).await?;
     }
-    cdp.call("Emulation.setDeviceMetricsOverride", window.metrics()).await?;
-    let scheme = if dark { "dark" } else { "light" };
+    cdp.call("Fetch.enable", json!({ "patterns": [{ "urlPattern": "*", "resourceType": "Document", "requestStage": "Request" }] })).await?;
+    cdp.call("Emulation.setDeviceMetricsOverride", ask.window.metrics()).await?;
+    let scheme = if ask.dark { "dark" } else { "light" };
     cdp.call("Emulation.setEmulatedMedia", json!({ "features": [{ "name": "prefers-color-scheme", "value": scheme }] })).await?;
     let went = cdp.call("Page.navigate", json!({ "url": url })).await?;
     if let Some(e) = went.get("errorText").and_then(Value::as_str) {
@@ -265,23 +431,39 @@ async fn visit(cdp: &mut Cdp, url: &str, window: Window, dark: bool, offset: u64
             cdp.events.push(msg);
         }
     }
-    let loaded = Instant::now();
-    cdp.pump(loaded + SETTLE).await?;
-    while open_requests(&cdp.events) > 0 && Instant::now() < loaded + SETTLE_MAX {
-        cdp.pump(Instant::now() + Duration::from_millis(300)).await?;
+    settle(cdp, SETTLE).await?;
+    let mut pressed = vec![];
+    for what in ask.press.iter().take(PRESSES_MAX) {
+        let found = cdp.call("Runtime.evaluate", json!({ "expression": format!("{FIND}({})", json!(what)), "returnByValue": true })).await?;
+        let at = found.pointer("/result/value").filter(|v| v.is_object());
+        let Some(at) = at else {
+            pressed.push(format!("Found nothing to press for {what:?}; the picture is of the page before it."));
+            break;
+        };
+        let (x, y) = (at["x"].as_f64().unwrap_or(0.0), at["y"].as_f64().unwrap_or(0.0));
+        cdp.call("Input.dispatchMouseEvent", json!({ "type": "mouseMoved", "x": x, "y": y })).await?;
+        for kind in ["mousePressed", "mouseReleased"] {
+            cdp.call("Input.dispatchMouseEvent", json!({ "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1 })).await?;
+        }
+        pressed.push(format!("Pressed {what:?}."));
+        settle(cdp, Duration::from_millis(600)).await?;
+    }
+    // A page that went elsewhere is not pictured: what is there is not the page's.
+    let at = cdp.call("Runtime.evaluate", json!({ "expression": "location.href", "returnByValue": true })).await?;
+    if at.pointer("/result/value").and_then(Value::as_str) != Some(url) {
+        let tried = if cdp.strayed.is_empty() { String::new() } else { format!(" (it tried {})", cdp.strayed.join(", ")) };
+        bail!("The page left its own address{tried}, so no picture was taken. A page stays on its address: show other views inside it.");
     }
     let measured = cdp.call("Runtime.evaluate", json!({ "expression": MEASURE, "returnByValue": true })).await?;
     let m = measured.pointer("/result/value").unwrap_or(&Value::Null);
     let (height, width, window_w) = (m["height"].as_u64().unwrap_or(0), m["width"].as_u64().unwrap_or(0), m["window"].as_u64().unwrap_or(0));
-    let shot = cdp
-        .call(
-            "Page.captureScreenshot",
-            json!({ "format": "png", "captureBeyondViewport": true, "clip": { "x": 0, "y": 0, "width": width.max(window_w).max(1), "height": height.clamp(1, u64::from(PICTURE_MAX)), "scale": 1 } }),
-        )
-        .await?;
+    // After presses the window is pictured as the person would see it, with what they opened in it; otherwise the
+    // page from its top.
+    let whole = json!({ "format": "png", "captureBeyondViewport": true, "clip": { "x": 0, "y": 0, "width": width.max(window_w).max(1), "height": height.clamp(1, u64::from(PICTURE_MAX)), "scale": 1 } });
+    let shot = cdp.call("Page.captureScreenshot", if pressed.is_empty() { whole } else { json!({ "format": "png" }) }).await?;
     use base64::Engine;
     let png = base64::engine::general_purpose::STANDARD.decode(shot.get("data").and_then(Value::as_str).context("The browser sent no picture.")?)?;
-    let (errors, failed) = problems(&cdp.events, offset);
+    let (errors, failed) = problems(&cdp.events, ask.offset);
     Ok(Look {
         png,
         errors,
@@ -291,7 +473,10 @@ async fn visit(cdp: &mut Cdp, url: &str, window: Window, dark: bool, offset: u64
         window: window_w,
         wide: m["wide"].as_array().map(|w| w.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default(),
         text: m["text"].as_u64().unwrap_or(0),
-        shrunk: window == Window::Phone && m["viewport"] == json!(false),
+        shrunk: ask.window == Window::Phone && m["viewport"] == json!(false),
+        pressed,
+        strayed: cdp.strayed.clone(),
+        said: vec![],
     })
 }
 

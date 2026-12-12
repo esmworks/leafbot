@@ -15,8 +15,8 @@
 .lb-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
 .lb-sort-dir { font-size: 10px; }
 .lb-table .lb-num .lb-sort { text-align: right; }
-.lb-table tr.lb-click { cursor: pointer; }
-.lb-table tr.lb-click:hover td { background: var(--lb-badge); }
+.lb-table tr.lb-click { cursor: pointer; outline: none; }
+.lb-table tr.lb-click:hover td, .lb-table tr.lb-click:focus td { background: var(--lb-badge); }
 .lb-table tr.lb-none td { padding: 14px 2px; color: var(--lb-soft); }
 .lb-table .lb-badge { display: inline-block; }
 .lb-more { align-self: flex-start; }
@@ -44,7 +44,8 @@
 .lb-lane-empty { padding: 8px 2px; color: var(--lb-soft); font-size: 13px; }
 .lb-item { display: flex; flex-direction: column; gap: 4px; padding: 10px 10px 6px; border: 1px solid var(--lb-line); border-radius: 8px;
   background: var(--lb-card); cursor: pointer; }
-.lb-item:hover { border-color: var(--lb-axis); }
+.lb-item { outline: none; }
+.lb-item:hover, .lb-item:focus { border-color: var(--lb-axis); }
 .lb-item-title { font-weight: 600; overflow-wrap: anywhere; }
 .lb-item-field { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
 .lb-item-label { color: var(--lb-soft); }

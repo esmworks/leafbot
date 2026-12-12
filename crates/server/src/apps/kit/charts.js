@@ -117,7 +117,7 @@ const funnel=(o={})=>{const data=pairs(o.data);const box=el('div','lb-chart');if
 if(!data.length){box.append(empty('—'));return box}const top=Math.max(...data.map((d)=>d.value))||1;const g=el('div','lb-funnel');
 data.forEach((d,i)=>{const label=el('span','lb-hbar-label',d.label);label.title=d.label;const track=el('span','lb-hbar-track');const fill=el('span','lb-hbar-fill');
 fill.style.width=Math.max(0,d.value/top*100)+'%';track.append(fill);const prev=i?data[i-1].value:0;
-g.append(label,track,el('span','lb-hbar-value',compact(d.value,{unit:o.unit})),el('span','lb-funnel-rate',i&&prev?number(d.value/prev*100,{decimals:0})+' %':''))});
+g.append(label,track,el('span','lb-hbar-value',compact(d.value,{unit:o.unit})),el('span','lb-funnel-rate',i&&prev?fmt({style:'percent',maximumFractionDigits:0}).format(d.value/prev):''))});
 box.append(g);return box};
 
 // A small line beside a figure: its way over time, without axes.

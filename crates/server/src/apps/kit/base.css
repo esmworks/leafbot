@@ -75,8 +75,7 @@
   border: 1px solid var(--lb-axis); border-radius: 8px; background: var(--lb-bg); color: var(--lb-fg); font: inherit;
   font-size: 13px; font-weight: 500; line-height: 1.2; cursor: pointer; }
 .lb-btn:hover { border-color: var(--lb-soft); }
-.lb-btn:focus-visible, .lb-input:focus-visible, .lb-sort:focus-visible, .lb-tab:focus-visible, .lb-item:focus-visible,
-.lb-click:focus-visible, .lb-line:focus-visible { outline: 2px solid var(--lb-mark); outline-offset: 1px; }
+.lb-btn:focus-visible, .lb-input:focus-visible, .lb-sort:focus-visible, .lb-tab:focus-visible { outline: 2px solid var(--lb-mark); outline-offset: 1px; }
 .lb-btn:disabled { opacity: 0.55; cursor: default; }
 .lb-btn.lb-primary { border-color: var(--lb-primary); background: var(--lb-primary); color: var(--lb-primary-fg); }
 .lb-btn.lb-primary:hover { border-color: var(--lb-primary-hover); background: var(--lb-primary-hover); }

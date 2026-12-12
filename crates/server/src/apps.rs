@@ -244,6 +244,15 @@ pub(crate) use icon::checked as checked_icon_markup;
 // ---- The tools -----------------------------------------------------------------------------------------------------
 
 pub fn tools() -> Vec<Tool> {
+    let mut tools = all_tools();
+    // A look needs a browser on the server; without one the bot is not sent to a tool that cannot work.
+    if crate::browser::find_binary().is_err() {
+        tools.retain(|t| t.name != "page_preview");
+    }
+    tools
+}
+
+fn all_tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "show_page",
@@ -257,8 +266,8 @@ pub fn tools() -> Vec<Tool> {
                           server (you read it with app_data), and its buttons can write to you \
                           (`openrustbot.tell(text)`). Build it from the kit `openrustbot.ui` (stats, tables, forms, a \
                           stage board, charts) rather than drawing your own. Before you write a page, read page_guide \
-                          once in this chat for the kit and the tables API, and look at the page with page_preview \
-                          before you show it. To change the page, write the file again and show it again: the same \
+                          once in this chat for the kit and the tables API, and when you have page_preview look at the \
+                          page with it before you show it. To change the page, write the file again and show it again: the same \
                           file stays the same app and keeps its data.",
             input_schema: json!({
                 "type": "object",
@@ -280,17 +289,19 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "page_preview",
             description: "Look at a page you made before you show it: it opens on the server as it will for the person \
-                          (their tables, what it kept, the same rules), and you get a picture of it with its script \
-                          errors, blocked or failed requests, its height and anything wider than the window. Nothing is \
-                          shown to the person. Its scripts run for real, so a page that writes rows when it opens writes \
-                          them now too. Look after you write or change a page and fix what you see first; look at the \
-                          phone window too when the person uses the phone.",
+                          (your tables, what its app keeps, the same rules), and you get a picture of it with its script \
+                          errors, blocked or failed requests, its height and anything wider than the window. The person \
+                          sees nothing of it and their app keeps the page it had. Its scripts run for real, so a page \
+                          that writes rows, or a button you have pressed that does, writes them now too. Look after you \
+                          write or change a page and fix what you see first; look at the phone window too when the \
+                          person uses the phone.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "path": { "type": "string", "description": "The page's .html file in your folder." },
                     "window": { "type": "string", "enum": ["desktop", "phone"], "description": "The window it is opened in: desktop (1100 px, the default) or phone (390 px)." },
-                    "dark": { "type": "boolean", "description": "Look at it in dark mode." }
+                    "dark": { "type": "boolean", "description": "Look at it in dark mode." },
+                    "press": { "type": "array", "items": { "type": "string" }, "maxItems": 5, "description": "Press these in turn before the picture, as the person would: a CSS selector or the words on a button, tab, link or card (\"Ekle\", \"#save\"). The picture then shows the window, with the form or window they opened." }
                 },
                 "required": ["path"]
             }),
@@ -352,20 +363,34 @@ pub fn is_tool(name: &str) -> bool {
     matches!(name, "show_page" | "page_guide" | "page_preview" | "app_save" | "app_icon" | "apps_list" | "app_data")
 }
 
-/// `page_preview`: the page as it opens for the person, pictured, with what went wrong on the way told in words.
+/// `page_preview`: the page as it would open for the person, pictured, with what went wrong on the way told in words.
+/// The file is looked at as a draft: the person's app and what it keeps stay as they are.
 pub async fn preview(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<(String, Vec<u8>)> {
     let path = args["path"].as_str().map(str::trim).filter(|v| !v.is_empty()).context("path is needed: the page's .html file")?;
-    let window = preview::Window::of(args["window"].as_str())?;
-    let dark = args["dark"].as_bool().unwrap_or(false);
+    let press: Vec<String> = args["press"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+    if press.len() > preview::PRESSES_MAX {
+        bail!("Press at most {} things in one look.", preview::PRESSES_MAX);
+    }
+    let ask = preview::Ask {
+        window: preview::Window::of(args["window"].as_str())?,
+        dark: args["dark"].as_bool().unwrap_or(false),
+        // Errors are told at the page's own lines, without those of the helper put in its head.
+        offset: helper(&Map::new()).matches('\n').count() as u64,
+        press,
+    };
     let (rel, page) = page_file(app, caller, path).await?;
-    // Kept as `show_page` keeps it, so the look opens the address the person's app opens, with the page's tables.
-    let kept = keep(app, caller, &rel, &page, None, None, false).await?;
+    // The draft starts from what the kept app of this file keeps, as the person's next opening would.
+    let id: Option<String> =
+        sqlx::query_scalar("SELECT id FROM apps WHERE owner = ? AND bot = ? AND path = ?").bind(&caller.person).bind(&caller.bot).bind(&rel).fetch_optional(&app.hub.read).await?;
+    let kept: Vec<(String, String)> = match &id {
+        Some(id) => sqlx::query_as("SELECT key, value FROM app_state WHERE app = ?").bind(id).fetch_all(&app.hub.read).await?,
+        None => vec![],
+    };
+    let draft = preview::Draft { owner: caller.person.clone(), bot: caller.bot.clone(), page, kept: kept.into_iter().map(|(k, v)| (k, Value::String(v))).collect() };
     // The server is reached where its own tools reach it (`App::mcp_url`).
-    let port = app.port.get().context("The server is not listening yet.")?;
-    // Errors are told at the page's own lines, without those of the helper put in its head.
-    let offset = helper(&Map::new()).matches('\n').count() as u64;
-    let look = preview::look(app, &format!("http://127.0.0.1:{port}{}", kept.link), window, dark, offset).await?;
-    Ok((format!("Looked at {rel} as it opens for the person (nothing was shown to them).\n{}", look.told()), look.png))
+    let port = *app.port.get().context("The server is not listening yet.")?;
+    let look = preview::look(app, port, draft, &ask).await?;
+    Ok((format!("Looked at {rel} as it would open for the person; they see nothing of it.\n{}", look.told()), look.png))
 }
 
 pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyhow::Result<String> {
@@ -600,6 +625,9 @@ fn find(text: &[u8], what: &[u8]) -> Option<usize> {
 /// The person and the bot a page's token stands for, while the person is still a member of this server; the bot is
 /// `None` once it was deleted, and the page then reaches no table.
 pub(crate) async fn page_owner(app: &App, token: &str) -> anyhow::Result<Option<(String, Option<String>)>> {
+    if let Some(d) = preview::draft(token) {
+        return Ok(Some((d.owner, Some(d.bot))));
+    }
     Ok(sqlx::query_as(&format!("SELECT a.owner, a.bot FROM apps a WHERE a.token = ? AND {OWNER_IN}")).bind(token).fetch_optional(&app.hub.read).await?)
 }
 
@@ -615,16 +643,22 @@ pub async fn serve_page(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath
     if !crate::api::host_allowed(&app, &headers) {
         return plain(StatusCode::FORBIDDEN, "Unknown host.");
     }
-    let found: Option<(String, String)> = match sqlx::query_as(&format!("SELECT a.id, a.page FROM apps a WHERE a.token = ? AND {OWNER_IN}")).bind(&token).fetch_optional(&app.hub.read).await {
-        Ok(f) => f,
-        Err(e) => {
-            tracing::error!("cannot read a page: {e}");
-            return plain(StatusCode::INTERNAL_SERVER_ERROR, "The page cannot be read now.");
+    let (page, kept) = match preview::draft(&token) {
+        // A page a bot is looking at before showing it (`page_preview`).
+        Some(d) => (d.page, d.kept),
+        None => {
+            let found: Option<(String, String)> = match sqlx::query_as(&format!("SELECT a.id, a.page FROM apps a WHERE a.token = ? AND {OWNER_IN}")).bind(&token).fetch_optional(&app.hub.read).await {
+                Ok(f) => f,
+                Err(e) => {
+                    tracing::error!("cannot read a page: {e}");
+                    return plain(StatusCode::INTERNAL_SERVER_ERROR, "The page cannot be read now.");
+                }
+            };
+            let Some((id, page)) = found else { return plain(StatusCode::NOT_FOUND, "This page is not here any more.") };
+            let kept: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM app_state WHERE app = ?").bind(&id).fetch_all(&app.hub.read).await.unwrap_or_default();
+            (page, kept.into_iter().map(|(k, v)| (k, Value::String(v))).collect::<Map<String, Value>>())
         }
     };
-    let Some((id, page)) = found else { return plain(StatusCode::NOT_FOUND, "This page is not here any more.") };
-    let kept: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM app_state WHERE app = ?").bind(&id).fetch_all(&app.hub.read).await.unwrap_or_default();
-    let kept: Map<String, Value> = kept.into_iter().map(|(k, v)| (k, Value::String(v))).collect();
     let body = with_helper(&page, &helper(&kept));
     let mut r = body.into_response();
     let h = r.headers_mut();
@@ -682,6 +716,10 @@ pub async fn page_state(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath
         Ok(c) => c,
         Err(why) => return plain(StatusCode::BAD_REQUEST, why),
     };
+    // What a draft keeps lasts its look only, in the page.
+    if preview::draft(&token).is_some() {
+        return plain(StatusCode::NO_CONTENT, "");
+    }
     match apply(&app, &token, change).await {
         Ok(Ok(())) => plain(StatusCode::NO_CONTENT, ""),
         Ok(Err(why)) => plain(StatusCode::BAD_REQUEST, why),

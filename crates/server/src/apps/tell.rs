@@ -74,6 +74,10 @@ pub async fn tell(State(app): State<Arc<App>>, headers: HeaderMap, UrlPath(token
         Ok(t) => t,
         Err(why) => return refused(StatusCode::BAD_REQUEST, why),
     };
+    // A page being looked at tells the bot through the look (`preview`), not in the chat.
+    if super::preview::told(&token, &text) {
+        return answer(StatusCode::OK, json!({ "sent": false, "look": true }));
+    }
     match send(&app, &token, &owner, &bot, &text).await {
         Ok(Ok(())) => answer(StatusCode::OK, json!({ "sent": true })),
         Ok(Err((status, why))) => refused(status, why),

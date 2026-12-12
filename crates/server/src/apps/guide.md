@@ -10,8 +10,9 @@ Work in this order:
    the same rows. A choice column holds a stage or a status; a number column an amount; a date column a date.
 2. Write the page with `openrustbot.ui` (below). Set `<html lang="tr">` (or the person's language) and
    `<meta name="viewport" content="width=device-width, initial-scale=1">`.
-3. Look at it with `page_preview` (and `window: "phone"` when the person uses the phone). Fix every error it reports
-   and anything that looks wrong in the picture, and look again.
+3. When you have `page_preview`, look at it with it (and `window: "phone"` when the person uses the phone). Fix every error it reports
+   and anything that looks wrong in the picture, and look again. Give it `press: ["Ekle"]` to see the form or window a
+   button opens. The person sees nothing of a look, and their app keeps the page it had until you show it.
 4. Show it with `show_page`. To change it, write the file again and show it again; it stays the same app with its data.
 
 ## Data the page reaches
@@ -91,6 +92,8 @@ document.body.append(ui.page({ title: 'Müşteriler', subtitle: 'Satış takibi'
   ui.grid(ui.card({ title: 'Özet' }, figures)),
   ui.board({ table: 'Fırsatlar', stage: 'Aşama', item: 'Firma', fields: ['Tutar', 'Kapanış'], sum: 'Tutar',
     units: { Tutar: '₺' }, required: ['Firma'], onChange: draw }),
+  ui.card({ title: 'Bugün' }, ui.button('Bugün aranacakları hazırla', null,
+    { tell: 'Bugün aranacak müşterilerin listesini hazırla.' })),
   ui.records({ table: 'Müşteriler', columns: ['Firma', 'Kişi', 'Telefon', 'Şehir'], long: ['Not'],
     required: ['Firma'] }),
 ));
