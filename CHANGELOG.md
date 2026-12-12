@@ -17,6 +17,8 @@ start.
   changes: a backup account added, or a fallback model set, answers it at once instead of after the rest.
 - A question a script asks through the ask API while the person's turn runs gets a turn and an answer of its own.
   It was sent into the person's turn, so the script waited for an answer that never came.
+- A bot switched to full access while an approval card waits goes on with that step allowed. The card stayed open,
+  and the turn waited until it expired and the step was refused. A step that needs two people is still asked.
 
 ## 0.23.0 — 2026-12-12
 

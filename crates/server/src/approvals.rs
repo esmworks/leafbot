@@ -89,6 +89,19 @@ async fn allow_covered(app: &App, bot: &str, rule: &str) {
     }
 }
 
+/// Allows the bot's waiting cards, as their owner, once the bot is switched to full access: none of them would be
+/// asked now, and its turn would otherwise wait out each card. A card that needs two people is not among them
+/// ([`WAITING`]), so it stays asked.
+pub async fn allow_on_full_access(app: &App, bot: &str) {
+    let cards: Vec<(String, String)> = waiting().iter().filter(|(_, (b, _, _))| b == bot).map(|(card, (_, owner, _))| (card.clone(), owner.clone())).collect();
+    let yes = [protocol::CardValue { id: APPROVAL.into(), values: vec!["allow".into()] }];
+    for (card, owner) in cards {
+        if let Err(e) = cards::settle(app, &owner, &card, Some(&yes)).await {
+            tracing::warn!(card, "cannot allow a waiting card of a bot given full access: {e:#}");
+        }
+    }
+}
+
 /// The engines whose permission requests reach the server for every step, so "ask first" can hold them. The other
 /// agents decide most steps themselves (an ACP agent asks only for what its own settings say to ask about), so a bot
 /// on one of them cannot be put in this mode: it would show "ask first" while running with full access.

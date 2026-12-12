@@ -641,6 +641,10 @@ pub(crate) async fn change_bot(app: &App, me: &Person, caller: &Caller, bot: &st
     }
     let paused_at = app.hub.paused_at(&bot).await?;
     let mut updated = app.hub.update_bot(&bot, &change).await?;
+    // Switched to full access, what the bot waits on would not be asked now.
+    if change.approval.as_deref() == Some("full") && matches!(current.approval.as_deref(), Some("ask" | "plan")) {
+        crate::approvals::allow_on_full_access(app, &bot).await;
+    }
     // A manager's tools follow its team, so the managers the bot leaves and joins start their chats again.
     if let Some(manager) = &change.reports_to {
         for m in [current.reports_to.as_deref(), Some(manager.as_str())].into_iter().flatten().filter(|m| !m.is_empty()) {
