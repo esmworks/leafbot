@@ -72,8 +72,7 @@
 .lb-bar { position: absolute; left: 50%; width: min(24px, 64%); transform: translateX(-50%); background: var(--lb-mark);
   border-radius: 4px 4px 0 0; }
 .lb-bar.lb-neg { border-radius: 0 0 4px 4px; }
-.lb-slot:hover .lb-bar, .lb-slot:focus-visible .lb-bar { background: var(--lb-mark-hover); }
-.lb-slot:focus-visible { box-shadow: inset 0 0 0 2px var(--lb-axis); border-radius: 4px; }
+.lb-slot:hover .lb-bar, .lb-slot:focus .lb-bar { background: var(--lb-mark-hover); }
 .lb-bar-value { position: absolute; left: 50%; transform: translate(-50%, -3px); font-size: 11px; line-height: 14px;
   color: var(--lb-fg); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .lb-xlabels { display: flex; padding-top: 6px; color: var(--lb-soft); font-size: 11px; line-height: 14px; }
