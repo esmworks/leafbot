@@ -8201,7 +8201,7 @@
         },
         "here": {
           "type": "boolean",
-          "description": "Run by this server rather than by the connection's (Gmail's sending and drafts); sending asks the person\nfirst on a card."
+          "description": "Run by this server rather than by the connection's (Gmail's sending, files and settings); one that sends or\nchanges a setting asks the person first on a card."
         },
         "reads": {
           "type": "boolean",
