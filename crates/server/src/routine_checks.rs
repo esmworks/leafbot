@@ -11,23 +11,24 @@ use crate::App;
 /// What can have arrived since the last run.
 pub const ARRIVALS: &[&str] = &["mail", "whatsapp"];
 
-/// The file setting as it is kept, or none when it is not a path inside the bot's folder: relative, with no `..`.
-pub fn checked_file(given: Option<&str>) -> Result<Option<String>, ()> {
-    let Some(path) = given.map(str::trim).filter(|p| !p.is_empty()) else { return Ok(None) };
+/// The file setting as it is kept (an empty one is none), or `None` when it is not a path inside the bot's folder:
+/// relative, with no `..`.
+pub fn checked_file(given: Option<&str>) -> Option<Option<String>> {
+    let Some(path) = given.map(str::trim).filter(|p| !p.is_empty()) else { return Some(None) };
     let p = Path::new(path);
     if path.len() > 500 || p.is_absolute() || p.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
-        return Err(());
+        return None;
     }
-    Ok(Some(path.to_owned()))
+    Some(Some(path.to_owned()))
 }
 
 /// The arrivals setting as it is kept: known words, each once, in their order; or none when one is not known.
-pub fn checked_arrivals(given: &[String]) -> Result<Vec<String>, ()> {
+pub fn checked_arrivals(given: &[String]) -> Option<Vec<String>> {
     let given: Vec<String> = given.iter().map(|a| a.trim().to_lowercase()).collect();
     if given.iter().any(|a| !ARRIVALS.contains(&a.as_str())) {
-        return Err(());
+        return None;
     }
-    Ok(ARRIVALS.iter().filter(|a| given.iter().any(|g| g == *a)).map(|a| (*a).to_owned()).collect())
+    Some(ARRIVALS.iter().filter(|a| given.iter().any(|g| g == *a)).map(|a| (*a).to_owned()).collect())
 }
 
 /// Why a run at its time does not go, by its file and what arrived: none when it goes.
@@ -106,13 +107,13 @@ mod tests {
 
     #[test]
     fn a_checked_file_stays_in_the_bots_folder() {
-        assert_eq!(checked_file(Some(" inbox/ ")), Ok(Some("inbox/".into())));
-        assert_eq!(checked_file(Some("")), Ok(None));
+        assert_eq!(checked_file(Some(" inbox/ ")), Some(Some("inbox/".into())));
+        assert_eq!(checked_file(Some("")), Some(None));
         for bad in ["/etc/passwd", "../other", "a/../../b"] {
-            assert!(checked_file(Some(bad)).is_err(), "{bad}");
+            assert!(checked_file(Some(bad)).is_none(), "{bad}");
         }
-        assert_eq!(checked_arrivals(&["WhatsApp".into(), "mail".into(), "mail".into()]), Ok(vec!["mail".into(), "whatsapp".into()]));
-        assert!(checked_arrivals(&["sms".into()]).is_err());
+        assert_eq!(checked_arrivals(&["WhatsApp".into(), "mail".into(), "mail".into()]), Some(vec!["mail".into(), "whatsapp".into()]));
+        assert!(checked_arrivals(&["sms".into()]).is_none());
     }
 
     #[test]

@@ -331,8 +331,8 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         Some(t) => Some(crate::routine_triggers::checked_table(t)?),
         None => None,
     };
-    let check_file = crate::routine_checks::checked_file(s.check_file.as_deref()).map_err(|()| Error::Refused(Key::RoutineCheckFile.into()))?;
-    let check_arrived = crate::routine_checks::checked_arrivals(&s.check_arrived).map_err(|()| Error::Refused(Key::RoutineCheckArrived.into()))?;
+    let check_file = crate::routine_checks::checked_file(s.check_file.as_deref()).ok_or_else(|| Error::Refused(Key::RoutineCheckFile.into()))?;
+    let check_arrived = crate::routine_checks::checked_arrivals(&s.check_arrived).ok_or_else(|| Error::Refused(Key::RoutineCheckArrived.into()))?;
     let checks = check_url.is_some() || check_table.is_some() || check_file.is_some() || !check_arrived.is_empty();
     let check_again_minutes = s.check_again_minutes.filter(|m| *m > 0 && checks).map(|m| m.clamp(CHECK_AGAIN.0, CHECK_AGAIN.1));
     if model.as_ref().is_some_and(|m| m.chars().count() > MODEL_MAX) {
