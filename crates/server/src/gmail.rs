@@ -1,6 +1,9 @@
 //! Gmail's sending and drafts, run by this server rather than by Gmail's MCP server.
 //!
-//! Reading, searching and labels come from Gmail's own MCP server through the connection. Sending is done here,
+//! Reading, searching and labels come from Gmail's own MCP server through the connection. What it does not do runs
+//! here with Gmail's API too: files kept in the bot's folder ([`crate::gmail_files`]), labels changed on many mails
+//! at once and what changed since a point ([`crate::gmail_mailbox`]), and filters, the vacation reply and the
+//! account's addresses ([`crate::gmail_settings`]). Sending is done here,
 //! with the connection's sign-in and Gmail's API, because here a card asks the person first: mail a bot read can
 //! hold words written to make it send mail. A mail goes without a card only when every one of its recipients is on
 //! the list the person keeps in their settings ([`crate::mail_recipients`]), so a routine's run, which nobody
@@ -23,8 +26,9 @@ use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use serde_json::{Value, json};
 
 /// Gmail MCP tools that are left out, since these run here instead: the server's own need a confirmation step
-/// this client does not offer, and a reply or a forward is a `send_message` with `replyToMessageId`.
-pub const RUN_HERE: &[&str] = &["send_message", "reply", "forward", "create_draft", "update_draft", "send_draft"];
+/// this client does not offer, and a reply or a forward is a `send_message` with `replyToMessageId`. A file is kept in
+/// the bot's folder by `save_attachments`, not given back whole in the answer.
+pub const RUN_HERE: &[&str] = &["send_message", "reply", "forward", "create_draft", "update_draft", "send_draft", "download_gmail_attachment"];
 
 const BODY_MAX: usize = 100_000;
 /// What of a draft's text the card shows: enough to read the mail, not a whole newsletter.
@@ -45,13 +49,36 @@ fn mail_schema() -> Value {
             "body": { "type": "string", "description": "Plain text." },
             "replyToMessageId": { "type": "string", "description": "The Gmail id of a message this answers; the mail joins its thread. The subject may then be left out." },
             "attachments": { "type": "array", "items": { "type": "string" }, "maxItems": FILES_MAX, "description": "Files to attach: paths in your working folder or the folders beside it." },
+            "from": { "type": "string", "description": "Send from this address instead of the account's default: one of its addresses read_mail_settings lists as verified." },
+            "signature": { "type": "boolean", "description": "Add the sending address's Gmail signature under the body." },
         },
         "required": ["to", "body"],
     })
 }
 
+/// A tool this server runs for a Gmail connection.
+pub(crate) fn here_tool(name: &str, title: &str, description: &str, input_schema: Value, annotations: Value) -> StoredTool {
+    StoredTool {
+        name: name.into(),
+        title: Some(title.into()),
+        description: Some(description.into()),
+        input_schema,
+        annotations: Some(annotations),
+        enabled: true,
+        here: true,
+    }
+}
+
 /// The tools run here, as the connection lists them.
 pub fn tools() -> Vec<StoredTool> {
+    let mut all = sending_tools();
+    all.extend(crate::gmail_files::tools());
+    all.extend(crate::gmail_mailbox::tools());
+    all.extend(crate::gmail_settings::tools());
+    all
+}
+
+fn sending_tools() -> Vec<StoredTool> {
     vec![
         StoredTool {
             name: "send_message".into(),
@@ -123,6 +150,10 @@ pub fn tools() -> Vec<StoredTool> {
 }
 
 struct Mail {
+    /// The address it goes from, when not the account's default.
+    from: Option<Mailbox>,
+    /// Whether the sending address's signature goes under the body.
+    signature: bool,
     to: Vec<Mailbox>,
     cc: Vec<Mailbox>,
     bcc: Vec<Mailbox>,
@@ -156,7 +187,13 @@ fn addresses(args: &Value, key: &str) -> anyhow::Result<Vec<Mailbox>> {
 }
 
 fn mail(args: &Value) -> anyhow::Result<Mail> {
+    let from = match args.get("from").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        Some(a) => Some(a.parse::<Mailbox>().map_err(|_| anyhow::anyhow!("from {a:?} is not an email address"))?),
+        None => None,
+    };
     let m = Mail {
+        from,
+        signature: args.get("signature").and_then(Value::as_bool).unwrap_or(false),
         to: addresses(args, "to")?,
         cc: addresses(args, "cc")?,
         bcc: addresses(args, "bcc")?,
@@ -196,10 +233,21 @@ pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str
     }
     let api = app.connections.gmail().api;
     let client = app.connections.outbound.client(crate::connections::private_allowed(app, &row.owner));
+    let to = Gmail { client, api: &api, token };
+    if crate::gmail_files::NAMES.contains(&name) {
+        return crate::gmail_files::call(app, caller, &to, name, args).await;
+    }
+    if crate::gmail_mailbox::NAMES.contains(&name) {
+        return crate::gmail_mailbox::call(&to, name, args).await;
+    }
+    if crate::gmail_settings::NAMES.contains(&name) {
+        return crate::gmail_settings::call(app, caller, row, &to, name, args).await;
+    }
     if name == "forward_message" {
         return forward(app, caller, row, client, &api, token, args).await;
     }
-    let m = mail(args)?;
+    let mut m = mail(args)?;
+    sender(client, &api, token, &mut m).await?;
     let files = attached(app, caller, &m.files).await?;
     let (raw, thread) = compose(client, &api, token, &m, &files).await?;
     match name {
@@ -241,7 +289,11 @@ async fn asked_send(
     let bot = app.hub.bot(&caller.bot).await?.map(|(_, b)| b.name).unwrap_or_default();
     let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
     let list = |l: &[Mailbox]| l.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-    let mut detail = format!("{}: {}", Text::from(Key::MailTo).render(locale), list(&m.to));
+    let mut detail = String::new();
+    if let Some(from) = &m.from {
+        detail.push_str(&format!("{}: {from}\n", Text::from(Key::MailFrom).render(locale)));
+    }
+    detail.push_str(&format!("{}: {}", Text::from(Key::MailTo).render(locale), list(&m.to)));
     if !m.cc.is_empty() {
         detail.push_str(&format!("\nCc: {}", list(&m.cc)));
     }
@@ -277,6 +329,10 @@ async fn asked_send(
 }
 
 /// A size as the card shows it.
+pub(crate) fn size_shown(bytes: usize) -> String {
+    size(bytes)
+}
+
 fn size(bytes: usize) -> String {
     match bytes {
         b if b < 1024 => format!("{b} B"),
@@ -344,6 +400,7 @@ async fn forward(app: &App, caller: &Caller, row: &Row, client: &reqwest::Client
         fields.remove("attachments");
     }
     let mut m = mail(&given)?;
+    sender(client, api, token, &mut m).await?;
     let url = format!("{api}/messages/{id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From");
     let original = gmail(client, token, reqwest::Method::GET, &url, None).await?;
     let header = |name: &str| {
@@ -581,10 +638,51 @@ fn not_sent(why: &str) -> String {
     json!({ "status": "not sent", "note": format!("Nothing was sent. {why}") }).to_string()
 }
 
+/// Settles the address `m` goes from and puts its signature under the body when asked, before the card shows it: a
+/// chosen address must be one of the account's own that Gmail has verified, and it keeps the name Gmail gives it.
+async fn sender(client: &reqwest::Client, api: &str, token: &str, m: &mut Mail) -> anyhow::Result<()> {
+    if m.from.is_none() && !m.signature {
+        return Ok(());
+    }
+    let listed = gmail(client, token, reqwest::Method::GET, &format!("{api}/settings/sendAs"), None).await?;
+    let own: Vec<&Value> = listed.get("sendAs").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
+    let address = |a: &Value| a.get("sendAsEmail").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let usable = |a: &&Value| a.get("isPrimary").and_then(Value::as_bool) == Some(true) || a.get("verificationStatus").and_then(Value::as_str) == Some("accepted");
+    let chosen = match &m.from {
+        Some(want) => own
+            .iter()
+            .copied()
+            .filter(usable)
+            .find(|a| address(a).eq_ignore_ascii_case(want.email.as_ref()))
+            .with_context(|| format!("{} is not one of this account's verified addresses; read_mail_settings lists them", want.email))?,
+        None => own
+            .iter()
+            .copied()
+            .find(|a| a.get("isDefault").and_then(Value::as_bool) == Some(true))
+            .or_else(|| own.first().copied())
+            .context("Gmail lists no address for this account")?,
+    };
+    if m.from.is_some() {
+        let name = chosen.get("displayName").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned);
+        m.from = Some(Mailbox::new(name, address(chosen).parse().context("Gmail gave an invalid address")?));
+    }
+    if m.signature
+        && let Some(sig) = chosen.get("signature").and_then(Value::as_str).map(html_text).filter(|s| !s.is_empty())
+    {
+        m.body = format!("{}\n\n{sig}", m.body.trim_end());
+    }
+    Ok(())
+}
+
 /// The raw message, base64url, and the thread it joins.
 async fn compose(client: &reqwest::Client, api: &str, token: &str, m: &Mail, files: &[Attached]) -> anyhow::Result<(String, Option<String>)> {
-    let profile = gmail(client, token, reqwest::Method::GET, &format!("{api}/profile"), None).await?;
-    let from: Mailbox = profile.get("emailAddress").and_then(Value::as_str).context("Gmail did not say whose mail this is")?.parse().context("Gmail gave an invalid address")?;
+    let from = match &m.from {
+        Some(f) => f.clone(),
+        None => {
+            let profile = gmail(client, token, reqwest::Method::GET, &format!("{api}/profile"), None).await?;
+            profile.get("emailAddress").and_then(Value::as_str).context("Gmail did not say whose mail this is")?.parse().context("Gmail gave an invalid address")?
+        }
+    };
     let mut builder = lettre::Message::builder().from(from).keep_bcc();
     for t in &m.to {
         builder = builder.to(t.clone());
@@ -633,6 +731,20 @@ async fn compose(client: &reqwest::Client, api: &str, token: &str, m: &Mail, fil
     Ok((base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(message.formatted()), thread))
 }
 
+/// Where a tool reaches the person's Gmail, and with what.
+pub(crate) struct Gmail<'a> {
+    pub client: &'a reqwest::Client,
+    pub api: &'a str,
+    pub token: &'a str,
+}
+
+impl Gmail<'_> {
+    /// Calls Gmail's API at `path`, under the account's address.
+    pub async fn ask(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> anyhow::Result<Value> {
+        gmail(self.client, self.token, method, &format!("{}{path}", self.api), body).await
+    }
+}
+
 pub(crate) async fn gmail(client: &reqwest::Client, token: &str, method: reqwest::Method, url: &str, body: Option<Value>) -> anyhow::Result<Value> {
     let mut req = client.request(method, url).bearer_auth(token);
     if let Some(b) = body {
@@ -642,9 +754,35 @@ pub(crate) async fn gmail(client: &reqwest::Client, token: &str, method: reqwest
     let status = resp.status();
     let v: Value = resp.json().await.unwrap_or_default();
     if !status.is_success() {
+        if scope_missing(status, &v) {
+            bail!(
+                "Gmail did not give this sign-in the permission this needs: it was signed in before the permission was asked                  for. The person signs in to Gmail again in Settings › Connections, then it works."
+            );
+        }
         bail!("Gmail refused: {}", v.pointer("/error/message").and_then(Value::as_str).unwrap_or(status.as_str()));
     }
     Ok(v)
+}
+
+/// Whether Gmail refused for a permission the sign-in lacks.
+fn scope_missing(status: reqwest::StatusCode, v: &Value) -> bool {
+    status == reqwest::StatusCode::FORBIDDEN
+        && (v.to_string().contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT")
+            || v.pointer("/error/message").and_then(Value::as_str).is_some_and(|m| m.contains("insufficient authentication scopes")))
+}
+
+/// A Gmail id as the API gives it, checked before it goes into a path.
+pub(crate) fn gmail_id<'a>(args: &'a Value, key: &str) -> anyhow::Result<&'a str> {
+    let id = args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).with_context(|| format!("{key} is needed"))?;
+    if id.len() > 200 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        bail!("{key} is an id as Gmail gives it");
+    }
+    Ok(id)
+}
+
+/// Text Gmail holds as HTML (a signature, a vacation reply), as plain text.
+pub(crate) fn plain(html: &str) -> String {
+    html_text(html)
 }
 
 #[cfg(test)]
