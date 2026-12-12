@@ -415,20 +415,16 @@ pub struct PairCode {
     pub code: String,
 }
 
-/// The scheme of the links people see and pass on: a pairing QR code, a chat's copied address.
-pub const LINK_SCHEME: &str = "leafbot";
-/// The scheme the apps also open: links made before the product was named Leaf Bot, and the apps' own links (a
-/// notice opening its chat), which no other app takes. The earlier Leaf Bot app took `leafbot://` as well, so a link
-/// that must reach this app whatever else is installed uses this one.
-pub const OWN_SCHEME: &str = "openrustbot";
+/// The scheme of the apps' links: a pairing QR code, a chat's copied address, a notice opening its chat.
+pub const LINK_SCHEME: &str = "openrustbot";
 
-/// What follows `leafbot://` or `openrustbot://` in a link of these apps.
+/// What follows `openrustbot://` in a link of these apps.
 pub fn link_rest(link: &str) -> Option<&str> {
-    [LINK_SCHEME, OWN_SCHEME].iter().find_map(|scheme| link.strip_prefix(scheme)?.strip_prefix("://"))
+    link.strip_prefix(LINK_SCHEME)?.strip_prefix("://")
 }
 
 impl PairCode {
-    /// The text of the QR code: `leafbot://pair?url=…&code=…[&server=…]`.
+    /// The text of the QR code: `openrustbot://pair?url=…&code=…[&server=…]`.
     pub fn to_link(&self) -> String {
         let mut link = format!("{LINK_SCHEME}://pair?url={}&code={}", encode(&self.url), encode(&self.code));
         if let Some(s) = &self.server {
@@ -524,11 +520,8 @@ mod tests {
         assert!(!link.contains(' ') && link.matches('&').count() == 2, "{link}");
         assert_eq!(PairCode::from_link(&link), Some(code));
         assert_eq!(PairCode::from_link("https://example.com"), None);
-        assert!(link.starts_with("leafbot://pair?"), "{link}");
-        // A QR code printed before the product was named Leaf Bot still pairs.
-        let older = link.replacen("leafbot://", "openrustbot://", 1);
-        assert_eq!(PairCode::from_link(&older), PairCode::from_link(&link));
-        assert_eq!(PairCode::from_link("leafbotx://pair?url=a&code=b"), None);
+        assert!(link.starts_with("openrustbot://pair?"), "{link}");
+        assert_eq!(PairCode::from_link(&link.replacen("openrustbot://", "openrustbotx://", 1)), None);
         assert_eq!(Role::parse("admin"), Role::Admin);
         assert_eq!(serde_json::from_str::<Role>(r#""guest""#).unwrap(), Role::Unknown);
     }

@@ -12,8 +12,6 @@ use std::time::{Duration, Instant};
 
 /// What the server is told so it marks itself as the desktop's (`server::STARTED_BY_DESKTOP`).
 const STARTED_BY_DESKTOP: &str = "OPENRUSTBOT_STARTED_BY_DESKTOP";
-/// The same under the name it had while the product was named Leaf Bot, which a server built then reads.
-const STARTED_BY_DESKTOP_EARLIER: &str = "LEAFBOT_STARTED_BY_DESKTOP";
 
 /// How long a starting server has to answer.
 pub const START_WAIT: Duration = Duration::from_secs(30);
@@ -96,10 +94,9 @@ pub async fn health(data_dir: &Path, within: Duration) -> Health {
     }
 }
 
-/// Whether `pid` runs the server program, under its name or the one it had while the product was named Leaf Bot,
-/// which a server an earlier app started still runs under.
+/// Whether `pid` runs the server program.
 fn is_server(pid: u32) -> bool {
-    crate::process::program_name(pid).is_some_and(|n| n == "openrustbot-server" || n == "leafbot-server")
+    crate::process::program_name(pid).is_some_and(|n| n == "openrustbot-server")
 }
 
 /// Ends the server `pid` that stopped answering and starts `server_bin` in its place. It is asked to stop first,
@@ -194,7 +191,6 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
         .args(["--listen", "127.0.0.1:0"])
         .args(extra)
         .env(STARTED_BY_DESKTOP, "1")
-        .env(STARTED_BY_DESKTOP_EARLIER, "1")
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds "OpenRustBot.app": the desktop app with the server beside it, so the app can start a server of its own on this
-# computer. macOS keeps notifications, the leafbot:// and openrustbot:// links and the app's name and icon by its bundle, which a
+# computer. macOS keeps notifications, the openrustbot:// links and the app's name and icon by its bundle, which a
 # bare program does not have.
 #
 #   apps/desktop/bundle.sh [--sign IDENTITY] [--notarize KEYCHAIN_PROFILE] [--dmg] [--update]
@@ -9,7 +9,7 @@
 # --notarize sends the signed app to Apple with credentials kept by `xcrun notarytool store-credentials` and staples
 # the ticket; --dmg wraps the app in a disk image (signed and notarized too when the app is); --update makes what an
 # installed app updates itself from (src/updates.rs): the zipped app, OpenRustBot-<version>-<arch>-mac.zip, and its
-# description, leafbot-desktop-mac-<arch>.json (the name installed apps look for), both to be attached to the GitHub release v<version>. An installed app
+# description, openrustbot-desktop-mac-<arch>.json, both to be attached to the GitHub release v<version>. An installed app
 # takes a new version only when it is signed by the same developer, so --update needs --sign. The result is in
 # apps/desktop/target/bundle. Release builds keep proc-macros unstripped, which a stripped one fails to load.
 set -eu
@@ -98,9 +98,9 @@ if [ -n "$update" ]; then
   ditto -c -k --sequesterRsrc --keepParent "$app" "$out/$zip_name"
   sum=$(shasum -a 256 "$out/$zip_name" | cut -d' ' -f1)
   size=$(stat -f %z "$out/$zip_name")
-  printf '{"version":"%s","name":"%s","sha256":"%s","size":%s}\n' "$version" "$zip_name" "$sum" "$size" >"$out/leafbot-desktop-mac-$arch.json"
+  printf '{"version":"%s","name":"%s","sha256":"%s","size":%s}\n' "$version" "$zip_name" "$sum" "$size" >"$out/openrustbot-desktop-mac-$arch.json"
   echo "$out/$zip_name"
-  echo "$out/leafbot-desktop-mac-$arch.json"
+  echo "$out/openrustbot-desktop-mac-$arch.json"
 fi
 
 if [ -n "$dmg" ]; then

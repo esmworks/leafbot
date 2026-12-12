@@ -41,7 +41,6 @@
 			<string>com.openrustbot.desktop</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>leafbot</string>
 				<string>openrustbot</string>
 			</array>
 		</dict>

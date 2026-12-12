@@ -12,13 +12,16 @@ start.
 
 - The product is named OpenRustBot again, in the apps, the server's pages and messages, and the docs. "Leaf Bot" now
   names only the earlier app, whose backups can still be imported.
-- Settings are named `OPENRUSTBOT_*` again; a setting given only under its `LEAFBOT_*` name is still read, and
-  `openrustbot update` renames them in an installation's `.env`. The installer's command is `openrustbot`, with
-  `leafbot` kept beside it. A routine command reads its inputs as `OPENRUSTBOT_INPUT_<NAME>` or `LEAFBOT_INPUT_<NAME>`.
-- The programs are `openrustbot-server`, `openrustbot-computer`, `openrustbot-account` and `openrustbot-desktop`. The
-  server image still answers to `leafbot-server`, and the desktop app still finds a server it started under that name.
-- The Mac app is `OpenRustBot.app`. An installed `Leaf Bot.app` takes the new name at its next update after this one,
-  and starting at sign-in follows it. Updates come from the `esmworks/openrustbot` releases.
+- Settings are named `OPENRUSTBOT_*` again, and `LEAFBOT_*` ones are no longer read: give them under the new name
+  (a Dokploy service's `OPENRUSTBOT_PUBLIC_URL`, an installation's `.env`). The installer's command is `openrustbot`
+  only, and a routine command reads its inputs as `OPENRUSTBOT_INPUT_<NAME>`.
+- The programs are `openrustbot-server`, `openrustbot-computer`, `openrustbot-account` and `openrustbot-desktop`, and
+  the image's user is `openrustbot` (the same user id).
+- The Mac app is `OpenRustBot.app`, and updates come from the `esmworks/openrustbot` releases, described as
+  `openrustbot-desktop-mac-<arch>.json`. An installed `Leaf Bot.app` does not find this version: install it once from
+  the disk image.
+- The apps' links are `openrustbot://` only: a pairing QR code, a chat's address. The phone still takes the
+  leafbot.app website's `leafbot://` sign-in and connect links, which move with the domain.
 
 ### Added
 

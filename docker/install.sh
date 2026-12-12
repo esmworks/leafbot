@@ -167,28 +167,12 @@ parse_args() {
 
 ENV_FILE() { printf '%s/.env' "$DIR"; }
 
-# The last value of KEY in the env file, or nothing. An installation made while the product was named Leaf Bot keeps
-# its settings as LEAFBOT_* until its next install or update renames them (`rename_earlier_settings`), so the
-# earlier name is read when the new one is not there.
+# The last value of KEY in the env file, or nothing.
 get_env() {
-  local file value
+  local file
   file=$(ENV_FILE)
   [ -f "$file" ] || return 0
-  value=$(sed -n "s/^$1=//p" "$file" | tail -n 1)
-  [ -n "$value" ] || [ "${1#OPENRUSTBOT_}" = "$1" ] || value=$(sed -n "s/^LEAFBOT_${1#OPENRUSTBOT_}=//p" "$file" | tail -n 1)
-  printf '%s' "$value"
-}
-
-# Renames LEAFBOT_* settings in the env file to OPENRUSTBOT_*, the names the compose file written beside it reads.
-# Only done as that file is written again: until then the one written before still reads the earlier names.
-rename_earlier_settings() {
-  local file tmp
-  file=$(ENV_FILE)
-  [ -f "$file" ] && grep -q '^LEAFBOT_' "$file" || return 0
-  tmp=$(mktemp "$DIR/.env.XXXXXX")
-  sed 's/^LEAFBOT_/OPENRUSTBOT_/' "$file" >"$tmp"
-  chmod 600 "$tmp"
-  mv "$tmp" "$file"
+  sed -n "s/^$1=//p" "$file" | tail -n 1
 }
 
 # Replaces KEY's line in the env file, or appends it. The file may come to hold secrets, so it stays 0600.
@@ -441,17 +425,12 @@ save_script() {
   chmod 755 "$tmp"
   # A new file put in place, not the old one written over: a bash already running the old one keeps reading it.
   mv "$tmp" "$DIR/install.sh"
-  # An install made while the product was named Leaf Bot has this name as a link to the leafbot command: written
-  # through, the link would point at itself once leafbot points here.
-  rm -f /usr/local/bin/openrustbot
   cat >/usr/local/bin/openrustbot <<EOF
 #!/bin/sh
 # Manages the OpenRustBot installation in $DIR; see $DIR/install.sh --help.
 exec bash "$DIR/install.sh" --dir "$DIR" "\$@"
 EOF
   chmod 755 /usr/local/bin/openrustbot
-  # The command's name while the product was named Leaf Bot, which people and their notes from then still type.
-  ln -sf openrustbot /usr/local/bin/leafbot
 }
 
 # The bots' computers (docker/computer.Dockerfile): a Linux desktop with a browser for each bot, every one in a
@@ -515,9 +494,9 @@ computer_host_ready() {
   clone=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo 1)
   if [ "$max" = 0 ] || [ "$clone" = 0 ]; then
     warn "Bu makinede kullanıcı ad alanları kapalı; botların bilgisayarı olmadan kuruluyor. Açıp yeniden kurmak için:
-  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-leafbot.conf && sysctl --system && openrustbot update" \
+  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-openrustbot.conf && sysctl --system && openrustbot update" \
       "User namespaces are off on this machine; installing without the bots' computers. To turn them on and install again:
-  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-leafbot.conf && sysctl --system && openrustbot update"
+  printf 'user.max_user_namespaces=63000\nkernel.unprivileged_userns_clone=1\n' > /etc/sysctl.d/90-openrustbot.conf && sysctl --system && openrustbot update"
     return 1
   fi
   if [ ! -c /dev/net/tun ]; then
@@ -608,7 +587,6 @@ write_files() {
   port=$(server_port)
   tag=${VERSION:-$(get_env OPENRUSTBOT_VERSION)}
   tag=${tag:-latest}
-  rename_earlier_settings
   set_env OPENRUSTBOT_EDGE "$EDGE"
   set_env OPENRUSTBOT_PORT "$port"
   set_env OPENRUSTBOT_VERSION "$tag"
@@ -618,9 +596,7 @@ write_files() {
   # The server takes requests for its public name only, and puts that address in the pairing links phones scan.
   # Left out without a name: an empty value would be read as a name. The image sets everything else.
   local environment=''
-  # Given under its earlier name as well, for an image from while the product was named Leaf Bot: a tag pinned with
-  # --version, or `latest` while the image of the newest script is still being built.
-  [ -z "$DOMAIN" ] || environment=$'    environment:\n      OPENRUSTBOT_PUBLIC_URL: https://${OPENRUSTBOT_DOMAIN}\n      LEAFBOT_PUBLIC_URL: https://${OPENRUSTBOT_DOMAIN}\n'
+  [ -z "$DOMAIN" ] || environment=$'    environment:\n      OPENRUSTBOT_PUBLIC_URL: https://${OPENRUSTBOT_DOMAIN}\n'
 
   # The bots' computers, when prepare_computer set them up. The server reaches the service only through the socket in
   # the volume they share; the service is on a network of its own, with the internet the desktops browse and nothing
@@ -754,10 +730,7 @@ redeem_code() {
   local container
   container=$(server_container)
   [ -n "$container" ] || return 1
-  # Every image answers to openrustbot-server: the name it has, or kept beside leafbot-server while the product was
-  # named Leaf Bot. Those images read the code as LEAFBOT_LINK_TOKEN and take the other name only when it is missing,
-  # so both are given.
-  OPENRUSTBOT_LINK_TOKEN=$1 LEAFBOT_LINK_TOKEN=$1 docker exec -e OPENRUSTBOT_LINK_TOKEN -e LEAFBOT_LINK_TOKEN "$container" openrustbot-server link
+  OPENRUSTBOT_LINK_TOKEN=$1 docker exec -e OPENRUSTBOT_LINK_TOKEN "$container" openrustbot-server link
 }
 
 # Redeems the install code the command came with. A code lasts 15 minutes and the install may take longer, so a

@@ -63,18 +63,13 @@ fn variable(name: &str) -> String {
     format!("OPENRUSTBOT_INPUT_{}", name.to_ascii_uppercase())
 }
 
-/// The name an input's variable had while the product was named Leaf Bot, which a command written then may read.
-fn earlier_variable(name: &str) -> String {
-    format!("LEAFBOT_INPUT_{}", name.to_ascii_uppercase())
-}
-
-/// `NAME=value` for each input, for the command's environment, under its name and its earlier one.
+/// `NAME=value` for each input, for the command's environment.
 fn environment(inputs: &[RoutineInput]) -> Vec<String> {
     inputs
         .iter()
-        .flat_map(|i| {
+        .map(|i| {
             let value: String = i.value.chars().filter(|c| *c != '\0').take(VALUE_MAX).collect();
-            [format!("{}={value}", variable(&i.name)), format!("{}={value}", earlier_variable(&i.name))]
+            format!("{}={value}", variable(&i.name))
         })
         .collect()
 }
@@ -182,12 +177,6 @@ mod tests {
         assert_eq!(rewrite(r#"echo "a\"{{city}}""#, &i), r#"echo "a\"${OPENRUSTBOT_INPUT_CITY}""#);
         // A name the run does not have, and braces that are not an input's, stay.
         assert_eq!(rewrite("echo {{other}} {{.Name}} {{city", &i), "echo {{other}} {{.Name}} {{city");
-    }
-
-    #[test]
-    fn a_command_written_while_the_product_was_named_leaf_bot_still_reads_its_input() {
-        let i = [RoutineInput { name: "city".into(), value: "İzmir".into() }];
-        assert_eq!(environment(&i), ["OPENRUSTBOT_INPUT_CITY=İzmir", "LEAFBOT_INPUT_CITY=İzmir"]);
     }
 
     #[test]

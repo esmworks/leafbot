@@ -2,8 +2,7 @@
 # Dokploy's proxy brings the domain to port 7420 and holds its certificate, so no host port is bound: a bound port
 # would put the server's plain HTTP on the internet beside the proxy and could clash with another app's.
 # Set OPENRUSTBOT_PUBLIC_URL in the service's Environment tab to the domain's address (https://bots.example.com);
-# the server takes requests for that name only, and phones pair through it. A service set up while the product was
-# named Leaf Bot has its settings as LEAFBOT_*, which are still read when the new name is not given.
+# the server takes requests for that name only, and phones pair through it.
 services:
   openrustbot:
     build:
@@ -16,8 +15,8 @@ services:
     # update does not cut a bot's work; this has to be longer.
     stop_grace_period: 30m
     environment:
-      OPENRUSTBOT_PUBLIC_URL: ${OPENRUSTBOT_PUBLIC_URL:-${LEAFBOT_PUBLIC_URL:?set OPENRUSTBOT_PUBLIC_URL to the domain's address, as https://bots.example.com}}
-      OPENRUSTBOT_ALLOW_HOSTS: ${OPENRUSTBOT_ALLOW_HOSTS:-${LEAFBOT_ALLOW_HOSTS:-}}
+      OPENRUSTBOT_PUBLIC_URL: ${OPENRUSTBOT_PUBLIC_URL:?set OPENRUSTBOT_PUBLIC_URL to the domain's address, as https://bots.example.com}
+      OPENRUSTBOT_ALLOW_HOSTS: ${OPENRUSTBOT_ALLOW_HOSTS:-}
     expose:
       - "7420"
     volumes:
@@ -39,7 +38,7 @@ services:
       - no-new-privileges:true
       - seccomp=./seccomp.json
       - systempaths=unconfined
-      - apparmor=${OPENRUSTBOT_APPARMOR:-${LEAFBOT_APPARMOR:-leafbot-userns}}
+      - apparmor=${OPENRUSTBOT_APPARMOR:-leafbot-userns}
     cap_drop: [ALL]
     devices:
       - /dev/net/tun:/dev/net/tun

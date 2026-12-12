@@ -1,8 +1,6 @@
-//! The app updates itself from OpenRustBot's releases on GitHub. An app installed while the repository had another
-//! name still reads it at the old address, which GitHub sends on.
+//! The app updates itself from OpenRustBot's releases on GitHub.
 //!
-//! Each release carries, per processor, a small description of the app (`leafbot-desktop-mac-<arch>.json`, named as
-//! the apps already installed look for it: its
+//! Each release carries, per processor, a small description of the app (`openrustbot-desktop-mac-<arch>.json`: its
 //! version, file name, SHA-256 and size) next to the zipped app. The app reads the latest release's description at
 //! start and every few hours. A newer version is downloaded, checked against the description, unpacked with `ditto`
 //! (which keeps the links and attributes a signature covers) and taken only when it is signed by the same developer
@@ -134,7 +132,7 @@ pub fn newer(offered: &str, running: &str) -> bool {
 }
 
 pub fn manifest_name(arch: &str) -> String {
-    format!("leafbot-desktop-mac-{arch}.json")
+    format!("openrustbot-desktop-mac-{arch}.json")
 }
 
 pub fn parse_manifest(body: &[u8]) -> Result<Manifest, String> {
@@ -185,7 +183,7 @@ fn team_of(app: &Path) -> Option<String> {
 }
 
 fn writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".leafbot-update-probe-{}", std::process::id()));
+    let probe = dir.join(format!(".openrustbot-update-probe-{}", std::process::id()));
     let ok = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).is_ok();
     let _ = std::fs::remove_file(&probe);
     ok
@@ -308,9 +306,8 @@ pub fn swap(app: &Path, new: &Path, aside: &Path) -> std::io::Result<()> {
 }
 
 /// Replaces the app with the checked copy. A copy on another disk than the app is first copied beside it, so the
-/// swap itself is two renames. The old app is set aside in the work folder `work` until the next download. Where the
-/// app is afterwards ([`renamed`]).
-fn install(app: &Path, staged: &Path, work: &Path) -> Result<PathBuf, String> {
+/// swap itself is two renames. The old app is set aside in the work folder `work` until the next download.
+fn install(app: &Path, staged: &Path, work: &Path) -> Result<(), String> {
     let parent = app.parent().ok_or("the app has no folder")?;
     let near = parent.join(format!(".{}.update", app.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
     let _ = std::fs::remove_dir_all(&near);
@@ -344,29 +341,7 @@ fn install(app: &Path, staged: &Path, work: &Path) -> Result<PathBuf, String> {
             let _ = std::fs::remove_dir_all(&new);
         }
     }
-    result.map(|()| renamed(app))
-}
-
-/// The name the app's bundle has.
-const BUNDLE_NAME: &str = "OpenRustBot.app";
-/// The name it had while the product was named Leaf Bot, which an installed app keeps, as an update goes in where the
-/// app is.
-const EARLIER_BUNDLE_NAME: &str = "Leaf Bot.app";
-
-/// Gives an app still named as while the product was named Leaf Bot the product's name, once an update is in and when
-/// nothing of that name is beside it; where the app is afterwards. The entry that starts it at sign-in follows it.
-fn renamed(app: &Path) -> PathBuf {
-    let to = match app.parent() {
-        Some(parent) if app.file_name().is_some_and(|n| n == EARLIER_BUNDLE_NAME) => parent.join(BUNDLE_NAME),
-        _ => return app.to_owned(),
-    };
-    if to.exists() || std::fs::rename(app, &to).is_err() {
-        return app.to_owned();
-    }
-    // Not from a test: the entry is the person's own.
-    #[cfg(all(target_os = "macos", not(test)))]
-    crate::login_item::moved(&to);
-    to
+    result
 }
 
 /// Takes away the apps an update replaced, which wait in the work folder until the app has quit.
@@ -556,7 +531,7 @@ impl Host {
                 tokio::task::spawn_blocking(move || install(&app, &staged, &work_dir())).await.unwrap_or_else(|e| Err(e.to_string()))
             };
             match installed {
-                Ok(app) => {
+                Ok(()) => {
                     relaunch(&app);
                     std::mem::forget(hold);
                     Some(Incoming::Panel(Loaded::Updates(Event::Installed)))
@@ -661,7 +636,7 @@ mod tests {
 
     #[test]
     fn a_swap_puts_the_new_app_in_and_a_failed_one_leaves_the_old() {
-        let dir = std::env::temp_dir().join(format!("leafbot-swap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openrustbot-swap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (app, new, aside) = (dir.join("OpenRustBot.app"), dir.join("new.app"), dir.join("old.app"));
         std::fs::create_dir_all(&app).unwrap();
@@ -698,7 +673,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("leafbot-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("openrustbot-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -757,42 +732,25 @@ mod tests {
     #[test]
     fn an_install_replaces_the_app_and_a_failed_one_keeps_the_copy_for_another_try() {
         let dir = scratch("install");
-        let (app, staged, work) = (dir.join("apps/Leaf Bot.app"), dir.join("work/x.unpacked/Leaf Bot.app"), dir.join("work"));
+        let (app, staged, work) = (dir.join("apps/OpenRustBot.app"), dir.join("work/x.unpacked/OpenRustBot.app"), dir.join("work"));
         for (at, v) in [(&app, "old"), (&staged, "new")] {
             std::fs::create_dir_all(at).unwrap();
             std::fs::write(at.join("v"), v).unwrap();
         }
-        let app = install(&app, &staged, &work).unwrap();
-        assert_eq!(app, dir.join("apps/OpenRustBot.app"), "the app takes the product's name");
+        install(&app, &staged, &work).unwrap();
         assert_eq!(std::fs::read_to_string(app.join("v")).unwrap(), "new");
-        assert!(!dir.join("apps/Leaf Bot.app").exists());
         assert!(!staged.exists());
         assert_eq!(std::fs::read_to_string(work.join(format!("replaced-{}/v", std::process::id()))).unwrap(), "old");
-        assert!(!dir.join("apps/.Leaf Bot.app.update").exists());
+        assert!(!dir.join("apps/.OpenRustBot.app.update").exists());
 
         // No app where it was: nothing is put there, and the checked copy waits at its place again.
-        let gone = dir.join("elsewhere/Leaf Bot.app");
+        let gone = dir.join("elsewhere/OpenRustBot.app");
         std::fs::create_dir_all(gone.parent().unwrap()).unwrap();
         std::fs::create_dir_all(&staged).unwrap();
         std::fs::write(staged.join("v"), "newer").unwrap();
         assert!(install(&gone, &staged, &work).is_err());
         assert!(!gone.exists());
         assert_eq!(std::fs::read_to_string(staged.join("v")).unwrap(), "newer");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn only_an_app_named_as_before_takes_the_new_name_and_never_over_another() {
-        let dir = scratch("rename");
-        let own = dir.join("apps/Benim Botum.app");
-        std::fs::create_dir_all(&own).unwrap();
-        assert_eq!(renamed(&own), own, "a name the person gave stays");
-        let (earlier, taken) = (dir.join("both/Leaf Bot.app"), dir.join("both/OpenRustBot.app"));
-        for at in [&earlier, &taken] {
-            std::fs::create_dir_all(at).unwrap();
-        }
-        assert_eq!(renamed(&earlier), earlier, "an app of the new name beside it is not replaced");
-        assert!(earlier.exists() && taken.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

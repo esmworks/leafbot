@@ -63,10 +63,8 @@ COPY docker/seccomp.json docker/apparmor/leafbot-userns /opt/orb/host/
 # folders start owned by it, and so do the volumes made from them.
 RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /usr/sbin/nologin orb \
  && install -d -o orb -g orb -m 0700 /data /run/orb-computer
-# Under the name it had while the product was named Leaf Bot, so one given to the container under either name wins
-# (as in the server's image).
 ENV ORB_COMPUTER_DATA=/data \
-    LEAFBOT_COMPUTER_SOCKET=/run/orb-computer/sock
+    OPENRUSTBOT_COMPUTER_SOCKET=/run/orb-computer/sock
 USER orb
 VOLUME ["/data"]
 STOPSIGNAL SIGTERM

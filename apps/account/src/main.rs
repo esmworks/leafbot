@@ -39,15 +39,8 @@ struct Args {
     apns_topic: String,
 }
 
-fn main() -> anyhow::Result<()> {
-    // Settings given under their earlier LEAFBOT_* names are read as OPENRUSTBOT_*, the names below.
-    // SAFETY: first thing, before the runtime or anything else starts a thread.
-    unsafe { protocol::env::adopt_earlier_names() };
-    run()
-}
-
 #[tokio::main]
-async fn run() -> anyhow::Result<()> {
+async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
     let args = Args::parse();
     // Sessions, codes and tickets are stamped and expired by this clock, so a host whose clock reads before 1970 is refused

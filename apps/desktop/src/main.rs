@@ -2680,9 +2680,6 @@ fn set_dock_icon() {
 }
 
 fn main() {
-    // Settings given under their earlier LEAFBOT_* names are read as OPENRUSTBOT_*.
-    // SAFETY: first thing, before the runtime or anything else starts a thread.
-    unsafe { protocol::env::adopt_earlier_names() };
     // Before the first HTTP client is built: see `relay::install_default_crypto`.
     relay::install_default_crypto();
     let headless = rune::is_headless();

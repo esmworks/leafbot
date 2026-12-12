@@ -32,8 +32,7 @@ script, and the server joins that account at the end of the install:
 The code is not an argument or a sudo variable, because sudo's log and `ps` show both. It lasts 15 minutes; one that
 no longer works leaves the server installed and unlinked.
 
-Afterwards the `openrustbot` command manages the installation (`leafbot` works too, as it did while the product was
-named Leaf Bot):
+Afterwards the `openrustbot` command manages the installation:
 
 ```sh
 sudo openrustbot status        # the containers and whether the server answers
@@ -280,8 +279,7 @@ phone trades it for a session of its own. Start the server with `--public-url` (
 carries an address the phone can reach.
 
 The iPhone app is in `apps/ios`: run `xcodegen` there and open `OrbPhone.xcodeproj`. It scans the QR code, or takes
-the same `leafbot://pair?...` link opened or pasted (an older `openrustbot://pair?...` one works too), and keeps its
-session in the Keychain. Typing the address and the access key is the fallback.
+the same `openrustbot://pair?...` link opened or pasted, and keeps its session in the Keychain. Typing the address and the access key is the fallback.
 
 To let other people in, link the server to an OpenRustBot account on leafbot.app. On the machine it runs on (in a
 container, `docker exec -it <container> openrustbot-server login`):

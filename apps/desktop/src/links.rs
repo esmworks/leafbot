@@ -1,6 +1,5 @@
-//! Links opened from outside the app: `leafbot://`, and `openrustbot://` from before the product was named Leaf Bot.
-//! A chat's address opens that chat (the earlier Leaf Bot app's thread addresses too, as imported chats keep their
-//! ids); a pairing link fills the form that adds its server. A link can come from any page or message, so it only
+//! Links opened from outside the app, `openrustbot://`: a chat's address opens that chat; a pairing link fills the
+//! form that adds its server. A link can come from any page or message, so it only
 //! opens and fills: adding a server waits for the person to press Add.
 
 use crate::Host;
@@ -74,14 +73,11 @@ mod tests {
 
     #[test]
     fn a_link_from_outside_opens_a_chat_or_fills_the_pairing_form() {
-        assert_eq!(read("leafbot://chat/c-1"), Some(Link::Chat("c-1")));
-        assert_eq!(read(" leafbot://thread/t_2 "), Some(Link::Chat("t_2")));
-        let pair = "leafbot://pair?url=https%3A%2F%2Fbot.example.com&code=AB-1";
+        assert_eq!(read(" openrustbot://chat/c-1 "), Some(Link::Chat("c-1")));
+        let pair = "openrustbot://pair?url=https%3A%2F%2Fbot.example.com&code=AB-1";
         assert_eq!(read(pair), Some(Link::Pair(pair)));
-        assert_eq!(read("openrustbot://pair?url=https%3A%2F%2Fbot.example.com&code=AB-1").map(|l| matches!(l, Link::Pair(_))), Some(true));
-        // The earlier app's sign-in and app-window links are not this app's.
-        assert_eq!(read("leafbot://connect?code=x"), None);
-        assert_eq!(read("leafbot://app/a1"), None);
+        assert_eq!(read("openrustbot://connect?code=x"), None);
+        assert_eq!(read("leafbot://chat/c-1"), None);
         assert_eq!(read("https://example.com/chat/c-1"), None);
     }
 }

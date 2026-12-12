@@ -117,7 +117,7 @@ fn place() -> Option<PathBuf> {
 #[cfg(target_os = "linux")]
 fn place() -> Option<PathBuf> {
     let config = std::env::var_os("XDG_CONFIG_HOME").filter(|c| !c.is_empty()).map(PathBuf::from).or_else(|| Some(home()?.join(".config")))?;
-    Some(config.join("autostart").join("leafbot.desktop"))
+    Some(config.join("autostart").join("openrustbot.desktop"))
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -127,23 +127,8 @@ fn read() -> bool {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn write() -> std::io::Result<()> {
-    write_for(&program()?)
-}
-
-/// Writes the entry again for the app now at `app`, when it is on: an update that gave the app another name keeps it
-/// starting at sign-in, before the app itself runs and writes it ([`refresh`]).
-#[cfg(target_os = "macos")]
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn moved(app: &Path) {
-    if read() {
-        let _ = write_for(&app.join("Contents/MacOS/openrustbot-desktop"));
-    }
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn write_for(program: &Path) -> std::io::Result<()> {
     let place = place().ok_or_else(|| std::io::Error::other("no home folder"))?;
-    let command = command(program);
+    let command = command(&program()?);
     let body = if cfg!(target_os = "macos") { plist(&command) } else { desktop_entry(&command) };
     if let Some(folder) = place.parent() {
         std::fs::create_dir_all(folder)?;
@@ -172,14 +157,14 @@ fn reg(args: &[&str]) -> std::io::Result<std::process::Output> {
 
 #[cfg(windows)]
 fn read() -> bool {
-    reg(&["query", RUN, "/v", "Leaf Bot"]).is_ok_and(|o| o.status.success())
+    reg(&["query", RUN, "/v", "OpenRustBot"]).is_ok_and(|o| o.status.success())
 }
 
 #[cfg(windows)]
 fn write() -> std::io::Result<()> {
     let command = command(&program()?);
     let line: Vec<String> = command.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect();
-    let out = reg(&["add", RUN, "/v", "Leaf Bot", "/t", "REG_SZ", "/d", &line.join(" "), "/f"])?;
+    let out = reg(&["add", RUN, "/v", "OpenRustBot", "/t", "REG_SZ", "/d", &line.join(" "), "/f"])?;
     if out.status.success() { Ok(()) } else { Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned())) }
 }
 
@@ -188,7 +173,7 @@ fn remove() -> std::io::Result<()> {
     if !read() {
         return Ok(());
     }
-    let out = reg(&["delete", RUN, "/v", "Leaf Bot", "/f"])?;
+    let out = reg(&["delete", RUN, "/v", "OpenRustBot", "/f"])?;
     if out.status.success() { Ok(()) } else { Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned())) }
 }
 
@@ -219,7 +204,7 @@ mod tests {
         } else {
             assert_eq!(in_bundle.last().map(String::as_str), Some(FLAG));
         }
-        assert_eq!(command(Path::new("/opt/leafbot/openrustbot-desktop")), ["/opt/leafbot/openrustbot-desktop", FLAG]);
+        assert_eq!(command(Path::new("/opt/openrustbot/openrustbot-desktop")), ["/opt/openrustbot/openrustbot-desktop", FLAG]);
     }
 
     #[test]

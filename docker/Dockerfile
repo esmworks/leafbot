@@ -33,11 +33,9 @@ RUN apt-get update \
 # The server and the agents run as one user; the container is the boundary. Codezal, which runs its tools in its own
 # process, is kept out of /data but for the chat's folders by Landlock, which needs no privilege here.
 # /data starts empty (no shell profile files), so `restore` can fill a new volume.
-RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /bin/bash leafbot \
-    && install -d -o leafbot -g leafbot -m 0700 /data /run/orb-computer
+RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /bin/bash openrustbot \
+    && install -d -o openrustbot -g openrustbot -m 0700 /data /run/orb-computer
 COPY --from=build /usr/local/bin/openrustbot-server /usr/local/bin/openrustbot-server
-# The server's name while the product was named Leaf Bot, which an installer from then runs to link the server.
-RUN ln -s openrustbot-server /usr/local/bin/leafbot-server
 # The bots' computers: `orb-docker` takes the docker commands the server gives and hands them to the computer service
 # (docker/computer.Dockerfile) through the socket in /run/orb-computer, a volume the two share. Without that service
 # it answers that there is none, and bots browse with the Chromium above.
@@ -47,21 +45,18 @@ COPY --from=build /usr/local/bin/orb-docker /usr/local/bin/orb-docker
 # and every command would fail in it. The container is the boundary, and the server passes the CLIs no secrets in
 # their environment. Chromium's own sandbox needs user namespaces, which those limits refuse too, and a larger
 # /dev/shm than the container's: the browser runs without both, inside the same boundary.
-# The image gives its settings under the names they had while the product was named Leaf Bot, which the server takes
-# only where the new name is not given (`protocol::env`): so a setting given to the container under either name wins
-# over the image's own, as one given as LEAFBOT_* by a server set up then would not if these were OPENRUSTBOT_*.
 ENV LANG=C.UTF-8 \
-    LEAFBOT_BROWSER_SANDBOX=false \
-    LEAFBOT_CLAUDE_ENV_SCRUB=false \
-    LEAFBOT_CLAUDE_SANDBOX=false \
-    LEAFBOT_CODEX_SANDBOX=false \
-    LEAFBOT_DATA_DIR=/data \
-    LEAFBOT_DRAIN_SECS=1500 \
-    LEAFBOT_DOCKER=/usr/local/bin/orb-docker \
-    LEAFBOT_COMPUTER_SOCKET=/run/orb-computer/sock \
-    LEAFBOT_LISTEN=0.0.0.0:7420 \
+    OPENRUSTBOT_BROWSER_SANDBOX=false \
+    OPENRUSTBOT_CLAUDE_ENV_SCRUB=false \
+    OPENRUSTBOT_CLAUDE_SANDBOX=false \
+    OPENRUSTBOT_CODEX_SANDBOX=false \
+    OPENRUSTBOT_DATA_DIR=/data \
+    OPENRUSTBOT_DRAIN_SECS=1500 \
+    OPENRUSTBOT_DOCKER=/usr/local/bin/orb-docker \
+    OPENRUSTBOT_COMPUTER_SOCKET=/run/orb-computer/sock \
+    OPENRUSTBOT_LISTEN=0.0.0.0:7420 \
     PATH=/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-USER leafbot
+USER openrustbot
 WORKDIR /data
 VOLUME /data
 EXPOSE 7420
