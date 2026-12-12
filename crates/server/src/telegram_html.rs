@@ -106,7 +106,9 @@ fn marks(text: &str) -> String {
     out
 }
 
-/// Each `mark`words`mark` in `text` as `<tag>words</tag>`, when the words do not start or end with a space.
+/// Each `mark`words`mark` in `text` as `<tag>words</tag>`, when the words do not start or end with a space and hold
+/// whole tags of the marks paired before: `**a *b** c*` would cross `<b>` and `<i>`, and Telegram refuses a message
+/// whose tags cross, so the slant is left as written.
 fn pair(text: &str, mark: &str, tag: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -114,7 +116,7 @@ fn pair(text: &str, mark: &str, tag: &str) -> String {
         let after = &rest[open + mark.len()..];
         let Some(len) = after.find(mark) else { break };
         let words = &after[..len];
-        if words.is_empty() || words.starts_with(' ') || words.ends_with(' ') {
+        if words.is_empty() || words.starts_with(' ') || words.ends_with(' ') || !whole(words) {
             out.push_str(&rest[..open + mark.len()]);
             rest = after;
             continue;
@@ -125,6 +127,24 @@ fn pair(text: &str, mark: &str, tag: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// Whether every tag in `text` closes within it, in order. Text is escaped before marks are paired, so a `<` in it
+/// starts a tag of a mark.
+fn whole(text: &str) -> bool {
+    let mut open: Vec<&str> = vec![];
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        let Some(end) = rest[start..].find('>').map(|i| start + i) else { return false };
+        let tag = &rest[start + 1..end];
+        match tag.strip_prefix('/') {
+            Some(name) if open.pop() != Some(name) => return false,
+            Some(_) => {}
+            None => open.push(tag),
+        }
+        rest = &rest[end + 1..];
+    }
+    open.is_empty()
 }
 
 #[cfg(test)]
@@ -151,5 +171,7 @@ mod tests {
         assert_eq!(html("2 * 3 * 4 and snake_case_name"), "2 * 3 * 4 and snake_case_name");
         assert_eq!(html("a lone ** and a lone `"), "a lone ** and a lone `");
         assert_eq!(html("x < y && y > z"), "x &lt; y &amp;&amp; y &gt; z");
+        assert_eq!(html("**a *b** c*"), "<b>a *b</b> c*", "marks that cross are not made tags that cross");
+        assert_eq!(html("*a **b** c*"), "<i>a <b>b</b> c</i>");
     }
 }

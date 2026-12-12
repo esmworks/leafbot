@@ -348,8 +348,14 @@ fn addressed(m: &Value, text: &str, username: &str) -> Option<String> {
             if text.get(at..at + handle.len()).is_some_and(|h| h.eq_ignore_ascii_case(&handle))
                 && !text[at + handle.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_') =>
         {
-            let rest = format!("{}{}", &text[..at], &text[at + handle.len()..]);
-            Some(rest.split_whitespace().collect::<Vec<_>>().join(" "))
+            // Only the line the name stood on closes up; the message's other lines keep their breaks.
+            let (before, after) = (&text[..at], &text[at + handle.len()..]);
+            let start = before.rfind('\n').map_or(0, |i| i + 1);
+            let end = after.find('\n').map_or(after.len(), |i| i);
+            let line = format!("{}{}", &before[start..], &after[..end]);
+            let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            let rest = format!("{}{line}{}", &before[..start], &after[end..]);
+            Some(rest.trim_matches('\n').trim().to_owned())
         }
         _ if answers => Some(text.to_owned()),
         _ => None,
@@ -937,15 +943,7 @@ async fn deliver_answer(app: &App, link: &Link, place: &places::Place, m: &ChatM
     if m.created_at <= place.delivered_at {
         return true;
     }
-    let words: Vec<&str> = m
-        .parts
-        .iter()
-        .filter_map(|p| match p {
-            Part::Text { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    let mut text = words.join("\n\n").trim().to_owned();
+    let mut text = crate::chatapp_out::answer_words(&m.parts);
     if m.status == MessageStatus::Failed {
         let why = Text::with(Key::TelegramFailed, [("why", m.error.clone().unwrap_or_default())]).render(link.locale());
         text = if text.is_empty() { why } else { format!("{text}\n\n{why}") };
@@ -1045,6 +1043,8 @@ mod tests {
         let plain = json!({});
         assert_eq!(addressed(&plain, "@Leaf_Bot what time is it", "leaf_bot").as_deref(), Some("what time is it"));
         assert_eq!(addressed(&plain, "hey @leaf_bot, look", "leaf_bot").as_deref(), Some("hey , look"));
+        assert_eq!(addressed(&plain, "@leaf_bot\nfirst line\n\n  - second", "leaf_bot").as_deref(), Some("first line\n\n  - second"), "the other lines keep their breaks");
+        assert_eq!(addressed(&plain, "list:\n@leaf_bot  add  milk\nthanks", "leaf_bot").as_deref(), Some("list:\nadd milk\nthanks"));
         assert_eq!(addressed(&plain, "/new@leaf_bot", "leaf_bot").as_deref(), Some("/new@leaf_bot"));
         assert_eq!(addressed(&plain, "lunch?", "leaf_bot"), None);
         assert_eq!(addressed(&plain, "@leaf_botter hi", "leaf_bot"), None, "another bot whose name begins the same");

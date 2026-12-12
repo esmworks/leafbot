@@ -74,6 +74,17 @@ const CARRIED_MAX: usize = 4000;
 const VERSIONS_KEPT: i64 = 50;
 /// Words that come with a run from outside, at most.
 pub const GIVEN_MAX: usize = 50_000;
+
+/// What a call from outside or a trigger's item gives a run: its first [`GIVEN_MAX`] characters, and when it was
+/// longer, a line that says so, so the bot does not take the start for the whole.
+pub(crate) fn given_cut(text: &str) -> String {
+    let kept: String = text.chars().take(GIVEN_MAX).collect();
+    let left = text.chars().count().saturating_sub(GIVEN_MAX);
+    if left == 0 {
+        return kept;
+    }
+    format!("{kept}\n\n(This is only the start: {left} more characters were cut.)")
+}
 /// The longest a wait step waits, and an approval step waits for its answer.
 const WAIT_DAYS_MAX: u32 = 30;
 const QUESTION_MAX: usize = 2000;
@@ -2414,6 +2425,17 @@ pub fn spawn_scheduler(app: Arc<App>) -> tokio::task::JoinHandle<()> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn what_a_run_is_given_says_when_it_was_cut() {
+        let short = "Sipariş 42";
+        assert_eq!(given_cut(short), short);
+        let long = format!("{}SONU", "ş".repeat(GIVEN_MAX));
+        let cut = given_cut(&long);
+        assert!(cut.starts_with(&"ş".repeat(GIVEN_MAX)) && !cut.contains("SONU"));
+        assert!(cut.ends_with("(This is only the start: 4 more characters were cut.)"), "{}", &cut[cut.len() - 80..]);
+    }
+
     use super::*;
 
     #[test]

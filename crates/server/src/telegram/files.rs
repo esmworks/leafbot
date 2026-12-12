@@ -48,6 +48,9 @@ pub(super) fn found(m: &Value, id: i64) -> Vec<Media> {
             media.extend(one(f, name, mime));
         }
     }
+    // A GIF comes as both a document and an animation of the same file: it is taken once.
+    let mut seen = std::collections::HashSet::new();
+    media.retain(|m| seen.insert(m.file_id.clone()));
     media
 }
 
@@ -138,5 +141,7 @@ mod tests {
         assert_eq!(names, [("large", "photo-7.jpg"), ("d", "rapor.pdf"), ("v", "voice-7.ogg")]);
         assert_eq!(got[2].mime.as_deref(), Some("audio/ogg"));
         assert!(found(&json!({ "text": "hi" }), 1).is_empty());
+        let gif = json!({ "document": { "file_id": "g", "file_name": "cat.mp4" }, "animation": { "file_id": "g", "file_name": "cat.mp4" } });
+        assert_eq!(found(&gif, 2).len(), 1, "a GIF is a document and an animation of one file");
     }
 }

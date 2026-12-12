@@ -210,7 +210,7 @@ pub async fn fire(app: &App, owner: &str, routine: &Routine, key: &str, given: S
             return Fired::Later;
         }
     }
-    let given: String = given.chars().take(crate::routines::GIVEN_MAX).collect();
+    let given = crate::routines::given_cut(&given);
     match crate::routines::run_from_trigger(app, owner, routine, given).await {
         Ok(true) => Fired::Started,
         outcome => {

@@ -332,6 +332,7 @@ struct Delivered {
     env: &'static str,
     token: String,
     push_type: String,
+    priority: String,
     topic: String,
     collapse: Option<String>,
     payload: Value,
@@ -371,6 +372,7 @@ async fn fake_apns(key: p256::ecdsa::VerifyingKey) -> (String, String, Arc<std::
                             env,
                             token: token.clone(),
                             push_type: h("apns-push-type").unwrap_or_default(),
+                            priority: h("apns-priority").unwrap_or_default(),
                             topic: h("apns-topic").unwrap_or_default(),
                             collapse: h("apns-collapse-id"),
                             payload,
@@ -479,6 +481,7 @@ async fn the_relay_sends_sealed_notices_to_the_phones_a_server_registered() {
         assert_eq!(seen[0].payload["aps"]["content-state"], json!({ "phase": "waiting", "since": 1_800_000_000.0 }));
         assert!(seen[0].payload["aps"]["stale-date"].is_i64());
         assert_eq!(seen[1].payload["aps"]["event"], "end");
+        assert_eq!((seen[0].priority.as_str(), seen[1].priority.as_str()), ("5", "10"), "an update may wait, the end may not");
     }
 
     // The server forgets a phone; a notice to it then finds nothing.

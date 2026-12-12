@@ -465,9 +465,10 @@ impl Session {
 
     /// [`Session::call`] in the session of a frame the browser runs apart; none is the tab's own.
     pub(crate) async fn call_in(&mut self, session: Option<&str>, method: &str, params: Value) -> anyhow::Result<Value> {
-        // A page that crashed since the last call answers nothing more.
+        // A session that stopped working since the last call (its page crashed, or the browser stopped answering)
+        // answers nothing more.
         if self.broken {
-            bail!("The page crashed in the browser.");
+            bail!("The browser stopped working.");
         }
         self.next_id += 1;
         let id = self.next_id;
