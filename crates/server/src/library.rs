@@ -96,6 +96,11 @@ pub async fn read(app: &App, person: &str, bot: &str) -> anyhow::Result<Library>
     let root = crate::project_dir::bot_dir(&app.config.data_dir, bot);
     // Walking a folder is plain work on the disk, kept off the threads that answer requests.
     items.extend(tokio::task::spawn_blocking(move || folder::read(&root, &sight, MOST as usize)).await?);
+    // An entry put in a folder stays in it when newer ones push it past the newest listed.
+    let listed: HashSet<String> = items.iter().map(LibraryItem::key).collect();
+    let placed = folders::placement(app, person, bot).await?;
+    let older: Vec<&String> = placed.keys().filter(|k| !listed.contains(*k)).collect();
+    items.extend(folders::older_placed(app, person, bot, &older).await?);
     items.sort_by_key(|i| std::cmp::Reverse(i.at));
     let folders = folders::of(app, person, bot).await?;
     // An entry no longer in the library (its message deleted) keeps no place.

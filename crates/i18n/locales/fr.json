@@ -32,6 +32,7 @@
   "endpoint_needs_address": "Votre propre point d’accès a besoin de son adresse.",
   "file_name": "Donnez au fichier un nom de 500 caractères au plus, sans /, \\ ni :, et ne commençant pas par un point.",
   "file_too_large": "Un fichier pèse {mb} Mo au plus.",
+  "file_empty": "Le fichier est vide.",
   "from_web_page": "Les requêtes venant de pages web ne sont pas acceptées.",
   "group_name_length": "Le nom d’un groupe compte de 1 à {max} caractères.",
   "instructions_length": "Les instructions comptent 20000 caractères au plus.",

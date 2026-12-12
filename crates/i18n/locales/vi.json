@@ -32,6 +32,7 @@
   "endpoint_needs_address": "Endpoint riêng của bạn cần có địa chỉ.",
   "file_name": "Hãy đặt tên tệp tối đa 500 ký tự, không chứa /, \\ hoặc :, và không bắt đầu bằng dấu chấm.",
   "file_too_large": "Một tệp tối đa {mb} MB.",
+  "file_empty": "Tệp trống.",
   "from_web_page": "Không chấp nhận yêu cầu từ trang web.",
   "group_name_length": "Tên nhóm cần từ 1 đến {max} ký tự.",
   "instructions_length": "Hướng dẫn tối đa 20000 ký tự.",

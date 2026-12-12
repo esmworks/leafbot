@@ -62,7 +62,16 @@ async fn a_file_goes_with_a_message_to_the_agent_and_back_to_its_sender_only() {
     assert_eq!(res.headers()["content-type"], "image/png");
     assert_eq!(res.headers()["content-disposition"], "attachment; filename*=UTF-8''%C3%A7izim.png");
     assert_eq!(res.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(res.headers()["accept-ranges"], "bytes");
     assert_eq!(res.bytes().await.unwrap(), PNG);
+    // A video player seeks: it asks for a part.
+    let res = reqwest::Client::new().get(&url).bearer_auth(KEY).header("Range", "bytes=4-7").send().await.unwrap();
+    assert_eq!(res.status(), 206);
+    assert_eq!(res.headers()["content-range"], format!("bytes 4-7/{}", PNG.len()));
+    assert_eq!(res.bytes().await.unwrap(), &PNG[4..8]);
+    let res = reqwest::Client::new().get(&url).bearer_auth(KEY).header("Range", "bytes=999-").send().await.unwrap();
+    assert_eq!(res.status(), 416);
+    assert_eq!(res.headers()["content-range"], format!("bytes */{}", PNG.len()));
 
     // The agent reads the file from its folder; the script engine writes back the prompt it got.
     let mut feed = s.connect(None).await;
@@ -116,6 +125,8 @@ async fn files_too_large_badly_named_or_too_many_are_refused() {
     assert_eq!(status, 400);
     let (status, _) = upload(&s, KEY, "", "text/plain", b"x".to_vec()).await;
     assert_eq!(status, 400);
+    let (status, body) = upload(&s, KEY, "bos.txt", "text/plain", vec![]).await;
+    assert_eq!(status, 400, "an empty file is refused: {body}");
     let left: Vec<_> = std::fs::read_dir(data.join("files")).unwrap().flatten().collect();
     assert!(left.is_empty(), "a refused upload leaves nothing");
 

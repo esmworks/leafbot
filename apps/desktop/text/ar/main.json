@@ -30,6 +30,7 @@
   "main_file_shown_not_run": "يشغّل {{name}} برنامجًا عند فتحه، لذا عُرض في مجلده بدلًا من فتحه",
   "main_file_pick_failed": "تعذّر اختيار الملف: {{why}}",
   "main_local_server_failed": "تعذّر تشغيل الخادم المحلي ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "حُفظت البيانات في {{dir}} بإصدار أحدث من هذا التطبيق، لذا لا يستطيع هذا الإصدار فتحها. اختر «التحقق من التحديثات…» للحصول على ذلك الإصدار.",
   "main_message_group": "اكتب رسالة · اختر بوتًا بـ @",
   "main_message_placeholder": "رسالة إلى {{bot}}",
   "main_message_plain": "اكتب رسالة",

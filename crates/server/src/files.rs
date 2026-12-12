@@ -17,6 +17,8 @@ pub const MAX_PER_MESSAGE: usize = 10;
 pub enum Refused {
     TooLarge,
     BadName,
+    /// Nothing came: a file of no bytes is kept by no one on purpose, and a bot reading it learns nothing.
+    Empty,
     Other(anyhow::Error),
 }
 
@@ -76,8 +78,11 @@ pub fn clear_leftovers(data_dir: &Path) -> std::io::Result<()> {
 }
 
 /// A file name as it may be shown and written into a folder: no path, no control characters, at most 200 characters.
+/// Its letters are composed (NFC), as a Mac sends `é` as `e` and an accent, so the same name typed elsewhere matches.
 pub fn clean_name(name: &str) -> Option<String> {
-    let name = name.trim();
+    use unicode_normalization::UnicodeNormalization;
+    let name: String = name.trim().nfc().collect();
+    let name = name.as_str();
     let ok = !name.is_empty()
         && name.chars().count() <= 200
         && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'))
@@ -114,6 +119,9 @@ pub async fn save(app: &App, owner: &str, name: &str, mime: Option<&str>, body: 
             }
             hash.update(&chunk);
             file.write_all(&chunk).await?;
+        }
+        if size == 0 {
+            return Err(Refused::Empty);
         }
         file.sync_all().await?;
         let sha: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
@@ -189,6 +197,39 @@ pub async fn copy_for_agent(home: &Path, owner: &str, files: &[(FileInfo, PathBu
     Ok(paths)
 }
 
+/// What a download's `Range` header asks for of a file of `len` bytes.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Wanted {
+    Whole,
+    /// The bytes from the first to the second, both kept.
+    Part(u64, u64),
+    /// A range that begins past the end: answered 416.
+    Beyond,
+}
+
+/// Reads a `Range: bytes=…` header, as a video player sends one to seek. Only one range is served; a list of them, or
+/// anything not understood, gets the whole file, which the standard allows.
+pub fn wanted(range: Option<&str>, len: u64) -> Wanted {
+    let Some(spec) = range.and_then(|r| r.trim().strip_prefix("bytes=")) else { return Wanted::Whole };
+    if spec.contains(',') {
+        return Wanted::Whole;
+    }
+    let Some((from, to)) = spec.split_once('-') else { return Wanted::Whole };
+    let (from, to) = (from.trim(), to.trim());
+    match (from.parse::<u64>(), to.parse::<u64>()) {
+        // The last `to` bytes.
+        (Err(_), Ok(last)) if from.is_empty() => match last {
+            0 => Wanted::Beyond,
+            _ if len == 0 => Wanted::Beyond,
+            _ => Wanted::Part(len.saturating_sub(last), len - 1),
+        },
+        (Ok(start), _) if start >= len => Wanted::Beyond,
+        (Ok(start), Err(_)) if to.is_empty() => Wanted::Part(start, len - 1),
+        (Ok(start), Ok(end)) if end >= start => Wanted::Part(start, end.min(len - 1)),
+        _ => Wanted::Whole,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,6 +238,7 @@ mod tests {
     fn names_stay_inside_their_folder() {
         assert_eq!(clean_name(" rapor 2026.pdf ").as_deref(), Some("rapor 2026.pdf"));
         assert_eq!(clean_name("çizim.png").as_deref(), Some("çizim.png"));
+        assert_eq!(clean_name("c\u{327}izim.png").as_deref(), Some("çizim.png"), "a Mac's decomposed letters are composed");
         for bad in ["", "..", ".", "../x", "a/b", "a\\b", ".env", "a\nb", "C:x", &"a".repeat(201)] {
             assert_eq!(clean_name(bad), None, "{bad:?}");
         }
@@ -208,5 +250,20 @@ mod tests {
         assert_eq!(clean_mime(Some("text/plain; charset=utf-8")), "text/plain");
         assert_eq!(clean_mime(Some("text/html<script>")), "application/octet-stream");
         assert_eq!(clean_mime(None), "application/octet-stream");
+    }
+
+    #[test]
+    fn a_player_gets_the_part_it_seeks_to() {
+        assert_eq!(wanted(None, 100), Wanted::Whole);
+        assert_eq!(wanted(Some("bytes=0-9"), 100), Wanted::Part(0, 9));
+        assert_eq!(wanted(Some("bytes=90-"), 100), Wanted::Part(90, 99));
+        assert_eq!(wanted(Some("bytes=-10"), 100), Wanted::Part(90, 99));
+        assert_eq!(wanted(Some("bytes=-500"), 100), Wanted::Part(0, 99));
+        assert_eq!(wanted(Some("bytes=50-500"), 100), Wanted::Part(50, 99));
+        assert_eq!(wanted(Some("bytes=100-"), 100), Wanted::Beyond);
+        assert_eq!(wanted(Some("bytes=-0"), 100), Wanted::Beyond);
+        for whole in ["bytes=0-1,5-6", "items=0-1", "bytes=9-3", "bytes=x-y", "bytes=5"] {
+            assert_eq!(wanted(Some(whole), 100), Wanted::Whole, "{whole}");
+        }
     }
 }

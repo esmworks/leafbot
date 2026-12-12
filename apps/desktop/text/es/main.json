@@ -22,6 +22,7 @@
   "main_file_shown_not_run": "{{name}} ejecuta un programa al abrirse, así que se muestra en su carpeta",
   "main_file_pick_failed": "No se pudo elegir el archivo: {{why}}",
   "main_local_server_failed": "No se pudo iniciar el servidor local ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "Los datos de {{dir}} se guardaron con una versión más reciente de esta app, así que esta no puede abrirlos. Elige «Buscar actualizaciones…» para obtener esa versión.",
   "main_message_group": "Escribe un mensaje · elige un bot con @",
   "main_message_placeholder": "Mensaje a {{bot}}",
   "main_message_plain": "Escribe un mensaje",

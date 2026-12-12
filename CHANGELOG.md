@@ -40,6 +40,21 @@ start.
   when an app connects; OpenCode Go is asked at its usage address with the bot owner's key, and that plan is sent to
   the owner alone. A monthly window (ChatGPT's free plan, OpenCode Go's allowance) counts toward the header's figure.
 
+### Fixed
+
+- Search finds a word inside Chinese, Japanese or Korean text, which is written without spaces; messages, notes and
+  meetings already kept are indexed again once, as the server starts.
+- A file is sent in the part a player asks for (a byte range), so a video can be skipped through without
+  fetching all of it first.
+- An empty file is refused when sent, and a file name typed on a Mac (`é` as `e` and an accent) is kept in the one
+  form other systems use, so the same name matches.
+- A server given data a newer version wrote says so and stops, and the desktop app says to check for updates rather
+  than showing the database's error.
+- A message written after the computer's clock was put back still comes after the ones written before.
+- A file or page put in a library folder stays in it when 300 newer ones come after it.
+- Use of a model the price list did not know yet is priced once the list, or a new version, knows it.
+- The database keeps more of itself in memory, so a search or a long chat opened again reads less from the disk.
+
 ## 0.34.0 — 2026-12-12
 
 ### Fixed

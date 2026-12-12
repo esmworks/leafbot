@@ -32,6 +32,7 @@
   "endpoint_needs_address": "Endpoint Anda sendiri memerlukan alamatnya.",
   "file_name": "Beri file nama paling banyak 500 karakter, tanpa /, \\ atau :, dan tidak diawali titik.",
   "file_too_large": "Ukuran file paling besar {mb} MB.",
+  "file_empty": "File kosong.",
   "from_web_page": "Permintaan dari halaman web tidak diterima.",
   "group_name_length": "Nama grup harus 1 sampai {max} karakter.",
   "instructions_length": "Instruksi paling banyak 20000 karakter.",

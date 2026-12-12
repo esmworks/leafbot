@@ -22,6 +22,7 @@
   "main_file_shown_not_run": "{{name}} sẽ chạy một chương trình khi mở, nên được hiển thị trong thư mục của nó",
   "main_file_pick_failed": "Không thể chọn tệp: {{why}}",
   "main_local_server_failed": "Không thể khởi động máy chủ cục bộ ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "Dữ liệu trong {{dir}} được lưu bởi phiên bản mới hơn của ứng dụng này nên phiên bản này không mở được. Chọn Kiểm tra cập nhật… để lấy phiên bản đó.",
   "main_message_group": "Viết tin nhắn · chọn bot bằng @",
   "main_message_placeholder": "Nhắn cho {{bot}}",
   "main_message_plain": "Viết tin nhắn",

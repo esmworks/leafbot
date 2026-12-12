@@ -1451,6 +1451,7 @@ async fn upload_file(
             Text::with(Key::FileTooLarge, [("mb", (crate::files::MAX_BYTES >> 20).to_string())]),
         )),
         Err(crate::files::Refused::BadName) => Err(bad(Key::FileName)),
+        Err(crate::files::Refused::Empty) => Err(bad(Key::FileEmpty)),
         Err(crate::files::Refused::Other(e)) => Err(e.into()),
     }
 }
@@ -1466,26 +1467,45 @@ async fn download_file(
     State(app): State<AppState>,
     axum::Extension(me): axum::Extension<Person>,
     Path(id): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Response, Failure> {
     let Some((info, path)) = crate::files::get(&app, &me.id, &id).await? else {
         return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchFile.into()));
     };
-    // A file is at most `files::MAX_BYTES`, so it is read whole.
-    let bytes = tokio::fs::read(&path).await.map_err(anyhow::Error::from)?;
+    // A file is at most `files::MAX_BYTES`, so it is read whole, and the part a player seeks to is cut from it.
+    let mut bytes = tokio::fs::read(&path).await.map_err(anyhow::Error::from)?;
+    let len = bytes.len() as u64;
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    let (status, content_range) = match crate::files::wanted(range, len) {
+        crate::files::Wanted::Whole => (StatusCode::OK, None),
+        crate::files::Wanted::Part(start, end) => {
+            bytes = bytes.get(start as usize..=end as usize).unwrap_or_default().to_vec();
+            (StatusCode::PARTIAL_CONTENT, Some(format!("bytes {start}-{end}/{len}")))
+        }
+        crate::files::Wanted::Beyond => {
+            return Ok((StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{len}"))]).into_response());
+        }
+    };
     let encoded: String = info
         .name
         .bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-._".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect();
-    Ok((
+    let mut response = (
+        status,
         [
             (header::CONTENT_TYPE, info.mime.clone()),
             (header::CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{encoded}")),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+            (header::ACCEPT_RANGES, "bytes".to_owned()),
         ],
         bytes,
     )
-        .into_response())
+        .into_response();
+    if let Some(r) = content_range.and_then(|r| header::HeaderValue::from_str(&r).ok()) {
+        response.headers_mut().insert(header::CONTENT_RANGE, r);
+    }
+    Ok(response)
 }
 
 async fn stop(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(chat): Path<String>) -> Result<StatusCode, Failure> {

@@ -32,6 +32,7 @@
   "endpoint_needs_address": "Tu propio endpoint necesita su dirección.",
   "file_name": "Ponle al archivo un nombre de como máximo 500 caracteres, sin /, \\ ni :, y que no empiece por punto.",
   "file_too_large": "Un archivo pesa como máximo {mb} MB.",
+  "file_empty": "El archivo está vacío.",
   "from_web_page": "No se aceptan peticiones de páginas web.",
   "group_name_length": "El nombre de un grupo necesita de 1 a {max} caracteres.",
   "instructions_length": "Las instrucciones tienen como máximo 20000 caracteres.",

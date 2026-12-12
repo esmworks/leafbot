@@ -22,6 +22,7 @@
   "main_file_shown_not_run": "{{name}} açılınca bir program çalıştırır; bu yüzden açılmadı, klasöründe gösterildi",
   "main_file_pick_failed": "Dosya seçilemedi: {{why}}",
   "main_local_server_failed": "Yerel sunucu açılamadı ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "{{dir}} içindeki veriyi bu uygulamanın daha yeni bir sürümü kaydetmiş; bu sürüm onu açamaz. O sürümü almak için Güncellemeleri Denetle… seçin.",
   "main_message_group": "Mesaj yazın · @ ile bir bot seçin",
   "main_message_placeholder": "{{bot}} için mesaj yazın",
   "main_message_plain": "Mesaj yazın",

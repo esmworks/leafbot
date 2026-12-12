@@ -22,6 +22,7 @@
   "main_file_shown_not_run": "{{name}} खोलने पर कोई प्रोग्राम चलाता है, इसलिए इसे उसके फ़ोल्डर में दिखाया गया है",
   "main_file_pick_failed": "फ़ाइल चुनी नहीं जा सकी: {{why}}",
   "main_local_server_failed": "स्थानीय सर्वर शुरू नहीं हो सका ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "{{dir}} का डेटा इस ऐप के नए संस्करण ने सहेजा था, इसलिए यह संस्करण उसे नहीं खोल सकता। वह संस्करण पाने के लिए «अपडेट जाँचें…» चुनें।",
   "main_message_group": "संदेश लिखें · @ से बॉट चुनें",
   "main_message_placeholder": "{{bot}} को संदेश",
   "main_message_plain": "संदेश लिखें",

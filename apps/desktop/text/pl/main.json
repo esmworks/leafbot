@@ -26,6 +26,7 @@
   "main_file_shown_not_run": "{{name}} po otwarciu uruchamia program, więc pokazano go w folderze",
   "main_file_pick_failed": "Nie udało się wybrać pliku: {{why}}",
   "main_local_server_failed": "Nie udało się uruchomić lokalnego serwera ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "Dane w {{dir}} zapisała nowsza wersja tej aplikacji, więc ta nie może ich otworzyć. Wybierz „Sprawdź aktualizacje…”, aby pobrać tamtą wersję.",
   "main_message_group": "Napisz wiadomość · wybierz bota przez @",
   "main_message_placeholder": "Napisz do: {{bot}}",
   "main_message_plain": "Napisz wiadomość",

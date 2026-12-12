@@ -22,6 +22,7 @@
   "main_file_shown_not_run": "{{name}} avvia un programma quando viene aperto, quindi è mostrato nella sua cartella",
   "main_file_pick_failed": "Impossibile scegliere il file: {{why}}",
   "main_local_server_failed": "Impossibile avviare il server locale ({{dir}}): {{why}}",
+  "main_data_from_newer_version": "I dati in {{dir}} sono stati salvati da una versione più recente di questa app, quindi questa non può aprirli. Scegli «Controlla aggiornamenti…» per avere quella versione.",
   "main_message_group": "Scrivi un messaggio · scegli un bot con @",
   "main_message_placeholder": "Scrivi a {{bot}}",
   "main_message_plain": "Scrivi un messaggio",

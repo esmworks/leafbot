@@ -32,6 +32,7 @@
   "endpoint_needs_address": "Dein eigener Endpunkt braucht seine Adresse.",
   "file_name": "Gib der Datei einen Namen mit höchstens 500 Zeichen, ohne /, \\ oder : und nicht mit einem Punkt am Anfang.",
   "file_too_large": "Eine Datei darf höchstens {mb} MB groß sein.",
+  "file_empty": "Die Datei ist leer.",
   "from_web_page": "Anfragen von Webseiten werden nicht angenommen.",
   "group_name_length": "Der Name einer Gruppe braucht 1 bis {max} Zeichen.",
   "instructions_length": "Anweisungen haben höchstens 20000 Zeichen.",

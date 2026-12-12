@@ -151,6 +151,18 @@ pub async fn find_or_restart(data_dir: &Path, server_bin: &Path, extra: &[&str])
 #[derive(Debug)]
 struct NothingToRun;
 
+/// The server would not open the folder's data: a newer version saved it.
+#[derive(Debug)]
+pub struct NewerData;
+
+impl std::fmt::Display for NewerData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the data was saved by a newer version")
+    }
+}
+
+impl std::error::Error for NewerData {}
+
 impl std::fmt::Display for NothingToRun {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("the server has nothing to run on its own and stopped")
@@ -206,6 +218,9 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
             }
             if status.code() == Some(protocol::NOTHING_TO_RUN_EXIT) {
                 return Err(NothingToRun.into());
+            }
+            if status.code() == Some(protocol::NEWER_DATA_EXIT) {
+                return Err(NewerData.into());
             }
             bail!("the server stopped as it started ({status}); see {}", log_path.display());
         }

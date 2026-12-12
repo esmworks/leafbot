@@ -197,7 +197,7 @@ pub async fn create(hub: &Hub, owner: &str, scope: Scope<'_>, text: &str, essent
         .bind(expires_at)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(fold(&note.text)).bind(&note.id).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(crate::search::indexed(&note.text)).bind(&note.id).execute(&mut *tx).await?;
     let entry = Entry { note: &note.id, owner, bot: note.bot.as_deref(), action: "write", before: None, after: Some(&note.text), by: origin };
     crate::note_history::record(&mut tx, entry).await?;
     tx.commit().await?;
@@ -230,7 +230,7 @@ pub async fn bring_back(hub: &Hub, owner: &str, scope: Scope<'_>, id: &str, text
         .bind(now)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(fold(&note.text)).bind(&note.id).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(crate::search::indexed(&note.text)).bind(&note.id).execute(&mut *tx).await?;
     let entry = Entry { note: &note.id, owner, bot: note.bot.as_deref(), action: "write", before: None, after: Some(&note.text), by: "person" };
     crate::note_history::record(&mut tx, entry).await?;
     tx.commit().await?;
@@ -305,7 +305,7 @@ async fn change(hub: &Hub, id: &str, text: Option<&str>, essential: Option<bool>
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM notes_fts WHERE note = ?").bind(id).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(fold(&note.text)).bind(id).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO notes_fts (folded, note) VALUES (?, ?)").bind(crate::search::indexed(&note.text)).bind(id).execute(&mut *tx).await?;
     if before != note.text {
         let by = guard.map_or(origin, |g| g.by);
         let entry = Entry { note: id, owner: &owner, bot: note.bot.as_deref(), action: "update", before: Some(&before), after: Some(&note.text), by };
@@ -348,6 +348,12 @@ async fn remove(hub: &Hub, id: &str, guard: Option<Reviewer<'_>>, by: &str) -> a
 pub fn match_any(query: &str) -> Option<String> {
     let mut terms: Vec<String> = vec![];
     for word in fold(query).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
+        // Chinese, Japanese and Korean letters are indexed one by one: the word is asked for as them side by side.
+        let apart = crate::search::indexed(word);
+        if apart.contains(' ') {
+            terms.push(format!("\"{}\"", apart.split_whitespace().collect::<Vec<_>>().join(" ")));
+            continue;
+        }
         terms.push(format!("\"{word}\""));
         let letters: Vec<char> = word.chars().collect();
         if letters.len() >= 6 {
