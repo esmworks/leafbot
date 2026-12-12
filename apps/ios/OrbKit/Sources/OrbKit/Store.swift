@@ -372,16 +372,32 @@ private func upsert<T>(_ list: inout [T], _ item: T, id: (T) -> String) {
 }
 
 extension ChatStore {
-    /// Keeps what was written in `chat` and not sent; nothing written keeps nothing.
+    /// Keeps what was written in `chat` and not sent; nothing written keeps nothing. The field of a chat whose card
+    /// asks for a secret holds that secret, which is never kept: drafts are written to the phone with the rest.
     public func keepDraft(_ text: String, in chat: String) {
+        guard !asksSecret(in: chat) else { return }
+        setDraft(text, in: chat)
+    }
+
+    private func setDraft(_ text: String, in chat: String) {
         drafts[chat] = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    }
+
+    /// Whether a card waiting in `chat` asks for a secret, which the app takes in the message field.
+    public func asksSecret(in chat: String) -> Bool {
+        cards.values.contains { card in
+            guard card.chat == chat, card.state == .pending, case .question(let q) = card.spec else { return false }
+            return q.questions.count == 1 && q.questions[0].secret == true
+        }
     }
 
     /// Adds `text` to what is kept for `chat`, after what it holds: words that could not be sent from a chat the
     /// person has left since.
     public func addToDraft(_ text: String, in chat: String) {
         let kept = (drafts[chat] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        keepDraft(kept.isEmpty ? text : kept + "\n\n" + text, in: chat)
+        // Words written as a message, kept even while a card asks for a secret: the chat holds them back until it is
+        // answered.
+        setDraft(kept.isEmpty ? text : kept + "\n\n" + text, in: chat)
     }
 
     /// What was kept for `chat`, taken out: once back in its field it is the field's.

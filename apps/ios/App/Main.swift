@@ -15,6 +15,8 @@ struct MainView: View {
     @State private var people: [PersonInfo]
     /// The server answered once since this view began, so what is on screen is its own and not only what was kept.
     @State private var reached = false
+    /// Whether the app went to the background since it was last on the screen.
+    @State private var wasAway = false
     @State private var path: [Route] = []
     @State private var suggestions: [SkillSuggestion] = []
     @State private var problem: String?
@@ -96,11 +98,15 @@ struct MainView: View {
         .onChange(of: Notices.shared.opened) { openTapped() }
         .onChange(of: store.skillSuggestionsChanges) { Task { await refreshSuggestions() } }
         // What the phone keeps of the server is written when the app leaves the screen, the moment it may be ended.
-        .onChange(of: scenePhase) { before, now in
-            if now != .active { keep() } else {
-                // Back from the background, where the socket may have been cut without closing; a glance at Control
-                // Center or a Face ID prompt (inactive) leaves it be.
-                if before == .background { connection?.wake() }
+        .onChange(of: scenePhase) {
+            if scenePhase == .background { wasAway = true }
+            if scenePhase != .active { keep() } else {
+                // Back from the background (which returns through inactive), where the socket may have been cut
+                // without closing; a glance at Control Center or a Face ID prompt never reaches the background.
+                if wasAway {
+                    wasAway = false
+                    connection?.wake()
+                }
                 if reached { Task { await Shares.send(server: server, api: api) } }
             }
         }

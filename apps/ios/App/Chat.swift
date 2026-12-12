@@ -214,13 +214,23 @@ struct ChatView: View {
             // when it returns.
             .onChange(of: store.chat) { left, now in
                 if let left { store.keepDraft(draft, in: left) }
-                draft = now.map(store.takeDraft) ?? ""
+                // A kept draft does not go into a field that takes a secret, where sending would answer the card.
+                draft = now.flatMap { store.asksSecret(in: $0) ? nil : store.takeDraft(of: $0) } ?? ""
             }
-            .onAppear { if draft.isEmpty, let chat = store.chat { draft = store.takeDraft(of: chat) } }
+            .onAppear {
+                if draft.isEmpty, let chat = store.chat, !store.asksSecret(in: chat) { draft = store.takeDraft(of: chat) }
+            }
             // The open chat's draft goes into the store as the app leaves the screen, which then keeps it on the phone
             // (`MainView.keep`); a secret being typed for a card never does.
             .onChange(of: scenePhase) {
-                if scenePhase != .active, secretQuestion == nil, let chat = store.chat { store.keepDraft(draft, in: chat) }
+                guard let chat = store.chat else { return }
+                if scenePhase != .active {
+                    store.keepDraft(draft, in: chat)
+                } else if !store.asksSecret(in: chat) {
+                    // Back on the screen the field holds the draft again; a copy left in the store would come back as
+                    // a draft after the message was sent.
+                    _ = store.takeDraft(of: chat)
+                }
             }
             .onDisappear {
                 if let chat = store.chat { store.keepDraft(draft, in: chat) }

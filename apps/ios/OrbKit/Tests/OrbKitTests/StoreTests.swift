@@ -205,4 +205,17 @@ struct StoreTests {
         #expect(store.takeDraft(of: "b") == "half a thought\n\nnot sent")
         #expect(store.takeDraft(of: "b") == "")
     }
+
+    @Test func aSecretBeingTypedForACardIsNeverKept() {
+        let store = ChatStore()
+        let secret = #"{"type":"card","rev":1,"card":{"id":"k1","chat":"c1","turn":"t1","bot":"b1","spec":{"kind":"question","questions":[{"id":"q1","question":"Code?","secret":true}]},"state":"pending","createdAt":1}}"#
+        store.apply(json: Data(secret.utf8))
+        #expect(store.asksSecret(in: "c1"))
+        store.keepDraft("123456", in: "c1")
+        #expect(store.keptDrafts["c1"] == nil)
+        // A message that could not be sent is still kept, to come back once the card is answered.
+        store.addToDraft("not sent", in: "c1")
+        #expect(store.keptDrafts["c1"] == "not sent")
+        #expect(!store.asksSecret(in: "c2"))
+    }
 }
