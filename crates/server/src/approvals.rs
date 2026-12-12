@@ -612,6 +612,7 @@ const READING_OWN: &[&str] = &[
     "quick_replies",
     "apps_list",
     "app_data",
+    "page_guide",
     "table_rows",
     "web_fetch",
     "browser_open",

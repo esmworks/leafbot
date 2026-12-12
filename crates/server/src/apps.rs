@@ -226,6 +226,9 @@ async fn icon_app(app: &App, caller: &Caller, want: &str) -> anyhow::Result<Page
     }
 }
 
+/// How to make a page, given to a bot when it asks (`page_guide`), so the kit's reference is not paid for on every turn.
+const GUIDE: &str = include_str!("apps/guide.md");
+
 /// What a bot is told about an icon it may give with a page.
 const ICON_ABOUT: &str = "Optional: the app's icon on the person's Apps page, as SVG markup drawn whole as a square tile (a \
                           square viewBox, your own rounded background filling it, a simple bold symbol on it). Shown \
@@ -245,39 +248,18 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "show_page",
             description: "Show a page you made in this chat: one HTML file in your folder (a small app, a form, a tracker, a \
-                          calculator, a chart, or numbers and charts of your tables, which the person may call a \
+                          customer list, a calculator, numbers and charts of your tables, which the person may call a \
                           dashboard). Make it when the person asks for an app or a tool: do not ask them what \
-                          platform it should run on, it is this page. The person opens it in their browser and can keep it \
-                          among their apps (Uygulamalar). Put the CSS and JavaScript inside the file; libraries may load \
-                          only from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com, and nothing else is reachable \
-                          over the network. Keep the page's data with localStorage: it is saved on the server for the \
-                          person, is there the next time the page opens, and you can read it with app_data. The page \
-                          can also read and write rows of your own tables (made with table_define), so the person sees \
-                          and changes the same data you work with: in its script, `await openrustbot.rows(\"Table\")` \
-                          gives the rows, newest first, as {id, values} with values by column name; \
-                          `await openrustbot.addRow(\"Table\", {Column: value})` adds one and gives its id; \
-                          `await openrustbot.updateRow(\"Table\", id, {Column: value})` changes the cells named (null \
-                          empties one); `await openrustbot.deleteRow(\"Table\", id)` deletes one (ask the person first); \
-                          `await openrustbot.tables()` lists your tables with their columns. A value is \
-                          checked against its column's kind as row_add checks it, and a refused call throws an Error \
-                          with the reason, so show it to the person. The page cannot make or delete a table. It \
-                          cannot reach the person's account. To change the page, write the file again and show it \
-                          again: the same file stays the same app and keeps its data. \
-                          For numbers, tables and charts build the page from `openrustbot.ui` rather than drawing your \
-                          own: its pieces look clean and alike in the person's light or dark theme, and take text \
-                          safely. Each call gives an element: `ui.page({title, subtitle}, ...parts)` (append it to \
-                          document.body), `ui.grid(...cards)`, `ui.card({title, badge, warn, note, source, wide}, \
-                          ...parts)` (`wide` spans the row, for a chart or a long table; `warn` marks the badge), and \
-                          inside a card `ui.stat({label, value, unit, sub})` or several side by side with \
-                          `ui.stats([...])`, `ui.rows([{label, value, unit, note}], {unit, total: {label, value}})` for \
-                          label and amount lines, `ui.table({columns: [{label, key, unit}], rows, total})`, \
-                          `ui.bars({data: [{label, value}], unit, horizontal})` (columns for days or months, \
-                          `horizontal` for named things), `ui.list([text])`. `ui.number(v, {unit, decimals})` and \
-                          `ui.compact(v, {unit})` write a number in the page's language (set `<html lang>`): whole from \
-                          a thousand up, and short (2,13 Mn) where it is read at a glance. Put each fact once: the \
-                          date the data is from in the subtitle or one badge, not on every card. If you draw a chart \
-                          yourself, keep it under about 240px tall, its text the page's size and not scaled with it, \
-                          and its numbers short.",
+                          platform it should run on, it is this page. The person opens it from the card and can keep \
+                          it among their apps (Uygulamalar). Put the CSS and JavaScript inside the file; libraries load \
+                          only from cdn.jsdelivr.net, unpkg.com or cdnjs.cloudflare.com. The page reads and writes \
+                          rows of your own tables (`await openrustbot.table(\"Name\")`), keeps localStorage on the \
+                          server (you read it with app_data), and its buttons can write to you \
+                          (`openrustbot.tell(text)`). Build it from the kit `openrustbot.ui` (stats, tables, forms, a \
+                          stage board, charts) rather than drawing your own. Before you write a page, read page_guide \
+                          once in this chat for the kit and the tables API, and look at the page with page_preview \
+                          before you show it. To change the page, write the file again and show it again: the same \
+                          file stays the same app and keeps its data.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -287,6 +269,13 @@ pub fn tools() -> Vec<Tool> {
                 },
                 "required": ["path"]
             }),
+        },
+        Tool {
+            name: "page_guide",
+            description: "How to make a page for the person: the kit `openrustbot.ui` (figures, tables, forms, a stage \
+                          board, charts, buttons that write to you), the tables API a page has, the order to work in and \
+                          an example. Read it before you write or change a page, once in a chat.",
+            input_schema: json!({ "type": "object", "properties": {} }),
         },
         Tool {
             name: "page_preview",
@@ -360,7 +349,7 @@ pub fn tools() -> Vec<Tool> {
 }
 
 pub fn is_tool(name: &str) -> bool {
-    matches!(name, "show_page" | "page_preview" | "app_save" | "app_icon" | "apps_list" | "app_data")
+    matches!(name, "show_page" | "page_guide" | "page_preview" | "app_save" | "app_icon" | "apps_list" | "app_data")
 }
 
 /// `page_preview`: the page as it opens for the person, pictured, with what went wrong on the way told in words.
@@ -384,6 +373,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
     match name {
         // Answered with its picture through `tools::call_content`; an engine that takes words alone gets the words.
         "page_preview" => Ok(preview(app, caller, args).await?.0),
+        "page_guide" => Ok(GUIDE.to_owned()),
         "show_page" => {
             let path = text("path").context("path is needed: the page's .html file")?;
             let title = clean_name(text("title"))?;

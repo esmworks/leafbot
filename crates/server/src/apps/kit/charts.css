@@ -1,17 +1,4 @@
-:root {
-  --lb-bg: #ffffff; --lb-card: #f5f7f6; --lb-fg: #1c2320; --lb-soft: #5f6b66; --lb-line: #e2e7e4; --lb-grid: #e8ecea;
-  --lb-axis: #c9d1cd; --lb-mark: #2f9e5b; --lb-mark-hover: #268a4e; --lb-badge: #e8ecea; --lb-warn: #8a4b00;
-  --lb-warn-bg: #fdeccc; --lb-tip: #1c2320; --lb-tip-fg: #ffffff;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --lb-bg: #121514; --lb-card: #1b201e; --lb-fg: #e7ece9; --lb-soft: #9aa5a0; --lb-line: #2b3230; --lb-grid: #262c2a;
-    --lb-axis: #414a46; --lb-mark: #4bc27c; --lb-mark-hover: #6fd396; --lb-badge: #2b3230; --lb-warn: #f3c46b;
-    --lb-warn-bg: #3a2e14; --lb-tip: #e7ece9; --lb-tip-fg: #121514;
-  }
-}
-.lb-body { margin: 0; background: var(--lb-bg); color: var(--lb-fg); }
-.lb-page, .lb-card, .lb-chart { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--lb-fg); }
+.lb-chart { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--lb-fg); }
 .lb-page { box-sizing: border-box; max-width: 1180px; margin: 0 auto; padding: 24px 20px 40px; }
 .lb-page *, .lb-card *, .lb-chart * { box-sizing: border-box; }
 .lb-head { margin: 0 0 20px; }
@@ -88,3 +75,21 @@
 .lb-hbar-track { position: relative; height: 10px; }
 .lb-hbar-fill { position: absolute; left: 0; top: 0; bottom: 0; min-width: 2px; background: var(--lb-mark); border-radius: 0 4px 4px 0; }
 .lb-hbar-value { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+
+.lb-seg { position: absolute; left: 50%; width: min(24px, 64%); transform: translateX(-50%); border-top: 2px solid var(--lb-card); }
+.lb-seg:first-child { border-top: 0; }
+.lb-seg.lb-top { border-radius: 4px 4px 0 0; }
+.lb-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; color: var(--lb-soft); font-size: 12px; }
+.lb-key { display: inline-flex; align-items: center; gap: 6px; }
+.lb-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.lb-tip-line { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.lb-line { position: relative; margin-top: 8px; outline: none; }
+.lb-svg { display: block; overflow: visible; }
+.lb-svg .lb-grid { stroke: var(--lb-grid); stroke-width: 1; }
+.lb-svg .lb-zero { stroke: var(--lb-axis); stroke-width: 1; }
+.lb-svg .lb-tick { fill: var(--lb-soft); font-size: 11px; font-variant-numeric: tabular-nums; }
+.lb-svg .lb-end { fill: var(--lb-fg); font-size: 11px; font-variant-numeric: tabular-nums; }
+.lb-svg .lb-ring { stroke: var(--lb-card); stroke-width: 2; }
+.lb-svg .lb-cross line { stroke: var(--lb-axis); stroke-width: 1; }
+.lb-funnel { display: grid; grid-template-columns: minmax(0, max-content) minmax(60px, 1fr) auto auto; gap: 8px 10px; align-items: center; }
+.lb-funnel-rate { min-width: 40px; color: var(--lb-soft); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
