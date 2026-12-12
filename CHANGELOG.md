@@ -5,10 +5,13 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
-## Unreleased
+## 0.22.0 — 2026-12-12
 
 ### Added
 
+- A bot can offer up to six short answers under its reply, which the person picks with one tap instead of typing.
+- Any bot reads its own chats with `bot_chats_read`; one answer stays within 8,000 characters, and what it leaves
+  out is read on with each message's id, an older cursor or a long message's offset.
 - A bot keeps a Gmail mail's files, or the whole mail as an .eml file, in its folder and opens them with its own
   tools; it labels or marks read up to 1000 mails at once, and reads only what changed in the mailbox since it last
   looked. It sends from another verified address of the account and with its signature, and reads the account's
@@ -99,6 +102,20 @@ start.
   person asks it, without a card; a manager changes the other bots the same way. Only new instructions still ask on a
   card. In a turn a routine, a task or another bot started, a change of what a bot runs on, or a skill given or taken
   away, still waits for a card.
+
+### Fixed
+
+- A new session is told the chat whenever the old one cannot go on: after the bot's engine changed, after a turn
+  the fallback model answered, and when a Codex or Codezal session cannot be resumed. The recap names who wrote each
+  line, so another bot's words no longer read as the bot's own.
+- Words waiting for an answer are no longer taken as answered after a restart, and a turn's last words are saved
+  when the server stops mid-turn. Taking a message back stops the threads its turns opened; deleting messages deletes
+  the files only they had.
+- A meeting keeps its own decisions note: two meetings of one title on a day no longer share it, and rewritten or
+  deleted minutes change or take it away.
+- A trap key saved again by the phone's form or a bot stays a trap, and a chat between two bots offers no quick
+  answers.
+- Searching as you type a single letter matches only that letter.
 
 ## 0.21.0 — 2026-12-12
 
