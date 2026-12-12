@@ -11,7 +11,7 @@
 use crate::App;
 use anyhow::Context;
 use i18n::{Key, Text};
-use protocol::{Author, ChatMessage, MessageStatus, Part, ServerMsg};
+use protocol::{Author, ChatMessage, MessageStatus, ServerMsg};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -289,7 +289,7 @@ pub async fn catch_up(app: &App, link: &str) -> anyhow::Result<()> {
 async fn answer(app: &App, link: &str, message: &ChatMessage) -> anyhow::Result<()> {
     let row = super::row(app, link).await?.context("the link is gone")?;
     let number = row.number.context("the link has no number yet")?;
-    let mut text = message.parts.iter().filter_map(|p| if let Part::Text { text } = p { Some(text.as_str()) } else { None }).collect::<Vec<_>>().join("\n\n");
+    let mut text = crate::chatapp_out::answer_words(&message.parts);
     if message.status == MessageStatus::Failed {
         let why = Text::with(Key::ChatAppFailed, [("why", message.error.clone().unwrap_or_default())]).render(app.locale_of(&row.person));
         text = if text.trim().is_empty() { why } else { format!("{text}\n\n{why}") };

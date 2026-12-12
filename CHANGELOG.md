@@ -5,6 +5,26 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Fixed
+
+- A chat app gets the words a bot wrote after its last step, not each short "let me check" it wrote on the way;
+  an answer written before a closing step is still sent whole.
+- Telegram: naming the bot in a group no longer joins the message's lines into one, and a GIF is taken once rather
+  than as a document and an animation; marks that cross (`**a *b** c*`) no longer make Telegram refuse the message.
+- Slack: a bot's mention of a person or channel (`<@U123>`, `<#C123>`) reaches them and a quote shows as one, while
+  a call to everyone stays plain text; a user group no longer reads as "@@design", nor a mail link as its address
+  twice. The history a bot reads names the files sent.
+- Discord: a reply to a picture, a link card or a forwarded message brings what it answers, and a forwarded message
+  reaches the bot with its words and files.
+- A webhook call or trigger item longer than a run takes tells the bot it was cut.
+- A message one bot writes to another, and the answer to it, send no notice to the phone; the asking bot tells the
+  person what came of it. A failure there is still told.
+- A Live Activity's updates are sent at the priority Apple asks for them, so they are not dropped once its budget
+  for urgent ones runs out; the end still shows at once.
+- Sign-in mail says a program sent it, so an out-of-office reply does not answer it.
+
 ## 0.33.0 — 2026-12-12
 
 ### Added

@@ -83,17 +83,25 @@ fn with_tls(url: &str) -> anyhow::Result<String> {
     Ok(parsed.into())
 }
 
+/// The message as it is sent. It says it was sent by a program (RFC 3834's `Auto-Submitted`, and Exchange's own
+/// header), so an out-of-office reply is not sent back to an address that reads nothing.
+fn message(from: &lettre::message::Mailbox, mail: &Mail) -> anyhow::Result<lettre::Message> {
+    use lettre::message::header::{HeaderName, HeaderValue};
+    Ok(lettre::Message::builder()
+        .from(from.clone())
+        .to(mail.to.parse()?)
+        .subject(&mail.subject)
+        .header(lettre::message::header::ContentType::TEXT_PLAIN)
+        .raw_header(HeaderValue::new(HeaderName::new_from_ascii_str("Auto-Submitted"), "auto-generated".to_owned()))
+        .raw_header(HeaderValue::new(HeaderName::new_from_ascii_str("X-Auto-Response-Suppress"), "All".to_owned()))
+        .body(mail.text.clone())?)
+}
+
 impl Mailer for Smtp {
     fn send<'a>(&'a self, mail: &'a Mail) -> Sending<'a> {
         Box::pin(async move {
             use lettre::AsyncTransport;
-            let message = lettre::Message::builder()
-                .from(self.from.clone())
-                .to(mail.to.parse()?)
-                .subject(&mail.subject)
-                .header(lettre::message::header::ContentType::TEXT_PLAIN)
-                .body(mail.text.clone())?;
-            self.transport.send(message).await?;
+            self.transport.send(message(&self.from, mail)?).await?;
             Ok(())
         })
     }
@@ -102,6 +110,13 @@ impl Mailer for Smtp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sign_in_mail_says_a_program_sent_it() {
+        let mail = Mail { to: "ada@example.com".into(), subject: "Code".into(), text: "123456".into() };
+        let sent = String::from_utf8(message(&"Leaf Bot <no-reply@example.com>".parse().unwrap(), &mail).unwrap().formatted()).unwrap();
+        assert!(sent.contains("Auto-Submitted: auto-generated\r\n") && sent.contains("X-Auto-Response-Suppress: All\r\n"), "{sent}");
+    }
 
     fn tls(url: &str) -> Option<String> {
         let url = url::Url::parse(&with_tls(url).unwrap()).unwrap();

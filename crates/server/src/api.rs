@@ -2056,7 +2056,7 @@ async fn routine_hook(
     {
         return Ok((StatusCode::OK, Json(serde_json::json!({ "repeated": true }))).into_response());
     }
-    let given: String = String::from_utf8_lossy(&bytes).chars().take(crate::routines::GIVEN_MAX).collect();
+    let given = crate::routines::given_cut(&String::from_utf8_lossy(&bytes));
     match crate::routines::run_from_hook(&app, &owner, &routine, given).await {
         Ok(run) => Ok((StatusCode::ACCEPTED, Json(run)).into_response()),
         Err(crate::notes::Error::Refused(why)) => Err(Failure(StatusCode::TOO_MANY_REQUESTS, ErrorCode::Busy, why)),
