@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// Around the path in the shell's output, which may hold whatever its start-up files print.
-const MARK: &str = "__LEAFBOT_PATH__";
+const MARK: &str = "__OPENRUSTBOT_PATH__";
 /// A shell whose start-up files hang is not waited for longer than this.
 const WAIT: Duration = Duration::from_secs(5);
 
