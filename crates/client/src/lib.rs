@@ -7,6 +7,7 @@
 mod library;
 mod link;
 pub mod local;
+mod login_path;
 mod process;
 mod spaces;
 pub mod rfb;

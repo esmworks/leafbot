@@ -183,6 +183,11 @@ pub async fn join_or_start(data_dir: &Path, server_bin: &Path, extra: &[&str]) -
     let log_path = data_dir.join("server.log");
     let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_path)?;
     let mut command = Command::new(server_bin);
+    // The person's shell's search path, so the server finds the agents and tools installed for them.
+    let path = tokio::task::spawn_blocking(|| crate::login_path::widened(std::env::var_os("PATH"))).await.ok().flatten();
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
     command
         .arg("--data-dir")
         .arg(data_dir)

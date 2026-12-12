@@ -15,6 +15,23 @@ start.
   (`gemini-omni-1.1-flash`, landscape or portrait, its own length), and it is listed for codezal bots through
   Google's OpenAI-compatible address.
 
+## 0.32.0 — 2026-12-12
+
+### Fixed
+
+- The desktop app starts its server with the search path of the person's own shell, so an agent or tool installed
+  through a version manager or Homebrew is found when the app was opened from the Finder.
+- A connection whose authorization server fails in itself or cannot be reached keeps its sign-in and tries again on
+  the next call, instead of being signed out; a refusal still signs it out.
+- A connection's server that refuses the connection is tried once more half a second later, and an error from it
+  names its host.
+- Whether Claude Code is signed in is asked twice before a missing answer counts, and a missing answer keeps the
+  last one rather than showing the account as signed out.
+- A password manager's program gets the server's proxy and certificate settings, so it reaches its server behind a
+  company proxy.
+- A Codex sign-in that fails says to check that sign-in with a device code is allowed in ChatGPT's security
+  settings.
+
 ## 0.31.0 — 2026-12-12
 
 ### Fixed

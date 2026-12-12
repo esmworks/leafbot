@@ -861,6 +861,11 @@ async fn refresh_token(app: &App, row: &Row) -> anyhow::Result<Option<String>> {
             save_secrets(app, &fresh, &secrets).await?;
             Ok(token)
         }
+        // Not reached, or failing in itself: the sign-in is not known to have ended, so it is kept and tried again.
+        Err(e) if e.downcast_ref::<oauth::Unreachable>().is_some() => {
+            tracing::info!(connection = row.id, "the sign-in could not be renewed now: {}", row.mask(&format!("{e:#}")));
+            anyhow::bail!("The sign-in could not be renewed just now ({}); it is tried again on the next call.", row.mask(&format!("{e:#}")))
+        }
         Err(e) => {
             tracing::info!(connection = row.id, "refreshing the sign-in failed: {}", row.mask(&format!("{e:#}")));
             set_status(app, &row.id, ConnectionStatus::SignedOut, Some("The sign-in ended; sign in again.")).await?;
@@ -891,8 +896,10 @@ pub async fn read_tools(app: &App, id: &str) -> anyhow::Result<()> {
         })
         .await
         {
-            Err(mcp_client::Failure::Unauthorized { .. }) if row.auth == ConnectionAuth::Oauth => match refresh_token(app, &row).await? {
-                Some(_) => {
+            // A renewal that could not be made now is a reason the tools cannot be read, not a failure of the request.
+            Err(mcp_client::Failure::Unauthorized { .. }) if row.auth == ConnectionAuth::Oauth => match refresh_token(app, &row).await {
+                Err(e) => Err(mcp_client::Failure::Other(format!("{e:#}"))),
+                Ok(Some(_)) => {
                     let row = load(app, id).await?.context("the connection is gone")?;
                     let r = remote(app, &row).await?;
                     with_session(app, &row, &r, |client, s| {
@@ -901,7 +908,7 @@ pub async fn read_tools(app: &App, id: &str) -> anyhow::Result<()> {
                     })
                     .await
                 }
-                None => Err(mcp_client::Failure::Unauthorized { resource_metadata: None, scope: None, insufficient_scope: false }),
+                Ok(None) => Err(mcp_client::Failure::Unauthorized { resource_metadata: None, scope: None, insufficient_scope: false }),
             },
             other => other,
         },

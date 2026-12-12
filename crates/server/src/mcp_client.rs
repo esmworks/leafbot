@@ -127,7 +127,18 @@ async fn post(
             req = req.header("Mcp-Session-Id", sid.as_str());
         }
     }
-    let resp = req.body(body.to_string()).send().await.map_err(|e| Failure::Other(outbound::why(e)))?;
+    let req = req.body(body.to_string());
+    let again = req.try_clone();
+    // A connection refused or reset before the request went out is tried once more: a server that restarts, or a
+    // tunnel that reopens, is often back within a moment, and nothing was sent to it.
+    let resp = match req.send().await {
+        Ok(resp) => resp,
+        Err(e) if e.is_connect() && !e.is_timeout() && again.is_some() => {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            again.map(reqwest::RequestBuilder::send).ok_or_else(|| Failure::Other(outbound::why(e)))?.await.map_err(|e| Failure::Other(outbound::why(e)))?
+        }
+        Err(e) => return Err(Failure::Other(outbound::why(e))),
+    };
     let status = resp.status();
     if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
         let header = resp.headers().get("www-authenticate").and_then(|h| h.to_str().ok()).unwrap_or("");
@@ -147,7 +158,9 @@ async fn post(
     }
     if !status.is_success() {
         let text = read_text(resp, 2000).await.unwrap_or_default();
-        return Err(Failure::Other(format!("the server answered {status}{}", if text.trim().is_empty() { String::new() } else { format!(": {}", text.trim()) })));
+        // Named by its host, as a bot may hold several connections and the person must know which one failed.
+        let host = remote.url.host_str().unwrap_or("the server").to_owned();
+        return Err(Failure::Other(format!("{host} answered {status}{}", if text.trim().is_empty() { String::new() } else { format!(": {}", text.trim()) })));
     }
     let session_id = resp.headers().get("mcp-session-id").and_then(|h| h.to_str().ok()).map(str::to_owned);
     let stream = resp.headers().get("content-type").and_then(|h| h.to_str().ok()).is_some_and(|c| c.starts_with("text/event-stream"));

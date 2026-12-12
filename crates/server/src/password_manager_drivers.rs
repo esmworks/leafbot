@@ -72,12 +72,24 @@ struct Ran {
     stderr: String,
 }
 
-/// Runs a manager's program with only the variables given and the search path.
+/// The server's proxy and certificate settings, passed on: behind a proxy or a company's certificate the manager
+/// could reach its server no other way. They hold no secret of the person's.
+const NETWORK_ENV: &[&str] = &[
+    "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE",
+    "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+];
+
+/// Runs a manager's program with only the variables given, the search path and the network settings.
 async fn run(program: &PathBuf, args: &[&str], env: &[(&str, &str)]) -> Result<Ran, Failed> {
     let mut cmd = tokio::process::Command::new(program);
     cmd.args(args).env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     if let Some(path) = std::env::var_os("PATH") {
         cmd.env("PATH", path);
+    }
+    for name in NETWORK_ENV {
+        if let Some(value) = std::env::var_os(name) {
+            cmd.env(name, value);
+        }
     }
     for (k, v) in env {
         cmd.env(k, v);

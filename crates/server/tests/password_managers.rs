@@ -55,7 +55,12 @@ async fn bitwarden_is_read_with_its_api_key_and_master_password_passed_only_as_v
             assert!(!c.args.contains(secret), "{}", c.args);
         }
         let names: Vec<&str> = c.env.iter().map(|(k, _)| k.as_str()).collect();
-        assert!(names.iter().all(|n| matches!(*n, "PATH" | "HOME" | "BITWARDENCLI_APPDATA_DIR" | "BW_CLIENTID" | "BW_CLIENTSECRET" | "BW_PASSWORD" | "BW_SESSION")), "{names:?}");
+        // The server's proxy and certificate settings go along too, when it has them; they hold nothing of the person's.
+        let network = |n: &str| n.to_ascii_uppercase().ends_with("_PROXY") || matches!(n, "SSL_CERT_FILE" | "SSL_CERT_DIR" | "NODE_EXTRA_CA_CERTS" | "REQUESTS_CA_BUNDLE" | "CURL_CA_BUNDLE");
+        assert!(
+            names.iter().all(|n| network(n) || matches!(*n, "PATH" | "HOME" | "BITWARDENCLI_APPDATA_DIR" | "BW_CLIENTID" | "BW_CLIENTSECRET" | "BW_PASSWORD" | "BW_SESSION")),
+            "{names:?}"
+        );
         let home = c.env.iter().find(|(k, _)| k == "HOME").map(|(_, v)| v.as_str()).unwrap_or_default();
         assert!(home.starts_with(dir.path().join("password-managers").to_str().unwrap()), "{home}");
         if names.contains(&"BW_PASSWORD") {
