@@ -25,6 +25,30 @@ async fn access_needs_the_key_a_known_host_and_no_web_origin() {
     s.shutdown().await;
 }
 
+/// A client asks an idle feed for a pong to know the socket is alive (the iPhone app does, since its system answers
+/// the server's own pings unseen): the server answers while it has nothing to send.
+#[tokio::test]
+async fn an_idle_feed_answers_a_ping() {
+    use futures_util::{SinkExt, StreamExt};
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let mut feed = s.connect(None).await;
+    // Past the `hello` the server sends first.
+    let _ = feed.next().await;
+    feed.ws.send(tokio_tungstenite::tungstenite::Message::Ping(b"alive?".to_vec().into())).await.unwrap();
+    let pong = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let tokio_tungstenite::tungstenite::Message::Pong(data) = feed.ws.next().await.unwrap().unwrap() {
+                return data;
+            }
+        }
+    })
+    .await
+    .expect("a pong in time");
+    assert_eq!(pong.as_ref(), b"alive?");
+    s.shutdown().await;
+}
+
 /// A turn whose end the database refuses (a full disk) is saved once it takes writes again, instead of showing as
 /// running until the server restarts.
 #[tokio::test]

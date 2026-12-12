@@ -707,6 +707,9 @@ impl Host {
         if self.chat.as_deref() == Some(chat) && !words.is_empty() {
             self.edit.replace_text(words);
             self.edit.focused = true;
+        } else if !words.is_empty() {
+            // The person moved to another chat while the message was taken back: the words wait in its draft.
+            add_to_draft(&mut self.drafts, chat, &words, "\n\n");
         }
         self.rebuild();
     }
@@ -2797,10 +2800,30 @@ fn swap_draft<A>(drafts: &mut std::collections::HashMap<String, (String, Vec<A>)
     drafts.remove(to).unwrap_or_default()
 }
 
+/// Adds `words` to the draft kept for `chat`, a chat not open now, after what it holds and `between` them; its files
+/// stay.
+fn add_to_draft<A>(drafts: &mut std::collections::HashMap<String, (String, Vec<A>)>, chat: &str, words: &str, between: &str) {
+    let (draft, _) = drafts.entry(chat.to_owned()).or_insert_with(|| (String::new(), vec![]));
+    let kept = draft.trim_end();
+    *draft = if kept.is_empty() { words.to_owned() } else { format!("{kept}{between}{words}") };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use protocol::ChatMessage;
+
+    #[test]
+    fn words_for_a_chat_not_open_wait_in_its_draft() {
+        let mut drafts = std::collections::HashMap::new();
+        add_to_draft(&mut drafts, "a", "dictated", " ");
+        assert_eq!(drafts["a"], ("dictated".to_owned(), vec![]));
+        drafts.insert("b".into(), ("half a thought  ".into(), vec![7]));
+        add_to_draft(&mut drafts, "b", "taken back", "\n\n");
+        assert_eq!(drafts["b"], ("half a thought\n\ntaken back".to_owned(), vec![7]));
+        // It comes back when the chat is opened.
+        assert_eq!(swap_draft(&mut drafts, None, "b", String::new(), vec![]), ("half a thought\n\ntaken back".to_owned(), vec![7]));
+    }
 
     #[test]
     fn a_draft_stays_with_its_chat_and_comes_back_when_it_is_opened_again() {

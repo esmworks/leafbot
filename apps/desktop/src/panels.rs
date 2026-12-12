@@ -317,8 +317,8 @@ pub enum Loaded {
     /// A WhatsApp change that failed, and why.
     WhatsAppFailed(String),
     Voice(protocol::VoiceSettings),
-    /// The words of a dictation, or why there are none.
-    Dictated(Result<String, String>),
+    /// The words of a dictation, or why there are none, with the chat it was started in.
+    Dictated(Option<String>, Result<String, String>),
     Agents(Vec<protocol::AgentInfo>),
     Connections(protocol::Connections),
     /// The list after a connection was added: the form closes.
@@ -571,7 +571,7 @@ impl Host {
             Loaded::WhatsAppChats(link, chats) => self.whatsapp_chats_loaded(link, chats),
             Loaded::WhatsAppDrafts(drafts) => self.whatsapp_drafts_loaded(drafts),
             Loaded::WhatsAppFailed(why) => self.whatsapp_failed(why),
-            Loaded::Dictated(heard) => self.voice_heard(heard),
+            Loaded::Dictated(chat, heard) => self.voice_heard(chat, heard),
             Loaded::Agents(list) => self.settings.agents = Some(list),
             Loaded::Connections(list) => self.settings.connect.list = Some(list),
             Loaded::ConnectionAdded(list) => {
