@@ -281,7 +281,7 @@ async fn send(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String
         return Ok(match answer {
             Confirmed::Yes => match drafts::send_now(app, &link.id, &chat, &text, &by, false).await? {
                 Ok(_) => format!("Sent to {to}."),
-                Err(why) => format!("The person allowed it but it did not go: {why}."),
+                Err(why) => format!("It did not go: {why}."),
             },
             Confirmed::No => "Not sent: the person pressed Don't send.".into(),
             Confirmed::Expired => {

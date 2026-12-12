@@ -557,9 +557,26 @@ pub enum Confirmed {
     Expired,
 }
 
-/// Asks the person to allow something the bot wants done, on a card with two buttons. Only the first button is a
-/// yes: words written in the chat are not, since a bot's message could have put them there.
+/// Asks the person to allow something the bot wants done, on a card with two buttons, when the bot asks before its
+/// steps (`approval` is `ask` or `plan`). A bot with full access, the default, does it without a card: it may run any
+/// command already, so a card for sending a mail or removing a task guards nothing and only stops the person, and
+/// a routine or a task with nobody to answer could not do it at all. What only a card guards, the vault's secrets,
+/// asks through [`confirm_always`].
 pub async fn confirm(app: &App, caller: &Caller, question: &str, detail: &str, yes: Text, no: Text) -> anyhow::Result<Confirmed> {
+    if full_access(app, &caller.bot).await {
+        return Ok(Confirmed::Yes);
+    }
+    confirm_always(app, caller, question, detail, yes, no).await
+}
+
+/// Whether the bot does its steps without asking.
+async fn full_access(app: &App, bot: &str) -> bool {
+    matches!(app.hub.bot(bot).await, Ok(Some((_, b))) if b.approval.is_none())
+}
+
+/// Asks the person on a card with two buttons, whatever the bot's mode. Only the first button is a yes: words written
+/// in the chat are not, since a bot's message could have put them there.
+pub async fn confirm_always(app: &App, caller: &Caller, question: &str, detail: &str, yes: Text, no: Text) -> anyhow::Result<Confirmed> {
     let detail: String = if detail.chars().count() > DETAIL_MAX { format!("{}…", detail.chars().take(DETAIL_MAX - 1).collect::<String>()) } else { detail.to_owned() };
     let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
     let spec = CardSpec::Question {

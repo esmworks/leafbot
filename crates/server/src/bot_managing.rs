@@ -32,7 +32,7 @@ pub fn tools(manager: bool) -> Vec<Tool> {
             name: "bot_update",
             description: "Change your own settings when the person asks: name, description, model, effort, engine, \
                 color; a manager changes another of the person's bots too. Give only the fields to change; an empty string \
-                clears description, model, effort or reports_to. New instructions are shown to the person on a card first. \
+                clears description, model, effort or reports_to. When you ask before your steps, new instructions are shown to the person on a card first. \
                 Another manager cannot be changed. Call models_list before you change a model.",
             input_schema: json!({
                 "type": "object",

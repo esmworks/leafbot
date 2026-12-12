@@ -74,6 +74,8 @@ start.
 
 ### Changed
 
+- A bot with full access, the default, sends mail and WhatsApp messages, removes tasks and sets up or changes
+  bots without a card; a bot set to ask before its steps still asks. The vault's secrets and logins always ask.
 - Every bot changes its own name, description, color, engine, model and effort, and takes a catalog skill, when the
   person asks it, without a card; a manager changes the other bots the same way. Only new instructions still ask on a
   card. In a turn a routine, a task or another bot started, a change of what a bot runs on, or a skill given or taken

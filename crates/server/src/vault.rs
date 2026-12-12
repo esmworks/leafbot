@@ -365,7 +365,7 @@ pub(crate) async fn send(app: &App, caller: &Caller, key: Option<&Stored>, quest
             detail.push_str("\n\n");
             detail.push_str(b);
         }
-        let answer = match cards::confirm(app, caller, question, &detail, Key::VaultAllow.into(), Key::VaultDeny.into()).await {
+        let answer = match cards::confirm_always(app, caller, question, &detail, Key::VaultAllow.into(), Key::VaultDeny.into()).await {
             Ok(a) => a,
             Err(e) => return Ok(json!({ "status": "not sent", "note": format!("Nothing was sent. {e:#}") }).to_string()),
         };

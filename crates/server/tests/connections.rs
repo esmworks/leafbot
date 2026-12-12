@@ -442,6 +442,8 @@ async fn mail_goes_only_when_the_person_presses_send() {
     assert_eq!(f.lock().unwrap().registered, 0, "an own app is not registered");
 
     let (row, key) = running_turn(&s).await;
+    // A bot that asks before its steps; one with full access sends without a card (see below).
+    s.app.hub.update_bot(&row.bot.id, &protocol::UpdateBot { approval: Some("ask".into()), ..Default::default() }).await.unwrap();
     let listed = list_tools(&s, &key, "/mcp/c/gmail").await;
     let tools = listed["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
@@ -650,6 +652,7 @@ async fn mail_goes_without_a_card_only_to_the_recipients_the_person_listed() {
 
     // A turn nobody reads, as a routine's run: no card can be answered there.
     let (row, _) = running_turn(&s).await;
+    s.app.hub.update_bot(&row.bot.id, &protocol::UpdateBot { approval: Some("ask".into()), ..Default::default() }).await.unwrap();
     s.app.hub.end_turn(&row.id, &engine::End::Done).await.unwrap();
     let alone = s.app.mcp_keys.issue(server::mcp::Caller { chat: row.id.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
 
@@ -675,6 +678,14 @@ async fn mail_goes_without_a_card_only_to_the_recipients_the_person_listed() {
         assert_eq!(got["status"], "not sent", "{other}: {got}");
     }
     assert_eq!(f.lock().unwrap().sent.len(), 1);
+
+    // A bot with full access, the default, sends without a card, with nobody to ask too: it could run any command
+    // already, so a card would guard nothing.
+    s.app.hub.update_bot(&row.bot.id, &protocol::UpdateBot { approval: Some("full".into()), ..Default::default() }).await.unwrap();
+    let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_message", json!({ "to": ["eve@other.org"], "body": "Merhaba" })).await.unwrap();
+    assert_eq!(got["status"], "sent", "{got}");
+    assert_eq!(f.lock().unwrap().sent.len(), 2);
+    s.app.hub.update_bot(&row.bot.id, &protocol::UpdateBot { approval: Some("ask".into()), ..Default::default() }).await.unwrap();
 
     // A draft is read for its recipients the same way.
     f.lock().unwrap().draft_message = "dm1".into();
