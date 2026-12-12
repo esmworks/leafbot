@@ -207,6 +207,7 @@ impl Host {
         let api = self.api.clone();
         self.voice.transcribing = true;
         let lang = crate::text::current().id().split(['-', '_']).next().map(str::to_owned);
+        let chat = self.chat.clone();
         self.spawn(async move {
             let heard = async {
                 let bytes = tokio::fs::read(&file).await?;
@@ -215,17 +216,24 @@ impl Host {
             .await;
             let _ = tokio::fs::remove_file(&file).await;
             Some(Incoming::Panel(match heard {
-                Ok(words) => Loaded::Dictated(Ok(words)),
-                Err(e) => Loaded::Dictated(Err(format!("{e:#}"))),
+                Ok(words) => Loaded::Dictated(chat, Ok(words)),
+                Err(e) => Loaded::Dictated(chat, Err(format!("{e:#}"))),
             }))
         });
     }
 
-    /// The words of a dictation, after what is already in the draft.
-    pub(crate) fn voice_heard(&mut self, heard: Result<String, String>) {
+    /// The words of a dictation, after what is already in the draft of the chat it was started in: that chat's
+    /// kept draft when the person has moved to another meanwhile.
+    pub(crate) fn voice_heard(&mut self, chat: Option<String>, heard: Result<String, String>) {
         self.voice.transcribing = false;
         match heard {
             Ok(words) if words.is_empty() => self.voice_say(t!("voice_nothing_heard").into()),
+            Ok(words) if chat.is_some() && chat != self.chat => {
+                if let Some(chat) = chat {
+                    crate::add_to_draft(&mut self.drafts, &chat, &words, " ");
+                }
+                self.rebuild();
+            }
             Ok(words) => {
                 let draft = self.edit.text.trim_end().to_owned();
                 let joined = if draft.is_empty() { words } else { format!("{draft} {words}") };

@@ -5,6 +5,13 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Fixed
+
+- On the desktop, words dictated, or a waiting message taken back to edit, go to the draft of the chat they were
+  meant for when the person has moved to another chat meanwhile. They went into the open chat's draft, or were lost.
+
 ## 0.24.0 — 2026-12-12
 
 ### Fixed
