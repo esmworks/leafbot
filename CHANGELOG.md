@@ -9,6 +9,9 @@ start.
 
 ### Added
 
+- A bot can read one of its routines with how its last runs went, stop a run that goes or waits when the person
+  asks, and say that the run it answers failed, so the run shows failed with the reason and its later steps do not
+  run.
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
 - Every change to a note is kept for 90 days, by whom (the bot, the weekly review, the tidy, the person), and

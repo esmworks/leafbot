@@ -1,4 +1,5 @@
-//! The tools a bot keeps its own routines with: list, make, change, run now and delete them. A change leaves a line in
+//! The tools a bot keeps its own routines with: list, read, make, change, run now, stop and delete them, and say that
+//! the run it is answering failed. A change leaves a line in
 //! the chat it was asked in, so the person sees it happen where they asked for it; a run asked for in the chat its
 //! result goes to starts once the bot has answered, so the run's line comes after the bot's word that it starts it.
 
@@ -8,12 +9,27 @@ use crate::tools::iso;
 use anyhow::{Context, bail};
 use protocol::{ChatEvent, EditRoutine, Routine, RoutineChange};
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 /// How long a run asked for in a chat waits for the answer that asked for it to end before it gives up.
 const WAIT_FOR_ANSWER: Duration = Duration::from_secs(3 * 3600);
 /// How often that wait looks.
 const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// A run's last runs `routine_read` shows.
+const RUNS_SHOWN: i64 = 5;
+/// The most of a reason a bot gives with `routine_failed` that is kept.
+const REASON_MAX: usize = 500;
+
+/// Why a run's bot said with `routine_failed` that its run failed, by run, until its step ends. Kept in memory: a
+/// server that stops while a run goes closes the run as left over.
+static SAID_FAILED: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+
+/// The reason the run's bot gave for its failing, taken once its step ends.
+pub(crate) fn take_said_failed(run: &str) -> Option<String> {
+    SAID_FAILED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(run)
+}
 
 fn schedule_schema() -> Value {
     json!({
@@ -33,6 +49,36 @@ pub fn tools() -> Vec<Tool> {
             name: "routines_list",
             description: "List your routines: prompts you run on a schedule.",
             input_schema: json!({ "type": "object", "properties": {} }),
+        },
+        Tool {
+            name: "routine_read",
+            description: "Read one of your routines: its prompt, schedule, whether it is on, and how its last runs went.",
+            input_schema: json!({
+                "type": "object",
+                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." } },
+                "required": ["id"]
+            }),
+        },
+        Tool {
+            name: "routine_stop",
+            description: "Stop the run of one of your routines that is going or waiting, when the person asks for it. \
+                          The routine stays on; only this run ends.",
+            input_schema: json!({
+                "type": "object",
+                "properties": { "id": { "type": "string", "description": "The routine's id, from routines_list." } },
+                "required": ["id"]
+            }),
+        },
+        Tool {
+            name: "routine_failed",
+            description: "While you answer a routine's run: say that the run failed, when you could not do what it asks \
+                          (a page would not open, a service refused, what it needs is missing). The run is shown as \
+                          failed with your reason and its steps after this one do not run. End your answer after it.",
+            input_schema: json!({
+                "type": "object",
+                "properties": { "reason": { "type": "string", "description": "What went wrong, in a sentence the person understands." } },
+                "required": ["reason"]
+            }),
         },
         Tool {
             name: "routine_create",
@@ -271,4 +317,78 @@ pub async fn run(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<Str
     } else {
         format!("{} started in your main chat with the person; its result is written there.", routine.name)
     })
+}
+
+/// The run whose turn the bot is answering now in its chat, if it is a run's turn.
+async fn answering_run(app: &App, caller: &Caller) -> anyhow::Result<Option<String>> {
+    let Some(turn) = app.hub.running_turn(&caller.chat).await else { return Ok(None) };
+    Ok(sqlx::query_scalar("SELECT run FROM routine_run_turns WHERE turn = ?").bind(turn).fetch_optional(&app.hub.read).await?)
+}
+
+pub async fn read(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let r = own_routine(app, caller, args).await?;
+    let state = match (r.enabled, r.next_run_at) {
+        (false, _) => "off".to_owned(),
+        (true, Some(at)) => format!("on; next run {}", iso(at)),
+        (true, None) => "on; nothing due".to_owned(),
+    };
+    let mut out = format!(
+        "{} (id {}): {} in {}; {state}.\nPrompt:\n{}",
+        r.name,
+        r.id,
+        crate::schedule::describe(&r.schedule),
+        r.timezone,
+        r.prompt.trim()
+    );
+    if !r.steps.is_empty() {
+        out.push_str(&format!("\nIt has {} more steps after its prompt.", r.steps.len()));
+    }
+    let runs = crate::routines::runs(app, &r.id, RUNS_SHOWN).await?;
+    if runs.is_empty() {
+        out.push_str("\nIt has not run yet.");
+    } else {
+        out.push_str("\nLast runs, newest first:");
+        for run in runs {
+            let status = serde_json::to_value(run.status).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+            let quiet = if run.outcome == Some(protocol::RunOutcome::Quiet) { " (nothing to report)" } else { "" };
+            out.push_str(&format!("\n- {}: {status}{quiet}", iso(run.started_at)));
+            if let Some(why) = run.reason.as_deref().map(str::trim).filter(|w| !w.is_empty()) {
+                out.push_str(&format!(": {}", why.lines().next().unwrap_or(why)));
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub async fn stop(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let routine = own_routine(app, caller, args).await?;
+    let going = crate::routines::runs(app, &routine.id, 1).await?.into_iter().next().filter(|r| matches!(r.status, protocol::RunStatus::Running | protocol::RunStatus::Waiting));
+    let Some(run) = going else { bail!("{} has no run going.", routine.name) };
+    if answering_run(app, caller).await?.as_deref() == Some(run.id.as_str()) {
+        bail!("This answer is that run: end it, and say why if it failed (routine_failed).");
+    }
+    let why = "Stopped by its bot when the person asked.";
+    if run.status == protocol::RunStatus::Waiting {
+        if crate::routines::stop_waiting(app, &run.id, why).await? {
+            return Ok(format!("Stopped the run of {} that waited.", routine.name));
+        }
+        bail!("{}'s run went on just now; ask again to stop it.", routine.name);
+    }
+    let chat = run.chat.clone().unwrap_or_else(|| routine.chat.clone());
+    let row = app.hub.chat(&chat).await?.context("the run's chat is gone")?;
+    app.runners.send(&row, crate::runner::Command::Stop).await;
+    crate::routine_command::stop_in_chat(app, &chat).await;
+    Ok(format!("Asked the run of {} to stop; it ends as stopped in a moment.", routine.name))
+}
+
+pub async fn failed(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {
+    let reason: String = args["reason"].as_str().map(str::trim).unwrap_or_default().chars().take(REASON_MAX).collect();
+    if reason.is_empty() {
+        bail!("Give the reason the run failed.");
+    }
+    let Some(run) = answering_run(app, caller).await? else {
+        bail!("You are not answering a routine's run here; say what went wrong in your answer instead.");
+    };
+    SAID_FAILED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(run, reason);
+    Ok("The run will be shown as failed with your reason once your answer ends. End your answer now.".into())
 }

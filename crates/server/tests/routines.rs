@@ -1331,3 +1331,51 @@ async fn a_calendar_app_reads_the_coming_runs_by_its_own_secret_address() {
     assert_eq!(s.http("GET", &renewed, None, &[("Authorization", "")]).await.0, 404);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_bot_reads_its_routine_and_says_its_run_failed_so_the_run_ends_failed_with_its_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let call = async |tool: &str, args: Value| {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+        let auth = format!("Bearer {key}");
+        let (_, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+        let r: Value = serde_json::from_str(&text).unwrap();
+        (r["result"]["isError"] == true, r["result"]["content"][0]["text"].as_str().unwrap_or_default().to_owned())
+    };
+
+    let (failed, said) = call("routine_create", json!({ "name": "Fiyat", "prompt": "slowest say \"fiyat yok\"", "schedule": { "type": "manual" } })).await;
+    assert!(!failed, "{said}");
+    let id = said.split("(id ").nth(1).unwrap().split(')').next().unwrap().to_owned();
+    let (failed, said) = call("routine_read", json!({ "id": id })).await;
+    assert!(!failed && said.contains("slowest say") && said.contains("It has not run yet."), "{said}");
+    let (failed, said) = call("routine_failed", json!({ "reason": "Sayfa açılmadı." })).await;
+    assert!(failed && said.contains("not answering a routine's run"), "{said}");
+    let (failed, said) = call("routine_stop", json!({ "id": id })).await;
+    assert!(failed && said.contains("no run going"), "{said}");
+
+    let (_, body) = s.http("POST", &format!("/api/routines/{id}/run"), None, &[]).await;
+    let going: RoutineRun = serde_json::from_str(&body).unwrap();
+    for _ in 0..500 {
+        let turn = s.app.hub.running_turn(&chat).await;
+        let taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM routine_run_turns WHERE turn = ?)").bind(&turn).fetch_one(&s.app.hub.read).await.unwrap();
+        if taken {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // The run's own answer cannot stop itself; it says why it failed instead.
+    let (failed, said) = call("routine_stop", json!({ "id": id })).await;
+    assert!(failed && said.contains("This answer is that run"), "{said}");
+    let (failed, said) = call("routine_failed", json!({ "reason": "Sayfa açılmadı." })).await;
+    assert!(!failed, "{said}");
+    let ended = until_ended(&s, &id, &going.id).await;
+    assert_eq!(ended.status, RunStatus::Failed, "{ended:?}");
+    assert_eq!(ended.reason.as_deref(), Some("Sayfa açılmadı."));
+    let (_, said) = call("routine_read", json!({ "id": id })).await;
+    assert!(said.contains("failed: Sayfa açılmadı."), "{said}");
+    s.shutdown().await;
+}

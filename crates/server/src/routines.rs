@@ -1330,11 +1330,19 @@ enum Ended {
 
 /// Records how a run's turn ended and goes on with the run. Called by the chat's runner.
 pub async fn finished(app: &App, run: &str, message: Option<&protocol::ChatMessage>) {
+    // Taken whatever the turn's end, so a mark left by a stopped turn does not fail the run's next step.
+    let said_failed = crate::routine_tools::take_said_failed(run);
     let ended = match message {
         Some(m) => match m.status {
             protocol::MessageStatus::Done => {
                 let text = crate::runner::answer_text(m);
-                if text.trim() == QUIET { Ended::Quiet(Some(m.id.clone())) } else { Ended::Done(text, Some(m.id.clone())) }
+                if let Some(why) = said_failed.clone() {
+                    Ended::Failed(why)
+                } else if text.trim() == QUIET {
+                    Ended::Quiet(Some(m.id.clone()))
+                } else {
+                    Ended::Done(text, Some(m.id.clone()))
+                }
             }
             protocol::MessageStatus::Stopped => Ended::Stopped,
             _ => Ended::Failed(m.error.clone().unwrap_or_else(|| "The turn did not finish.".to_owned())),
@@ -1963,23 +1971,30 @@ async fn resume_waiting(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
         };
         // An unanswered approval stops the run rather than taking the way a "no" would.
         if !yes {
-            let taken = sqlx::query("UPDATE routine_runs SET status = 'running', resume_at = NULL WHERE id = ? AND status = 'waiting'")
-                .bind(&run)
-                .execute(&mut *app.hub.writer().await)
-                .await?;
-            if taken.rows_affected() > 0 {
-                set_step(app, &run, at as u32, StepStatus::Stopped, None, Some(&why)).await?;
-                end_run(app, &run, RunStatus::Stopped, None, Some(&why), None).await?;
-                let routine: Option<String> = sqlx::query_scalar("SELECT routine FROM routine_runs WHERE id = ?").bind(&run).fetch_optional(&app.hub.read).await?;
-                if let Some(routine) = routine {
-                    announce(app, &routine).await;
-                }
-            }
+            stop_waiting(app, &run, &why).await?;
             continue;
         }
         go_on_from_wait(app, &run, true, None).await?;
     }
     Ok(sqlx::query_scalar("SELECT MIN(resume_at) FROM routine_runs WHERE status = 'waiting'").fetch_one(&app.hub.read).await?)
+}
+
+/// Stops a run that waits at a wait or approval step, without taking the way a "no" would. False when it no longer
+/// waits.
+pub async fn stop_waiting(app: &App, run: &str, why: &str) -> anyhow::Result<bool> {
+    let taken = sqlx::query("UPDATE routine_runs SET status = 'running', resume_at = NULL WHERE id = ? AND status = 'waiting'")
+        .bind(run)
+        .execute(&mut *app.hub.writer().await)
+        .await?;
+    if taken.rows_affected() == 0 {
+        return Ok(false);
+    }
+    let row = sqlx::query("SELECT routine, position FROM routine_runs WHERE id = ?").bind(run).fetch_one(&app.hub.read).await?;
+    let (routine, at): (String, i64) = (row.get(0), row.get(1));
+    set_step(app, run, at as u32, StepStatus::Stopped, None, Some(why)).await?;
+    end_run(app, run, RunStatus::Stopped, None, Some(why), None).await?;
+    announce(app, &routine).await;
+    Ok(true)
 }
 
 /// What a look at the routine's watched page found.
