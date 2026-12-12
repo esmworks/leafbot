@@ -5,17 +5,45 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 /// The next line `reader` gives, without its line ending, or `None` at its end. A line that is not valid UTF-8 is
 /// read with its bad bytes replaced, rather than ending the reading: a reader that stopped would make a live
 /// process look gone, or leave its error output undrained until the pipe fills and the process blocks.
+///
+/// A line is kept to [`LINE_MAX`] bytes and the rest of it is passed over: a process that writes without ever ending
+/// a line would otherwise fill the server's memory. A cut line is no whole message, so it is read as none.
 pub async fn next_line<R: AsyncBufRead + Unpin>(reader: &mut R, buf: &mut Vec<u8>) -> Option<String> {
+    next_line_within(reader, buf, LINE_MAX).await
+}
+
+/// The most of one line that is kept.
+pub const LINE_MAX: usize = 64 << 20;
+
+async fn next_line_within<R: AsyncBufRead + Unpin>(reader: &mut R, buf: &mut Vec<u8>, most: usize) -> Option<String> {
     buf.clear();
-    match reader.read_until(b'\n', buf).await {
-        Ok(0) | Err(_) => None,
-        Ok(_) => {
-            while matches!(buf.last(), Some(b'\n' | b'\r')) {
-                buf.pop();
-            }
-            Some(String::from_utf8_lossy(buf).into_owned())
+    let (mut read, mut cut) = (0usize, false);
+    loop {
+        let chunk = reader.fill_buf().await.ok()?;
+        if chunk.is_empty() {
+            break;
+        }
+        let end = chunk.iter().position(|&b| b == b'\n');
+        let used = end.map_or(chunk.len(), |i| i + 1);
+        let room = most.saturating_sub(buf.len());
+        cut |= used > room;
+        buf.extend_from_slice(chunk.get(..used.min(room)).unwrap_or_default());
+        reader.consume(used);
+        read += used;
+        if end.is_some() {
+            break;
         }
     }
+    if read == 0 {
+        return None;
+    }
+    if cut {
+        tracing::warn!(bytes = read, "an agent wrote a line longer than is kept; the rest of it was passed over");
+    }
+    while matches!(buf.last(), Some(b'\n' | b'\r')) {
+        buf.pop();
+    }
+    Some(String::from_utf8_lossy(buf).into_owned())
 }
 
 /// The most a person is shown of what an agent wrote last.
@@ -75,8 +103,30 @@ fn says_something(line: &str) -> bool {
 
 /// `text` with what looks like an API key, a bearer token or a `key=` value replaced by stars, line by line: for what
 /// an agent printed or failed with before it is shown or written to the log.
+///
+/// The lines of a private key block (`-----BEGIN … PRIVATE KEY-----` to its end) are hidden whole.
 pub fn without_secrets(text: &str) -> String {
-    text.split('\n').map(hide_secrets).collect::<Vec<_>>().join("\n")
+    let mut in_key = false;
+    let mut out = vec![];
+    for line in text.split('\n') {
+        let begins = line.contains("-----BEGIN") && line.contains("PRIVATE KEY");
+        if begins || in_key {
+            in_key = !(line.contains("-----END") || begins && line.matches("-----").count() >= 4);
+            out.push(if begins { line.find("-----BEGIN").map_or("***", |i| &line[..i]).to_owned() + "***" } else { "***".to_owned() });
+            continue;
+        }
+        out.push(hide_secrets(line));
+    }
+    out.join("\n")
+}
+
+/// `text` with each of `values` (the secrets an agent was given) replaced by stars. Values too short to be a secret
+/// are left alone, so that a word is never taken for one.
+pub fn without_values(text: &str, values: &[String]) -> String {
+    let mut values: Vec<&str> = values.iter().map(|v| v.trim()).filter(|v| v.len() >= 8).collect();
+    // The longest first, so a key that holds another is hidden whole.
+    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    values.iter().fold(text.to_owned(), |text, v| text.replace(v, "***"))
 }
 
 /// An agent's last lines of error output, as they are written to the log.
@@ -122,10 +172,17 @@ fn secret_value_at(lower: &str) -> Option<usize> {
         .filter(|&at| at < lower.len())
 }
 
-fn looks_like_key(word: &str) -> bool {
-    let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');
-    let prefixed = ["sk-", "sk_", "ghp_", "gho_", "github_pat_", "xox", "AIza", "glpat-"].iter().any(|p| word.starts_with(p));
-    prefixed && word.len() >= 16
+/// Whether `word` has the shape of a key or token: a provider's key prefix, an AWS access key id, or a JSON web token
+/// (three base64url parts, the first a JSON header).
+pub fn looks_like_key(word: &str) -> bool {
+    let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_' && c != '.');
+    let word = word.trim_end_matches('.');
+    let prefixed = ["sk-", "sk_", "ghp_", "gho_", "ghs_", "github_pat_", "xox", "xapp-", "AIza", "glpat-"].iter().any(|p| word.starts_with(p));
+    let aws = word.len() == 20 && (word.starts_with("AKIA") || word.starts_with("ASIA")) && word.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    let base64url = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let parts: Vec<&str> = word.split('.').collect();
+    let jwt = word.starts_with("eyJ") && word.len() >= 30 && parts.len() == 3 && parts.iter().all(|p| base64url(p));
+    prefixed && word.len() >= 16 || aws || jwt
 }
 
 fn short(line: &str) -> String {
@@ -175,6 +232,40 @@ mod tests {
         assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("\u{fffd}\u{fffd}bad"));
         assert_eq!(next_line(&mut reader, &mut buf).await.as_deref(), Some("three"));
         assert_eq!(next_line(&mut reader, &mut buf).await, None);
+    }
+
+    #[test]
+    fn the_secrets_an_agent_was_given_are_hidden_by_their_value() {
+        let given = ["custom-endpoint-value-9f8e7d".to_owned(), "short".to_owned(), "custom-endpoint-value".to_owned()];
+        assert_eq!(without_values("401: bad key custom-endpoint-value-9f8e7d (short)", &given), "401: bad key *** (short)");
+        assert_eq!(without_values("nothing here", &[]), "nothing here");
+    }
+
+    #[test]
+    fn tokens_aws_keys_and_private_key_blocks_are_hidden_too() {
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZGEifQ.c2lnbmF0dXJlLXZhbHVlLWhlcmU";
+        assert_eq!(without_secrets(&format!("refused {jwt}.")), "refused ***");
+        assert_eq!(without_secrets("id AKIAIOSFODNN7EXAMPLE given"), "id *** given");
+        assert_eq!(without_secrets("app xapp-1-A0123-4567-abcdefabcdef failed"), "app *** failed");
+        let pem = "loaded\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\nqwerty\n-----END RSA PRIVATE KEY-----\nafter";
+        assert_eq!(without_secrets(pem), "loaded\n***\n***\n***\n***\nafter");
+        assert_eq!(without_secrets("key: -----BEGIN PRIVATE KEY----- abc -----END PRIVATE KEY----- then\nnext"), "key: ***\nnext");
+        for plain in ["eyJ.not.a", "a.b.c", "AKIA", "AKIAlowercase1234567", "sk-short", "version 1.2.3"] {
+            assert_eq!(without_secrets(plain), plain);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_line_longer_than_is_kept_is_cut_and_the_next_one_read_whole() {
+        let bytes = [b"x".repeat(50).as_slice(), b"\nshort\n", b"y".repeat(30).as_slice()].concat();
+        // A small buffer, so the long line comes in many pieces.
+        let mut reader = tokio::io::BufReader::with_capacity(7, bytes.as_slice());
+        let mut buf = vec![];
+        assert_eq!(next_line_within(&mut reader, &mut buf, 20).await, Some("x".repeat(20)));
+        assert_eq!(next_line_within(&mut reader, &mut buf, 20).await.as_deref(), Some("short"));
+        assert_eq!(next_line_within(&mut reader, &mut buf, 20).await, Some("y".repeat(20)), "a last line with no end");
+        assert_eq!(next_line_within(&mut reader, &mut buf, 20).await, None);
+        assert!(buf.capacity() < 64, "no more than is kept is held");
     }
 
     #[test]

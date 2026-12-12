@@ -19,6 +19,7 @@
   "main_disconnected": "Mất kết nối, đang thử lại ({{why}}).",
   "main_file_no_place": "Không tìm thấy chỗ cho {{name}}",
   "main_file_open_failed": "Không thể mở tệp: {{why}}",
+  "main_file_shown_not_run": "{{name}} sẽ chạy một chương trình khi mở, nên được hiển thị trong thư mục của nó",
   "main_file_pick_failed": "Không thể chọn tệp: {{why}}",
   "main_local_server_failed": "Không thể khởi động máy chủ cục bộ ({{dir}}): {{why}}",
   "main_message_group": "Viết tin nhắn · chọn bot bằng @",

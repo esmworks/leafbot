@@ -19,6 +19,7 @@
   "main_disconnected": "连接已断开，正在重试（{{why}}）。",
   "main_file_no_place": "找不到放置 {{name}} 的位置",
   "main_file_open_failed": "无法打开文件：{{why}}",
+  "main_file_shown_not_run": "{{name}} 打开时会运行程序，因此改为在其文件夹中显示",
   "main_file_pick_failed": "无法选择文件：{{why}}",
   "main_local_server_failed": "无法启动本地服务器（{{dir}}）：{{why}}",
   "main_message_group": "写消息 · 用 @ 选择机器人",

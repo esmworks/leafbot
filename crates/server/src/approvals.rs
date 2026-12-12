@@ -429,7 +429,9 @@ pub fn redact(text: &str, secrets: &[String]) -> String {
         let n = name.trim_start_matches('-').to_uppercase();
         ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL"].iter().any(|w| n.contains(w))
     };
-    let shaped = |t: &str| ["sk-", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "AIza"].iter().any(|p| t.starts_with(p));
+    let shaped = |t: &str| {
+        ["sk-", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "AIza"].iter().any(|p| t.starts_with(p)) || engine::output::looks_like_key(t)
+    };
     let mysql = text.contains("mysql");
     let mut out = String::with_capacity(text.len());
     let mut mask_next = false;

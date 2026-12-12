@@ -5,6 +5,29 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## 0.23.0 — 2026-12-12
+
+### Fixed
+
+- On the desktop, a file a bot sent that would run a program when opened (a script, an installer, a disk image, a
+  file that points at another program) is shown in its folder instead of opened, with a note why. The app writes
+  such files itself, so the system ran them at once with no warning.
+- An ACP agent's permission request that names its tool call by id alone is judged with what the agent said of that
+  call before: its kind, input and paths. Read alone it named no path, so a bot kept to its folder could be let
+  write outside it without a card.
+- A line an agent writes is kept to 64 MiB and the rest of it passed over, for Claude, Codex and the ACP agents
+  alike. An agent that wrote without ever ending a line filled the server's memory.
+- Words written to a Claude bot just as its turn ended wait for the next turn. They were sent into the turn after
+  its end was read, where the CLI answered them in a turn of its own that nobody showed, so they went unanswered.
+- A bot on OpenCode that is set to ask first is asked about its commands, edits and web fetches. OpenCode lets
+  them through unless told to ask, so they ran with no card. OpenCode 2 runs one background service for every
+  client and takes these settings only when the server is the one that starts it; one already running keeps its own.
+- What a failed turn says is shown without the keys the bot may run on, by their value: every added Claude account's
+  secret and a Codezal provider's key, which a provider may echo back. JSON web tokens, AWS access keys, Slack app tokens and
+  private key blocks are hidden by their shape too, in failures, the log and approval cards.
+- An account session not used for 180 days ends, and the servers it reached end what they made from it: a lost
+  device no longer stays signed in for ever. The account service also tells browsers to reach it over HTTPS only.
+
 ## 0.22.0 — 2026-12-12
 
 ### Added

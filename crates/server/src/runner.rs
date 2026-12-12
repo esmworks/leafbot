@@ -1369,7 +1369,7 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             }
             // A failure carries the agent's own words, which may hold a key it printed.
             let end = match end {
-                End::Failed(why) => &End::Failed(engine::output::without_secrets(why)),
+                End::Failed(why) => &End::Failed(crate::agent_secrets::hidden_in(app, row, why).await),
                 other => other,
             };
             // A reply that carries the bot's private line has it taken out as the turn ends (`Hub::end_turn`).

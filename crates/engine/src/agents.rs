@@ -147,7 +147,10 @@ fn agent_args(spec: &AgentSpec) -> Vec<String> {
 }
 
 /// What an agent is started with besides the passed environment.
-fn agent_env(spec: &AgentSpec) -> Vec<(&'static str, OsString)> {
+///
+/// A bot that asks first has its steps decided by the server's gate, which hears only of the steps the agent asks
+/// about: OpenCode is then made to ask about its commands, edits and fetches too, or it would run them unasked.
+fn agent_env(spec: &AgentSpec, asks: bool) -> Vec<(&'static str, OsString)> {
     let mut env: Vec<_> = spec.env.iter().map(|(k, v)| (*k, OsString::from(v))).collect();
     if spec.id == "opencode" {
         // OpenCode lets every step through unless its settings say to ask. What reaches outside the bot's folder
@@ -156,9 +159,14 @@ fn agent_env(spec: &AgentSpec) -> Vec<(&'static str, OsString)> {
         // each ignores the other's spelling.) OpenCode 2 runs one background service for every client, and these
         // settings reach it only when this process is the one that starts it (and then they apply to the person's
         // own OpenCode as well); a service that already runs keeps the settings it has.
+        let (old, new): (&[&str], &[&str]) = if asks {
+            (&["external_directory", "bash", "edit", "webfetch"], &["external_directory", "shell", "edit", "webfetch"])
+        } else {
+            (&["external_directory"], &["external_directory"])
+        };
         let rules = json!({
-            "permission": { "external_directory": "ask" },
-            "permissions": [{ "action": "external_directory", "resource": "*", "effect": "ask" }],
+            "permission": old.iter().map(|k| ((*k).to_owned(), json!("ask"))).collect::<serde_json::Map<_, _>>(),
+            "permissions": new.iter().map(|a| json!({ "action": a, "resource": "*", "effect": "ask" })).collect::<Vec<_>>(),
         });
         env.push(("OPENCODE_CONFIG_CONTENT", rules.to_string().into()));
     }
@@ -240,6 +248,8 @@ pub struct Agent {
     /// The turn's text while the process gets ready for it.
     waiting: Option<String>,
     stream: Stream,
+    /// The turn's tool calls, which a permission request may name by id alone.
+    calls: acp::Calls,
     spend: Spend,
     caps: Caps,
     /// The session's options as the agent last listed them: its model, its thinking level.
@@ -270,6 +280,7 @@ impl Agent {
             stop_requested: false,
             waiting: None,
             stream: Stream::default(),
+            calls: acp::Calls::default(),
             spend: Spend::default(),
             caps: Caps::default(),
             options: vec![],
@@ -299,6 +310,7 @@ impl Agent {
         anyhow::ensure!(!self.running, "a turn is already running");
         self.stop_requested = false;
         self.stream.reset();
+        self.calls.clear();
         self.forget_exited();
         if self.link.is_none() {
             self.link = Some(self.spawn()?);
@@ -383,6 +395,7 @@ impl Agent {
                         self.queue.push_back(Event::Spent(Usage { models: vec![m] }));
                     }
                 } else if matches!(self.phase, Phase::Ready { prompt: Some(_) }) {
+                    self.calls.update(u);
                     self.stream.update(u, &mut self.queue);
                 }
             }
@@ -395,6 +408,7 @@ impl Agent {
     /// A request of the agent's. A permission request is decided here; nothing else is implemented.
     fn answer(&mut self, method: &str, id: Value, params: &Value) {
         let reply = if method == "session/request_permission" {
+            let params = &self.calls.complete(params);
             // Inside the folders, and not a command no access lets run (one that names no path, `sh -c "rm -rf /"`, is
             // not caught by the folders alone).
             let never = acp::permission_request(params).command.as_deref().is_some_and(crate::safety::catastrophic);
@@ -757,7 +771,7 @@ impl Agent {
     fn spawn(&self) -> anyhow::Result<Link> {
         std::fs::create_dir_all(&self.setup.workdir)?;
         let bin = self.config.find(self.spec).ok_or_else(|| anyhow::anyhow!("{} is not installed on the server", self.spec.name))?;
-        let env = agent_env(self.spec);
+        let env = agent_env(self.spec, self.setup.permissions.is_some());
         let args = agent_args(self.spec);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let (bin, args) = crate::seatbelt::wrap(self.spec.id, &bin, &args, &self.setup);
@@ -912,7 +926,7 @@ pub struct AgentModels {
 pub async fn models(config: &AgentsConfig, spec: &'static AgentSpec, scratch: &Path) -> anyhow::Result<AgentModels> {
     std::fs::create_dir_all(scratch)?;
     let bin = config.find(spec).ok_or_else(|| anyhow::anyhow!("{} is not installed on the server", spec.name))?;
-    let env = agent_env(spec);
+    let env = agent_env(spec, false);
     let args = agent_args(spec);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut link = Link::spawn(Launch { bin: &bin, args: &args, cwd: scratch, env: &env, transcript: None, hide: None, walls: None })?;
@@ -977,6 +991,45 @@ mod tests {
         assert!(inside(&work, &work, "sub/../notes.txt"));
         assert!(inside(&work, &work, "new/deeper/file.txt"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn opencode_asks_about_its_commands_and_edits_only_for_a_bot_that_asks_first() {
+        let opencode = AGENTS.iter().find(|s| s.id == "opencode").expect("opencode is an agent");
+        let rules = |asks| {
+            let env = agent_env(opencode, asks);
+            let (_, v) = env.iter().find(|(k, _)| *k == "OPENCODE_CONFIG_CONTENT").expect("rules are given").clone();
+            serde_json::from_str::<Value>(v.to_str().unwrap()).unwrap()
+        };
+        let asking = rules(true);
+        assert_eq!(asking["permission"], json!({ "external_directory": "ask", "bash": "ask", "edit": "ask", "webfetch": "ask" }));
+        let actions: Vec<&str> = asking["permissions"].as_array().unwrap().iter().map(|r| r["action"].as_str().unwrap()).collect();
+        assert_eq!(actions, ["external_directory", "shell", "edit", "webfetch"]);
+        assert!(asking["permissions"].as_array().unwrap().iter().all(|r| r["effect"] == "ask" && r["resource"] == "*"));
+        let free = rules(false);
+        assert_eq!(free["permission"], json!({ "external_directory": "ask" }));
+        assert_eq!(free["permissions"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_permission_that_names_its_call_by_id_alone_is_judged_by_what_the_call_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("bot");
+        std::fs::create_dir_all(&work).unwrap();
+        let mut calls = acp::Calls::default();
+        calls.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "c1", "kind": "edit", "title": "Write", "locations": [{ "path": "/etc/hosts" }] }));
+        calls.update(&json!({ "sessionUpdate": "tool_call", "toolCallId": "c2", "kind": "edit", "rawInput": { "filePath": "notes.md" } }));
+        calls.update(&json!({ "sessionUpdate": "agent_message_chunk", "toolCallId": "c3", "locations": [{ "path": "/etc/x" }] }));
+        let bare = |id: &str| json!({ "toolCall": { "toolCallId": id, "title": "Write" }, "options": [] });
+        assert!(allowed(&work, &[], &bare("c1")), "alone, the request names no path");
+        assert!(!allowed(&work, &[], &calls.complete(&bare("c1"))), "the call it names writes outside the folder");
+        assert!(allowed(&work, &[], &calls.complete(&bare("c2"))));
+        assert!(allowed(&work, &[], &calls.complete(&bare("c3"))), "only tool call updates are kept");
+        let own = json!({ "toolCall": { "toolCallId": "c1", "locations": [{ "path": "notes.md" }] } });
+        assert_eq!(calls.complete(&own)["toolCall"]["locations"], json!([{ "path": "notes.md" }]), "the request's own fields come first");
+        assert_eq!(calls.complete(&own)["toolCall"]["kind"], "edit");
+        calls.clear();
+        assert!(allowed(&work, &[], &calls.complete(&bare("c1"))));
     }
 
     #[cfg(unix)]

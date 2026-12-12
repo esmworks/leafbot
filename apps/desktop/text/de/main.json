@@ -19,6 +19,7 @@
   "main_disconnected": "Verbindung verloren, neuer Versuch ({{why}}).",
   "main_file_no_place": "Kein Platz für {{name}} gefunden",
   "main_file_open_failed": "Die Datei konnte nicht geöffnet werden: {{why}}",
+  "main_file_shown_not_run": "{{name}} startet beim Öffnen ein Programm und wird deshalb im Ordner gezeigt",
   "main_file_pick_failed": "Die Datei konnte nicht ausgewählt werden: {{why}}",
   "main_local_server_failed": "Der lokale Server ({{dir}}) konnte nicht gestartet werden: {{why}}",
   "main_message_group": "Nachricht schreiben · Bot mit @ wählen",

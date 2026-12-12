@@ -34,6 +34,30 @@ pub(crate) fn reveal(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Opens a file a bot sent in its program, unless opening it would run a program: then the file is shown in its
+/// folder instead and `false` comes back. A file the app wrote itself carries no quarantine mark, so the system
+/// would run a script or an installer from it at once, with no warning.
+pub(crate) fn open_file(path: &Path) -> io::Result<bool> {
+    if runs_a_program(path) {
+        reveal(path)?;
+        return Ok(false);
+    }
+    open(path).map(|()| true)
+}
+
+/// Whether the system runs something when a file with this name is opened: scripts and programs, installers, disk
+/// images, and files that point the system at another file or program.
+pub(crate) fn runs_a_program(path: &Path) -> bool {
+    const RUNS: &[&str] = &[
+        "app", "command", "tool", "sh", "bash", "zsh", "csh", "tcsh", "ksh", "fish", "py", "pyw", "pl", "rb", "php", "jar",
+        "pkg", "mpkg", "dmg", "iso", "scpt", "scptd", "applescript", "workflow", "action", "terminal", "fileloc", "webloc",
+        "inetloc", "url", "prefpane", "saver", "osax", "kext", "plugin", "bundle", "dylib", "so", "exe", "msi", "bat", "cmd",
+        "com", "ps1", "vbs", "js", "desktop", "appimage", "deb", "rpm", "run", "bin",
+    ];
+    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    RUNS.contains(&ext.as_str())
+}
+
 /// Whether a link the person clicked in a message may be handed to the system: a web or mail address. A message's
 /// link can name any program by its scheme, or a file on this computer, and a bot's reply is not trusted to open them.
 pub(crate) fn may_open_link(url: &str) -> bool {
@@ -45,7 +69,18 @@ pub(crate) fn may_open_link(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::may_open_link;
+    use super::{may_open_link, runs_a_program};
+    use std::path::Path;
+
+    #[test]
+    fn a_file_that_runs_a_program_is_told_apart_from_one_that_is_only_shown() {
+        for name in ["setup.command", "Install.PKG", "tool.sh", "a/b/run.app", "disk.dmg", "go.terminal", "x.fileloc", "s.scpt", "app.jar"] {
+            assert!(runs_a_program(Path::new(name)), "{name}");
+        }
+        for name in ["report.pdf", "notes.md", "photo.JPG", "table.csv", "page.html", "Makefile", "archive.zip", "command"] {
+            assert!(!runs_a_program(Path::new(name)), "{name}");
+        }
+    }
 
     #[test]
     fn only_web_and_mail_addresses_are_handed_to_the_system() {

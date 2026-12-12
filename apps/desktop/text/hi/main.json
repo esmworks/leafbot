@@ -19,6 +19,7 @@
   "main_disconnected": "कनेक्शन टूट गया, दोबारा कोशिश कर रहे हैं ({{why}})।",
   "main_file_no_place": "{{name}} के लिए कोई जगह नहीं मिली",
   "main_file_open_failed": "फ़ाइल खोली नहीं जा सकी: {{why}}",
+  "main_file_shown_not_run": "{{name}} खोलने पर कोई प्रोग्राम चलाता है, इसलिए इसे उसके फ़ोल्डर में दिखाया गया है",
   "main_file_pick_failed": "फ़ाइल चुनी नहीं जा सकी: {{why}}",
   "main_local_server_failed": "स्थानीय सर्वर शुरू नहीं हो सका ({{dir}}): {{why}}",
   "main_message_group": "संदेश लिखें · @ से बॉट चुनें",

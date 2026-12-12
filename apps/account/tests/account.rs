@@ -154,6 +154,28 @@ async fn people_sign_in_with_a_code_and_keep_device_sessions() {
 }
 
 #[tokio::test]
+async fn a_session_unused_for_half_a_year_ends_and_answers_say_https_only() {
+    let s = Service::start().await;
+    let ada = s.sign_in("ada@example.com", "Mac").await;
+    let old = s.sign_in("ada@example.com", "Old phone").await;
+    // The Mac keeps being used; the old phone is not.
+    for _ in 0..6 {
+        s.later(leafbot_account::SESSION_IDLE_MS / 6);
+        assert_eq!(s.http("GET", "/v1/me", Some(&ada.token), None).await.0, 200);
+    }
+    s.later(1);
+    assert_eq!(s.http("GET", "/v1/me", Some(&old.token), None).await.0, 401);
+    let list: DeviceSessions = s.ok("GET", "/v1/sessions", Some(&ada.token), None).await;
+    assert_eq!(list.sessions.iter().map(|x| x.device.as_str()).collect::<Vec<_>>(), vec!["Mac"], "the idle one is ended, not only refused");
+
+    let mut stream = tokio::net::TcpStream::connect(s.addr).await.unwrap();
+    stream.write_all(b"GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
+    let mut out = String::new();
+    stream.read_to_string(&mut out).await.unwrap();
+    assert!(out.to_ascii_lowercase().contains("strict-transport-security: max-age=31536000"), "{out}");
+}
+
+#[tokio::test]
 async fn a_linked_server_has_members_invites_and_an_owner_nobody_removes() {
     let s = Service::start().await;
     let ada = s.sign_in("ada@example.com", "Mac").await;

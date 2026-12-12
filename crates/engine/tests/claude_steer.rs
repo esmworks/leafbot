@@ -63,3 +63,46 @@ async fn words_sent_into_a_turn_are_answered_in_it() {
     assert!(!claude.steer("after the end"), "the turn is over");
     claude.close().await;
 }
+
+/// Answers each message with its result at once, what it used on the same line.
+const ANSWERS_AT_ONCE: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in
+    *'"type":"user"'*)
+      echo '{"type":"system","subtype":"init","session_id":"fake"}'
+      echo '{"type":"result","subtype":"success","is_error":false,"result":"done","num_turns":1,"modelUsage":{"m":{"inputTokens":5,"outputTokens":7,"costUSD":0.01}}}'
+      ;;
+  esac
+done
+"#;
+
+#[tokio::test]
+async fn words_sent_after_the_turn_is_read_to_its_end_are_refused_so_they_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("claude");
+    std::fs::write(&bin, ANSWERS_AT_ONCE).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let config = ClaudeConfig { bin, model: None, config_dir: None, scrub_env: false, transcript: None, sandbox: None };
+    let setup = ChatSetup {
+        workdir: dir.path().join("work"),
+        private_dir: dir.path().join("private"),
+        session_id: uuid::Uuid::new_v4().to_string(),
+        ..Default::default()
+    };
+    std::fs::create_dir_all(&setup.workdir).unwrap();
+    std::fs::create_dir_all(&setup.private_dir).unwrap();
+    let mut claude = Claude::new(config, setup);
+    claude.start_turn("first").await.unwrap();
+    // The result line gives what was used and the end together; the use is taken first, the end still waits.
+    loop {
+        match tokio::time::timeout(Duration::from_secs(10), claude.next_event()).await.expect("an event").unwrap() {
+            Event::Usage(_) => break,
+            Event::Ended(_) => panic!("the use comes before the end"),
+            _ => {}
+        }
+    }
+    assert!(!claude.steer("just too late"), "the turn's end is already read");
+    let end = tokio::time::timeout(Duration::from_secs(10), claude.next_event()).await.expect("the end").unwrap();
+    assert_eq!(end, Event::Ended(End::Done));
+    claude.close().await;
+}
