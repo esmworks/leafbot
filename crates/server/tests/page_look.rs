@@ -113,6 +113,11 @@ async fn the_bot_sees_its_page_with_its_tables_and_is_told_what_broke() {
     let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM apps").fetch_one(&s.app.hub.read).await.unwrap();
     assert_eq!(after, apps);
 
+    // A page that keeps its view in the address stays on its address.
+    std::fs::write(folder.join("tabs.html"), "<!doctype html><p>sekme</p><script>history.replaceState(null, '', '?tab=2'); location.hash = 'liste';</script>").unwrap();
+    let tabs = call(&s, k, "page_preview", json!({ "path": "tabs.html" })).await;
+    assert!(tabs["content"][0]["text"].as_str().unwrap().contains("No script errors"), "{tabs}");
+
     // A page that sends itself elsewhere is kept from it: what is there is never loaded, nor pictured.
     let elsewhere = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = elsewhere.local_addr().unwrap().port();

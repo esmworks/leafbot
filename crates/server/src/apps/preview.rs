@@ -340,7 +340,7 @@ impl Cdp {
     async fn allow(&mut self, paused: &Value) -> anyhow::Result<()> {
         let id = paused.pointer("/params/requestId").and_then(Value::as_str).unwrap_or_default().to_owned();
         let url = paused.pointer("/params/request/url").and_then(Value::as_str).unwrap_or_default();
-        let ours = url.split('#').next() == Some(self.page.as_str());
+        let ours = bare(url) == self.page;
         if !ours {
             let url = short(url);
             if !self.strayed.contains(&url) {
@@ -449,7 +449,7 @@ async fn visit(cdp: &mut Cdp, url: &str, ask: &Ask) -> anyhow::Result<Look> {
         settle(cdp, Duration::from_millis(600)).await?;
     }
     // A page that went elsewhere is not pictured: what is there is not the page's.
-    let at = cdp.call("Runtime.evaluate", json!({ "expression": "location.href", "returnByValue": true })).await?;
+    let at = cdp.call("Runtime.evaluate", json!({ "expression": "location.origin + location.pathname", "returnByValue": true })).await?;
     if at.pointer("/result/value").and_then(Value::as_str) != Some(url) {
         let tried = if cdp.strayed.is_empty() { String::new() } else { format!(" (it tried {})", cdp.strayed.join(", ")) };
         bail!("The page left its own address{tried}, so no picture was taken. A page stays on its address: show other views inside it.");
@@ -564,6 +564,11 @@ fn place(details: &Value, offset: u64) -> String {
 }
 
 /// An address without the page's token: what the bot needs is the host and the path after it.
+/// The address without its query and fragment: a page that keeps its view there (a tab in `#…` or `?…`) stays on it.
+fn bare(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or(url)
+}
+
 fn short(url: &str) -> String {
     match url::Url::parse(url) {
         Ok(u) => {
