@@ -3,8 +3,8 @@
 //! person's own notes as it was. Only the linked account's own chat with itself, so nobody else reaches a bot this
 //! way. What the server sends there comes back as the person's own message too; those are known by their words while
 //! on their way and by their ids after, and left alone. A message older than a little while is taken only when it was
-//! written after the talk's last answer and within [`LATE_MS`]: one written while the server could not hear (the
-//! computer asleep) and handed over late. Older ones (a history WhatsApp sends again after a reconnect, the notes from
+//! written after the talk's last answer, after this server began hearing (so a copy of what an earlier run sent is
+//! never taken for the person's), and within [`LATE_MS`]: one written while the computer slept and handed over late. Older ones (a history WhatsApp sends again after a reconnect, the notes from
 //! before a bot was picked) are not taken, nor one taken before, and a run of messages too fast for a person to write
 //! (another bot answering on the same number) pauses the talk for a while.
 
@@ -13,7 +13,7 @@ use anyhow::Context;
 use i18n::{Key, Text};
 use protocol::{Author, ChatMessage, MessageStatus, Part, ServerMsg};
 use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use super::Incoming;
 
@@ -38,6 +38,9 @@ struct Talk {
 }
 
 static TALKS: LazyLock<Mutex<HashMap<String, Talk>>> = LazyLock::new(Default::default);
+/// One sending of a link's answers at a time, so an answer saved while the link comes back is not sent twice.
+static SENDING: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
+
 
 fn with<T>(link: &str, f: impl FnOnce(&mut Talk) -> T) -> T {
     let mut all = TALKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -89,7 +92,7 @@ pub async fn heard(app: &App, link: &str, m: &Said) -> bool {
     if talking.is_none() && !is_command(&m.text) {
         return false;
     }
-    if !in_time(m.at, talking, crate::now_ms()) {
+    if !in_time(m.at, talking.map(|answered| answered.max(app.whatsapp.hearing_since.load(std::sync::atomic::Ordering::Relaxed))), crate::now_ms()) {
         return true;
     }
     if let Err(e) = take(app, link, &row.person, m).await {
@@ -98,7 +101,8 @@ pub async fn heard(app: &App, link: &str, m: &Said) -> bool {
     true
 }
 
-/// Whether a message written at `at` is still one to take, given when the talk last answered (or its bot was picked).
+/// Whether a message written at `at` is still one to take, given when the talk last answered (or its bot was picked,
+/// or this server began hearing, whichever is later).
 fn in_time(at: i64, last_answer: Option<i64>, now: i64) -> bool {
     let age = now - at;
     age <= FRESH_MS || (age <= LATE_MS && last_answer.is_some_and(|answered| at > answered))
@@ -244,19 +248,25 @@ pub async fn on_event(app: &App, msg: &ServerMsg) {
     if message.created_at <= delivered_at {
         return;
     }
-    if let Err(e) = answer(app, &link, message).await {
+    // Every answer since the last that went, in order: one WhatsApp refused before goes ahead of this one, rather than
+    // being passed over when this one marks the talk delivered.
+    if let Err(e) = catch_up(app, &link).await {
         tracing::warn!(link, "cannot send a bot's answer to WhatsApp: {e:#}");
     }
 }
 
-/// The most answers sent again at once when a link comes back.
+/// The most answers sent at once.
 const CATCH_UP: i64 = 20;
 
-/// The bot's answers that did not go out (WhatsApp refused them, or the link was down when they were written) go now
-/// that the link is connected again, oldest first; one that fails again leaves the rest for the next time.
+/// The bot's answers since the last that went, oldest first: the one just saved, and any WhatsApp refused or that
+/// was written while the link was down. One that fails leaves the rest for the next answer or the next connection.
+/// Answers older than [`LATE_MS`] are let go; they would come too late to be of use.
 pub async fn catch_up(app: &App, link: &str) -> anyhow::Result<()> {
+    let lock = SENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(link.to_owned()).or_default().clone();
+    let _one = lock.lock().await;
     let talk: Option<(String, i64)> = sqlx::query_as("SELECT chat, delivered_at FROM whatsapp_talk WHERE link = ?").bind(link).fetch_optional(&app.hub.read).await?;
     let Some((chat, delivered_at)) = talk else { return Ok(()) };
+    let delivered_at = delivered_at.max(crate::now_ms() - LATE_MS);
     let payloads: Vec<String> = sqlx::query_scalar(
         "SELECT e.payload FROM messages m JOIN events e ON e.rev = m.rev
          WHERE m.chat = ? AND m.author_kind = 'bot' AND m.created_at > ? ORDER BY m.created_at, m.rowid LIMIT ?",

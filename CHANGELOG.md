@@ -11,13 +11,15 @@ start.
 
 - A bot on a Gemini model (the Gemini CLI, Antigravity, or a Gemini model through OpenCode or codezal) is listed its
   tools in a shape Google takes: a lookahead pattern, a number enum, a list of types or an array that does not name
-  its items is loosened, and what was taken off is said in the tool's description. One such schema, in a connection
-  or in the server's own card tool, refused every message of the chat.
+  its items is loosened, and what was taken off is said in the tool's description. One such schema in a connection
+  could refuse every message of the chat. Which shapes Google refuses is taken from reports, not tried here.
 - A message to a bot in WhatsApp's chat with oneself that WhatsApp hands over late (the computer slept) is answered
-  when it was written after the bot's last answer, up to twelve hours back. A run of such messages arriving at once
-  no longer pauses the talk as a flood. They were dropped as history after two minutes.
-- A bot's answer that WhatsApp would not take, or that was written while the link was down, is sent when the link
-  connects again. It was only logged and never reached the person.
+  when it was written after the bot's last answer and while the server ran, up to twelve hours back. A run of such
+  messages arriving at once no longer pauses the talk as a flood. They were dropped as history after two minutes;
+  what was written while the server was stopped still is.
+- A bot's answer that WhatsApp would not take, or that was written while the link was down, is sent before the next
+  answer or when the link connects again, in order, up to twelve hours back. It was only logged and never reached
+  the person.
 
 ## 0.25.0 — 2026-12-12
 

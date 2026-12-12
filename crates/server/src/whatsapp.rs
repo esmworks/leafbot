@@ -143,6 +143,9 @@ pub struct WhatsApp {
     turns: tokio::sync::Mutex<()>,
     /// Tells a device's events from those of the one it replaced.
     generation: std::sync::atomic::AtomicU64,
+    /// When this server began hearing WhatsApp, in Unix milliseconds: what it sent since is known by its id or words,
+    /// what an earlier run sent is not, so a late message is taken only when written after this.
+    pub hearing_since: std::sync::atomic::AtomicI64,
 }
 
 impl Default for WhatsApp {
@@ -152,6 +155,7 @@ impl Default for WhatsApp {
             live: Mutex::default(),
             turns: tokio::sync::Mutex::new(()),
             generation: Default::default(),
+            hearing_since: crate::now_ms().into(),
         }
     }
 }
