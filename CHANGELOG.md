@@ -5,6 +5,21 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Added
+
+- A bot can make a small CRM as a page. The page kit has stat figures with change and trend, a meter, tabs, windows,
+  a searchable and sortable table, forms made from a table's columns, a customer list with add and edit, a stage
+  board whose cards move by button or drag, stacked bar, line and funnel charts, and a view that refreshes itself.
+  It writes its own words in Turkish or English and keeps one palette, checked for colour blindness, light and dark.
+- A page's button can write to its bot (`openrustbot.tell`): the bot gets it in the main chat, marked as from the
+  page, a few times a minute at most, and it never answers a card that waits.
+- A bot looks at its page before it shows it (`page_preview`): a picture, desktop or phone, light or dark, after
+  pressing buttons if asked, with the script errors, blocked requests and overflow found. The person sees nothing of
+  it. It needs a browser on the server.
+- `page_guide` gives a bot the kit, the tables API and a worked CRM example, read once in a chat.
+
 ## 0.33.0 — 2026-12-12
 
 ### Added

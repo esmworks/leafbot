@@ -24,21 +24,22 @@ use std::sync::Arc;
 /// Each call gives a promise; a refused call rejects with the server's reason, so the page can show it.
 pub const HELPER: &str = r#"const b=location.pathname.replace(/\/+$/,'');
 const call=(p,body)=>fetch(b+p,body===undefined?{}:{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify(body)}).then((r)=>r.json().catch(()=>({})).then((j)=>{if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j}));
-const T={tables:()=>call('/tables').then((j)=>j.tables),rows:(t)=>call('/rows?table='+encodeURIComponent(String(t))).then((j)=>j.rows),addRow:(t,values)=>call('/rows/add',{table:String(t),values:values||{}}).then((j)=>j.id),updateRow:(t,id,values)=>call('/rows/update',{table:String(t),id:String(id),values:values||{}}).then(()=>undefined),deleteRow:(t,id)=>call('/rows/delete',{table:String(t),id:String(id)}).then(()=>undefined)};"#;
+const T={tables:()=>call('/tables').then((j)=>j.tables),rows:(t)=>call('/rows?table='+encodeURIComponent(String(t))).then((j)=>j.rows),table:(t)=>call('/rows?table='+encodeURIComponent(String(t))).then((j)=>({name:j.table,columns:j.columns,rows:j.rows})),
+tell:(text)=>navigator.userActivation&&!navigator.userActivation.isActive?Promise.reject(new Error('A page tells its bot only when the person presses something.')):call('/tell',{text:String(text)}).then(()=>undefined),addRow:(t,values)=>call('/rows/add',{table:String(t),values:values||{}}).then((j)=>j.id),updateRow:(t,id,values)=>call('/rows/update',{table:String(t),id:String(id),values:values||{}}).then(()=>undefined),deleteRow:(t,id)=>call('/rows/delete',{table:String(t),id:String(id)}).then(()=>undefined)};"#;
 
-fn answer(status: StatusCode, body: Value) -> Response {
+pub(crate) fn answer(status: StatusCode, body: Value) -> Response {
     let mut r = (status, axum::Json(body)).into_response();
     r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     r
 }
 
-fn refused(status: StatusCode, why: impl Into<String>) -> Response {
+pub(crate) fn refused(status: StatusCode, why: impl Into<String>) -> Response {
     answer(status, json!({ "error": why.into() }))
 }
 
 /// The person and bot the token stands for, or the answer that refuses the call.
-async fn scope(app: &App, headers: &HeaderMap, token: &str) -> Result<(String, String), Response> {
+pub(crate) async fn scope(app: &App, headers: &HeaderMap, token: &str) -> Result<(String, String), Response> {
     if !crate::api::host_allowed(app, headers) {
         return Err(plain(StatusCode::FORBIDDEN, "Unknown host."));
     }

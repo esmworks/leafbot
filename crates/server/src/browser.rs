@@ -666,6 +666,11 @@ fn running_as_root() -> bool {
     std::process::Command::new("id").arg("-u").output().map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0").unwrap_or(false)
 }
 
+/// Whether a browser started here keeps its own sandbox (see [`sandboxed`]).
+pub(crate) fn keeps_sandbox() -> bool {
+    sandboxed(running_as_root(), std::env::var(SANDBOX_ENV).ok().as_deref())
+}
+
 /// Whether the browser keeps its own sandbox: not as root, where Chromium refuses to start with it, and not where
 /// `LEAFBOT_BROWSER_SANDBOX` turns it off.
 fn sandboxed(root: bool, setting: Option<&str>) -> bool {
