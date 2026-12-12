@@ -41,7 +41,7 @@ fn to_minute(ms: i64) -> i64 {
 }
 
 /// An ISO time (`2026-12-08T16:30:00.27+00:00`) in milliseconds since the epoch.
-fn iso_ms(v: &Value) -> Option<i64> {
+pub(crate) fn iso_ms(v: &Value) -> Option<i64> {
     let ts: jiff::Timestamp = v.as_str()?.parse().ok()?;
     Some(to_minute(ts.as_millisecond()))
 }

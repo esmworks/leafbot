@@ -8,5 +8,6 @@
   "plan_meter_seven_day_opus": "Hàng tuần, Opus",
   "plan_meter_seven_day_sonnet": "Hàng tuần, Sonnet",
   "plan_meter_title": "Gói Claude",
+  "plan_meter_title_gemini": "Gói Gemini",
   "plan_meter_used": "Đã dùng {{percent}}%"
 }

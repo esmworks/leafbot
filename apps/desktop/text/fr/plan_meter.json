@@ -8,5 +8,6 @@
   "plan_meter_seven_day_opus": "Hebdomadaire, Opus",
   "plan_meter_seven_day_sonnet": "Hebdomadaire, Sonnet",
   "plan_meter_title": "Forfait Claude",
+  "plan_meter_title_gemini": "Forfait Gemini",
   "plan_meter_used": "{{percent}} % utilisé"
 }

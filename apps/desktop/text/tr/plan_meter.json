@@ -8,5 +8,6 @@
   "plan_meter_seven_day_opus": "Haftalık, Opus",
   "plan_meter_seven_day_sonnet": "Haftalık, Sonnet",
   "plan_meter_title": "Claude planı",
+  "plan_meter_title_gemini": "Gemini planı",
   "plan_meter_used": "%{{percent}} kullanıldı"
 }

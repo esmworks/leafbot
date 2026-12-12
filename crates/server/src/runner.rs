@@ -1378,6 +1378,8 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             // A turn tells only part of its account's plan; the rest is asked for when it is stale.
             if let Some(account) = account_now(app, row) {
                 app.plan.refresh(app, &account);
+            } else if row.engine == "antigravity" {
+                app.plan.refresh_antigravity(app);
             }
             // A failure carries the agent's own words, which may hold a key it printed.
             let end = match end {

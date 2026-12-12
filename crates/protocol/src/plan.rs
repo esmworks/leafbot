@@ -5,6 +5,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// The `account` the plan of the bots' Antigravity (Gemini) login is sent under, beside the Claude accounts' ids. An
+/// added account cannot have it: their ids are made by the server and are UUIDs.
+pub const ANTIGRAVITY_PLAN: &str = "antigravity";
+
 /// One window of the plan's limit: `five_hour`, `seven_day`, a model's own weekly window (`seven_day_opus`), or one
 /// the account names (`model:Fable`, with `label`).
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq)]

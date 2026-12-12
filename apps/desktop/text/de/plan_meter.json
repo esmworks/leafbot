@@ -8,5 +8,6 @@
   "plan_meter_seven_day_opus": "Wöchentlich, Opus",
   "plan_meter_seven_day_sonnet": "Wöchentlich, Sonnet",
   "plan_meter_title": "Claude-Tarif",
+  "plan_meter_title_gemini": "Gemini-Tarif",
   "plan_meter_used": "{{percent}} % genutzt"
 }
