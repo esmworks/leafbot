@@ -245,6 +245,8 @@ pub(crate) struct Session {
     pub(crate) placed: HashMap<u64, crate::browser_frames::Frame>,
     /// The frame each handle to an element inside a frame came from, so a call on it goes there.
     pub(crate) objects: HashMap<String, crate::browser_frames::Frame>,
+    /// What the browser said and the requests made while the bot's steps ran (`browser_log`).
+    pub(crate) log: crate::browser_log::Log,
 }
 
 /// The sessions made so far, to number the next.
@@ -283,6 +285,7 @@ impl Session {
             children: vec![],
             placed: HashMap::new(),
             objects: HashMap::new(),
+            log: crate::browser_log::Log::default(),
         }
     }
 
@@ -376,6 +379,7 @@ impl Session {
         if let Some(step) = &mut self.step {
             step.note(event, Instant::now());
         }
+        self.log.note(event);
     }
 
     /// The next message, or none when `end` comes first.
@@ -589,6 +593,7 @@ impl Session {
         let tree = self.call("Page.getFrameTree", json!({})).await?;
         let top = tree.pointer("/frameTree/frame/id").and_then(Value::as_str).unwrap_or_default().to_owned();
         self.call("Network.enable", json!({})).await?;
+        self.call("Log.enable", json!({})).await?;
         self.step = Some(StepRequests::new(top, Instant::now()));
         Ok(())
     }
@@ -598,6 +603,7 @@ impl Session {
         if let Some(step) = self.step.take() {
             self.failed = step.failed;
             let _ = self.call("Network.disable", json!({})).await;
+            let _ = self.call("Log.disable", json!({})).await;
         }
     }
 

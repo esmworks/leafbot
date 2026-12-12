@@ -45,6 +45,7 @@ pub mod browser_tabs;
 pub mod browser_tools;
 pub mod browser_card;
 pub mod browser_contact;
+pub mod browser_log;
 pub mod browser_login;
 pub mod browser_upkeep;
 pub mod catalog;
