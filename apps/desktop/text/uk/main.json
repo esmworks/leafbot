@@ -91,12 +91,10 @@
   "selection_quote": "Цитувати",
   "selection_shown": "«{{text}}»",
   "whats_new_added": "Нове",
+  "whats_new_all": "Усі нотатки до випусків",
   "whats_new_changed": "Покращено",
   "whats_new_done": "Зрозуміло",
   "whats_new_fixed": "Виправлено",
-  "whats_new_more.few": "… і ще {{count}}",
-  "whats_new_more.many": "… і ще {{count}}",
-  "whats_new_more.one": "… і ще {{count}}",
-  "whats_new_more.other": "… і ще {{count}}",
-  "whats_new_title": "Що нового з {{from}} (тепер {{to}})"
+  "whats_new_since": "Зміни від версії {{from}}, яку ви відкривали востаннє.",
+  "whats_new_title": "Що нового в Leaf Bot {{to}}"
 }

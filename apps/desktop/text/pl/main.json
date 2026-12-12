@@ -91,12 +91,10 @@
   "selection_quote": "Cytuj",
   "selection_shown": "„{{text}}”",
   "whats_new_added": "Nowe",
+  "whats_new_all": "Wszystkie informacje o wydaniach",
   "whats_new_changed": "Ulepszone",
   "whats_new_done": "Rozumiem",
   "whats_new_fixed": "Naprawione",
-  "whats_new_more.few": "… i jeszcze {{count}}",
-  "whats_new_more.many": "… i jeszcze {{count}}",
-  "whats_new_more.one": "… i jeszcze {{count}}",
-  "whats_new_more.other": "… i jeszcze {{count}}",
-  "whats_new_title": "Co nowego od {{from}} (teraz {{to}})"
+  "whats_new_since": "Zmiany od wersji {{from}}, ostatnio otwartej.",
+  "whats_new_title": "Nowości w Leaf Bot {{to}}"
 }

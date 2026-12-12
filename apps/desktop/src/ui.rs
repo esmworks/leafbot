@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use protocol::Bot;
 use rune::tok::type_;
-use rune::{El, PointerPress, TextEdit, Tx, col, el, row, spacer, text, text_input};
+use rune::{El, PointerPress, TextEdit, Tx, col, el, row, spacer, text_input};
 use rune_kit::{Dialog, Kit, Menu, MenuEntry, MenuItem, Toast, ToastRegion};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
@@ -169,8 +169,8 @@ pub(crate) enum YesFor {
 pub(crate) enum Ask {
     Name { title: &'static str, edit: TextEdit, then: NameFor },
     Yes { title: String, words: String, yes: &'static str, then: YesFor },
-    /// Words to read, with one button that closes them.
-    Note { title: String, words: String },
+    /// What changed since the version the person last opened.
+    WhatsNew(crate::whats_new::Notes),
 }
 
 /// What the note's "Geri al" puts back.
@@ -725,29 +725,7 @@ fn asking(s: &Host, p: &Pal) {
                 .on_close(close)
                 .child(col().key("name-dialog-body").w_full().px(20.0).pb(20.0).gap(16.0).child(field).child(footer))
         }
-        Ask::Note { title, words } => {
-            let footer = row()
-                .key("note-dialog-actions")
-                .w_full()
-                .child(spacer())
-                .child(button(p, "note-dialog-done", t!("whats_new_done"), Variant::Submit, None, true).on_press(close));
-            Dialog::new("note-dialog", title.clone())
-                .open(true)
-                .fit()
-                .width(520.0)
-                .close_button(false)
-                .on_close(close)
-                .child(
-                    col()
-                        .key("note-dialog-body")
-                        .w_full()
-                        .px(20.0)
-                        .pb(20.0)
-                        .gap(16.0)
-                        .child(text(words.clone()).font(type_::BODY).color(p.text).wrap())
-                        .child(footer),
-                )
-        }
+        Ask::WhatsNew(notes) => crate::whats_new::dialog(p, notes),
         Ask::Yes { title, words, yes, .. } => {
             let footer = row()
                 .key("yes-dialog-actions")
@@ -789,7 +767,8 @@ fn toast(s: &Host, p: &Pal) -> Option<El> {
 }
 
 /// `--open menu:bot:<name>`, `menu:bot-move:<name>`, `menu:group:<name>`, `menu:list`, `search:<words>`,
-/// `unread`, `name:<bot>`, `delete:<folder>`, `space-pick:<space>` and `toast:<bot>`: a surface opened at start, for headless checks.
+/// `unread`, `name:<bot>`, `delete:<folder>`, `space-pick:<space>`, `whats-new:<version>` and `toast:<bot>`: a surface opened
+/// at start, for headless checks.
 pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
     let bot = |s: &Host, name: &str| s.store.bots().iter().find(|b| b.name == name).map(|b| b.id.clone());
     let group = |s: &Host, name: &str| s.store.groups().iter().find(|g| g.name == name).map(|g| g.id.clone());
@@ -806,6 +785,7 @@ pub(crate) fn open_for_snapshot(s: &mut Host, what: &str) {
             s.menu = target.map(|t| OpenMenu { sub: on == "bot-move", ..OpenMenu::at(t, at) });
         }
         // `server:here` or `server:<name>` moves to that server; the capture waits for its window.
+        "whats-new" => s.whats_new_since(arg),
         "server" => {
             let to = match arg {
                 "here" => Some(crate::servers::Open::Here),

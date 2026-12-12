@@ -103,14 +103,10 @@
   "selection_quote": "اقتباس",
   "selection_shown": "«{{text}}»",
   "whats_new_added": "جديد",
+  "whats_new_all": "كل ملاحظات الإصدارات",
   "whats_new_changed": "تحسينات",
   "whats_new_done": "فهمت",
   "whats_new_fixed": "إصلاحات",
-  "whats_new_more.few": "… و{{count}} أخرى",
-  "whats_new_more.many": "… و{{count}} أخرى",
-  "whats_new_more.one": "… و{{count}} أخرى",
-  "whats_new_more.other": "… و{{count}} أخرى",
-  "whats_new_more.two": "… و{{count}} أخريان",
-  "whats_new_more.zero": "… و{{count}} أخرى",
-  "whats_new_title": "الجديد منذ {{from}} (الآن {{to}})"
+  "whats_new_since": "التغييرات منذ {{from}}، آخر إصدار فتحته.",
+  "whats_new_title": "الجديد في Leaf Bot {{to}}"
 }
