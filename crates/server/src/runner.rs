@@ -364,7 +364,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
     let mut fallback_row: Option<ChatRow> = None;
     let mut _fallback_key: Option<McpKey> = None;
     // What turns the fallback answered asked and got, for the chat's own session, which saw none of it: told with
-    // the next turn it starts.
+    // each turn it starts until one of them is answered. Kept in memory only, so a restart forgets it.
     let mut missed: Vec<String> = Vec::new();
     let mut queue: VecDeque<(String, Origin)> = VecDeque::new();
     // The saved person's message each queued item came from, where it is one, lined up with the front of `queue`:
@@ -470,7 +470,6 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                         crate::turn_files::started(&app, &chat, &turn, looked).await;
                     }
                     running = true;
-                    missed.clear();
                     heard = tokio::time::Instant::now();
                     open_tools.clear();
                     streak = Default::default();
@@ -715,11 +714,14 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     app.runners.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&chat.id);
                     // The chat's own agent takes the next turn; the fallback's was for this one.
                     if let Some(own) = parked.take() {
-                        missed.push(fallback_note(&attempt.plain, message.as_ref()));
+                        note_missed(&mut missed, fallback_note(&attempt.plain, message.as_ref()));
                         driver.close().await;
                         driver = own;
                         fallback_row = None;
                         _fallback_key = None;
+                    } else if message.as_ref().is_some_and(|m| m.status == protocol::MessageStatus::Done) {
+                        // The chat's own session answered, so it read what it had missed with this turn.
+                        missed.clear();
                     }
                     // Even when the message could not be saved, so a waiting bot_ask or a run learns the turn ended.
                     ended(&app, &chat, std::mem::take(&mut answering), message).await;
@@ -748,7 +750,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 let started = session_saved || (parked.is_none() && driver.session_started());
                 driver.close().await;
                 if let Some(own) = parked.take() {
-                    missed.push(fallback_note(&attempt.plain, message.as_ref()));
+                    note_missed(&mut missed, fallback_note(&attempt.plain, message.as_ref()));
                     driver = own;
                     fallback_row = None;
                     _fallback_key = None;
@@ -810,6 +812,16 @@ fn fallback_note(asked: &str, answer: Option<&protocol::ChatMessage>) -> String 
     format!("Asked: {}\nAnswered: {said}", crate::hub::excerpt(asked, 2000))
 }
 
+/// How many of the fallback's turns the chat's own session is told, the latest; a long outage keeps no more.
+const MISSED_TURNS: usize = 5;
+
+fn note_missed(missed: &mut Vec<String>, note: String) {
+    missed.push(note);
+    if missed.len() > MISSED_TURNS {
+        missed.remove(0);
+    }
+}
+
 /// Tells the chat's own session what the fallback model answered while it could not.
 fn missed_note(missed: &[String]) -> String {
     format!(
@@ -840,8 +852,10 @@ async fn recap(app: &App, chat: &str, person: bool, sent: &str, limit: i64) -> O
             return None;
         }
     };
+    // A short message ("yes") is found inside many a prompt, so only one long enough to be told is matched.
     let told_now = |(who, words): &(crate::hub::Who, String)| {
-        (person && *who == crate::hub::Who::Person) || (*who != crate::hub::Who::Me && !words.trim().is_empty() && sent.contains(words.trim()))
+        (person && *who == crate::hub::Who::Person)
+            || (*who != crate::hub::Who::Me && (words.trim() == sent.trim() || (words.trim().chars().count() >= 40 && sent.contains(words.trim()))))
     };
     if lines.last().is_some_and(told_now) {
         lines.pop();

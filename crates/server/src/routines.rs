@@ -1410,7 +1410,8 @@ async fn step_ended(app: &App, run: &str, ended: Ended) -> anyhow::Result<()> {
                 .fetch_all(&app.hub.read)
                 .await?;
             ids.extend(message);
-            app.hub.delete_messages(&w.chat, &ids).await?;
+            let hashes = app.hub.delete_messages(&w.chat, &ids).await?;
+            crate::files::remove_unused(app, hashes).await?;
             end_run(app, run, RunStatus::Done, Some(RunOutcome::Quiet), None, None).await?;
             announce(app, &w.routine).await;
             Ok(())

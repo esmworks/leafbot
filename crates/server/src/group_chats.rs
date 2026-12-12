@@ -399,8 +399,13 @@ async fn run(app: Arc<App>, room: ChatRow, mut rx: mpsc::UnboundedReceiver<Comma
                     {
                         if !done.shown && is_quiet(&done.held) {
                             // The bot let the message pass: its answer leaves the chat.
-                            if let Err(e) = app.hub.delete_messages(&room.id, std::slice::from_ref(&message.id)).await {
-                                tracing::error!(chat = room.id, "cannot take a quiet answer out of the chat: {e:#}");
+                            match app.hub.delete_messages(&room.id, std::slice::from_ref(&message.id)).await {
+                                Ok(hashes) => {
+                                    if let Err(e) = crate::files::remove_unused(&app, hashes).await {
+                                        tracing::warn!(chat = room.id, "cannot remove a quiet answer's files: {e:#}");
+                                    }
+                                }
+                                Err(e) => tracing::error!(chat = room.id, "cannot take a quiet answer out of the chat: {e:#}"),
                             }
                         } else {
                             spoke.insert(done.chain.clone());

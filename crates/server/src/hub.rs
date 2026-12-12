@@ -1284,7 +1284,7 @@ impl Hub {
     /// chat started over gives only what came after its note; the server's own notes are no one's words.
     pub async fn handoff_lines(&self, chat: &str, limit: i64) -> anyhow::Result<Vec<(Who, String)>> {
         let rows: Vec<(String, i64, Option<String>, String)> = sqlx::query_as(
-            "SELECT m.author_kind, m.author_id = c.bot, b.name, m.text FROM (
+            "SELECT m.author_kind, COALESCE(m.author_id = c.bot, 0), b.name, m.text FROM (
                 SELECT author_kind, author_id, text, created_at, id FROM messages WHERE chat = ? AND text <> '' AND author_kind <> 'system'
                   AND rowid > COALESCE((SELECT m.rowid FROM chats c JOIN messages m ON m.id = c.fresh_from WHERE c.id = ?), 0)
                 ORDER BY created_at DESC, id DESC LIMIT ?

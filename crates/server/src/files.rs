@@ -51,6 +51,16 @@ pub async fn remove_bytes(app: &App, sha256: &str) {
     }
 }
 
+/// Removes the bytes of deleted files, by content hash, that no file has any more.
+pub async fn remove_unused(app: &App, hashes: Vec<String>) -> anyhow::Result<()> {
+    for sha in hashes {
+        if !app.hub.file_bytes_used(&sha).await? {
+            remove_bytes(app, &sha).await;
+        }
+    }
+    Ok(())
+}
+
 /// What an upload is written to before it has its name.
 pub const UPLOAD_PREFIX: &str = ".upload-";
 

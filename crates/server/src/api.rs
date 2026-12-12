@@ -1214,18 +1214,8 @@ async fn delete_message(State(app): State<AppState>, axum::Extension(me): axum::
         return Err(busy(Key::MessageUnanswered));
     }
     let hashes = app.hub.delete_messages(&chat.id, &[id]).await?;
-    remove_unused_bytes(&app, hashes).await?;
+    crate::files::remove_unused(&app, hashes).await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Removes the bytes of deleted files that no file has any more.
-async fn remove_unused_bytes(app: &crate::App, hashes: Vec<String>) -> anyhow::Result<()> {
-    for sha in hashes {
-        if !app.hub.file_bytes_used(&sha).await? {
-            crate::files::remove_bytes(app, &sha).await;
-        }
-    }
-    Ok(())
 }
 
 /// Puts one emoji on a bot's message, or takes it off.
@@ -1285,7 +1275,7 @@ async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extensio
     let mut files = Vec::new();
     if app.runners.unqueue(&chat.id, &id).await {
         let hashes = app.hub.delete_messages(&chat.id, std::slice::from_ref(&id)).await?;
-        remove_unused_bytes(&app, hashes).await?;
+        crate::files::remove_unused(&app, hashes).await?;
     } else if app.hub.running(&chat.id).await {
         return Err(busy(Key::ChatBusy));
     } else {
@@ -1294,7 +1284,7 @@ async fn rewind(State(app): State<AppState>, axum::Extension(me): axum::Extensio
         // The files the turns from it on changed go back first, while their looks are still the chat's.
         files = crate::turn_files::rewind(&app, &chat.id, message.created_at).await;
         let hashes = app.hub.rewind(&chat.id, &id).await?;
-        remove_unused_bytes(&app, hashes).await?;
+        crate::files::remove_unused(&app, hashes).await?;
         if let Some(row) = app.hub.chat(&chat.id).await? {
             app.runners.reload(&row).await;
         }
