@@ -25,8 +25,10 @@ const CONTINUE_PROMPT: &str = "The previous turn was cut off before it finished.
 pub enum Command {
     /// A person's message, already saved.
     Message(String),
-    /// A person's message, already saved as `message`: until a turn takes it, deleting it takes it back.
-    Said { text: String, message: String },
+    /// A person's message, already saved as `message`: until a turn takes it, deleting it takes it back. With
+    /// `steer`, it may go into the person's running turn; a script that waits for the turn answering it is not
+    /// steered, since no turn would start after it.
+    Said { text: String, message: String, steer: bool },
     /// Takes the saved message back from the queue, if no turn took it yet; `done` learns whether it did.
     Unqueue { message: String, done: tokio::sync::oneshot::Sender<bool> },
     /// Another bot's message, already saved; `prompt` is what the agent reads.
@@ -502,11 +504,12 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
         tokio::select! {
             cmd = rx.recv() => match cmd {
                 Some(Command::Message(text)) => queue.push_back((text, Origin::Person)),
-                Some(Command::Said { text, message }) => {
+                Some(Command::Said { text, message, steer }) => {
                     // Words written while the bot answers the person go into that answer, taken up as soon as the
                     // step the agent is on ends, as one would turn to a colleague mid-task; nothing else waits
                     // before them, and the agent on the fallback model or one that cannot take them in queues them.
-                    let steered = running
+                    let steered = steer
+                        && running
                         && matches!(answering, Origin::Person)
                         && queue.is_empty()
                         && parked.is_none()

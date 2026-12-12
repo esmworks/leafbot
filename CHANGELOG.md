@@ -15,6 +15,8 @@ start.
   the recent conversation, as a Claude chat does. Every turn after it failed until the person started the chat over.
 - A message that waits because every account of a Claude bot rests is weighed again every minute and when the bot
   changes: a backup account added, or a fallback model set, answers it at once instead of after the rest.
+- A question a script asks through the ask API while the person's turn runs gets a turn and an answer of its own.
+  It was sent into the person's turn, so the script waited for an answer that never came.
 
 ## 0.23.0 — 2026-12-12
 

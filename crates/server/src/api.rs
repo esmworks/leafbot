@@ -1175,7 +1175,10 @@ pub(crate) async fn deliver_with(
                 None => said,
             };
             let said = format!("{}{said}", aside.unwrap_or_default());
-            app.runners.send(chat, Command::Said { text: said, message: sent.message.id.clone() }).await;
+            // A question through the ask API waits for the turn that answers it (`ask_api`), so it is not steered into one
+            // already going.
+            let steer = !nonce.starts_with(crate::ask_api::NONCE_PREFIX);
+            app.runners.send(chat, Command::Said { text: said, message: sent.message.id.clone(), steer }).await;
         }
     }
     Ok(sent)
