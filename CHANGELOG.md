@@ -5,6 +5,19 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## 0.29.0 — 2026-12-12
+
+### Fixed
+
+- An ACP agent (OpenCode, Gemini CLI and the others) that hangs or fails inside while it starts or opens the chat's
+  session is started once more before the turn fails, as a first start after an update often does. An agent that
+  hangs is reported after both starts have waited.
+- The thinking level of a bot on an ACP agent is set from the levels its own model offers: when the agent lists them
+  only after the model is chosen, the effort was never set.
+- An ACP agent's steps show what they do once the agent says it, often only in an update after the step started,
+  instead of a bare "bash"; and a skill such an agent reads (a read of its SKILL.md, or a shell command showing it) is
+  counted as used, as it is for Claude and Codex.
+
 ## 0.28.0 — 2026-12-12
 
 ### Fixed

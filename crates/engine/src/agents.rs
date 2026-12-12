@@ -176,6 +176,9 @@ fn agent_env(spec: &AgentSpec, asks: bool) -> Vec<(&'static str, OsString)> {
 /// How long a new process may take to start, connect the server's tools and open its session.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// JSON-RPC's code for an error inside the agent, which a new process may not meet again.
+const INTERNAL_ERROR: i64 = -32603;
+
 /// How long an agent that was asked to authenticate has to do it.
 const AUTHENTICATE_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -260,6 +263,8 @@ pub struct Agent {
     intro: bool,
     /// A session the chat had could not be opened again, so the new one is told the exchange so far.
     lost: bool,
+    /// The process that could not get ready was started again once for this turn.
+    setup_retried: bool,
     /// The recent exchange, given by the server before a turn for a session that may be lost.
     recap: Option<String>,
     authenticated: bool,
@@ -287,6 +292,7 @@ impl Agent {
             todo: VecDeque::new(),
             intro: false,
             lost: false,
+            setup_retried: false,
             recap: None,
             authenticated: false,
         }
@@ -367,7 +373,10 @@ impl Agent {
                             Phase::Config { .. } => " (it was setting the model)",
                             Phase::Authenticate(_) | Phase::Ready { .. } => "",
                         };
-                        self.fail_setup(&format!("{} did not get ready in time{doing}.", self.spec.name)).await
+                        let why = format!("{} did not get ready in time{doing}.", self.spec.name);
+                        if !self.retry_setup(&why).await {
+                            self.fail_setup(&why).await;
+                        }
                     }
                 },
                 Recv::Closed => {
@@ -456,7 +465,11 @@ impl Agent {
         match self.phase {
             Phase::Initialize(want) if want == id => {
                 if let Some(e) = error {
-                    return self.fail_setup(&format!("{name} did not start: {}", acp::error_text(e))).await;
+                    let why = format!("{name} did not start: {}", acp::error_text(e));
+                    if e["code"].as_i64() == Some(INTERNAL_ERROR) && self.retry_setup(&why).await {
+                        return;
+                    }
+                    return self.fail_setup(&why).await;
                 }
                 self.caps = Caps::read(&v["result"]);
                 self.open_session();
@@ -479,7 +492,13 @@ impl Agent {
                         self.open_session();
                         return;
                     }
-                    Some(e) => return self.fail_setup(&format!("{name} could not open the chat's session: {}", acp::error_text(e))).await,
+                    Some(e) => {
+                        let why = format!("{name} could not open the chat's session: {}", acp::error_text(e));
+                        if e["code"].as_i64() == Some(INTERNAL_ERROR) && self.retry_setup(&why).await {
+                            return;
+                        }
+                        return self.fail_setup(&why).await;
+                    }
                     None => {}
                 }
                 if how == How::New {
@@ -511,6 +530,10 @@ impl Agent {
                     tracing::warn!(agent = self.spec.id, "did not take the bot's effort: {why}");
                 } else if let Some(options) = v.pointer("/result/configOptions").and_then(Value::as_array) {
                     self.options = options.clone();
+                }
+                // The model is set: its own levels decide the effort.
+                if required && self.todo.is_empty() {
+                    self.plan_effort();
                 }
                 self.next_config().await;
             }
@@ -576,6 +599,16 @@ impl Agent {
                 None => return Err(format!("{} does not let a bot choose its model.", self.spec.name)),
             }
         }
+        // A model to set first may offer other levels: the effort is planned once it is set.
+        if self.todo.is_empty() {
+            self.plan_effort();
+        }
+        Ok(())
+    }
+
+    /// The bot's thinking level, when the agent offers one near it and the session is not on it yet.
+    fn plan_effort(&mut self) {
+        let find = |options: &[Value], category: &str| options.iter().find(|o| o["category"].as_str() == Some(category) || o["id"].as_str() == Some(category)).cloned();
         if let (Some(effort), Some(option)) = (self.setup.effort.clone(), find(&self.options, "thought_level")) {
             let offered = values(&option);
             if let Some(level) = thought_level(&effort, &offered.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>())
@@ -584,7 +617,6 @@ impl Agent {
                 self.todo.push_back((option.get("id").and_then(Value::as_str).unwrap_or("thought_level").to_owned(), level.to_owned(), false));
             }
         }
-        Ok(())
     }
 
     async fn next_config(&mut self) {
@@ -598,6 +630,7 @@ impl Agent {
     /// The session is open: the turn waiting for it is sent.
     fn ready(&mut self) {
         self.deadline = None;
+        self.setup_retried = false;
         self.phase = Phase::Ready { prompt: None };
         if self.stop_requested {
             self.queue.push_back(Event::Ended(End::Stopped));
@@ -666,7 +699,26 @@ impl Agent {
     }
 
     /// The process could not get ready: it is closed and the turn fails.
+    /// Starts a process that could not get ready (it hung or failed inside) once more for the waiting turn, as a
+    /// first start after an update or a busy moment often does; false when it was tried already.
+    async fn retry_setup(&mut self, why: &str) -> bool {
+        if self.setup_retried || self.stop_requested {
+            return false;
+        }
+        let Some(text) = self.waiting.take() else { return false };
+        tracing::warn!(agent = self.spec.id, "{why} Starting it once more.");
+        self.setup_retried = true;
+        self.close_process().await;
+        self.running = false;
+        if let Err(e) = self.start_turn(&text).await {
+            self.running = true;
+            self.queue.push_back(Event::Ended(End::Failed(format!("{e:#}"))));
+        }
+        true
+    }
+
     async fn fail_setup(&mut self, why: &str) {
+        self.setup_retried = false;
         tracing::warn!(agent = self.spec.id, "setup failed: {why}");
         self.close_process().await;
         self.queue.push_back(Event::Ended(End::Failed(why.into())));
