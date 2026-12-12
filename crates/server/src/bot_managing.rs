@@ -85,7 +85,9 @@ pub fn is_tool(name: &str) -> bool {
     matches!(name, "models_list" | "bot_update" | "bot_archive" | "bot_skill")
 }
 
+// A field the tool does not take is refused by name, rather than passed over as if it had been set.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Change {
     bot: String,
     name: Option<String>,
@@ -99,6 +101,7 @@ struct Change {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Skill {
     bot: String,
     skill: String,
@@ -344,4 +347,26 @@ async fn skill(app: &App, caller: &Caller, me: &protocol::Bot, s: Skill) -> anyh
     let (id, n) = (bot.id.clone(), name.clone());
     tokio::task::spawn_blocking(move || crate::skills::put(&data, &id, &n, &description, &body)).await??;
     Ok(format!("The {name} skill is on for {}.", bot.name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every field the tools offer is taken: refusing unknown fields must not refuse one of their own.
+    #[test]
+    fn every_field_the_tools_offer_is_taken() {
+        for tool in tools(true) {
+            let properties = tool.input_schema["properties"].as_object().cloned().unwrap_or_default();
+            let args: serde_json::Map<String, Value> =
+                properties.iter().map(|(k, v)| (k.clone(), if v["type"] == "boolean" { Value::Bool(true) } else { Value::String("x".into()) })).collect();
+            let args = Value::Object(args);
+            let taken = match tool.name {
+                "bot_update" => serde_json::from_value::<Change>(args).map(|_| ()),
+                "bot_skill" => serde_json::from_value::<Skill>(args).map(|_| ()),
+                _ => Ok(()),
+            };
+            assert!(taken.is_ok(), "{}: {taken:?}", tool.name);
+        }
+    }
 }

@@ -312,6 +312,13 @@ async fn a_bot_changes_itself_and_a_manager_the_others_with_a_card_only_for_new_
     assert_eq!((mine.description.as_deref(), mine.effort.as_deref()), (Some("Kendi işini bilir."), Some("high")));
     let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": me.name, "reports_to": "Mira" })).await;
     assert!(failed && said.contains("Only a manager sets"), "{said}");
+    // A field the tool does not take is refused by name, not passed over.
+    let (failed, said) = call(&s, &key, "bot_update", json!({ "bot": me.name, "description": "y", "temperature": 0.2 })).await;
+    assert!(failed && said.contains("unknown field `temperature`"), "{said}");
+    assert_eq!(bot(&s, &me.id).await.description.as_deref(), Some("Kendi işini bilir."));
+    // A name a letter off is offered.
+    let (failed, said) = call(&s, &key, "bot_ask", json!({ "bot": "Mra", "message": "x" })).await;
+    assert!(failed && said.contains("Did you mean Mira?"), "{said}");
     let (failed, said) = call(&s, &key, "bot_skill", json!({ "bot": "Cem", "skill": "fact-check", "on": true })).await;
     assert!(failed && said.contains("Only a manager"), "{said}");
     let (failed, said) = call(&s, &key, "bot_archive", json!({ "bot": "Cem" })).await;

@@ -30,6 +30,9 @@ while IFS= read -r line; do
       # A prompt asking to echo is answered with what the agent was sent, past the bot's instructions: those end
       # with its private line, which a reply may not carry.
       case "$line" in *echo*) reply=$(printf '%s' "$line" | sed 's/.*"text":"\(.*\)"}\]}}$/\1/; s/.*<\/instructions>\\n\\n//') ;; esac
+      # A prompt holding "with a step" runs one first.
+      case "$line" in *'with a step'*)
+        out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"c1","kind":"execute","title":"make test","status":"completed"}}}' ;; esac
       out '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"'"$reply"'"}}}}'
       out '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn","usage":{"inputTokens":1000,"outputTokens":5,"cachedReadTokens":600}}}' ;;
   esac
@@ -177,10 +180,12 @@ async fn an_agent_that_cannot_open_a_session_again_is_told_the_chat_by_the_serve
             }
         }
     };
-    let first = answer("n1", "echo first").await;
-    assert!(first.ends_with("echo first") && !first.contains("This chat continues"), "{first}");
+    let first = answer("n1", "echo first with a step").await;
+    assert!(first.ends_with("echo first with a step") && !first.contains("This chat continues"), "{first}");
     tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     let second = answer("n2", "echo second").await;
     assert!(second.contains("This chat continues in a new session") && second.contains("Person: echo first") && second.ends_with("echo second"), "{second}");
+    // What the bot did is told along with what it said.
+    assert!(second.contains("You: (Steps taken: bash: make test)"), "{second}");
     s.shutdown().await;
 }

@@ -1155,7 +1155,12 @@ pub(crate) async fn deliver_with(
                     Part::Text { text } => Some(text.as_str()),
                     _ => None,
                 }).collect();
-                Some((protocol::Quoted { id: m.id.clone(), text: crate::hub::excerpt(&words.join(" "), 160) }, words.join("\n\n")))
+                let files: Vec<&str> = m.parts.iter().filter_map(|p| if let Part::File { name, .. } = p { Some(name.as_str()) } else { None }).collect();
+                // What the apps show over the reply: the words, or the file's name when the message is only a file.
+                let shown = if words.is_empty() { files.join(", ") } else { words.join(" ") };
+                // The bot is told the files the message carried too, so a reply to a file quotes something.
+                let told = words.iter().map(|w| (*w).to_owned()).chain(files.iter().map(|f| format!("[file: {f}]"))).collect::<Vec<_>>().join("\n\n");
+                Some((protocol::Quoted { id: m.id.clone(), text: crate::hub::excerpt(&shown, 160) }, told))
             }
             _ => return Err(bad(Key::ReplyBotOnly)),
         },
