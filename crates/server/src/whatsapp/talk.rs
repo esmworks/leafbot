@@ -2,8 +2,10 @@
 //! they write there goes to it and its answers come back there; `/bot off` ends it, and before a pick the chat is the
 //! person's own notes as it was. Only the linked account's own chat with itself, so nobody else reaches a bot this
 //! way. What the server sends there comes back as the person's own message too; those are known by their words while
-//! on their way and by their ids after, and left alone. Messages older than a little while (a history WhatsApp sends
-//! again after a reconnect) are not taken, nor one taken before, and a run of messages too fast for a person to write
+//! on their way and by their ids after, and left alone. A message older than a little while is taken only when it was
+//! written after the talk's last answer, after this server began hearing (so a copy of what an earlier run sent is
+//! never taken for the person's), and within [`LATE_MS`]: one written while the computer slept and handed over late. Older ones (a history WhatsApp sends again after a reconnect, the notes from
+//! before a bot was picked) are not taken, nor one taken before, and a run of messages too fast for a person to write
 //! (another bot answering on the same number) pauses the talk for a while.
 
 use crate::App;
@@ -11,7 +13,7 @@ use anyhow::Context;
 use i18n::{Key, Text};
 use protocol::{Author, ChatMessage, MessageStatus, Part, ServerMsg};
 use std::collections::{HashMap, VecDeque};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use super::Incoming;
 
@@ -20,8 +22,11 @@ const LIMITS: [(i64, usize); 2] = [(60_000, 8), (600_000, 30)];
 const PAUSE_MS: i64 = 10 * 60_000;
 /// How many of the server's own messages are remembered, per link.
 const SENT_KEPT: usize = 200;
-/// The oldest a message may be and still be taken for a bot: older ones come from a history sent again.
+/// The oldest a message may be and be taken for a bot whatever came before it.
 const FRESH_MS: i64 = 2 * 60_000;
+/// The oldest a message written after the talk's last answer may be and still be taken: one handed over late, from a
+/// computer that slept. Past this its answer would come too late to be of use.
+const LATE_MS: i64 = 12 * 60 * 60_000;
 
 #[derive(Default)]
 struct Talk {
@@ -33,6 +38,9 @@ struct Talk {
 }
 
 static TALKS: LazyLock<Mutex<HashMap<String, Talk>>> = LazyLock::new(Default::default);
+/// One sending of a link's answers at a time, so an answer saved while the link comes back is not sent twice.
+static SENDING: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
+
 
 fn with<T>(link: &str, f: impl FnOnce(&mut Talk) -> T) -> T {
     let mut all = TALKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -79,18 +87,25 @@ pub async fn heard(app: &App, link: &str, m: &Said) -> bool {
     if ours(link, m) {
         return true;
     }
-    let talking: Option<String> = sqlx::query_scalar("SELECT bot FROM whatsapp_talk WHERE link = ?").bind(link).fetch_optional(&app.hub.read).await.ok().flatten();
+    let talking: Option<i64> = sqlx::query_scalar("SELECT delivered_at FROM whatsapp_talk WHERE link = ?").bind(link).fetch_optional(&app.hub.read).await.ok().flatten();
     // Before a bot is picked, the chat stays the person's notes; only `/bot` speaks to the server there.
     if talking.is_none() && !is_command(&m.text) {
         return false;
     }
-    if crate::now_ms() - m.at > FRESH_MS {
+    if !in_time(m.at, talking.map(|answered| answered.max(app.whatsapp.hearing_since.load(std::sync::atomic::Ordering::Relaxed))), crate::now_ms()) {
         return true;
     }
     if let Err(e) = take(app, link, &row.person, m).await {
         tracing::warn!(link, "cannot pass a WhatsApp message to a bot: {e:#}");
     }
     true
+}
+
+/// Whether a message written at `at` is still one to take, given when the talk last answered (or its bot was picked,
+/// or this server began hearing, whichever is later).
+fn in_time(at: i64, last_answer: Option<i64>, now: i64) -> bool {
+    let age = now - at;
+    age <= FRESH_MS || (age <= LATE_MS && last_answer.is_some_and(|answered| at > answered))
 }
 
 /// `/bot`, alone or with words after it.
@@ -121,15 +136,17 @@ async fn take(app: &App, link: &str, person: &str, m: &Said) -> anyhow::Result<(
         return say(app, link, &m.chat, &Text::with(Key::WhatsappTalkPick, [("bots", names)]).render(locale)).await;
     };
     let now = crate::now_ms();
+    // Counted when it was written: messages handed over late all at once were written as fast as a person writes.
+    let written = m.at.min(now);
     let held = with(link, |t| {
         if now < t.paused_until {
             return Some(false);
         }
-        t.asked.push_back(now);
-        while t.asked.front().is_some_and(|at| now - at > LIMITS[1].0) {
+        t.asked.push_back(written);
+        while t.asked.front().is_some_and(|at| written - at > LIMITS[1].0) {
             t.asked.pop_front();
         }
-        let flood = LIMITS.iter().any(|(ms, count)| t.asked.iter().filter(|at| now - **at <= *ms).count() > *count);
+        let flood = LIMITS.iter().any(|(ms, count)| t.asked.iter().filter(|at| (written - **at).abs() <= *ms).count() > *count);
         if flood {
             t.paused_until = now + PAUSE_MS;
             t.asked.clear();
@@ -231,9 +248,42 @@ pub async fn on_event(app: &App, msg: &ServerMsg) {
     if message.created_at <= delivered_at {
         return;
     }
-    if let Err(e) = answer(app, &link, message).await {
+    // Every answer since the last that went, in order: one WhatsApp refused before goes ahead of this one, rather than
+    // being passed over when this one marks the talk delivered.
+    if let Err(e) = catch_up(app, &link).await {
         tracing::warn!(link, "cannot send a bot's answer to WhatsApp: {e:#}");
     }
+}
+
+/// The most answers sent at once.
+const CATCH_UP: i64 = 20;
+
+/// The bot's answers since the last that went, oldest first: the one just saved, and any WhatsApp refused or that
+/// was written while the link was down. One that fails leaves the rest for the next answer or the next connection.
+/// Answers older than [`LATE_MS`] are let go; they would come too late to be of use.
+pub async fn catch_up(app: &App, link: &str) -> anyhow::Result<()> {
+    let lock = SENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(link.to_owned()).or_default().clone();
+    let _one = lock.lock().await;
+    let talk: Option<(String, i64)> = sqlx::query_as("SELECT chat, delivered_at FROM whatsapp_talk WHERE link = ?").bind(link).fetch_optional(&app.hub.read).await?;
+    let Some((chat, delivered_at)) = talk else { return Ok(()) };
+    let delivered_at = delivered_at.max(crate::now_ms() - LATE_MS);
+    let payloads: Vec<String> = sqlx::query_scalar(
+        "SELECT e.payload FROM messages m JOIN events e ON e.rev = m.rev
+         WHERE m.chat = ? AND m.author_kind = 'bot' AND m.created_at > ? ORDER BY m.created_at, m.rowid LIMIT ?",
+    )
+    .bind(&chat)
+    .bind(delivered_at)
+    .bind(CATCH_UP)
+    .fetch_all(&app.hub.read)
+    .await?;
+    for payload in payloads {
+        let Ok(ServerMsg::Message { message, .. }) = serde_json::from_str::<ServerMsg>(&payload) else { continue };
+        if matches!(message.status, MessageStatus::Unknown) {
+            continue;
+        }
+        answer(app, link, &message).await?;
+    }
+    Ok(())
 }
 
 async fn answer(app: &App, link: &str, message: &ChatMessage) -> anyhow::Result<()> {
@@ -251,4 +301,23 @@ async fn answer(app: &App, link: &str, message: &ChatMessage) -> anyhow::Result<
     let mut w = app.hub.writer().await;
     sqlx::query("UPDATE whatsapp_talk SET delivered_at = MAX(delivered_at, ?) WHERE link = ?").bind(message.created_at).bind(link).execute(&mut *w).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_handed_over_late_is_taken_when_written_after_the_last_answer() {
+        let now = 100 * 60 * 60_000;
+        let hour = 60 * 60_000;
+        // Fresh: taken whatever came before.
+        assert!(in_time(now - 60_000, None, now));
+        // Late, but written after the last answer: the computer slept.
+        assert!(in_time(now - 3 * hour, Some(now - 4 * hour), now));
+        // Written before the last answer (history again) or the pick (notes), or too long ago: left.
+        assert!(!in_time(now - 3 * hour, Some(now - 2 * hour), now));
+        assert!(!in_time(now - 13 * hour, Some(now - 14 * hour), now));
+        assert!(!in_time(now - 3 * hour, None, now));
+    }
 }

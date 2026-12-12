@@ -38,6 +38,8 @@ struct Fake {
     subjects: std::collections::HashMap<String, String>,
     /// The groups asked their subject, in order.
     asked: Vec<String>,
+    /// WhatsApp refuses every message sent while this is set.
+    refuse: bool,
 }
 
 #[derive(Clone, Default)]
@@ -80,6 +82,9 @@ impl Session for FakeSession {
 
     async fn send_text(&self, chat: &str, text: &str) -> anyhow::Result<String> {
         let mut f = self.0.lock().unwrap();
+        if f.refuse {
+            anyhow::bail!("not connected");
+        }
         f.sent.push((chat.to_owned(), text.to_owned()));
         Ok(format!("SENT{}", f.sent.len()))
     }
@@ -1073,6 +1078,100 @@ async fn sent_when(fake: &FakeLibrary, ready: impl Fn(&[(String, String)]) -> bo
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     panic!("never sent: {:?}", fake.sent());
+}
+
+/// Messages to a bot written while the server could not hear them (the computer asleep) come in late, all at once:
+/// they are answered, and counted as written, not as a flood. One written before the talk's last answer is not.
+#[tokio::test]
+async fn messages_written_while_the_server_slept_are_answered_when_they_come() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    connected(&s, &fake).await;
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    fake.message(to_myself("P1", &format!("/bot {}", state.bots[0].name)));
+    sent_when(&fake, |s| s.len() == 1).await;
+    // The bot was picked three hours ago and has not answered since.
+    let now = server::now_ms();
+    let hour = 3_600_000;
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(s.app.config.data_dir.join(server::db_seal::DB));
+    let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
+    sqlx::query("UPDATE whatsapp_talk SET delivered_at = ?").bind(now - 3 * hour).execute(&mut conn).await.unwrap();
+
+    let late = |id: &str, text: &str, at: i64| Incoming { from_me: true, ..incoming("905321234567", id, "Ada", text, at) };
+    // This server began hearing just now: what came from before it may be a copy of what an earlier run sent, which
+    // it does not know by id, so it is left.
+    fake.message(late("EARLIER", "from an earlier run", now - 2 * hour));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fake.sent().len(), 1, "{:?}", fake.sent());
+    // The server has been hearing since before the computer slept.
+    s.app.whatsapp.hearing_since.store(now - 5 * hour, std::sync::atomic::Ordering::Relaxed);
+    fake.message(late("BEFORE", "written before the pick", now - 4 * hour));
+    // Nine messages a minute apart, two hours ago: more than a minute's worth when counted as they arrive.
+    for i in 0..9 {
+        fake.message(late(&format!("L{i}"), &format!("late {i}"), now - 2 * hour + i * 60_000));
+    }
+    let sent = sent_when(&fake, |s| s.iter().any(|(_, t)| t.contains("late 8"))).await;
+    assert!(!sent.iter().any(|(_, t)| t.contains("faster than a person writes")), "{sent:?}");
+    assert!(!sent.iter().any(|(_, t)| t.contains("written before the pick") || t.contains("from an earlier run")), "{sent:?}");
+    s.shutdown().await;
+}
+
+/// A bot's answer WhatsApp would not take goes once the link is connected again, instead of being lost.
+#[tokio::test]
+async fn an_answer_whatsapp_refused_goes_when_the_link_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = FakeLibrary::default();
+    let s = start(dir.path(), &fake).await;
+    connected(&s, &fake).await;
+    let (_, body) = s.http("GET", "/api/state", None, &[]).await;
+    let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
+    fake.message(to_myself("P1", &format!("/bot {}", state.bots[0].name)));
+    sent_when(&fake, |s| s.len() == 1).await;
+
+    fake.0.lock().unwrap().refuse = true;
+    fake.message(to_myself("Q1", "while it slips"));
+    // The turn runs and its answer is refused.
+    let chat: String = sqlx::query_scalar("SELECT chat FROM whatsapp_talk").fetch_one(&s.app.hub.read).await.unwrap();
+    for _ in 0..200 {
+        let answered: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE chat = ? AND author_kind = 'bot'").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+        if answered > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(fake.sent().len(), 1, "{:?}", fake.sent());
+
+    // The next answer that goes takes the refused one with it, ahead of it.
+    fake.0.lock().unwrap().refuse = false;
+    fake.message(to_myself("Q2", "and now"));
+    let sent = sent_when(&fake, |s| s.iter().any(|(_, t)| t.contains("You wrote: and now"))).await;
+    let order: Vec<&str> = sent.iter().map(|(_, t)| t.as_str()).filter(|t| t.contains("You wrote:")).collect();
+    assert!(order.len() == 2 && order[0].contains("while it slips") && order[1].contains("and now"), "{sent:?}");
+
+    // One refused while nothing else is said goes when the link is back.
+    fake.0.lock().unwrap().refuse = true;
+    fake.message(to_myself("Q3", "while it is down"));
+    for _ in 0..200 {
+        let answered: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE chat = ? AND author_kind = 'bot'").bind(&chat).fetch_one(&s.app.hub.read).await.unwrap();
+        if answered > 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    fake.0.lock().unwrap().refuse = false;
+    fake.tell(Event::Disconnected);
+    fake.tell(Event::Connected);
+    let sent = sent_when(&fake, |s| s.iter().any(|(_, t)| t.contains("You wrote: while it is down"))).await;
+    // Sent once, and not again on the next reconnect.
+    fake.tell(Event::Disconnected);
+    fake.tell(Event::Connected);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(fake.sent().len(), sent.len(), "{:?}", fake.sent());
+    s.shutdown().await;
 }
 
 #[tokio::test]

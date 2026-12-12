@@ -143,6 +143,9 @@ pub struct WhatsApp {
     turns: tokio::sync::Mutex<()>,
     /// Tells a device's events from those of the one it replaced.
     generation: std::sync::atomic::AtomicU64,
+    /// When this server began hearing WhatsApp, in Unix milliseconds: what it sent since is known by its id or words,
+    /// what an earlier run sent is not, so a late message is taken only when written after this.
+    pub hearing_since: std::sync::atomic::AtomicI64,
 }
 
 impl Default for WhatsApp {
@@ -152,6 +155,7 @@ impl Default for WhatsApp {
             live: Mutex::default(),
             turns: tokio::sync::Mutex::new(()),
             generation: Default::default(),
+            hearing_since: crate::now_ms().into(),
         }
     }
 }
@@ -621,7 +625,13 @@ async fn connected(app: &Arc<App>, link: &str, generation: u64) {
     // Only now, so whoever sees it connected sees the account too.
     edit(app, link, generation, |l| l.state = WhatsAppState::Connected);
     let (app, link) = (app.clone(), link.to_owned());
-    tokio::spawn(async move { chats::learn_groups(&app, &link, session.as_ref()).await });
+    tokio::spawn(async move {
+        // A bot's answer that could not go while the link was down goes now.
+        if let Err(e) = talk::catch_up(&app, &link).await {
+            tracing::warn!(link, "cannot send a bot's waiting answers to WhatsApp: {e:#}");
+        }
+        chats::learn_groups(&app, &link, session.as_ref()).await
+    });
 }
 
 /// A new device is in: it becomes the working one and the one before it is forgotten.

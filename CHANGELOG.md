@@ -5,6 +5,22 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## 0.26.0 — 2026-12-12
+
+### Fixed
+
+- A bot on a Gemini model (the Gemini CLI, Antigravity, or a Gemini model through OpenCode or codezal) is listed its
+  tools in a shape Google takes: a lookahead pattern, a number enum, a list of types or an array that does not name
+  its items is loosened, and what was taken off is said in the tool's description. One such schema in a connection
+  could refuse every message of the chat. Which shapes Google refuses is taken from reports, not tried here.
+- A message to a bot in WhatsApp's chat with oneself that WhatsApp hands over late (the computer slept) is answered
+  when it was written after the bot's last answer and while the server ran, up to twelve hours back. A run of such
+  messages arriving at once no longer pauses the talk as a flood. They were dropped as history after two minutes;
+  what was written while the server was stopped still is.
+- A bot's answer that WhatsApp would not take, or that was written while the link was down, is sent before the next
+  answer or when the link connects again, in order, up to twelve hours back. It was only logged and never reached
+  the person.
+
 ## 0.25.0 — 2026-12-12
 
 ### Fixed
