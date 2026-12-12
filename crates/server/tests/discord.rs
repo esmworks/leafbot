@@ -42,6 +42,8 @@ struct Fake {
     /// Posts with a file: the channel and the whole multipart body.
     uploads: Vec<(String, String)>,
     base: String,
+    /// `PATCH` and `DELETE` of a message: its id, and the new content when changed.
+    changed: Vec<(String, Option<String>)>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -82,6 +84,23 @@ async fn post_message(State(fake): State<Shared>, headers: HeaderMap, Path(chann
     }
     f.posts.push((channel, body));
     (StatusCode::OK, Json(json!({ "id": "1" })))
+}
+
+/// Message 1 is the bot's own (every post is answered as 1); any other is a person's.
+async fn one_message(State(fake): State<Shared>, method: axum::http::Method, Path((_, id)): Path<(String, String)>, raw: axum::body::Bytes) -> impl IntoResponse {
+    let author = if id == "1" { "4242" } else { ME };
+    match method.as_str() {
+        "GET" => (StatusCode::OK, Json(json!({ "id": id, "author": { "id": author }, "content": "x" }))),
+        "PATCH" => {
+            let body: Value = serde_json::from_slice(&raw).unwrap();
+            fake.lock().unwrap().changed.push((id.clone(), body["content"].as_str().map(str::to_owned)));
+            (StatusCode::OK, Json(json!({ "id": id })))
+        }
+        _ => {
+            fake.lock().unwrap().changed.push((id, None));
+            (StatusCode::NO_CONTENT, Json(Value::Null))
+        }
+    }
 }
 
 async fn get_channel(Path(id): Path<String>) -> Json<Value> {
@@ -161,6 +180,7 @@ async fn fake_discord() -> (String, Shared) {
         .route("/gateway/bot", get(gateway_bot))
         .route("/channels/{id}/messages", post(post_message))
         .route("/channels/{id}/typing", post(post_typing))
+        .route("/channels/{id}/messages/{msg}", get(one_message).patch(one_message).delete(one_message))
         .route("/channels/{id}", get(get_channel))
         .route("/cdn/{name}", get(cdn))
         .route("/gw/", get(gateway))
@@ -521,5 +541,37 @@ async fn a_person_the_owner_allows_talks_with_the_bot_which_only_talks_with_them
     assert!(!said(&fake, guest_dm).iter().any(|t| t.contains("only for me")), "{:?}", said(&fake, guest_dm));
     // The chat stays a guest's: what they wrote is still in it.
     assert_eq!(s.app.hub.chat(&chat).await.unwrap().unwrap().guest.as_deref(), Some("Ada L"));
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_bot_changes_and_takes_back_only_its_own_discord_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (bot, fake) = paired(&s).await;
+    fake.lock().unwrap().queue.push_back(dispatch("200", ME, MY_DM, "hello"));
+    until_said(&fake, MY_DM, "You wrote: hello").await;
+    let chat = link(&s, &bot).await.unwrap().chat.unwrap();
+    let person = s.app.hub.chat(&chat).await.unwrap().unwrap().owner;
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat, bot: bot.clone(), person });
+    let call = |tool: &'static str, args: Value| {
+        let (s, key) = (&s, key.clone());
+        async move {
+            let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
+            let auth = format!("Bearer {key}");
+            let (_, text) = s.http("POST", "/mcp", Some(&body.to_string()), &[("Authorization", &auth)]).await;
+            let v: Value = serde_json::from_str(&text).unwrap();
+            (v.pointer("/result/isError").and_then(Value::as_bool).unwrap_or(false), v.pointer("/result/content/0/text").and_then(Value::as_str).unwrap_or_default().to_owned())
+        }
+    };
+    let (failed, posted) = call("chat_app_post", json!({ "app": "discord", "channel": MY_DM, "text": "Rapor hazır" })).await;
+    assert!(!failed && posted.contains("(message 1)"), "{posted}");
+    let (failed, said) = call("chat_app_edit", json!({ "app": "discord", "channel": MY_DM, "message": "1", "text": "Rapor bitti" })).await;
+    assert!(!failed, "{said}");
+    let (failed, said) = call("chat_app_delete", json!({ "app": "discord", "channel": MY_DM, "message": "77" })).await;
+    assert!(failed && said.contains("is not yours"), "{said}");
+    let (failed, said) = call("chat_app_delete", json!({ "app": "discord", "channel": MY_DM, "message": "1" })).await;
+    assert!(!failed, "{said}");
+    assert_eq!(fake.lock().unwrap().changed, [("1".to_owned(), Some("Rapor bitti".to_owned())), ("1".to_owned(), None)]);
     s.shutdown().await;
 }

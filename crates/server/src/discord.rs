@@ -68,11 +68,38 @@ fn post_body(reply_to: Option<&str>, more: Value) -> Value {
 }
 
 pub(crate) async fn say(app: &App, token: &str, channel: &str, reply_to: Option<&str>, text: &str) -> Result<(), CallError> {
-    let body = post_body(reply_to, json!({ "content": text }));
-    rest(&app.http, &app.chatapps.base(Kind::Discord), token, reqwest::Method::POST, &format!("/channels/{channel}/messages"), Some(body)).await.map(|_| ())
+    post(app, token, channel, reply_to, text).await.map(|_| ())
 }
 
-/// The latest messages of a channel, oldest first, as (writer, words).
+/// [`say`], giving the message's id.
+pub(crate) async fn post(app: &App, token: &str, channel: &str, reply_to: Option<&str>, text: &str) -> Result<Option<String>, CallError> {
+    let body = post_body(reply_to, json!({ "content": text }));
+    let made = rest(&app.http, &app.chatapps.base(Kind::Discord), token, reqwest::Method::POST, &format!("/channels/{channel}/messages"), Some(body)).await?;
+    Ok(made.get("id").and_then(Value::as_str).map(str::to_owned))
+}
+
+/// Whether the message is the bot's own: a bot let to manage a channel's messages could delete anyone's, and it
+/// changes and takes back only what it wrote.
+pub(crate) async fn own_message(app: &App, link: &crate::chatapp::Link, channel: &str, id: &str) -> Result<bool, CallError> {
+    let path = format!("/channels/{channel}/messages/{id}");
+    let got = rest(&app.http, &app.chatapps.base(Kind::Discord), &link.token, reqwest::Method::GET, &path, None).await?;
+    Ok(got.pointer("/author/id").and_then(Value::as_str) == Some(link.account_id.as_str()))
+}
+
+/// New words for a message the bot posted; still no mention in them calls anyone.
+pub(crate) async fn edit(app: &App, token: &str, channel: &str, id: &str, text: &str) -> Result<(), CallError> {
+    let body = json!({ "content": text, "allowed_mentions": { "parse": [] } });
+    let path = format!("/channels/{channel}/messages/{id}");
+    rest(&app.http, &app.chatapps.base(Kind::Discord), token, reqwest::Method::PATCH, &path, Some(body)).await.map(|_| ())
+}
+
+pub(crate) async fn take_back(app: &App, token: &str, channel: &str, id: &str) -> Result<(), CallError> {
+    let path = format!("/channels/{channel}/messages/{id}");
+    rest(&app.http, &app.chatapps.base(Kind::Discord), token, reqwest::Method::DELETE, &path, None).await.map(|_| ())
+}
+
+/// The latest messages of a channel, oldest first, as (writer, words); the bot's own name their id, so it can change
+/// or take them back.
 pub(crate) async fn history(app: &App, link: &crate::chatapp::Link, channel: &str, limit: u64) -> Result<Vec<(String, String)>, CallError> {
     let path = format!("/channels/{channel}/messages?limit={limit}");
     let got = rest(&app.http, &app.chatapps.base(Kind::Discord), &link.token, reqwest::Method::GET, &path, None).await?;
@@ -84,7 +111,10 @@ pub(crate) async fn history(app: &App, link: &crate::chatapp::Link, channel: &st
         .filter_map(|m| {
             let words = m.get("content").and_then(Value::as_str).filter(|w| !w.trim().is_empty())?;
             let who = if m.pointer("/author/id").and_then(Value::as_str) == Some(bot) {
-                "the bot".to_owned()
+                match m.get("id").and_then(Value::as_str) {
+                    Some(id) => format!("the bot (message {id})"),
+                    None => "the bot".to_owned(),
+                }
             } else {
                 m.pointer("/author/global_name").or_else(|| m.pointer("/author/username")).and_then(Value::as_str).unwrap_or("someone").to_owned()
             };
