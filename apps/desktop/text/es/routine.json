@@ -146,7 +146,7 @@
   "routine_window_days": "Estos días",
   "routine_window_from": "Desde",
   "routine_window_hint": "Deja ambos vacíos para todo el día. Una ejecución fuera de la franja espera a la siguiente apertura.",
-  "routine_window_order": "Indica inicio y fin, el inicio primero.",
+  "routine_window_order": "Indica una hora de inicio y otra de fin distintas; un inicio más tarde que el fin pasa la medianoche.",
   "routine_window_to": "Hasta",
   "routine_with_before": "Añadir con qué terminó el paso anterior"
 }

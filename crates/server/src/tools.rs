@@ -855,7 +855,10 @@ async fn followup_add(app: &App, caller: &Caller, args: &Value) -> anyhow::Resul
     let note = args["note"].as_str().context("note is needed")?;
     let zone = match args["timezone"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
         Some(tz) => tz.to_owned(),
-        None => crate::routine_tools::own_routines(app, caller).await?.last().map_or_else(|| "UTC".to_owned(), |r| r.timezone.clone()),
+        None => match crate::routine_tools::own_routines(app, caller).await?.last() {
+            Some(r) => r.timezone.clone(),
+            None => crate::usage::zone_name(app).await,
+        },
     };
     let tz = crate::schedule::time_zone(&zone).map_err(|e| anyhow::anyhow!("{}", e.render(i18n::Locale::En)))?;
     let due = crate::followups::parse_when(when, crate::now_ms(), &tz).map_err(|e| anyhow::anyhow!("{e}"))?;

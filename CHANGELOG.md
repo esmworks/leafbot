@@ -15,6 +15,25 @@ start.
   (`gemini-omni-1.1-flash`, landscape or portrait, its own length), and it is listed for codezal bots through
   Google's OpenAI-compatible address.
 
+## 0.31.0 — 2026-12-12
+
+### Fixed
+
+- Deleting a routine stops the run it has going, and a run still waiting in a chat's queue is dropped; before, the
+  run went on with nothing to report to.
+- A routine edited or deleted while the scheduler was starting it keeps the edit, or stays deleted, instead of the
+  scheduler writing its older copy back.
+- A routine or follow-up a bot sets up without a time zone takes the server's (Settings, or the machine's own),
+  not UTC, which put a 09:00 report hours off for most people.
+- An interval routine may run in a window over midnight, such as from 22:00 to 06:00.
+- A routine run is told not to end on a question, as nobody answers one in its chat; one that runs only when
+  started is no longer told a time zone.
+- An approval card shows a long command whole, up to 6000 characters, and says in the card's language how much it
+  leaves out past that, also on Telegram, so a command is not approved for a part no one read.
+- An interval window over midnight can be set in the desktop app too.
+- A bot is told whether the person skipped a sign-in card, let it time out, or sent it empty, rather than the same
+  words for all three.
+
 ## 0.30.0 — 2026-12-12
 
 ### Fixed

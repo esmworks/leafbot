@@ -146,7 +146,7 @@
   "routine_window_days": "Ces jours-là",
   "routine_window_from": "De",
   "routine_window_hint": "Laissez les deux vides pour toute la journée. Une exécution en dehors attend la prochaine ouverture.",
-  "routine_window_order": "Indiquez un début et une fin, le début d'abord.",
+  "routine_window_order": "Indique une heure de début et une heure de fin différentes ; un début plus tardif passe minuit.",
   "routine_window_to": "À",
   "routine_with_before": "Ajouter le résultat de l’étape précédente"
 }

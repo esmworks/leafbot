@@ -238,8 +238,12 @@ async fn ask(app: &App, caller: &Caller, host: &str, account: Option<&str>) -> a
         password: Text::from(Key::VaultLoginCardPassword).render(locale),
         submit: Text::from(Key::VaultLoginCardSubmit).render(locale),
     };
-    let Some((username, password)) = cards::ask_login(app, caller, card, account).await? else {
-        return Ok(Err(format!("No login for {site} is kept in the person's vault and the person did not fill in the sign-in card; nothing was typed.")));
+    let none = format!("No login for {site} is kept in the person's vault");
+    let (username, password) = match cards::ask_login(app, caller, card, account).await? {
+        cards::Login::Filled(username, password) => (username, password),
+        cards::Login::Skipped => return Ok(Err(format!("{none} and the person skipped the sign-in card; nothing was typed. Do not ask again in this turn."))),
+        cards::Login::Expired => return Ok(Err(format!("{none} and no one answered the sign-in card in time; nothing was typed. The person may not be here now."))),
+        cards::Login::Empty => return Ok(Err(format!("{none} and the sign-in card came back without a name or a password; nothing was typed."))),
     };
     let new = NewVaultLogin { site, username, password: Some(password), ..Default::default() };
     match vault_logins::put(app, &caller.person, &new, false).await {

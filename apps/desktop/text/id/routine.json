@@ -144,7 +144,7 @@
   "routine_window_days": "Pada hari ini",
   "routine_window_from": "Dari",
   "routine_window_hint": "Biarkan keduanya kosong agar berjalan sepanjang hari. Jalankan yang jatuh di luar menunggu pembukaan berikutnya.",
-  "routine_window_order": "Isi waktu mulai dan selesai, mulai lebih dulu.",
+  "routine_window_order": "Isi jam mulai dan jam selesai yang berbeda; jam mulai yang lebih lambat melewati tengah malam.",
   "routine_window_to": "Sampai",
   "routine_with_before": "Tambahkan hasil langkah sebelumnya"
 }

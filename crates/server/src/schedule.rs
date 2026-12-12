@@ -48,7 +48,8 @@ pub fn check(s: &Schedule) -> Result<(), Text> {
             }
             match (from, to) {
                 (None, None) => Ok(()),
-                (Some(from), Some(to)) if parse_time(from)? < parse_time(to)? => Ok(()),
+                // A start later than the end is a window over midnight, as a night watch runs.
+                (Some(from), Some(to)) if parse_time(from)? != parse_time(to)? => Ok(()),
                 _ => Err(Key::TimeWindow.into()),
             }
         }
@@ -139,7 +140,8 @@ pub fn next_run(s: &Schedule, tz: &TimeZone, after: i64, last: Option<i64>) -> O
 }
 
 /// `at`, or the opening of the next window an interval may run in when `at` falls outside it: the next allowed day at
-/// `from` (at midnight without one). A week holds an allowed day, so a few steps always find one.
+/// `from` (at midnight without one). A week holds an allowed day, so a few steps always find one. A window whose
+/// start is later than its end runs over midnight, and its morning belongs to the day it opened.
 fn into_window(at: i64, tz: &TimeZone, days: Option<&[u8]>, from: Option<&str>, to: Option<&str>) -> Option<i64> {
     if days.is_none() && from.is_none() {
         return Some(at);
@@ -156,8 +158,14 @@ fn into_window(at: i64, tz: &TimeZone, days: Option<&[u8]>, from: Option<&str>, 
         let w = wall(t, tz)?;
         let minute = u16::try_from(w.hour()).ok()? * 60 + u16::try_from(w.minute()).ok()?;
         let weekday = u8::try_from(w.weekday().to_sunday_zero_offset()).ok()?;
-        let day_ok = days.is_none_or(|d| d.contains(&weekday));
-        if day_ok && (start..=end).contains(&minute) {
+        let allowed = |d: u8| days.is_none_or(|ds| ds.contains(&d));
+        let day_ok = allowed(weekday);
+        let inside = if start <= end {
+            day_ok && (start..=end).contains(&minute)
+        } else {
+            (day_ok && minute >= start) || (allowed((weekday + 6) % 7) && minute <= end)
+        };
+        if inside {
             return Some(t);
         }
         t = if day_ok && minute < start { opens(w.date())? } else { opens(w.date().tomorrow().ok()?)? };
@@ -232,7 +240,7 @@ fn first_of_next_month(d: Date) -> Date {
         .unwrap_or(d)
 }
 
-fn parse_time(t: &str) -> Result<(u8, u8), Text> {
+pub(crate) fn parse_time(t: &str) -> Result<(u8, u8), Text> {
     let bad = || Text::with(Key::NotTime, [("time", t.to_owned())]);
     let (h, m) = t.split_once(':').ok_or_else(bad)?;
     if h.len() != 2 || m.len() != 2 {
@@ -507,8 +515,14 @@ mod tests {
         let weekend = Schedule::Interval { minutes: 30, days: Some(vec![0, 6]), from: None, to: None };
         assert_eq!(next_run(&weekend, &ist, at(tz, "2027-01-29T23:50"), None), Some(at(tz, "2027-01-30T00:20")), "Friday night waits for Saturday");
         assert_eq!(next_run(&weekend, &ist, at(tz, "2027-01-29T10:00"), None), Some(at(tz, "2027-01-30T00:00")), "a weekday waits for midnight");
-        let backwards = Schedule::Interval { minutes: 30, days: None, from: Some("17:00".into()), to: Some("09:00".into()) };
-        assert!(check(&backwards).is_err());
+        // A start after the end is a night: 22:00 to 06:00, its morning part the night before's.
+        let night = Schedule::Interval { minutes: 60, days: Some(vec![5]), from: Some("22:00".into()), to: Some("06:00".into()) };
+        assert!(check(&night).is_ok());
+        assert_eq!(next_run(&night, &ist, at(tz, "2027-01-29T23:00"), Some(at(tz, "2027-01-29T23:00"))), Some(at(tz, "2027-01-30T00:00")), "Friday's night goes past midnight");
+        assert_eq!(next_run(&night, &ist, at(tz, "2027-01-30T06:00"), Some(at(tz, "2027-01-30T06:00"))), Some(at(tz, "2027-02-05T22:00")), "its morning ends at six, next Friday opens it");
+        assert_eq!(next_run(&night, &ist, at(tz, "2027-01-29T12:00"), None), Some(at(tz, "2027-01-29T22:00")), "midday waits for the evening");
+        let same = Schedule::Interval { minutes: 30, days: None, from: Some("09:00".into()), to: Some("09:00".into()) };
+        assert!(check(&same).is_err());
         assert!(check(&Schedule::Interval { minutes: 30, days: None, from: Some("09:00".into()), to: None }).is_err());
         assert!(check(&Schedule::Interval { minutes: 30, days: Some(vec![]), from: None, to: None }).is_err());
     }
