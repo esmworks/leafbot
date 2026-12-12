@@ -1382,6 +1382,7 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             }
             return Some(app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
                 tracing::error!(chat, "cannot save the end of a turn: {e:#}");
+                save_ends_later(app);
                 None
             }));
         }
@@ -1390,6 +1391,20 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
         tracing::error!(chat, "cannot save a turn event: {e:#}");
     }
     None
+}
+
+/// Tries again, for a while, to save the ends of turns the database refused (a full disk), so the chats stop showing
+/// them as running once it takes writes again; a restart closes what is still left.
+fn save_ends_later(app: &App) {
+    let Some(app) = app.runners.app() else { return };
+    tokio::spawn(async move {
+        for _ in 0..120 {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            if app.hub.save_unsaved_ends().await {
+                return;
+            }
+        }
+    });
 }
 
 /// A step of a bot nothing decides (full access, or a plan already approved) is written down as it starts; a bot that

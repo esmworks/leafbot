@@ -16,7 +16,7 @@ impl Hub {
     /// never counted. With [`Unheld::End`], each is ended as a restart ends it (a turn as interrupted, a card as expired).
     pub async fn unheld(&self, end: Unheld) -> anyhow::Result<(usize, usize)> {
         let mut inner = self.inner.lock().await;
-        let Inner { live, conn } = &mut *inner;
+        let Inner { live, conn, .. } = &mut *inner;
         let held = |chat: &str, turn: &str| live.get(chat).is_some_and(|l| l.turn == turn);
         let rows = sqlx::query("SELECT t.id, t.chat, t.parts, b.id, b.name FROM turns t JOIN bots b ON b.id = t.bot WHERE t.status = 'running'").fetch_all(&mut *conn).await?;
         let turns: Vec<_> = rows.iter().filter(|r| !held(r.get(1), r.get(0))).collect();
