@@ -3,7 +3,7 @@
   "services_embeddings": "Tìm theo ý nghĩa",
   "services_embeddings_hint": "Bot tìm ghi chú theo ý nghĩa của chúng, không chỉ theo từ ngữ: tìm “vợ” sẽ thấy ghi chú “Ayşe, vợ tôi”. bge-m3 của Ollama hoạt động qua endpoint riêng của bạn.",
   "services_embeddings_model": "Mô hình, ví dụ text-embedding-3-small hoặc bge-m3",
-  "services_intro": "Các mô hình mà công việc của bạn gọi ngoài mô hình riêng của bot. Mỗi mô hình đi qua một nhà cung cấp có khóa được lưu trong Nhà cung cấp, và mỗi cái là của riêng bạn: tắt cho đến khi bạn chọn, vì những gì nó đọc được gửi đến nhà cung cấp đó.",
+  "services_intro": "Các mô hình mà công việc của bạn gọi ngoài mô hình riêng của bot. Mỗi mô hình đi qua một nhà cung cấp có khóa đã lưu trong Nhà cung cấp, và chỉ của riêng bạn. Những mô hình đọc ghi chú hoặc giọng nói của bạn sẽ tắt cho đến khi bạn chọn, vì những gì chúng đọc được gửi đến nhà cung cấp đó; ảnh và video chỉ được tạo khi bot được yêu cầu, bằng nhà cung cấp bạn chọn hoặc nhà cung cấp đầu tiên có khóa.",
   "services_model": "Mô hình",
   "services_no_provider": "Hãy kết nối một nhà cung cấp trong Nhà cung cấp trước; khóa của nó cũng được dùng ở đây.",
   "services_not_kept": "Máy chủ không lưu cài đặt này; có thể nó cũ hơn ứng dụng. Hãy cập nhật máy chủ và thử lại.",
@@ -14,6 +14,15 @@
   "services_speech": "Chuyển văn bản thành giọng nói",
   "services_speech_hint": "Đọc to câu trả lời bằng giọng này thay vì giọng của máy tính. Với Google, hãy thêm https://texttospeech.googleapis.com/v1 làm endpoint riêng của bạn cùng khóa từ Google Cloud, rồi chọn mô hình chirp3-hd và một giọng như tr-TR-Chirp3-HD-Kore.",
   "services_speech_model": "Mô hình, ví dụ gpt-4o-mini-tts hoặc chirp3-hd",
+  "services_image": "Ảnh",
+  "services_image_hint": "Bot tạo ảnh khi được yêu cầu và hiển thị trong cuộc trò chuyện. Nếu chưa chọn, nhà cung cấp đầu tiên có khóa trong OpenAI, xAI và Google Gemini sẽ tạo bằng mô hình thường dùng. Mỗi ảnh được trả bằng khóa đó.",
+  "services_video": "Video",
+  "services_video_hint": "Bot tạo video ngắn khi được yêu cầu. Nếu chưa chọn, nhà cung cấp đầu tiên có khóa trong xAI và Google Gemini sẽ tạo. Gemini tự chọn độ dài và không tạo video vuông.",
+  "services_image_model": "Mô hình, vd. gpt-image-2 hoặc gemini-3.1-flash-image",
+  "services_video_model": "Mô hình, vd. grok-imagine-video-1.5 hoặc gemini-omni-1.1-flash",
+  "services_automatic": "Tự động",
+  "services_image_no_provider": "Thêm khóa OpenAI, xAI hoặc Google Gemini trong Nhà cung cấp; bot tạo ảnh bằng khóa đó.",
+  "services_video_no_provider": "Thêm khóa xAI hoặc Google Gemini trong Nhà cung cấp; bot tạo video bằng khóa đó.",
   "services_speech_sample": "Xin chào, đây là giọng đọc các câu trả lời.",
   "services_transcription": "Chuyển giọng nói thành văn bản",
   "services_transcription_hint": "Biến những gì bạn đọc cho máy ghi, cùng tin nhắn thoại từ Telegram và WhatsApp, thành văn bản mà bot đọc.",
@@ -24,5 +33,5 @@
   "services_voice_hint": "Tên giọng như nhà cung cấp viết; để trống là giọng riêng của nhà cung cấp.",
   "services_voice_placeholder": "ví dụ alloy hoặc tr-TR-Chirp3-HD-Kore",
   "settings_section_services": "Dịch vụ AI",
-  "settings_words_services": "nhúng embeddings tìm theo ý nghĩa giọng nói văn bản thành giọng nói phiên âm đọc chính tả giọng tts stt whisper đọc to meaning search speech text to speech transcription dictation voice read aloud"
+  "settings_words_services": "nhúng embeddings tìm theo ý nghĩa giọng nói văn bản thành giọng nói phiên âm đọc chính tả giọng tts stt whisper đọc to meaning search speech text to speech transcription dictation voice read aloud ảnh hình video tạo vẽ gemini imagen"
 }

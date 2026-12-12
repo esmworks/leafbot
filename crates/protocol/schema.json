@@ -5883,6 +5883,44 @@
       },
       "description": "`PATCH /api/voice`: only what is given changes."
     },
+    "MediaSettings": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string",
+          "description": "`provider/model` that makes pictures; empty is the first of OpenAI, xAI and Google Gemini with a key, each\nwith its usual model."
+        },
+        "video": {
+          "type": "string",
+          "description": "`provider/model` that makes videos; empty is the first of xAI and Google Gemini with a key.",
+          "default": ""
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "description": "`GET /api/media` and `PATCH /api/media`: which provider and model make the pictures and videos the person's bots\nmake, paid with the person's key for that provider."
+    },
+    "EditMediaSettings": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "video": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "description": "`PATCH /api/media`: only what is given changes."
+    },
     "Speak": {
       "type": "object",
       "properties": {

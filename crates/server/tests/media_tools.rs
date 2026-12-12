@@ -66,6 +66,23 @@ async fn clip() -> Vec<u8> {
     mp4
 }
 
+/// Gemini's own API: a picture as an inline part of `generateContent`'s answer, a video in the answer to an
+/// interaction. Its key comes in `x-goog-api-key`.
+async fn gemini_generate(State(fake): State<Shared>, headers: HeaderMap, axum::extract::Path(call): axum::extract::Path<String>, Json(body): Json<Value>) -> Json<Value> {
+    let goog = headers.get("x-goog-api-key").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    fake.lock().unwrap().asked.push((format!("{goog} {call}"), body));
+    use base64::Engine;
+    Json(json!({ "candidates": [{ "content": { "parts": [{ "text": "Here." }, { "inlineData": { "mimeType": "image/png", "data": base64::engine::general_purpose::STANDARD.encode(PNG) } }] } }] }))
+}
+
+async fn gemini_interaction(State(fake): State<Shared>, headers: HeaderMap, Json(body): Json<Value>) -> Json<Value> {
+    let goog = headers.get("x-goog-api-key").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    fake.lock().unwrap().asked.push((goog.to_owned(), body));
+    use base64::Engine;
+    let video = base64::engine::general_purpose::STANDARD.encode(clip().await);
+    Json(json!({ "steps": [{ "type": "model_output", "content": [{ "type": "video", "mime_type": "video/mp4", "data": video }] }], "status": "completed" }))
+}
+
 async fn fake_provider() -> (String, Shared) {
     let fake = Shared::default();
     let router = Router::new()
@@ -73,6 +90,8 @@ async fn fake_provider() -> (String, Shared) {
         .route("/v1/videos/generations", post(video_start))
         .route("/v1/videos/{id}", get(video_job))
         .route("/files/clip.mp4", get(clip))
+        .route("/v1/models/{call}", post(gemini_generate))
+        .route("/v1beta/interactions", post(gemini_interaction))
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -182,6 +201,52 @@ async fn a_video_is_made_as_a_job_with_an_xai_key_and_one_a_turn() {
 
     let (failed, said) = call(&s, &key, "video_create", json!({ "prompt": "again" })).await;
     assert!(failed && said.contains("already made 1"), "{said}");
+}
+
+#[tokio::test]
+async fn the_chosen_provider_and_model_make_them_and_gemini_is_asked_in_its_own_terms() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, chat, bot) = caller(&s).await;
+    let (base, fake) = fake_provider().await;
+    give_key(&s, "openai", &base).await;
+    let gemini = base.replace("/v1", "/v1beta/openai");
+    give_key(&s, "gemini", &gemini).await;
+
+    // A choice is a provider that makes it, and a model.
+    assert_eq!(patch(&s, json!({ "video": "openai/sora-2" })).await.0, 400, "OpenAI makes no videos here");
+    assert_eq!(patch(&s, json!({ "image": "deepseek/x" })).await.0, 400);
+    let (status, body) = patch(&s, json!({ "image": " gemini/gemini-3.1-flash-image ", "video": "gemini/gemini-omni-1.1-flash" })).await;
+    assert_eq!(status, 200, "{body}");
+    let saved: protocol::MediaSettings = serde_json::from_str(&body).unwrap();
+    assert_eq!((saved.image.as_str(), saved.video.as_str()), ("gemini/gemini-3.1-flash-image", "gemini/gemini-omni-1.1-flash"));
+
+    // OpenAI has a key and comes first, but the choice is Gemini.
+    let (failed, said) = call(&s, &key, "image_create", json!({ "prompt": "a green leaf", "shape": "portrait" })).await;
+    assert!(!failed && said.contains("gemini/gemini-3.1-flash-image"), "{said}");
+    {
+        let f = fake.lock().unwrap();
+        let (asked, body) = &f.asked[0];
+        assert_eq!(asked, "a-key gemini-3.1-flash-image:generateContent", "Gemini's own API with its own key header");
+        assert_eq!(body.pointer("/generationConfig/imageConfig/aspectRatio"), Some(&json!("2:3")));
+    }
+
+    // Only Gemini makes videos here, and it makes them in one request.
+    assert!(tool_names(&s, &key).await.contains(&"video_create".to_owned()));
+    let (failed, said) = call(&s, &key, "video_create", json!({ "prompt": "waves", "shape": "square" })).await;
+    assert!(!failed && said.contains("landscape") && said.contains("gemini/gemini-omni-1.1-flash"), "{said}");
+    assert_eq!(fake.lock().unwrap().asked[1].1.pointer("/response_format/aspect_ratio"), Some(&json!("16:9")));
+    let files = bot_files(&s, &chat, &bot).await;
+    assert_eq!(files.iter().map(|f| f["mime"].as_str().unwrap()).collect::<Vec<_>>(), ["image/png", "video/mp4"]);
+
+    // Cleared, the first provider with a key makes pictures again.
+    patch(&s, json!({ "image": "" })).await;
+    let (failed, said) = call(&s, &key, "image_create", json!({ "prompt": "again" })).await;
+    assert!(!failed && said.contains("openai/gpt-image-2"), "{said}");
+}
+
+async fn patch(s: &Server, body: Value) -> (u16, String) {
+    s.http("PATCH", "/api/media", Some(&body.to_string()), &[]).await
 }
 
 async fn upload(s: &Server, name: &str, mime: &str, body: &[u8]) -> protocol::FileInfo {

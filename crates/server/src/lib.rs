@@ -99,6 +99,7 @@ mod paid_media;
 mod made_files;
 mod image_create;
 mod video_create;
+mod media_settings;
 mod files_search;
 mod slides;
 pub mod plan;

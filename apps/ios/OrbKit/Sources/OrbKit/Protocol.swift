@@ -3944,6 +3944,32 @@ public struct EditVoiceSettings: Codable, Sendable, Equatable {
     }
 }
 
+/// `GET /api/media` and `PATCH /api/media`: which provider and model make the pictures and videos the person's bots
+/// make, paid with the person's key for that provider.
+public struct MediaSettings: Codable, Sendable, Equatable {
+    /// `provider/model` that makes pictures; empty is the first of OpenAI, xAI and Google Gemini with a key, each
+    /// with its usual model.
+    public var image: String
+    /// `provider/model` that makes videos; empty is the first of xAI and Google Gemini with a key.
+    public var video: String?
+
+    public init(image: String, video: String? = nil) {
+        self.image = image
+        self.video = video
+    }
+}
+
+/// `PATCH /api/media`: only what is given changes.
+public struct EditMediaSettings: Codable, Sendable, Equatable {
+    public var image: String?
+    public var video: String?
+
+    public init(image: String? = nil, video: String? = nil) {
+        self.image = image
+        self.video = video
+    }
+}
+
 /// `POST /api/speech`: words to read aloud with the person's text-to-speech model. The answer is the audio itself.
 public struct Speak: Codable, Sendable, Equatable {
     public var text: String

@@ -601,6 +601,8 @@
   "routine_trigger_whatsapp_chat": "चैट को देश कोड वाले नंबर के रूप में लिखें, या @g.us पर खत्म होने वाला ग्रुप का पता।",
   "voice_speech_model": "टेक्स्ट-से-आवाज़ मॉडल एक प्रोवाइडर और एक मॉडल होना चाहिए, जैसे openai/gpt-4o-mini-tts, ऐसे प्रोवाइडर का जो आवाज़ देता है।",
   "voice_speech_voice": "आवाज़ का नाम एक पंक्ति में अधिकतम 100 अक्षरों का होता है।",
+  "media_image_model": "चित्र मॉडल एक प्रदाता और मॉडल होना चाहिए, जैसे gemini/gemini-3.1-flash-image, OpenAI, xAI या Google Gemini से।",
+  "media_video_model": "वीडियो मॉडल एक प्रदाता और मॉडल होना चाहिए, जैसे gemini/gemini-omni-1.1-flash, xAI या Google Gemini से।",
   "speech_off": "पहले AI सेवाओं की सेटिंग में टेक्स्ट-से-आवाज़ मॉडल चुनें।",
   "speech_empty": "ज़ोर से पढ़ने के लिए कुछ नहीं है।",
   "speech_failed": "शब्द ज़ोर से पढ़े नहीं जा सके: {why}",
