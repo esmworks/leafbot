@@ -1,4 +1,6 @@
 {
+  "palette_messages_failed": "Pesan tidak dapat dicari.",
+  "palette_messages_retry": "Coba lagi",
   "palette_chat_of": "Obrolan {{bot}}",
   "palette_find_hint": "Temukan bot, rutin, atau obrolan berdasarkan nama, atau kata dalam pesan, atau ketik apa yang ingin dilakukan: bot baru, tema, pengaturan.",
   "palette_find_label": "Cari",

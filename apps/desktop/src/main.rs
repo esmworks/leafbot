@@ -114,6 +114,7 @@ mod doing;
 mod find;
 mod group;
 mod meetings;
+mod motion;
 mod models;
 mod panels;
 mod places;
@@ -184,11 +185,13 @@ enum Incoming {
     Update(Update),
     /// A line shown in the chat: why a command failed, or what a link the person asked about leads to.
     Failed(String),
+    /// A card's answer sent from the strip did not go.
+    AnswerFailed(String),
     /// A send failed; its pending copy goes away and it waits over the composer (`outbox`).
     /// `unreached`: the server never answered, so it may go again once connected.
     SendFailed { nonce: String, error: String, unreached: bool },
     /// The server took the message with this nonce.
-    Sent(String),
+    Sent(String, Box<protocol::ChatMessage>),
     /// The message the person is likely to send next in a chat (`next_message`).
     NextMessage { chat: String, text: String },
     /// An attached file went further on its way (`early_upload`).
@@ -327,6 +330,8 @@ struct Host {
     picked: usize,
     /// The server's answer to a search of the messages: what was looked for and what it found.
     message_hits: (String, Vec<protocol::MessageHit>),
+    /// The server could not search the messages for `message_hits`' words.
+    message_hits_failed: bool,
     /// `--finder`: press ⌘K once connected (headless checks).
     press_finder: bool,
     /// `--finder-text <words>`: what is written in it once open, and the capture waits for the messages found.
@@ -450,6 +455,9 @@ impl Host {
         // The language first: the notes below are written in it.
         text::choose(arg("--locale").as_deref().or(prefs::Prefs::load().language));
         let mut notes = vec![];
+        if let Some(why) = updates::failed_at_quit() {
+            notes.push(t!("updates_install_failed", why = why));
+        }
         let servers = servers::Servers::load();
         // A server given at start wins over the one remembered; the list still offers the others.
         let remembered = std::env::var_os("OPENRUSTBOT_URL").is_none().then(|| servers.opened()).flatten();
@@ -558,6 +566,7 @@ impl Host {
             finder: TextEdit::new(""),
             picked: 0,
             message_hits: (String::new(), Vec::new()),
+            message_hits_failed: false,
             press_finder: false,
             finder_text_once: None,
             screen: panels::Screen::Chat,
@@ -742,10 +751,10 @@ impl Host {
             let written = if self.edit.is_secure() { String::new() } else { self.edit.text.clone() };
             let files = std::mem::take(&mut self.files);
             let left = self.chat.replace(chat.to_owned());
-            let focused = self.edit.focused;
             let (words, files) = swap_draft(&mut self.drafts, left, chat, written, files);
             self.edit = TextEdit::new(&words);
-            self.edit.focused = focused;
+            // A chat opened is one to write in.
+            self.edit.focused = true;
             self.files = files;
         }
         if !self.track_entry() {
@@ -1156,9 +1165,13 @@ impl Host {
                     }
                 }
                 Incoming::Failed(e) => self.note_here(e),
+                Incoming::AnswerFailed(e) => {
+                    island::answer_failed();
+                    self.note_here(e);
+                }
                 Incoming::SendFailed { nonce, error, unreached } => self.send_failed(&nonce, &error, unreached),
                 Incoming::NextMessage { chat, text } => self.next = Some((chat, text)),
-                Incoming::Sent(nonce) => self.sent(&nonce),
+                Incoming::Sent(nonce, message) => self.sent(&nonce, *message),
                 Incoming::Uploading => self.rebuild(),
                 Incoming::Uploaded { key, name, result } => self.uploaded(key, &name, result),
             }
@@ -1246,7 +1259,7 @@ impl Host {
 
     fn answer_card(&self, card: String, values: Vec<protocol::CardValue>) {
         let api = self.api.clone();
-        self.spawn(async move { api.answer_card(&card, values).await.err().map(|e| Incoming::Failed(format!("{e:#}"))) });
+        self.spawn(async move { api.answer_card(&card, values).await.err().map(|e| Incoming::AnswerFailed(format!("{e:#}"))) });
     }
 
     /// Fetches a file sent in the chat and opens it with the app the computer opens such files with, or saves it
@@ -1798,7 +1811,7 @@ impl TimelineHost for Host {
         self.find.row_hits(row_key)
     }
     fn reduced_motion(&self) -> bool {
-        std::env::args().any(|a| a == "--reduced-motion")
+        motion::reduced()
     }
     fn timeline_busy(&self, t: &Transcript) -> bool {
         let quiet = matches!(t.messages.iter().rev().find(|m| !matches!(m, Message::Notice(_))), Some(Message::User { id, .. }) if self.actions.answered.contains(id));
@@ -2190,6 +2203,9 @@ pub(crate) fn local_data_dir() -> std::path::PathBuf {
     std::env::var_os("OPENRUSTBOT_DATA_DIR").map(std::path::PathBuf::from).unwrap_or_else(client::local::default_data_dir)
 }
 
+/// Whether the composer had the focus when the window last lost it.
+static COMPOSER_HAD_FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Local mode: joins the server on the data folder or starts one. A headless check only joins.
 fn local_server(data: &std::path::Path, notes: &mut Vec<String>) -> Endpoint {
     let headless = rune::is_headless();
@@ -2266,8 +2282,9 @@ fn tracing_note(msg: &str) {
 
 impl Host {
     /// Closes whatever box, menu or list is open over the page; false when none was.
-    fn close_front(&mut self) -> bool {
-        let open = self.asking.is_some()
+    /// Whether a dialog, menu or sheet is open in front of the page.
+    fn front_open(&self) -> bool {
+        self.asking.is_some()
             || self.space_pick.is_some()
             || self.menu.is_some()
             || self.shortcuts_open
@@ -2285,7 +2302,11 @@ impl Host {
             || self.routine_page.sheet.is_some()
             || self.routine_page.full
             || self.model_menu.is_some()
-            || self.plan_menu;
+            || self.plan_menu
+    }
+
+    fn close_front(&mut self) -> bool {
+        let open = self.front_open();
         self.asking = None;
         self.space_pick = None;
         self.model_menu = None;
@@ -2339,6 +2360,12 @@ fn on_key(s: &mut Host, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.screen == panels::Screen::Chat
         && (opencode_feature_find::shortcut(s, ev, tx) || opencode_feature_find::dismiss_key(s, ev, tx))
     {
+        return true;
+    }
+    // Return answers yes in a box that asks, as its yes button does.
+    if ev.key == Key::Enter && !ev.mods.cmd && !ev.mods.shift && matches!(s.asking, Some(ui::Ask::Yes { .. })) {
+        s.yes_given();
+        tx.instant();
         return true;
     }
     // Escape closes the box or list in front before it leaves the page behind it.
@@ -2716,6 +2743,15 @@ fn main() {
             s.window_focused = focused;
             if !focused {
                 shell::follow_pointer(None);
+                COMPOSER_HAD_FOCUS.store(s.edit.focused, std::sync::atomic::Ordering::Relaxed);
+            } else if COMPOSER_HAD_FOCUS.swap(false, std::sync::atomic::Ordering::Relaxed)
+                && s.screen == panels::Screen::Chat
+                && !s.edit.focused
+                && !s.front_open()
+            {
+                // Back in the window, the person writes on where they left off; a field they moved to keeps its focus.
+                s.edit.focused = true;
+                s.rebuild();
             }
         });
     // Started at sign-in, the app waits in the menu bar without its window, as it does after the window is closed.

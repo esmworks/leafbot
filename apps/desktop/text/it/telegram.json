@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "Disconnettere Telegram?",
   "telegram_connect": "Collega",
   "telegram_connected": "@{{name}} collegato",
   "telegram_disconnect": "Scollega",

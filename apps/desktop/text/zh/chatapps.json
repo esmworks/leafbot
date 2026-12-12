@@ -1,4 +1,6 @@
 {
+  "chatapps_disconnect_title": "断开 {{app}}？",
+  "chatapps_disconnect_words": "在重新连接之前，机器人将不再在 {{app}} 中回复。",
   "chatapps_code_expired": "配对码已过期，请获取新的配对码。",
   "chatapps_connect": "连接",
   "chatapps_connected": "已连接 {{name}}",

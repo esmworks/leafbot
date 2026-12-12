@@ -1,4 +1,6 @@
 {
+  "palette_messages_failed": "Không thể tìm trong tin nhắn.",
+  "palette_messages_retry": "Thử lại",
   "palette_chat_of": "Cuộc trò chuyện của {{bot}}",
   "palette_find_hint": "Tìm bot, quy trình hoặc cuộc trò chuyện theo tên, hoặc một từ trong tin nhắn, hoặc gõ việc cần làm: bot mới, giao diện, cài đặt.",
   "palette_find_label": "Tìm kiếm",

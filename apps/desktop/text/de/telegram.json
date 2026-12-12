@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "Telegram trennen?",
   "telegram_connect": "Verbinden",
   "telegram_connected": "@{{name}} verbunden",
   "telegram_disconnect": "Trennen",

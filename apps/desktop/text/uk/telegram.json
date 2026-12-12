@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "Від’єднати Telegram?",
   "telegram_connect": "Підключити",
   "telegram_connected": "@{{name}} підключено",
   "telegram_disconnect": "Відключити",

@@ -131,6 +131,13 @@ pub fn section(p: &Pal, f: &BotPanel, link: Option<&TelegramLink>) -> El {
     let renew = if link.paired.is_some() { t!("telegram_pair_other") } else { t!("telegram_new_link") };
     actions = actions
         .child(button(p, "telegram-pair", renew, Variant::Neutral, None, true).on_press(|s: &mut Host| s.pair_telegram()))
-        .child(button(p, "telegram-disconnect", t!("telegram_disconnect"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.disconnect_telegram()));
+        .child(button(p, "telegram-disconnect", t!("telegram_disconnect"), Variant::Neutral, None, true).on_press(|s: &mut Host| {
+            s.asking = Some(crate::ui::Ask::Yes {
+                title: t!("telegram_disconnect_title").into(),
+                words: t!("chatapps_disconnect_words", app = "Telegram"),
+                yes: t!("telegram_disconnect"),
+                then: crate::ui::YesFor::DisconnectTelegram,
+            });
+        }));
     c.child(actions)
 }

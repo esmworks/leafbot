@@ -1,4 +1,8 @@
 {
+  "settings_people_make_admin_title": "将 {{name}} 设为管理员？",
+  "settings_people_make_admin_words": "{{name}} 将可以管理此服务器的人员和设置。",
+  "settings_people_make_member_title": "将 {{name}} 设为成员？",
+  "settings_people_make_member_words": "{{name}} 将不再能管理此服务器的人员和设置。",
   "doctor_cards": "残留的等待问题",
   "doctor_cards_found": "{{count}} 个问题在运行中的回合之外等待",
   "doctor_cards_ok": "无",

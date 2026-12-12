@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "Ngắt kết nối Telegram?",
   "telegram_connect": "Kết nối",
   "telegram_connected": "Đã kết nối @{{name}}",
   "telegram_disconnect": "Ngắt kết nối",

@@ -29,6 +29,8 @@ const ROOM: (f32, f32) = (600.0, 760.0);
 const PEEK: f64 = 6.0;
 /// How long the shape says an answer went.
 const SENT: f64 = 1.4;
+/// How long the word that an answer did not go stays: longer, as it asks the person to act.
+const NOT_SENT: f64 = 4.0;
 /// The menu bar's height when the display says none (hidden, or an app in full screen).
 const BAR: f32 = 32.0;
 /// Taller than this, the menu bar is the one of a display with a camera notch: about 24 points without one, about 37
@@ -112,6 +114,8 @@ enum Mode {
     Workers,
     /// An answer went.
     Sent,
+    /// An answer did not go; the app's notice says why, and the card waits again.
+    NotSent,
 }
 
 /// What the strip asks of the app.
@@ -187,6 +191,18 @@ fn show(shown: bool) {
             h.release_keys();
             h.hide();
         }
+    });
+}
+
+/// Tells the strip that the answer it sent did not reach the server.
+pub fn answer_failed() {
+    with_handle(|h| {
+        h.update(|st: &mut Island, tx: &mut Tx| {
+            st.answer_failed();
+            st.settle();
+            tx.request_poll();
+            tx.instant();
+        })
     });
 }
 
@@ -367,7 +383,7 @@ impl Island {
 
     /// Hides the strip once it has nothing left to show.
     fn settle(&self) {
-        show(self.mode == Mode::Sent || !self.feed.cards.is_empty() || !self.feed.work.is_empty());
+        show(matches!(self.mode, Mode::Sent | Mode::NotSent) || !self.feed.cards.is_empty() || !self.feed.work.is_empty());
     }
 
     fn current(&self) -> Option<(usize, &Waiting)> {
@@ -459,6 +475,12 @@ impl Island {
         with_handle(|h| h.release_keys());
     }
 
+    /// The answer that was said to have gone did not: the strip says so for a moment instead.
+    fn answer_failed(&mut self) {
+        self.mode = Mode::NotSent;
+        self.arm = Some(NOT_SENT);
+    }
+
     fn open_in_app(&mut self, chat: String) {
         self.ask(Out::Open { chat });
         self.fold();
@@ -470,7 +492,7 @@ impl Island {
         if let Some(lasts) = self.arm.take() {
             self.until = now + lasts;
         }
-        if !matches!(self.mode, Mode::Peek | Mode::Sent) {
+        if !matches!(self.mode, Mode::Peek | Mode::Sent | Mode::NotSent) {
             return (false, None);
         }
         if now >= self.until {
@@ -527,6 +549,7 @@ fn view(st: &Island, _: &mut Cx<Island>) -> El {
     let at_work = f.cards.is_empty() && !f.work.is_empty();
     let body = match st.mode {
         Mode::Sent => Some(sent(f)),
+        Mode::NotSent => Some(not_sent(f)),
         _ if f.cards.is_empty() && f.work.is_empty() => None,
         Mode::Open => match st.current() {
             Some((at, card)) => Some(open(st, at, card)),
@@ -661,6 +684,18 @@ fn sent(f: &Feed) -> El {
         row().key("island-sent").w_full().h(h).px(14.0).center_y().child(check).child(spacer()).child(words)
     } else {
         row().key("island-sent").w_full().h(h).px(14.0).gap(6.0).center().child(check).child(words)
+    };
+    shape("island-shape", small_width(f, false), Some(h), small_radius(f)).child(content)
+}
+
+fn not_sent(f: &Feed) -> El {
+    let h = f.bar.max(BAR);
+    let mark = icon(&X, 14.0).color(shell::hex("#ef4444"));
+    let words = text(t!("island_not_sent")).font(style(12.0, 500.0)).color(white(0.9));
+    let content = if f.notch {
+        row().key("island-not-sent").w_full().h(h).px(14.0).center_y().child(mark).child(spacer()).child(words)
+    } else {
+        row().key("island-not-sent").w_full().h(h).px(14.0).gap(6.0).center().child(mark).child(words)
     };
     shape("island-shape", small_width(f, false), Some(h), small_radius(f)).child(content)
 }
@@ -965,5 +1000,16 @@ mod tests {
         st.open_card(Some("a".into()));
         st.take(fed(vec![asking("b", 2)]));
         assert_eq!((st.mode, st.open.as_deref()), (Mode::Open, Some("b")));
+    }
+
+    #[test]
+    fn an_answer_that_did_not_go_says_so_for_longer() {
+        let mut st = Island::new(None, 0);
+        st.answer_failed();
+        assert_eq!(st.mode, Mode::NotSent);
+        assert_eq!(st.tick(1.0), (false, Some(1.0 + NOT_SENT)));
+        assert_eq!(st.tick(1.0 + SENT), (false, Some(1.0 + NOT_SENT)), "still shown after the time a sent answer has");
+        assert_eq!(st.tick(1.0 + NOT_SENT), (true, None));
+        assert_eq!(st.mode, Mode::Compact);
     }
 }

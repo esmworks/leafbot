@@ -1,4 +1,8 @@
 {
+  "settings_people_make_admin_title": "{{name}} को एडमिन बनाएँ?",
+  "settings_people_make_admin_words": "{{name}} इस सर्वर के लोगों और सेटिंग्स को संभाल सकेंगे।",
+  "settings_people_make_member_title": "{{name}} को सदस्य बनाएँ?",
+  "settings_people_make_member_words": "{{name}} अब इस सर्वर के लोगों या सेटिंग्स को नहीं संभाल सकेंगे।",
   "doctor_cards": "इंतज़ार में रह गए सवाल",
   "doctor_cards_found": "{{count}} सवाल किसी चालू टर्न के बाहर इंतज़ार कर रहे हैं",
   "doctor_cards_ok": "कोई नहीं",

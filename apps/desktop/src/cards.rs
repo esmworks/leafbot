@@ -189,16 +189,32 @@ fn card(s: &Host, p: &Pal, card: &Card) -> El {
     body
 }
 
+/// Whether a bot wrote its question with Markdown (a list, bold words, code, a link): it is then drawn as Markdown,
+/// as its messages are; plain words keep the card's own type.
+fn marked(words: &str) -> bool {
+    words.contains("**") || words.contains('`') || words.contains("](") || words.lines().any(|l| {
+        let l = l.trim_start();
+        l.starts_with("- ") || l.starts_with("* ") || l.starts_with('#') || l.starts_with("> ") || l.split_once(". ").is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    })
+}
+
 /// One question: its words, what it adds, and its options as lettered rows; once answered, only what was chosen.
 fn question(s: &Host, p: &Pal, card: &Card, q: &CardQuestion, n: usize, color: Color, waiting: bool) -> El {
-    let mut out = col().key(format!("q-{n}")).w_full().gap(8.0).child(
+    let words = if marked(&q.question) {
+        session_view::style::markdown_tinted::<Host>(p, &q.question, 0.0, false, if waiting { p.text } else { p.muted }, session_view::genui::width(s))
+    } else {
         text(q.question.clone())
             .font(style(15.0, if waiting { 500.0 } else { 400.0 }))
             .color(if waiting { p.text } else { p.muted })
-            .wrap(),
-    );
+            .wrap()
+    };
+    let mut out = col().key(format!("q-{n}")).w_full().gap(8.0).child(words);
     if let Some(d) = &q.detail {
-        out = out.child(text(d.clone()).font(style(14.0, 400.0)).color(p.muted).wrap());
+        out = out.child(if marked(d) {
+            session_view::style::markdown_tinted::<Host>(p, d, 0.0, false, p.muted, session_view::genui::width(s))
+        } else {
+            text(d.clone()).font(style(14.0, 400.0)).color(p.muted).wrap()
+        });
     }
     let chosen: Vec<String> = given(card).into_iter().find(|v| v.id == q.id).map(|v| v.values).unwrap_or_default();
     let mut rows = col().key("options").w_full().gap(2.0);
@@ -817,6 +833,16 @@ pub fn file_size(size: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_question_written_in_markdown_is_drawn_as_markdown() {
+        assert!(super::marked("Which **one** do you want?"));
+        assert!(super::marked("Pick:\n- a\n- b"));
+        assert!(super::marked("1. First\n2. Second"));
+        assert!(super::marked("See [the plan](https://x.test)"));
+        assert!(!super::marked("Which day suits you, Monday or Tuesday?"));
+        assert!(!super::marked("Is 3.5 enough?"));
+    }
+
     use super::*;
 
     #[test]

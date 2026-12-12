@@ -68,15 +68,17 @@ impl Host {
                 }
             }
             match api.send_with_files(&chat, &nonce, &words, ids, reply_to).await {
-                Ok(_) => Some(Incoming::Sent(nonce)),
+                Ok(sent) => Some(Incoming::Sent(nonce, Box::new(sent.message))),
                 Err(e) => Some(Incoming::SendFailed { nonce, unreached: client::unreached(&e), error: format!("{e:#}") }),
             }
         });
     }
 
     /// The server took the message; the next one written offline in its chat goes after it.
-    pub(crate) fn sent(&mut self, nonce: &str) {
+    pub(crate) fn sent(&mut self, nonce: &str, message: protocol::ChatMessage) {
         self.outbox.retain(|u| u.nonce != nonce);
+        self.store.sent(message);
+        self.rebuild();
         self.send_written_offline();
     }
 

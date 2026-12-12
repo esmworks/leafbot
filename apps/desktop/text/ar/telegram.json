@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "هل تريد فصل Telegram؟",
   "telegram_connect": "اتصال",
   "telegram_connected": "تم الاتصال بـ @{{name}}",
   "telegram_disconnect": "قطع الاتصال",

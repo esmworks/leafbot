@@ -376,7 +376,22 @@ pub fn install_on_quit() {
     let Some((app, staged)) = STAGED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() else { return };
     if let Err(e) = install(&app, &staged, &work_dir()) {
         eprintln!("openrustbot-desktop: the update was not installed: {e}");
+        // No window is left to say it in: the next start does.
+        let _ = std::fs::write(failure_file(), e.to_string());
     }
+}
+
+/// Where an install tried as the app quit leaves why it failed.
+fn failure_file() -> PathBuf {
+    work_dir().with_file_name("last-install-failure")
+}
+
+/// Why the update tried as the app last quit was not installed, once.
+pub fn failed_at_quit() -> Option<String> {
+    let path = failure_file();
+    let why = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    Some(why.trim().to_owned()).filter(|w| !w.is_empty())
 }
 
 /// Stops the server this app started and waits for it, so the new app starts the new server instead of joining the

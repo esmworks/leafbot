@@ -60,11 +60,16 @@ pub fn role(s: &Host, p: &Pal, x: &PersonInfo) -> Option<El> {
     if !owner || !manageable(s, x) || x.linked != Some(true) || !matches!(x.role, Role::Admin | Role::Member) {
         return None;
     }
-    let (id, to, words) = match x.role {
-        Role::Admin => (x.id.clone(), Role::Member, t!("settings_people_make_member")),
-        _ => (x.id.clone(), Role::Admin, t!("settings_people_make_admin")),
+    let name = x.name.clone();
+    let (id, to, words, title, said) = match x.role {
+        Role::Admin => (x.id.clone(), Role::Member, t!("settings_people_make_member"), t!("settings_people_make_member_title", name = name.as_str()), t!("settings_people_make_member_words", name = name.as_str())),
+        _ => (x.id.clone(), Role::Admin, t!("settings_people_make_admin"), t!("settings_people_make_admin_title", name = name.as_str()), t!("settings_people_make_admin_words", name = name.as_str())),
     };
-    Some(button(p, &format!("person-role-{}", x.id), words, Variant::Ghost, None, true).on_press(move |s: &mut Host| s.set_person_role(id.clone(), to)))
+    let yes = words;
+    Some(button(p, &format!("person-role-{}", x.id), words, Variant::Ghost, None, true).on_press(move |s: &mut Host| {
+        // A role is easy to give by a slip of the mouse and opens the server's settings to someone: it is asked first.
+        s.asking = Some(crate::ui::Ask::Yes { title: title.clone(), words: said.clone(), yes, then: crate::ui::YesFor::SetPersonRole(id.clone(), to) });
+    }))
 }
 
 /// The control on the person's row.
@@ -158,7 +163,7 @@ impl Host {
         });
     }
 
-    fn set_person_role(&self, person: String, role: Role) {
+    pub(crate) fn set_person_role(&self, person: String, role: Role) {
         let api = self.api.clone();
         self.act(async move {
             api.set_person_role(&person, role).await?;
