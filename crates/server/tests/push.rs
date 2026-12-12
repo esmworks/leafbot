@@ -146,6 +146,21 @@ async fn answers_cards_and_failures_reach_the_phone_sealed_for_it_alone() {
     assert_eq!(opened["c"], chat.as_str());
     assert!(server::push::open(&[4u8; 32], reply.payload["sealed"].as_str().unwrap()).is_none());
 
+    // An answer to another bot's question is that bot's to tell, not the phone's; the person's own message in that chat
+    // still is.
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let asked = s.app.hub.create_bot(&row.owner, &protocol::CreateBot { name: "Bora".into(), ..Default::default() }, "script").await.unwrap().bot;
+    let mcp_key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    let before = alerts(&seen).len();
+    let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "bot_ask", "arguments": { "bot": "Bora", "message": "Kaç fatura var?" } } });
+    let (status, text) = s.http("POST", "/mcp", Some(&ask.to_string()), &[("Authorization", &format!("Bearer {mcp_key}"))]).await;
+    assert!(status == 200 && text.contains("You wrote"), "{text}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(alerts(&seen).len(), before, "no notice for a bot's question to another, nor for its answer");
+    let between = s.app.hub.exchange_chat(&row.owner, &asked, &row.bot).await.unwrap();
+    s.send(&between.id, "x-1", "and from me").await;
+    until("the notice of an answer to the person there", async || alerts(&seen).len() > before).await;
+
     // Failed work.
     s.send(&chat, "n-2", "please fail").await;
     until("the failure's notice", async || alerts(&seen).iter().any(|d| d.payload["kind"] == "error")).await;

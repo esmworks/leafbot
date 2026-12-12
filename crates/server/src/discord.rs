@@ -109,7 +109,7 @@ pub(crate) async fn history(app: &App, link: &crate::chatapp::Link, channel: &st
         .into_iter()
         .flatten()
         .filter_map(|m| {
-            let words = m.get("content").and_then(Value::as_str).filter(|w| !w.trim().is_empty())?;
+            let words = said(m, bot).filter(|w| !w.is_empty())?;
             let who = if m.pointer("/author/id").and_then(Value::as_str) == Some(bot) {
                 match m.get("id").and_then(Value::as_str) {
                     Some(id) => format!("the bot (message {id})"),
@@ -118,7 +118,7 @@ pub(crate) async fn history(app: &App, link: &crate::chatapp::Link, channel: &st
             } else {
                 m.pointer("/author/global_name").or_else(|| m.pointer("/author/username")).and_then(Value::as_str).unwrap_or("someone").to_owned()
             };
-            Some((who, plain_text(words, bot, &[])))
+            Some((who, words))
         })
         .collect();
     // Discord gives the newest first.
@@ -352,6 +352,8 @@ fn heard(d: &Value, bot: &str) -> Option<Heard> {
         return None;
     }
     let raw = d.get("content").and_then(Value::as_str).unwrap_or_default();
+    // A message forwarded from elsewhere carries its words and files in a copy, with no words of its own.
+    let forwarded = d.pointer("/message_snapshots/0/message");
     let mentions = d.get("mentions").and_then(Value::as_array).cloned().unwrap_or_default();
     let place = d.get("guild_id").and_then(Value::as_str).map(|_| {
         let called = mentions.iter().any(|m| m.get("id").and_then(Value::as_str) == Some(bot)) || raw.contains(&format!("<@{bot}>")) || raw.contains(&format!("<@!{bot}>"));
@@ -363,22 +365,27 @@ fn heard(d: &Value, bot: &str) -> Option<Heard> {
         };
         Place { root: root.unwrap_or_default().to_owned(), called, to_someone_else: false, name: None }
     });
-    let files = d.get("attachments").and_then(Value::as_array).map(|list| list.iter().filter_map(attachment).collect()).unwrap_or_default();
+    let mut files: Vec<Attachment> = d.get("attachments").and_then(Value::as_array).map(|list| list.iter().filter_map(attachment).collect()).unwrap_or_default();
+    files.extend(forwarded.and_then(|f| f.get("attachments")).and_then(Value::as_array).into_iter().flatten().filter_map(attachment));
+    let mut text = plain_text(raw, bot, &mentions);
+    if let Some(words) = forwarded.and_then(|f| f.get("content")).and_then(Value::as_str).map(|w| plain_text(w, bot, &[])).filter(|w| !w.is_empty()) {
+        text = if text.is_empty() { format!("(Forwarded) {words}") } else { format!("{text}\n\n(Forwarded) {words}") };
+    }
     Some(Heard {
         user: author_id.to_owned(),
         user_name: author.get("global_name").and_then(Value::as_str).or_else(|| author.get("username").and_then(Value::as_str)).map(str::to_owned),
         channel: d.get("channel_id").and_then(Value::as_str)?.to_owned(),
         id: d.get("id").and_then(Value::as_str)?.to_owned(),
-        text: plain_text(raw, bot, &mentions),
+        text,
         has_media: false,
         files,
         service_url: None,
         place,
         // A reply to another's message brings that message along; one to the bot's own is in the chat already.
         quoted: d.get("referenced_message").filter(|r| r.pointer("/author/id").and_then(Value::as_str) != Some(bot)).and_then(|r| {
-            let words = r.get("content").and_then(Value::as_str).filter(|w| !w.trim().is_empty())?;
+            let words = said(r, bot).filter(|w| !w.is_empty())?;
             let who = r.pointer("/author/global_name").or_else(|| r.pointer("/author/username")).and_then(Value::as_str).unwrap_or("someone");
-            Some((who.to_owned(), plain_text(words, bot, &[])))
+            Some((who.to_owned(), words))
         }),
     })
 }
@@ -400,6 +407,31 @@ fn attachment(a: &Value) -> Option<Attachment> {
 }
 
 /// A message's words without the bot's own mention, other people's mentions as their names.
+/// All a message others wrote says, read back later: its words, those of a message forwarded in it, the title and
+/// text of its embeds and the names of its files. A message of only a picture or a link card is not nothing.
+fn said(m: &Value, bot: &str) -> Option<String> {
+    let mut out: Vec<String> = vec![];
+    let words = |m: &Value| m.get("content").and_then(Value::as_str).map(|w| plain_text(w, bot, &[])).filter(|w| !w.is_empty());
+    let files = |m: &Value| -> Vec<String> {
+        m.get("attachments").and_then(Value::as_array).into_iter().flatten().filter_map(|a| a.get("filename").and_then(Value::as_str)).map(|n| format!("[file: {n}]")).collect()
+    };
+    out.extend(words(m));
+    if let Some(f) = m.pointer("/message_snapshots/0/message") {
+        out.extend(words(f).map(|w| format!("(Forwarded) {w}")));
+        out.extend(files(f));
+    }
+    for e in m.get("embeds").and_then(Value::as_array).into_iter().flatten() {
+        let part = |k: &str| e.get(k).and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty());
+        let shown: Vec<&str> = [part("title"), part("description")].into_iter().flatten().collect();
+        if !shown.is_empty() {
+            let shown: String = shown.join(": ").chars().take(300).collect();
+            out.push(format!("[embed: {shown}]"));
+        }
+    }
+    out.extend(files(m));
+    Some(out.join("\n"))
+}
+
 fn plain_text(raw: &str, bot: &str, mentions: &[Value]) -> String {
     let mut text = raw.replace(&format!("<@{bot}>"), "").replace(&format!("<@!{bot}>"), "");
     for m in mentions {
@@ -452,6 +484,15 @@ mod tests {
         let h = heard(&elsewhere, "1").unwrap();
         assert_eq!(h.place.unwrap().root, "23");
         assert_eq!(h.quoted, Some(("Bo".to_owned(), "ship it".to_owned())));
+        // A reply to a picture alone, or to a forwarded message, still brings what it answers.
+        let to_picture = json!({ "id": "24", "channel_id": "5", "content": "nice", "author": { "id": "7" },
+            "referenced_message": { "id": "18", "author": { "id": "8", "username": "bo" }, "content": "", "attachments": [{ "filename": "plan.png" }],
+                "embeds": [{ "title": "Plan", "description": "Q3 roadmap" }] } });
+        assert_eq!(heard(&to_picture, "1").unwrap().quoted, Some(("bo".to_owned(), "[embed: Plan: Q3 roadmap]\n[file: plan.png]".to_owned())));
+        let forward = json!({ "id": "25", "channel_id": "5", "content": "", "author": { "id": "7" }, "message_reference": { "type": 1 },
+            "message_snapshots": [{ "message": { "content": "the build is red", "attachments": [{ "filename": "log.txt", "url": "https://cdn.discordapp.com/log.txt" }] } }] });
+        let h = heard(&forward, "1").unwrap();
+        assert_eq!((h.text.as_str(), h.files.len()), ("(Forwarded) the build is red", 1));
     }
 
     #[test]

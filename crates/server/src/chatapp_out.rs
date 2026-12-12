@@ -172,20 +172,32 @@ async fn send_file(app: &App, route: &Route, name: &str, mime: &str, path: &std:
     }
 }
 
+/// The words of a finished bot message that go to a chat app: those after its last step. What it wrote before a step
+/// ("Let me check the calendar") was on the way to the answer, and in a chat app each would arrive as part of it. A
+/// message whose last part is a step keeps all its words, and so does one that wrote more than a short note before a
+/// step: that may be the answer, with only a closing line after a step that kept a note or handed over a file.
+pub(crate) fn answer_words(parts: &[Part]) -> String {
+    /// The longest note on the way, in characters; a paragraph break makes words more than a note too.
+    const NOTE_MAX: usize = 280;
+    fn text(p: &Part) -> Option<&str> {
+        match p {
+            Part::Text { text } => Some(text.as_str()),
+            _ => None,
+        }
+    }
+    let after = parts.iter().rposition(|p| matches!(p, Part::Tool { .. })).map_or(0, |i| i + 1);
+    let last: Vec<&str> = parts.iter().skip(after).filter_map(text).filter(|t| !t.trim().is_empty()).collect();
+    let answered_before = parts.iter().take(after).filter_map(text).map(str::trim).any(|t| t.chars().count() > NOTE_MAX || t.contains("\n\n"));
+    let words = if last.is_empty() || answered_before { parts.iter().filter_map(text).collect() } else { last };
+    words.join("\n\n").trim().to_owned()
+}
+
 /// A finished bot message of the route's chat, unless it went already; false when the platform did not take it.
 async fn deliver_answer(app: &App, route: &Route, m: &ChatMessage) -> bool {
     if m.created_at <= route.delivered_at {
         return true;
     }
-    let words: Vec<&str> = m
-        .parts
-        .iter()
-        .filter_map(|p| match p {
-            Part::Text { text } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    let mut text = words.join("\n\n").trim().to_owned();
+    let mut text = answer_words(&m.parts);
     let locale = route.locale(app);
     if m.status == MessageStatus::Failed {
         let why = Text::with(Key::ChatAppFailed, [("why", m.error.clone().unwrap_or_default())]).render(locale);
@@ -289,5 +301,22 @@ pub(crate) async fn catch_up(app: &App) {
         if let Some(route) = route_of(app, &chat).await {
             flush(app, route).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::answer_words;
+    use protocol::{Part, ToolStatus};
+
+    #[test]
+    fn a_chat_app_gets_the_words_after_the_last_step() {
+        let say = |t: &str| Part::Text { text: t.into() };
+        let step = || Part::Tool { id: "1".into(), name: "calendar".into(), status: ToolStatus::Completed, title: None };
+        assert_eq!(answer_words(&[say("Let me check."), step(), say("You are free at 3."), say("Shall I book it?")]), "You are free at 3.\n\nShall I book it?");
+        assert_eq!(answer_words(&[say("Before."), step(), say("  ")]), "Before.", "nothing after the step keeps all");
+        assert_eq!(answer_words(&[say("Just words.")]), "Just words.");
+        let answer = "Here is the plan.\n\n1. Book the room.\n2. Send the invite.";
+        assert_eq!(answer_words(&[say(answer), step(), say("Saved to your notes.")]), format!("{answer}\n\nSaved to your notes."), "an answer before a closing step is kept");
     }
 }

@@ -503,7 +503,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             driver.set_person(person);
             // The bot's folder as the person's turn finds it, so a rewind can put its files back.
             let looked = if person { crate::turn_files::before(&app, &chat).await } else { None };
-            match start(&app, &chat, &mut driver, &text).await {
+            match start(&app, &chat, &mut driver, &text, matches!(answering, Origin::Bot(_))).await {
                 Ok(()) => {
                     if let Some(looked) = looked
                         && let Some(turn) = app.hub.running_turn(&chat.id).await
@@ -1270,11 +1270,16 @@ pub(crate) async fn codezal_provider(app: &App, chat: &ChatRow, model: &str) -> 
 }
 
 /// Starts a turn. When the agent cannot start, the failure is saved as the turn's message and returned; when
-/// the turn cannot even be saved, it is only logged.
-pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str) -> Result<(), Option<protocol::ChatMessage>> {
-    if let Err(e) = app.hub.start_turn(chat).await {
-        tracing::error!(chat = chat.id, "cannot open a turn: {e:#}");
-        return Err(None);
+/// the turn cannot even be saved, it is only logged. A turn that answers another bot (`for_bot`) is kept from the
+/// phone before it can end.
+pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: &str, for_bot: bool) -> Result<(), Option<protocol::ChatMessage>> {
+    match app.hub.start_turn(chat).await {
+        Ok(turn) if for_bot => app.push.hush(&turn),
+        Ok(_) => {}
+        Err(e) => {
+            tracing::error!(chat = chat.id, "cannot open a turn: {e:#}");
+            return Err(None);
+        }
     }
     // A limit holds every turn back, whoever or whatever asked for it; one that runs already finishes. The text is
     // saved with the turn, so it is written once, in English, like the other reasons a turn fails.
