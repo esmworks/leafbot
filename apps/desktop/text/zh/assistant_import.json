@@ -1,0 +1,13 @@
+{
+  "assistant_import_title": "来自其他助手",
+  "assistant_import_hint": "此电脑上 Claude Code、Codex、Cursor 和 Gemini CLI 中设置的技能和 MCP 服务器。技能只带着它的 SKILL.md 加到你选的机器人；服务器会成为你的一个连接。",
+  "assistant_import_where": "此电脑上的 Claude Code、Codex、Cursor 和 Gemini CLI",
+  "assistant_import_look": "查看",
+  "assistant_import_none": "它们在这里都没有设置技能或 MCP 服务器。",
+  "assistant_import_from": "来自 {{from}}",
+  "assistant_import_skill_add": "添加到机器人",
+  "assistant_import_server_add": "添加为连接",
+  "assistant_import_local": "在此电脑上以命令运行，因此留在这里",
+  "assistant_import_hidden_key": "它的密钥在环境变量中；请在“连接”中手动添加",
+  "assistant_import_server_added": "已将 {{name}} 添加到你的连接。"
+}

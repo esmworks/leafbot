@@ -235,6 +235,8 @@ pub struct Settings {
     pub ask_key_name: TextEdit,
     /// The key just made, whose secret is shown this once.
     pub ask_key_made: Option<protocol::MadeAskKey>,
+    /// What the person's other assistants have set up on this computer; None until they look.
+    pub assistants: Option<crate::assistant_import::Found>,
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
@@ -461,6 +463,8 @@ pub enum Loaded {
     BotActions(String, protocol::BotActions, bool),
     MailRelay(protocol::MailRelay),
     AskKeys(Vec<protocol::AskKey>),
+    /// What the person's other assistants have set up on this computer.
+    Assistants(crate::assistant_import::Found),
     AskKeyMade(protocol::MadeAskKey, Vec<protocol::AskKey>),
     Doctor(Result<protocol::DoctorReport, String>),
     PersonRules(protocol::PersonRules),
@@ -732,6 +736,7 @@ impl Host {
             Loaded::BotActions(bot, page, older) => self.bot_actions_loaded(bot, page, older),
             Loaded::MailRelay(relay) => self.mail_relay_loaded(relay),
             Loaded::AskKeys(keys) => self.ask_keys_loaded(keys),
+            Loaded::Assistants(found) => self.assistants_found(found),
             Loaded::AskKeyMade(made, keys) => self.ask_key_made(made, keys),
             Loaded::PersonRules(r) => self.settings.person_rules = Some(r),
             Loaded::Doctor(report) => {

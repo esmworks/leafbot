@@ -1,0 +1,13 @@
+{
+  "assistant_import_title": "Z innych asystentów",
+  "assistant_import_hint": "Umiejętności i serwery MCP skonfigurowane w Claude Code, Codex, Cursor i Gemini CLI na tym komputerze. Umiejętność trafia do wybranego bota, tylko z plikiem SKILL.md; serwer staje się jednym z Twoich połączeń.",
+  "assistant_import_where": "Claude Code, Codex, Cursor i Gemini CLI na tym komputerze",
+  "assistant_import_look": "Sprawdź",
+  "assistant_import_none": "Żaden z nich nie ma tu umiejętności ani serwerów MCP.",
+  "assistant_import_from": "z {{from}}",
+  "assistant_import_skill_add": "Dodaj do bota",
+  "assistant_import_server_add": "Dodaj jako połączenie",
+  "assistant_import_local": "działa jako polecenie na tym komputerze, więc zostaje tutaj",
+  "assistant_import_hidden_key": "jego klucz jest w zmiennej środowiskowej; dodaj go ręcznie w Połączeniach",
+  "assistant_import_server_added": "{{name}} dodano do Twoich połączeń."
+}

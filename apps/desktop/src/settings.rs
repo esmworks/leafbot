@@ -240,7 +240,7 @@ fn page(s: &Host, p: &Pal, leading: f32) -> El {
         Tab::People => people(s, p),
         Tab::Usage => crate::usage::section(s, p),
         Tab::Connection => connection(s, p),
-        Tab::Import => crate::leafbot_import::view(s, p),
+        Tab::Import => crate::leafbot_import::view(s, p).into_iter().chain(std::iter::once(crate::assistant_import::card_of(s, p))).collect(),
         Tab::About => about(s, p),
     };
     col()

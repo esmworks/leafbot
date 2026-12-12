@@ -19,6 +19,8 @@ start.
   opening that route alone; the words and the answer are in the person's chat with the bot.
 - A bot can attach files from its folders to a Gmail mail or draft, and forward a message with its attachments;
   the card names the files with their sizes, and the message a forward carries.
+- Settings › Import lists the skills and MCP servers set up in Claude Code, Codex, Cursor and Gemini CLI on this
+  computer; a skill goes to the bot the person picks, a server reached over the network becomes their connection.
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
 - Every change to a note is kept for 90 days, by whom (the bot, the weekly review, the tidy, the person), and

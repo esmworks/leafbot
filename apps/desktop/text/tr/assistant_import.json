@@ -1,0 +1,13 @@
+{
+  "assistant_import_title": "Diğer asistanlardan",
+  "assistant_import_hint": "Bu bilgisayardaki Claude Code, Codex, Cursor ve Gemini CLI'da kurulu beceriler ve MCP sunucuları. Beceri, seçtiğiniz bota yalnızca SKILL.md'siyle gider; sunucu bağlantılarınızdan biri olur.",
+  "assistant_import_where": "Bu bilgisayardaki Claude Code, Codex, Cursor ve Gemini CLI",
+  "assistant_import_look": "Bak",
+  "assistant_import_none": "Hiçbirinde burada kurulu beceri ya da MCP sunucusu yok.",
+  "assistant_import_from": "{{from}} içinden",
+  "assistant_import_skill_add": "Bir bota ekle",
+  "assistant_import_server_add": "Bağlantı olarak ekle",
+  "assistant_import_local": "bu bilgisayarda bir komut olarak çalışıyor, bu yüzden burada kalıyor",
+  "assistant_import_hidden_key": "anahtarı bir ortam değişkeninde; Bağlantılar'dan elle ekleyin",
+  "assistant_import_server_added": "{{name}} bağlantılarınıza eklendi."
+}
