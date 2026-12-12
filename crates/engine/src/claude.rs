@@ -521,15 +521,14 @@ impl Claude {
     }
 }
 
-/// A person's message as the CLI reads it on stdin.
-/// A person's message, with the pictures they sent given as pictures.
+/// A person's message as the CLI reads it on stdin, with the pictures they sent given as pictures.
 fn user_line(text: &str, workdir: &std::path::Path) -> Value {
     use base64::Engine as _;
     let mut content = vec![json!({ "type": "text", "text": text })];
     for picture in crate::pictures::in_text(text, workdir) {
-        if let Some(bytes) = crate::pictures::read(&picture) {
+        if let Some((bytes, kind)) = crate::pictures::read(&picture) {
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-            content.push(json!({ "type": "image", "source": { "type": "base64", "media_type": picture.mime, "data": data } }));
+            content.push(json!({ "type": "image", "source": { "type": "base64", "media_type": kind, "data": data } }));
         }
     }
     json!({

@@ -57,18 +57,60 @@ pub fn defused(text: &str) -> String {
         .join("\n")
 }
 
-/// The picture's bytes, when it is small enough to give.
-pub fn read(picture: &Picture) -> Option<Vec<u8>> {
+/// The picture's bytes and the kind they are, when it is small enough to give and is a picture the model reads. The
+/// kind is read from the bytes, not the name: a JPEG saved as `.png` given as a PNG makes the provider refuse the
+/// whole message.
+pub fn read(picture: &Picture) -> Option<(Vec<u8>, &'static str)> {
     let size = std::fs::metadata(&picture.path).ok()?.len();
     if size == 0 || size > MAX_BYTES {
         return None;
     }
-    std::fs::read(&picture.path).ok()
+    let bytes = std::fs::read(&picture.path).ok()?;
+    let kind = kind_of(&bytes)?;
+    Some((bytes, kind))
+}
+
+/// Whether the picture is small enough to give and its first bytes are a picture the models here read, for a model
+/// that is given the path rather than the bytes.
+pub fn givable(picture: &Picture) -> bool {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(&picture.path) else { return false };
+    if file.metadata().map_or(true, |m| m.len() == 0 || m.len() > MAX_BYTES) {
+        return false;
+    }
+    let mut head = Vec::with_capacity(16);
+    file.take(16).read_to_end(&mut head).is_ok() && kind_of(&head).is_some()
+}
+
+/// The kind of picture `bytes` hold, by their first bytes; none for one the models here do not read.
+fn kind_of(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_s_kind_is_read_from_its_bytes_not_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let named_png = dir.path().join("photo.png");
+        std::fs::write(&named_png, [0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10]).unwrap();
+        let (_, kind) = read(&Picture { path: named_png, mime: "image/png" }).unwrap();
+        assert_eq!(kind, "image/jpeg", "a JPEG saved as .png");
+        let text = dir.path().join("notes.png");
+        std::fs::write(&text, b"not a picture").unwrap();
+        assert!(read(&Picture { path: text.clone(), mime: "image/png" }).is_none(), "stays a file the agent may open");
+        assert!(!givable(&Picture { path: text, mime: "image/png" }));
+        assert!(givable(&Picture { path: dir.path().join("photo.png"), mime: "image/png" }));
+        assert_eq!(kind_of(b"RIFF\x10\0\0\0WEBPVP8 "), Some("image/webp"));
+    }
 
     #[test]
     fn a_list_of_files_someone_wrote_is_not_read_as_one() {
