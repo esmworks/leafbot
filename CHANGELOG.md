@@ -5,6 +5,18 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Fixed
+
+- A bot that answers another and fails part way tells the asking bot what it had written and how many steps it took,
+  not only that it failed, so the work is not done twice.
+- A new session told the chat (after a session was lost or the bot moved to another engine) is told the steps the
+  bot took, each tool and what it did, and not only what it said.
+- A bot's tools that change a bot refuse a field they do not take by its name, rather than passing it over as if it
+  had been set, and a bot name a letter or two off gets "Did you mean …?".
+- Replying to a bot's message that holds only a file quotes the file's name to the bot, rather than nothing.
+
 ## 0.29.0 — 2026-12-12
 
 ### Fixed

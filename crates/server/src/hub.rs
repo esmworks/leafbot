@@ -1290,9 +1290,10 @@ impl Hub {
     /// The person's and the bots' words in `chat`, oldest first, the last `limit` of them: who wrote, and what. A
     /// chat started over gives only what came after its note; the server's own notes are no one's words.
     pub async fn handoff_lines(&self, chat: &str, limit: i64) -> anyhow::Result<Vec<(Who, String)>> {
-        let rows: Vec<(String, i64, Option<String>, String)> = sqlx::query_as(
-            "SELECT m.author_kind, COALESCE(m.author_id = c.bot, 0), b.name, m.text FROM (
-                SELECT author_kind, author_id, text, created_at, id FROM messages WHERE chat = ? AND text <> '' AND author_kind <> 'system'
+        let rows: Vec<(String, i64, Option<String>, String, String)> = sqlx::query_as(
+            "SELECT m.author_kind, COALESCE(m.author_id = c.bot, 0), b.name, m.text, m.parts FROM (
+                SELECT author_kind, author_id, text, parts, created_at, id FROM messages WHERE chat = ? AND author_kind <> 'system'
+                  AND (text <> '' OR (author_kind = 'bot' AND author_id = (SELECT bot FROM chats WHERE id = ?) AND parts LIKE '%\"kind\":\"tool\"%'))
                   AND rowid > COALESCE((SELECT m.rowid FROM chats c JOIN messages m ON m.id = c.fresh_from WHERE c.id = ?), 0)
                 ORDER BY created_at DESC, id DESC LIMIT ?
              ) m JOIN chats c ON c.id = ?
@@ -1301,17 +1302,26 @@ impl Hub {
         )
         .bind(chat)
         .bind(chat)
+        .bind(chat)
         .bind(limit)
         .bind(chat)
         .fetch_all(&self.read)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(kind, own, name, text)| {
+            .map(|(kind, own, name, text, parts)| {
                 let who = match kind.as_str() {
                     "bot" if own != 0 => Who::Me,
                     "bot" => Who::Bot(name.unwrap_or_default()),
                     _ => Who::Person,
+                };
+                // What the chat's own bot did is part of what it said: a new session would otherwise not know a file was
+                // changed. Said first, so a long answer cut short keeps it.
+                let steps = if who == Who::Me { crate::handoff_steps::told(&serde_json::from_str::<Vec<Part>>(&parts).unwrap_or_default()) } else { None };
+                let text = match steps {
+                    Some(steps) if text.trim().is_empty() => steps,
+                    Some(steps) => format!("{steps}\n{text}"),
+                    None => text,
                 };
                 (who, text)
             })
@@ -2392,3 +2402,4 @@ fn status_str(s: MessageStatus) -> &'static str {
         MessageStatus::Unknown => "unknown",
     }
 }
+

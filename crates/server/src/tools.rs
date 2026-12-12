@@ -696,12 +696,13 @@ async fn bots_list(app: &App, caller: &Caller) -> anyhow::Result<String> {
 async fn other_bot(app: &App, caller: &Caller, name: &str) -> anyhow::Result<protocol::Bot> {
     let name = name.trim();
     let bots = app.hub.bots(&caller.person).await?;
+    let near = crate::near_names::did_you_mean(name, bots.iter().filter(|b| b.id != caller.bot && b.archived != Some(true)).map(|b| b.name.as_str()));
     let found: Vec<protocol::Bot> = match bots.iter().find(|b| b.id == name) {
         Some(b) => vec![b.clone()],
         None => bots.into_iter().filter(|b| b.name.eq_ignore_ascii_case(name) || b.name.to_lowercase() == name.to_lowercase()).collect(),
     };
     match found.as_slice() {
-        [] => bail!("There is no bot {name}; bots_list shows them."),
+        [] => bail!("There is no bot {name};{near} bots_list shows them."),
         [b] if b.id == caller.bot => bail!("That is you."),
         [b] if b.archived == Some(true) => bail!("{} is archived and takes no messages.", b.name),
         [b] => Ok(b.clone()),
@@ -917,7 +918,7 @@ async fn task_bot(app: &App, caller: &Caller, name: &str) -> anyhow::Result<prot
         None => bots.iter().filter(|b| b.name.to_lowercase() == name.to_lowercase()).collect(),
     };
     match found.as_slice() {
-        [] => bail!("There is no bot {name} to give it to; bots_list shows them."),
+        [] => bail!("There is no bot {name} to give it to;{} bots_list shows them.", crate::near_names::did_you_mean(name, bots.iter().map(|b| b.name.as_str()))),
         [b] => Ok((*b).clone()),
         _ => bail!("Several bots are called {name}; give the id from bots_list."),
     }

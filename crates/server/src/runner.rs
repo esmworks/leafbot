@@ -1350,10 +1350,18 @@ pub fn answer_text(m: &protocol::ChatMessage) -> String {
         .collect::<Vec<_>>()
         .join("\n\n");
     let text = text.trim();
+    // What a failed turn wrote and did is kept: the asking bot should not do again what was done.
+    let steps = m.parts.iter().filter(|p| matches!(p, protocol::Part::Tool { .. })).count();
+    let after = match steps {
+        0 => String::new(),
+        1 => " after it took 1 step".into(),
+        n => format!(" after it took {n} steps"),
+    };
     match m.status {
         protocol::MessageStatus::Done if text.is_empty() => "(It answered without text.)".into(),
         protocol::MessageStatus::Done => text.into(),
-        protocol::MessageStatus::Failed => format!("(Its turn failed: {})", m.error.as_deref().unwrap_or("no reason given")),
+        protocol::MessageStatus::Failed if text.is_empty() => format!("(Its turn failed{after}: {})", m.error.as_deref().unwrap_or("no reason given")),
+        protocol::MessageStatus::Failed => format!("{text}\n\n(Its turn failed{after}: {})", m.error.as_deref().unwrap_or("no reason given")),
         _ if text.is_empty() => "(Its turn stopped before it answered.)".into(),
         _ => format!("{text}\n\n(Its turn stopped before it finished.)"),
     }
@@ -1496,6 +1504,24 @@ async fn note_free_step(app: &App, row: &ChatRow, step: &str, tool: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_answer_keeps_what_it_wrote_and_how_far_it_got() {
+        let message = |parts: serde_json::Value, status: &str| -> protocol::ChatMessage {
+            serde_json::from_value(serde_json::json!({
+                "id": "m", "chat": "c", "author": { "kind": "bot", "id": "b", "name": "B" }, "parts": parts,
+                "createdAt": 0, "status": status, "error": "the model is overloaded"
+            }))
+            .unwrap()
+        };
+        let tool = serde_json::json!({ "kind": "tool", "id": "t", "name": "Bash", "status": "completed" });
+        let text = serde_json::json!({ "kind": "text", "text": "Half the report is written." });
+        assert_eq!(answer_text(&message(serde_json::json!([]), "failed")), "(Its turn failed: the model is overloaded)");
+        assert_eq!(
+            answer_text(&message(serde_json::json!([text, tool, tool]), "failed")),
+            "Half the report is written.\n\n(Its turn failed after it took 2 steps: the model is overloaded)"
+        );
+    }
     use crate::tools::{SENDS_IN_ALL, SENDS_PER_TURN};
 
     #[test]
