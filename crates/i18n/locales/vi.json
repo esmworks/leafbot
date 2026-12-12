@@ -184,6 +184,7 @@
   "connection_url": "Địa chỉ máy chủ là một URL http hoặc https dài tối đa 500 ký tự.",
   "connection_unreachable": "Không dùng được địa chỉ đó: {why}",
   "connection_needs_token": "Hãy nhập token cho kết nối này.",
+  "connection_ca": "Chứng chỉ của tổ chức cấp phải là chứng chỉ PEM (-----BEGIN CERTIFICATE-----), tối đa 64 KB.",
   "connection_needs_client": "Dịch vụ này cần ứng dụng OAuth của riêng bạn: hãy nhập client id và secret của nó.",
   "connection_no_such_tool": "Kết nối này không có công cụ đó.",
   "connection_not_oauth": "Kết nối này không đăng nhập bằng OAuth.",

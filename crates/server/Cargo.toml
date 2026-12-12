@@ -70,6 +70,10 @@ leafbot-account = { path = "../../apps/account" }
 # The fake APNs in the notice tests speaks HTTP/2 without TLS, as the relay does to it.
 axum = { workspace = true, features = ["http2"] }
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8", "pem"] }
+# A server whose certificate a company's own authority signed, for the connections that trust one.
+rcgen = "0.14"
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
+hyper-util = { version = "0.1", features = ["server-auto", "service", "tokio"] }
 serde.workspace = true
 
 # Free space under the data folder, for the server's own check (`doctor.rs`).

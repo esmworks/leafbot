@@ -184,6 +184,7 @@
   "connection_url": "सर्वर का पता http या https URL होना चाहिए, अधिकतम 500 अक्षरों का।",
   "connection_unreachable": "यह पता इस्तेमाल नहीं किया जा सकता: {why}",
   "connection_needs_token": "इस कनेक्शन के लिए टोकन दें।",
+  "connection_ca": "प्राधिकरण प्रमाणपत्र PEM प्रमाणपत्र (-----BEGIN CERTIFICATE-----) होना चाहिए, अधिकतम 64 KB।",
   "connection_needs_client": "इस सेवा को आपका अपना OAuth ऐप चाहिए: उसका client id और secret दें।",
   "connection_no_such_tool": "कनेक्शन में ऐसा कोई टूल नहीं है।",
   "connection_not_oauth": "यह कनेक्शन OAuth से साइन इन नहीं करता।",

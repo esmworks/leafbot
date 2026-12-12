@@ -209,6 +209,7 @@
   "connection_url": "Sunucunun adresi en çok 500 karakterlik bir http ya da https adresidir.",
   "connection_unreachable": "Bu adres kullanılamaz: {why}",
   "connection_needs_token": "Bu bağlantının jetonunu gir.",
+  "connection_ca": "Yetkili sertifikası bir PEM sertifikası olmalı (-----BEGIN CERTIFICATE-----) ve en fazla 64 KB olmalı.",
   "connection_needs_client": "Bu servis senin kendi OAuth uygulamanı ister: istemci kimliğini ve sırrını gir.",
   "connection_no_such_tool": "Bağlantının böyle bir aracı yok.",
   "connection_not_oauth": "Bu bağlantı OAuth ile giriş yapmıyor.",

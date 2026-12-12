@@ -4406,6 +4406,9 @@ pub struct Connection {
     pub header_names: Vec<String>,
     #[serde(default)]
     pub own_client: bool,
+    /// The connection trusts an authority certificate of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_ca: bool,
     /// Unix milliseconds.
     pub created_at: i64,
 }
@@ -4487,6 +4490,10 @@ pub struct NewConnection {
     pub client_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<String>,
+    /// The certificate (PEM) of the authority that signed the server's own, for a server inside a company whose
+    /// certificate no public authority signed. Trusted for this connection only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_certificate: Option<String>,
 }
 
 /// `PATCH /api/connections/{id}`: only what is given changes.
@@ -4505,6 +4512,9 @@ pub struct EditConnection {
     /// A new token (for `token` auth).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// A new authority certificate (PEM) for this connection; empty takes it away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_certificate: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]

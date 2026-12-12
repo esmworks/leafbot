@@ -184,6 +184,7 @@
   "connection_url": "O endereço do servidor é uma URL http ou https de no máximo 500 caracteres.",
   "connection_unreachable": "Esse endereço não pode ser usado: {why}",
   "connection_needs_token": "Informe o token desta conexão.",
+  "connection_ca": "O certificado da autoridade tem de ser um certificado PEM (-----BEGIN CERTIFICATE-----), com 64 KB no máximo.",
   "connection_needs_client": "Este serviço precisa de um app OAuth seu: informe o id do cliente e o segredo.",
   "connection_no_such_tool": "A conexão não tem essa ferramenta.",
   "connection_not_oauth": "Esta conexão não faz login com OAuth.",

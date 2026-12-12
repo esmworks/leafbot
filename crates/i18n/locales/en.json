@@ -209,6 +209,7 @@
   "connection_url": "The server's address is an http or https URL of at most 500 characters.",
   "connection_unreachable": "That address cannot be used: {why}",
   "connection_needs_token": "Give the token for this connection.",
+  "connection_ca": "The authority certificate must be a PEM certificate (-----BEGIN CERTIFICATE-----), at most 64 KB.",
   "connection_needs_client": "This service needs your own OAuth app: give its client id and secret.",
   "connection_no_such_tool": "The connection has no such tool.",
   "connection_not_oauth": "This connection does not sign in with OAuth.",

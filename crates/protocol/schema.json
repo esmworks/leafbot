@@ -8110,6 +8110,10 @@
           "type": "boolean",
           "default": false
         },
+        "hasCa": {
+          "type": "boolean",
+          "description": "The connection trusts an authority certificate of its own."
+        },
         "createdAt": {
           "type": "integer",
           "format": "int64",
@@ -8361,6 +8365,13 @@
             "string",
             "null"
           ]
+        },
+        "caCertificate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The certificate (PEM) of the authority that signed the server's own, for a server inside a company whose\ncertificate no public authority signed. Trusted for this connection only."
         }
       },
       "description": "`POST /api/connections`: a connection to a server's address, or to a catalog entry."
@@ -8418,6 +8429,13 @@
             "null"
           ],
           "description": "A new token (for `token` auth)."
+        },
+        "caCertificate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A new authority certificate (PEM) for this connection; empty takes it away."
         }
       },
       "description": "`PATCH /api/connections/{id}`: only what is given changes."

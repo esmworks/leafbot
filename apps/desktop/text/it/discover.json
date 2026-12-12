@@ -168,5 +168,10 @@
   "discover_tools_after_sign_in": "Gli strumenti vengono elencati una volta collegata.",
   "discover_trust_note": "Gli strumenti di una connessione agiscono per conto dell’account con cui hai effettuato l’accesso. Quelli che cambiano qualcosa chiedono il tuo sì come stabiliscono le impostazioni di approvazione del bot.",
   "discover_waiting_sign_in": "In attesa che tu acceda nel browser.",
-  "discover_which_bot": "A quale bot darla?"
+  "discover_which_bot": "A quale bot darla?",
+  "discover_ca": "Certificato aziendale",
+  "discover_ca_hint": "Solo per un server interno il cui certificato non è firmato da un’autorità pubblica: scegli il certificato dell’autorità dell’azienda. È considerato affidabile solo per questa connessione.",
+  "discover_ca_pick": "Scegli certificato…",
+  "discover_ca_kind": "Certificato",
+  "discover_ca_not_pem": "Quel file non è un certificato PEM (-----BEGIN CERTIFICATE-----)."
 }

@@ -184,6 +184,7 @@
   "connection_url": "Die Adresse des Servers ist eine http- oder https-URL mit höchstens 500 Zeichen.",
   "connection_unreachable": "Diese Adresse kann nicht verwendet werden: {why}",
   "connection_needs_token": "Gib das Token für diese Verbindung an.",
+  "connection_ca": "Das Zertifikat der Zertifizierungsstelle muss ein PEM-Zertifikat sein (-----BEGIN CERTIFICATE-----), höchstens 64 KB.",
   "connection_needs_client": "Dieser Dienst braucht deine eigene OAuth-App: Gib ihre Client-ID und ihr Secret an.",
   "connection_no_such_tool": "Die Verbindung hat dieses Tool nicht.",
   "connection_not_oauth": "Diese Verbindung meldet sich nicht mit OAuth an.",

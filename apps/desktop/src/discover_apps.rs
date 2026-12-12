@@ -4,7 +4,7 @@
 
 use protocol::{CatalogConnection, Connection, ConnectionAuth, ConnectionStatus, Connections};
 use rune::tok::type_;
-use rune::{Color, El, TextEdit, TextStyle, col, el, icon, row, spacer, text};
+use rune::{Color, El, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
 use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
@@ -66,6 +66,9 @@ pub struct Apps {
     pub header_value: TextEdit,
     /// The request headers written so far for a server added by its address.
     pub headers: Vec<(String, String)>,
+    /// The certificate of the company authority that signed the server's, as its file's name and its text; for a
+    /// server inside a company that no public authority vouches for.
+    pub ca: Option<(String, String)>,
 }
 
 fn category_name(id: &str) -> &'static str {
@@ -567,12 +570,24 @@ fn custom(s: &Host, p: &Pal) -> Vec<El> {
             .child(el().key("header-new-value").w(0.0).grow(1.0).child(panels::field(p, "header-value", t!("discover_header_value"), &a.header_value, false, |s| &mut s.discover.apps.header_value))),
     );
     headers.push(row().key("header-add-row").child(button(p, "header-add", t!("discover_header_add"), Variant::Neutral, None, true).on_press(|s: &mut Host| s.add_header())));
+    let mut ca = vec![text(t!("discover_ca_hint")).font(type_::LABEL).color(p.muted).wrap()];
+    ca.push(match &a.ca {
+        Some((name, _)) => row()
+            .key("ca-chosen")
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(text(name.clone()).color(p.text).grow(1.0).min_w(0.0).truncate())
+            .child(button(p, "ca-remove", t!("discover_remove"), Variant::GhostMuted, None, true).on_press(|s: &mut Host| s.discover.apps.ca = None)),
+        None => row().key("ca-pick-row").child(button(p, "ca-pick", t!("discover_ca_pick"), Variant::Neutral, None, true).on_press_tx(|s: &mut Host, tx: &mut Tx| s.pick_authority(tx))),
+    });
     let busy = s.discover.busy.is_some();
     vec![
         back(p, "apps-back", t!("discover_back_to_apps"), Host::browse_apps),
         heading(p, t!("discover_custom_title"), t!("discover_custom_sub"), vec![]),
         block(p, "custom-server", t!("discover_custom_server"), form),
         block(p, "custom-headers", t!("discover_headers"), headers),
+        block(p, "custom-ca", t!("discover_ca"), ca),
         row()
             .key("custom-actions")
             .w_full()
@@ -745,6 +760,7 @@ impl Host {
         a.client_secret = TextEdit::new("").secure();
         a.header_value = TextEdit::new("").secure();
         a.headers.clear();
+        a.ca = None;
         a.own_app = false;
     }
 
@@ -800,6 +816,24 @@ impl Host {
         self.connect(e.id.clone(), new);
     }
 
+    /// Asks for the file of the company authority's certificate and keeps its text when it is one.
+    fn pick_authority(&mut self, tx: &mut Tx) {
+        let options = rune::FileDialogOptions::new().filter(t!("discover_ca_kind"), &["pem", "crt", "cer"]);
+        tx.open_file(options, |s: &mut Host, picked: rune::FileDialogResult, tx: &mut Tx| {
+            if let Ok(Some(path)) = picked {
+                match std::fs::read_to_string(&path) {
+                    Ok(pem) if pem.contains("-----BEGIN CERTIFICATE-----") && pem.len() <= 64 * 1024 => {
+                        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                        s.discover.apps.ca = Some((name, pem));
+                    }
+                    _ => s.say(t!("discover_ca_not_pem"), None),
+                }
+            }
+            s.rebuild();
+            tx.instant();
+        });
+    }
+
     fn connect_custom(&mut self) {
         self.add_header();
         let a = &self.discover.apps;
@@ -811,6 +845,7 @@ impl Host {
             headers: a.headers.iter().map(|(name, value)| protocol::RequestHeader { name: name.clone(), value: value.clone() }).collect(),
             client_id: opt(&a.client_id).filter(|_| a.auth == ConnectionAuth::Oauth && a.own_app),
             client_secret: opt(&a.client_secret).filter(|_| a.auth == ConnectionAuth::Oauth && a.own_app),
+            ca_certificate: a.ca.as_ref().map(|(_, pem)| pem.clone()),
             ..Default::default()
         };
         if new.url.is_none() {

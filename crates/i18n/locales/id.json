@@ -184,6 +184,7 @@
   "connection_url": "Alamat server berupa URL http atau https paling banyak 500 karakter.",
   "connection_unreachable": "Alamat itu tidak bisa dipakai: {why}",
   "connection_needs_token": "Berikan token untuk koneksi ini.",
+  "connection_ca": "Sertifikat otoritas harus berupa sertifikat PEM (-----BEGIN CERTIFICATE-----), paling besar 64 KB.",
   "connection_needs_client": "Layanan ini memerlukan aplikasi OAuth milik Anda sendiri: berikan client id dan secret-nya.",
   "connection_no_such_tool": "Koneksi ini tidak punya alat seperti itu.",
   "connection_not_oauth": "Koneksi ini tidak masuk dengan OAuth.",

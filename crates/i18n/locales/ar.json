@@ -184,6 +184,7 @@
   "connection_url": "عنوان الخادم رابط http أو https من 500 حرف على الأكثر.",
   "connection_unreachable": "لا يمكن استخدام هذا العنوان: {why}",
   "connection_needs_token": "أدخل الرمز لهذا الاتصال.",
+  "connection_ca": "يجب أن تكون شهادة الجهة شهادة PEM (-----BEGIN CERTIFICATE-----) بحجم 64 كيلوبايت على الأكثر.",
   "connection_needs_client": "تحتاج هذه الخدمة إلى تطبيق OAuth خاص بك: أدخل معرّف العميل (client id) والسر (secret).",
   "connection_no_such_tool": "ليست في الاتصال أداة كهذه.",
   "connection_not_oauth": "هذا الاتصال لا يسجّل الدخول عبر OAuth.",

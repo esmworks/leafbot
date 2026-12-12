@@ -184,6 +184,7 @@
   "connection_url": "服务器地址是一个 http 或 https URL，最多 500 个字符。",
   "connection_unreachable": "无法使用该地址：{why}",
   "connection_needs_token": "请提供此连接的令牌。",
+  "connection_ca": "证书颁发机构的证书必须是 PEM 证书（-----BEGIN CERTIFICATE-----），最大 64 KB。",
   "connection_needs_client": "此服务需要你自己的 OAuth 应用：请提供它的 client id 和 secret。",
   "connection_no_such_tool": "该连接没有这个工具。",
   "connection_not_oauth": "此连接不使用 OAuth 登录。",

@@ -5196,10 +5196,12 @@ public struct Connection: Codable, Sendable, Equatable {
     public var hasToken: Bool?
     public var headerNames: [String]?
     public var ownClient: Bool?
+    /// The connection trusts an authority certificate of its own.
+    public var hasCa: Bool?
     /// Unix milliseconds.
     public var createdAt: Int64
 
-    public init(id: String, slug: String, name: String, catalog: String? = nil, url: String, auth: ConnectionAuth, status: ConnectionStatus, error: String? = nil, tools: [ConnectionTool], allBots: Bool, bots: [String]? = nil, hasToken: Bool? = nil, headerNames: [String]? = nil, ownClient: Bool? = nil, createdAt: Int64) {
+    public init(id: String, slug: String, name: String, catalog: String? = nil, url: String, auth: ConnectionAuth, status: ConnectionStatus, error: String? = nil, tools: [ConnectionTool], allBots: Bool, bots: [String]? = nil, hasToken: Bool? = nil, headerNames: [String]? = nil, ownClient: Bool? = nil, hasCa: Bool? = nil, createdAt: Int64) {
         self.id = id
         self.slug = slug
         self.name = name
@@ -5214,6 +5216,7 @@ public struct Connection: Codable, Sendable, Equatable {
         self.hasToken = hasToken
         self.headerNames = headerNames
         self.ownClient = ownClient
+        self.hasCa = hasCa
         self.createdAt = createdAt
     }
 }
@@ -5366,8 +5369,11 @@ public struct NewConnection: Codable, Sendable, Equatable {
     /// An own OAuth app.
     public var clientId: String?
     public var clientSecret: String?
+    /// The certificate (PEM) of the authority that signed the server's own, for a server inside a company whose
+    /// certificate no public authority signed. Trusted for this connection only.
+    public var caCertificate: String?
 
-    public init(catalog: String? = nil, name: String? = nil, url: String? = nil, auth: ConnectionAuth? = nil, token: String? = nil, headers: [RequestHeader]? = nil, clientId: String? = nil, clientSecret: String? = nil) {
+    public init(catalog: String? = nil, name: String? = nil, url: String? = nil, auth: ConnectionAuth? = nil, token: String? = nil, headers: [RequestHeader]? = nil, clientId: String? = nil, clientSecret: String? = nil, caCertificate: String? = nil) {
         self.catalog = catalog
         self.name = name
         self.url = url
@@ -5376,6 +5382,7 @@ public struct NewConnection: Codable, Sendable, Equatable {
         self.headers = headers
         self.clientId = clientId
         self.clientSecret = clientSecret
+        self.caCertificate = caCertificate
     }
 }
 
@@ -5399,13 +5406,16 @@ public struct EditConnection: Codable, Sendable, Equatable {
     public var tools: [ToolSwitch]?
     /// A new token (for `token` auth).
     public var token: String?
+    /// A new authority certificate (PEM) for this connection; empty takes it away.
+    public var caCertificate: String?
 
-    public init(name: String? = nil, allBots: Bool? = nil, bots: [String]? = nil, tools: [ToolSwitch]? = nil, token: String? = nil) {
+    public init(name: String? = nil, allBots: Bool? = nil, bots: [String]? = nil, tools: [ToolSwitch]? = nil, token: String? = nil, caCertificate: String? = nil) {
         self.name = name
         self.allBots = allBots
         self.bots = bots
         self.tools = tools
         self.token = token
+        self.caCertificate = caCertificate
     }
 }
 

@@ -184,6 +184,7 @@
   "connection_url": "Адрес сервера — это URL http или https не длиннее 500 символов.",
   "connection_unreachable": "Этот адрес использовать нельзя: {why}",
   "connection_needs_token": "Укажите токен для этого подключения.",
+  "connection_ca": "Сертификат центра должен быть сертификатом PEM (-----BEGIN CERTIFICATE-----), не больше 64 КБ.",
   "connection_needs_client": "Этому сервису нужно ваше собственное приложение OAuth: укажите его client id и секрет.",
   "connection_no_such_tool": "В подключении нет такого инструмента.",
   "connection_not_oauth": "Это подключение не использует вход через OAuth.",

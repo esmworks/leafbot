@@ -184,6 +184,7 @@
   "connection_url": "Adres serwera to adres URL http lub https o długości do 500 znaków.",
   "connection_unreachable": "Tego adresu nie można użyć: {why}",
   "connection_needs_token": "Podaj token dla tego połączenia.",
+  "connection_ca": "Certyfikat urzędu musi być certyfikatem PEM (-----BEGIN CERTIFICATE-----), najwyżej 64 KB.",
   "connection_needs_client": "Ta usługa wymaga Twojej własnej aplikacji OAuth: podaj jej identyfikator klienta i sekret.",
   "connection_no_such_tool": "Połączenie nie ma takiego narzędzia.",
   "connection_not_oauth": "To połączenie nie loguje się przez OAuth.",
