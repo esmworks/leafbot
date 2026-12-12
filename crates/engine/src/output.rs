@@ -56,11 +56,36 @@ pub fn last_words(tail: &[String]) -> Option<String> {
     tail.iter().rev().map(|l| plain(l)).find(|l| says_something(l)).map(|l| short(&hide_secrets(&l)))
 }
 
-/// Why an agent that ended in the middle of a turn did, in words for the person.
-pub fn stopped_unexpectedly(tail: &[String]) -> String {
-    match last_words(tail) {
-        Some(last) => format!("The agent stopped unexpectedly: {last}"),
-        None => "The agent stopped unexpectedly.".into(),
+/// Why an agent that ended in the middle of a turn did, in words for the person: what the signal that ended it or
+/// a sandbox that could not start says, and its own last words.
+pub fn stopped_unexpectedly(tail: &[String], signal: Option<i32>) -> String {
+    let cause = match signal {
+        Some(9) => Some("it was killed, most often because the computer ran short of memory"),
+        Some(4) => Some("it used an instruction this processor does not have, so it may be built for another kind of computer"),
+        Some(11) => Some("it crashed"),
+        _ if tail.iter().any(|l| l.contains("bwrap:") && l.contains("namespace")) => Some("the sandbox it runs in could not start; it needs user namespaces, which this computer does not allow"),
+        _ => None,
+    };
+    match (cause, last_words(tail)) {
+        (Some(cause), Some(last)) => format!("The agent stopped unexpectedly: {cause}. It said: {last}"),
+        (Some(cause), None) => format!("The agent stopped unexpectedly: {cause}."),
+        (None, Some(last)) => format!("The agent stopped unexpectedly: {last}"),
+        (None, None) => "The agent stopped unexpectedly.".into(),
+    }
+}
+
+/// The signal that ended a process, where there are signals.
+pub fn signal_of(status: &std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        // A wrapper (the sandbox) that outlives its child reports the child's signal as 128 and the signal.
+        status.signal().or_else(|| status.code().filter(|c| matches!(c, 132 | 137 | 139)).map(|c| c - 128))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
     }
 }
 
@@ -212,7 +237,24 @@ mod tests {
         ]);
         assert_eq!(last_words(&tail).as_deref(), Some("Error: could not reach the API"));
         assert_eq!(last_words(&lines(&["INFO starting", "WARN slow"])), None);
-        assert_eq!(stopped_unexpectedly(&[]), "The agent stopped unexpectedly.");
+        assert_eq!(stopped_unexpectedly(&[], None), "The agent stopped unexpectedly.");
+    }
+
+    #[test]
+    fn the_signal_or_a_sandbox_that_ended_an_agent_is_said() {
+        let killed = stopped_unexpectedly(&lines(&["Error: something"]), Some(9));
+        assert!(killed.contains("ran short of memory") && killed.ends_with("It said: Error: something"), "{killed}");
+        assert!(stopped_unexpectedly(&[], Some(4)).contains("another kind of computer"));
+        let sandbox = stopped_unexpectedly(&lines(&["bwrap: No permissions to create a new namespace"]), None);
+        assert!(sandbox.contains("user namespaces"), "{sandbox}");
+        assert!(!stopped_unexpectedly(&lines(&["bwrap: execvp foo: No such file or directory"]), None).contains("namespaces"));
+        #[cfg(unix)]
+        {
+            let status = std::process::Command::new("sh").args(["-c", "kill -9 $$"]).status().unwrap();
+            assert_eq!(signal_of(&status), Some(9));
+            let wrapped = std::process::Command::new("sh").args(["-c", "exit 137"]).status().unwrap();
+            assert_eq!(signal_of(&wrapped), Some(9));
+        }
     }
 
     #[test]

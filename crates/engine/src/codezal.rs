@@ -407,9 +407,15 @@ impl Codezal {
             Phase::Ready { prompt: Some(want) } if want == id => {
                 self.phase = Phase::Ready { prompt: None };
                 self.deadline = None;
-                let end = acp::end_of(error, v.pointer("/result/stopReason").and_then(Value::as_str), self.stop_requested);
+                let reason = v.pointer("/result/stopReason").and_then(Value::as_str);
+                let end = acp::end_of(error, reason, self.stop_requested);
                 if let Some(usage) = self.usage(v.pointer("/result/usage").unwrap_or(&Value::Null)) {
                     self.queue.push_back(Event::Usage(usage));
+                }
+                if end == End::Done
+                    && let Some(notice) = acp::cut_short(reason)
+                {
+                    self.queue.push_back(Event::Notice(notice));
                 }
                 self.queue.push_back(Event::Ended(end));
             }

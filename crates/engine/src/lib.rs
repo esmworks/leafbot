@@ -21,6 +21,9 @@ pub mod seatbelt;
 pub mod sign_in;
 pub mod skill_loads;
 pub mod trouble;
+
+/// A turn that ended because the agent took as many steps as it may in one turn.
+pub const OUT_OF_STEPS: &str = "The agent took as many steps as it may in one turn. Send \"continue\" to let it go on.";
 pub mod walls;
 
 use std::path::PathBuf;
@@ -67,6 +70,9 @@ pub enum Notice {
     ToolsFailed(Vec<String>),
     /// The agent summed up the earlier conversation to make room, so details from long ago may be missed.
     Compacted,
+    /// The answer was cut short by the model's limit on one answer (`steps` false) or on a turn's steps (true); what
+    /// was written stays, and "continue" lets the agent go on.
+    CutShort { steps: bool },
 }
 
 /// What one turn used, per model, as the engine reports it.

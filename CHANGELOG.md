@@ -5,6 +5,31 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## 0.28.0 — 2026-12-12
+
+### Fixed
+
+- A turn a person started that the agent calls done, but in which it said and did nothing, now fails with "The agent
+  ended its turn without an answer" instead of showing an empty answer as if it were one; a routine's, a bot's or the
+  agent's own turn may still say nothing. A Claude turn the account's limit refused, which the CLI ends as a success
+  with nothing said and no step taken, fails as a limit, so a backup account or the fallback model takes it (taken
+  from reports of that shape, not seen here).
+- A turn cut short by the model's limit on one answer or on a turn's steps says so and that "continue" lets it go on:
+  an ACP agent's (`max_tokens`, `max_turn_requests`) keeps what it wrote and gets a line under it, and Claude's
+  `error_max_turns` failure is put in words instead of its code.
+- A failure that reads as a provider out of reach ("error sending request", connection refused, a name that does not
+  resolve) gets a plain sentence to check the network, a proxy or a firewall, and the fallback model is tried when one
+  is set. 502 and 504 from a provider count as a brief outage like 503, and a 410 or "no longer available" that names
+  a model as a model that is gone.
+- An agent that stops in the middle of a turn says why when its exit tells: killed (most often out of memory), an
+  instruction the processor lacks, a crash, or a sandbox that needs user namespaces.
+- An ACP agent's error shows the details it gives under `data` in any of the usual places (a plain string,
+  `message`, `detail`, `errorName`), and an agent that does not get ready in time says what it was doing.
+- A Codex turn that keeps summing up its conversation without writing or taking a step is ended after three times,
+  rather than looping until the turn's time runs out (not tried against Codex itself).
+- Telegram and the other outgoing requests say what kept a connection from being made (a name not found, an untrusted
+  certificate, a refused connection, no route) instead of "error sending request" or "it cannot be reached".
+
 ## 0.27.0 — 2026-12-12
 
 ### Fixed

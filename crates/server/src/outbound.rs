@@ -91,22 +91,45 @@ impl Outbound {
     }
 }
 
-/// Why a request failed, without its address.
+/// Why a request failed, without its address: for a connection that could not be made, what stood in its way.
 pub fn why(e: reqwest::Error) -> String {
     let e = e.without_url();
-    if e.is_timeout() {
-        return "it did not answer in time".into();
-    }
-    if e.is_connect() {
-        return "it cannot be reached".into();
-    }
     let mut text = e.to_string();
     let mut source = std::error::Error::source(&e);
     while let Some(s) = source {
         text = format!("{text}: {s}");
         source = s.source();
     }
+    if e.is_timeout() {
+        return "it did not answer in time".into();
+    }
+    if e.is_connect() {
+        return connect_cause(&text).unwrap_or("it cannot be reached").into();
+    }
     text
+}
+
+/// What kept a connection from being made, read from the words of its error and their causes.
+fn connect_cause(chain: &str) -> Option<&'static str> {
+    let lower = chain.to_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| lower.contains(n));
+    Some(if has(&["no public address"]) {
+        "the name resolves to no public address; only the server's owner may reach private ones"
+    } else if has(&["dns error", "failed to lookup address", "nodename nor servname", "name or service not known", "no such host"]) {
+        "its name could not be looked up; check the address and this computer's network"
+    } else if has(&["certificate", "unknown issuer", "handshake", "tls", "ssl"]) {
+        "a secure connection to it could not be set up; its certificate may not be trusted on this computer, or a proxy looks inside secure connections"
+    } else if has(&["proxy"]) {
+        "the proxy in between refused the connection"
+    } else if has(&["connection refused"]) {
+        "it refused the connection; nothing answers at that address"
+    } else if has(&["network is unreachable", "no route to host", "host is down"]) {
+        "this computer has no network route to it"
+    } else if has(&["timed out"]) {
+        "it did not answer in time"
+    } else {
+        return None;
+    })
 }
 
 /// Resolves names to public addresses only.
@@ -169,6 +192,18 @@ pub fn is_public(ip: IpAddr) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn what_kept_a_connection_from_being_made_is_said() {
+        let cause = |chain: &str| connect_cause(chain);
+        assert!(cause("error sending request: client error (Connect): dns error: failed to lookup address information: nodename nor servname provided").unwrap().contains("name could not be looked up"));
+        assert!(cause("error sending request: client error (Connect): invalid peer certificate: UnknownIssuer").unwrap().contains("certificate"));
+        assert!(cause("error sending request: client error (Connect): tcp connect error: Connection refused (os error 61)").unwrap().contains("refused the connection"));
+        assert!(cause("error sending request: client error (Connect): Network is unreachable (os error 51)").unwrap().contains("no network route"));
+        assert_eq!(cause("error sending request: client error (Connect)"), None);
+        assert!(cause("error sending request: dns error: the name resolves to no public address; only the server's owner may reach private ones").unwrap().starts_with("the name resolves to no public address"));
+    }
+
     use super::*;
 
     #[test]

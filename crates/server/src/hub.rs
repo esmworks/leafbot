@@ -1725,6 +1725,19 @@ impl Hub {
         })
     }
 
+    /// Whether the chat's running turn has shown nothing the person reads as an answer: no words, step, file, card or
+    /// reply buttons, only thoughts if anything.
+    pub async fn live_said_nothing(&self, chat: &str) -> bool {
+        let inner = self.inner.lock().await;
+        inner.live.get(chat).is_some_and(|l| {
+            l.parts.iter().all(|p| match p {
+                Part::Text { text } => text.trim().is_empty(),
+                Part::Thought { .. } => true,
+                _ => false,
+            })
+        })
+    }
+
     pub async fn end_turn(&self, chat: &str, end: &End) -> anyhow::Result<Option<ChatMessage>> {
         let mut inner = self.inner.lock().await;
         let Some(live) = inner.live.remove(chat) else { return Ok(None) };
