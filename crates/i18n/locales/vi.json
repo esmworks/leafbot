@@ -1,4 +1,7 @@
 {
+  "ask_key_name_needed": "Đặt tên cho khóa: tập lệnh hoặc máy sẽ dùng nó.",
+  "ask_keys_too_many": "Mỗi người có tối đa {max} khóa hỏi; hãy xóa bớt một khóa trước.",
+  "ask_text_needed": "Hãy nhập nội dung cần hỏi, tối đa {max} ký tự.",
   "database_owner_only": "Chỉ chủ sở hữu mới thay đổi cách lưu cơ sở dữ liệu.",
   "account_service_address": "Dịch vụ tài khoản là một địa chỉ http hoặc https.",
   "account_service_answer": "Không đọc được phản hồi của dịch vụ tài khoản: {why}",
@@ -42,6 +45,7 @@
   "month_day_range": "Ngày trong tháng từ 1 đến 31.",
   "no_longer_shared": "Bot này không còn được chia sẻ với bạn.",
   "no_public_address": "Điện thoại chưa thể kết nối tới máy chủ này: hãy khởi động nó với --public-url, hoặc --allow-host kèm địa chỉ của nó trong mạng.",
+  "no_such_ask_key": "Không có khóa hỏi này.",
   "no_such_bot": "Không có bot này.",
   "no_such_card": "Không có thẻ này.",
   "no_such_chat": "Không có cuộc trò chuyện này.",

@@ -1,0 +1,210 @@
+//! Asking a bot from a script or another program: `POST /api/ask/{bot}` with `{ "text": ... }` gives the bot's answer
+//! once its turn has ended, or, when that takes longer than the wait, where the answer will be. The words go to the
+//! person's main chat with the bot, so the person sees in the app what was asked and answered, and the bot works as it
+//! does there: its approvals, limits and pause hold.
+//!
+//! A script is let in with an ask key the person made for it (`/api/ask-keys`), or with what the apps use. An ask key
+//! stands for its person on this route alone: it reads no chat, changes no setting and opens no socket, so a key left
+//! in a script lets someone ask the person's bots and no more. Only a key's hash is kept; the key is shown once, when
+//! it is made, and deleting it shuts it out at once.
+
+use crate::App;
+use crate::api::{Failure, bad};
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use i18n::Key;
+use protocol::{Ask, AskKey, Asked, Author, ErrorCode, MadeAskKey, MessageStatus, NewAskKey, Person};
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+use std::sync::Arc;
+use std::time::Duration;
+
+type AppState = Arc<App>;
+
+/// What a key's id starts with, so a key is told from a device's session at a glance.
+const ID_PREFIX: &str = "ak";
+/// Keys one person may have, and the longest name.
+const KEYS_MAX: i64 = 20;
+const NAME_MAX: usize = 80;
+/// The wait for an answer when none is asked, and the longest.
+const WAIT: u32 = 120;
+const WAIT_MAX: u32 = 600;
+/// How often a wait looks whether the turn has ended.
+const LOOK_EVERY: Duration = Duration::from_millis(300);
+/// The longest words one ask takes, as a message in the apps.
+const TEXT_MAX: usize = 20_000;
+/// A key's last use is written at most this often.
+const USED_EVERY_MS: i64 = 60_000;
+
+/// The routes for the person's own keys, behind the apps' own access.
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new().route("/api/ask-keys", get(list).post(make)).route("/api/ask-keys/{id}", axum::routing::delete(remove))
+}
+
+/// The ask route, outside the apps' access check: it reads the key itself.
+pub(crate) fn ask_route() -> Router<AppState> {
+    Router::new().route("/api/ask/{bot}", post(ask))
+}
+
+fn hash(secret: &str) -> String {
+    Sha256::digest(secret.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+async fn list(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>) -> Result<Json<Vec<AskKey>>, Failure> {
+    let rows = sqlx::query("SELECT id, name, created_at, last_used_at FROM ask_keys WHERE person = ? ORDER BY created_at, rowid")
+        .bind(&me.id)
+        .fetch_all(&app.hub.read)
+        .await
+        .map_err(anyhow::Error::from)?;
+    Ok(Json(rows.iter().map(|r| AskKey { id: r.get(0), name: r.get(1), created_at: r.get(2), last_used_at: r.get(3) }).collect()))
+}
+
+async fn make(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Json(body): Json<NewAskKey>) -> Result<Json<MadeAskKey>, Failure> {
+    let name: String = body.name.trim().chars().take(NAME_MAX).collect();
+    if name.is_empty() {
+        return Err(bad(Key::AskKeyNameNeeded));
+    }
+    let held: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ask_keys WHERE person = ?").bind(&me.id).fetch_one(&app.hub.read).await.map_err(anyhow::Error::from)?;
+    if held >= KEYS_MAX {
+        return Err(bad(i18n::Text::with(Key::AskKeysTooMany, [("max", KEYS_MAX.to_string())])));
+    }
+    let id = format!("{ID_PREFIX}{}", crate::new_id());
+    let secret: String = {
+        use base64::Engine;
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>())
+    };
+    let now = crate::now_ms();
+    sqlx::query("INSERT INTO ask_keys (id, person, name, secret_hash, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(&id)
+        .bind(&me.id)
+        .bind(&name)
+        .bind(hash(&secret))
+        .bind(now)
+        .execute(&mut *app.hub.writer().await)
+        .await
+        .map_err(anyhow::Error::from)?;
+    Ok(Json(MadeAskKey { secret: format!("{id}.{secret}"), key: AskKey { id, name, created_at: now, last_used_at: None } }))
+}
+
+async fn remove(State(app): State<AppState>, axum::Extension(me): axum::Extension<Person>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    let gone = sqlx::query("DELETE FROM ask_keys WHERE id = ? AND person = ?")
+        .bind(&id)
+        .bind(&me.id)
+        .execute(&mut *app.hub.writer().await)
+        .await
+        .map_err(anyhow::Error::from)?;
+    if gone.rows_affected() == 0 {
+        return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchAskKey.into()));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The person an ask key `<id>.<secret>` stands for, while they are still on the server.
+async fn by_key(app: &App, given: &str) -> anyhow::Result<Option<Person>> {
+    let Some((id, secret)) = given.split_once('.') else { return Ok(None) };
+    if !id.starts_with(ID_PREFIX) {
+        return Ok(None);
+    }
+    let row = sqlx::query(
+        "SELECT k.secret_hash, k.last_used_at, p.id, p.name FROM ask_keys k JOIN people p ON p.id = k.person WHERE k.id = ? AND p.removed_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(&app.hub.read)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    if !crate::api::same(hash(secret).as_bytes(), row.get::<&str, _>(0).as_bytes()) {
+        return Ok(None);
+    }
+    let now = crate::now_ms();
+    if row.get::<Option<i64>, _>(1).is_none_or(|at| now - at > USED_EVERY_MS) {
+        sqlx::query("UPDATE ask_keys SET last_used_at = ? WHERE id = ?").bind(now).bind(id).execute(&mut *app.hub.writer().await).await?;
+    }
+    Ok(Some(Person { id: row.get(2), name: row.get(3) }))
+}
+
+/// Who asks: an ask key's person, or whoever the apps' access key or a device's session is.
+async fn asker(app: &App, headers: &HeaderMap) -> Result<Person, Failure> {
+    let refused = || Failure(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, Key::KeyNeeded.into());
+    let given = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).ok_or_else(refused)?;
+    if crate::api::same(given.as_bytes(), app.access_key.as_bytes()) {
+        return Ok(crate::access::owner(app).await?.person);
+    }
+    if let Some(person) = by_key(app, given).await? {
+        return Ok(person);
+    }
+    match crate::access::by_token(app, given).await? {
+        Some(caller) => Ok(caller.person),
+        None => Err(refused()),
+    }
+}
+
+async fn ask(State(app): State<AppState>, Path(bot): Path<String>, headers: HeaderMap, body: Result<Json<Ask>, axum::extract::rejection::JsonRejection>) -> Result<Json<Asked>, Failure> {
+    let me = asker(&app, &headers).await?;
+    let Json(body) = body.map_err(|e| Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, i18n::Text::Raw(e.body_text())))?;
+    let text = body.text.trim();
+    if text.is_empty() || text.chars().count() > TEXT_MAX {
+        return Err(bad(i18n::Text::with(Key::AskTextNeeded, [("max", TEXT_MAX.to_string())])));
+    }
+    if app.hub.use_of(&me.id, &bot).is_none() {
+        return Err(Failure(StatusCode::NOT_FOUND, ErrorCode::NotFound, Key::NoSuchBot.into()));
+    }
+    let chat = match app.hub.main_chat(&me.id, &bot).await? {
+        Some(id) => id,
+        None => {
+            let name = app.hub.bot(&bot).await?.map(|(_, b)| b.name).unwrap_or_default();
+            app.hub.create_chat(&me.id, &bot, &name).await?.id
+        }
+    };
+    let chat = crate::api::visible_chat(&app, &me, &chat).await?;
+    // A turn already going answers what came before; the answer looked for is from a turn after it.
+    let before = app.hub.running_turn(&chat.id).await;
+    let nonce = match body.nonce.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) if n.len() <= 100 => format!("ask:{n}"),
+        Some(_) => return Err(Failure(StatusCode::BAD_REQUEST, ErrorCode::BadRequest, i18n::Text::Raw("A nonce is 100 characters at most.".into()))),
+        None => format!("ask:{}", crate::new_id()),
+    };
+    let sent = crate::api::deliver(&app, &me, &chat, &nonce, text, vec![], None).await?;
+    let wait = Duration::from_secs(u64::from(body.wait.unwrap_or(WAIT).clamp(1, WAIT_MAX)));
+    let answered = tokio::time::timeout(wait, answer_after(&app, &chat.id, sent.rev, before.as_deref())).await;
+    let (done, status, answer) = match answered {
+        Ok(Ok(Some((status, words)))) => (true, Some(status), Some(words)),
+        Ok(Err(e)) => return Err(e.into()),
+        _ => (false, None, None),
+    };
+    Ok(Json(Asked { chat: chat.id, message: sent.message.id, done, status, answer }))
+}
+
+/// The bot's answer in `chat` after the message at `rev`: the words of the first turn that started after it and has
+/// ended, with how it ended. Looks until it finds one; the caller bounds the wait.
+async fn answer_after(app: &App, chat: &str, rev: u64, before: Option<&str>) -> anyhow::Result<Option<(MessageStatus, String)>> {
+    loop {
+        let after = app.hub.group_messages_after(chat, rev, 200).await?;
+        let mut turn = None;
+        let mut words = Vec::new();
+        let mut status = MessageStatus::Done;
+        for (_, m) in &after {
+            if !matches!(m.author, Author::Bot { .. }) || m.event.is_some() {
+                continue;
+            }
+            let Some(t) = m.turn.as_deref().filter(|t| Some(*t) != before) else { continue };
+            if turn.is_none() {
+                turn = Some(t.to_owned());
+            }
+            if turn.as_deref() == Some(t) {
+                let said = crate::runner::answer_text(m);
+                if !said.trim().is_empty() {
+                    words.push(said);
+                }
+                status = m.status;
+            }
+        }
+        if let Some(t) = turn
+            && app.hub.running_turn(chat).await.as_deref() != Some(t.as_str())
+        {
+            return Ok(Some((status, words.join("\n\n"))));
+        }
+        tokio::time::sleep(LOOK_EVERY).await;
+    }
+}

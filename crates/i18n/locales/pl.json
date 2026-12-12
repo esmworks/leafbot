@@ -1,4 +1,7 @@
 {
+  "ask_key_name_needed": "Nadaj kluczowi nazwę: skrypt lub komputer, dla którego jest.",
+  "ask_keys_too_many": "Jedna osoba może mieć najwyżej {max} kluczy do pytań; najpierw usuń jeden.",
+  "ask_text_needed": "Podaj treść pytania, najwyżej {max} znaków.",
   "database_owner_only": "Tylko właściciel zmienia sposób przechowywania bazy danych.",
   "account_service_address": "Usługa kont ma adres http lub https.",
   "account_service_answer": "Nie można odczytać odpowiedzi usługi kont: {why}",
@@ -42,6 +45,7 @@
   "month_day_range": "Dzień miesiąca to 1–31.",
   "no_longer_shared": "Ten bot nie jest już Ci udostępniony.",
   "no_public_address": "Telefon nie może jeszcze połączyć się z tym serwerem: uruchom go z --public-url lub z --allow-host i jego adresem w sieci.",
+  "no_such_ask_key": "Nie ma takiego klucza do pytań.",
   "no_such_bot": "Nie ma takiego bota.",
   "no_such_card": "Nie ma takiej karty.",
   "no_such_chat": "Nie ma takiego czatu.",

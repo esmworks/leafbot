@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "提问密钥",
+  "ask_keys_hint": "脚本或其他程序用密钥向你的机器人提问并取回回答。密钥只能做这件事：不读取任何聊天，也不更改任何内容。问题和回答会出现在你与机器人的聊天中。",
+  "ask_keys_name_placeholder": "密钥的用途，例如 夜间报告",
+  "ask_keys_make": "创建密钥",
+  "ask_keys_copy": "复制",
+  "ask_keys_once": "{{name}} 的密钥。只在此刻显示：请复制到脚本中。",
+  "ask_keys_command_hint": "向机器人提问并等待回答。添加 \"wait\": 300 可等待超过两分钟。",
+  "ask_keys_example_text": "我今天的日历上有什么？",
+  "ask_keys_none": "还没有密钥。",
+  "ask_keys_used": "上次使用 {{time}}",
+  "ask_keys_unused": "尚未使用",
+  "ask_keys_delete": "删除"
+}

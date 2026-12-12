@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "Clés de question",
+  "ask_keys_hint": "Un script ou un autre programme interroge vos bots avec une clé et reçoit la réponse. Une clé n’ouvre que cela : elle ne lit aucune conversation et ne change rien. La question et la réponse figurent dans votre conversation avec le bot.",
+  "ask_keys_name_placeholder": "À quoi sert la clé, par exemple Rapport du soir",
+  "ask_keys_make": "Créer une clé",
+  "ask_keys_copy": "Copier",
+  "ask_keys_once": "La clé pour {{name}}. Elle n’est montrée que maintenant : copiez-la dans le script.",
+  "ask_keys_command_hint": "Interroge un bot et attend sa réponse. Ajoutez \"wait\": 300 pour attendre plus de deux minutes.",
+  "ask_keys_example_text": "Qu’y a-t-il dans mon agenda aujourd’hui ?",
+  "ask_keys_none": "Aucune clé pour l’instant.",
+  "ask_keys_used": "Dernière utilisation {{time}}",
+  "ask_keys_unused": "Pas encore utilisée",
+  "ask_keys_delete": "Supprimer"
+}

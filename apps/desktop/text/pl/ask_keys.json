@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "Klucze do pytań",
+  "ask_keys_hint": "Skrypt lub inny program pyta Twoje boty kluczem i dostaje odpowiedź. Klucz otwiera tylko to: nie czyta żadnej rozmowy i niczego nie zmienia. Pytanie i odpowiedź są w Twojej rozmowie z botem.",
+  "ask_keys_name_placeholder": "Do czego jest klucz, np. Raport nocny",
+  "ask_keys_make": "Utwórz klucz",
+  "ask_keys_copy": "Kopiuj",
+  "ask_keys_once": "Klucz dla {{name}}. Jest pokazany tylko teraz: skopiuj go do skryptu.",
+  "ask_keys_command_hint": "Pyta bota i czeka na odpowiedź. Dodaj \"wait\": 300, aby czekać dłużej niż dwie minuty.",
+  "ask_keys_example_text": "Co mam dziś w kalendarzu?",
+  "ask_keys_none": "Brak kluczy.",
+  "ask_keys_used": "Ostatnio użyty {{time}}",
+  "ask_keys_unused": "Jeszcze nieużyty",
+  "ask_keys_delete": "Usuń"
+}

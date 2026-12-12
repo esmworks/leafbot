@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "Khóa hỏi",
+  "ask_keys_hint": "Một tập lệnh hoặc chương trình khác hỏi bot của bạn bằng khóa và nhận câu trả lời. Khóa chỉ mở việc đó: không đọc cuộc trò chuyện nào và không thay đổi gì. Câu hỏi và câu trả lời nằm trong cuộc trò chuyện của bạn với bot.",
+  "ask_keys_name_placeholder": "Khóa dùng cho việc gì, ví dụ Báo cáo ban đêm",
+  "ask_keys_make": "Tạo khóa",
+  "ask_keys_copy": "Sao chép",
+  "ask_keys_once": "Khóa cho {{name}}. Chỉ hiển thị lúc này: hãy sao chép vào tập lệnh.",
+  "ask_keys_command_hint": "Hỏi bot và chờ câu trả lời. Thêm \"wait\": 300 để chờ lâu hơn hai phút.",
+  "ask_keys_example_text": "Hôm nay lịch của tôi có gì?",
+  "ask_keys_none": "Chưa có khóa nào.",
+  "ask_keys_used": "Dùng lần cuối {{time}}",
+  "ask_keys_unused": "Chưa dùng",
+  "ask_keys_delete": "Xóa"
+}

@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "Kunci tanya",
+  "ask_keys_hint": "Skrip atau program lain bertanya kepada bot Anda dengan sebuah kunci dan mendapat jawabannya. Kunci hanya membuka itu: tidak membaca obrolan apa pun dan tidak mengubah apa pun. Pertanyaan dan jawabannya ada di obrolan Anda dengan bot.",
+  "ask_keys_name_placeholder": "Untuk apa kunci ini, misalnya Laporan malam",
+  "ask_keys_make": "Buat kunci",
+  "ask_keys_copy": "Salin",
+  "ask_keys_once": "Kunci untuk {{name}}. Hanya ditampilkan sekarang: salin ke skrip.",
+  "ask_keys_command_hint": "Bertanya kepada bot dan menunggu jawabannya. Tambahkan \"wait\": 300 untuk menunggu lebih dari dua menit.",
+  "ask_keys_example_text": "Apa yang ada di kalender saya hari ini?",
+  "ask_keys_none": "Belum ada kunci.",
+  "ask_keys_used": "Terakhir dipakai {{time}}",
+  "ask_keys_unused": "Belum dipakai",
+  "ask_keys_delete": "Hapus"
+}

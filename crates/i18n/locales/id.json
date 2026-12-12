@@ -1,4 +1,7 @@
 {
+  "ask_key_name_needed": "Beri nama kunci ini: skrip atau mesin yang akan memakainya.",
+  "ask_keys_too_many": "Satu orang boleh punya paling banyak {max} kunci tanya; hapus satu dulu.",
+  "ask_text_needed": "Tulis kata-kata yang ditanyakan, paling banyak {max} karakter.",
   "database_owner_only": "Hanya pemilik yang mengubah cara basis data disimpan.",
   "account_service_address": "Layanan akun berupa alamat http atau https.",
   "account_service_answer": "Jawaban layanan akun tidak bisa dibaca: {why}",
@@ -42,6 +45,7 @@
   "month_day_range": "Tanggal dalam bulan berkisar 1 sampai 31.",
   "no_longer_shared": "Bot ini tidak lagi dibagikan kepada Anda.",
   "no_public_address": "Ponsel belum bisa menjangkau server ini: jalankan dengan --public-url, atau --allow-host dengan alamatnya di jaringan.",
+  "no_such_ask_key": "Kunci tanya itu tidak ada.",
   "no_such_bot": "Bot tidak ditemukan.",
   "no_such_card": "Kartu tidak ditemukan.",
   "no_such_chat": "Obrolan tidak ditemukan.",

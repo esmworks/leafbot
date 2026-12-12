@@ -1,4 +1,7 @@
 {
+  "ask_key_name_needed": "Dê um nome à chave: o script ou a máquina a que se destina.",
+  "ask_keys_too_many": "Uma pessoa pode ter no máximo {max} chaves de pergunta; apague uma primeiro.",
+  "ask_text_needed": "Escreva o que perguntar, até {max} caracteres.",
   "database_owner_only": "Só o proprietário muda a forma como a base de dados é guardada.",
   "account_service_address": "O serviço de contas tem um endereço http ou https.",
   "account_service_answer": "Não foi possível ler a resposta do serviço de contas: {why}",
@@ -42,6 +45,7 @@
   "month_day_range": "O dia do mês vai de 1 a 31.",
   "no_longer_shared": "Este bot não está mais compartilhado com você.",
   "no_public_address": "Um celular ainda não consegue acessar este servidor: inicie-o com --public-url, ou com --allow-host e o endereço dele na rede.",
+  "no_such_ask_key": "Essa chave de pergunta não existe.",
   "no_such_bot": "Esse bot não existe.",
   "no_such_card": "Esse cartão não existe.",
   "no_such_chat": "Esse chat não existe.",

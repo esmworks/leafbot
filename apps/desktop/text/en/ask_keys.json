@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "Ask keys",
+  "ask_keys_hint": "A script or another program asks your bots with a key and gets the answer back. A key opens only that: it reads no chat and changes nothing. The words and the answer are in your chat with the bot.",
+  "ask_keys_name_placeholder": "What the key is for, like Nightly report",
+  "ask_keys_make": "Make key",
+  "ask_keys_copy": "Copy",
+  "ask_keys_once": "The key for {{name}}. It is shown only now: copy it into the script.",
+  "ask_keys_command_hint": "Asks a bot and waits for its answer. Add \"wait\": 300 to wait longer than two minutes.",
+  "ask_keys_example_text": "What is on my calendar today?",
+  "ask_keys_none": "No keys yet.",
+  "ask_keys_used": "Last used {{time}}",
+  "ask_keys_unused": "Not used yet",
+  "ask_keys_delete": "Delete"
+}

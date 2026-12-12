@@ -1052,7 +1052,7 @@ fn connection(s: &Host, p: &Pal) -> Vec<El> {
             })
             .collect(),
     };
-    vec![servers, crate::leafbot::account_card(s, p), server, crate::home_exit::card_for(s, p), pair, card(p, "sessions", Some(t!("settings_sessions_title")), None, devices)]
+    vec![servers, crate::leafbot::account_card(s, p), server, crate::home_exit::card_for(s, p), pair, card(p, "sessions", Some(t!("settings_sessions_title")), None, devices), crate::ask_keys::card_of(s, p)]
 }
 
 fn about(s: &Host, p: &Pal) -> Vec<El> {

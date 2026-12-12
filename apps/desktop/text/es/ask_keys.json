@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "Claves para preguntar",
+  "ask_keys_hint": "Un script u otro programa pregunta a tus bots con una clave y recibe la respuesta. Una clave solo abre eso: no lee ningún chat ni cambia nada. La pregunta y la respuesta quedan en tu chat con el bot.",
+  "ask_keys_name_placeholder": "Para qué es la clave, como Informe nocturno",
+  "ask_keys_make": "Crear clave",
+  "ask_keys_copy": "Copiar",
+  "ask_keys_once": "La clave para {{name}}. Solo se muestra ahora: cópiala en el script.",
+  "ask_keys_command_hint": "Pregunta a un bot y espera su respuesta. Añade \"wait\": 300 para esperar más de dos minutos.",
+  "ask_keys_example_text": "¿Qué tengo hoy en el calendario?",
+  "ask_keys_none": "Aún no hay claves.",
+  "ask_keys_used": "Último uso {{time}}",
+  "ask_keys_unused": "Sin usar aún",
+  "ask_keys_delete": "Eliminar"
+}

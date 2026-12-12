@@ -1,4 +1,7 @@
 {
+  "ask_key_name_needed": "Donnez un nom à la clé : le script ou la machine auxquels elle sert.",
+  "ask_keys_too_many": "Une personne peut avoir au plus {max} clés de question ; supprimez-en une d'abord.",
+  "ask_text_needed": "Indiquez les mots à demander, {max} caractères au plus.",
   "database_owner_only": "Seul le propriétaire change la façon dont la base de données est stockée.",
   "account_service_address": "Le service de comptes est une adresse http ou https.",
   "account_service_answer": "La réponse du service de comptes est illisible : {why}",
@@ -42,6 +45,7 @@
   "month_day_range": "Le jour du mois va de 1 à 31.",
   "no_longer_shared": "Ce bot n’est plus partagé avec vous.",
   "no_public_address": "Un téléphone ne peut pas encore joindre ce serveur : lancez-le avec --public-url, ou avec --allow-host et son adresse sur le réseau.",
+  "no_such_ask_key": "Cette clé de question n'existe pas.",
   "no_such_bot": "Ce bot n’existe pas.",
   "no_such_card": "Cette carte n’existe pas.",
   "no_such_chat": "Cette conversation n’existe pas.",

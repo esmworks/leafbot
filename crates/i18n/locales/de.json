@@ -1,4 +1,7 @@
 {
+  "ask_key_name_needed": "Gib dem Schlüssel einen Namen: das Skript oder den Rechner, für den er ist.",
+  "ask_keys_too_many": "Eine Person kann höchstens {max} Frageschlüssel haben; lösche zuerst einen.",
+  "ask_text_needed": "Gib die Frage an, höchstens {max} Zeichen.",
   "database_owner_only": "Nur der Eigentümer ändert, wie die Datenbank gespeichert wird.",
   "account_service_address": "Der Kontodienst ist eine http- oder https-Adresse.",
   "account_service_answer": "Die Antwort des Kontodiensts kann nicht gelesen werden: {why}",
@@ -42,6 +45,7 @@
   "month_day_range": "Der Tag des Monats liegt zwischen 1 und 31.",
   "no_longer_shared": "Dieser Bot wird nicht mehr mit dir geteilt.",
   "no_public_address": "Ein Telefon kann diesen Server noch nicht erreichen: Starte ihn mit --public-url oder mit --allow-host und seiner Adresse im Netzwerk.",
+  "no_such_ask_key": "Diesen Frageschlüssel gibt es nicht.",
   "no_such_bot": "Diesen Bot gibt es nicht.",
   "no_such_card": "Diese Karte gibt es nicht.",
   "no_such_chat": "Diesen Chat gibt es nicht.",

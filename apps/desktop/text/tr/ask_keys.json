@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "Sorma anahtarları",
+  "ask_keys_hint": "Bir betik ya da başka bir program botlarınıza bir anahtarla soru sorar ve cevabı alır. Anahtar yalnızca bunu açar: hiçbir sohbeti okumaz, hiçbir şeyi değiştirmez. Sorulan ve verilen cevap botla sohbetinizde görünür.",
+  "ask_keys_name_placeholder": "Anahtarın ne için olduğu, örneğin Gece raporu",
+  "ask_keys_make": "Anahtar oluştur",
+  "ask_keys_copy": "Kopyala",
+  "ask_keys_once": "{{name}} için anahtar. Yalnızca şimdi gösteriliyor: betiğe kopyalayın.",
+  "ask_keys_command_hint": "Bir bota sorar ve cevabını bekler. İki dakikadan uzun beklemek için \"wait\": 300 ekleyin.",
+  "ask_keys_example_text": "Bugün takvimimde ne var?",
+  "ask_keys_none": "Henüz anahtar yok.",
+  "ask_keys_used": "Son kullanım {{time}}",
+  "ask_keys_unused": "Henüz kullanılmadı",
+  "ask_keys_delete": "Sil"
+}

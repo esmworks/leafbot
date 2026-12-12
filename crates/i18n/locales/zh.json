@@ -1,4 +1,7 @@
 {
+  "ask_key_name_needed": "给密钥起个名字：它所用于的脚本或机器。",
+  "ask_keys_too_many": "每人最多可有 {max} 个提问密钥；请先删除一个。",
+  "ask_text_needed": "请填写要问的内容，最多 {max} 个字符。",
   "database_owner_only": "只有所有者可以更改数据库的存储方式。",
   "account_service_address": "账号服务是一个 http 或 https 地址。",
   "account_service_answer": "无法读取账号服务的回复：{why}",
@@ -42,6 +45,7 @@
   "month_day_range": "每月的日期为 1 到 31。",
   "no_longer_shared": "该机器人不再与你共享。",
   "no_public_address": "手机暂时无法访问此服务器：请使用 --public-url 启动，或使用 --allow-host 并填入它在网络中的地址。",
+  "no_such_ask_key": "没有这个提问密钥。",
   "no_such_bot": "没有这个机器人。",
   "no_such_card": "没有这张卡片。",
   "no_such_chat": "没有这个对话。",

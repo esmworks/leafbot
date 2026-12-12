@@ -211,6 +211,7 @@ pub fn router(app: AppState) -> Router {
         .route(protocol::WS_PATH, get(ws))
         .merge(crate::password_managers::routes())
         .merge(crate::db_seal::routes())
+        .merge(crate::ask_api::routes())
         .route_layer(middleware::from_fn_with_state(app.clone(), authenticate));
     Router::new()
         .route("/api/health", get(health))
@@ -224,6 +225,8 @@ pub fn router(app: AppState) -> Router {
         .route(crate::bot_mail::IN_PATH, post(crate::bot_mail::inbound).layer(axum::extract::DefaultBodyLimit::max(crate::bot_mail::MESSAGE_MAX)))
         // A calendar app cannot send the access key: the secret in the path stands for the person's routine calendar.
         .route("/api/feeds/routines/{file}", get(routine_feed_file))
+        // A script asks a bot with an ask key, which stands for its person on this route alone; see `ask_api`.
+        .merge(crate::ask_api::ask_route())
         .route(crate::mcp::PATH, post(crate::mcp::handle))
         .route(crate::mcp::CONNECTION_PATH, post(crate::mcp::handle_connection))
         // The browser comes back here from a sign-in; the single-use `state` it carries stands for the person.

@@ -230,6 +230,11 @@ pub struct Settings {
     pub mail_domain: TextEdit,
     /// The relay's secret just made, shown until the page is left.
     pub mail_secret: Option<protocol::MailSecret>,
+    /// The keys scripts ask the person's bots with; None until read.
+    pub ask_keys: Option<Vec<protocol::AskKey>>,
+    pub ask_key_name: TextEdit,
+    /// The key just made, whose secret is shown this once.
+    pub ask_key_made: Option<protocol::MadeAskKey>,
     /// The pairing link, the QR code's side in modules and its dark modules, row by row.
     pub pair: Option<(String, usize, Vec<bool>)>,
     pub sessions: Option<Vec<protocol::ServerSession>>,
@@ -455,6 +460,8 @@ pub enum Loaded {
     /// A page of what a bot did; `true` for an older page, which goes under the first.
     BotActions(String, protocol::BotActions, bool),
     MailRelay(protocol::MailRelay),
+    AskKeys(Vec<protocol::AskKey>),
+    AskKeyMade(protocol::MadeAskKey, Vec<protocol::AskKey>),
     Doctor(Result<protocol::DoctorReport, String>),
     PersonRules(protocol::PersonRules),
     MailSecret(protocol::MailSecret, protocol::MailRelay),
@@ -724,6 +731,8 @@ impl Host {
             }
             Loaded::BotActions(bot, page, older) => self.bot_actions_loaded(bot, page, older),
             Loaded::MailRelay(relay) => self.mail_relay_loaded(relay),
+            Loaded::AskKeys(keys) => self.ask_keys_loaded(keys),
+            Loaded::AskKeyMade(made, keys) => self.ask_key_made(made, keys),
             Loaded::PersonRules(r) => self.settings.person_rules = Some(r),
             Loaded::Doctor(report) => {
                 self.settings.doctor_busy = false;
@@ -878,6 +887,8 @@ impl Host {
         crate::person_rules::load(self);
         self.settings.mail_secret = None;
         self.load_mail_relay();
+        self.settings.ask_key_made = None;
+        self.load_ask_keys();
         self.settings.doctor = None;
         self.settings.doctor_error = None;
         self.load_voice_settings();

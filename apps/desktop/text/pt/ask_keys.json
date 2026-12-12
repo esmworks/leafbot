@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "Chaves de pergunta",
+  "ask_keys_hint": "Um script ou outro programa pergunta aos seus bots com uma chave e recebe a resposta. Uma chave só abre isso: não lê nenhuma conversa e não muda nada. A pergunta e a resposta ficam na sua conversa com o bot.",
+  "ask_keys_name_placeholder": "Para que serve a chave, como Relatório noturno",
+  "ask_keys_make": "Criar chave",
+  "ask_keys_copy": "Copiar",
+  "ask_keys_once": "A chave para {{name}}. Só é mostrada agora: copie-a para o script.",
+  "ask_keys_command_hint": "Pergunta a um bot e espera a resposta. Adicione \"wait\": 300 para esperar mais de dois minutos.",
+  "ask_keys_example_text": "O que tenho na agenda hoje?",
+  "ask_keys_none": "Ainda não há chaves.",
+  "ask_keys_used": "Último uso {{time}}",
+  "ask_keys_unused": "Ainda não usada",
+  "ask_keys_delete": "Apagar"
+}

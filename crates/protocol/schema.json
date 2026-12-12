@@ -5173,6 +5173,134 @@
       },
       "description": "The message the person is likely to send next (`POST /api/chats/{chat}/next`); none when no next one is clear."
     },
+    "AskKey": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "What the person called it: the script or machine it is for."
+        },
+        "createdAt": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Unix milliseconds."
+        },
+        "lastUsedAt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "createdAt"
+      ],
+      "description": "A key a person made to ask their bots from a script (`POST /api/ask/{bot}`), as `GET /api/ask-keys` lists it. The\nkey itself is shown once, when it is made."
+    },
+    "NewAskKey": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`POST /api/ask-keys`."
+    },
+    "MadeAskKey": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/AskKey"
+        },
+        "secret": {
+          "type": "string",
+          "description": "What a script sends as `Authorization: Bearer`."
+        }
+      },
+      "required": [
+        "key",
+        "secret"
+      ],
+      "description": "A key just made: the only time its secret is given."
+    },
+    "Ask": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "wait": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How long to wait for the answer, in seconds; 120 when left out, 600 at most. A longer answer is still given in\nthe chat."
+        },
+        "nonce": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sending the same one again (a retry) starts no second turn."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "description": "`POST /api/ask/{bot}`: words for the bot, from a script."
+    },
+    "Asked": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string",
+          "description": "The chat the words went to: the person's main chat with the bot."
+        },
+        "message": {
+          "type": "string",
+          "description": "The person's message there."
+        },
+        "done": {
+          "type": "boolean",
+          "description": "Whether the bot's turn ended within the wait."
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the turn ended, once it did."
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The bot's words, once its turn ended."
+        }
+      },
+      "required": [
+        "chat",
+        "message",
+        "done"
+      ],
+      "description": "What an ask came to: the bot's answer once it gave it, or only where to find it when the wait ended first."
+    },
     "DoctorReport": {
       "type": "object",
       "properties": {

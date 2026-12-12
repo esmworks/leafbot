@@ -75,6 +75,7 @@ mod vault_apis;
 mod vault_seal;
 mod vault_managers;
 mod leafbot_import;
+mod ask_keys;
 mod link_preview;
 mod links;
 mod next_message;

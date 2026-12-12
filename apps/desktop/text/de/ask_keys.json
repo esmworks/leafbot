@@ -1,0 +1,14 @@
+{
+  "ask_keys_title": "Frageschlüssel",
+  "ask_keys_hint": "Ein Skript oder ein anderes Programm fragt deine Bots mit einem Schlüssel und bekommt die Antwort zurück. Ein Schlüssel öffnet nur das: Er liest keinen Chat und ändert nichts. Frage und Antwort stehen in deinem Chat mit dem Bot.",
+  "ask_keys_name_placeholder": "Wofür der Schlüssel ist, etwa Nächtlicher Bericht",
+  "ask_keys_make": "Schlüssel erstellen",
+  "ask_keys_copy": "Kopieren",
+  "ask_keys_once": "Der Schlüssel für {{name}}. Er wird nur jetzt gezeigt: Kopiere ihn ins Skript.",
+  "ask_keys_command_hint": "Fragt einen Bot und wartet auf seine Antwort. Füge \"wait\": 300 hinzu, um länger als zwei Minuten zu warten.",
+  "ask_keys_example_text": "Was steht heute in meinem Kalender?",
+  "ask_keys_none": "Noch keine Schlüssel.",
+  "ask_keys_used": "Zuletzt benutzt {{time}}",
+  "ask_keys_unused": "Noch nicht benutzt",
+  "ask_keys_delete": "Löschen"
+}

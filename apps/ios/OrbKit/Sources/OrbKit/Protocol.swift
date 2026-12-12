@@ -3493,6 +3493,83 @@ public struct NextMessage: Codable, Sendable, Equatable {
     }
 }
 
+/// A key a person made to ask their bots from a script (`POST /api/ask/{bot}`), as `GET /api/ask-keys` lists it. The
+/// key itself is shown once, when it is made.
+public struct AskKey: Codable, Sendable, Equatable {
+    public var id: String
+    /// What the person called it: the script or machine it is for.
+    public var name: String
+    /// Unix milliseconds.
+    public var createdAt: Int64
+    public var lastUsedAt: Int64?
+
+    public init(id: String, name: String, createdAt: Int64, lastUsedAt: Int64? = nil) {
+        self.id = id
+        self.name = name
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+/// `POST /api/ask-keys`.
+public struct NewAskKey: Codable, Sendable, Equatable {
+    public var name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+}
+
+/// A key just made: the only time its secret is given.
+public struct MadeAskKey: Codable, Sendable, Equatable {
+    public var key: AskKey
+    /// What a script sends as `Authorization: Bearer`.
+    public var secret: String
+
+    public init(key: AskKey, secret: String) {
+        self.key = key
+        self.secret = secret
+    }
+}
+
+/// `POST /api/ask/{bot}`: words for the bot, from a script.
+public struct Ask: Codable, Sendable, Equatable {
+    public var text: String
+    /// How long to wait for the answer, in seconds; 120 when left out, 600 at most. A longer answer is still given in
+    /// the chat.
+    public var wait: UInt32?
+    /// Sending the same one again (a retry) starts no second turn.
+    public var nonce: String?
+
+    public init(text: String, wait: UInt32? = nil, nonce: String? = nil) {
+        self.text = text
+        self.wait = wait
+        self.nonce = nonce
+    }
+}
+
+/// What an ask came to: the bot's answer once it gave it, or only where to find it when the wait ended first.
+public struct Asked: Codable, Sendable, Equatable {
+    /// The chat the words went to: the person's main chat with the bot.
+    public var chat: String
+    /// The person's message there.
+    public var message: String
+    /// Whether the bot's turn ended within the wait.
+    public var done: Bool
+    /// How the turn ended, once it did.
+    public var status: MessageStatus?
+    /// The bot's words, once its turn ended.
+    public var answer: String?
+
+    public init(chat: String, message: String, done: Bool, status: MessageStatus? = nil, answer: String? = nil) {
+        self.chat = chat
+        self.message = message
+        self.done = done
+        self.status = status
+        self.answer = answer
+    }
+}
+
 /// `GET /api/doctor`, for a manager: the server's check of its own data.
 public struct DoctorReport: Codable, Sendable, Equatable {
     public var checks: [DoctorCheck]

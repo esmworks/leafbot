@@ -20,6 +20,7 @@ pub mod doctor;
 pub mod person_rules;
 pub mod memory_flags;
 pub mod link_preview;
+pub mod ask_api;
 pub mod next_message;
 pub mod note_sources;
 pub mod promises;
