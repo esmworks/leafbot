@@ -5,6 +5,17 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Fixed
+
+- A Claude bot that leaves a command running in the background now says what came of it when the command ends, as
+  a message of its own in the chat. Until now that answer came after the bot's turn had ended, was read as the start
+  of the person's next turn and dropped. Words written while the bot is about to answer this way wait for that
+  answer, a few seconds at most, and then get their own. While such work runs, the bot's process is kept for up to
+  six hours instead of being closed after ten idle minutes, which lost the answer; a change to the bot's settings
+  still closes it. Tried against the Claude CLI with a background shell command; other engines are unchanged.
+
 ## 0.26.0 — 2026-12-12
 
 ### Fixed

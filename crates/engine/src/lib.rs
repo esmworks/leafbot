@@ -317,6 +317,39 @@ impl Driver {
     }
 
     /// The next event of the running turn. `None` when no turn runs. Cancel-safe.
+    /// Waits, while no turn runs, until the agent starts answering on its own (only Claude does, about background
+    /// work that ended); the driver then runs that answer as a turn. Never ends for the other agents.
+    pub async fn unasked(&mut self) {
+        match self {
+            Driver::Claude(d) => d.unasked().await,
+            _ => std::future::pending().await,
+        }
+    }
+
+    /// Takes up, before a turn starts, an answer the agent began (or is about to begin) on its own: true when the
+    /// driver now runs it.
+    pub async fn adopt_waiting(&mut self) -> bool {
+        match self {
+            Driver::Claude(d) => d.adopt_waiting().await,
+            _ => false,
+        }
+    }
+
+    /// Whether work the agent started in the background still runs, so its process is not closed for being idle.
+    pub fn works_in_background(&self) -> bool {
+        match self {
+            Driver::Claude(d) => d.works_in_background(),
+            _ => false,
+        }
+    }
+
+    /// Lets go of an answer taken up that could not be opened as a turn.
+    pub fn abandon_unasked(&mut self) {
+        if let Driver::Claude(d) = self {
+            d.abandon_unasked();
+        }
+    }
+
     pub async fn next_event(&mut self) -> Option<Event> {
         match self {
             Driver::Claude(d) => d.next_event().await,
@@ -372,6 +405,7 @@ impl Driver {
     pub fn idle_close(&self, idle: std::time::Duration) -> std::time::Duration {
         match self {
             Driver::Codezal(d) => d.idle_close(idle),
+            Driver::Claude(d) => d.idle_close(idle),
             _ => idle,
         }
     }

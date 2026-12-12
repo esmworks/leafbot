@@ -10,6 +10,8 @@
 //! the commands run in the operating system's sandbox, which hides the home, the server's data and the CLI's own
 //! folder from them, opens the chat's folders again, and lets them write only there.
 
+mod unasked;
+
 use crate::{ChatSetup, Decision, End, Event, ModelUsage, PASSED_ENV, PermissionRequest, Usage, answer_later, write_private};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -69,6 +71,10 @@ pub struct Claude {
     resent: bool,
     /// When a turn told to stop has had time enough to end; after it, its process is ended.
     stop_by: Option<tokio::time::Instant>,
+    /// What the CLI wrote while no turn ran (see [`unasked`]).
+    between: unasked::Between,
+    /// Work the agent started in the background still runs.
+    background: bool,
 }
 
 /// How long a turn told to stop has to end before its process is ended with it.
@@ -102,6 +108,8 @@ impl Claude {
             turn_text: String::new(),
             resent: false,
             stop_by: None,
+            between: Default::default(),
+            background: false,
         }
     }
 
@@ -128,12 +136,13 @@ impl Claude {
             self.parser.new_process();
         }
         if let Some(process) = self.process.as_mut() {
-            // Output written while no turn ran, such as the end of work the agent did on its own, would otherwise
-            // be read as this turn's and could end it at once with words that are not its answer.
+            // Output written while no turn ran and not taken up as a turn of its own would otherwise be read as
+            // this turn's and could end it at once with words that are not its answer.
             while let Ok(line) = process.lines.try_recv() {
                 tracing::info!(line = %line.chars().take(200).collect::<String>(), "dropped claude output from between turns");
             }
         }
+        self.forget_between();
         self.parser.begin_turn();
         self.running = true;
         self.stop_by = None;
@@ -156,6 +165,11 @@ impl Claude {
             if !self.running {
                 return std::future::pending().await;
             }
+            // A turn the agent started on its own: what it wrote before it was taken up comes first.
+            if let Some(line) = self.between.adopted.pop_front() {
+                self.take_line(&line);
+                continue;
+            }
             let Some(process) = self.process.as_mut() else {
                 self.queue.push_back(Event::Ended(End::Failed("The agent is not running.".into())));
                 continue;
@@ -171,20 +185,7 @@ impl Claude {
                 continue;
             };
             match got {
-                Some(line) => {
-                    let outputs = self.parser.feed(&line);
-                    if self.parser.session_reported {
-                        // From now on a new process must resume this session, not create it again.
-                        self.setup.resume = true;
-                    }
-                    for out in outputs {
-                        match out {
-                            Output::Event(e) => self.queue.push_back(e),
-                            Output::Reply(v) => self.send(v),
-                            Output::Ask { id, request } => self.ask_gate(id, request),
-                        }
-                    }
-                }
+                Some(line) => self.take_line(&line),
                 None => {
                     // stdout closed: the process is gone. Wait for it so its status and stderr are known.
                     let Some(mut process) = self.process.take() else { continue };
@@ -216,6 +217,23 @@ impl Claude {
         }
     }
 
+    /// Reads one line of the running turn.
+    fn take_line(&mut self, line: &str) {
+        self.note_background(line);
+        let outputs = self.parser.feed(line);
+        if self.parser.session_reported {
+            // From now on a new process must resume this session, not create it again.
+            self.setup.resume = true;
+        }
+        for out in outputs {
+            match out {
+                Output::Event(e) => self.queue.push_back(e),
+                Output::Reply(v) => self.send(v),
+                Output::Ask { id, request } => self.ask_gate(id, request),
+            }
+        }
+    }
+
     /// Lets go of a process that ended between turns, so the turn starts a new one (resuming the session) instead
     /// of writing to one that is gone. Nothing reads the process's output while no turn runs, so its end is seen
     /// only here.
@@ -225,6 +243,7 @@ impl Claude {
         let tail: Vec<String> = process.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect();
         tracing::warn!(?status, stderr = %crate::output::logged(&tail), "claude exited between turns; starting it again");
         self.process = None;
+        self.background = false;
     }
 
     /// Sends a person's words into the running turn, for the agent to take up as soon as the step it is on ends;
@@ -297,6 +316,8 @@ impl Claude {
 
     pub async fn close(&mut self) {
         let Some(mut process) = self.process.take() else { return };
+        self.background = false;
+        self.between = Default::default();
         drop(process.to_cli);
         // The CLI leads its own process group; this also ends the helpers it shares the group with. Shell commands
         // it starts lead groups of their own and are not reached (an open item).
