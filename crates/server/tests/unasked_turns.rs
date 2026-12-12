@@ -1,0 +1,121 @@
+//! Work an agent leaves running in the background ends after its turn, and the agent answers about it on its own:
+//! that answer is shown as a turn of its own, and what the person writes next still gets its own answer.
+// A test crate: a panic here is a failed test, which is what it should be.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+mod common;
+
+use common::*;
+use protocol::{ChatMessage, MessageStatus};
+
+/// A Claude CLI that starts "background work" and answers about it on its own when it ends, as the real one does:
+/// a `task_notification`, a new `init`, the answer and a `result`, with no line written to it. `quiet` work ends
+/// without an answer, `die` work ends the process.
+const BACKGROUND_CLAUDE: &str = r#"#!/bin/sh
+say() { echo "{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"$1\"}]}}"; echo "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"$1\",\"num_turns\":1}"; }
+tasks() { echo "{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":$1}"; }
+while IFS= read -r line; do
+  case "$line" in *'"type":"user"'*) ;; *) continue ;; esac
+  echo '{"type":"system","subtype":"init","session_id":"fake"}'
+  case "$line" in
+    *build-slowly*)
+      tasks '[{"task_id":"b1"}]'
+      say "started"
+      ( sleep 1; tasks '[]'; echo '{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed"}'; sleep 3
+        echo '{"type":"system","subtype":"init","session_id":"fake"}'; say "the build finished" ) & ;;
+    *build*)
+      tasks '[{"task_id":"b1"}]'
+      say "started"
+      ( sleep 1; tasks '[]'; echo '{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed"}'
+        echo '{"type":"system","subtype":"init","session_id":"fake"}'; say "the build finished" ) & ;;
+    *quiet*)
+      say "started"
+      ( sleep 1; echo '{"type":"system","subtype":"task_summary","detail":null}'; tasks '[]' ) & ;;
+    *notify*)
+      say "started"
+      ( sleep 1; echo '{"type":"system","subtype":"task_notification","task_id":"b1","status":"completed"}' ) & ;;
+    *die*)
+      say "started"
+      ( sleep 1; kill $$ ) & ;;
+    *)
+      say "answered: $(printf '%s' "$line" | sed -n 's/.*"text":"\([^"]*\)".*/\1/p')" ;;
+  esac
+done
+"#;
+
+async fn start(dir: &std::path::Path) -> Server {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = dir.join("claude");
+    std::fs::write(&bin, BACKGROUND_CLAUDE).unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Server::start_with(&dir.join("data"), |c| {
+        c.engine = server::EngineChoice::Claude(engine::claude::ClaudeConfig { bin, model: None, config_dir: None, scrub_env: false, transcript: None, sandbox: None });
+    })
+    .await
+}
+
+/// The next finished bot message in `chat`.
+async fn answer(feed: &mut Feed, chat: &str) -> ChatMessage {
+    loop {
+        let (_, m) = feed.until_bot_message().await;
+        if m.chat == chat {
+            return m;
+        }
+    }
+}
+
+#[tokio::test]
+async fn what_the_agent_says_when_background_work_ends_is_shown_as_its_own_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = start(dir.path()).await;
+    let chat = s.chat().await;
+    let mut feed = s.connect(None).await;
+
+    s.send(&chat, "n1", "build it").await;
+    assert_eq!(text_of(&answer(&mut feed, &chat).await), "started");
+    let unasked = answer(&mut feed, &chat).await;
+    assert_eq!(unasked.status, MessageStatus::Done, "{:?}", unasked.error);
+    assert_eq!(text_of(&unasked), "the build finished");
+
+    // The person's next words get their own answer, not the end of the agent's.
+    s.send(&chat, "n2", "thanks").await;
+    assert_eq!(text_of(&answer(&mut feed, &chat).await), "answered: thanks");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn words_written_while_the_agent_is_about_to_answer_on_its_own_wait_for_that_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = start(dir.path()).await;
+    let chat = s.chat().await;
+    let mut feed = s.connect(None).await;
+
+    s.send(&chat, "n1", "build-slowly").await;
+    assert_eq!(text_of(&answer(&mut feed, &chat).await), "started");
+    // The work has ended and the agent is about to answer about it when the person writes.
+    tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
+    s.send(&chat, "n2", "anything new").await;
+    assert_eq!(text_of(&answer(&mut feed, &chat).await), "the build finished");
+    assert_eq!(text_of(&answer(&mut feed, &chat).await), "answered: anything new");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn background_work_that_ends_without_an_answer_or_takes_the_agent_with_it_adds_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = start(dir.path()).await;
+    // Told background work ended, the agent may still say nothing: the person is held back a few seconds at most.
+    for (n, words) in [("q", "quiet"), ("d", "die"), ("n", "notify")] {
+        let chat = s.chat().await;
+        let mut feed = s.connect(None).await;
+        s.send(&chat, &format!("{n}1"), words).await;
+        assert_eq!(text_of(&answer(&mut feed, &chat).await), "started");
+        tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+        assert!(s.app.hub.running_turn(&chat).await.is_none(), "{words}: no turn was opened");
+        s.send(&chat, &format!("{n}2"), "hello").await;
+        let next = answer(&mut feed, &chat).await;
+        // A message the agent's own turn left would have come first.
+        assert_eq!(text_of(&next), "answered: hello", "{words}: {:?}", next.error);
+    }
+    s.shutdown().await;
+}

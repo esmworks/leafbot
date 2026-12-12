@@ -166,6 +166,11 @@ impl TurnInfo {
         let budget = budget.unwrap_or_else(|| std::sync::Arc::new(crate::tools::SENDS_IN_ALL.into()));
         TurnInfo { depth, person: true, sent: 0, budget }
     }
+
+    /// A turn the agent started on its own; no person asked it.
+    pub(crate) fn unasked() -> Self {
+        TurnInfo { person: false, ..TurnInfo::new(0, None) }
+    }
 }
 
 /// A chat's runner: where to send commands, and its task.
@@ -419,6 +424,16 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             }
         }
         let draining = *app.draining.borrow();
+        // An answer the agent began on its own comes before what waits, or its end would end the next turn.
+        if !running && !paused && held.is_none() && !draining && !queue.is_empty() && driver.adopt_waiting().await && crate::runner_unasked::open(&app, &chat, &mut driver).await {
+            answering = Origin::Wake;
+            attempt = crate::turn_trouble::Attempt::unasked(on.clone());
+            running = true;
+            heard = tokio::time::Instant::now();
+            open_tools.clear();
+            streak = Default::default();
+            looped = None;
+        }
         if !running
             && !paused
             && held.is_none()
@@ -498,7 +513,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
             }
         }
-        app.runners.note_idle(&chat.id, !running && driver.is_open()).await;
+        // One whose background work still runs is not idle: its end is answered only by the process that started it.
+        app.runners.note_idle(&chat.id, !running && driver.is_open() && !driver.works_in_background()).await;
         // Codezal keeps a person's turn's cache alive for a while after it, and needs its process for that.
         let idle_for = driver.idle_close(idle);
         tokio::select! {
@@ -583,7 +599,22 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                     return;
                 }
             },
-            event = driver.next_event(), if running => {
+            next = crate::runner_unasked::next(&mut driver, running), if running || (!paused && held.is_none() && !draining && parked.is_none()) => {
+                let event = match next {
+                    crate::runner_unasked::Next::Event(event) => event,
+                    crate::runner_unasked::Next::Unasked => {
+                        if crate::runner_unasked::open(&app, &chat, &mut driver).await {
+                            answering = Origin::Wake;
+                            attempt = crate::turn_trouble::Attempt::unasked(on.clone());
+                            running = true;
+                            heard = tokio::time::Instant::now();
+                            open_tools.clear();
+                            streak = Default::default();
+                            looped = None;
+                        }
+                        continue;
+                    }
+                };
                 heard = tokio::time::Instant::now();
                 match &event {
                     Some(Event::ToolStarted { id, .. }) => {
@@ -628,7 +659,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 let renew = failed
                     .as_deref()
                     .and_then(crate::turn_trouble::session_cannot_go_on)
-                    .filter(|_| !attempt.acted && !attempt.renewed && !attempt.stopped && !watch.was_cut() && parked.is_none());
+                    .filter(|_| !attempt.acted && !attempt.renewed && !attempt.stopped && !attempt.unasked && !watch.was_cut() && parked.is_none());
                 let failed = if renew.is_some() { None } else { failed };
                 if let Some(trouble) = renew {
                     attempt.renewed = true;
@@ -728,7 +759,7 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                         driver = own;
                         fallback_row = None;
                         _fallback_key = None;
-                    } else if message.as_ref().is_some_and(|m| m.status == protocol::MessageStatus::Done) {
+                    } else if !attempt.unasked && message.as_ref().is_some_and(|m| m.status == protocol::MessageStatus::Done) {
                         // The chat's own session answered, so it read what it had missed with this turn.
                         missed.clear();
                     }

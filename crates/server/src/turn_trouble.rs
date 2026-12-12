@@ -114,11 +114,18 @@ pub struct Attempt {
     /// The turn runs again in a new session, its own one lost or full; that is done once.
     pub renewed: bool,
     first_failure: Option<String>,
+    /// The agent started the turn on its own: nothing was asked, so nothing is sent again.
+    pub unasked: bool,
 }
 
 impl Attempt {
     pub fn new(plain: &str, sent: &str, person: bool, account: Option<String>) -> Self {
         Attempt { plain: plain.to_owned(), sent: sent.to_owned(), person, tried: account.iter().cloned().collect(), current: account, ..Default::default() }
+    }
+
+    /// A turn the agent started on its own, on `account`.
+    pub fn unasked(account: Option<String>) -> Self {
+        Attempt { unasked: true, ..Attempt::new("", "", false, account) }
     }
 
     /// Notes what an event of the turn tells: a step taken, or why the turn is about to fail.
@@ -164,7 +171,7 @@ pub struct Options<'a> {
 
 /// Decides from what is known.
 pub fn decide(a: &Attempt, kind: Kind, o: &Options) -> Step {
-    if a.stopped || o.cut {
+    if a.stopped || o.cut || a.unasked {
         return Step::Fail;
     }
     let next = || o.chain.and_then(|c| c.iter().find(|k| !a.tried.contains(k) && !o.resting.is_resting(k, o.now_ms)));
