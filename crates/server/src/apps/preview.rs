@@ -11,8 +11,9 @@
 //!
 //! Each look starts a headless browser with an empty profile and ends it afterwards, one look at a time on the server.
 //! The page runs under the policy it always has (its own server and the library hosts only), the browser opens no
-//! window the page asks for, and a document other than the draft is refused, so a page cannot use the look to reach
-//! anything else from the server.
+//! window the page asks for, a document other than the draft is refused, and the browser's own connections go
+//! anywhere else only to a proxy that refuses them, so a page cannot use the look to reach anything else from the
+//! server.
 
 use crate::App;
 use anyhow::{Context, bail};
@@ -214,8 +215,7 @@ impl Look {
 /// One look at a time on the server: each starts a browser.
 static ONE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
-/// Opens `url` in a browser of its own and looks at it.
-/// Serves `draft` for the look and looks at it; `port` is where this server listens.
+/// Serves `draft` for the look and looks at it in a browser of its own; `port` is where this server listens.
 pub async fn look(app: &App, port: u16, draft: Draft, ask: &Ask) -> anyhow::Result<Look> {
     let _turn = tokio::time::timeout(Duration::from_secs(60), ONE.acquire()).await.context("Another page is being looked at; try again in a minute.")??;
     let binary = crate::browser::find_binary().map_err(|why| anyhow::anyhow!("No browser on this server to look with: {}", why.text().render(i18n::Locale::En)))?;
@@ -223,7 +223,10 @@ pub async fn look(app: &App, port: u16, draft: Draft, ask: &Ask) -> anyhow::Resu
     tokio::fs::create_dir_all(&profile).await?;
     let served = Served::new(draft);
     let url = format!("http://127.0.0.1:{port}/p/{}", served.0);
-    let mut done = run(&binary, &profile, &url, ask).await;
+    let (proxy, refusing) = refuser().await?;
+    let network = [format!("--proxy-server=http://127.0.0.1:{proxy}"), format!("--proxy-bypass-list={}", direct(port))];
+    let mut done = run(&binary, &profile, &url, &network, ask).await;
+    refusing.abort();
     let _ = tokio::fs::remove_dir_all(&profile).await;
     if let Ok(look) = done.as_mut() {
         look.said = served.said();
@@ -231,7 +234,29 @@ pub async fn look(app: &App, port: u16, draft: Draft, ask: &Ask) -> anyhow::Resu
     done
 }
 
-async fn run(binary: &std::path::Path, profile: &std::path::Path, url: &str, ask: &Ask) -> anyhow::Result<Look> {
+/// A proxy that takes each connection and closes it at once. The look's browser sends it everything but the page's own
+/// server and the hosts its policy loads from ([`direct`]), so a page reaches nothing else from the server: not by a
+/// name, not by an address, and not through the connections a browser opens ahead of a request it expects.
+async fn refuser() -> anyhow::Result<(u16, tokio::task::JoinHandle<()>)> {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
+    let port = listener.local_addr()?.port();
+    let task = tokio::spawn(async move {
+        while let Ok((connection, _)) = listener.accept().await {
+            drop(connection);
+        }
+    });
+    Ok((port, task))
+}
+
+/// The browser's proxy bypass list: this server at `port` and the hosts the page policy loads from, reached directly.
+/// `<-loopback>` makes the browser send other local addresses to the proxy too, which it would otherwise reach
+/// directly.
+fn direct(port: u16) -> String {
+    let hosts = super::LIBRARIES.split_whitespace().chain([super::FONT_STYLES, super::FONT_FILES]).filter_map(|u| u.strip_prefix("https://"));
+    ["<-loopback>".to_owned(), format!("127.0.0.1:{port}")].into_iter().chain(hosts.map(str::to_owned)).collect::<Vec<_>>().join(";")
+}
+
+async fn run(binary: &std::path::Path, profile: &std::path::Path, url: &str, network: &[String], ask: &Ask) -> anyhow::Result<Look> {
     let mut command = Command::new(binary);
     if binary.file_stem().is_none_or(|n| n != "chrome-headless-shell") {
         command.arg("--headless");
@@ -249,6 +274,7 @@ async fn run(binary: &std::path::Path, profile: &std::path::Path, url: &str, ask
     if !crate::browser::keeps_sandbox() {
         command.args(["--no-sandbox", "--disable-dev-shm-usage"]);
     }
+    command.args(network);
     command.arg(format!("--user-data-dir={}", profile.display()));
     command.arg("about:blank");
     command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
@@ -586,6 +612,11 @@ fn short(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_browser_goes_direct_only_to_this_server_and_the_pages_libraries() {
+        assert_eq!(direct(7420), "<-loopback>;127.0.0.1:7420;cdn.jsdelivr.net;unpkg.com;cdnjs.cloudflare.com;fonts.googleapis.com;fonts.gstatic.com");
+    }
 
     fn ev(method: &str, params: Value) -> Value {
         json!({ "method": method, "params": params })
