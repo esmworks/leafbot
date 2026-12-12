@@ -84,10 +84,14 @@ impl Owners {
 struct Inner {
     conn: SqliteConnection,
     live: HashMap<String, Live>,
-    /// Turns that ended while their end could not be saved (a full disk), with the message each ended with, oldest
-    /// first: saved again later, so the chat stops showing the turn as running once the database takes writes.
-    unsaved: Vec<(String, ChatMessage)>,
+    /// Turns that ended while their end could not be saved (a full disk), with the message each ended with and how
+    /// often saving it failed, oldest first: saved again later, so the chat stops showing the turn as running once
+    /// the database takes writes.
+    unsaved: Vec<(String, ChatMessage, u32)>,
 }
+
+/// How many times the end of a turn is tried before it is given up (a restart closes its turn).
+const UNSAVED_TRIES: u32 = 150;
 
 /// The turn a chat is running.
 struct Live {
@@ -1743,7 +1747,7 @@ impl Hub {
         let message = bot_message(chat, &live.turn, &live.bot, parts, status, error);
         self.save_unsaved(&mut inner).await;
         if let Err(e) = self.close_turn(&mut inner, &live.turn, &message).await {
-            inner.unsaved.push((live.turn, message));
+            inner.unsaved.push((live.turn, message, 1));
             return Err(e.context("the end of the turn is kept to be saved again"));
         }
         // Nobody waits for an answer once the turn is over. The turn is saved by now, so a failure here is only
@@ -1767,14 +1771,21 @@ impl Hub {
         inner.unsaved.is_empty()
     }
 
+    /// Each end is tried on its own, so one that can never be saved holds back no other; it is given up after
+    /// [`UNSAVED_TRIES`], and the next start closes its turn as interrupted.
     async fn save_unsaved(&self, inner: &mut Inner) {
-        while let Some((turn, message)) = inner.unsaved.first().cloned() {
-            if let Err(e) = self.close_turn(inner, &turn, &message).await {
-                return tracing::warn!(turn, "the end of a turn still cannot be saved: {e:#}");
+        let mut left = vec![];
+        for (turn, message, tries) in std::mem::take(&mut inner.unsaved) {
+            match self.close_turn(inner, &turn, &message).await {
+                Ok(()) => tracing::info!(turn, "saved the end of a turn that could not be saved before"),
+                Err(e) if tries + 1 >= UNSAVED_TRIES => tracing::error!(turn, "giving up saving the end of a turn: {e:#}"),
+                Err(e) => {
+                    tracing::warn!(turn, "the end of a turn still cannot be saved: {e:#}");
+                    left.push((turn, message, tries + 1));
+                }
             }
-            inner.unsaved.remove(0);
-            tracing::info!(turn, "saved the end of a turn that could not be saved before");
         }
+        inner.unsaved = left;
     }
 
     /// Turns a previous run left running end as interrupted, each with the bot message written so far.

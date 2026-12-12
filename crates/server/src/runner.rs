@@ -1228,7 +1228,7 @@ pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: 
     match crate::usage::reached(app, chat).await {
         Ok(Some(why)) => {
             let why = why.render(i18n::Locale::En);
-            return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
+            return Err(end_turn(app, &chat.id, &End::Failed(why)).await);
         }
         Ok(None) => {}
         Err(e) => tracing::error!(chat = chat.id, "cannot check the spending limits: {e:#}"),
@@ -1236,13 +1236,13 @@ pub(crate) async fn start(app: &App, chat: &ChatRow, driver: &mut Driver, text: 
     // A bot brought over from elsewhere may use an engine this server does not run (yet).
     if !runnable(&chat.engine) {
         let why = unrunnable(&chat.engine);
-        return Err(app.hub.end_turn(&chat.id, &End::Failed(why)).await.ok().flatten());
+        return Err(end_turn(app, &chat.id, &End::Failed(why)).await);
     }
     match driver.start_turn(text).await {
         Ok(()) => Ok(()),
         Err(e) => {
             tracing::warn!(chat = chat.id, "turn did not start: {e:#}");
-            Err(app.hub.end_turn(&chat.id, &End::Failed(format!("{e:#}"))).await.ok().flatten())
+            Err(end_turn(app, &chat.id, &End::Failed(format!("{e:#}"))).await)
         }
     }
 }
@@ -1392,11 +1392,7 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
             if let Some(turn) = app.hub.running_turn(chat).await {
                 crate::turn_files::ended(app, chat, &turn).await;
             }
-            return Some(app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
-                tracing::error!(chat, "cannot save the end of a turn: {e:#}");
-                save_ends_later(app);
-                None
-            }));
+            return Some(end_turn(app, chat, end).await);
         }
     };
     if let Err(e) = result {
@@ -1405,13 +1401,24 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
     None
 }
 
+/// Ends the chat's running turn with `end`: its message, or none when there was no turn or its end could not be saved,
+/// which is then tried again ([`save_ends_later`]).
+async fn end_turn(app: &App, chat: &str, end: &End) -> Option<protocol::ChatMessage> {
+    app.hub.end_turn(chat, end).await.unwrap_or_else(|e| {
+        tracing::error!(chat, "cannot save the end of a turn: {e:#}");
+        save_ends_later(app);
+        None
+    })
+}
+
 /// Tries again, for a while, to save the ends of turns the database refused (a full disk), so the chats stop showing
-/// them as running once it takes writes again; a restart closes what is still left.
-fn save_ends_later(app: &App) {
-    let Some(app) = app.runners.app() else { return };
+/// them as running once it takes writes again; a restart closes what is still left. The server is not kept for it.
+pub(crate) fn save_ends_later(app: &App) {
+    let Some(app) = app.runners.app().map(|a| Arc::downgrade(&a)) else { return };
     tokio::spawn(async move {
         for _ in 0..120 {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let Some(app) = app.upgrade() else { return };
             if app.hub.save_unsaved_ends().await {
                 return;
             }

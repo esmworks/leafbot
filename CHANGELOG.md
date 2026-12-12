@@ -13,8 +13,9 @@ start.
   it as running once there is room. It showed as running until the server restarted.
 - A Codex, ACP or Codezal chat whose session has grown past what the model takes in goes on in a new session told
   the recent conversation, as a Claude chat does. Every turn after it failed until the person started the chat over.
-- A message that waits because every account of a Claude bot rests is weighed again every minute and when the bot
-  changes: a backup account added, or a fallback model set, answers it at once instead of after the rest.
+- A message that waits because every account of a Claude bot rests is weighed again when the bot changes and every
+  minute: a backup account added answers it at once, and a fallback model set answers it within a minute, instead
+  of after the rest.
 - A question a script asks through the ask API while the person's turn runs gets a turn and an answer of its own.
   It was sent into the person's turn, so the script waited for an answer that never came.
 - A bot switched to full access while an approval card waits goes on with that step allowed. The card stayed open,

@@ -32,7 +32,7 @@ async fn a_turn_end_the_database_refused_is_saved_when_it_takes_writes_again() {
     let dir = tempfile::tempdir().unwrap();
     let s = Server::start(dir.path()).await;
     let chat = s.chat().await;
-    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(s.app.config.data_dir.join("openrustbot.sqlite"));
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(s.app.config.data_dir.join(server::db_seal::DB));
     let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options).await.unwrap();
     sqlx::query("CREATE TRIGGER refuse_end BEFORE UPDATE OF status ON turns WHEN NEW.status != 'running' BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")
         .execute(&mut conn)
