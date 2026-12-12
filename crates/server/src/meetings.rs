@@ -321,10 +321,13 @@ pub const MINUTES_ASK: &str = "Answer with only a JSON object and nothing else (
 pub async fn finished(app: &App, id: &str, message: Option<&protocol::ChatMessage>) {
     let result = match message {
         Some(m) if m.status == protocol::MessageStatus::Done => match parse_minutes(&crate::runner::answer_text(m)) {
-            Some(minutes) => match set_minutes(app, id, &minutes).await {
-                Ok(()) => remember_decisions(app, id).await,
-                Err(e) => Err(e),
-            },
+            Some(minutes) => {
+                let set = set_minutes(app, id, &minutes).await;
+                if set.is_ok() {
+                    remember_decisions(app, id).await;
+                }
+                set
+            }
             None => set_failed(app, id, "The bot answered without minutes.").await,
         },
         Some(m) if m.status == protocol::MessageStatus::Stopped => set_failed(app, id, "The writing was stopped.").await,
@@ -336,40 +339,47 @@ pub async fn finished(app: &App, id: &str, message: Option<&protocol::ChatMessag
     }
 }
 
-/// The start of the note a meeting's decisions are kept in, which finds it again when the minutes are written anew.
-fn decisions_head(title: &str, held_at: i64) -> String {
-    let day = jiff::Timestamp::from_millisecond(held_at).map(|t| t.strftime("%Y-%m-%d").to_string()).unwrap_or_default();
-    format!("Decided in the meeting \"{title}\" on {day}:")
+/// The meeting's decisions in one note about the person, so every bot of theirs knows what was settled without
+/// opening the minutes. Minutes written again change that note, and minutes with no decision take it away. A note
+/// that cannot be kept (the person's notes are full) is told in the log only: the minutes are there either way.
+async fn remember_decisions(app: &App, id: &str) {
+    if let Err(e) = keep_decisions(app, id).await {
+        tracing::warn!(meeting = id, "the meeting's decisions are not kept as a note: {e:#}");
+    }
 }
 
-/// The meeting's decisions in one note about the person, so every bot of theirs knows what was settled without
-/// opening the minutes. Minutes written again change that note rather than add one; minutes with no decision leave
-/// none. A note that cannot be kept (the person's notes are full) is told in the log only: the minutes are there.
-async fn remember_decisions(app: &App, id: &str) -> anyhow::Result<()> {
-    let row: Option<(String, String, i64, Option<String>)> =
-        sqlx::query_as("SELECT owner, title, held_at, minutes FROM meetings WHERE id = ? AND status = 'ready'").bind(id).fetch_optional(&app.hub.read).await?;
-    let Some((owner, title, held_at, Some(minutes))) = row else { return Ok(()) };
-    let Ok(minutes) = serde_json::from_str::<MeetingMinutes>(&minutes) else { return Ok(()) };
-    let head = decisions_head(&title, held_at);
-    let earlier: Option<String> = sqlx::query_scalar("SELECT id FROM notes WHERE owner = ? AND bot IS NULL AND substr(text, 1, length(?)) = ?")
-        .bind(&owner)
-        .bind(&head)
-        .bind(&head)
-        .fetch_optional(&app.hub.read)
-        .await?;
-    let decided: Vec<&str> = minutes.decisions.iter().map(|d| d.trim()).filter(|d| !d.is_empty()).collect();
-    if decided.is_empty() {
-        return Ok(());
-    }
-    let text = cut(&format!("{head} {}", decided.join("; ")), crate::notes::TEXT_MAX);
-    let kept = match earlier {
-        Some(note) => crate::notes::update(&app.hub, &note, Some(&text), None, "bot", None).await.map(|_| ()),
-        None => crate::notes::create(&app.hub, &owner, crate::notes::Scope::Person, &text, false, "bot", None).await.map(|_| ()),
+/// A ready meeting's owner, title, time, minutes and the note of its decisions.
+type ReadyMeeting = (String, String, i64, Option<String>, Option<String>);
+
+async fn keep_decisions(app: &App, id: &str) -> anyhow::Result<()> {
+    let row: Option<ReadyMeeting> =
+        sqlx::query_as("SELECT owner, title, held_at, minutes, decisions_note FROM meetings WHERE id = ? AND status = 'ready'")
+            .bind(id)
+            .fetch_optional(&app.hub.read)
+            .await?;
+    let Some((owner, title, held_at, Some(minutes), earlier)) = row else { return Ok(()) };
+    let minutes: MeetingMinutes = serde_json::from_str(&minutes)?;
+    // A note the person or a bot forgot since is not brought back by its id; a new one is made.
+    let earlier = match earlier {
+        Some(note) => sqlx::query_scalar::<_, String>("SELECT id FROM notes WHERE id = ?").bind(&note).fetch_optional(&app.hub.read).await?,
+        None => None,
     };
-    match kept {
-        Ok(()) => app.memory_work.notes_changed(),
-        Err(e) => tracing::warn!(meeting = id, "the meeting's decisions are not kept as a note: {e:#}"),
-    }
+    let decided: Vec<&str> = minutes.decisions.iter().map(|d| d.trim()).filter(|d| !d.is_empty()).collect();
+    let note = if decided.is_empty() {
+        if let Some(note) = &earlier {
+            crate::notes::delete(&app.hub, note, "bot").await?;
+        }
+        None
+    } else {
+        let day = jiff::Timestamp::from_millisecond(held_at).map(|t| t.strftime("%Y-%m-%d").to_string()).unwrap_or_default();
+        let text = cut(&format!("Decided in the meeting \"{title}\" on {day}: {}", decided.join("; ")), crate::notes::TEXT_MAX);
+        Some(match earlier {
+            Some(note) => crate::notes::update(&app.hub, &note, Some(&text), None, "bot", None).await?.id,
+            None => crate::notes::create(&app.hub, &owner, crate::notes::Scope::Person, &text, false, "bot", None).await?.0.id,
+        })
+    };
+    sqlx::query("UPDATE meetings SET decisions_note = ? WHERE id = ?").bind(&note).bind(id).execute(&mut *app.hub.writer().await).await?;
+    app.memory_work.notes_changed();
     Ok(())
 }
 
@@ -512,8 +522,15 @@ pub async fn make_tasks(app: &App, owner: &str, id: &str, which: &[u32]) -> Resu
 
 /// Deletes a meeting with its chat and its search row; whether there was one.
 pub async fn remove(app: &App, owner: &str, id: &str) -> anyhow::Result<bool> {
-    let row: Option<(Option<String>,)> = sqlx::query_as("SELECT chat FROM meetings WHERE id = ? AND owner = ?").bind(id).bind(owner).fetch_optional(&app.hub.read).await?;
-    let Some((chat,)) = row else { return Ok(false) };
+    let row: Option<(Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT chat, decisions_note FROM meetings WHERE id = ? AND owner = ?").bind(id).bind(owner).fetch_optional(&app.hub.read).await?;
+    let Some((chat, note)) = row else { return Ok(false) };
+    // What it decided goes with it from the bots' memory.
+    if let Some(note) = note
+        && crate::notes::delete(&app.hub, &note, "person").await?.is_some()
+    {
+        app.memory_work.notes_changed();
+    }
     if let Some(chat) = chat {
         app.runners.close(&chat).await;
         crate::api::remove_chats(app, owner, &[chat]).await?;

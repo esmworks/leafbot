@@ -602,6 +602,8 @@ const READING_OWN: &[&str] = &[
     "browser_open",
     "browser_read",
     "browser_screenshot",
+    "browser_console",
+    "browser_network",
     "computer_screenshot",
     "browser_back",
     "browser_view",

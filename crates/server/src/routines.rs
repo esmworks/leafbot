@@ -2057,6 +2057,12 @@ async fn read_watched(app: &App, now: i64, due: &[(String, Routine)]) -> std::co
         .filter(|(_, r)| r.next_run_at.is_none_or(|slot| now - slot <= LATE_GRACE || r.settings.missed == Missed::Run))
         .filter(|(_, r)| r.settings.watch_url.is_some() || r.settings.watch_tool.is_some())
         .map(|(owner, r)| async move {
+            // A paused or archived bot's time is skipped before what it watches is looked at; its page and its
+            // connection are not called for nothing.
+            let idle = app.hub.bot(&r.bot).await.ok().flatten().is_some_and(|(_, b)| b.paused == Some(true) || b.archived == Some(true));
+            if idle {
+                return (r.id.clone(), Err(String::new()));
+            }
             let read = match (&r.settings.watch_url, &r.settings.watch_tool) {
                 (Some(url), _) => tokio::time::timeout(WATCH_READ, crate::fetch::read(app, owner, url)).await,
                 (None, Some(w)) => tokio::time::timeout(WATCH_READ, crate::routine_checks::read_tool(app, owner, r, w)).await,

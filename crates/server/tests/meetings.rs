@@ -164,6 +164,8 @@ async fn a_bot_writes_minutes_from_a_transcript_and_an_action_item_becomes_a_tas
     let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
     assert!(state.chats.iter().all(|c| c.meeting.is_none()));
     assert_eq!(call(&s, &key, "meetings_search", json!({ "query": "kestane" })).await, "No meetings match.");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notes WHERE owner = ? AND text LIKE 'Decided in the meeting%'").bind(&row.owner).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(left, 0, "what the meeting decided goes with it");
     s.shutdown().await;
 }
 
