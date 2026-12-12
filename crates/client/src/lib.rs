@@ -11,13 +11,13 @@ mod process;
 mod spaces;
 pub mod rfb;
 pub mod store;
+mod feed;
 
+pub use feed::{Update, connect, connect_following};
 pub use store::ChatStore;
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{ClientMsg, ServerMsg};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
 
@@ -1483,104 +1483,6 @@ async fn refusal(res: reqwest::Response) -> anyhow::Error {
         Err(_) if matches!(status.as_u16(), 502..=504) => anyhow::Error::new(Away(status, path)),
         Err(_) => anyhow::anyhow!("the server answered {status} for {path}"),
     }
-}
-
-/// What the live feed reports to the app.
-// Almost every update is an event, moved once from the socket to the store; boxing it would only add an allocation.
-#[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, PartialEq)]
-pub enum Update {
-    Connected,
-    Event(ServerMsg),
-    /// The connection dropped; the feed tries again by itself.
-    Disconnected(String),
-    /// The server is found at another address now (it was started again and took another port); the feed goes
-    /// on there, and the app should send its requests there too.
-    Moved(Endpoint),
-}
-
-/// Keeps a WebSocket open and sends every event to the returned channel. `since` starts as the last `rev`
-/// the app has; the feed then follows the `rev`s it sees, so a reconnect brings only what was missed.
-/// Dropping the receiver ends the feed.
-pub fn connect(endpoint: Endpoint, since: Option<u64>) -> mpsc::UnboundedReceiver<Update> {
-    connect_following(endpoint, since, || std::future::ready(None))
-}
-
-/// [`connect`], asking `find` where the server is after each lost connection. A server started again may
-/// listen on another port, where retrying the old address would never reach it; when `find` names another
-/// endpoint the feed goes on there and reports [`Update::Moved`]. `None` keeps the address it has.
-pub fn connect_following<F, Fut>(endpoint: Endpoint, since: Option<u64>, find: F) -> mpsc::UnboundedReceiver<Update>
-where
-    F: Fn() -> Fut + Send + 'static,
-    Fut: Future<Output = Option<Endpoint>> + Send,
-{
-    let (tx, rx) = mpsc::unbounded_channel();
-    tokio::spawn(async move {
-        let mut endpoint = endpoint;
-        let mut since = since;
-        let mut wait = Duration::from_millis(500);
-        loop {
-            let result = run_once(&endpoint, &mut since, &tx, &mut wait).await;
-            if tx.send(Update::Disconnected(format!("{result:#}"))).is_err() {
-                return;
-            }
-            if let Some(found) = find().await
-                && found != endpoint
-            {
-                endpoint = found;
-                wait = Duration::from_millis(500);
-                if tx.send(Update::Moved(endpoint.clone())).is_err() {
-                    return;
-                }
-                continue;
-            }
-            if tx.is_closed() {
-                return;
-            }
-            tokio::time::sleep(wait).await;
-            wait = (wait * 2).min(Duration::from_secs(10));
-        }
-    });
-    rx
-}
-
-/// One connection, until it drops; always ends with why. A connection that opened resets `wait`, so a server
-/// restart after a long healthy spell is retried at once rather than after the longest wait.
-async fn run_once(
-    endpoint: &Endpoint,
-    since: &mut Option<u64>,
-    tx: &mpsc::UnboundedSender<Update>,
-    wait: &mut Duration,
-) -> anyhow::Error {
-    match connection(endpoint, since, tx, wait).await {
-        Ok(()) => anyhow::anyhow!("the server closed the connection"),
-        Err(e) => e,
-    }
-}
-
-async fn connection(
-    endpoint: &Endpoint,
-    since: &mut Option<u64>,
-    tx: &mpsc::UnboundedSender<Update>,
-    wait: &mut Duration,
-) -> anyhow::Result<()> {
-    let ws_url = endpoint.base.replacen("http", "ws", 1) + protocol::WS_PATH;
-    let mut req = ws_url.into_client_request()?;
-    req.headers_mut().insert("Authorization", format!("Bearer {}", endpoint.key).parse()?);
-    let (mut ws, _) = tokio_tungstenite::connect_async(req).await?;
-    let sub = serde_json::to_string(&ClientMsg::Subscribe { since: *since })?;
-    ws.send(tungstenite::Message::Text(sub.into())).await?;
-    tx.send(Update::Connected)?;
-    *wait = Duration::from_millis(500);
-    while let Some(msg) = ws.next().await {
-        let tungstenite::Message::Text(text) = msg? else { continue };
-        let event: ServerMsg = serde_json::from_str(text.as_str())?;
-        if let Some(rev) = event.rev() {
-            *since = Some(since.map_or(rev, |s| s.max(rev)));
-        }
-        tx.send(Update::Event(event))?;
-    }
-    Ok(())
 }
 
 /// A new nonce for a message.
