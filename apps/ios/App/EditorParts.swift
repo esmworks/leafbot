@@ -113,7 +113,7 @@ struct SwipeToDelete: ViewModifier {
         ZStack(alignment: .trailing) {
             Button(role: .destructive) {
                 open = false
-                withAnimation { offset = 0 }
+                withMotion { offset = 0 }
                 action()
             } label: {
                 Text(label).font(.system(size: 16, weight: .medium)).foregroundStyle(.white)
@@ -132,7 +132,7 @@ struct SwipeToDelete: ViewModifier {
                         }
                         .onEnded { drag in
                             if abs(drag.translation.width) > abs(drag.translation.height) { open = (open ? -reach : 0) + drag.translation.width < -reach / 2 }
-                            withAnimation(.snappy) { offset = open ? -reach : 0 }
+                            withMotion(.snappy) { offset = open ? -reach : 0 }
                         }
                 )
         }

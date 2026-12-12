@@ -51,7 +51,7 @@ struct BotList: View {
     /// A section's heading, which folds the section away and opens it again; a search opens every section.
     @ViewBuilder func section(_ id: String, _ title: String, @ViewBuilder rows: () -> some View) -> some View {
         let shut = folded.contains(id) && query.isEmpty
-        Button { withAnimation(.easeInOut(duration: 0.2)) { fold(id) } } label: {
+        Button { withMotion(.easeInOut(duration: 0.2)) { fold(id) } } label: {
             HStack(spacing: 6) {
                 (shut ? Glyph.chevronRight : .chevronDown).image(16)
                     .frame(width: 16)
@@ -605,6 +605,10 @@ func shortTime(_ ms: Int64, now: Date = Date()) -> String {
     }
     if now.timeIntervalSince(date) < 6 * 86_400, date <= now {
         return date.formatted(.dateTime.weekday(.abbreviated))
+    }
+    // A day of another year says which year.
+    if !calendar.isDate(date, equalTo: now, toGranularity: .year) {
+        return date.formatted(.dateTime.day(.twoDigits).month(.twoDigits).year(.twoDigits))
     }
     return date.formatted(.dateTime.day(.twoDigits).month(.twoDigits))
 }

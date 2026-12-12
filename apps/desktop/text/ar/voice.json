@@ -1,4 +1,5 @@
 {
+  "voice_interrupted": "توقف التسجيل لأن الميكروفون لم يعد متاحًا؛ استُخدم ما سُجّل.",
   "settings_voice_model": "نموذج تحويل الكلام إلى نص",
   "settings_voice_model_hint": "يحوّل ما تمليه إلى نص، ويقرأ الملاحظات الصوتية للبوت. اكتب مزوّدًا ونموذجًا، مثل openai/gpt-4o-mini-transcribe أو openai/whisper-1 أو custom/<model> لأي خدمة متوافقة مع OpenAI. يُرسل التسجيل إلى ذلك المزوّد بمفتاحك. وإن تُرك فارغًا فهو متوقف.",
   "settings_voice_model_placeholder": "provider/model، الفراغ يعني متوقف",

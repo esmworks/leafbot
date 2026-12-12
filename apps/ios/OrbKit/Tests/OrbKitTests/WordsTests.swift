@@ -1,0 +1,25 @@
+import Foundation
+import Testing
+@testable import OrbKit
+
+struct WordsTests {
+    @Test func inlineMarksAreDrawnAndBlockMarksBecomeWhatTheyMean() {
+        let shown = shownWords("# Plan\n- **Cuma** gelir\n  * alt\n50% done, `code` and [link](https://example.com)")
+        let text = String(shown.characters)
+        #expect(text == "Plan\n• Cuma gelir\n  • alt\n50% done, code and link")
+        #expect(shown.runs.contains { $0.link == URL(string: "https://example.com") })
+        #expect(shown.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+    }
+
+    @Test func linesInACodeBlockAreLeftAsWritten() {
+        let shown = shownWords("Run:\n```sh\n# install\n- name: x\n```\n- after")
+        #expect(String(shown.characters) == "Run:\n# install\n- name: x\n• after")
+        #expect(shown.runs.contains { String(shown[$0.range].characters) == "# install\n- name: x" && $0.inlinePresentationIntent == .code })
+        #expect(String(shownWords("```\nnever closed").characters) == "never closed")
+    }
+
+    @Test func plainWordsComeBackAsWritten() {
+        #expect(String(shownWords("Fiyat 3.5 TL, #etiket ve %d").characters) == "Fiyat 3.5 TL, #etiket ve %d")
+        #expect(String(shownWords("1. bir\n2. iki").characters) == "1. bir\n2. iki")
+    }
+}

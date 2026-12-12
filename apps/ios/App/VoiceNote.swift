@@ -17,7 +17,12 @@ final class VoiceNote {
 
     private(set) var recording = false
     private(set) var started: Date?
+    /// The recorder stopped by itself: the note reached its longest, or a call took the microphone. What was
+    /// recorded is kept for the person to send.
+    private(set) var stopped: Date?
     private var recorder: AVAudioRecorder?
+    private var ending: Ended?
+    private var interruptions: NSObjectProtocol?
     private var file: URL?
 
     /// Starts recording, once the person allowed the microphone; what went wrong otherwise. The first time, the
@@ -40,6 +45,19 @@ final class VoiceNote {
                 AVEncoderBitRateKey: 48_000,
             ]
             let recorder = try AVAudioRecorder(url: url, settings: settings)
+            let ending = Ended { [weak self] in
+                guard let self, self.recording, self.stopped == nil else { return }
+                self.stopped = Date()
+            }
+            recorder.delegate = ending
+            self.ending = ending
+            // A call or another app taking the microphone only pauses the recorder: it is stopped here so that what
+            // was caught is a whole file, and the strip says so.
+            interruptions = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { [weak self] note in
+                let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init) == .began
+                guard began else { return }
+                MainActor.assumeIsolated { self?.interrupted() }
+            }
             guard recorder.record(forDuration: Self.longest) else { return String(localized: "The recording could not start.") }
             self.recorder = recorder
             file = url
@@ -55,11 +73,17 @@ final class VoiceNote {
     func finish() -> (name: String, data: Data)? {
         // From the start rather than the recorder's own clock, which reads nought once it stopped by itself (at the
         // longest note, or when a call took the microphone).
-        let length = started.map { Date().timeIntervalSince($0) } ?? 0
+        let length = started.map { (stopped ?? Date()).timeIntervalSince($0) } ?? 0
         recorder?.stop()
         defer { reset() }
         guard length >= 0.5, let file, let data = try? Data(contentsOf: file) else { return nil }
         return (file.lastPathComponent, data)
+    }
+
+    private func interrupted() {
+        guard recording, stopped == nil else { return }
+        stopped = Date()
+        recorder?.stop()
     }
 
     /// Stops recording and throws the note away.
@@ -71,10 +95,28 @@ final class VoiceNote {
     private func reset() {
         if let file { try? FileManager.default.removeItem(at: file) }
         recorder = nil
+        ending = nil
+        if let interruptions { NotificationCenter.default.removeObserver(interruptions) }
+        interruptions = nil
         file = nil
         started = nil
+        stopped = nil
         recording = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+/// Tells the note that its recorder stopped, on the main actor.
+private final class Ended: NSObject, AVAudioRecorderDelegate {
+    let ended: @MainActor @Sendable () -> Void
+
+    init(_ ended: @escaping @MainActor @Sendable () -> Void) {
+        self.ended = ended
+    }
+
+    func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        let ended = ended
+        Task { @MainActor in ended() }
     }
 }
 
@@ -82,6 +124,8 @@ final class VoiceNote {
 /// it away. The send button sends it.
 struct RecordingStrip: View {
     let started: Date
+    /// When the recorder stopped by itself; the clock stops there and the strip says to send the note.
+    var stopped: Date? = nil
     let cancel: () -> Void
 
     var body: some View {
@@ -92,12 +136,16 @@ struct RecordingStrip: View {
                 .frame(width: 36, height: 36)
             Circle().fill(Palette.destructive).frame(width: 10, height: 10)
             TimelineView(.periodic(from: started, by: 1)) { context in
-                let seconds = Int(context.date.timeIntervalSince(started))
+                let seconds = Int((stopped ?? context.date).timeIntervalSince(started))
                 Text(verbatim: String(format: "%d:%02d", seconds / 60, seconds % 60))
                     .font(.system(size: 17).monospacedDigit())
                     .foregroundStyle(Palette.foreground)
             }
-            Text("Recording a voice note").font(.system(size: 15)).foregroundStyle(Palette.mutedText).lineLimit(1)
+            if stopped != nil {
+                Text("Recording stopped: send the note").font(.system(size: 15)).foregroundStyle(Palette.amber).lineLimit(1)
+            } else {
+                Text("Recording a voice note").font(.system(size: 15)).foregroundStyle(Palette.mutedText).lineLimit(1)
+            }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 7)

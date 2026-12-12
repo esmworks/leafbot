@@ -177,7 +177,7 @@ struct ManualView: View {
             }
             VStack(spacing: 4) {
                 Button("Connect") {
-                    done(Credentials(url: url.trimmingCharacters(in: .whitespaces), token: key.trimmingCharacters(in: .whitespaces)))
+                    done(Credentials(url: address, token: key.trimmingCharacters(in: .whitespaces)))
                     dismiss()
                 }
                 .buttonStyle(PrimaryButton())
@@ -188,9 +188,15 @@ struct ManualView: View {
         }
     }
 
+    /// The address as written, with `https://` before it when it was pasted without one (`example.com`).
+    var address: String {
+        let written = url.trimmingCharacters(in: .whitespaces)
+        return written.contains("://") ? written : "https://" + written
+    }
+
     /// An address with a host, and a key.
     var ready: Bool {
-        guard let parsed = URL(string: url.trimmingCharacters(in: .whitespaces)), parsed.host() != nil else { return false }
+        guard let parsed = URL(string: address), parsed.host() != nil else { return false }
         return !key.trimmingCharacters(in: .whitespaces).isEmpty
     }
 }

@@ -1,4 +1,5 @@
 {
+  "voice_interrupted": "O microfone deixou de estar disponível e a gravação parou; o que foi gravado é usado.",
   "settings_voice_model": "Modelo de fala para texto",
   "settings_voice_model_hint": "Transforma o que você dita em texto e lê as mensagens de voz para o bot. Escreva um provedor e um modelo, como openai/gpt-4o-mini-transcribe, openai/whisper-1, ou custom/<modelo> para qualquer serviço compatível com OpenAI. A gravação é enviada a esse provedor com a sua chave. Vazio é desligado.",
   "settings_voice_model_placeholder": "provedor/modelo, vazio é desligado",

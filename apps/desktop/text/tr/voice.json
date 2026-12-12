@@ -1,4 +1,5 @@
 {
+  "voice_interrupted": "Mikrofon gittiği için kayıt durdu; yakalanan kısım kullanıldı.",
   "voice_dictate": "Dikte et",
   "voice_note": "Sesli not",
   "voice_mic_denied": "OpenRustBot mikrofonu kullanamıyor. Sistem Ayarları > Gizlilik ve Güvenlik > Mikrofon bölümünden izin verip tekrar deneyin.",
