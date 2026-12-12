@@ -237,7 +237,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "地址或配对链接",
   "settings_server_asking": "正在询问服务器…",
-  "settings_server_given_hint": "启动时通过 LEAFBOT_URL 提供；不会保留在列表中。",
+  "settings_server_given_hint": "启动时通过 OPENRUSTBOT_URL 提供；不会保留在列表中。",
   "settings_server_here_hint": "在这台电脑上运行；不需要密钥或网络。",
   "settings_server_here_stopped_hint": "已停止。打开它会再次启动；数据会保留。",
   "settings_server_key_field": "访问密钥（使用配对链接时不需要）",

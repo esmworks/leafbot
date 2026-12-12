@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "Кожен запуск отримує те, про що повідомив останній вдалий запуск, щоб міг сказати, що змінилося.",
   "routine_settings_command": "Команда запуску",
   "routine_settings_command_copy": "Копіювати команду запуску",
-  "routine_settings_command_hint": "Запускає виконання з термінала. Ключ доступу береться зі змінної LEAFBOT_ACCESS_KEY, тож у команду його не вписано.",
+  "routine_settings_command_hint": "Запускає виконання з термінала. Ключ доступу береться зі змінної OPENRUSTBOT_ACCESS_KEY, тож у команду його не вписано.",
   "routine_settings_copy": "Копіювати",
   "routine_settings_copy_example": "Копіювати приклад",
   "routine_settings_date_format": "Запишіть останній день як рік-місяць-день, наприклад 2026-12-31.",

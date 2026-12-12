@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::io;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-/// Where the socket is, unless `LEAFBOT_COMPUTER_SOCKET` says otherwise. The server's container and the computer
+/// Where the socket is, unless `OPENRUSTBOT_COMPUTER_SOCKET` says otherwise. The server's container and the computer
 /// service's share the folder; nothing else reaches it, and a sandbox's `/run` is a folder of its own.
 pub const DEFAULT_SOCKET: &str = "/run/orb-computer/sock";
-pub const SOCKET_ENV: &str = "LEAFBOT_COMPUTER_SOCKET";
+pub const SOCKET_ENV: &str = "OPENRUSTBOT_COMPUTER_SOCKET";
 
 /// Client to service.
 pub const INPUT: u8 = 0;

@@ -76,8 +76,8 @@ async fn a_server_started_by_hand_goes_on_when_the_app_quits() {
         .arg(&data)
         .args(["--listen", "127.0.0.1:0"])
         .args(SCRIPT)
-        .env_remove("LEAFBOT_STARTED_BY_DESKTOP")
         .env_remove("OPENRUSTBOT_STARTED_BY_DESKTOP")
+        .env_remove("LEAFBOT_STARTED_BY_DESKTOP")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -97,17 +97,17 @@ async fn a_server_started_by_hand_goes_on_when_the_app_quits() {
 
 #[tokio::test]
 async fn a_server_given_its_settings_under_their_earlier_names_takes_them() {
-    // Compose files and scripts written before the product was named OpenRustBot give OPENRUSTBOT_* settings.
+    // Compose files and scripts written while the product was named Leaf Bot give LEAFBOT_* settings.
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let mut server = std::process::Command::new(BIN)
         .args(SCRIPT)
-        .env("OPENRUSTBOT_DATA_DIR", &data)
-        .env("OPENRUSTBOT_LISTEN", "127.0.0.1:0")
-        .env("OPENRUSTBOT_STARTED_BY_DESKTOP", "1")
-        .env_remove("LEAFBOT_DATA_DIR")
-        .env_remove("LEAFBOT_LISTEN")
-        .env_remove("LEAFBOT_STARTED_BY_DESKTOP")
+        .env("LEAFBOT_DATA_DIR", &data)
+        .env("LEAFBOT_LISTEN", "127.0.0.1:0")
+        .env("LEAFBOT_STARTED_BY_DESKTOP", "1")
+        .env_remove("OPENRUSTBOT_DATA_DIR")
+        .env_remove("OPENRUSTBOT_LISTEN")
+        .env_remove("OPENRUSTBOT_STARTED_BY_DESKTOP")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()

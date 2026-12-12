@@ -11,36 +11,36 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[command(version, about = "The OpenRustBot account service")]
 struct Args {
     /// Where the database is kept.
-    #[arg(long, env = "LEAFBOT_ACCOUNT_DATA", default_value = "./account-data")]
+    #[arg(long, env = "OPENRUSTBOT_ACCOUNT_DATA", default_value = "./account-data")]
     data_dir: std::path::PathBuf,
-    #[arg(long, env = "LEAFBOT_ACCOUNT_LISTEN", default_value = "127.0.0.1:7430")]
+    #[arg(long, env = "OPENRUSTBOT_ACCOUNT_LISTEN", default_value = "127.0.0.1:7430")]
     listen: std::net::SocketAddr,
     /// The service's public address, the `iss` of its tickets (`https://account.example.com`).
-    #[arg(long, env = "LEAFBOT_ACCOUNT_ISSUER")]
+    #[arg(long, env = "OPENRUSTBOT_ACCOUNT_ISSUER")]
     issuer: String,
     /// The SMTP server, as a URL (`smtps://user:password@smtp.example.com:465`).
-    #[arg(long, env = "LEAFBOT_SMTP_URL", hide_env_values = true)]
+    #[arg(long, env = "OPENRUSTBOT_SMTP_URL", hide_env_values = true)]
     smtp_url: Option<String>,
     /// The sender of the emails.
-    #[arg(long, env = "LEAFBOT_MAIL_FROM", default_value = "OpenRustBot <hello@openrustbot.com>")]
+    #[arg(long, env = "OPENRUSTBOT_MAIL_FROM", default_value = "OpenRustBot <hello@openrustbot.com>")]
     mail_from: String,
     /// Write the emails, sign-in codes included, to the log instead of sending them. For trying the service out.
     #[arg(long, conflicts_with = "smtp_url")]
     mail_to_log: bool,
     /// Apple's notification key (`AuthKey_XXXX.p8`); without it servers cannot send notices to phones.
-    #[arg(long, env = "LEAFBOT_APNS_KEY_FILE", requires_all = ["apns_key_id", "apns_team_id"])]
+    #[arg(long, env = "OPENRUSTBOT_APNS_KEY_FILE", requires_all = ["apns_key_id", "apns_team_id"])]
     apns_key_file: Option<std::path::PathBuf>,
-    #[arg(long, env = "LEAFBOT_APNS_KEY_ID")]
+    #[arg(long, env = "OPENRUSTBOT_APNS_KEY_ID")]
     apns_key_id: Option<String>,
-    #[arg(long, env = "LEAFBOT_APNS_TEAM_ID")]
+    #[arg(long, env = "OPENRUSTBOT_APNS_TEAM_ID")]
     apns_team_id: Option<String>,
     /// The phone app's bundle id.
-    #[arg(long, env = "LEAFBOT_APNS_TOPIC", default_value = "com.openrustbot.phone")]
+    #[arg(long, env = "OPENRUSTBOT_APNS_TOPIC", default_value = "com.openrustbot.phone")]
     apns_topic: String,
 }
 
 fn main() -> anyhow::Result<()> {
-    // Settings given under their earlier OPENRUSTBOT_* names are read as LEAFBOT_*, the names below.
+    // Settings given under their earlier LEAFBOT_* names are read as OPENRUSTBOT_*, the names below.
     // SAFETY: first thing, before the runtime or anything else starts a thread.
     unsafe { protocol::env::adopt_earlier_names() };
     run()

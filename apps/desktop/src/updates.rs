@@ -29,7 +29,7 @@ use std::time::Duration;
 /// Where releases are published: public, so the app reads them without signing in.
 pub const RELEASES: &str = "https://github.com/esmworks/leafbot/releases";
 /// Stands in for [`RELEASES`] in a test, with the same `latest/download/…` and `download/v…/…` paths under it.
-const FEED_ENV: &str = "LEAFBOT_UPDATE_FEED";
+const FEED_ENV: &str = "OPENRUSTBOT_UPDATE_FEED";
 const BUNDLE_ID: &str = "com.openrustbot.desktop";
 /// How often a running app looks for a new release after the look at start.
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);

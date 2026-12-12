@@ -182,7 +182,7 @@ struct Ask {
 
 /// Where the computer service asks, when this server's computers run in one: beside the service's own socket.
 /// Names the computer service's socket where this server's computers run in one (`orb-docker`).
-pub(crate) const COMPUTER_SOCKET_ENV: &str = "LEAFBOT_COMPUTER_SOCKET";
+pub(crate) const COMPUTER_SOCKET_ENV: &str = "OPENRUSTBOT_COMPUTER_SOCKET";
 
 fn door_path() -> Option<PathBuf> {
     let socket = std::env::var_os(COMPUTER_SOCKET_ENV)?;

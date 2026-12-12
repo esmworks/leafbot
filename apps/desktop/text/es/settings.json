@@ -240,7 +240,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "Dirección o enlace de vinculación",
   "settings_server_asking": "Preguntando al servidor…",
-  "settings_server_given_hint": "Indicado con LEAFBOT_URL al iniciar; no se guarda en la lista.",
+  "settings_server_given_hint": "Indicado con OPENRUSTBOT_URL al iniciar; no se guarda en la lista.",
   "settings_server_here_hint": "Se ejecuta en este ordenador; no necesita clave ni internet.",
   "settings_server_here_stopped_hint": "Detenido. Al abrirlo arranca de nuevo; sus datos se conservan.",
   "settings_server_key_field": "Clave de acceso (no hace falta con un enlace de vinculación)",

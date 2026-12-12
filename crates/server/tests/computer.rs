@@ -702,7 +702,7 @@ async fn a_missing_stopped_or_unable_docker_gives_a_clear_message_and_the_status
     assert!(
         failed
             && said
-                .contains("LEAFBOT_DOCKER points at /nonexistent/docker, which is not a file"),
+                .contains("OPENRUSTBOT_DOCKER points at /nonexistent/docker, which is not a file"),
         "{said}"
     );
     let (failed, said) = call(

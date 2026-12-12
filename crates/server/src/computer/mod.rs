@@ -33,7 +33,7 @@ use tokio::sync::Mutex;
 pub use tools::{call, enabled, is_tool, offered};
 
 /// The environment variable naming the docker program to run.
-pub const ENV: &str = "LEAFBOT_DOCKER";
+pub const ENV: &str = "OPENRUSTBOT_DOCKER";
 /// A computer nobody used for this long is stopped, on a server elsewhere than the desktop app's (see `sleep`).
 pub const IDLE: Duration = Duration::from_secs(30 * 60);
 /// What a command is given by default, and the most it may ask for.
@@ -53,7 +53,7 @@ pub(crate) const WRITE_MAX: usize = 2 << 20;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unavailable {
     NotFound,
-    /// `LEAFBOT_DOCKER` names a path that is not a file.
+    /// `OPENRUSTBOT_DOCKER` names a path that is not a file.
     Missing(PathBuf),
     /// Docker is there, but its daemon does not answer.
     Down(String),
@@ -71,7 +71,7 @@ impl Unavailable {
     }
 }
 
-/// The program to run: the one `LEAFBOT_DOCKER` names, else `kulube` on `PATH` or where kulube installs itself
+/// The program to run: the one `OPENRUSTBOT_DOCKER` names, else `kulube` on `PATH` or where kulube installs itself
 /// (`installed`), else `docker` on `PATH`. kulube runs each computer in a virtual machine of its own and takes docker's
 /// commands; someone who installed it means it to be used. An app opened from the Finder gets a short `PATH`, so the
 /// place kulube installs to is looked at too.
@@ -401,7 +401,7 @@ pub enum Patience {
 }
 
 impl Computers {
-    /// Uses this docker program instead of looking one up (the setting that stands for `LEAFBOT_DOCKER`).
+    /// Uses this docker program instead of looking one up (the setting that stands for `OPENRUSTBOT_DOCKER`).
     pub fn use_docker(&self, program: PathBuf) {
         *self.docker.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(program);
         *self.usable.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;

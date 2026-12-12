@@ -64,7 +64,7 @@ COPY docker/seccomp.json docker/apparmor/leafbot-userns /opt/orb/host/
 RUN useradd --uid 1000 --user-group --home-dir /data --no-create-home --shell /usr/sbin/nologin orb \
  && install -d -o orb -g orb -m 0700 /data /run/orb-computer
 ENV ORB_COMPUTER_DATA=/data \
-    LEAFBOT_COMPUTER_SOCKET=/run/orb-computer/sock
+    OPENRUSTBOT_COMPUTER_SOCKET=/run/orb-computer/sock
 USER orb
 VOLUME ["/data"]
 STOPSIGNAL SIGTERM

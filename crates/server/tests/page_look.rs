@@ -306,10 +306,10 @@ fn guide_example() -> String {
     guide[start..end].to_owned()
 }
 
-/// Keeps a look's picture where `LEAFBOT_LOOK_OUT` says, to be seen by a person.
+/// Keeps a look's picture where `OPENRUSTBOT_LOOK_OUT` says, to be seen by a person.
 fn keep_picture(result: &Value, name: &str) {
     use base64::Engine;
-    if let Ok(dir) = std::env::var("LEAFBOT_LOOK_OUT") {
+    if let Ok(dir) = std::env::var("OPENRUSTBOT_LOOK_OUT") {
         let png = base64::engine::general_purpose::STANDARD.decode(result["content"][1]["data"].as_str().unwrap()).unwrap();
         std::fs::write(std::path::Path::new(&dir).join(name), png).unwrap();
     }

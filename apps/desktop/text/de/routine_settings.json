@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "Jeder Lauf erhält, was der letzte gute Lauf berichtet hat, sodass er sagen kann, was sich geändert hat.",
   "routine_settings_command": "Ausführungsbefehl",
   "routine_settings_command_copy": "Ausführungsbefehl kopieren",
-  "routine_settings_command_hint": "Startet einen Lauf aus einem Terminal. Er liest den Zugriffsschlüssel aus LEAFBOT_ACCESS_KEY, daher steht der Schlüssel nicht darin.",
+  "routine_settings_command_hint": "Startet einen Lauf aus einem Terminal. Er liest den Zugriffsschlüssel aus OPENRUSTBOT_ACCESS_KEY, daher steht der Schlüssel nicht darin.",
   "routine_settings_copy": "Kopieren",
   "routine_settings_copy_example": "Beispiel kopieren",
   "routine_settings_date_format": "Schreibe den letzten Tag als Jahr-Monat-Tag, zum Beispiel 2026-12-31.",

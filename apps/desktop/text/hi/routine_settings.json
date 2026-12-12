@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "हर रन को पिछले सफल रन की रिपोर्ट दी जाती है, ताकि वह बता सके कि क्या बदला।",
   "routine_settings_command": "रन कमांड",
   "routine_settings_command_copy": "रन कमांड कॉपी करें",
-  "routine_settings_command_hint": "टर्मिनल से रन शुरू करता है। यह एक्सेस कुंजी LEAFBOT_ACCESS_KEY से पढ़ता है, इसलिए कुंजी इसमें लिखी नहीं होती।",
+  "routine_settings_command_hint": "टर्मिनल से रन शुरू करता है। यह एक्सेस कुंजी OPENRUSTBOT_ACCESS_KEY से पढ़ता है, इसलिए कुंजी इसमें लिखी नहीं होती।",
   "routine_settings_copy": "कॉपी करें",
   "routine_settings_copy_example": "उदाहरण कॉपी करें",
   "routine_settings_date_format": "आख़िरी दिन साल-महीना-दिन के रूप में लिखें, जैसे 2026-12-31।",

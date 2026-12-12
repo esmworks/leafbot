@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "Ogni esecuzione riceve ciò che ha riferito l’ultima esecuzione riuscita, così può dire cosa è cambiato.",
   "routine_settings_command": "Comando di esecuzione",
   "routine_settings_command_copy": "Copia il comando di esecuzione",
-  "routine_settings_command_hint": "Avvia un’esecuzione da un terminale. Legge la chiave di accesso da LEAFBOT_ACCESS_KEY, quindi la chiave non vi è scritta.",
+  "routine_settings_command_hint": "Avvia un’esecuzione da un terminale. Legge la chiave di accesso da OPENRUSTBOT_ACCESS_KEY, quindi la chiave non vi è scritta.",
   "routine_settings_copy": "Copia",
   "routine_settings_copy_example": "Copia l’esempio",
   "routine_settings_date_format": "Scrivi l’ultimo giorno come anno-mese-giorno, ad esempio 2026-12-31.",

@@ -240,7 +240,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter ile",
   "settings_server_address_field": "Adres ya da eşleştirme bağlantısı",
   "settings_server_asking": "Sunucuya soruluyor…",
-  "settings_server_given_hint": "Açılışta LEAFBOT_URL ile verildi; listede tutulmaz.",
+  "settings_server_given_hint": "Açılışta OPENRUSTBOT_URL ile verildi; listede tutulmaz.",
   "settings_server_here_hint": "Bu bilgisayarda çalışır; anahtar ve internet gerekmez.",
   "settings_server_here_stopped_hint": "Durdu. Aç'a basınca yeniden başlar; verisi yerinde.",
   "settings_server_key_field": "Erişim anahtarı (eşleştirme bağlantısıyla gerekmez)",

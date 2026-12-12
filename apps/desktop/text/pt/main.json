@@ -28,7 +28,7 @@
   "main_message_secret": "Digite a resposta secreta: ela não é salva, vai só para o bot.",
   "main_new_messages.one": "{{count}} nova mensagem",
   "main_new_messages.other": "{{count}} novas mensagens",
-  "main_no_access_key": "Nenhuma chave de acesso encontrada: defina LEAFBOT_ACCESS_KEY ou LEAFBOT_DATA_DIR.",
+  "main_no_access_key": "Nenhuma chave de acesso encontrada: defina OPENRUSTBOT_ACCESS_KEY ou OPENRUSTBOT_DATA_DIR.",
   "main_notice_continued": "Continuado",
   "main_notice_new_reply": "Nova resposta",
   "main_quit_working_body": "Se você sair do OpenRustBot, o servidor neste computador para, e eles também. Deixe-o rodando para que terminem.",

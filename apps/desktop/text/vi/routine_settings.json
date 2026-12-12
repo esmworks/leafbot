@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "Mỗi lần chạy được cung cấp những gì lần chạy tốt gần nhất đã báo cáo, nên nó có thể nói điều gì đã thay đổi.",
   "routine_settings_command": "Lệnh chạy",
   "routine_settings_command_copy": "Sao chép lệnh chạy",
-  "routine_settings_command_hint": "Bắt đầu một lần chạy từ terminal. Nó đọc khóa truy cập từ LEAFBOT_ACCESS_KEY, nên khóa không được viết vào lệnh.",
+  "routine_settings_command_hint": "Bắt đầu một lần chạy từ terminal. Nó đọc khóa truy cập từ OPENRUSTBOT_ACCESS_KEY, nên khóa không được viết vào lệnh.",
   "routine_settings_copy": "Sao chép",
   "routine_settings_copy_example": "Sao chép ví dụ",
   "routine_settings_date_format": "Viết ngày cuối theo dạng năm-tháng-ngày, ví dụ 2026-12-31.",

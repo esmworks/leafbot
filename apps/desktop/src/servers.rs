@@ -337,7 +337,7 @@ pub enum Open {
     Here,
     /// A saved one, by its id.
     Remote(String),
-    /// The one `LEAFBOT_URL` gave at start, which is not in the list.
+    /// The one `OPENRUSTBOT_URL` gave at start, which is not in the list.
     Given,
 }
 

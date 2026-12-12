@@ -1,6 +1,6 @@
 //! A routine's command step: a shell command the person wrote, run in the routine bot's own computer. The previous
 //! step's output is its standard input. The run's inputs reach it as environment variables
-//! (`LEAFBOT_INPUT_<NAME>`), and each `{{name}}` in the command is rewritten to read such a variable, quoted, so
+//! (`OPENRUSTBOT_INPUT_<NAME>`), and each `{{name}}` in the command is rewritten to read such a variable, quoted, so
 //! what an input holds (a mail's subject, a page's text) is data to the command and never shell syntax. Only the
 //! person writes one: no tool a bot has takes steps, and a routine that only looks may not hold one.
 //!
@@ -60,16 +60,21 @@ impl Drop for Listed {
 
 /// The environment variable that carries an input.
 fn variable(name: &str) -> String {
+    format!("OPENRUSTBOT_INPUT_{}", name.to_ascii_uppercase())
+}
+
+/// The name an input's variable had while the product was named Leaf Bot, which a command written then may read.
+fn earlier_variable(name: &str) -> String {
     format!("LEAFBOT_INPUT_{}", name.to_ascii_uppercase())
 }
 
-/// `NAME=value` for each input, for the command's environment.
+/// `NAME=value` for each input, for the command's environment, under its name and its earlier one.
 fn environment(inputs: &[RoutineInput]) -> Vec<String> {
     inputs
         .iter()
-        .map(|i| {
+        .flat_map(|i| {
             let value: String = i.value.chars().filter(|c| *c != '\0').take(VALUE_MAX).collect();
-            format!("{}={value}", variable(&i.name))
+            [format!("{}={value}", variable(&i.name)), format!("{}={value}", earlier_variable(&i.name))]
         })
         .collect()
 }
@@ -168,15 +173,21 @@ mod tests {
     #[test]
     fn an_input_is_read_from_its_variable_in_quotes_wherever_it_stands() {
         let i = inputs(&["city"]);
-        assert_eq!(rewrite("echo {{city}}", &i), "echo \"${LEAFBOT_INPUT_CITY}\"");
+        assert_eq!(rewrite("echo {{city}}", &i), "echo \"${OPENRUSTBOT_INPUT_CITY}\"");
         // Already between double quotes: wrapping it again would leave it unquoted.
-        assert_eq!(rewrite("echo \"in {{city}} now\"", &i), "echo \"in ${LEAFBOT_INPUT_CITY} now\"");
+        assert_eq!(rewrite("echo \"in {{city}} now\"", &i), "echo \"in ${OPENRUSTBOT_INPUT_CITY} now\"");
         // Between single quotes the text would stay as written, so it steps out of them.
-        assert_eq!(rewrite("echo 'in {{ city }} now'", &i), "echo 'in '\"${LEAFBOT_INPUT_CITY}\"' now'");
+        assert_eq!(rewrite("echo 'in {{ city }} now'", &i), "echo 'in '\"${OPENRUSTBOT_INPUT_CITY}\"' now'");
         // An escaped quote does not close anything.
-        assert_eq!(rewrite(r#"echo "a\"{{city}}""#, &i), r#"echo "a\"${LEAFBOT_INPUT_CITY}""#);
+        assert_eq!(rewrite(r#"echo "a\"{{city}}""#, &i), r#"echo "a\"${OPENRUSTBOT_INPUT_CITY}""#);
         // A name the run does not have, and braces that are not an input's, stay.
         assert_eq!(rewrite("echo {{other}} {{.Name}} {{city", &i), "echo {{other}} {{.Name}} {{city");
+    }
+
+    #[test]
+    fn a_command_written_while_the_product_was_named_leaf_bot_still_reads_its_input() {
+        let i = [RoutineInput { name: "city".into(), value: "İzmir".into() }];
+        assert_eq!(environment(&i), ["OPENRUSTBOT_INPUT_CITY=İzmir", "LEAFBOT_INPUT_CITY=İzmir"]);
     }
 
     #[test]

@@ -105,7 +105,7 @@ async fn login(data: &std::path::Path, server: &str, account: &str, typed: &'sta
         let mut child = Command::new(BIN)
             .args(["login", "--name", "Test box", "--server", &server, "--account", &account, "--data-dir"])
             .arg(&data)
-            .env_remove("LEAFBOT_PUBLIC_URL")
+            .env_remove("OPENRUSTBOT_PUBLIC_URL")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

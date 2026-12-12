@@ -1,9 +1,9 @@
 # For a Dokploy compose service with "Compose Path" set to ./docker/compose.dokploy.yaml.
 # Dokploy's proxy brings the domain to port 7420 and holds its certificate, so no host port is bound: a bound port
 # would put the server's plain HTTP on the internet beside the proxy and could clash with another app's.
-# Set LEAFBOT_PUBLIC_URL in the service's Environment tab to the domain's address (https://bots.example.com);
-# the server takes requests for that name only, and phones pair through it. A service set up before the product was
-# named Leaf Bot has its settings as OPENRUSTBOT_*, which are still read when the new name is not given.
+# Set OPENRUSTBOT_PUBLIC_URL in the service's Environment tab to the domain's address (https://bots.example.com);
+# the server takes requests for that name only, and phones pair through it. A service set up while the product was
+# named Leaf Bot has its settings as LEAFBOT_*, which are still read when the new name is not given.
 services:
   openrustbot:
     build:
@@ -12,12 +12,12 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    # The server waits up to 25 minutes (LEAFBOT_DRAIN_SECS) for the turns running to end before it stops, so an
+    # The server waits up to 25 minutes (OPENRUSTBOT_DRAIN_SECS) for the turns running to end before it stops, so an
     # update does not cut a bot's work; this has to be longer.
     stop_grace_period: 30m
     environment:
-      LEAFBOT_PUBLIC_URL: ${LEAFBOT_PUBLIC_URL:-${OPENRUSTBOT_PUBLIC_URL:?set LEAFBOT_PUBLIC_URL to the domain's address, as https://bots.example.com}}
-      LEAFBOT_ALLOW_HOSTS: ${LEAFBOT_ALLOW_HOSTS:-${OPENRUSTBOT_ALLOW_HOSTS:-}}
+      OPENRUSTBOT_PUBLIC_URL: ${OPENRUSTBOT_PUBLIC_URL:-${LEAFBOT_PUBLIC_URL:?set OPENRUSTBOT_PUBLIC_URL to the domain's address, as https://bots.example.com}}
+      OPENRUSTBOT_ALLOW_HOSTS: ${OPENRUSTBOT_ALLOW_HOSTS:-${LEAFBOT_ALLOW_HOSTS:-}}
     expose:
       - "7420"
     volumes:
@@ -28,7 +28,7 @@ services:
   # privilege and no Docker socket. The server reaches it only through the socket in the volume they share; it is on a
   # network of its own, with the internet the desktops browse and nothing of the server's. Its AppArmor profile lets it
   # open user namespaces, which Ubuntu 23.10 and later refuse to containers otherwise: docker/apparmor/leafbot-userns,
-  # loaded on the host once (see the README) unless Leaf Bot's installer already did. seccomp.json is Docker's default
+  # loaded on the host once (see the README) unless OpenRustBot's installer already did. seccomp.json is Docker's default
   # with the calls bubblewrap, pasta and nsenter make. /dev/net/tun is pasta's, which gives each sandbox its network.
   computer:
     build:
@@ -39,7 +39,7 @@ services:
       - no-new-privileges:true
       - seccomp=./seccomp.json
       - systempaths=unconfined
-      - apparmor=${LEAFBOT_APPARMOR:-${OPENRUSTBOT_APPARMOR:-leafbot-userns}}
+      - apparmor=${OPENRUSTBOT_APPARMOR:-${LEAFBOT_APPARMOR:-leafbot-userns}}
     cap_drop: [ALL]
     devices:
       - /dev/net/tun:/dev/net/tun

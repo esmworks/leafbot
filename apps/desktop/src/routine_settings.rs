@@ -659,7 +659,7 @@ pub fn outside(s: &Host, p: &Pal) -> Option<El> {
         }
     }
     // The key is never written into the command: it is read from where the person keeps it.
-    let command = format!("curl -X POST -H \"Authorization: Bearer $LEAFBOT_ACCESS_KEY\" {base}/api/routines/{}/run", r.id);
+    let command = format!("curl -X POST -H \"Authorization: Bearer $OPENRUSTBOT_ACCESS_KEY\" {base}/api/routines/{}/run", r.id);
     let run = card("set-command", p).child(card_head(p, t!("routine_settings_command"), t!("routine_settings_command_hint"))).child(
         row()
             .key("set-command-buttons")

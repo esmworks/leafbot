@@ -28,7 +28,7 @@
   "main_message_secret": "Type the secret answer: it isn't saved, it goes only to the bot.",
   "main_new_messages.one": "{{count}} new message",
   "main_new_messages.other": "{{count}} new messages",
-  "main_no_access_key": "No access key found: set LEAFBOT_ACCESS_KEY or LEAFBOT_DATA_DIR.",
+  "main_no_access_key": "No access key found: set OPENRUSTBOT_ACCESS_KEY or OPENRUSTBOT_DATA_DIR.",
   "main_notice_continued": "Continued",
   "main_notice_new_reply": "New reply",
   "main_quit_working_body": "If you quit OpenRustBot, the server on this computer stops and so do they. Keep it running to let them finish.",

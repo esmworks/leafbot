@@ -1,11 +1,12 @@
-//! The settings every Leaf Bot program reads from its environment are named `LEAFBOT_*`. Until the product took that
-//! name they were `OPENRUSTBOT_*`, and servers, compose files and scripts set up then still give those, so each
-//! program takes an earlier name as the new one at start, unless the new one is given too.
+//! The settings every OpenRustBot program reads from its environment are named `OPENRUSTBOT_*`. While the product was
+//! named Leaf Bot they were `LEAFBOT_*`, and servers, compose files and scripts set up then still give those, so each
+//! program takes an earlier name as the new one at start, unless the new one is given too. The names from before
+//! that were `OPENRUSTBOT_*` already, so those settings need nothing.
 
 /// The prefix of every setting read from the environment.
-pub const PREFIX: &str = "LEAFBOT_";
+pub const PREFIX: &str = "OPENRUSTBOT_";
 /// The prefix the same settings had before.
-pub const EARLIER: &str = "OPENRUSTBOT_";
+pub const EARLIER: &str = "LEAFBOT_";
 
 /// The new names to set, as `(name, value)`, for the earlier names among `vars` whose new name is not there.
 pub fn adopted(vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> Vec<(String, std::ffi::OsString)> {
@@ -17,7 +18,7 @@ pub fn adopted(vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsS
         .collect()
 }
 
-/// Sets `LEAFBOT_X` from `OPENRUSTBOT_X` wherever only the earlier name is given.
+/// Sets `OPENRUSTBOT_X` from `LEAFBOT_X` wherever only the earlier name is given.
 ///
 /// # Safety
 ///
@@ -37,14 +38,14 @@ mod tests {
     #[test]
     fn an_earlier_name_is_taken_unless_the_new_one_is_given() {
         let vars = [
-            ("OPENRUSTBOT_DATA_DIR", "/old"),
-            ("OPENRUSTBOT_PORT", "7420"),
-            ("LEAFBOT_PORT", "8000"),
-            ("OPENRUSTBOTX", "no"),
+            ("LEAFBOT_DATA_DIR", "/old"),
+            ("LEAFBOT_PORT", "7420"),
+            ("OPENRUSTBOT_PORT", "8000"),
+            ("LEAFBOTX", "no"),
             ("PATH", "/bin"),
         ]
         .map(|(k, v)| (k.into(), v.into()));
         let got = adopted(vars);
-        assert_eq!(got, vec![("LEAFBOT_DATA_DIR".to_owned(), "/old".into())]);
+        assert_eq!(got, vec![("OPENRUSTBOT_DATA_DIR".to_owned(), "/old".into())]);
     }
 }

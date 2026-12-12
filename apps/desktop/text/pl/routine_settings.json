@@ -6,7 +6,7 @@
   "routine_settings_carry_hint": "Każde uruchomienie dostaje to, co zgłosiło ostatnie udane, więc może powiedzieć, co się zmieniło.",
   "routine_settings_command": "Polecenie uruchomienia",
   "routine_settings_command_copy": "Kopiuj polecenie uruchomienia",
-  "routine_settings_command_hint": "Uruchamia rutynę z terminala. Klucz dostępu czyta ze zmiennej LEAFBOT_ACCESS_KEY, więc nie jest w nim zapisany.",
+  "routine_settings_command_hint": "Uruchamia rutynę z terminala. Klucz dostępu czyta ze zmiennej OPENRUSTBOT_ACCESS_KEY, więc nie jest w nim zapisany.",
   "routine_settings_copy": "Kopiuj",
   "routine_settings_copy_example": "Kopiuj przykład",
   "routine_settings_date_format": "Wpisz ostatni dzień jako rok-miesiąc-dzień, na przykład 2026-12-31.",

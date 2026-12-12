@@ -12,6 +12,9 @@ start.
 
 - The product is named OpenRustBot again, in the apps, the server's pages and messages, and the docs. "Leaf Bot" now
   names only the earlier app, whose backups can still be imported.
+- Settings are named `OPENRUSTBOT_*` again; a setting given only under its `LEAFBOT_*` name is still read, and
+  `openrustbot update` renames them in an installation's `.env`. The installer's command is `openrustbot`, with
+  `leafbot` kept beside it. A routine command reads its inputs as `OPENRUSTBOT_INPUT_<NAME>` or `LEAFBOT_INPUT_<NAME>`.
 
 ### Added
 

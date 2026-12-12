@@ -240,7 +240,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "पता या पेयरिंग लिंक",
   "settings_server_asking": "सर्वर से पूछा जा रहा है…",
-  "settings_server_given_hint": "शुरू करते समय LEAFBOT_URL से दिया गया; सूची में नहीं रखा जाता।",
+  "settings_server_given_hint": "शुरू करते समय OPENRUSTBOT_URL से दिया गया; सूची में नहीं रखा जाता।",
   "settings_server_here_hint": "इसी कंप्यूटर पर चलता है; किसी की या इंटरनेट की ज़रूरत नहीं।",
   "settings_server_here_stopped_hint": "रुका हुआ। खोलने पर यह फिर शुरू हो जाता है; इसका डेटा बना रहता है।",
   "settings_server_key_field": "एक्सेस की (पेयरिंग लिंक के साथ ज़रूरी नहीं)",

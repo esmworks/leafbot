@@ -237,7 +237,7 @@
   "settings_send_mod": "⌘ / Ctrl + Enter",
   "settings_server_address_field": "Địa chỉ hoặc liên kết ghép nối",
   "settings_server_asking": "Đang hỏi máy chủ…",
-  "settings_server_given_hint": "Được cung cấp bằng LEAFBOT_URL khi khởi động; không được giữ trong danh sách.",
+  "settings_server_given_hint": "Được cung cấp bằng OPENRUSTBOT_URL khi khởi động; không được giữ trong danh sách.",
   "settings_server_here_hint": "Chạy trên máy tính này; không cần khóa hay internet.",
   "settings_server_here_stopped_hint": "Đã dừng. Mở nó sẽ khởi động lại; dữ liệu của nó vẫn còn.",
   "settings_server_key_field": "Khóa truy cập (không cần nếu dùng liên kết ghép nối)",

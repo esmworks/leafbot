@@ -28,7 +28,7 @@
   "main_message_secret": "Scrivi la risposta segreta: non viene salvata, va solo al bot.",
   "main_new_messages.one": "{{count}} nuovo messaggio",
   "main_new_messages.other": "{{count}} nuovi messaggi",
-  "main_no_access_key": "Nessuna chiave di accesso trovata: imposta LEAFBOT_ACCESS_KEY o LEAFBOT_DATA_DIR.",
+  "main_no_access_key": "Nessuna chiave di accesso trovata: imposta OPENRUSTBOT_ACCESS_KEY o OPENRUSTBOT_DATA_DIR.",
   "main_notice_continued": "Proseguito",
   "main_notice_new_reply": "Nuova risposta",
   "main_quit_working_body": "Se esci da OpenRustBot, il server su questo computer si ferma e con lui i bot. Lascialo in esecuzione perché finiscano.",
