@@ -55,7 +55,7 @@
   "connect_status_waiting": "等待登录",
   "connect_title": "连接",
   "connect_token": "Token",
-  "connect_tool_here": "在此服务器上运行，发送前会询问。{{description}}",
+  "connect_tool_here": "在此服务器上运行。{{description}}",
   "connect_tools": "工具",
   "connect_url": "服务器地址（Streamable HTTP）"
 }

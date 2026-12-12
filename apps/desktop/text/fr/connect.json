@@ -56,7 +56,7 @@
   "connect_status_waiting": "En attente de connexion",
   "connect_title": "Connexions",
   "connect_token": "Jeton",
-  "connect_tool_here": "S’exécute sur ce serveur et demande avant d’envoyer. {{description}}",
+  "connect_tool_here": "S’exécute sur ce serveur. {{description}}",
   "connect_tools": "Outils",
   "connect_url": "Adresse du serveur (Streamable HTTP)"
 }

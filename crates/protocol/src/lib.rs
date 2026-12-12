@@ -4368,8 +4368,8 @@ pub struct ConnectionTool {
     pub description: Option<String>,
     /// Bots see only the tools that are on.
     pub enabled: bool,
-    /// Run by this server rather than by the connection's (Gmail's sending and drafts); sending asks the person
-    /// first on a card.
+    /// Run by this server rather than by the connection's (Gmail's sending, files and settings); one that sends or
+    /// changes a setting asks the person first on a card.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub here: bool,
     /// It only reads, as the service says or its name does: a routine may call it on its own to watch for a change.

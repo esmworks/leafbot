@@ -56,7 +56,7 @@
   "connect_status_waiting": "Esperando el inicio de sesión",
   "connect_title": "Conexiones",
   "connect_token": "Token",
-  "connect_tool_here": "Se ejecuta en este servidor y pregunta antes de enviar. {{description}}",
+  "connect_tool_here": "Se ejecuta en este servidor. {{description}}",
   "connect_tools": "Herramientas",
   "connect_url": "Dirección del servidor (Streamable HTTP)"
 }

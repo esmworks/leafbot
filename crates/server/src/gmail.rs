@@ -27,8 +27,16 @@ use serde_json::{Value, json};
 
 /// Gmail MCP tools that are left out, since these run here instead: the server's own need a confirmation step
 /// this client does not offer, and a reply or a forward is a `send_message` with `replyToMessageId`. A file is kept in
-/// the bot's folder by `save_attachments`, not given back whole in the answer.
+/// the bot's folder by `save_attachments`, not given back whole in the answer. A Gmail tool of the same name as one of
+/// [`tools`] is left out too ([`left_out`]).
 pub const RUN_HERE: &[&str] = &["send_message", "reply", "forward", "create_draft", "update_draft", "send_draft", "download_gmail_attachment"];
+
+/// Whether Gmail's own MCP tool `name` is left out of the connection's tools. One that shares a name with a tool run
+/// here goes whatever it does: an agent calls tools by name, the first of a name is the one called, and Gmail's own
+/// `create_filter` would add a filter without the card this server's asks for.
+pub fn left_out(name: &str) -> bool {
+    RUN_HERE.contains(&name) || tools().iter().any(|t| t.name == name)
+}
 
 const BODY_MAX: usize = 100_000;
 /// What of a draft's text the card shows: enough to read the mail, not a whole newsletter.

@@ -55,7 +55,7 @@
   "connect_status_waiting": "Đang chờ đăng nhập",
   "connect_title": "Kết nối",
   "connect_token": "Token",
-  "connect_tool_here": "Chạy trên máy chủ này và hỏi trước khi gửi. {{description}}",
+  "connect_tool_here": "Chạy trên máy chủ này. {{description}}",
   "connect_tools": "Công cụ",
   "connect_url": "Địa chỉ máy chủ (Streamable HTTP)"
 }

@@ -56,7 +56,7 @@
   "connect_status_waiting": "Aguardando login",
   "connect_title": "Conexões",
   "connect_token": "Token",
-  "connect_tool_here": "Roda neste servidor e pergunta antes de enviar. {{description}}",
+  "connect_tool_here": "Roda neste servidor. {{description}}",
   "connect_tools": "Ferramentas",
   "connect_url": "Endereço do servidor (Streamable HTTP)"
 }

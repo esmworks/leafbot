@@ -60,7 +60,7 @@
   "connect_status_waiting": "بانتظار تسجيل الدخول",
   "connect_title": "الاتصالات",
   "connect_token": "الرمز",
-  "connect_tool_here": "يعمل على هذا الخادم ويسأل قبل الإرسال. {{description}}",
+  "connect_tool_here": "يعمل على هذا الخادم. {{description}}",
   "connect_tools": "الأدوات",
   "connect_url": "عنوان الخادم (Streamable HTTP)"
 }

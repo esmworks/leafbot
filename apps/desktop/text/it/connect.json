@@ -56,7 +56,7 @@
   "connect_status_waiting": "In attesa dell’accesso",
   "connect_title": "Connessioni",
   "connect_token": "Token",
-  "connect_tool_here": "Gira su questo server e chiede prima di inviare. {{description}}",
+  "connect_tool_here": "Gira su questo server. {{description}}",
   "connect_tools": "Strumenti",
   "connect_url": "Indirizzo del server (Streamable HTTP)"
 }

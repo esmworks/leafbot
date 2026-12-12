@@ -55,7 +55,7 @@
   "connect_status_waiting": "Menunggu login",
   "connect_title": "Koneksi",
   "connect_token": "Token",
-  "connect_tool_here": "Berjalan di server ini dan bertanya sebelum mengirim. {{description}}",
+  "connect_tool_here": "Berjalan di server ini. {{description}}",
   "connect_tools": "Alat",
   "connect_url": "Alamat server (Streamable HTTP)"
 }

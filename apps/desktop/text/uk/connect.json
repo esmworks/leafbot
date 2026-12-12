@@ -58,7 +58,7 @@
   "connect_status_waiting": "Очікування входу",
   "connect_title": "Підключення",
   "connect_token": "Токен",
-  "connect_tool_here": "Працює на цьому сервері й питає перед надсиланням. {{description}}",
+  "connect_tool_here": "Працює на цьому сервері. {{description}}",
   "connect_tools": "Інструменти",
   "connect_url": "Адреса сервера (Streamable HTTP)"
 }

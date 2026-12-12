@@ -56,7 +56,7 @@
   "connect_status_waiting": "Wartet auf Anmeldung",
   "connect_title": "Verbindungen",
   "connect_token": "Token",
-  "connect_tool_here": "Läuft auf diesem Server und fragt vor dem Senden nach. {{description}}",
+  "connect_tool_here": "Läuft auf diesem Server. {{description}}",
   "connect_tools": "Werkzeuge",
   "connect_url": "Serveradresse (Streamable HTTP)"
 }

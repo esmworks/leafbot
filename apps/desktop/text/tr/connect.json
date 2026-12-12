@@ -56,7 +56,7 @@
   "connect_status_waiting": "Giriş bekliyor",
   "connect_title": "Bağlantılar",
   "connect_token": "Jeton",
-  "connect_tool_here": "Bu sunucuda çalışır, göndermeden önce sorar. {{description}}",
+  "connect_tool_here": "Bu sunucuda çalışır. {{description}}",
   "connect_tools": "Araçlar",
   "connect_url": "Sunucunun adresi (Streamable HTTP)"
 }

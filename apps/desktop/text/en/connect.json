@@ -56,7 +56,7 @@
   "connect_status_waiting": "Waiting for sign-in",
   "connect_title": "Connections",
   "connect_token": "Token",
-  "connect_tool_here": "Runs on this server and asks before sending. {{description}}",
+  "connect_tool_here": "Runs on this server. {{description}}",
   "connect_tools": "Tools",
   "connect_url": "Server address (Streamable HTTP)"
 }

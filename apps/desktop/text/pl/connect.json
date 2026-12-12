@@ -58,7 +58,7 @@
   "connect_status_waiting": "Czeka na logowanie",
   "connect_title": "Połączenia",
   "connect_token": "Token",
-  "connect_tool_here": "Działa na tym serwerze i pyta przed wysłaniem. {{description}}",
+  "connect_tool_here": "Działa na tym serwerze. {{description}}",
   "connect_tools": "Narzędzia",
   "connect_url": "Adres serwera (Streamable HTTP)"
 }

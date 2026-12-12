@@ -56,7 +56,7 @@
   "connect_status_waiting": "साइन-इन की प्रतीक्षा",
   "connect_title": "कनेक्शन",
   "connect_token": "टोकन",
-  "connect_tool_here": "इसी सर्वर पर चलता है और भेजने से पहले पूछता है। {{description}}",
+  "connect_tool_here": "इसी सर्वर पर चलता है। {{description}}",
   "connect_tools": "टूल",
   "connect_url": "सर्वर का पता (Streamable HTTP)"
 }

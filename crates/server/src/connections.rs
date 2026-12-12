@@ -265,6 +265,8 @@ async fn from_row(app: &App, r: sqlx::sqlite::SqliteRow) -> anyhow::Result<Row> 
 /// offer the old ones until the person signs in again.
 fn with_current_gmail(tools: Vec<StoredTool>) -> Vec<StoredTool> {
     let (own, mut out): (Vec<StoredTool>, Vec<StoredTool>) = tools.into_iter().partition(|t| t.here);
+    // Gmail's own tools kept before one of this server's took their name.
+    out.retain(|t| !crate::gmail::left_out(&t.name));
     for t in crate::gmail::tools() {
         let enabled = own.iter().find(|o| o.name == t.name).is_none_or(|o| o.enabled);
         out.push(StoredTool { enabled, ..t });
@@ -909,7 +911,7 @@ pub async fn read_tools(app: &App, id: &str) -> anyhow::Result<()> {
             let mut kept: Vec<StoredTool> = Vec::new();
             for t in tools {
                 let Some(name) = t.get("name").and_then(Value::as_str) else { continue };
-                if row.catalog.as_deref() == Some(GMAIL) && crate::gmail::RUN_HERE.contains(&name) {
+                if row.catalog.as_deref() == Some(GMAIL) && crate::gmail::left_out(name) {
                     continue;
                 }
                 let enabled = row.tools.iter().find(|o| o.name == name).is_none_or(|o| o.enabled);
@@ -1108,11 +1110,13 @@ mod tests {
             enabled,
             here,
         };
-        let old = vec![tool("search_threads", true, false), tool("send_message", false, true), tool("create_draft", true, true)];
+        let old = vec![tool("search_threads", true, false), tool("create_filter", true, false), tool("send_message", false, true), tool("create_draft", true, true)];
         let now = super::with_current_gmail(old);
         let names: Vec<(&str, bool)> = now.iter().map(|t| (t.name.as_str(), t.enabled)).collect();
         assert_eq!(names[..5], [("search_threads", true), ("send_message", false), ("forward_message", true), ("create_draft", true), ("send_draft", true)]);
         assert!(names[5..].iter().any(|(n, _)| *n == "save_attachments") && names[5..].iter().all(|(_, on)| *on), "tools new to the row start on: {names:?}");
+        let filters: Vec<bool> = now.iter().filter(|t| t.name == "create_filter").map(|t| t.here).collect();
+        assert_eq!(filters, [true], "Gmail's own create_filter, which asks nobody, is gone; this server's is left");
         assert!(now[1].input_schema["properties"].get("attachments").is_some(), "the schema is this version's");
     }
 
