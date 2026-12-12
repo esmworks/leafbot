@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Hình",
   "botpage_tab_upload": "Tải lên",
   "botpage_unsaved_title": "Thay đổi chưa được lưu",
-  "botpage_unsaved_words": "Bỏ các thay đổi bạn chưa lưu?"
+  "botpage_unsaved_words": "Bỏ các thay đổi bạn chưa lưu?",
+  "botpage_tab_emoji": "Biểu tượng cảm xúc",
+  "botpage_emoji": "Biểu tượng {{emoji}}",
+  "botpage_emoji_write": "Hoặc tự nhập"
 }

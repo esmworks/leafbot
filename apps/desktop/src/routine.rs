@@ -516,6 +516,7 @@ impl Host {
         }
         self.load_routine_tables();
         self.load_routine_whatsapp();
+        self.load_routine_watch_tools();
     }
 
     /// Reads the routine's latest runs and health again.
@@ -751,6 +752,7 @@ impl Host {
         }
         self.load_routine_tables();
         self.load_routine_whatsapp();
+        self.load_routine_watch_tools();
         self.said = Some(t!("routine_saved").into());
     }
 

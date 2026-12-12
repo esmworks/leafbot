@@ -167,5 +167,10 @@
   "discover_tools_after_sign_in": "连接后会列出工具。",
   "discover_trust_note": "连接的工具会代表已登录的账号工作。会更改内容的工具会按你的机器人审批设置征求你的同意。",
   "discover_waiting_sign_in": "正在等你在浏览器中登录。",
-  "discover_which_bot": "让哪个机器人获得它？"
+  "discover_which_bot": "让哪个机器人获得它？",
+  "discover_ca": "公司证书",
+  "discover_ca_hint": "仅用于证书未经任何公共机构签发的公司内部服务器：选择公司证书颁发机构的证书。仅对此连接信任。",
+  "discover_ca_pick": "选择证书…",
+  "discover_ca_kind": "证书",
+  "discover_ca_not_pem": "该文件不是 PEM 证书（-----BEGIN CERTIFICATE-----）。"
 }

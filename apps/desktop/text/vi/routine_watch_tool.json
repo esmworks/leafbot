@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "Chỉ khi một ứng dụng đã kết nối có gì mới (tùy chọn)",
+  "routine_watch_tool_hint": "Đến mỗi giờ của nó, một công cụ của kết nối được gọi không dùng AI; quy trình chỉ chạy khi câu trả lời thay đổi và được nhận câu trả lời mới.",
+  "routine_watch_tool_empty": "Không kết nối nào của bot này có công cụ chỉ đọc.",
+  "routine_watch_tool_none": "Không có",
+  "routine_watch_tool_args": "Gọi với gì",
+  "routine_watch_tool_args_hint": "Tùy chọn, dạng JSON, như {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_args_format": "Nội dung gọi công cụ phải là một đối tượng JSON, như {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_or_page": "Một quy trình theo dõi một trang hoặc một công cụ kết nối, không phải cả hai."
+}

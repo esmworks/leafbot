@@ -63,5 +63,12 @@
   "routine_check_table": "Zuerst eine Tabelle prüfen",
   "routine_check_table_hint": "Zu ihrer Zeit wird eine Tabelle ohne KI gelesen; besteht keine Zeile den Filter, wird die Zeit übersprungen und keine KI verbraucht.",
   "routine_check_table_filter": "Zeilen, die sie laufen lassen",
-  "routine_check_table_filter_hint": "Eine Bedingung pro Zeile, über die Spalten der Tabelle (Anzahl<5, Status=neu); leer: jede Zeile."
+  "routine_check_table_filter_hint": "Eine Bedingung pro Zeile, über die Spalten der Tabelle (Anzahl<5, Status=neu); leer: jede Zeile.",
+  "routine_check_file": "Datei, die da sein muss",
+  "routine_check_file_hint": "Eine Datei oder ein Ordner im Ordner des Bots; ist sie zu ihrer Zeit nicht da oder leer, wird die Zeit ohne KI übersprungen.",
+  "routine_check_file_format": "Die Datei ist ein Pfad im Ordner des Bots, etwa inbox/ oder bericht.csv.",
+  "routine_check_arrived_mail": "Nur wenn Mail kam",
+  "routine_check_arrived_mail_hint": "Läuft zu ihrer Zeit nur, wenn seit dem letzten Lauf Mail an die Adresse des Bots kam.",
+  "routine_check_arrived_whatsapp": "Nur wenn eine WhatsApp-Nachricht kam",
+  "routine_check_arrived_whatsapp_hint": "Läuft zu ihrer Zeit nur, wenn seit dem letzten Lauf eine WhatsApp-Nachricht an dein Konto kam."
 }

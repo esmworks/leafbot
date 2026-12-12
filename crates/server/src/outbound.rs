@@ -23,20 +23,45 @@ pub struct Outbound {
 
 impl Outbound {
     pub fn new() -> anyhow::Result<Self> {
-        let build = |public: bool| {
-            let b = reqwest::Client::builder()
+        Ok(Outbound { public: build(true, &[])?, any: build(false, &[])? })
+    }
+
+    /// A client like [`Outbound::client`] that also trusts the authorities in `pem`, for one connection whose server
+    /// a company's own authority signed. A verifier that cannot add them to the usual ones trusts them alone.
+    pub fn with_authority(pem: &str, private_allowed: bool) -> anyhow::Result<reqwest::Client> {
+        let certs = authorities(pem)?;
+        build(!private_allowed, &certs).or_else(|_| build_only(!private_allowed, certs))
+    }
+}
+
+/// The certificates of a PEM bundle, or why it is not one.
+pub fn authorities(pem: &str) -> anyhow::Result<Vec<reqwest::Certificate>> {
+    let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes()).map_err(|_| anyhow::anyhow!("not a PEM certificate"))?;
+    anyhow::ensure!(!certs.is_empty(), "no certificate in it");
+    Ok(certs)
+}
+
+fn builder(public: bool) -> reqwest::ClientBuilder {
+    let b = reqwest::Client::builder()
                 .timeout(TIMEOUT)
                 .connect_timeout(Duration::from_secs(15))
                 .redirect(reqwest::redirect::Policy::none())
                 // A proxy would resolve the name itself and pass by the check below.
                 .no_proxy()
                 .user_agent(concat!("leafbot/", env!("CARGO_PKG_VERSION")));
-            let b = if public { b.dns_resolver(Arc::new(PublicOnly)) } else { b };
-            b.build()
-        };
-        Ok(Outbound { public: build(true)?, any: build(false)? })
-    }
+    if public { b.dns_resolver(Arc::new(PublicOnly)) } else { b }
+}
 
+fn build(public: bool, extra: &[reqwest::Certificate]) -> reqwest::Result<reqwest::Client> {
+    let b = builder(public);
+    if extra.is_empty() { b.build() } else { b.tls_certs_merge(extra.to_vec()).build() }
+}
+
+fn build_only(public: bool, only: Vec<reqwest::Certificate>) -> anyhow::Result<reqwest::Client> {
+    Ok(builder(public).tls_certs_only(only).build()?)
+}
+
+impl Outbound {
     /// The client for a request made for a person: the owner may reach private addresses, nobody else may.
     pub fn client(&self, private_allowed: bool) -> &reqwest::Client {
         if private_allowed { &self.any } else { &self.public }

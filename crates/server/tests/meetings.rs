@@ -88,6 +88,24 @@ async fn a_bot_writes_minutes_from_a_transcript_and_an_action_item_becomes_a_tas
     assert_eq!((minutes.actions[0].owner.as_str(), minutes.actions[0].due.as_deref()), ("Ayşe", Some("2026-12-10")));
     assert_eq!(minutes.actions[1].due, None);
 
+    // What was decided is kept in one note about the person, for every bot of theirs.
+    let decided = async || {
+        for _ in 0..200 {
+            let notes: Vec<String> = sqlx::query_scalar("SELECT text FROM notes WHERE owner = ? AND bot IS NULL AND text LIKE 'Decided in the meeting%'")
+                .bind(&row.owner)
+                .fetch_all(&s.app.hub.read)
+                .await
+                .unwrap();
+            if !notes.is_empty() {
+                return notes;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        Vec::new()
+    };
+    let day = jiff::Timestamp::from_millisecond(held).unwrap().strftime("%Y-%m-%d").to_string();
+    assert_eq!(decided().await, [format!("Decided in the meeting \"Haftalık toplantı\" on {day}: Ship on Friday")]);
+
     // The list carries minutes but not transcripts; the chat is the meeting's, apart from the person's own.
     let (_, body) = s.http("GET", "/api/meetings", None, &[]).await;
     assert!(!body.contains("transcript"), "{body}");
@@ -135,6 +153,8 @@ async fn a_bot_writes_minutes_from_a_transcript_and_an_action_item_becomes_a_tas
     let (status, body) = s.http("POST", &format!("/api/meetings/{}/minutes", m.id), None, &[]).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(until_written(&s, &m.id).await.status, MeetingStatus::Ready);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(decided().await.len(), 1, "minutes written again change the note rather than add one");
 
     // Deleting the meeting takes its chat and its search row with it.
     assert_eq!(s.http("DELETE", &format!("/api/meetings/{}", m.id), None, &[]).await.0, 204);
@@ -144,6 +164,8 @@ async fn a_bot_writes_minutes_from_a_transcript_and_an_action_item_becomes_a_tas
     let state: protocol::ServerState = serde_json::from_str(&body).unwrap();
     assert!(state.chats.iter().all(|c| c.meeting.is_none()));
     assert_eq!(call(&s, &key, "meetings_search", json!({ "query": "kestane" })).await, "No meetings match.");
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notes WHERE owner = ? AND text LIKE 'Decided in the meeting%'").bind(&row.owner).fetch_one(&s.app.hub.read).await.unwrap();
+    assert_eq!(left, 0, "what the meeting decided goes with it");
     s.shutdown().await;
 }
 

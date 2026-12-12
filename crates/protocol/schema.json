@@ -2220,6 +2220,17 @@
           "description": "A page whose change is what a run at its time waits for: an unchanged page skips the run.",
           "default": null
         },
+        "watchTool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WatchedTool"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A tool of one of the person's connections, called with no AI at each of its times like `watch_url` is read:\na run goes only when its answer changed since the last. Only a tool that reads; not with `watch_url`."
+        },
         "checkUrl": {
           "type": [
             "string",
@@ -2244,6 +2255,20 @@
             }
           ],
           "description": "A table of the person's read with no AI before a run at its time: unless a row of it passes the filter (any\nrow, with none), the time is skipped and no AI is spent. With `check_url` too, both must let the run go."
+        },
+        "checkFile": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A file or folder in the bot's own folder, by its path there, checked with no AI before a run at its time: the\ntime is skipped unless it is there and not empty (a folder with something in it)."
+        },
+        "checkArrived": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What must have arrived since the routine's last run for a run at its time to go: `mail` (to its bot's\naddress), `whatsapp` (a message to the person's linked account), either one; none: nothing is waited for."
         },
         "checkAgainMinutes": {
           "type": [
@@ -2402,6 +2427,27 @@
         }
       ],
       "description": "What a routine does when its time came while the server was off."
+    },
+    "WatchedTool": {
+      "type": "object",
+      "properties": {
+        "connection": {
+          "type": "string",
+          "description": "The connection's name as the bots know it (its slug)."
+        },
+        "tool": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "string",
+          "description": "What it is called with: a JSON object as text, or empty for none."
+        }
+      },
+      "required": [
+        "connection",
+        "tool"
+      ],
+      "description": "A connection's tool whose answer a routine watches (`RoutineSettings.watch_tool`)."
     },
     "TableTrigger": {
       "type": "object",
@@ -8064,6 +8110,10 @@
           "type": "boolean",
           "default": false
         },
+        "hasCa": {
+          "type": "boolean",
+          "description": "The connection trusts an authority certificate of its own."
+        },
         "createdAt": {
           "type": "integer",
           "format": "int64",
@@ -8152,6 +8202,10 @@
         "here": {
           "type": "boolean",
           "description": "Run by this server rather than by the connection's (Gmail's sending and drafts); sending asks the person\nfirst on a card."
+        },
+        "reads": {
+          "type": "boolean",
+          "description": "It only reads, as the service says or its name does: a routine may call it on its own to watch for a change."
         }
       },
       "required": [
@@ -8311,6 +8365,13 @@
             "string",
             "null"
           ]
+        },
+        "caCertificate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The certificate (PEM) of the authority that signed the server's own, for a server inside a company whose\ncertificate no public authority signed. Trusted for this connection only."
         }
       },
       "description": "`POST /api/connections`: a connection to a server's address, or to a catalog entry."
@@ -8368,6 +8429,13 @@
             "null"
           ],
           "description": "A new token (for `token` auth)."
+        },
+        "caCertificate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A new authority certificate (PEM) for this connection; empty takes it away."
         }
       },
       "description": "`PATCH /api/connections/{id}`: only what is given changes."

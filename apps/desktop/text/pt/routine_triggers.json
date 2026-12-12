@@ -63,5 +63,12 @@
   "routine_check_table": "Verificar primeiro uma tabela",
   "routine_check_table_hint": "À hora marcada, uma tabela é lida sem IA; se nenhuma linha passar o filtro, essa hora é saltada e não se gasta IA.",
   "routine_check_table_filter": "Linhas que a fazem correr",
-  "routine_check_table_filter_hint": "Uma condição por linha, sobre as colunas da tabela (Quantidade<5, Estado=novo); vazio: qualquer linha."
+  "routine_check_table_filter_hint": "Uma condição por linha, sobre as colunas da tabela (Quantidade<5, Estado=novo); vazio: qualquer linha.",
+  "routine_check_file": "Ficheiro que tem de existir",
+  "routine_check_file_hint": "Um ficheiro ou pasta na pasta do bot; se à hora marcada não existir ou estiver vazio, a hora é saltada sem IA.",
+  "routine_check_file_format": "O ficheiro é um caminho dentro da pasta do bot, como inbox/ ou relatorio.csv.",
+  "routine_check_arrived_mail": "Só se chegou correio",
+  "routine_check_arrived_mail_hint": "À hora marcada só corre se chegou correio ao endereço do bot desde a última execução.",
+  "routine_check_arrived_whatsapp": "Só se chegou um WhatsApp",
+  "routine_check_arrived_whatsapp_hint": "À hora marcada só corre se chegou uma mensagem de WhatsApp à sua conta desde a última execução."
 }

@@ -167,5 +167,10 @@
   "discover_tools_after_sign_in": "Alat didaftar setelah terhubung.",
   "discover_trust_note": "Alat sebuah koneksi bekerja atas nama akun yang masuk. Alat yang mengubah sesuatu meminta persetujuan Anda sesuai pengaturan persetujuan bot Anda.",
   "discover_waiting_sign_in": "Menunggu Anda masuk di browser.",
-  "discover_which_bot": "Bot mana yang harus mendapatkannya?"
+  "discover_which_bot": "Bot mana yang harus mendapatkannya?",
+  "discover_ca": "Sertifikat perusahaan",
+  "discover_ca_hint": "Hanya untuk server internal perusahaan yang sertifikatnya tidak ditandatangani otoritas publik: pilih sertifikat otoritas perusahaan. Dipercaya hanya untuk koneksi ini.",
+  "discover_ca_pick": "Pilih sertifikat…",
+  "discover_ca_kind": "Sertifikat",
+  "discover_ca_not_pem": "File itu bukan sertifikat PEM (-----BEGIN CERTIFICATE-----)."
 }

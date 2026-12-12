@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "सिर्फ़ तब जब किसी जुड़े ऐप में कुछ नया हो (वैकल्पिक)",
+  "routine_watch_tool_hint": "हर तय समय पर आपके कनेक्शन का एक टूल बिना AI के बुलाया जाता है; रूटीन तभी चलता है जब जवाब बदला हो, और उसे नया जवाब मिलता है।",
+  "routine_watch_tool_empty": "इस बॉट के किसी कनेक्शन में सिर्फ़ पढ़ने वाला टूल नहीं है।",
+  "routine_watch_tool_none": "कुछ नहीं",
+  "routine_watch_tool_args": "किसके साथ बुलाया जाए",
+  "routine_watch_tool_args_hint": "वैकल्पिक, JSON में, जैसे {\"query\": \"is:unread\"}।",
+  "routine_watch_tool_args_format": "टूल जिसके साथ बुलाया जाए वह JSON ऑब्जेक्ट होना चाहिए, जैसे {\"query\": \"is:unread\"}।",
+  "routine_watch_tool_or_page": "रूटीन या तो एक पेज देखता है या एक कनेक्शन टूल, दोनों नहीं।"
+}

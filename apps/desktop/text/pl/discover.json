@@ -176,5 +176,10 @@
   "discover_tools_after_sign_in": "Narzędzia pojawią się na liście po połączeniu.",
   "discover_trust_note": "Narzędzia połączenia działają w imieniu zalogowanego konta. Narzędzia, które coś zmieniają, proszą o twoją zgodę zgodnie z ustawieniami zatwierdzania bota.",
   "discover_waiting_sign_in": "Czekam, aż zalogujesz się w przeglądarce.",
-  "discover_which_bot": "Który bot ma to dostać?"
+  "discover_which_bot": "Który bot ma to dostać?",
+  "discover_ca": "Certyfikat firmy",
+  "discover_ca_hint": "Tylko dla serwera w firmie, którego certyfikatu nie podpisał żaden publiczny urząd: wybierz certyfikat urzędu firmy. Jest zaufany tylko dla tego połączenia.",
+  "discover_ca_pick": "Wybierz certyfikat…",
+  "discover_ca_kind": "Certyfikat",
+  "discover_ca_not_pem": "Ten plik nie jest certyfikatem PEM (-----BEGIN CERTIFICATE-----)."
 }

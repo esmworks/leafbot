@@ -63,5 +63,12 @@
   "routine_check_table": "Önce bir tabloya bak",
   "routine_check_table_hint": "Saatinde, yapay zekâ olmadan bir tablo okunur; filtreye uyan satır yoksa o saat atlanır ve yapay zekâ harcanmaz.",
   "routine_check_table_filter": "Çalıştıracak satırlar",
-  "routine_check_table_filter_hint": "Her satıra bir koşul, tablonun sütunlarıyla (Adet<5, Durum=yeni); boşsa herhangi bir satır."
+  "routine_check_table_filter_hint": "Her satıra bir koşul, tablonun sütunlarıyla (Adet<5, Durum=yeni); boşsa herhangi bir satır.",
+  "routine_check_file": "Olması gereken dosya",
+  "routine_check_file_hint": "Botun klasöründe bir dosya ya da klasör; saatinde yoksa ya da boşsa o saat yapay zekâsız atlanır.",
+  "routine_check_file_format": "Dosya, botun klasöründe bir yol olmalı; örneğin inbox/ ya da rapor.csv.",
+  "routine_check_arrived_mail": "Yalnızca mail geldiyse",
+  "routine_check_arrived_mail_hint": "Saatinde yalnızca son çalışmadan beri botun adresine mail geldiyse çalışır.",
+  "routine_check_arrived_whatsapp": "Yalnızca WhatsApp mesajı geldiyse",
+  "routine_check_arrived_whatsapp_hint": "Saatinde yalnızca son çalışmadan beri hesabınıza WhatsApp mesajı geldiyse çalışır."
 }

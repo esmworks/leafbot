@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Shape",
   "botpage_tab_upload": "Upload",
   "botpage_unsaved_title": "Changes not saved",
-  "botpage_unsaved_words": "Discard the unsaved changes?"
+  "botpage_unsaved_words": "Discard the unsaved changes?",
+  "botpage_tab_emoji": "Emoji",
+  "botpage_emoji": "Emoji {{emoji}}",
+  "botpage_emoji_write": "Or write one"
 }

@@ -35,6 +35,8 @@ struct Fake {
     draft_message: String,
     drafts_sent: Vec<Value>,
     api_seen: Vec<(String, Option<String>)>,
+    /// Put after every answer, so a test can change what a tool gives.
+    extra: String,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -73,7 +75,8 @@ async fn mcp(State(f): State<Shared>, headers: HeaderMap, body: String) -> Respo
         }
         "tools/call" => {
             f.lock().unwrap().calls.push(msg["params"].clone());
-            let text = format!("{} via {team} with {auth}", msg["params"]["arguments"]["text"].as_str().unwrap_or(""));
+            let extra = f.lock().unwrap().extra.clone();
+            let text = format!("{} via {team} with {auth}{extra}", msg["params"]["arguments"]["text"].as_str().unwrap_or(""));
             // A progress notice first, then the answer, as a stream.
             let note = json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progress": 1 } });
             let answer = json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": text }] } });
@@ -188,7 +191,62 @@ async fn api_echo(State(f): State<Shared>, headers: HeaderMap, Query(q): Query<H
 
 async fn fake() -> (Shared, String) {
     let shared: Shared = Default::default();
-    let app = axum::Router::new()
+    let app = fake_routes(shared.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    shared.lock().unwrap().base = base.clone();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (shared, base)
+}
+
+/// The fake served over TLS with a certificate a test authority signed; gives the authority's certificate too.
+async fn fake_tls() -> (Shared, String, String) {
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair, KeyUsagePurpose};
+    use tokio_rustls::rustls;
+    let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca.distinguished_name.push(rcgen::DnType::CommonName, "Test Company CA");
+    ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::DigitalSignature];
+    let ca_key = KeyPair::generate().unwrap();
+    let ca_cert = ca.self_signed(&ca_key).unwrap();
+    let issuer = Issuer::new(ca, ca_key);
+    let mut leaf = CertificateParams::new(vec!["localhost".to_owned()]).unwrap();
+    leaf.subject_alt_names.push(rcgen::SanType::IpAddress(std::net::Ipv4Addr::LOCALHOST.into()));
+    leaf.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
+    let leaf_key = KeyPair::generate().unwrap();
+    let leaf_cert = leaf.signed_by(&leaf_key, &issuer).unwrap();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![leaf_cert.der().clone()], rustls::pki_types::PrivateKeyDer::Pkcs8(leaf_key.serialize_der().into()))
+        .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let shared: Shared = Default::default();
+    let app = fake_routes(shared.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("https://{}", listener.local_addr().unwrap());
+    shared.lock().unwrap().base = base.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else { return };
+            let (acceptor, app) = (acceptor.clone(), app.clone());
+            tokio::spawn(async move {
+                // A client that does not trust the certificate gives up here.
+                let Ok(tls) = acceptor.accept(tcp).await else { return };
+                let service = hyper_util::service::TowerToHyperService::new(app);
+                let _ = hyper_util::server::conn::auto::Builder::new(hyper_util::rt::TokioExecutor::new())
+                    .serve_connection(hyper_util::rt::TokioIo::new(tls), service)
+                    .await;
+            });
+        }
+    });
+    (shared, base, ca_cert.pem())
+}
+
+fn fake_routes(shared: Shared) -> axum::Router {
+    axum::Router::new()
         .route("/mcp", post(mcp))
         .route("/gmail-mcp", post(mcp))
         .route("/.well-known/oauth-protected-resource/mcp", get(prm))
@@ -204,12 +262,7 @@ async fn fake() -> (Shared, String) {
         .route("/gmail/drafts/{id}", get(gmail_saved_draft))
         .route("/gmail/messages/{id}", get(gmail_message))
         .route("/api/echo", get(api_echo).post(api_echo))
-        .with_state(shared.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    shared.lock().unwrap().base = base.clone();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (shared, base)
+        .with_state(shared)
 }
 
 /// Calls a tool of `server` (`/mcp` or `/mcp/c/<slug>`) as the agent would.
@@ -699,5 +752,94 @@ async fn mail_goes_without_a_card_only_to_the_recipients_the_person_listed() {
     let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_draft", json!({ "draftId": "d1" })).await.unwrap();
     assert_eq!(got["status"], "not sent", "{got}");
     assert_eq!(f.lock().unwrap().drafts_sent.len(), 1);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_routine_runs_at_its_time_only_when_a_connection_tool_gives_something_new() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+    f.lock().unwrap().valid = vec!["tok-123456".into()];
+    let body = json!({ "url": format!("{base}/mcp"), "name": "Team Tools", "auth": "token", "token": "tok-123456" }).to_string();
+    assert_eq!(s.http("POST", "/api/connections", Some(&body), &[]).await.0, 200);
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let path = format!("/api/bots/{bot}/routines");
+    let routine = |tool: &str| {
+        json!({ "name": "Yeni", "prompt": "Yeni gelenlere bak.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+                "settings": { "watchTool": { "connection": "team_tools", "tool": tool, "arguments": r#"{"text":"q"}"# } } })
+        .to_string()
+    };
+    // A tool that may write, one whose name does not say it reads, and one that is not there are refused.
+    for tool in ["send_message", "echo", "nope"] {
+        let (status, body) = s.http("POST", &path, Some(&routine(tool)), &[]).await;
+        assert!(status == 400 && body.contains("only reads"), "{tool}: {status} {body}");
+    }
+    let (status, body) = s.http("POST", &path, Some(&routine("search_threads")), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: protocol::Routine = serde_json::from_str(&body).unwrap();
+
+    let look = async |ago: i64| {
+        use sqlx::Connection;
+        let now = server::now_ms();
+        let mut conn = sqlx::SqliteConnection::connect(&format!("sqlite://{}", dir.path().join("openrustbot.sqlite").display())).await.unwrap();
+        sqlx::query("UPDATE routines SET next_run_at = ? WHERE id = ?").bind(now - ago).bind(&r.id).execute(&mut conn).await.unwrap();
+        server::routines::tick(&s.app, now).await.unwrap();
+        let (_, body) = s.http("GET", &format!("/api/routines/{}/runs", r.id), None, &[]).await;
+        serde_json::from_str::<protocol::RoutineRuns>(&body).unwrap().runs.into_iter().next().unwrap()
+    };
+    let first = look(4000).await;
+    assert!(first.reason.as_deref().unwrap_or("").contains("connection was read for the first time"), "{first:?}");
+    let same = look(3000).await;
+    assert!(same.reason.as_deref().unwrap_or("").contains("connection did not change"), "{same:?}");
+    f.lock().unwrap().extra = " and a new order".into();
+    let changed = look(2000).await;
+    assert_ne!(changed.status, protocol::RunStatus::Skipped, "{changed:?}");
+    let calls = f.lock().unwrap().calls.clone();
+    assert!(calls.len() >= 3 && calls.iter().all(|c| c["name"] == "search_threads" && c["arguments"]["text"] == "q"), "{calls:?}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_server_a_company_signed_is_reached_once_its_authority_is_given_and_only_by_that_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base, ca) = fake_tls().await;
+    f.lock().unwrap().valid = vec!["tok-123456".into()];
+    let new = |ca: Option<&str>| json!({ "url": format!("{base}/mcp"), "name": "Inside", "auth": "token", "token": "tok-123456", "caCertificate": ca }).to_string();
+
+    // Without the authority the server's certificate is not trusted.
+    let (status, text) = s.http("POST", "/api/connections", Some(&new(None)), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let plain: protocol::Connection = serde_json::from_str(&text).unwrap();
+    assert_ne!(plain.status, protocol::ConnectionStatus::Connected, "{text}");
+    assert!(!plain.has_ca);
+
+    // What is not a certificate is refused.
+    let (status, text) = s.http("POST", "/api/connections", Some(&new(Some("not a certificate"))), &[]).await;
+    assert!(status == 400 && text.contains("PEM"), "{status} {text}");
+
+    // With it, the connection reaches the server and lists its tools; the certificate is not sent back.
+    let (status, text) = s.http("POST", "/api/connections", Some(&new(Some(&ca))), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let trusted: protocol::Connection = serde_json::from_str(&text).unwrap();
+    assert_eq!(trusted.status, protocol::ConnectionStatus::Connected, "{text}");
+    assert!(trusted.has_ca && !text.contains("BEGIN CERTIFICATE"), "{text}");
+    assert!(trusted.tools.iter().any(|t| t.name == "echo"));
+
+    // The first connection stays untrusted until its own authority is given; then it connects too.
+    let (_, text) = s.http("GET", "/api/connections", None, &[]).await;
+    let list: protocol::Connections = serde_json::from_str(&text).unwrap();
+    assert_ne!(list.connections.iter().find(|c| c.id == plain.id).unwrap().status, protocol::ConnectionStatus::Connected);
+    let edit = json!({ "caCertificate": ca }).to_string();
+    let (status, text) = s.http("PATCH", &format!("/api/connections/{}", plain.id), Some(&edit), &[]).await;
+    assert_eq!(status, 200, "{text}");
+    let now: protocol::Connection = serde_json::from_str(&text).unwrap();
+    assert!(now.has_ca && now.status == protocol::ConnectionStatus::Connected, "{text}");
+    // Taken away, it is not trusted again.
+    let (_, text) = s.http("PATCH", &format!("/api/connections/{}", plain.id), Some(r#"{"caCertificate":""}"#), &[]).await;
+    let after: protocol::Connection = serde_json::from_str(&text).unwrap();
+    assert!(!after.has_ca && after.status != protocol::ConnectionStatus::Connected, "{text}");
     s.shutdown().await;
 }

@@ -168,5 +168,10 @@
   "discover_tools_after_sign_in": "Die Werkzeuge werden aufgelistet, sobald es verbunden ist.",
   "discover_trust_note": "Die Werkzeuge einer Verbindung arbeiten im Namen des angemeldeten Kontos. Werkzeuge, die etwas ändern, fragen nach deinem Ja, so wie es die Freigabe-Einstellungen deines Bots festlegen.",
   "discover_waiting_sign_in": "Warte darauf, dass du dich im Browser anmeldest.",
-  "discover_which_bot": "Welcher Bot soll ihn bekommen?"
+  "discover_which_bot": "Welcher Bot soll ihn bekommen?",
+  "discover_ca": "Firmenzertifikat",
+  "discover_ca_hint": "Nur für einen Server in einer Firma, dessen Zertifikat keine öffentliche Stelle signiert hat: Wähle das Zertifikat der Zertifizierungsstelle der Firma. Es gilt nur für diese Verbindung.",
+  "discover_ca_pick": "Zertifikat wählen…",
+  "discover_ca_kind": "Zertifikat",
+  "discover_ca_not_pem": "Diese Datei ist kein PEM-Zertifikat (-----BEGIN CERTIFICATE-----)."
 }

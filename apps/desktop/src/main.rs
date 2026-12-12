@@ -47,6 +47,9 @@ mod note_history;
 mod doctor;
 mod person_rules;
 mod routine_days;
+mod routine_watch_tool;
+mod emoji_pick;
+mod accent;
 mod memory_flags;
 mod early_upload;
 mod selection_bar;
@@ -2477,7 +2480,7 @@ fn view(s: &Host, cx: &mut Cx<Host>) -> El {
     web_pane::set_shown(s.desk.full.is_none() && (apps::page_in_sight(s) || file_preview::in_sight(s)));
     session_view::scroller::set_device_scale(cx.env().scale);
     shell::register_theme();
-    session_view::themes::set_active("openrustbot");
+    session_view::themes::set_active(&s.prefs.accent.theme());
     let p: &Pal = pal(if s.follow_system { cx.system_dark() } else { s.dark });
     if arriving::shown(s) {
         // Nothing of a server is shown until the one the window stays on has answered.

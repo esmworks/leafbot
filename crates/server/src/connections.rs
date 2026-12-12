@@ -48,6 +48,9 @@ pub struct Connections {
     refreshing: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     gmail: RwLock<GmailAddresses>,
     calendar_api: RwLock<String>,
+    /// The clients that trust a connection's own authority, by its certificate and whether private addresses are
+    /// reached, so connections are kept open between calls as the usual clients keep them.
+    with_authority: Mutex<HashMap<(String, bool), reqwest::Client>>,
 }
 
 /// Where Gmail is; tests point it at fakes.
@@ -89,6 +92,7 @@ impl Connections {
             refreshing: Default::default(),
             gmail: RwLock::new(GmailAddresses::default()),
             calendar_api: RwLock::new("https://www.googleapis.com/calendar/v3".into()),
+            with_authority: Default::default(),
         })
     }
 
@@ -155,6 +159,9 @@ struct Secrets {
     /// The redirect address the OAuth client was registered with; a new one needs a new registration.
     #[serde(default)]
     redirect: Option<String>,
+    /// The authority certificate (PEM) the connection's server is trusted by, besides the public ones.
+    #[serde(default)]
+    ca: Option<String>,
 }
 
 /// A tool as kept: the server's listing, with whether it is on.
@@ -325,13 +332,21 @@ impl Row {
             tools: self
                 .tools
                 .iter()
-                .map(|t| ConnectionTool { name: t.name.clone(), title: t.title.clone(), description: t.description.clone(), enabled: t.enabled, here: t.here })
+                .map(|t| ConnectionTool {
+                    name: t.name.clone(),
+                    title: t.title.clone(),
+                    description: t.description.clone(),
+                    enabled: t.enabled,
+                    here: t.here,
+                    reads: t.only_reads(),
+                })
                 .collect(),
             all_bots: self.all_bots,
             bots: self.bots.clone(),
             has_token: self.secrets.token.is_some(),
             header_names: self.secrets.headers.iter().map(|(k, _)| k.clone()).collect(),
             own_client: self.secrets.own_client.is_some(),
+            has_ca: self.secrets.ca.is_some(),
             created_at: self.created_at,
         }
     }
@@ -366,6 +381,38 @@ impl Row {
 /// Whether a person may reach private addresses: only the server's owner.
 pub fn private_allowed(app: &App, person: &str) -> bool {
     person == app.owner.id
+}
+
+/// The client for the connection's requests: the usual one, or one that also trusts the connection's own authority.
+fn client_of(app: &App, row: &Row) -> reqwest::Client {
+    let private = private_allowed(app, &row.owner);
+    let Some(pem) = &row.secrets.ca else { return app.connections.outbound.client(private).clone() };
+    use sha2::Digest;
+    let key = (format!("{:x}", sha2::Sha256::digest(pem.as_bytes())), private);
+    let mut kept = app.connections.with_authority.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(c) = kept.get(&key) {
+        return c.clone();
+    }
+    match Outbound::with_authority(pem, private) {
+        Ok(c) => {
+            kept.insert(key, c.clone());
+            c
+        }
+        // Checked when it was given; one that no longer builds is told by the server's refusal.
+        Err(e) => {
+            tracing::warn!(connection = row.id, "the connection's authority certificate is not used: {e:#}");
+            app.connections.outbound.client(private).clone()
+        }
+    }
+}
+
+/// An authority certificate as it is kept, or the refusal: a PEM bundle of a reasonable size.
+fn checked_ca(given: Option<&str>) -> Result<Option<String>, Failure> {
+    let Some(pem) = given.map(str::trim).filter(|p| !p.is_empty()) else { return Ok(None) };
+    if pem.len() > 64 * 1024 || crate::outbound::authorities(pem).is_err() {
+        return Err(refuse(Key::ConnectionCa));
+    }
+    Ok(Some(pem.to_owned()))
 }
 
 /// The address an OAuth sign-in comes back to.
@@ -502,12 +549,14 @@ pub async fn create(app: &Arc<App>, me: &Person, new: NewConnection) -> Result<C
     if needs_client && own_client.is_none() {
         return Err(refuse(Key::ConnectionNeedsClient));
     }
+    let ca = checked_ca(new.ca_certificate.as_deref())?;
     let secrets = Secrets {
         token: token.filter(|_| auth == ConnectionAuth::Token),
         headers,
         own_client,
         oauth: None,
         redirect: None,
+        ca,
     };
     let id = uuid::Uuid::now_v7().to_string();
     let slug = new_slug(app, &me.id, catalog.as_deref().unwrap_or(&name)).await?;
@@ -601,9 +650,18 @@ pub async fn edit(app: &Arc<App>, me: &Person, id: &str, change: EditConnection)
             }
         }
     }
-    if let Some(token) = new_token {
+    let new_ca = match &change.ca_certificate {
+        Some(given) => Some(checked_ca(Some(given))?),
+        None => None,
+    };
+    if new_token.is_some() || new_ca.is_some() {
         let mut secrets = row.secrets.clone();
-        secrets.token = Some(token);
+        if let Some(token) = new_token {
+            secrets.token = Some(token);
+        }
+        if let Some(ca) = new_ca {
+            secrets.ca = ca;
+        }
         save_secrets(app, &row, &secrets).await?;
         app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&row.id);
         read_tools(app, &row.id).await?;
@@ -615,7 +673,7 @@ pub async fn edit(app: &Arc<App>, me: &Person, id: &str, change: EditConnection)
 pub async fn delete(app: &Arc<App>, me: &Person, id: &str) -> Result<(), Failure> {
     let row = mine(app, me, id).await?;
     if let Some(state) = &row.secrets.oauth {
-        oauth::revoke(app.connections.outbound.client(private_allowed(app, &row.owner)), state).await;
+        oauth::revoke(&client_of(app, &row), state).await;
     }
     {
         let mut w = app.hub.writer().await;
@@ -639,7 +697,7 @@ pub async fn sign_out(app: &Arc<App>, me: &Person, id: &str) -> Result<Connectio
     let row = mine(app, me, id).await?;
     let mut secrets = row.secrets.clone();
     if let Some(state) = secrets.oauth.as_mut() {
-        oauth::revoke(app.connections.outbound.client(private_allowed(app, &row.owner)), state).await;
+        oauth::revoke(&client_of(app, &row), state).await;
         state.access_token = None;
         state.refresh_token = None;
         state.expires_at = None;
@@ -659,7 +717,7 @@ pub async fn sign_in(app: &Arc<App>, me: &Person, id: &str) -> Result<protocol::
     }
     let redirect = redirect_url(app);
     let private = private_allowed(app, &row.owner);
-    let client = app.connections.outbound.client(private);
+    let client = &client_of(app, &row);
     let mut secrets = row.secrets.clone();
     // A client registered for this redirect address is used again; anything else is found anew.
     let reuse = secrets.oauth.as_ref().filter(|_| secrets.redirect.as_deref() == Some(redirect.as_str()));
@@ -711,7 +769,7 @@ pub async fn finish_sign_in(app: &Arc<App>, query: &HashMap<String, String>) -> 
     };
     let mut secrets = row.secrets.clone();
     let Some(state) = secrets.oauth.as_mut() else { return Err("The connection has no sign-in under way.".into()) };
-    let client = app.connections.outbound.client(private_allowed(app, &row.owner));
+    let client = &client_of(app, &row);
     if let Err(e) = oauth::exchange(client, state, &code, &p.verifier, &p.redirect).await {
         return Err(row.mask(&format!("{e:#}")));
     }
@@ -792,7 +850,7 @@ async fn refresh_token(app: &App, row: &Row) -> anyhow::Result<Option<String>> {
     if state.access_token.is_some() && state.access_token != row.secrets.oauth.as_ref().and_then(|s| s.access_token.clone()) {
         return Ok(state.access_token.clone());
     }
-    let client = app.connections.outbound.client(private_allowed(app, &row.owner));
+    let client = &client_of(app, row);
     match oauth::refresh(client, state).await {
         Ok(()) => {
             let token = state.access_token.clone();
@@ -812,7 +870,7 @@ async fn session(app: &App, row: &Row, remote: &Remote) -> Result<Session, mcp_c
     if let Some(s) = app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&row.id) {
         return Ok(s.clone());
     }
-    let client = app.connections.outbound.client(remote.private_allowed);
+    let client = &client_of(app, row);
     let s = mcp_client::initialize(client, remote).await?;
     app.connections.sessions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(row.id.clone(), s.clone());
     Ok(s)
@@ -898,7 +956,7 @@ where
     F: Fn(reqwest::Client, Session) -> Fut,
     Fut: std::future::Future<Output = Result<T, mcp_client::Failure>>,
 {
-    let client = app.connections.outbound.client(remote.private_allowed).clone();
+    let client = client_of(app, row);
     let s = session(app, row, remote).await?;
     match f(client.clone(), s).await {
         Err(mcp_client::Failure::SessionGone) => {
@@ -924,6 +982,28 @@ pub async fn for_chat(app: &App, person: &str, bot: &str) -> Vec<String> {
             tracing::warn!("cannot read the connections of a chat: {e:#}");
             Vec::new()
         }
+    }
+}
+
+/// Whether a routine of `owner` on `bot` may call `tool` of the connection `slug` on its own at each of its times, to
+/// see whether its answer changed: a tool the bot sees and that is on, and that only reads, as the service says
+/// (`readOnlyHint`) or as its name says, since it is called with no one looking.
+pub async fn watchable(app: &App, owner: &str, bot: &str, slug: &str, tool: &str) -> anyhow::Result<bool> {
+    let Some(row) = by_slug(app, owner, slug).await?.filter(|r| r.sees(bot)) else { return Ok(false) };
+    Ok(row.tools.iter().any(|t| t.name == tool && t.enabled && t.only_reads()))
+}
+
+impl StoredTool {
+    /// Whether it only reads: as the service says (`readOnlyHint`), or else as its name begins.
+    fn only_reads(&self) -> bool {
+        let hinted = self.annotations.as_ref().and_then(|a| a.get("readOnlyHint")).and_then(Value::as_bool);
+        let named = || {
+            let n = self.name.to_lowercase();
+            ["get", "list", "search", "read", "fetch", "query", "find", "describe", "show", "lookup", "count"]
+                .iter()
+                .any(|v| n == *v || n.starts_with(&format!("{v}_")) || n.starts_with(&format!("{v}-")))
+        };
+        hinted.unwrap_or_else(named)
     }
 }
 

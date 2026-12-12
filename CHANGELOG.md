@@ -28,6 +28,18 @@ start.
   to make them a routine, and, to the server's managers, who joined this week.
 - A routine can check one of the person's tables before it runs at its time: unless a row passes its filter, the
   time is skipped and no AI is spent.
+- The desktop app's accent can take one of seven tones (Settings › General), and a bot's face can be an emoji picked
+  from a grid or written by hand.
+- A connection to a server inside a company can trust the certificate of the company's own authority, for that
+  connection only.
+- A bot can look at what the browser said of the pages of its steps (script and network errors, blocked content)
+  and at the requests they made, to find out why a page does not do what it should.
+- A routine can watch a connected app: at its time a tool of the connection that only reads is called with no AI,
+  and the routine runs only when the answer changed, with the new answer in hand.
+- A routine can wait at its time for a file in its bot's folder, or for mail or a WhatsApp message that came since
+  its last run; without them the time is skipped and no AI is spent.
+- What a meeting decided is kept in one note about the person, so every bot of theirs knows it; minutes written
+  again change that note.
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
 - Every change to a note is kept for 90 days, by whom (the bot, the weekly review, the tidy, the person), and

@@ -123,6 +123,8 @@ pub struct Prefs {
     pub speech: Speech,
     /// After a bot's reply, the person's likely next message is asked for and shown faded (`next_message`).
     pub suggest_next: bool,
+    /// The tone of the accent (`accent`).
+    pub accent: crate::accent::Accent,
 }
 
 pub const SIDEBAR: f32 = 340.0;
@@ -131,7 +133,7 @@ pub const SIDEBAR_MAX: f32 = 480.0;
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false, wallpaper_dim: crate::wallpaper::DIM_DEFAULT, wallpaper_blur: true, island: true, seen_version: None, guide: true, speech: Speech::Normal, suggest_next: false }
+        Self { width: ChatWidth::Normal, send: SendKey::Enter, density: Density::Comfortable, zoom: 1.0, sidebar: SIDEBAR, all: false, language: None, notify: Notify::All, library: false, route: false, wallpaper_dim: crate::wallpaper::DIM_DEFAULT, wallpaper_blur: true, island: true, seen_version: None, guide: true, speech: Speech::Normal, suggest_next: false, accent: crate::accent::Accent::Green }
     }
 }
 
@@ -171,6 +173,7 @@ impl Prefs {
                 ("seen-version", v) => prefs.seen_version = crate::updates::version(v),
                 ("guide", "yes") => prefs.guide = true,
                 ("next", "yes") => prefs.suggest_next = true,
+                ("accent", a) => prefs.accent = crate::accent::Accent::from_key(a).unwrap_or_default(),
                 ("speech", v) => prefs.speech = Speech::ALL.into_iter().find(|s| s.key() == v).unwrap_or_default(),
                 ("language", id) => prefs.language = crate::text::languages().iter().map(|l| l.id()).find(|l| *l == id),
                 ("zoom", z) => {
@@ -223,6 +226,9 @@ impl Prefs {
         if self.suggest_next {
             out.push_str("next=yes\n");
         }
+        if self.accent != crate::accent::Accent::Green {
+            out.push_str(&format!("accent={}\n", self.accent.key()));
+        }
         if self.speech != Speech::Normal {
             out.push_str(&format!("speech={}\n", self.speech.key()));
         }
@@ -265,7 +271,7 @@ mod tests {
 
     #[test]
     fn saved_choices_come_back_as_they_were_written() {
-        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true, wallpaper_dim: 75, wallpaper_blur: false, island: false, seen_version: Some([0, 18, 0]), guide: false, speech: Speech::Faster, suggest_next: true };
+        let prefs = Prefs { width: ChatWidth::Full, send: SendKey::Mod, density: Density::Compact, zoom: 1.25, sidebar: 412.0, all: true, language: Some("de"), notify: Notify::NeedsYou, library: true, route: true, wallpaper_dim: 75, wallpaper_blur: false, island: false, seen_version: Some([0, 18, 0]), guide: false, speech: Speech::Faster, suggest_next: true, accent: crate::accent::Accent::Teal };
         assert_eq!(Prefs::parse(&prefs.render()), prefs);
         assert_eq!(Prefs::parse(&Prefs::default().render()), Prefs::default());
     }

@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "仅当已连接的应用有新内容时（可选）",
+  "routine_watch_tool_hint": "每到运行时间，会不用 AI 调用你连接中的一个工具；只有回答变化时例程才运行，并拿到新的回答。",
+  "routine_watch_tool_empty": "这个机器人的连接中没有只读工具。",
+  "routine_watch_tool_none": "无",
+  "routine_watch_tool_args": "调用参数",
+  "routine_watch_tool_args_hint": "可选，JSON 格式，例如 {\"query\": \"is:unread\"}。",
+  "routine_watch_tool_args_format": "调用工具的参数必须是 JSON 对象，例如 {\"query\": \"is:unread\"}。",
+  "routine_watch_tool_or_page": "一个例程只能监视网页或连接工具之一，不能同时监视。"
+}

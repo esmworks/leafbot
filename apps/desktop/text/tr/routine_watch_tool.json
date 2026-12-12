@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "Yalnızca bağlı bir uygulamada yeni bir şey varsa (isteğe bağlı)",
+  "routine_watch_tool_hint": "Her saatinde bağlantınızın bir aracı yapay zekâsız çağrılır; rutin yalnızca cevap değiştiyse çalışır ve yeni cevap ona verilir.",
+  "routine_watch_tool_empty": "Bu botun bağlantılarında yalnızca okuyan bir araç yok.",
+  "routine_watch_tool_none": "Hiçbiri",
+  "routine_watch_tool_args": "Neyle çağrılacağı",
+  "routine_watch_tool_args_hint": "İsteğe bağlı, JSON olarak; örneğin {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_args_format": "Aracın neyle çağrılacağı bir JSON nesnesi olmalı; örneğin {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_or_page": "Bir rutin ya bir sayfayı ya bir bağlantı aracını izler, ikisini birden değil."
+}

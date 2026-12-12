@@ -93,5 +93,8 @@
   "botpage_tab_shape": "شكل",
   "botpage_tab_upload": "رفع",
   "botpage_unsaved_title": "تغييرات غير محفوظة",
-  "botpage_unsaved_words": "أتريد تجاهل التغييرات التي لم تحفظها؟"
+  "botpage_unsaved_words": "أتريد تجاهل التغييرات التي لم تحفظها؟",
+  "botpage_tab_emoji": "رمز تعبيري",
+  "botpage_emoji": "رمز تعبيري {{emoji}}",
+  "botpage_emoji_write": "أو اكتب واحدًا"
 }

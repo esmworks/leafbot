@@ -93,5 +93,8 @@
   "botpage_tab_shape": "形状",
   "botpage_tab_upload": "上传",
   "botpage_unsaved_title": "更改未保存",
-  "botpage_unsaved_words": "放弃未保存的更改？"
+  "botpage_unsaved_words": "放弃未保存的更改？",
+  "botpage_tab_emoji": "表情",
+  "botpage_emoji": "表情 {{emoji}}",
+  "botpage_emoji_write": "或自己输入"
 }

@@ -93,5 +93,8 @@
   "botpage_tab_shape": "Forme",
   "botpage_tab_upload": "Importer",
   "botpage_unsaved_title": "Modifications non enregistrées",
-  "botpage_unsaved_words": "Abandonner les modifications non enregistrées ?"
+  "botpage_unsaved_words": "Abandonner les modifications non enregistrées ?",
+  "botpage_tab_emoji": "Emoji",
+  "botpage_emoji": "Emoji {{emoji}}",
+  "botpage_emoji_write": "Ou écrivez-en un"
 }

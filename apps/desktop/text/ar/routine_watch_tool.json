@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "فقط عندما يأتي تطبيق متصل بجديد (اختياري)",
+  "routine_watch_tool_hint": "في كل موعد تُستدعى أداة من اتصالك بلا ذكاء اصطناعي؛ ولا يعمل الروتين إلا إذا تغيّر الجواب، ويُعطى الجواب الجديد.",
+  "routine_watch_tool_empty": "لا يملك أي اتصال لهذا الروبوت أداة تقرأ فقط.",
+  "routine_watch_tool_none": "لا شيء",
+  "routine_watch_tool_args": "ما تُستدعى به",
+  "routine_watch_tool_args_hint": "اختياري، بصيغة JSON، مثل {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_args_format": "ما تُستدعى به الأداة يجب أن يكون كائن JSON، مثل {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_or_page": "يراقب الروتين صفحة أو أداة اتصال، لا الاثنين معًا."
+}

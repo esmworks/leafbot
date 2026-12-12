@@ -63,5 +63,12 @@
   "routine_check_table": "Vérifier d’abord une table",
   "routine_check_table_hint": "À son heure, une table est lue sans IA ; si aucune ligne ne passe le filtre, l’heure est sautée et aucune IA n’est dépensée.",
   "routine_check_table_filter": "Lignes qui la lancent",
-  "routine_check_table_filter_hint": "Une condition par ligne, sur les colonnes de la table (Quantité<5, Statut=nouveau) ; vide : n’importe quelle ligne."
+  "routine_check_table_filter_hint": "Une condition par ligne, sur les colonnes de la table (Quantité<5, Statut=nouveau) ; vide : n’importe quelle ligne.",
+  "routine_check_file": "Fichier qui doit être là",
+  "routine_check_file_hint": "Un fichier ou dossier dans le dossier du bot ; s’il manque ou est vide à son heure, l’heure est sautée sans IA.",
+  "routine_check_file_format": "Le fichier est un chemin dans le dossier du bot, comme inbox/ ou rapport.csv.",
+  "routine_check_arrived_mail": "Seulement si un mail est arrivé",
+  "routine_check_arrived_mail_hint": "Ne s’exécute à son heure que si un mail est arrivé à l’adresse du bot depuis la dernière exécution.",
+  "routine_check_arrived_whatsapp": "Seulement si un WhatsApp est arrivé",
+  "routine_check_arrived_whatsapp_hint": "Ne s’exécute à son heure que si un message WhatsApp est arrivé sur votre compte depuis la dernière exécution."
 }

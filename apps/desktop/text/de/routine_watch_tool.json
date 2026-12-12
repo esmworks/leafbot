@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "Nur wenn eine verbundene App etwas Neues liefert (optional)",
+  "routine_watch_tool_hint": "Zu jeder ihrer Zeiten wird ein Werkzeug deiner Verbindung ohne KI aufgerufen; die Routine läuft nur, wenn sich die Antwort geändert hat, und bekommt die neue Antwort.",
+  "routine_watch_tool_empty": "Keine Verbindung dieses Bots hat ein Werkzeug, das nur liest.",
+  "routine_watch_tool_none": "Nichts",
+  "routine_watch_tool_args": "Womit es aufgerufen wird",
+  "routine_watch_tool_args_hint": "Optional, als JSON, etwa {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_args_format": "Womit das Werkzeug aufgerufen wird, muss ein JSON-Objekt sein, etwa {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_or_page": "Eine Routine beobachtet eine Seite oder ein Verbindungswerkzeug, nicht beides."
+}

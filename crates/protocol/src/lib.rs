@@ -2122,6 +2122,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<MeetingTasks>();
     generator.subschema_for::<Today>();
     generator.subschema_for::<RoutineIdea>();
+    generator.subschema_for::<WatchedTool>();
     generator.subschema_for::<Arrival>();
     generator.subschema_for::<UsageReport>();
     generator.subschema_for::<MessageHits>();
@@ -2460,6 +2461,18 @@ pub struct RoutineInput {
     pub value: String,
 }
 
+/// A connection's tool whose answer a routine watches (`RoutineSettings.watch_tool`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchedTool {
+    /// The connection's name as the bots know it (its slug).
+    pub connection: String,
+    pub tool: String,
+    /// What it is called with: a JSON object as text, or empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub arguments: String,
+}
+
 /// How a routine runs, besides what and when.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -2483,6 +2496,10 @@ pub struct RoutineSettings {
     /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
     #[serde(default)]
     pub watch_url: Option<String>,
+    /// A tool of one of the person's connections, called with no AI at each of its times like `watch_url` is read:
+    /// a run goes only when its answer changed since the last. Only a tool that reads; not with `watch_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch_tool: Option<WatchedTool>,
     /// An address read with no AI before a run at its time: when it cannot be read, or its text lacks
     /// `check_holds`, the time is skipped and no AI is spent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2496,6 +2513,14 @@ pub struct RoutineSettings {
     /// row, with none), the time is skipped and no AI is spent. With `check_url` too, both must let the run go.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check_table: Option<TableTrigger>,
+    /// A file or folder in the bot's own folder, by its path there, checked with no AI before a run at its time: the
+    /// time is skipped unless it is there and not empty (a folder with something in it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_file: Option<String>,
+    /// What must have arrived since the routine's last run for a run at its time to go: `mail` (to its bot's
+    /// address), `whatsapp` (a message to the person's linked account), either one; none: nothing is waited for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub check_arrived: Vec<String>,
     /// When the page or table checked first holds a time back, it is looked at again this many minutes later (5 to
     /// 60), for up to an hour after the time, before the next time comes; none: the time is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4347,6 +4372,9 @@ pub struct ConnectionTool {
     /// first on a card.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub here: bool,
+    /// It only reads, as the service says or its name does: a routine may call it on its own to watch for a change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reads: bool,
 }
 
 /// `GET /api/connections`: a person's connection to a remote MCP server. Its secrets are never sent back.
@@ -4378,6 +4406,9 @@ pub struct Connection {
     pub header_names: Vec<String>,
     #[serde(default)]
     pub own_client: bool,
+    /// The connection trusts an authority certificate of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_ca: bool,
     /// Unix milliseconds.
     pub created_at: i64,
 }
@@ -4459,6 +4490,10 @@ pub struct NewConnection {
     pub client_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<String>,
+    /// The certificate (PEM) of the authority that signed the server's own, for a server inside a company whose
+    /// certificate no public authority signed. Trusted for this connection only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_certificate: Option<String>,
 }
 
 /// `PATCH /api/connections/{id}`: only what is given changes.
@@ -4477,6 +4512,9 @@ pub struct EditConnection {
     /// A new token (for `token` auth).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
+    /// A new authority certificate (PEM) for this connection; empty takes it away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_certificate: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]

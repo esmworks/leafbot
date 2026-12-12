@@ -1469,6 +1469,9 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var model: String?
     /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
     public var watchUrl: String?
+    /// A tool of one of the person's connections, called with no AI at each of its times like `watch_url` is read:
+    /// a run goes only when its answer changed since the last. Only a tool that reads; not with `watch_url`.
+    public var watchTool: WatchedTool?
     /// An address read with no AI before a run at its time: when it cannot be read, or its text lacks
     /// `check_holds`, the time is skipped and no AI is spent.
     public var checkUrl: String?
@@ -1479,6 +1482,12 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// A table of the person's read with no AI before a run at its time: unless a row of it passes the filter (any
     /// row, with none), the time is skipped and no AI is spent. With `check_url` too, both must let the run go.
     public var checkTable: TableTrigger?
+    /// A file or folder in the bot's own folder, by its path there, checked with no AI before a run at its time: the
+    /// time is skipped unless it is there and not empty (a folder with something in it).
+    public var checkFile: String?
+    /// What must have arrived since the routine's last run for a run at its time to go: `mail` (to its bot's
+    /// address), `whatsapp` (a message to the person's linked account), either one; none: nothing is waited for.
+    public var checkArrived: [String]?
     /// When the page or table checked first holds a time back, it is looked at again this many minutes later (5 to
     /// 60), for up to an hour after the time, before the next time comes; none: the time is skipped.
     public var checkAgainMinutes: UInt32?
@@ -1513,7 +1522,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkTable: TableTrigger? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, teams: TeamsTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, watchTool: WatchedTool? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkTable: TableTrigger? = nil, checkFile: String? = nil, checkArrived: [String]? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, teams: TeamsTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1521,9 +1530,12 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.onStartup = onStartup
         self.model = model
         self.watchUrl = watchUrl
+        self.watchTool = watchTool
         self.checkUrl = checkUrl
         self.checkHolds = checkHolds
         self.checkTable = checkTable
+        self.checkFile = checkFile
+        self.checkArrived = checkArrived
         self.checkAgainMinutes = checkAgainMinutes
         self.reportOnly = reportOnly
         self.skipAtLimit = skipAtLimit
@@ -1574,6 +1586,21 @@ public enum Missed: Codable, Sendable, Equatable {
         case .skip: try c.encode("skip")
         case .unknown(let s): try c.encode(s)
         }
+    }
+}
+
+/// A connection's tool whose answer a routine watches (`RoutineSettings.watch_tool`).
+public struct WatchedTool: Codable, Sendable, Equatable {
+    /// The connection's name as the bots know it (its slug).
+    public var connection: String
+    public var tool: String
+    /// What it is called with: a JSON object as text, or empty for none.
+    public var arguments: String?
+
+    public init(connection: String, tool: String, arguments: String? = nil) {
+        self.connection = connection
+        self.tool = tool
+        self.arguments = arguments
     }
 }
 
@@ -5169,10 +5196,12 @@ public struct Connection: Codable, Sendable, Equatable {
     public var hasToken: Bool?
     public var headerNames: [String]?
     public var ownClient: Bool?
+    /// The connection trusts an authority certificate of its own.
+    public var hasCa: Bool?
     /// Unix milliseconds.
     public var createdAt: Int64
 
-    public init(id: String, slug: String, name: String, catalog: String? = nil, url: String, auth: ConnectionAuth, status: ConnectionStatus, error: String? = nil, tools: [ConnectionTool], allBots: Bool, bots: [String]? = nil, hasToken: Bool? = nil, headerNames: [String]? = nil, ownClient: Bool? = nil, createdAt: Int64) {
+    public init(id: String, slug: String, name: String, catalog: String? = nil, url: String, auth: ConnectionAuth, status: ConnectionStatus, error: String? = nil, tools: [ConnectionTool], allBots: Bool, bots: [String]? = nil, hasToken: Bool? = nil, headerNames: [String]? = nil, ownClient: Bool? = nil, hasCa: Bool? = nil, createdAt: Int64) {
         self.id = id
         self.slug = slug
         self.name = name
@@ -5187,6 +5216,7 @@ public struct Connection: Codable, Sendable, Equatable {
         self.hasToken = hasToken
         self.headerNames = headerNames
         self.ownClient = ownClient
+        self.hasCa = hasCa
         self.createdAt = createdAt
     }
 }
@@ -5258,13 +5288,16 @@ public struct ConnectionTool: Codable, Sendable, Equatable {
     /// Run by this server rather than by the connection's (Gmail's sending and drafts); sending asks the person
     /// first on a card.
     public var here: Bool?
+    /// It only reads, as the service says or its name does: a routine may call it on its own to watch for a change.
+    public var reads: Bool?
 
-    public init(name: String, title: String? = nil, description: String? = nil, enabled: Bool, here: Bool? = nil) {
+    public init(name: String, title: String? = nil, description: String? = nil, enabled: Bool, here: Bool? = nil, reads: Bool? = nil) {
         self.name = name
         self.title = title
         self.description = description
         self.enabled = enabled
         self.here = here
+        self.reads = reads
     }
 }
 
@@ -5336,8 +5369,11 @@ public struct NewConnection: Codable, Sendable, Equatable {
     /// An own OAuth app.
     public var clientId: String?
     public var clientSecret: String?
+    /// The certificate (PEM) of the authority that signed the server's own, for a server inside a company whose
+    /// certificate no public authority signed. Trusted for this connection only.
+    public var caCertificate: String?
 
-    public init(catalog: String? = nil, name: String? = nil, url: String? = nil, auth: ConnectionAuth? = nil, token: String? = nil, headers: [RequestHeader]? = nil, clientId: String? = nil, clientSecret: String? = nil) {
+    public init(catalog: String? = nil, name: String? = nil, url: String? = nil, auth: ConnectionAuth? = nil, token: String? = nil, headers: [RequestHeader]? = nil, clientId: String? = nil, clientSecret: String? = nil, caCertificate: String? = nil) {
         self.catalog = catalog
         self.name = name
         self.url = url
@@ -5346,6 +5382,7 @@ public struct NewConnection: Codable, Sendable, Equatable {
         self.headers = headers
         self.clientId = clientId
         self.clientSecret = clientSecret
+        self.caCertificate = caCertificate
     }
 }
 
@@ -5369,13 +5406,16 @@ public struct EditConnection: Codable, Sendable, Equatable {
     public var tools: [ToolSwitch]?
     /// A new token (for `token` auth).
     public var token: String?
+    /// A new authority certificate (PEM) for this connection; empty takes it away.
+    public var caCertificate: String?
 
-    public init(name: String? = nil, allBots: Bool? = nil, bots: [String]? = nil, tools: [ToolSwitch]? = nil, token: String? = nil) {
+    public init(name: String? = nil, allBots: Bool? = nil, bots: [String]? = nil, tools: [ToolSwitch]? = nil, token: String? = nil, caCertificate: String? = nil) {
         self.name = name
         self.allBots = allBots
         self.bots = bots
         self.tools = tools
         self.token = token
+        self.caCertificate = caCertificate
     }
 }
 

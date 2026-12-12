@@ -65,6 +65,14 @@ async fn site() -> String {
             }),
         )
         .route("/second", get(|| async { Html("<html><head><title>Second page</title></head><body><p>This is the second page.</p></body></html>") }))
+        // A page whose data is not there.
+        .route(
+            "/broken",
+            get(|| async {
+                Html(r#"<html><head><title>Broken</title></head><body><p id="p">Loading</p>
+                        <script>fetch('/missing?key=abc').then(r => { document.getElementById('p').textContent = 'Got ' + r.status; });</script></body></html>"#)
+            }),
+        )
         // A list drawn a moment after the page has loaded, with nothing fetched for it.
         .route(
             "/late",
@@ -1171,5 +1179,30 @@ async fn the_page_read_leaves_out_words_no_one_sees_and_numbers_a_lists_options(
     assert!(!failed && number_of(&home, "Send it") > old, "{home}");
     let (failed, said) = call(&s, &key, "browser_click", json!({ "n": old })).await;
     assert!(failed && said.contains("not on the page"), "{said}");
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_bot_sees_the_requests_of_its_steps_and_what_the_browser_said_of_them() {
+    if let Err(why) = server::browser::find_binary() {
+        println!("skipped: no browser to drive here ({why:?})");
+        return;
+    }
+    let base = site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (key, _, _, _) = caller(&s).await;
+    let (_, said) = call(&s, &key, "browser_console", json!({})).await;
+    assert_eq!(said, "The browser said nothing about the pages of your steps.");
+    let (failed, page) = call(&s, &key, "browser_open", json!({ "url": format!("{base}/broken") })).await;
+    assert!(!failed && page.contains("Got 404"), "{page}");
+    let (failed, all) = call(&s, &key, "browser_network", json!({})).await;
+    assert!(!failed && all.contains("GET 200 Document") && all.contains("/broken"), "{all}");
+    let (_, bad) = call(&s, &key, "browser_network", json!({ "failed_only": true })).await;
+    assert!(bad.contains("GET 404 Fetch") && bad.contains("/missing?…") && !bad.contains("abc") && !bad.contains("/broken"), "{bad}");
+    let (_, none) = call(&s, &key, "browser_network", json!({ "contains": "nowhere" })).await;
+    assert_eq!(none, "No such requests were made while your steps ran.");
+    let (_, console) = call(&s, &key, "browser_console", json!({ "errors_only": true })).await;
+    assert!(console.contains("404") && !console.contains("abc"), "{console}");
     s.shutdown().await;
 }

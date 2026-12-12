@@ -322,6 +322,18 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
     if watch_url.as_deref().is_some_and(|u| !crate::fetch::url_ok(u) || u.contains(['{', '}'])) {
         return Err(Error::Refused(Key::RoutineWatchUrl.into()));
     }
+    let watch_tool = match &s.watch_tool {
+        None => None,
+        Some(w) => {
+            let (connection, tool) = (w.connection.trim(), w.tool.trim());
+            let arguments = w.arguments.trim();
+            let arguments_ok = arguments.is_empty() || arguments.len() <= 4000 && serde_json::from_str::<serde_json::Value>(arguments).is_ok_and(|v| v.is_object());
+            if connection.is_empty() || connection.len() > 100 || tool.is_empty() || tool.len() > 200 || !arguments_ok || watch_url.is_some() {
+                return Err(Error::Refused(Key::RoutineWatchTool.into()));
+            }
+            Some(protocol::WatchedTool { connection: connection.to_owned(), tool: tool.to_owned(), arguments: arguments.to_owned() })
+        }
+    };
     let check_url = s.check_url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(str::to_owned);
     if check_url.as_deref().is_some_and(|u| !crate::fetch::url_ok(u) || u.contains(['{', '}'])) {
         return Err(Error::Refused(Key::RoutineCheckUrl.into()));
@@ -331,8 +343,10 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         Some(t) => Some(crate::routine_triggers::checked_table(t)?),
         None => None,
     };
-    let check_again_minutes =
-        s.check_again_minutes.filter(|m| *m > 0 && (check_url.is_some() || check_table.is_some())).map(|m| m.clamp(CHECK_AGAIN.0, CHECK_AGAIN.1));
+    let check_file = crate::routine_checks::checked_file(s.check_file.as_deref()).ok_or_else(|| Error::Refused(Key::RoutineCheckFile.into()))?;
+    let check_arrived = crate::routine_checks::checked_arrivals(&s.check_arrived).ok_or_else(|| Error::Refused(Key::RoutineCheckArrived.into()))?;
+    let checks = check_url.is_some() || check_table.is_some() || check_file.is_some() || !check_arrived.is_empty();
+    let check_again_minutes = s.check_again_minutes.filter(|m| *m > 0 && checks).map(|m| m.clamp(CHECK_AGAIN.0, CHECK_AGAIN.1));
     if model.as_ref().is_some_and(|m| m.chars().count() > MODEL_MAX) {
         return Err(Error::Refused(Text::with(Key::RoutineModelLength, [("max", MODEL_MAX.to_string())])));
     }
@@ -359,9 +373,12 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         on_startup: s.on_startup,
         model,
         watch_url,
+        watch_tool,
         check_url,
         check_holds,
         check_table,
+        check_file,
+        check_arrived,
         check_again_minutes,
         report_only: s.report_only,
         skip_at_limit: s.skip_at_limit,
@@ -470,8 +487,9 @@ fn look_again(minutes: Option<u32>, first: i64, now: i64, regular: Option<i64>) 
     (again <= first + CHECK_AGAIN_FOR && regular.is_none_or(|r| again < r)).then_some(again)
 }
 
-/// Why a run at its time does not go, by the page or table it checks first with no AI: none when it goes.
-async fn checked_before(app: &App, owner: &str, s: &RoutineSettings) -> Option<String> {
+/// Why a run at its time does not go, by what it checks first with no AI: none when it goes.
+async fn checked_before(app: &App, owner: &str, routine: &Routine) -> Option<String> {
+    let s = &routine.settings;
     if let Some(url) = s.check_url.as_deref() {
         match crate::fetch::read(app, owner, url).await {
             Err(why) => return Some(format!("The page checked first could not be read: {why}")),
@@ -482,10 +500,12 @@ async fn checked_before(app: &App, owner: &str, s: &RoutineSettings) -> Option<S
             }
         }
     }
-    match &s.check_table {
-        Some(t) => crate::routine_triggers::table_holds_back(app, owner, t).await,
-        None => None,
+    if let Some(t) = &s.check_table
+        && let Some(why) = crate::routine_triggers::table_holds_back(app, owner, t).await
+    {
+        return Some(why);
     }
+    crate::routine_checks::holds_back(app, owner, routine, s).await
 }
 
 /// The next run of a schedule after now, or why it cannot be saved.
@@ -661,6 +681,9 @@ pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutin
     for t in settings.table.iter().chain(&settings.check_table) {
         crate::routine_triggers::check_table(app, owner, t).await?;
     }
+    if let Some(w) = &settings.watch_tool {
+        crate::routine_checks::check_tool(app, owner, &bot.id, w).await?;
+    }
     if let Some(t) = &settings.whatsapp {
         crate::routine_whatsapp::check(app, owner, t).await?;
     }
@@ -736,7 +759,7 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
     }
     let old_model = routine.settings.model.clone();
     let old_look = routine.settings.report_only;
-    let old_watch = routine.settings.watch_url.clone();
+    let old_watch = (routine.settings.watch_url.clone(), routine.settings.watch_tool.clone());
     let old_table = routine.settings.table.clone();
     let was_watching_mail = routine.enabled && routine.settings.email.is_some();
     let mut replan = change.schedule.is_some() || change.timezone.is_some() || change.enabled == Some(true) && !routine.enabled;
@@ -749,6 +772,10 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
         }
         if let Some(t) = settings.check_table.as_ref().filter(|t| routine.settings.check_table.as_ref() != Some(*t)) {
             crate::routine_triggers::check_table(app, owner, t).await?;
+        }
+        // A tool may have been turned off or taken from the bot since; it is checked on every change.
+        if let Some(w) = &settings.watch_tool {
+            crate::routine_checks::check_tool(app, owner, &routine.bot, w).await?;
         }
         // The link is checked again on every change: one the person unlinked must not stay watched.
         if let Some(t) = &settings.whatsapp {
@@ -801,8 +828,8 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
     .execute(&mut *tx)
     .await?;
     keep_version(&mut tx, &routine).await?;
-    if routine.settings.watch_url != old_watch {
-        // Another page: what the old one read says nothing of it.
+    if (routine.settings.watch_url.clone(), routine.settings.watch_tool.clone()) != old_watch {
+        // Another page or tool: what the old one read says nothing of it.
         sqlx::query("UPDATE routines SET watch_hash = NULL WHERE id = ?").bind(&routine.id).execute(&mut *tx).await?;
     }
     let event = write_event(&mut tx, None, Some(owner), |rev| ServerMsg::Routine { rev, routine: Box::new(routine.clone()) }).await?;
@@ -2029,13 +2056,21 @@ async fn read_watched(app: &App, now: i64, due: &[(String, Routine)]) -> std::co
     let reads = due
         .iter()
         .filter(|(_, r)| r.next_run_at.is_none_or(|slot| now - slot <= LATE_GRACE || r.settings.missed == Missed::Run))
-        .filter_map(|(owner, r)| r.settings.watch_url.as_deref().map(|url| (owner, r.id.clone(), url)))
-        .map(|(owner, id, url)| async move {
-            let read = match tokio::time::timeout(WATCH_READ, crate::fetch::read(app, owner, url)).await {
-                Ok(read) => read,
-                Err(_) => Err(format!("The page did not answer within {} seconds.", WATCH_READ.as_secs())),
+        .filter(|(_, r)| r.settings.watch_url.is_some() || r.settings.watch_tool.is_some())
+        .map(|(owner, r)| async move {
+            // A paused or archived bot's time is skipped before what it watches is looked at; its page and its
+            // connection are not called for nothing.
+            let idle = app.hub.bot(&r.bot).await.ok().flatten().is_some_and(|(_, b)| b.paused == Some(true) || b.archived == Some(true));
+            if idle {
+                return (r.id.clone(), Err(String::new()));
+            }
+            let read = match (&r.settings.watch_url, &r.settings.watch_tool) {
+                (Some(url), _) => tokio::time::timeout(WATCH_READ, crate::fetch::read(app, owner, url)).await,
+                (None, Some(w)) => tokio::time::timeout(WATCH_READ, crate::routine_checks::read_tool(app, owner, r, w)).await,
+                (None, None) => Ok(Err(String::new())),
             };
-            (id, read)
+            let read = read.unwrap_or_else(|_| Err(format!("It did not answer within {} seconds.", WATCH_READ.as_secs())));
+            (r.id.clone(), read)
         });
     futures_util::future::join_all(reads).await.into_iter().collect()
 }
@@ -2058,6 +2093,11 @@ async fn look_at_page(app: &App, routine: &str, read: Result<String, String>) ->
         return Ok((Watched::First, None));
     }
     Ok((Watched::Changed(text.chars().take(WATCHED_SHOWN).collect()), Some(hash)))
+}
+
+/// What a routine watches, in a word for the reason a time was skipped.
+fn watched_word(routine: &Routine) -> &'static str {
+    if routine.settings.watch_url.is_none() && routine.settings.watch_tool.is_some() { "connection" } else { "page" }
 }
 
 async fn keep_watch_hash(app: &App, routine: &str, hash: &str) -> anyhow::Result<()> {
@@ -2192,18 +2232,20 @@ pub async fn tick(app: &App, now: i64) -> anyhow::Result<Option<i64>> {
             let seen = watched.as_ref().and_then(|(_, hash)| hash.clone());
             let held_back = match watched.map(|(w, _)| w) {
                 Some(Watched::Changed(text)) => {
-                    let url = routine.settings.watch_url.as_deref().unwrap_or("");
-                    with.given = Some(format!("The page {url} changed since the last look. It now reads:\n{text}"));
+                    with.given = Some(match (&routine.settings.watch_url, &routine.settings.watch_tool) {
+                        (None, Some(w)) => format!("What {} of the connection {} gives changed since the last look. It now gives:\n{text}", w.tool, w.connection),
+                        (url, _) => format!("The page {} changed since the last look. It now reads:\n{text}", url.as_deref().unwrap_or("")),
+                    });
                     None
                 }
-                Some(Watched::Same) => Some("The watched page did not change.".to_owned()),
-                Some(Watched::First) => Some("The watched page was read for the first time; later times compare with it.".to_owned()),
-                Some(Watched::Unread(why)) => Some(format!("The watched page could not be read: {why}")),
+                Some(Watched::Same) => Some(format!("The watched {} did not change.", watched_word(&routine))),
+                Some(Watched::First) => Some(format!("The watched {} was read for the first time; later times compare with it.", watched_word(&routine))),
+                Some(Watched::Unread(why)) => Some(format!("The watched {} could not be read: {why}", watched_word(&routine))),
                 None => None,
             };
             let held_back = match held_back {
                 Some(why) => Some(why),
-                None => match checked_before(app, &owner, &routine.settings).await {
+                None => match checked_before(app, &owner, &routine).await {
                     None => None,
                     Some(why) => {
                         by_check = true;

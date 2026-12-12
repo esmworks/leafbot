@@ -483,6 +483,7 @@ pub enum Loaded {
     BotTables(String, Vec<protocol::BotTable>),
     /// The tables of the routine's bot, for its table trigger to choose from.
     RoutineTables(String, Vec<protocol::BotTable>),
+    RoutineWatchTools(String, Vec<crate::routine_watch_tool::Choice>),
     /// The person's WhatsApp accounts, for a routine's WhatsApp trigger.
     RoutineWhatsApp(Vec<protocol::WhatsAppStatus>),
     /// A page of an open table's rows.
@@ -760,6 +761,7 @@ impl Host {
             Loaded::Reviews(bot, asked, looks) => self.reviews_loaded(bot, asked, looks),
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
             Loaded::RoutineTables(bot, list) => self.routine_tables_loaded(bot, list),
+            Loaded::RoutineWatchTools(bot, list) => self.routine_watch_tools_loaded(bot, list),
             Loaded::RoutineWhatsApp(links) => self.routine_whatsapp_loaded(links),
             Loaded::TableOpened(rows, query) => self.table_opened(rows, query),
             Loaded::TableFailed(rows, query, why) => {
@@ -793,8 +795,12 @@ impl Host {
         let Some(bot) = self.store.bots().iter().find(|b| b.id == id) else { return };
         let avatar = bot.avatar.as_deref().unwrap_or("").trim();
         let face = avatar.strip_prefix("object:").map(str::to_owned);
-        // A bot with a drawn shape opens on the shapes, where its pick is shown.
-        let avatar_tab = usize::from(face.as_deref().is_some_and(|id| !crate::mascots::is_one(id)));
+        // A bot with a drawn shape opens on the shapes, and one with an emoji on the emoji, where its pick is shown.
+        let avatar_tab = match &face {
+            Some(id) => usize::from(!crate::mascots::is_one(id)),
+            None if !avatar.is_empty() => 2,
+            None => 0,
+        };
         self.bot_panel = BotPanel {
             bot: bot.id.clone(),
             name: edit(&bot.name),
