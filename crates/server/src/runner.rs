@@ -400,6 +400,8 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
             chat = *changed;
             (driver, _key) = make_driver(&app, &chat).await;
             on = account_now(&app, &chat);
+            // A backup account added to the bot may answer now: what waits is weighed again.
+            held = None;
         }
         // A paused bot keeps what is written to it until it is resumed, which reloads the chat.
         let paused = chat.bot.paused == Some(true);
@@ -765,7 +767,9 @@ async fn run(app: Arc<App>, mut chat: ChatRow, mut rx: mpsc::UnboundedReceiver<C
                 }
                 ended(&app, &chat, std::mem::take(&mut answering), message).await;
             }
-            _ = tokio::time::sleep_until(held.unwrap_or_else(tokio::time::Instant::now)), if held.is_some() => {
+            // Weighed again at least every minute, not only when the rest ends: a fallback model set meanwhile, or an
+            // account that answers again sooner, lets what waits go.
+            _ = tokio::time::sleep_until(held.map_or_else(tokio::time::Instant::now, |h| h.min(tokio::time::Instant::now() + HOLD_CHECK))), if held.is_some() => {
                 held = None;
             }
             _ = tokio::time::sleep(idle_for), if !running && driver.is_open() => {
@@ -795,6 +799,9 @@ async fn hold_for(app: &App, chat: &ChatRow) -> Option<std::time::Duration> {
     }
     Some(std::time::Duration::from_millis(u64::try_from(until - now).unwrap_or(0)))
 }
+
+/// How often what waits for a resting account is weighed again.
+const HOLD_CHECK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// `chat` with its session known to have started, for an agent made again while the session goes on.
 fn with_session(chat: &ChatRow, started: bool) -> ChatRow {

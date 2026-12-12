@@ -13,6 +13,8 @@ start.
   it as running once there is room. It showed as running until the server restarted.
 - A Codex, ACP or Codezal chat whose session has grown past what the model takes in goes on in a new session told
   the recent conversation, as a Claude chat does. Every turn after it failed until the person started the chat over.
+- A message that waits because every account of a Claude bot rests is weighed again every minute and when the bot
+  changes: a backup account added, or a fallback model set, answers it at once instead of after the rest.
 
 ## 0.23.0 — 2026-12-12
 

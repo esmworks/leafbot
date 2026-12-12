@@ -316,3 +316,26 @@ async fn while_every_account_rests_a_message_waits_and_is_answered_after() {
     assert!(notes.iter().any(|n| n.contains("Every AI account") && n.contains("about 1 minutes")), "{notes:?}");
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_backup_added_while_a_message_waits_answers_it_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (chat, bot) = claude_bot(&s).await;
+    s.app.runners.resting.rest("default", server::now_ms() + 3_600_000);
+    let mut feed = s.connect(None).await;
+    s.send(&chat, "n1", "which account").await;
+    // It waits for the hour the only account rests.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !notes(&s, &chat).await.iter().any(|n| n.contains("Every AI account")) {
+        assert!(std::time::Instant::now() < deadline, "the chat is told it waits");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    // A backup is added: the message does not wait out the hour.
+    let backup = add(&s, "Backup A", "token", "tok-a").await;
+    assert_eq!(set_bot(&s, &bot, json!({ "backupAccounts": [backup.id] })).await.0, 200);
+    let answered = tokio::time::timeout(std::time::Duration::from_secs(10), answer(&mut feed, &chat)).await.expect("answered without waiting the hour");
+    assert_eq!(answered.status, MessageStatus::Done, "{answered:?}");
+    assert!(text_of(&answered).contains(&format!("account: {}", backup.id)), "{answered:?}");
+    s.shutdown().await;
+}
