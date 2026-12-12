@@ -269,7 +269,8 @@ impl Hub {
             ServerMsg::Routine { routine, .. } => is(&owners.bots, &routine.bot),
             // A bot's computer shows the sites its owner is signed in to: only the owner sees it.
             ServerMsg::Computer { state } => is(&owners.bots, &state.bot),
-            ServerMsg::Plan { .. } => true,
+            // A plan of a person's own key goes to that person alone; the logins' plans go to everyone.
+            ServerMsg::Plan { account, .. } => protocol::plan::plan_owner(account).is_none_or(|owner| owner == person),
             // The group is gone from the map by now; only its owner had it, and an unknown id harms nobody.
             ServerMsg::RoutineDeleted { .. } | ServerMsg::Hello { .. } => true,
             ServerMsg::Unknown => false,

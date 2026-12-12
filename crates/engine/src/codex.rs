@@ -500,6 +500,14 @@ impl Codex {
     /// What the running turn reports. Events of other turns (Codex repeats the last usage of a thread when it is
     /// resumed) are not this turn's.
     fn notification(&mut self, method: &str, p: &Value) {
+        // The login's limits, as they change while it works: a part of them at a time, the rest kept as last heard.
+        if method == "account/rateLimits/updated" {
+            let windows = crate::codex_plan::from_snapshot(&p["rateLimits"]);
+            if !windows.is_empty() {
+                self.queue.push_back(Event::Plan(windows));
+            }
+            return;
+        }
         if !matches!(self.phase, Phase::Ready { .. }) {
             return;
         }
@@ -1130,6 +1138,32 @@ pub struct Model {
 /// The models Codex offers this login, from `model/list`, read by a process of its own in `scratch` (a folder the
 /// caller removes afterwards).
 pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<Model>> {
+    let result = ask_once(config, scratch, "model/list", json!({ "includeHidden": false }), "list its models").await?;
+    Ok(result
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let id = m["model"].as_str().or_else(|| m["id"].as_str())?.to_owned();
+            Some(Model {
+                name: m["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&id).to_owned(),
+                is_default: m["isDefault"].as_bool().unwrap_or(false),
+                efforts: m["supportedReasoningEfforts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| e["reasoningEffort"].as_str().or_else(|| e.as_str()).map(str::to_owned))
+                    .collect(),
+                id,
+            })
+        })
+        .collect())
+}
+
+/// The result of one request to Codex, asked by a process of its own in `scratch` (a folder the caller removes
+/// afterwards) that starts no thread, so no model runs. `what` says what it was asked, for the error when it is late.
+pub(crate) async fn ask_once(config: &CodexConfig, scratch: &Path, method: &str, params: Value, what: &str) -> anyhow::Result<Value> {
     std::fs::create_dir_all(scratch)?;
     let mut process = spawn_process(config, &scratch.join("codex-home"), scratch, None)?;
     let read = tokio::time::timeout(Duration::from_secs(30), async {
@@ -1149,31 +1183,9 @@ pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<
             match v.get("id").and_then(Value::as_u64) {
                 Some(1) => {
                     let _ = process.to_cli.send(json!({ "jsonrpc": "2.0", "method": "initialized" }).to_string() + "\n");
-                    send(&process, 2, "model/list", json!({ "includeHidden": false }));
+                    send(&process, 2, method, params.clone());
                 }
-                Some(2) => {
-                    let list = v
-                        .pointer("/result/data")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|m| {
-                            let id = m["model"].as_str().or_else(|| m["id"].as_str())?.to_owned();
-                            Some(Model {
-                                name: m["displayName"].as_str().filter(|n| !n.is_empty()).unwrap_or(&id).to_owned(),
-                                is_default: m["isDefault"].as_bool().unwrap_or(false),
-                                efforts: m["supportedReasoningEfforts"]
-                                    .as_array()
-                                    .into_iter()
-                                    .flatten()
-                                    .filter_map(|e| e["reasoningEffort"].as_str().or_else(|| e.as_str()).map(str::to_owned))
-                                    .collect(),
-                                id,
-                            })
-                        })
-                        .collect();
-                    return Ok(list);
-                }
+                Some(2) => return Ok(v.get("result").cloned().unwrap_or(Value::Null)),
                 _ => {}
             }
         }
@@ -1184,7 +1196,7 @@ pub async fn models(config: &CodexConfig, scratch: &Path) -> anyhow::Result<Vec<
     if let Err(e) = keep_renewed_login(config, &scratch.join("codex-home")) {
         tracing::warn!("cannot keep Codex's renewed login: {e:#}");
     }
-    read.map_err(|_| anyhow::anyhow!("Codex did not list its models in time"))?
+    read.map_err(|_| anyhow::anyhow!("Codex did not {what} in time"))?
 }
 
 /// The kind of trouble a turn error's `codexErrorInfo` names: a name, or an object holding one with its details.

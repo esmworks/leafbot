@@ -1,6 +1,7 @@
 {
   "plan_meter_five_hour": "Finestra di 5 ore",
-  "plan_meter_label": "Piano Claude: {{percent}}% usato ({{window}})",
+  "plan_meter_label": "Piano {{plan}}: {{percent}}% usato ({{window}})",
+  "plan_meter_month": "Mensile",
   "plan_meter_none": "Limite raggiunto",
   "plan_meter_resets": "Si azzera {{time}}",
   "plan_meter_seen": "Ultima risposta {{time}}",
@@ -8,6 +9,8 @@
   "plan_meter_seven_day_opus": "Settimanale, Opus",
   "plan_meter_seven_day_sonnet": "Settimanale, Sonnet",
   "plan_meter_title": "Piano Claude",
+  "plan_meter_title_chatgpt": "Piano ChatGPT",
   "plan_meter_title_gemini": "Piano Gemini",
+  "plan_meter_title_opencode_go": "Piano OpenCode Go",
   "plan_meter_used": "{{percent}}% usato"
 }

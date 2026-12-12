@@ -1392,8 +1392,12 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
         // Checked against the turn's limit before it gets here.
         Event::Spent(_) => Ok(()),
         // The turn runs on the account the runner starts it on: the bot's first that does not rest.
+        // A Codex turn tells its login's limits, which are the bots' one ChatGPT plan.
         Event::Plan(windows) => {
-            app.plan.take(app, &account_now(app, row).unwrap_or_else(|| protocol::DEFAULT_ACCOUNT.into()), windows.clone());
+            let account = if row.engine == "codex" { Some(protocol::plan::CODEX_PLAN.to_owned()) } else { account_now(app, row) };
+            if let Some(account) = account {
+                app.plan.take(app, &account, windows.clone());
+            }
             Ok(())
         }
         // Read by the runner before it gets here.
@@ -1444,6 +1448,11 @@ pub(crate) async fn apply(app: &App, row: &ChatRow, event: Event) -> Option<Opti
                 app.plan.refresh(app, &account);
             } else if row.engine == "antigravity" {
                 app.plan.refresh_antigravity(app);
+            } else if row.engine == "codex" {
+                app.plan.refresh_codex(app);
+            } else if row.engine == "codezal" && row.bot.model.as_deref().is_some_and(|m| m.starts_with("opencode-go/")) {
+                // The bot runs on its owner's key, so that is whose plan moved.
+                app.plan.refresh_opencode_go(app, row.bot.owner.as_deref().unwrap_or(&row.owner));
             }
             // A failure carries the agent's own words, which may hold a key it printed.
             let end = match end {

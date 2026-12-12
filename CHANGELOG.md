@@ -32,6 +32,10 @@ start.
   pressing buttons if asked, with the script errors, blocked requests and overflow found. The person sees nothing of
   it. It needs a browser on the server.
 - `page_guide` gives a bot the kit, the tables API and a worked CRM example, read once in a chat.
+- The plan meter in a chat's header shows ChatGPT's limits for a bot on Codex and OpenCode Go's for a bot on an
+  OpenCode Go model, beside Claude's and Gemini's. Codex tells its login's windows as a turn runs and is asked once
+  when an app connects; OpenCode Go is asked at its usage address with the bot owner's key, and that plan is sent to
+  the owner alone. A monthly window (ChatGPT's free plan, OpenCode Go's allowance) counts toward the header's figure.
 
 ## 0.33.0 — 2026-12-12
 

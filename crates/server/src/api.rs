@@ -1573,10 +1573,15 @@ async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow:
     }
     // Nor do the accounts' plans: the last of each heard, and the sign-in's and Antigravity's asked for anew when stale.
     for (account, plan) in app.plan.all() {
-        socket.send(WsMessage::Text(text(&ServerMsg::Plan { account, plan })?.into())).await?;
+        let msg = ServerMsg::Plan { account, plan };
+        if shows(&msg) {
+            socket.send(WsMessage::Text(text(&msg)?.into())).await?;
+        }
     }
     app.plan.refresh(&app, protocol::DEFAULT_ACCOUNT);
     app.plan.refresh_antigravity(&app);
+    app.plan.refresh_codex(&app);
+    app.plan.refresh_opencode_go(&app, &me.id);
     // A session made from a ticket ends with its lease; the socket goes with it.
     let lease = caller.expires_at.map(|at| Duration::from_millis((at - crate::now_ms()).max(0) as u64));
     let lease_end = tokio::time::sleep(lease.unwrap_or(Duration::from_secs(86_400 * 365)));

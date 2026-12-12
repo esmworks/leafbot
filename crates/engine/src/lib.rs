@@ -8,6 +8,7 @@ pub mod antigravity_plan;
 pub mod claude;
 mod claude_words;
 pub mod codex;
+pub mod codex_plan;
 pub mod codezal;
 pub mod complete;
 pub mod locked;
