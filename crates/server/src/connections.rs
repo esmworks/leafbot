@@ -122,8 +122,10 @@ impl Connections {
 // ---- The catalog ----------------------------------------------------------------------------------------------
 
 pub const GMAIL: &str = "gmail";
-const GOOGLE_MAIL_SCOPES: &str =
-    "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify";
+/// Reading, sending and labels, and settings for the filters and the vacation reply this server sets
+/// ([`crate::gmail_settings`]). A sign-in from before settings were asked for still does the rest.
+const GOOGLE_MAIL_SCOPES: &str = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose \
+     https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.settings.basic";
 
 /// What a catalog entry's sign-in is, known in advance.
 fn known(app: &App, catalog: Option<&str>) -> oauth::Known {
@@ -1109,7 +1111,8 @@ mod tests {
         let old = vec![tool("search_threads", true, false), tool("send_message", false, true), tool("create_draft", true, true)];
         let now = super::with_current_gmail(old);
         let names: Vec<(&str, bool)> = now.iter().map(|t| (t.name.as_str(), t.enabled)).collect();
-        assert_eq!(names, [("search_threads", true), ("send_message", false), ("forward_message", true), ("create_draft", true), ("send_draft", true)]);
+        assert_eq!(names[..5], [("search_threads", true), ("send_message", false), ("forward_message", true), ("create_draft", true), ("send_draft", true)]);
+        assert!(names[5..].iter().any(|(n, _)| *n == "save_attachments") && names[5..].iter().all(|(_, on)| *on), "tools new to the row start on: {names:?}");
         assert!(now[1].input_schema["properties"].get("attachments").is_some(), "the schema is this version's");
     }
 

@@ -195,7 +195,7 @@ fn one_line(words: &str, most: usize) -> String {
 /// An attached file's name in the bot's folder: its number and, when it has a plain one, its extension. The sender
 /// picks the name, and a name a coding agent reads as its own instructions (`CLAUDE.md`, `AGENTS.md`) must not land
 /// beside the bot's files; the name the sender gave is only shown.
-fn stored_name(n: usize, given: &str) -> String {
+pub(crate) fn stored_name(n: usize, given: &str) -> String {
     let ext = given.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).filter(|e| (1..=8).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()));
     match ext {
         Some(e) if e != "md" => format!("{n}.{e}"),

@@ -9,6 +9,13 @@ start.
 
 ### Added
 
+- A bot keeps a Gmail mail's files, or the whole mail as an .eml file, in its folder and opens them with its own
+  tools; it labels or marks read up to 1000 mails at once, and reads only what changed in the mailbox since it last
+  looked. It sends from another verified address of the account and with its signature, and reads the account's
+  addresses, forwarding and vacation reply.
+- A bot adds and deletes Gmail filters and turns the vacation reply on, each only after the person presses Apply on
+  a card, whatever the bot's mode. This asks Gmail for permission to change settings: a Gmail connection signed in
+  before needs signing in again for these two, and keeps the rest.
 - A bot can read one of its routines with how its last runs went, stop a run that goes or waits when the person
   asks, and say that the run it answers failed, so the run shows failed with the reason and its later steps do not
   run.
