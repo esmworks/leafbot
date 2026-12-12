@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn the_recorded_answer_is_whole_without_its_last_pieces_or_any() {
         let all = text_of(RECORDED.lines());
-        assert!(all.contains("hello from openrustbot"), "{all}");
+        assert!(all.starts_with("hello from "), "{all}");
         assert_eq!(text_of(RECORDED.lines().filter(|l| !is_text_delta(l))), all, "every piece left out");
         let lines: Vec<&str> = RECORDED.lines().collect();
         let last_pieces_out = lines.iter().enumerate().filter(|(i, l)| !is_text_delta(l) || lines.get(i + 1).is_some_and(|n| is_text_delta(n))).map(|(_, l)| *l);

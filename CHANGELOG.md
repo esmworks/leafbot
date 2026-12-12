@@ -124,6 +124,14 @@ start.
 
 ### Fixed
 
+- A web or mail link in a chat opens in the person's browser or mail program from the desktop app, and the app says
+  when it could not; a click on one did nothing.
+- A Codex chat whose thread Codex could not open for a passing reason fails that turn and goes on in the same thread
+  at the next; it started a new thread that knew nothing of the chat.
+- The live feed refuses a message from a client larger than 64 KiB, as a client only subscribes there; it held one of
+  up to 64 MB in memory.
+- A bot's browser is asked to close before it is ended, when it is left alone, turned off or the server stops, so
+  what a site kept just before (the page's own storage, a sign-in's cookie) is there the next time; it was lost.
 - A Claude answer whose last pieces the CLI left out of its stream is shown and kept whole, from the whole block the
   CLI writes after them; it stayed short, in the chat and in what was saved.
 - A card that timed out or was stopped is no longer written in a bot's record as its owner's no.

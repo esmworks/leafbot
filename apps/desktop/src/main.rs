@@ -1723,11 +1723,14 @@ impl TimelineHost for Host {
             _ => {}
         });
     }
-    /// A chat's address, from its menu's copied link, opens that chat; other links open nothing here.
+    /// A chat's address, from its menu's copied link, opens that chat; a web or mail address opens in the person's
+    /// browser or mail program, and says so when it could not. Other links open nothing.
     fn open_link(&mut self, url: &str, _tx: &mut Tx) {
         if let Some(chat) = chat_menu::chat_of_link(url) {
             let chat = chat.to_owned();
             self.open_chat_link(&chat);
+        } else if system_open::may_open_link(url) {
+            self.open_in_browser(url);
         }
     }
     fn reply_actions(&self, p: &Pal, session: &str, message: &str) -> Vec<El> {

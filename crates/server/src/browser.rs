@@ -613,8 +613,21 @@ impl Session {
         self.broken || self.local.as_mut().is_some_and(|(child, _)| child.try_wait().ok().flatten().is_some())
     }
 
+    /// Ends the browser. One that still answers is asked to close first, so it writes the cookies and the pages' own
+    /// storage it holds to its profile: ended outright it loses them, and the bot is signed out of what it signed in
+    /// to last.
     async fn kill(mut self) {
+        // Taken first: the browser may close its connection before it answers, which marks the session broken.
+        let answers = self.local.is_some() && !self.broken;
+        if answers {
+            let _ = tokio::time::timeout(Duration::from_secs(2), self.call("Browser.close", json!({}))).await;
+        }
         match self.local.as_mut() {
+            Some((child, pid)) if answers => {
+                engine::platform::close_led(child).await;
+                // What it started and left running ends with it.
+                engine::platform::kill_group(*pid);
+            }
             Some((child, pid)) => stop(child, *pid).await,
             None => {
                 let _ = self.ws.close(None).await;
