@@ -11,12 +11,13 @@ start.
 
 - On the desktop, words dictated, or a waiting message taken back to edit, go to the draft of the chat they were
   meant for when the person has moved to another chat meanwhile. They went into the open chat's draft, or were lost.
-- The live feed notices a connection that was cut without closing (a computer or phone that slept, a changed
-  network): the desktop app opens it again after a minute with nothing from the server, and the iPhone app after a
-  missed pong and whenever it comes back on the screen. Both showed as connected while nothing arrived.
+- The live feed notices a connection that died without closing (a Mac or phone that slept, another Wi-Fi network,
+  a VPN switched on or off) and opens it again: after a minute with nothing from the server, message or pong, or
+  half a minute for an opening that never finishes. A reply the server had saved never reached the chat, which
+  kept showing "working" until the app was restarted.
 - On the iPhone, the words of a message that could not be sent come back to be sent again even when something was
   written since or the person moved to another chat: into the field, or into that chat's draft. Its files come back
-  while the chat is open. A secret answer that could not be sent comes back too. They were lost.
+  while the chat is open, and a secret answer that could not be sent while its card still asks it. They were lost.
 - The iPhone app keeps what was written and not sent in each chat when it is ended, not only while it runs; a secret
   being typed for a card is never kept.
 

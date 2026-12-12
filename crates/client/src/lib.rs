@@ -13,7 +13,7 @@ pub mod rfb;
 pub mod store;
 mod feed;
 
-pub use feed::{FEED_SILENCE, Update, connect, connect_following};
+pub use feed::{Update, connect, connect_following};
 pub use store::ChatStore;
 
 use futures_util::{SinkExt, StreamExt};

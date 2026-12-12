@@ -15,8 +15,6 @@ struct MainView: View {
     @State private var people: [PersonInfo]
     /// The server answered once since this view began, so what is on screen is its own and not only what was kept.
     @State private var reached = false
-    /// Whether the app went to the background since it was last on the screen.
-    @State private var wasAway = false
     @State private var path: [Route] = []
     @State private var suggestions: [SkillSuggestion] = []
     @State private var problem: String?
@@ -99,16 +97,7 @@ struct MainView: View {
         .onChange(of: store.skillSuggestionsChanges) { Task { await refreshSuggestions() } }
         // What the phone keeps of the server is written when the app leaves the screen, the moment it may be ended.
         .onChange(of: scenePhase) {
-            if scenePhase == .background { wasAway = true }
-            if scenePhase != .active { keep() } else {
-                // Back from the background (which returns through inactive), where the socket may have been cut
-                // without closing; a glance at Control Center or a Face ID prompt never reaches the background.
-                if wasAway {
-                    wasAway = false
-                    connection?.wake()
-                }
-                if reached { Task { await Shares.send(server: server, api: api) } }
-            }
+            if scenePhase != .active { keep() } else if reached { Task { await Shares.send(server: server, api: api) } }
         }
         // Also once the feed has caught up and whenever a bot changes: an app ended without leaving the screen first
         // (stopped from Xcode, or by a crash) otherwise opened next time on the bots as they were long before, their

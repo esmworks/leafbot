@@ -273,25 +273,91 @@ public struct Api: Sendable {
     }
 }
 
-/// Keeps one WebSocket open, subscribing with `since` = the store's last rev, and reconnects when it drops.
+/// How long the feed waits on the server before it gives a connection up.
+struct FeedLimits: Sendable {
+    /// How often the feed asks the server for a pong. URLSession answers the server's own pings without telling
+    /// `receive()`, so a quiet chat would look the same as a dead connection unless the app asks itself.
+    var ping: Duration = .seconds(25)
+    /// No message and no pong for this long, and the connection is taken for dead. A connection can die without
+    /// closing when the network changes under it (another Wi-Fi network, a VPN switched on or off, the phone asleep);
+    /// nothing else ever tells the app, which would show no new message and "working" under a reply that has long
+    /// arrived.
+    var silence: Duration = .seconds(60)
+    /// How long opening may take until the server's first word. Opening can hang the same way.
+    var opening: Duration = .seconds(30)
+}
+
+/// The WebSocket the feed reads, so that a test can stand in for the network.
+protocol FeedSocket: AnyObject, Sendable {
+    func resume()
+    func send(_ text: String) async throws
+    func receive() async throws -> URLSessionWebSocketTask.Message
+    /// `pong` runs with nil when the server answered.
+    func ping(_ pong: @escaping @Sendable ((any Error)?) -> Void)
+    func cancel()
+    /// The HTTP status the server answered the upgrade with, if it answered.
+    var status: Int? { get }
+}
+
+final class URLFeedSocket: FeedSocket, @unchecked Sendable {
+    let task: URLSessionWebSocketTask
+
+    init(_ request: URLRequest) {
+        task = URLSession.shared.webSocketTask(with: request)
+    }
+
+    func resume() { task.resume() }
+    func send(_ text: String) async throws { try await task.send(.string(text)) }
+    func receive() async throws -> URLSessionWebSocketTask.Message { try await task.receive() }
+    func ping(_ pong: @escaping @Sendable ((any Error)?) -> Void) { task.sendPing(pongReceiveHandler: pong) }
+    func cancel() { task.cancel(with: .goingAway, reason: nil) }
+    var status: Int? { (task.response as? HTTPURLResponse)?.statusCode }
+}
+
+/// When one connection last heard from the server, and whether the feed gave it up for its silence.
+@MainActor
+final class Heard {
+    var last: ContinuousClock.Instant?
+    var gaveUp = false
+}
+
+/// Keeps one WebSocket open, subscribing with `since` = the store's last rev, and reconnects when it drops or goes
+/// silent.
 @MainActor
 public final class Feed {
     let route: ServerRoute
     let store: ChatStore
     let unauthorized: @MainActor () -> Void
+    let limits: FeedLimits
+    let open: @MainActor (URLRequest) -> any FeedSocket
+    /// Whether the server refuses the key, asked over HTTP after a socket failed.
+    let refused: @MainActor (Endpoint) async -> Bool
     var task: Task<Void, Never>?
-    /// The socket open now, closed by `stop`: cancelling the task alone leaves it receiving.
-    var socket: URLSessionWebSocketTask?
 
     /// `unauthorized` runs once, and the connection stops, when the server no longer takes the key.
     public convenience init(endpoint: Endpoint, store: ChatStore, unauthorized: @escaping @MainActor () -> Void = {}) {
         self.init(route: ServerRoute(endpoint), store: store, unauthorized: unauthorized)
     }
 
-    public init(route: ServerRoute, store: ChatStore, unauthorized: @escaping @MainActor () -> Void = {}) {
+    public convenience init(route: ServerRoute, store: ChatStore, unauthorized: @escaping @MainActor () -> Void = {}) {
+        self.init(route: route, store: store, unauthorized: unauthorized, limits: FeedLimits(),
+                  open: { URLFeedSocket($0) }, refused: Feed.keyRefused)
+    }
+
+    init(
+        route: ServerRoute,
+        store: ChatStore,
+        unauthorized: @escaping @MainActor () -> Void = {},
+        limits: FeedLimits,
+        open: @escaping @MainActor (URLRequest) -> any FeedSocket,
+        refused: @escaping @MainActor (Endpoint) async -> Bool
+    ) {
         self.route = route
         self.store = store
         self.unauthorized = unauthorized
+        self.limits = limits
+        self.open = open
+        self.refused = refused
     }
 
     public func start() {
@@ -302,48 +368,6 @@ public final class Feed {
     public func stop() {
         task?.cancel()
         task = nil
-        socket?.cancel(with: .goingAway, reason: nil)
-        socket = nil
-    }
-
-    /// Opens the socket anew at once, for an app back on the screen: one left from before the phone slept may be
-    /// cut without having closed, and would otherwise be found out only by the next missed pong.
-    public func wake() {
-        guard task != nil else { return }
-        stop()
-        start()
-    }
-
-    /// How often the feed asks the server for a pong, and how long the answer may take before the socket is taken
-    /// for cut. URLSession answers the server's own pings without telling the feed, so silence alone says nothing.
-    static let pingEvery: Duration = .seconds(20)
-    static let pongWithin: Duration = .seconds(10)
-
-    /// Pings `ws` while it is open and cuts it when a pong does not come in time, so `receive` fails and the feed
-    /// opens a new one.
-    private func keepAlive(_ ws: URLSessionWebSocketTask) -> Task<Void, Never> {
-        Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: Feed.pingEvery)
-                if Task.isCancelled { return }
-                if await !Feed.pinged(ws, within: Feed.pongWithin) {
-                    ws.cancel(with: .goingAway, reason: nil)
-                    return
-                }
-            }
-        }
-    }
-
-    /// Whether `ws` answered a ping within `within`.
-    nonisolated static func pinged(_ ws: URLSessionWebSocketTask, within: Duration) async -> Bool {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            let once = Once(continuation)
-            ws.sendPing { error in once.resume(error == nil) }
-            Task {
-                try? await Task.sleep(for: within)
-                once.resume(false)
-            }
-        }
     }
 
     func run() async {
@@ -360,45 +384,56 @@ public final class Feed {
             components.scheme = endpoint.base.scheme == "https" ? "wss" : "ws"
             var req = URLRequest(url: components.url!)
             req.setValue("Bearer \(endpoint.key)", forHTTPHeaderField: "Authorization")
-            let ws = URLSession.shared.webSocketTask(with: req)
+            let ws = open(req)
+            let heard = Heard()
+            // Watched from before the subscribe goes out: that send waits on an opening that may never finish.
+            let watchdog = watch(ws, heard)
+            defer { watchdog.cancel() }
             ws.resume()
-            socket = ws
-            let alive = keepAlive(ws)
-            defer { alive.cancel() }
             do {
-                let sub = ClientMsg.subscribe(ClientMsgSubscribe(since: store.lastRev))
-                try await ws.send(.string(String(decoding: try JSONEncoder().encode(sub), as: UTF8.self)))
-                receiving: while true {
-                    let message = try await ws.receive()
-                    // Stopped meanwhile: what this socket brings is the next one's to bring.
-                    if Task.isCancelled { return }
-                    store.connected = true
-                    store.problem = nil
-                    wait = 0.5
-                    switch message {
-                    case .string(let s): store.apply(json: Data(s.utf8))
-                    case .data(let d): store.apply(json: d)
-                    @unknown default: break
+                // `receive()` does not end when the task is cancelled; closing the socket ends it.
+                try await withTaskCancellationHandler {
+                    let sub = ClientMsg.subscribe(ClientMsgSubscribe(since: store.lastRev))
+                    try await ws.send(String(decoding: try JSONEncoder().encode(sub), as: UTF8.self))
+                    while true {
+                        let message = try await ws.receive()
+                        if Task.isCancelled { return }
+                        heard.last = .now
+                        store.connected = true
+                        store.problem = nil
+                        wait = 0.5
+                        switch message {
+                        case .string(let s): store.apply(json: Data(s.utf8))
+                        case .data(let d): store.apply(json: d)
+                        @unknown default: break
+                        }
+                        if store.startOver {
+                            // What was kept is gone; this socket subscribed from its rev, so a new one asks for all.
+                            store.startOver = false
+                            ws.cancel()
+                            wait = 0
+                            return
+                        }
                     }
-                    if store.startOver {
-                        // What was kept is gone; this socket subscribed from its rev, so a new one asks for all.
-                        store.startOver = false
-                        ws.cancel(with: .normalClosure, reason: nil)
-                        wait = 0
-                        break receiving
-                    }
+                } onCancel: {
+                    ws.cancel()
                 }
             } catch {
-                // A stopped feed (a new one may run already) leaves the store to that one.
                 if Task.isCancelled { return }
                 store.connected = false
-                store.problem = error.localizedDescription
-                ws.cancel(with: .goingAway, reason: nil)
-                // A refused upgrade looks like any dropped socket; ask over HTTP whether the key still works.
-                if await keyRefused(ws, endpoint) {
-                    task = nil
-                    unauthorized()
-                    return
+                ws.cancel()
+                if heard.gaveUp {
+                    // Silence is not a refused key, and asking over a dead route would only hold the reconnect up.
+                    store.problem = URLError(.timedOut).localizedDescription
+                } else {
+                    store.problem = error.localizedDescription
+                    // A refused upgrade looks like any dropped socket; ask over HTTP whether the key still works.
+                    let refusedKey = if ws.status == 401 { true } else { await refused(endpoint) }
+                    if refusedKey {
+                        task = nil
+                        unauthorized()
+                        return
+                    }
                 }
             }
             try? await Task.sleep(for: .seconds(wait))
@@ -406,8 +441,38 @@ public final class Feed {
         }
     }
 
-    func keyRefused(_ ws: URLSessionWebSocketTask, _ endpoint: Endpoint) async -> Bool {
-        if (ws.response as? HTTPURLResponse)?.statusCode == 401 { return true }
+    /// Asks the server for a pong every `limits.ping` once it has spoken, and closes the socket when it has said
+    /// nothing, message or pong, for `limits.silence` (or `limits.opening` before its first word). Closing ends the
+    /// waiting `receive()`, so `run()` reconnects from the last rev and catches up on what it missed.
+    func watch(_ ws: any FeedSocket, _ heard: Heard) -> Task<Void, Never> {
+        let limits = self.limits
+        return Task { @MainActor in
+            let clock = ContinuousClock()
+            let opened = clock.now
+            var nextPing = opened + limits.ping
+            while !Task.isCancelled {
+                // The continuous clock goes on while the phone sleeps, so a socket that slept through is caught on waking.
+                let deadline = heard.last.map { $0 + limits.silence } ?? opened + limits.opening
+                if clock.now >= deadline {
+                    heard.gaveUp = true
+                    ws.cancel()
+                    return
+                }
+                if clock.now >= nextPing {
+                    nextPing = clock.now + limits.ping
+                    if heard.last != nil {
+                        ws.ping { error in
+                            guard error == nil else { return }
+                            Task { @MainActor in heard.last = .now }
+                        }
+                    }
+                }
+                try? await Task.sleep(until: min(deadline, nextPing), clock: clock)
+            }
+        }
+    }
+
+    static func keyRefused(_ endpoint: Endpoint) async -> Bool {
         do {
             _ = try await Api(endpoint: endpoint).raw("GET", "/api/sessions", body: nil)
             return false
@@ -425,22 +490,4 @@ private struct Reaction: Encodable {
 
 private struct Pin: Encodable {
     let message: String?
-}
-
-/// Resumes a continuation once, whichever of its callers comes first.
-final class Once: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Bool, Never>?
-
-    init(_ continuation: CheckedContinuation<Bool, Never>) {
-        self.continuation = continuation
-    }
-
-    func resume(_ value: Bool) {
-        lock.lock()
-        let waiting = continuation
-        continuation = nil
-        lock.unlock()
-        waiting?.resume(returning: value)
-    }
 }
