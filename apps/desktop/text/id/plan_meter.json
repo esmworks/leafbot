@@ -8,5 +8,6 @@
   "plan_meter_seven_day_opus": "Mingguan, Opus",
   "plan_meter_seven_day_sonnet": "Mingguan, Sonnet",
   "plan_meter_title": "Paket Claude",
+  "plan_meter_title_gemini": "Paket Gemini",
   "plan_meter_used": "{{percent}}% terpakai"
 }

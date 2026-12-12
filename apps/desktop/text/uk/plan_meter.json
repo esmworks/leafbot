@@ -8,5 +8,6 @@
   "plan_meter_seven_day_opus": "Тижневе, Opus",
   "plan_meter_seven_day_sonnet": "Тижневе, Sonnet",
   "plan_meter_title": "План Claude",
+  "plan_meter_title_gemini": "План Gemini",
   "plan_meter_used": "Використано {{percent}}%"
 }

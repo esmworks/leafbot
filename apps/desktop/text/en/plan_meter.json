@@ -8,5 +8,6 @@
   "plan_meter_seven_day_opus": "Weekly, Opus",
   "plan_meter_seven_day_sonnet": "Weekly, Sonnet",
   "plan_meter_title": "Claude plan",
+  "plan_meter_title_gemini": "Gemini plan",
   "plan_meter_used": "{{percent}}% used"
 }

@@ -8,5 +8,6 @@
   "plan_meter_seven_day_opus": "साप्ताहिक, Opus",
   "plan_meter_seven_day_sonnet": "साप्ताहिक, Sonnet",
   "plan_meter_title": "Claude प्लान",
+  "plan_meter_title_gemini": "Gemini प्लान",
   "plan_meter_used": "{{percent}}% इस्तेमाल"
 }

@@ -1,5 +1,5 @@
-//! How much of the Claude plan is used, at the left of a Claude bot's chat header: a ring and the share
-//! used of the fuller of the five-hour and weekly windows, and every window with when it starts over on a press.
+//! How much of the plan is used, at the left of a Claude or Antigravity (Gemini) bot's chat header: a ring and the
+//! share used of the fuller of the five-hour and weekly windows, and every window with when it starts over on a press.
 //! Nothing shows until the server has heard the plan (an API key never tells one).
 
 use crate::Host;
@@ -89,13 +89,28 @@ fn window_name(w: &PlanWindow) -> String {
     }
 }
 
-/// The plan of the account the bot runs on, when it runs on Claude and the server has told it. A bot on a backup
-/// account while its own rests still shows its own, used up: that is why it moved.
-fn plan_for<'a>(s: &'a Host, bot: &Bot) -> Option<&'a PlanUsage> {
-    if crate::models::connection_of(bot) != crate::models::CLAUDE {
-        return None;
+/// Whose plan a bot runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Maker {
+    Claude,
+    Gemini,
+}
+
+fn maker(bot: &Bot) -> Option<Maker> {
+    match crate::models::connection_of(bot).as_str() {
+        c if c == crate::models::CLAUDE => Some(Maker::Claude),
+        "antigravity" => Some(Maker::Gemini),
+        _ => None,
     }
-    s.store.plan(bot.account.as_deref().unwrap_or(protocol::DEFAULT_ACCOUNT))
+}
+
+/// The plan the bot runs on, when the server has told it: on Claude its account's, on Antigravity the server's one
+/// login's. A bot on a backup account while its own rests still shows its own, used up: that is why it moved.
+fn plan_for<'a>(s: &'a Host, bot: &Bot) -> Option<&'a PlanUsage> {
+    match maker(bot)? {
+        Maker::Claude => s.store.plan(bot.account.as_deref().unwrap_or(protocol::DEFAULT_ACCOUNT)),
+        Maker::Gemini => s.store.plan(protocol::plan::ANTIGRAVITY_PLAN),
+    }
 }
 
 /// The header's button: the ring and the share used of the fuller window; `None` when there is nothing to show.
@@ -169,7 +184,10 @@ pub fn menu(s: &Host, p: &Pal) -> Option<El> {
         .fill(p.layer1)
         .border(1.0, p.border)
         .shadow(8.0, 24.0, p.shadow)
-        .child(text(t!("plan_meter_title")).font(style(14.0, 600.0)).color(p.text));
+        .child(text(match maker(bot) {
+            Some(Maker::Gemini) => t!("plan_meter_title_gemini"),
+            _ => t!("plan_meter_title"),
+        }).font(style(14.0, 600.0)).color(p.text));
     for w in plan.current(now) {
         body = body.child(window_row(p, w, now));
     }

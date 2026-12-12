@@ -8,5 +8,6 @@
   "plan_meter_seven_day_opus": "每周，Opus",
   "plan_meter_seven_day_sonnet": "每周，Sonnet",
   "plan_meter_title": "Claude 套餐",
+  "plan_meter_title_gemini": "Gemini 套餐",
   "plan_meter_used": "已用 {{percent}}%"
 }

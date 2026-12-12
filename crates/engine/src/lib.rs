@@ -4,6 +4,7 @@
 
 pub mod acp;
 pub mod agents;
+pub mod antigravity_plan;
 pub mod claude;
 mod claude_words;
 pub mod codex;
