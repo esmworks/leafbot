@@ -14,9 +14,9 @@ start.
 - The live feed notices a connection that was cut without closing (a computer or phone that slept, a changed
   network): the desktop app opens it again after a minute with nothing from the server, and the iPhone app after a
   missed pong and whenever it comes back on the screen. Both showed as connected while nothing arrived.
-- On the iPhone, a message that could not be sent comes back to be sent again even when something was written since
-  or the person moved to another chat: into the field, or into that chat's draft. A secret answer that could not
-  be sent comes back too. Both were lost.
+- On the iPhone, the words of a message that could not be sent come back to be sent again even when something was
+  written since or the person moved to another chat: into the field, or into that chat's draft. Its files come back
+  while the chat is open. A secret answer that could not be sent comes back too. They were lost.
 
 ## 0.24.0 — 2026-12-12
 
