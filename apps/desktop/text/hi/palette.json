@@ -1,4 +1,6 @@
 {
+  "palette_messages_failed": "संदेशों में खोज नहीं हो सकी।",
+  "palette_messages_retry": "फिर कोशिश करें",
   "palette_chat_of": "{{bot}} की बातचीत",
   "palette_find_hint": "नाम से कोई बॉट, रूटीन या बातचीत खोजें, या किसी संदेश का कोई शब्द, या लिखें कि क्या करना है: नया बॉट, थीम, सेटिंग।",
   "palette_find_label": "खोजें",

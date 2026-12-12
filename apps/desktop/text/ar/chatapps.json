@@ -1,4 +1,6 @@
 {
+  "chatapps_disconnect_title": "هل تريد فصل {{app}}؟",
+  "chatapps_disconnect_words": "يتوقف البوت عن الرد في {{app}} حتى يُوصل مجددًا.",
   "chatapps_code_expired": "انتهت صلاحية رمز الاقتران؛ احصل على رمز جديد.",
   "chatapps_connect": "اتصال",
   "chatapps_connected": "تم الاتصال بـ {{name}}",

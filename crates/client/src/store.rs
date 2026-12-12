@@ -198,6 +198,20 @@ impl ChatStore {
         self.pending.push(message);
     }
 
+    /// The server's copy of a message it took, as its answer gave it: shown at once in place of the pending one, so a
+    /// feed that missed it does not leave the message out of the chat until it is read again. The feed's copy, when
+    /// it came first, is kept.
+    pub fn sent(&mut self, message: ChatMessage) {
+        if let Some(nonce) = &message.client_nonce {
+            self.pending.retain(|m| m.client_nonce.as_ref() != Some(nonce));
+        }
+        let list = self.messages.entry(message.chat.clone()).or_default();
+        if !list.iter().any(|m| m.id == message.id) {
+            list.push(message);
+            list.sort_by_key(|m| m.created_at);
+        }
+    }
+
     /// Forgets a pending message whose send failed.
     pub fn drop_pending(&mut self, nonce: &str) {
         self.pending.retain(|m| m.client_nonce.as_deref() != Some(nonce));
@@ -397,6 +411,23 @@ mod tests {
             reply_to: None,
             event: None,
         }
+    }
+
+    #[test]
+    fn a_message_the_server_took_shows_though_the_feed_missed_it() {
+        let mut s = ChatStore::default();
+        let mut mine = bot_msg("m1", "t", "Selam", 5);
+        mine.turn = None;
+        mine.author = Author::Person { id: "p".into(), name: "Ada".into() };
+        mine.client_nonce = Some("n1".into());
+        s.add_pending(ChatMessage { id: "pending".into(), ..mine.clone() });
+        s.sent(mine.clone());
+        assert_eq!(s.pending("c").count(), 0);
+        assert_eq!(s.messages("c").iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["m1"]);
+        // The feed brings it later: one copy still.
+        s.apply(ServerMsg::Message { rev: 9, message: mine.clone() });
+        s.sent(mine);
+        assert_eq!(s.messages("c").len(), 1);
     }
 
     #[test]

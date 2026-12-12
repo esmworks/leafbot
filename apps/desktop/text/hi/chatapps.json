@@ -1,4 +1,6 @@
 {
+  "chatapps_disconnect_title": "{{app}} डिस्कनेक्ट करें?",
+  "chatapps_disconnect_words": "दोबारा जोड़े जाने तक बॉट {{app}} में जवाब नहीं देगा।",
   "chatapps_code_expired": "पेयरिंग कोड की समय-सीमा खत्म हो गई; नया कोड लें।",
   "chatapps_connect": "जोड़ें",
   "chatapps_connected": "{{name}} जुड़ गया",

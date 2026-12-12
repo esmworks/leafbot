@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "Telegram डिस्कनेक्ट करें?",
   "telegram_connect": "जोड़ें",
   "telegram_connected": "@{{name}} जुड़ गया",
   "telegram_disconnect": "डिस्कनेक्ट करें",

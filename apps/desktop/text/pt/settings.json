@@ -1,4 +1,8 @@
 {
+  "settings_people_make_admin_title": "Tornar {{name}} administrador?",
+  "settings_people_make_admin_words": "{{name}} poderá gerenciar as pessoas e as configurações deste servidor.",
+  "settings_people_make_member_title": "Tornar {{name}} membro?",
+  "settings_people_make_member_words": "{{name}} não poderá mais gerenciar as pessoas nem as configurações deste servidor.",
   "doctor_cards": "Perguntas que ficaram esperando",
   "doctor_cards_found": "{{count}} pergunta(s) esperando fora de um turno em andamento",
   "doctor_cards_ok": "Nenhuma",

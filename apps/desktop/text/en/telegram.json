@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "Disconnect Telegram?",
   "telegram_connect": "Connect",
   "telegram_connected": "@{{name}} connected",
   "telegram_disconnect": "Disconnect",

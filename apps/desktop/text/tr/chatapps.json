@@ -1,4 +1,6 @@
 {
+  "chatapps_disconnect_title": "{{app}} bağlantısı kesilsin mi?",
+  "chatapps_disconnect_words": "Bot, yeniden bağlanana kadar {{app}} üzerinde cevap vermez.",
   "chatapps_code_expired": "Eşleme kodunun süresi doldu; yenisini alın.",
   "chatapps_connect": "Bağla",
   "chatapps_connected": "{{name}} bağlı",

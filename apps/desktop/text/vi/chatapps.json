@@ -1,4 +1,6 @@
 {
+  "chatapps_disconnect_title": "Ngắt kết nối {{app}}?",
+  "chatapps_disconnect_words": "Bot sẽ ngừng trả lời trong {{app}} cho đến khi được kết nối lại.",
   "chatapps_code_expired": "Mã ghép nối đã hết hạn; hãy lấy mã mới.",
   "chatapps_connect": "Kết nối",
   "chatapps_connected": "Đã kết nối {{name}}",

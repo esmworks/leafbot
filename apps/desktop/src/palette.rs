@@ -4,6 +4,7 @@
 use rune::tok::type_;
 use rune::{Color, El, Icon, Key, KeyEvent, TextStyle, Tx, col, el, icon, row, text, text_input};
 use rune_kit::Dialog;
+use session_view::dock::{Variant, button};
 use session_view::palette::Pal;
 
 use crate::panels::Tab;
@@ -179,15 +180,18 @@ impl Host {
     /// Asks the server for the messages holding what is written, once it is long enough to mean something.
     pub(crate) fn ask_message_hits(&mut self) {
         let query = self.finder.text.trim().to_owned();
+        self.message_hits_failed = false;
         if query.chars().count() < MESSAGE_LETTERS {
             self.message_hits = (query, Vec::new());
             return;
         }
         let api = self.api.clone();
-        // A search that fails leaves the names found; the field does not report it.
+        // A search that fails leaves the names found and says so under them, with a way to ask again.
         self.spawn(async move {
-            let hits = api.search(&query, MESSAGE_ROWS as u32 * 2).await.ok()?.hits;
-            Some(crate::Incoming::Panel(crate::panels::Loaded::MessageHits(query, hits)))
+            Some(crate::Incoming::Panel(match api.search(&query, MESSAGE_ROWS as u32 * 2).await {
+                Ok(found) => crate::panels::Loaded::MessageHits(query, found.hits),
+                Err(_) => crate::panels::Loaded::MessageHitsFailed(query),
+            }))
         });
     }
 
@@ -197,6 +201,7 @@ impl Host {
             return;
         }
         self.message_hits = (query, hits);
+        self.message_hits_failed = false;
         self.picked = self.picked.min(self.found().len().saturating_sub(1));
     }
 
@@ -361,7 +366,22 @@ pub(crate) fn view(s: &Host, p: &Pal, height: f32) -> Option<El> {
                 .on_press_tx(move |s: &mut Host, tx: &mut Tx| s.pick(hit.clone(), tx)),
         );
     }
-    if found.is_empty() {
+    if s.message_hits_failed && s.message_hits.0 == s.finder.text.trim() {
+        list = list.child(
+            row()
+                .key("found-failed")
+                .px(12.0)
+                .py(6.0)
+                .gap(12.0)
+                .center_y()
+                .child(text(t!("palette_messages_failed")).font(TextStyle::new(14.0, 400.0)).color(p.muted).wrap().grow(1.0))
+                .child(button(p, "found-retry", t!("palette_messages_retry"), Variant::Ghost, None, true).on_press(|s: &mut Host| {
+                    s.ask_message_hits();
+                    s.rebuild();
+                })),
+        );
+    }
+    if found.is_empty() && !(s.message_hits_failed && s.message_hits.0 == s.finder.text.trim()) {
         let words = if s.finder.text.trim().is_empty() {
             t!("palette_find_hint")
         } else {

@@ -1,4 +1,6 @@
 {
+  "chatapps_disconnect_title": "Odłączyć {{app}}?",
+  "chatapps_disconnect_words": "Bot przestaje odpowiadać w {{app}}, dopóki nie zostanie ponownie połączony.",
   "chatapps_code_expired": "Kod parowania wygasł; poproś o nowy.",
   "chatapps_connect": "Połącz",
   "chatapps_connected": "{{name}} połączony",

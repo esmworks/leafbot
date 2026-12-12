@@ -1,4 +1,8 @@
 {
+  "settings_people_make_admin_title": "{{name}} zum Admin machen?",
+  "settings_people_make_admin_words": "{{name}} kann dann die Personen und Einstellungen dieses Servers verwalten.",
+  "settings_people_make_member_title": "{{name}} wieder zum Mitglied machen?",
+  "settings_people_make_member_words": "{{name}} kann die Personen und Einstellungen dieses Servers dann nicht mehr verwalten.",
   "doctor_cards": "Wartende Fragen",
   "doctor_cards_found": "{{count}} Frage(n) warten außerhalb eines laufenden Durchgangs",
   "doctor_cards_ok": "Keine",

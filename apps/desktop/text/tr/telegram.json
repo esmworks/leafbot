@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "Telegram bağlantısı kesilsin mi?",
   "telegram_connect": "Bağla",
   "telegram_connected": "@{{name}} bağlı",
   "telegram_disconnect": "Bağlantıyı kes",

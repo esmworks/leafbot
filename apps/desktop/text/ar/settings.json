@@ -1,4 +1,8 @@
 {
+  "settings_people_make_admin_title": "هل تريد جعل {{name}} مشرفًا؟",
+  "settings_people_make_admin_words": "سيتمكن {{name}} من إدارة الأشخاص وإعدادات هذا الخادم.",
+  "settings_people_make_member_title": "هل تريد جعل {{name}} عضوًا؟",
+  "settings_people_make_member_words": "لن يتمكن {{name}} بعد الآن من إدارة الأشخاص أو إعدادات هذا الخادم.",
   "doctor_cards": "أسئلة بقيت تنتظر",
   "doctor_cards_found": "{{count}} سؤال ينتظر خارج أي دور جارٍ",
   "doctor_cards_ok": "لا شيء",

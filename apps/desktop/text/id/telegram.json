@@ -1,4 +1,5 @@
 {
+  "telegram_disconnect_title": "Putuskan Telegram?",
   "telegram_connect": "Hubungkan",
   "telegram_connected": "@{{name}} terhubung",
   "telegram_disconnect": "Putuskan",
