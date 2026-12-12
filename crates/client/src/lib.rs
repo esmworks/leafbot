@@ -428,6 +428,15 @@ impl Api {
         self.call(self.http.patch(self.url("/api/voice")).json(change)).await
     }
 
+    /// Which provider and model make the pictures and videos the person's bots make.
+    pub async fn media_settings(&self) -> anyhow::Result<protocol::MediaSettings> {
+        self.call(self.http.get(self.url("/api/media"))).await
+    }
+
+    pub async fn edit_media_settings(&self, change: &protocol::EditMediaSettings) -> anyhow::Result<protocol::MediaSettings> {
+        self.call(self.http.patch(self.url("/api/media")).json(change)).await
+    }
+
     /// Whether the person chose a speech-to-text model.
     pub async fn transcribe_available(&self) -> anyhow::Result<bool> {
         Ok(self.call::<protocol::TranscribeAvailable>(self.http.get(self.url("/api/transcribe"))).await?.available)

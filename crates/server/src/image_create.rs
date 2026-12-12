@@ -1,10 +1,13 @@
-//! `image_create`: a picture made from a description by OpenAI or xAI, with the key the bot's owner saved, shown in the
-//! chat as the bot's file in one step. Both take the same request at `/images/generations`; each is asked for sizes it
-//! takes. Offered only while the owner has a key for one of them.
+//! `image_create`: a picture made from a description by OpenAI, xAI or Google Gemini, with the key the bot's owner
+//! saved, shown in the chat as the bot's file in one step. OpenAI and xAI take the same request at
+//! `/images/generations`; Gemini makes it as the answer to `generateContent`. Each is asked for a shape in sizes it
+//! takes. The provider and model are the owner's choice under AI services, or the first with a key; offered only while
+//! one has a key.
 
 use crate::App;
 use crate::mcp::{Caller, Tool};
 use crate::made_files;
+use crate::media_settings::Media;
 use crate::paid_media;
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
@@ -12,8 +15,6 @@ use std::time::Duration;
 
 pub const NAME: &str = "image_create";
 
-/// The providers, in the order tried, with the model used and how each is asked for a shape.
-const PROVIDERS: &[&str] = &["openai", "xai"];
 /// Pictures one turn may make.
 const PER_TURN: u32 = 4;
 const TIMEOUT: Duration = Duration::from_secs(180);
@@ -21,7 +22,7 @@ const TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_BYTES: usize = 30 << 20;
 
 pub async fn offered(app: &App, caller: &Caller) -> bool {
-    paid_media::has_key(app, caller, PROVIDERS).await
+    paid_media::offered(app, caller, Media::Image).await
 }
 
 pub fn tool() -> Tool {
@@ -43,15 +44,26 @@ pub fn tool() -> Tool {
 }
 
 /// The request body for `provider`.
-fn body(provider: &str, prompt: &str, shape: &str) -> Value {
+fn body(provider: &str, model: &str, prompt: &str, shape: &str) -> Value {
     match provider {
+        "gemini" => {
+            let ratio = match shape {
+                "landscape" => "3:2",
+                "portrait" => "2:3",
+                _ => "1:1",
+            };
+            json!({
+                "contents": [{ "parts": [{ "text": prompt }] }],
+                "generationConfig": { "responseModalities": ["TEXT", "IMAGE"], "imageConfig": { "aspectRatio": ratio } }
+            })
+        }
         "xai" => {
             let ratio = match shape {
                 "landscape" => "3:2",
                 "portrait" => "2:3",
                 _ => "1:1",
             };
-            json!({ "model": "grok-imagine-image-2.0", "prompt": prompt, "n": 1, "aspect_ratio": ratio, "response_format": "b64_json" })
+            json!({ "model": model, "prompt": prompt, "n": 1, "aspect_ratio": ratio, "response_format": "b64_json" })
         }
         _ => {
             let size = match shape {
@@ -59,7 +71,7 @@ fn body(provider: &str, prompt: &str, shape: &str) -> Value {
                 "portrait" => "1024x1536",
                 _ => "1024x1024",
             };
-            json!({ "model": "gpt-image-2", "prompt": prompt, "n": 1, "size": size })
+            json!({ "model": model, "prompt": prompt, "n": 1, "size": size })
         }
     }
 }
@@ -71,12 +83,21 @@ pub async fn call(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
     }
     let shape = args.get("shape").and_then(Value::as_str).unwrap_or("square");
     let chat = app.hub.chat(&caller.chat).await?.context("this chat is gone")?;
-    let key = paid_media::owner_key(app, &chat, PROVIDERS).await?.context("No OpenAI or xAI key is saved, so no picture can be made; the person adds one under Settings.")?;
+    let (key, model) = paid_media::chosen(app, &chat, Media::Image)
+        .await?
+        .context("No key for a provider that makes pictures (OpenAI, xAI or Google Gemini) is saved, so no picture can be made; the person adds one under Settings.")?;
     paid_media::count(app, caller, NAME, PER_TURN).await?;
+    let url = if key.provider == "gemini" {
+        // Google documents pictures from `generateContent` on its stable `v1`; videos stay on `v1beta`.
+        let stable = key.base.strip_suffix("/v1beta").map_or_else(|| key.base.clone(), |b| format!("{b}/v1"));
+        format!("{stable}/models/{model}:generateContent")
+    } else {
+        format!("{}/images/generations", key.base)
+    };
     let response = key
-        .request(&app.http, reqwest::Method::POST, &format!("{}/images/generations", key.base))
+        .request(&app.http, reqwest::Method::POST, &url)
         .timeout(TIMEOUT)
-        .json(&body(key.provider, prompt, shape))
+        .json(&body(key.provider, &model, prompt, shape))
         .send()
         .await
         .map_err(|e| anyhow::anyhow!("{} could not be reached: {}", key.provider, key.hide(&e.without_url().to_string())))?;
@@ -85,21 +106,48 @@ pub async fn call(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<St
     if !status.is_success() {
         bail!("{} refused the picture: {}", key.provider, key.hide(&paid_media::provider_error(&v, status)));
     }
-    let first = v.pointer("/data/0").context("the provider sent no picture")?;
-    let data = match (first.get("b64_json").and_then(Value::as_str), first.get("url").and_then(Value::as_str)) {
-        (Some(b64), _) if !b64.is_empty() => {
-            use base64::Engine;
-            base64::engine::general_purpose::STANDARD.decode(b64).context("the provider's picture could not be read")?
-        }
-        (_, Some(url)) if url.starts_with("https://") => fetch(app, url).await?,
-        _ => bail!("{} sent no picture.", key.provider),
-    };
+    let data = if key.provider == "gemini" { gemini_picture(&v).map_err(|e| anyhow::anyhow!("{}", key.hide(&e.to_string())))? } else { openai_picture(app, &key, &v).await? };
     if data.len() > MAX_BYTES {
         bail!("The picture {} sent is too large.", key.provider);
     }
     let (ext, mime) = picture_type(&data).context("What the provider sent is not a picture.")?;
     let (shown, path) = made_files::hand_over(app, caller, &format!("picture-{}.{ext}", made_files::stamp()), mime, data.into()).await?;
-    Ok(made_files::handed(&format!("the picture with {}", key.provider), shown, &path))
+    Ok(made_files::handed(&format!("the picture with {}/{model}", key.provider), shown, &path))
+}
+
+/// The picture in an OpenAI-shaped answer: in the answer itself, or behind a temporary address.
+async fn openai_picture(app: &App, key: &paid_media::Key, v: &Value) -> anyhow::Result<Vec<u8>> {
+    let first = v.pointer("/data/0").context("the provider sent no picture")?;
+    match (first.get("b64_json").and_then(Value::as_str), first.get("url").and_then(Value::as_str)) {
+        (Some(b64), _) if !b64.is_empty() => {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD.decode(b64).context("the provider's picture could not be read")
+        }
+        (_, Some(url)) if url.starts_with("https://") => fetch(app, url).await,
+        _ => bail!("{} sent no picture.", key.provider),
+    }
+}
+
+/// The picture in Gemini's answer, a part with inline data; an answer of words only says why there is none.
+fn gemini_picture(v: &Value) -> anyhow::Result<Vec<u8>> {
+    let parts = v.pointer("/candidates/0/content/parts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let inline = parts.iter().find_map(|p| p.get("inlineData").or_else(|| p.get("inline_data"))?.get("data")?.as_str().filter(|d| !d.is_empty()));
+    if let Some(b64) = inline {
+        use base64::Engine;
+        return base64::engine::general_purpose::STANDARD.decode(b64).context("Gemini's picture could not be read");
+    }
+    let words: Vec<&str> = parts.iter().filter_map(|p| p.get("text")?.as_str()).map(str::trim).filter(|t| !t.is_empty()).collect();
+    let why = v
+        .pointer("/promptFeedback/blockReason")
+        .or_else(|| v.pointer("/candidates/0/finishReason"))
+        .and_then(Value::as_str)
+        .filter(|r| *r != "STOP")
+        .map(|r| format!("Gemini held the picture back ({r}); describe it differently."));
+    match (why, words.is_empty()) {
+        (Some(why), _) => bail!("{why}"),
+        (None, false) => bail!("Gemini made no picture and said: {}", words.join(" ")),
+        (None, true) => bail!("Gemini sent no picture."),
+    }
 }
 
 /// A picture behind the provider's temporary address, fetched without the key.
@@ -133,9 +181,23 @@ mod tests {
 
     #[test]
     fn each_provider_is_asked_for_the_shape_in_its_own_terms() {
-        assert_eq!(body("openai", "a cat", "portrait")["size"], "1024x1536");
-        assert_eq!(body("xai", "a cat", "landscape")["aspect_ratio"], "3:2");
-        assert_eq!(body("xai", "a cat", "square")["response_format"], "b64_json");
+        assert_eq!(body("openai", "gpt-image-2", "a cat", "portrait")["size"], "1024x1536");
+        assert_eq!(body("openai", "gpt-image-2", "a cat", "portrait")["model"], "gpt-image-2");
+        assert_eq!(body("xai", "grok-imagine-image-2.0", "a cat", "landscape")["aspect_ratio"], "3:2");
+        assert_eq!(body("xai", "grok-imagine-image-2.0", "a cat", "square")["response_format"], "b64_json");
+        let g = body("gemini", "gemini-3.1-flash-image", "a cat", "portrait");
+        assert_eq!(g.pointer("/generationConfig/imageConfig/aspectRatio"), Some(&json!("2:3")));
+        assert_eq!(g.pointer("/contents/0/parts/0/text"), Some(&json!("a cat")));
+    }
+
+    #[test]
+    fn geminis_picture_is_its_inline_part_and_words_alone_are_a_refusal() {
+        let made = json!({ "candidates": [{ "content": { "parts": [{ "text": "Here it is" }, { "inlineData": { "mimeType": "image/png", "data": "iVBORw==" } }] } }] });
+        assert_eq!(gemini_picture(&made).ok().as_deref(), Some(&b"\x89PNG"[..]));
+        let words = json!({ "candidates": [{ "content": { "parts": [{ "text": "I cannot draw that." }] }, "finishReason": "STOP" }] });
+        assert!(gemini_picture(&words).err().is_some_and(|e| e.to_string().contains("I cannot draw that.")));
+        let blocked = json!({ "promptFeedback": { "blockReason": "SAFETY" } });
+        assert!(gemini_picture(&blocked).err().is_some_and(|e| e.to_string().contains("SAFETY")));
     }
 
     #[test]

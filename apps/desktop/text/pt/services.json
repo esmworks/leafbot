@@ -3,7 +3,7 @@
   "services_embeddings": "Busca por significado",
   "services_embeddings_hint": "Os bots encontram anotações pelo que elas significam, não só pelas palavras: uma busca por “esposa” encontra a anotação “Ayşe, minha esposa”. O bge-m3 do Ollama funciona pelo seu próprio endpoint.",
   "services_embeddings_model": "Modelo, p. ex. text-embedding-3-small ou bge-m3",
-  "services_intro": "Modelos que o seu trabalho chama além dos próprios dos bots. Cada um passa por um provedor cuja chave está salva em Provedores, e cada um é só seu: desligado até você escolher, porque o que ele lê vai para esse provedor.",
+  "services_intro": "Modelos que o seu trabalho usa além dos próprios dos bots. Cada um passa por um provedor cuja chave está salva em Provedores, e é só seu. Os que leem suas notas ou sua voz ficam desligados até você escolhê-los, porque o que leem vai para esse provedor; imagens e vídeos só são criados quando se pede a um bot, pelo provedor escolhido ou, senão, pelo primeiro com chave.",
   "services_model": "Modelo",
   "services_no_provider": "Conecte primeiro um provedor em Provedores; a chave dele também é usada aqui.",
   "services_not_kept": "O servidor não guardou esta configuração; ele pode ser mais antigo que este app. Atualize o servidor e tente de novo.",
@@ -14,6 +14,15 @@
   "services_speech": "Texto para fala",
   "services_speech_hint": "Lê as respostas em voz alta com esta voz em vez da do próprio computador. Para o Google, adicione https://texttospeech.googleapis.com/v1 como seu próprio endpoint com uma chave do Google Cloud, depois escolha o modelo chirp3-hd e uma voz como tr-TR-Chirp3-HD-Kore.",
   "services_speech_model": "Modelo, p. ex. gpt-4o-mini-tts ou chirp3-hd",
+  "services_image": "Imagens",
+  "services_image_hint": "Os bots criam uma imagem quando pedido e a mostram no chat. Sem escolha, o primeiro entre OpenAI, xAI e Google Gemini que tiver chave a cria com o modelo habitual. Cada imagem é paga com essa chave.",
+  "services_video": "Vídeos",
+  "services_video_hint": "Os bots criam um vídeo curto quando pedido. Sem escolha, o primeiro entre xAI e Google Gemini que tiver chave o cria. O Gemini escolhe a duração e não cria vídeos quadrados.",
+  "services_image_model": "Modelo, ex. gpt-image-2 ou gemini-3.1-flash-image",
+  "services_video_model": "Modelo, ex. grok-imagine-video-1.5 ou gemini-omni-1.1-flash",
+  "services_automatic": "Automático",
+  "services_image_no_provider": "Adicione uma chave da OpenAI, xAI ou Google Gemini em Provedores; os bots criam imagens com ela.",
+  "services_video_no_provider": "Adicione uma chave da xAI ou Google Gemini em Provedores; os bots criam vídeos com ela.",
   "services_speech_sample": "Olá, é assim que as respostas vão soar.",
   "services_transcription": "Fala para texto",
   "services_transcription_hint": "Transforma o que você dita, e as mensagens de voz do Telegram e do WhatsApp, em texto que o bot lê.",
@@ -24,5 +33,5 @@
   "services_voice_hint": "O nome da voz como o provedor o escreve; vazio, é a voz do próprio provedor.",
   "services_voice_placeholder": "p. ex. alloy ou tr-TR-Chirp3-HD-Kore",
   "settings_section_services": "Serviços de IA",
-  "settings_words_services": "embeddings significado busca fala texto para fala transcrição ditado voz tts stt whisper ler em voz alta"
+  "settings_words_services": "embeddings significado busca fala texto para fala transcrição ditado voz tts stt whisper ler em voz alta imagens vídeo criar desenhar gemini imagen"
 }

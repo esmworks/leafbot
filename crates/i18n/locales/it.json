@@ -601,6 +601,8 @@
   "routine_trigger_whatsapp_chat": "Scrivi la conversazione come un numero con il prefisso internazionale, o l’indirizzo di un gruppo che finisce con @g.us.",
   "voice_speech_model": "Il modello di sintesi vocale deve essere un provider e un modello, come openai/gpt-4o-mini-tts, di un provider che offre la voce.",
   "voice_speech_voice": "Il nome di una voce è al massimo di 100 caratteri, su una sola riga.",
+  "media_image_model": "Il modello per le immagini deve essere un provider e un modello, come gemini/gemini-3.1-flash-image, di OpenAI, xAI o Google Gemini.",
+  "media_video_model": "Il modello video deve essere un provider e un modello, come gemini/gemini-omni-1.1-flash, di xAI o Google Gemini.",
   "speech_off": "Scegli prima un modello di sintesi vocale nelle impostazioni dei servizi IA.",
   "speech_empty": "Non c’è nulla da leggere ad alta voce.",
   "speech_failed": "Impossibile leggere ad alta voce le parole: {why}",

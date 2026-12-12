@@ -203,6 +203,8 @@ pub struct Settings {
     pub note: TextEdit,
     /// How the person's bots keep notes.
     pub memory: Option<protocol::MemorySettings>,
+    /// Which provider and model make pictures and videos; `None` until read, and on a server without the setting.
+    pub media: Option<protocol::MediaSettings>,
     /// The latest changes to the person's notes, read with the Memory page.
     pub note_history: Option<protocol::NoteHistory>,
     /// When the person's routines run in the days ahead.
@@ -317,6 +319,7 @@ pub enum Loaded {
     /// A WhatsApp change that failed, and why.
     WhatsAppFailed(String),
     Voice(protocol::VoiceSettings),
+    Media(protocol::MediaSettings),
     /// The words of a dictation, or why there are none, with the chat it was started in.
     Dictated(Option<String>, Result<String, String>),
     Agents(Vec<protocol::AgentInfo>),
@@ -565,6 +568,10 @@ impl Host {
             Loaded::Voice(v) => {
                 self.services_from_voice(&v);
                 self.voice_loaded(v);
+            }
+            Loaded::Media(m) => {
+                self.services_from_media(&m);
+                self.settings.media = Some(m);
             }
             Loaded::WhatsApp(links) => self.whatsapp_loaded(links),
             Loaded::WhatsAppLink(status) => self.whatsapp_link_loaded(status),
@@ -908,6 +915,7 @@ impl Host {
         self.settings.doctor = None;
         self.settings.doctor_error = None;
         self.load_voice_settings();
+        crate::ai_services::load_media(self);
         let api = self.api.clone();
         self.job(async move { Ok(Loaded::Providers(api.providers().await?)) });
         self.load_sessions();

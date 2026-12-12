@@ -1279,6 +1279,29 @@ pub struct EditVoiceSettings {
     pub speech_voice: Option<String>,
 }
 
+/// `GET /api/media` and `PATCH /api/media`: which provider and model make the pictures and videos the person's bots
+/// make, paid with the person's key for that provider.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaSettings {
+    /// `provider/model` that makes pictures; empty is the first of OpenAI, xAI and Google Gemini with a key, each
+    /// with its usual model.
+    pub image: String,
+    /// `provider/model` that makes videos; empty is the first of xAI and Google Gemini with a key.
+    #[serde(default)]
+    pub video: String,
+}
+
+/// `PATCH /api/media`: only what is given changes.
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct EditMediaSettings {
+    #[serde(default)]
+    pub image: Option<String>,
+    #[serde(default)]
+    pub video: Option<String>,
+}
+
 /// `POST /api/speech`: words to read aloud with the person's text-to-speech model. The answer is the audio itself.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -2099,6 +2122,8 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<EditMemorySettings>();
     generator.subschema_for::<VoiceSettings>();
     generator.subschema_for::<EditVoiceSettings>();
+    generator.subschema_for::<MediaSettings>();
+    generator.subschema_for::<EditMediaSettings>();
     generator.subschema_for::<Speak>();
     generator.subschema_for::<TranscribeAvailable>();
     generator.subschema_for::<Transcript>();

@@ -3,7 +3,7 @@
   "services_embeddings": "按含义搜索",
   "services_embeddings_hint": "机器人按笔记的含义而不只是字词来查找：搜索“妻子”能找到笔记“Ayşe，我的妻子”。Ollama 的 bge-m3 通过你自己的端点使用。",
   "services_embeddings_model": "模型，例如 text-embedding-3-small 或 bge-m3",
-  "services_intro": "机器人自己的模型之外，你的工作所调用的模型。每个都通过一个已在“提供方”中保存密钥的提供方运行，并且只属于你：选择之前保持关闭，因为它读取的内容会发送给该提供方。",
+  "services_intro": "除机器人自身模型之外，你的工作还会调用的模型。每个都通过在“提供方”中保存了密钥的提供方运行，只属于你。读取你笔记或语音的服务在你选择之前保持关闭，因为它读取的内容会发送给该提供方；图片和视频只在有人请机器人制作时生成，使用你选择的提供方，未选择时使用第一个有密钥的提供方。",
   "services_model": "模型",
   "services_no_provider": "请先在“提供方”中连接一个提供方；它的密钥在这里也会使用。",
   "services_not_kept": "服务器没有保存此设置；它可能比此应用旧。请更新服务器后重试。",
@@ -14,6 +14,15 @@
   "services_speech": "文字转语音",
   "services_speech_hint": "用这个声音朗读回复，而不是电脑自带的声音。使用 Google 时，把 https://texttospeech.googleapis.com/v1 作为你自己的端点，并配上 Google Cloud 的密钥，然后选择模型 chirp3-hd 和类似 tr-TR-Chirp3-HD-Kore 的声音。",
   "services_speech_model": "模型，例如 gpt-4o-mini-tts 或 chirp3-hd",
+  "services_image": "图片",
+  "services_image_hint": "机器人按请求生成图片并显示在聊天中。未选择时，由 OpenAI、xAI 和 Google Gemini 中第一个有密钥的提供方用其常用模型生成。每张图片都用该密钥付费。",
+  "services_video": "视频",
+  "services_video_hint": "机器人按请求生成短视频。未选择时，由 xAI 和 Google Gemini 中第一个有密钥的提供方生成。Gemini 自行决定时长，且不生成方形视频。",
+  "services_image_model": "模型，例如 gpt-image-2 或 gemini-3.1-flash-image",
+  "services_video_model": "模型，例如 grok-imagine-video-1.5 或 gemini-omni-1.1-flash",
+  "services_automatic": "自动",
+  "services_image_no_provider": "请在“提供方”中添加 OpenAI、xAI 或 Google Gemini 的密钥；机器人用它生成图片。",
+  "services_video_no_provider": "请在“提供方”中添加 xAI 或 Google Gemini 的密钥；机器人用它生成视频。",
   "services_speech_sample": "你好，回复听起来就是这样。",
   "services_transcription": "语音转文字",
   "services_transcription_hint": "把你的口述，以及 Telegram 和 WhatsApp 的语音消息，转成机器人读取的文字。",
@@ -24,5 +33,5 @@
   "services_voice_hint": "声音的名称，按提供方的写法；留空则使用提供方自己的声音。",
   "services_voice_placeholder": "例如 alloy 或 tr-TR-Chirp3-HD-Kore",
   "settings_section_services": "AI 服务",
-  "settings_words_services": "embeddings meaning search speech text to speech transcription dictation voice tts stt whisper read aloud 嵌入 语义 搜索 语音 朗读 转写 听写 声音"
+  "settings_words_services": "embeddings meaning search speech text to speech transcription dictation voice tts stt whisper read aloud 嵌入 语义 搜索 语音 朗读 转写 听写 声音 图片 图像 视频 生成 绘图 gemini imagen"
 }

@@ -5,6 +5,16 @@ earlier Leaf Bot, whose last release was 0.17.1, so that a person moving over se
 While the version is 0.x, a minor release may change the data format or the API; the server migrates its database on
 start.
 
+## Unreleased
+
+### Added
+
+- Settings › AI services has a Pictures and a Videos card: the provider and model bots make them with. With nothing
+  chosen the first provider with a key makes them, with its usual model, as before.
+- Google Gemini is a provider. Its key makes pictures (`gemini-3.1-flash-image` by default) and videos
+  (`gemini-omni-1.1-flash`, landscape or portrait, its own length), and it is listed for codezal bots through
+  Google's OpenAI-compatible address.
+
 ## 0.30.0 — 2026-12-12
 
 ### Fixed

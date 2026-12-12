@@ -3,7 +3,7 @@
   "services_embeddings": "Recherche par le sens",
   "services_embeddings_hint": "Les bots trouvent les notes selon leur sens, pas seulement leurs mots : une recherche de « épouse » trouve la note « Ayşe, ma femme ». Le bge-m3 d’Ollama fonctionne via votre propre point d’accès.",
   "services_embeddings_model": "Modèle, p. ex. text-embedding-3-small ou bge-m3",
-  "services_intro": "Les modèles que votre travail appelle en plus de ceux des bots. Chacun passe par un fournisseur dont la clé est enregistrée dans Fournisseurs, et chacun vous est propre : désactivé tant que vous ne le choisissez pas, car ce qu’il lit part chez ce fournisseur.",
+  "services_intro": "Les modèles que votre travail appelle en plus de ceux des bots. Chacun passe par un fournisseur dont la clé est enregistrée dans Fournisseurs, et n’appartient qu’à vous. Ceux qui lisent vos notes ou votre voix restent désactivés jusqu’à ce que vous les choisissiez, car ce qu’ils lisent part chez ce fournisseur ; les images et les vidéos ne sont créées que lorsqu’on le demande à un bot, par le fournisseur choisi ou sinon par le premier qui a une clé.",
   "services_model": "Modèle",
   "services_no_provider": "Connectez d’abord un fournisseur dans Fournisseurs ; sa clé est aussi utilisée ici.",
   "services_not_kept": "Le serveur n’a pas retenu ce réglage ; il est peut-être plus ancien que cette app. Mettez le serveur à jour et réessayez.",
@@ -14,6 +14,15 @@
   "services_speech": "Synthèse vocale",
   "services_speech_hint": "Lit les réponses à voix haute avec cette voix plutôt qu’avec celle de l’ordinateur. Pour Google, ajoutez https://texttospeech.googleapis.com/v1 comme point d’accès personnel avec une clé de Google Cloud, puis choisissez le modèle chirp3-hd et une voix comme tr-TR-Chirp3-HD-Kore.",
   "services_speech_model": "Modèle, p. ex. gpt-4o-mini-tts ou chirp3-hd",
+  "services_image": "Images",
+  "services_image_hint": "Les bots créent une image sur demande et l’affichent dans la discussion. Si rien n’est choisi, le premier d’OpenAI, xAI et Google Gemini qui a une clé la crée avec son modèle habituel. Chaque image est payée avec cette clé.",
+  "services_video": "Vidéos",
+  "services_video_hint": "Les bots créent une courte vidéo sur demande. Si rien n’est choisi, le premier de xAI et Google Gemini qui a une clé la crée. Gemini choisit lui-même la durée et ne crée pas de vidéos carrées.",
+  "services_image_model": "Modèle, p. ex. gpt-image-2 ou gemini-3.1-flash-image",
+  "services_video_model": "Modèle, p. ex. grok-imagine-video-1.5 ou gemini-omni-1.1-flash",
+  "services_automatic": "Automatique",
+  "services_image_no_provider": "Ajoutez une clé OpenAI, xAI ou Google Gemini dans Fournisseurs ; les bots créent les images avec.",
+  "services_video_no_provider": "Ajoutez une clé xAI ou Google Gemini dans Fournisseurs ; les bots créent les vidéos avec.",
   "services_speech_sample": "Bonjour, voici comment sonneront les réponses.",
   "services_transcription": "Reconnaissance vocale",
   "services_transcription_hint": "Transforme ce que vous dictez, ainsi que les messages vocaux de Telegram et WhatsApp, en texte que le bot lit.",
@@ -24,5 +33,5 @@
   "services_voice_hint": "Le nom de la voix tel que l’écrit le fournisseur ; vide, c’est celle du fournisseur.",
   "services_voice_placeholder": "p. ex. alloy ou tr-TR-Chirp3-HD-Kore",
   "settings_section_services": "Services d’IA",
-  "settings_words_services": "embeddings recherche sens parole synthèse vocale transcription dictée voix tts stt whisper lecture à voix haute"
+  "settings_words_services": "embeddings recherche sens parole synthèse vocale transcription dictée voix tts stt whisper lecture à voix haute images vidéo créer dessiner gemini imagen"
 }
