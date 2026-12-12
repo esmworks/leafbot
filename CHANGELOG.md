@@ -17,6 +17,8 @@ start.
   `leafbot` kept beside it. A routine command reads its inputs as `OPENRUSTBOT_INPUT_<NAME>` or `LEAFBOT_INPUT_<NAME>`.
 - The programs are `openrustbot-server`, `openrustbot-computer`, `openrustbot-account` and `openrustbot-desktop`. The
   server image still answers to `leafbot-server`, and the desktop app still finds a server it started under that name.
+- The Mac app is `OpenRustBot.app`. An installed `Leaf Bot.app` takes the new name at its next update after this one,
+  and starting at sign-in follows it. Updates come from the `esmworks/openrustbot` releases.
 
 ### Added
 

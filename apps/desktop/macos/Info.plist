@@ -5,9 +5,9 @@
 	<key>CFBundleIdentifier</key>
 	<string>com.openrustbot.desktop</string>
 	<key>CFBundleName</key>
-	<string>Leaf Bot</string>
+	<string>OpenRustBot</string>
 	<key>CFBundleDisplayName</key>
-	<string>Leaf Bot</string>
+	<string>OpenRustBot</string>
 	<key>CFBundleExecutable</key>
 	<string>openrustbot-desktop</string>
 	<key>CFBundleIconFile</key>
@@ -29,7 +29,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Leaf Bot records your voice when you dictate a message or record a voice note.</string>
+	<string>OpenRustBot records your voice when you dictate a message or record a voice note.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>

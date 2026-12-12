@@ -141,7 +141,7 @@ mod imp {
             return;
         }
         // Windows names each toast and keys the app's notifications by this id; Linux takes it as the desktop entry.
-        let _ = rune_notify::register(&rune_notify::Identity::new("com.openrustbot.desktop", "Leaf Bot"));
+        let _ = rune_notify::register(&rune_notify::Identity::new("com.openrustbot.desktop", "OpenRustBot"));
         rune_notify::on_click(|click| {
             if let Some(chat) = click.get("chat").filter(|chat| !chat.is_empty()) {
                 super::opened(chat.to_string());

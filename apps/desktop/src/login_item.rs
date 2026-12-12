@@ -1,4 +1,4 @@
-//! Starting Leaf Bot when the person signs in to their computer, so routines, notices and the bots' way out through
+//! Starting OpenRustBot when the person signs in to their computer, so routines, notices and the bots' way out through
 //! this computer work without the app being opened by hand. It starts with its window hidden ([`FLAG`]), in the menu
 //! bar, as the app is after its window is closed.
 //!
@@ -106,7 +106,7 @@ fn desktop_entry(command: &[String]) -> String {
         format!("\"{}\"", escaped.replace('%', "%%"))
     };
     let exec: Vec<String> = command.iter().map(quote).collect();
-    format!("[Desktop Entry]\nType=Application\nName=Leaf Bot\nExec={}\nX-GNOME-Autostart-enabled=true\n", exec.join(" "))
+    format!("[Desktop Entry]\nType=Application\nName=OpenRustBot\nExec={}\nX-GNOME-Autostart-enabled=true\n", exec.join(" "))
 }
 
 #[cfg(target_os = "macos")]
@@ -127,8 +127,23 @@ fn read() -> bool {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn write() -> std::io::Result<()> {
+    write_for(&program()?)
+}
+
+/// Writes the entry again for the app now at `app`, when it is on: an update that gave the app another name keeps it
+/// starting at sign-in, before the app itself runs and writes it ([`refresh`]).
+#[cfg(target_os = "macos")]
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn moved(app: &Path) {
+    if read() {
+        let _ = write_for(&app.join("Contents/MacOS/openrustbot-desktop"));
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn write_for(program: &Path) -> std::io::Result<()> {
     let place = place().ok_or_else(|| std::io::Error::other("no home folder"))?;
-    let command = command(&program()?);
+    let command = command(program);
     let body = if cfg!(target_os = "macos") { plist(&command) } else { desktop_entry(&command) };
     if let Some(folder) = place.parent() {
         std::fs::create_dir_all(folder)?;

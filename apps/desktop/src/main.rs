@@ -2692,7 +2692,7 @@ fn main() {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new("Leaf Bot", (1440.0, 900.0), Host::from_args, view)
+        ..AppSpec::new("OpenRustBot", (1440.0, 900.0), Host::from_args, view)
     };
     // The window's controls sit in a band as tall as the list's top row, so the traffic lights line up with its
     // buttons.
@@ -2731,8 +2731,8 @@ fn main() {
             opener.open();
             opener.update(move |s: &mut Host, _| s.open_waiting(&chat));
         });
-        let spec = rune::TraySpec::new("openrustbot", "Leaf Bot", tray_icon())
-            .tooltip("Leaf Bot")
+        let spec = rune::TraySpec::new("openrustbot", "OpenRustBot", tray_icon())
+            .tooltip("OpenRustBot")
             .menu(tray_menu::base());
         match rune::Tray::new(spec, move |ev| match ev {
             rune::TrayEvent::Activate { .. } => handle.open(),
