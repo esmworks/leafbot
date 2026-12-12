@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "Önce WhatsApp hesabını seçin.",
   "routine_triggers_whatsapp_wait": "Bekleme (saniye)",
   "routine_triggers_whatsapp_wait_format": "Beklemeyi 0 ile 600 arasında saniye olarak yazın.",
-  "routine_triggers_whatsapp_wait_hint": "Çalıştırma başlamadan önce sohbetin ne kadar sessiz kalacağı; böylece art arda yazılanlar tek çalıştırmaya gider. 0 yazarsanız her mesaj gelir gelmez ayrı bir çalıştırma başlar. En fazla 600."
+  "routine_triggers_whatsapp_wait_hint": "Çalıştırma başlamadan önce sohbetin ne kadar sessiz kalacağı; böylece art arda yazılanlar tek çalıştırmaya gider. 0 yazarsanız her mesaj gelir gelmez ayrı bir çalıştırma başlar. En fazla 600.",
+  "routine_check_table": "Önce bir tabloya bak",
+  "routine_check_table_hint": "Saatinde, yapay zekâ olmadan bir tablo okunur; filtreye uyan satır yoksa o saat atlanır ve yapay zekâ harcanmaz.",
+  "routine_check_table_filter": "Çalıştıracak satırlar",
+  "routine_check_table_filter_hint": "Her satıra bir koşul, tablonun sütunlarıyla (Adet<5, Durum=yeni); boşsa herhangi bir satır."
 }

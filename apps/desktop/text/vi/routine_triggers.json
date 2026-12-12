@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "Hãy chọn tài khoản WhatsApp trước.",
   "routine_triggers_whatsapp_wait": "Chờ (giây)",
   "routine_triggers_whatsapp_wait_format": "Viết thời gian chờ là số giây, từ 0 đến 600.",
-  "routine_triggers_whatsapp_wait_hint": "Cuộc trò chuyện phải im lặng bao lâu trước khi một lần chạy bắt đầu, để một lần chạy nhận được tất cả những gì vừa viết. 0 bắt đầu một lần chạy cho mỗi tin nhắn ngay khi đến. Tối đa 600."
+  "routine_triggers_whatsapp_wait_hint": "Cuộc trò chuyện phải im lặng bao lâu trước khi một lần chạy bắt đầu, để một lần chạy nhận được tất cả những gì vừa viết. 0 bắt đầu một lần chạy cho mỗi tin nhắn ngay khi đến. Tối đa 600.",
+  "routine_check_table": "Kiểm tra bảng trước",
+  "routine_check_table_hint": "Đến giờ, một bảng được đọc không dùng AI; nếu không hàng nào qua bộ lọc thì bỏ qua lần đó và không tốn AI.",
+  "routine_check_table_filter": "Các hàng cho phép chạy",
+  "routine_check_table_filter_hint": "Mỗi dòng một điều kiện, theo cột của bảng (SốLượng<5, TrạngThái=mới); để trống: hàng bất kỳ."
 }

@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "Choose the WhatsApp account first.",
   "routine_triggers_whatsapp_wait": "Wait (seconds)",
   "routine_triggers_whatsapp_wait_format": "Write the wait as seconds, from 0 to 600.",
-  "routine_triggers_whatsapp_wait_hint": "How long a chat stays quiet before a run starts, so one run gets all that was just written. 0 starts a run for every message as it comes. At most 600."
+  "routine_triggers_whatsapp_wait_hint": "How long a chat stays quiet before a run starts, so one run gets all that was just written. 0 starts a run for every message as it comes. At most 600.",
+  "routine_check_table": "Check a table first",
+  "routine_check_table_hint": "At its time, a table is read with no AI; unless a row passes the filter, the time is skipped and no AI is spent.",
+  "routine_check_table_filter": "Rows that let it run",
+  "routine_check_table_filter_hint": "One condition a line, over the table's columns (Count<5, Status=new); empty: any row."
 }

@@ -207,6 +207,7 @@ async fn a_manager_sets_up_bots_only_when_the_person_says_yes() {
     let owner = row.owner.clone();
     let me = row.bot.clone();
     s.app.hub.start_turn(&row).await.unwrap();
+    s.app.hub.update_bot(&me.id, &protocol::UpdateBot { approval: Some("ask".into()), ..Default::default() }).await.unwrap();
     let caller = server::mcp::Caller { chat: chat.clone(), bot: me.id.clone(), person: owner.clone() };
     let key = s.app.mcp_keys.issue(caller.clone());
     let offered = async || server::tools::list(&s.app, &caller).await.iter().any(|t| t.name == "bots_create");
@@ -294,6 +295,7 @@ async fn a_bot_changes_itself_and_a_manager_the_others_with_a_card_only_for_new_
     let owner = row.owner.clone();
     let me = row.bot.clone();
     s.app.hub.start_turn(&row).await.unwrap();
+    s.app.hub.update_bot(&me.id, &protocol::UpdateBot { approval: Some("ask".into()), ..Default::default() }).await.unwrap();
     let caller = server::mcp::Caller { chat: chat.clone(), bot: me.id.clone(), person: owner.clone() };
     let key = s.app.mcp_keys.issue(caller.clone());
     let make = |name: &str| protocol::CreateBot { name: name.into(), instructions: Some(format!("{name} keeps the books.")), ..Default::default() };

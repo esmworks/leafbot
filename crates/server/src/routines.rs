@@ -327,7 +327,12 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         return Err(Error::Refused(Key::RoutineCheckUrl.into()));
     }
     let check_holds = s.check_holds.as_deref().map(str::trim).filter(|w| !w.is_empty() && check_url.is_some()).map(|w| w.chars().take(200).collect());
-    let check_again_minutes = s.check_again_minutes.filter(|m| *m > 0 && check_url.is_some()).map(|m| m.clamp(CHECK_AGAIN.0, CHECK_AGAIN.1));
+    let check_table = match &s.check_table {
+        Some(t) => Some(crate::routine_triggers::checked_table(t)?),
+        None => None,
+    };
+    let check_again_minutes =
+        s.check_again_minutes.filter(|m| *m > 0 && (check_url.is_some() || check_table.is_some())).map(|m| m.clamp(CHECK_AGAIN.0, CHECK_AGAIN.1));
     if model.as_ref().is_some_and(|m| m.chars().count() > MODEL_MAX) {
         return Err(Error::Refused(Text::with(Key::RoutineModelLength, [("max", MODEL_MAX.to_string())])));
     }
@@ -356,6 +361,7 @@ pub(crate) fn checked_settings(s: &RoutineSettings) -> Result<RoutineSettings, E
         watch_url,
         check_url,
         check_holds,
+        check_table,
         check_again_minutes,
         report_only: s.report_only,
         skip_at_limit: s.skip_at_limit,
@@ -464,15 +470,21 @@ fn look_again(minutes: Option<u32>, first: i64, now: i64, regular: Option<i64>) 
     (again <= first + CHECK_AGAIN_FOR && regular.is_none_or(|r| again < r)).then_some(again)
 }
 
-/// Why a run at its time does not go, by the page it checks first with no AI: none when it goes.
+/// Why a run at its time does not go, by the page or table it checks first with no AI: none when it goes.
 async fn checked_before(app: &App, owner: &str, s: &RoutineSettings) -> Option<String> {
-    let url = s.check_url.as_deref()?;
-    match crate::fetch::read(app, owner, url).await {
-        Err(why) => Some(format!("The page checked first could not be read: {why}")),
-        Ok(text) => match s.check_holds.as_deref() {
-            Some(words) if !crate::routine_filter::page_holds(&text, words) => Some(format!("The page checked first does not hold {words:?}.")),
-            _ => None,
-        },
+    if let Some(url) = s.check_url.as_deref() {
+        match crate::fetch::read(app, owner, url).await {
+            Err(why) => return Some(format!("The page checked first could not be read: {why}")),
+            Ok(text) => {
+                if let Some(words) = s.check_holds.as_deref().filter(|w| !crate::routine_filter::page_holds(&text, w)) {
+                    return Some(format!("The page checked first does not hold {words:?}."));
+                }
+            }
+        }
+    }
+    match &s.check_table {
+        Some(t) => crate::routine_triggers::table_holds_back(app, owner, t).await,
+        None => None,
     }
 }
 
@@ -646,7 +658,7 @@ pub async fn create(app: &App, owner: &str, bot: &protocol::Bot, new: &NewRoutin
     let steps = checked_steps(app, owner, &bot.id, new.steps.as_deref().unwrap_or_default()).await?;
     let settings = checked_settings(&new.settings.clone().unwrap_or_default())?;
     checked_look(bot, &settings, &steps)?;
-    if let Some(t) = &settings.table {
+    for t in settings.table.iter().chain(&settings.check_table) {
         crate::routine_triggers::check_table(app, owner, t).await?;
     }
     if let Some(t) = &settings.whatsapp {
@@ -733,6 +745,9 @@ pub async fn edit(app: &App, owner: &str, mut routine: Routine, change: &EditRou
         replan |= settings.ends_on != routine.settings.ends_on;
         // A table that was checked when it was chosen may be gone later; only a new choice is checked again.
         if let Some(t) = settings.table.as_ref().filter(|t| old_table.as_ref() != Some(*t)) {
+            crate::routine_triggers::check_table(app, owner, t).await?;
+        }
+        if let Some(t) = settings.check_table.as_ref().filter(|t| routine.settings.check_table.as_ref() != Some(*t)) {
             crate::routine_triggers::check_table(app, owner, t).await?;
         }
         // The link is checked again on every change: one the person unlinked must not stay watched.

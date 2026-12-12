@@ -276,8 +276,8 @@ fn always() -> Vec<Tool> {
     },
     Tool {
         name: "task_delete",
-        description: "Delete a task for good, with its comments and the chat its bot worked on it in. The person is \
-                      asked on a card first, and the person's press is what deletes it. Only when they want it gone: \
+        description: "Delete a task for good, with its comments and the chat its bot worked on it in. When you ask \
+                      before your steps, the person is asked on a card first. Only when they want it gone: \
                       a task that is done or no longer needed is closed with task_update and stays on the board.",
         input_schema: json!({
             "type": "object",

@@ -26,6 +26,8 @@ start.
 - Settings › Routines shows the routines' days two or four weeks ahead.
 - Today shows the words the person sent one bot by hand on three days or more in the last four weeks, with a way
   to make them a routine, and, to the server's managers, who joined this week.
+- A routine can check one of the person's tables before it runs at its time: unless a row passes its filter, the
+  time is skipped and no AI is spent.
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
 - Every change to a note is kept for 90 days, by whom (the bot, the weekly review, the tidy, the person), and
@@ -72,6 +74,8 @@ start.
 
 ### Changed
 
+- A bot with full access, the default, sends mail and WhatsApp messages, removes tasks and sets up or changes
+  bots without a card; a bot set to ask before its steps still asks. The vault's secrets and logins always ask.
 - Every bot changes its own name, description, color, engine, model and effort, and takes a catalog skill, when the
   person asks it, without a card; a manager changes the other bots the same way. Only new instructions still ask on a
   card. In a turn a routine, a task or another bot started, a change of what a bot runs on, or a skill given or taken
@@ -122,6 +126,14 @@ start.
 
 ### Fixed
 
+- A web or mail link in a chat opens in the person's browser or mail program from the desktop app, and the app says
+  when it could not; a click on one did nothing.
+- A Codex chat whose thread Codex could not open for a passing reason fails that turn and goes on in the same thread
+  at the next; it started a new thread that knew nothing of the chat.
+- The live feed refuses a message from a client larger than 64 KiB, as a client only subscribes there; it held one of
+  up to 64 MB in memory.
+- A bot's browser is asked to close before it is ended, when it is left alone, turned off or the server stops, so
+  what a site kept just before (the page's own storage, a sign-in's cookie) is there the next time; it was lost.
 - A Claude answer whose last pieces the CLI left out of its stream is shown and kept whole, from the whole block the
   CLI writes after them; it stayed short, in the chat and in what was saved.
 - A card that timed out or was stopped is no longer written in a bot's record as its owner's no.

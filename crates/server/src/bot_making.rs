@@ -20,8 +20,8 @@ const INSTRUCTIONS_SHOWN: usize = 120;
 pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "bots_create",
-        description: "Set up new bots for the person you work for. Every bot you list is shown on one card, and \
-                      none is made unless the person presses yes there. Give each bot a name, one line on what it \
+        description: "Set up new bots for the person you work for. When you ask before your steps, every bot you list \
+                      is shown on one card, and none is made unless the person presses yes there. Give each bot a name, one line on what it \
                       does, and instructions that work with no memory of this chat. Skills are catalog skill names \
                       (`skills`) or new ones written out (`new_skills`); routines start switched off, for the person \
                       to turn on. The new bots are never managers. Only for a manager bot.",

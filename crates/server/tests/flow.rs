@@ -25,6 +25,32 @@ async fn access_needs_the_key_a_known_host_and_no_web_origin() {
     s.shutdown().await;
 }
 
+/// A client only says `subscribe` on the feed: a message far larger than that closes it, and others go on.
+#[tokio::test]
+async fn a_huge_message_from_a_client_closes_its_feed_and_no_other() {
+    use futures_util::{SinkExt, StreamExt};
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let mut big = s.connect(None).await;
+    assert!(matches!(big.next().await, ServerMsg::Hello { .. }));
+    let mut other = s.connect(None).await;
+    assert!(matches!(other.next().await, ServerMsg::Hello { .. }));
+    let _ = big.ws.send(tokio_tungstenite::tungstenite::Message::Text("x".repeat(1024 * 1024).into())).await;
+    let closed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match big.ws.next().await {
+                None | Some(Err(_)) | Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_))) => return,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await;
+    assert!(closed.is_ok(), "the feed that sent it is closed");
+    let chat = s.chat().await;
+    assert!(s.send(&chat, "n1", "merhaba").await.created);
+    assert!(matches!(other.next().await, ServerMsg::Message { .. }), "the other feed goes on");
+}
+
 #[tokio::test]
 async fn a_message_streams_the_answer_and_a_resent_nonce_is_handled_once() {
     let dir = tempfile::tempdir().unwrap();

@@ -35,7 +35,9 @@ while IFS= read -r line; do
       out '{"method":"thread/status/changed","params":{"threadId":"th-1","status":{"type":"idle"}}}'
       out '{"id":'$id',"result":{"thread":{"id":"th-1"},"model":"gpt-default"}}' ;;
     *'"method":"thread/resume"'*)
-      if [ -f "$CODEX_HOME/thread-ok" ] && case "$line" in *'"threadId":"th-1"'*) true;; *) false;; esac; then
+      if [ -f "$CODEX_HOME/resume-fails" ]; then
+        out '{"id":'$id',"error":{"code":-32600,"message":"failed to load rollout: database is locked"}}'
+      elif [ -f "$CODEX_HOME/thread-ok" ] && case "$line" in *'"threadId":"th-1"'*) true;; *) false;; esac; then
         out '{"id":'$id',"result":{"thread":{"id":"th-1"},"model":"gpt-default"}}'
       else
         out '{"id":'$id',"error":{"code":-32600,"message":"no rollout found for thread id"}}'
@@ -277,6 +279,27 @@ async fn a_thread_that_is_gone_is_started_again_and_failures_are_told() {
     assert!(matches!(events.last(), Some(Event::Ended(End::Failed(why))) if why.contains("stopped unexpectedly")), "{events:?}");
     let events = turn(&mut codex, "hello").await;
     assert_eq!(events.last(), Some(&Event::Ended(End::Done)));
+    codex.close().await;
+}
+
+/// A thread Codex could not open for another reason than its being gone is kept: the turn fails, and the next one
+/// goes on in the same thread rather than in a new one that knows nothing of the chat.
+#[tokio::test]
+async fn a_thread_codex_cannot_open_for_now_is_kept_for_the_next_turn() {
+    let rig = rig();
+    let mut codex = rig.driver();
+    turn(&mut codex, "hello").await;
+    codex.close().await;
+    let fails = rig.setup.private_dir.join("codex-home/resume-fails");
+    std::fs::write(&fails, "").unwrap();
+    let mut codex = rig.driver();
+    let events = turn(&mut codex, "hello").await;
+    assert!(matches!(events.last(), Some(Event::Ended(End::Failed(why))) if why.contains("database is locked")), "{events:?}");
+    assert!(rig.setup.private_dir.join("codex-thread").exists(), "the thread is kept");
+    std::fs::remove_file(&fails).unwrap();
+    let events = turn(&mut codex, "hello").await;
+    assert_eq!(events.last(), Some(&Event::Ended(End::Done)));
+    assert_eq!(rig.log().matches("thread/start").count(), 1, "no new thread was started");
     codex.close().await;
 }
 

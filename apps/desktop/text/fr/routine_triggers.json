@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "Choisissez d’abord le compte WhatsApp.",
   "routine_triggers_whatsapp_wait": "Attente (secondes)",
   "routine_triggers_whatsapp_wait_format": "Écrivez l’attente en secondes, de 0 à 600.",
-  "routine_triggers_whatsapp_wait_hint": "Combien de temps une conversation reste silencieuse avant qu’une exécution démarre, pour qu’une seule exécution reçoive tout ce qui vient d’être écrit. 0 lance une exécution pour chaque message dès son arrivée. 600 au plus."
+  "routine_triggers_whatsapp_wait_hint": "Combien de temps une conversation reste silencieuse avant qu’une exécution démarre, pour qu’une seule exécution reçoive tout ce qui vient d’être écrit. 0 lance une exécution pour chaque message dès son arrivée. 600 au plus.",
+  "routine_check_table": "Vérifier d’abord une table",
+  "routine_check_table_hint": "À son heure, une table est lue sans IA ; si aucune ligne ne passe le filtre, l’heure est sautée et aucune IA n’est dépensée.",
+  "routine_check_table_filter": "Lignes qui la lancent",
+  "routine_check_table_filter_hint": "Une condition par ligne, sur les colonnes de la table (Quantité<5, Statut=nouveau) ; vide : n’importe quelle ligne."
 }

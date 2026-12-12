@@ -1495,12 +1495,16 @@ async fn continue_turn(
 }
 
 async fn ws(State(app): State<AppState>, axum::Extension(caller): axum::Extension<Caller>, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(move |socket| async move {
+    // A client only says `subscribe` here, so a larger message is refused before it is held whole in memory.
+    upgrade.max_message_size(WS_IN_MAX).max_frame_size(WS_IN_MAX).on_upgrade(move |socket| async move {
         if let Err(e) = stream(app, caller, socket).await {
             tracing::debug!("socket closed: {e:#}");
         }
     })
 }
+
+/// The most a client may send in one message on the live feed.
+const WS_IN_MAX: usize = 64 * 1024;
 
 /// Waits for `subscribe`, sends `hello` with the backlog and running turns, then the live feed.
 async fn stream(app: AppState, caller: Caller, mut socket: WebSocket) -> anyhow::Result<()> {

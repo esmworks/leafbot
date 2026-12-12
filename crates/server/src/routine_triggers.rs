@@ -61,14 +61,7 @@ pub(crate) fn checked(s: &RoutineSettings) -> Result<Kept, Error> {
         None => None,
     };
     let table = match &s.table {
-        Some(t) => {
-            let id = t.table.trim();
-            if id.is_empty() || id.len() > 64 {
-                return Err(Error::Refused(Key::RoutineTriggerTable.into()));
-            }
-            // The columns are known only with the table: see `check_table`.
-            Some(TableTrigger { table: id.to_owned(), filter: filter_of(&t.filter, None)? })
-        }
+        Some(t) => Some(checked_table(t)?),
         None => None,
     };
     let slack = match &s.slack {
@@ -126,6 +119,40 @@ pub(crate) fn checked(s: &RoutineSettings) -> Result<Kept, Error> {
         None => None,
     };
     Ok(Kept { email, table, slack, teams, calendar, whatsapp })
+}
+
+/// A table and its filter as they are kept, before the table itself is looked at: a trigger's, or the one a routine
+/// checks before a run.
+pub(crate) fn checked_table(t: &TableTrigger) -> Result<TableTrigger, Error> {
+    let id = t.table.trim();
+    if id.is_empty() || id.len() > 64 {
+        return Err(Error::Refused(Key::RoutineTriggerTable.into()));
+    }
+    // The columns are known only with the table: see `check_table`.
+    Ok(TableTrigger { table: id.to_owned(), filter: filter_of(&t.filter, None)? })
+}
+
+/// Why a run at its time does not go, by the table it checks first: none when a row passes the filter.
+pub(crate) async fn table_holds_back(app: &App, owner: &str, check: &TableTrigger) -> Option<String> {
+    let table = match tables::get(app, owner, &check.table).await {
+        Ok(Some(t)) => t,
+        Ok(None) => return Some("The table checked first is gone.".to_owned()),
+        Err(e) => return Some(format!("The table checked first could not be read: {e:#}")),
+    };
+    let rows = match tables::all_rows(app, &table.id).await {
+        Ok(rows) => rows,
+        Err(e) => return Some(format!("The table checked first could not be read: {e:#}")),
+    };
+    let passing = rows.iter().any(|row| {
+        let cells = tables::cells(&table.columns, &row.values);
+        let value = |field: &str| table.columns.iter().zip(&cells).filter(|(c, _)| c.name.to_lowercase() == field).map(|(_, v)| v.clone()).collect::<Vec<_>>();
+        routine_filter::passes(&check.filter, value)
+    });
+    match (passing, check.filter.trim().is_empty()) {
+        (true, _) => None,
+        (false, true) => Some(format!("The table \"{}\" checked first has no rows.", table.name)),
+        (false, false) => Some(format!("No row of the table \"{}\" checked first passes {:?}.", table.name, check.filter)),
+    }
 }
 
 /// The table trigger's table is one of the person's and holds the columns its filter names.

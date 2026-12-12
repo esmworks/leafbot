@@ -2234,6 +2234,17 @@
           ],
           "description": "Words the checked page must hold, without regard to case, for the run to go; none: only that it reads. When the\npage answers JSON and every line is a condition of a trigger's filter (`price<100`, `status=open`), they are\nread over its fields instead."
         },
+        "checkTable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A table of the person's read with no AI before a run at its time: unless a row of it passes the filter (any\nrow, with none), the time is skipped and no AI is spent. With `check_url` too, both must let the run go."
+        },
         "checkAgainMinutes": {
           "type": [
             "integer",
@@ -2241,7 +2252,7 @@
           ],
           "format": "uint32",
           "minimum": 0,
-          "description": "When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for\nup to an hour after the time, before the next time comes; none: the time is skipped."
+          "description": "When the page or table checked first holds a time back, it is looked at again this many minutes later (5 to\n60), for up to an hour after the time, before the next time comes; none: the time is skipped."
         },
         "reportOnly": {
           "type": "boolean",
@@ -2392,6 +2403,23 @@
       ],
       "description": "What a routine does when its time came while the server was off."
     },
+    "TableTrigger": {
+      "type": "object",
+      "properties": {
+        "table": {
+          "type": "string",
+          "description": "The table's id."
+        },
+        "filter": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "required": [
+        "table"
+      ],
+      "description": "A table row as the trigger: the filter's fields are the table's column names."
+    },
     "ResultPlace": {
       "type": "object",
       "properties": {
@@ -2427,23 +2455,6 @@
         }
       },
       "description": "A filter is one condition a line, all of which must hold: `field=value` (the same, without regard to case),\n`field!=value`, `field~=text` (holds the text) or `field` alone (is not empty). Empty means always.\nMail's fields are `from`, `to`, `subject` and `text`."
-    },
-    "TableTrigger": {
-      "type": "object",
-      "properties": {
-        "table": {
-          "type": "string",
-          "description": "The table's id."
-        },
-        "filter": {
-          "type": "string",
-          "default": ""
-        }
-      },
-      "required": [
-        "table"
-      ],
-      "description": "A table row as the trigger: the filter's fields are the table's column names."
     },
     "SlackTrigger": {
       "type": "object",

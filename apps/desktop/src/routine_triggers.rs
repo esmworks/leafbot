@@ -25,6 +25,11 @@ pub struct Draft {
     table_id: String,
     table_open: bool,
     table_filter: TextEdit,
+    /// A table read before a run at its time, whose rows must pass `check_filter` for the run to go.
+    check: bool,
+    check_id: String,
+    check_open: bool,
+    check_filter: TextEdit,
     /// The bot's tables, to choose from; none until they are read.
     pub tables: Option<Vec<BotTable>>,
     slack: bool,
@@ -63,6 +68,7 @@ impl Draft {
     pub fn of(s: &RoutineSettings) -> Draft {
         let calendar = s.calendar.clone().unwrap_or_default();
         let table = s.table.clone().unwrap_or_default();
+        let check = s.check_table.clone().unwrap_or_default();
         let wa = s.whatsapp.clone().unwrap_or_default();
         Draft {
             email: s.email.is_some(),
@@ -71,6 +77,10 @@ impl Draft {
             table_id: table.table,
             table_open: false,
             table_filter: TextEdit::new(&table.filter),
+            check: s.check_table.is_some(),
+            check_id: check.table,
+            check_open: false,
+            check_filter: TextEdit::new(&check.filter),
             tables: None,
             slack: s.slack.is_some(),
             slack_channel: TextEdit::new(s.slack.as_ref().map_or("", |c| c.channel.as_str())),
@@ -95,6 +105,11 @@ impl Draft {
         }
     }
 
+    /// Whether a table is checked before a run.
+    pub fn checks(&self) -> bool {
+        self.check
+    }
+
     /// Writes the triggers into `out`, or says why they cannot be.
     pub fn apply(&self, out: &mut RoutineSettings) -> Result<(), String> {
         let filter = |e: &TextEdit| e.text.trim().to_owned();
@@ -105,6 +120,13 @@ impl Draft {
                 return Err(t!("routine_triggers_table_pick_first").into());
             }
             out.table = Some(TableTrigger { table: self.table_id.clone(), filter: filter(&self.table_filter) });
+        }
+        out.check_table = None;
+        if self.check {
+            if self.check_id.is_empty() {
+                return Err(t!("routine_triggers_table_pick_first").into());
+            }
+            out.check_table = Some(TableTrigger { table: self.check_id.clone(), filter: filter(&self.check_filter) });
         }
         out.slack = None;
         if self.slack {
@@ -370,32 +392,70 @@ fn whatsapp_choice(d: &Draft, p: &Pal, popups: &mut Vec<El>) -> El {
 
 /// The table to watch, from the bot's tables; one that is no longer among them is shown by its id.
 fn table_choice(d: &Draft, p: &Pal, popups: &mut Vec<El>) -> El {
+    table_select(d, p, popups, "trg-table", &d.table_id, d.table_open, |d| &mut d.table_open, |d, id| d.table_id = id)
+}
+
+/// A choice of one of the bot's tables, for the trigger or the check before a run: `open` names the draft's flag for
+/// the open menu, `pick` keeps the chosen id.
+#[allow(clippy::too_many_arguments)]
+fn table_select(d: &Draft, p: &Pal, popups: &mut Vec<El>, key: &str, id: &str, open: bool, flag: fn(&mut Draft) -> &mut bool, pick: fn(&mut Draft, String)) -> El {
     let tables = d.tables.as_deref().unwrap_or_default();
-    if d.tables.is_some() && tables.is_empty() && d.table_id.is_empty() {
-        return card("trg-table-none", p).child(card_head(p, t!("routine_triggers_table_label"), t!("routine_triggers_table_none")));
+    if d.tables.is_some() && tables.is_empty() && id.is_empty() {
+        return card(&format!("{key}-none"), p).child(card_head(p, t!("routine_triggers_table_label"), t!("routine_triggers_table_none")));
     }
     let mut names: Vec<String> = tables.iter().map(|t| t.name.clone()).collect();
-    let current = tables.iter().find(|t| t.id == d.table_id).map_or_else(|| d.table_id.clone(), |t| t.name.clone());
-    if !d.table_id.is_empty() && !names.contains(&current) {
+    let current = tables.iter().find(|t| t.id == id).map_or_else(|| id.to_owned(), |t| t.name.clone());
+    if !id.is_empty() && !names.contains(&current) {
         names.push(current.clone());
     }
-    let select = Select::new("trg-table-select", &names)
+    let select = Select::new(format!("{key}-select"), &names)
         .label(t!("routine_triggers_table_label"))
         .current(Some(&current).filter(|c| !c.is_empty()).map(String::as_str))
         .appearance(SelectAppearance::Field)
         .width(320.0)
         .menu_width(320.0)
-        .open(d.table_open)
-        .on_toggle(|s: &mut Host| s.routine_page.set.triggers.table_open = !s.routine_page.set.triggers.table_open)
-        .on_close(|s: &mut Host| s.routine_page.set.triggers.table_open = false)
-        .on_choose(|s: &mut Host, chosen: &str, _: &mut rune::Tx| {
+        .open(open)
+        .on_toggle(move |s: &mut Host| {
+            let f = flag(&mut s.routine_page.set.triggers);
+            *f = !*f;
+        })
+        .on_close(move |s: &mut Host| *flag(&mut s.routine_page.set.triggers) = false)
+        .on_choose(move |s: &mut Host, chosen: &str, _: &mut rune::Tx| {
             let d = &mut s.routine_page.set.triggers;
             if let Some(t) = d.tables.as_deref().unwrap_or_default().iter().find(|t| t.name == chosen) {
-                d.table_id = t.id.clone();
+                let id = t.id.clone();
+                pick(d, id);
             }
-            d.table_open = false;
+            *flag(d) = false;
         });
-    labelled(p, "trg-table-field", t!("routine_triggers_table_label"), None).child(select.build(ui::kit(p), popups))
+    labelled(p, &format!("{key}-field"), t!("routine_triggers_table_label"), None).child(select.build(ui::kit(p), popups))
+}
+
+/// The table a run at its time is checked against first, with no AI: a switch, the table and the filter its rows
+/// must pass.
+pub(crate) fn check_table(d: &Draft, p: &Pal, popups: &mut Vec<El>) -> El {
+    let mut out = col().key("check-table").w_full().gap(12.0);
+    out = out.child(switch_card(p, "set-check-table", t!("routine_check_table"), t!("routine_check_table_hint"), d.check, |d: &mut Settings| {
+        d.triggers.check = !d.triggers.check
+    }));
+    if d.check {
+        out = out.child(table_select(d, p, popups, "check-table", &d.check_id, d.check_open, |d| &mut d.check_open, |d, id| d.check_id = id));
+        out = out.child(filter_field(
+            p,
+            "check-table-filter",
+            t!("routine_check_table_filter"),
+            t!("routine_check_table_filter_hint"),
+            t!("routine_triggers_table_filter_example"),
+            &d.check_filter,
+            |s| &mut s.routine_page.set.triggers.check_filter,
+        ));
+    }
+    out
+}
+
+/// Whether a table is checked before a run, so the choice of a second look shows.
+pub(crate) fn checks_table(d: &Draft) -> bool {
+    d.checks()
 }
 
 fn calendar_timing(d: &Draft, p: &Pal, popups: &mut Vec<El>) -> El {

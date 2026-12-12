@@ -166,7 +166,7 @@ pub async fn call(app: &App, caller: &Caller, name: &str, args: &Value) -> anyho
             };
             let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
             let question = Text::with(Key::VaultLoginSave, [("bot", bot_name(app, caller).await), ("username", username.clone()), ("site", site.clone())]).render(locale);
-            match cards::confirm(app, caller, &question, "", Key::VaultAllow.into(), Key::VaultDeny.into()).await? {
+            match cards::confirm_always(app, caller, &question, "", Key::VaultAllow.into(), Key::VaultDeny.into()).await? {
                 Confirmed::Yes => {}
                 Confirmed::Wrote(_) | Confirmed::No => return Ok("The person did not allow it; the password was not kept.".into()),
                 Confirmed::Expired => return Ok("Nobody answered; the password was not kept.".into()),

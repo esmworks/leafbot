@@ -33,3 +33,27 @@ pub(crate) fn reveal(path: &Path) -> io::Result<()> {
         open(path.parent().unwrap_or(path))
     }
 }
+
+/// Whether a link the person clicked in a message may be handed to the system: a web or mail address. A message's
+/// link can name any program by its scheme, or a file on this computer, and a bot's reply is not trusted to open them.
+pub(crate) fn may_open_link(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once(':') else { return false };
+    let web = scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
+    let ok = if web { rest.starts_with("//") && rest.len() > 2 } else { scheme.eq_ignore_ascii_case("mailto") && !rest.is_empty() };
+    ok && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::may_open_link;
+
+    #[test]
+    fn only_web_and_mail_addresses_are_handed_to_the_system() {
+        for url in ["https://example.com/a?b=c", "http://example.com", "HTTPS://Example.com", "mailto:someone@example.com"] {
+            assert!(may_open_link(url), "{url}");
+        }
+        for url in ["file:///etc/passwd", "javascript:alert(1)", "vscode://file/x", "ssh://host", "/Applications/Calculator.app", "https:", "https://", "mailto:", "https://a.com/\nb", "-https://a.com", ""] {
+            assert!(!may_open_link(url), "{url:?}");
+        }
+    }
+}

@@ -1476,8 +1476,11 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// page answers JSON and every line is a condition of a trigger's filter (`price<100`, `status=open`), they are
     /// read over its fields instead.
     public var checkHolds: String?
-    /// When the page checked first holds a time back, it is looked at again this many minutes later (5 to 60), for
-    /// up to an hour after the time, before the next time comes; none: the time is skipped.
+    /// A table of the person's read with no AI before a run at its time: unless a row of it passes the filter (any
+    /// row, with none), the time is skipped and no AI is spent. With `check_url` too, both must let the run go.
+    public var checkTable: TableTrigger?
+    /// When the page or table checked first holds a time back, it is looked at again this many minutes later (5 to
+    /// 60), for up to an hour after the time, before the next time comes; none: the time is skipped.
     public var checkAgainMinutes: UInt32?
     /// Its runs only look and report: every step of its bot that would change something is refused.
     public var reportOnly: Bool?
@@ -1510,7 +1513,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, teams: TeamsTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkTable: TableTrigger? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, teams: TeamsTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1520,6 +1523,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.watchUrl = watchUrl
         self.checkUrl = checkUrl
         self.checkHolds = checkHolds
+        self.checkTable = checkTable
         self.checkAgainMinutes = checkAgainMinutes
         self.reportOnly = reportOnly
         self.skipAtLimit = skipAtLimit
@@ -1573,6 +1577,18 @@ public enum Missed: Codable, Sendable, Equatable {
     }
 }
 
+/// A table row as the trigger: the filter's fields are the table's column names.
+public struct TableTrigger: Codable, Sendable, Equatable {
+    /// The table's id.
+    public var table: String
+    public var filter: String?
+
+    public init(table: String, filter: String? = nil) {
+        self.table = table
+        self.filter = filter
+    }
+}
+
 /// A channel of a chat app a routine's answers go to.
 public struct ResultPlace: Codable, Sendable, Equatable {
     /// `slack`, `discord` or `teams`.
@@ -1620,18 +1636,6 @@ public struct EmailTrigger: Codable, Sendable, Equatable {
     public var filter: String?
 
     public init(filter: String? = nil) {
-        self.filter = filter
-    }
-}
-
-/// A table row as the trigger: the filter's fields are the table's column names.
-public struct TableTrigger: Codable, Sendable, Equatable {
-    /// The table's id.
-    public var table: String
-    public var filter: String?
-
-    public init(table: String, filter: String? = nil) {
-        self.table = table
         self.filter = filter
     }
 }
