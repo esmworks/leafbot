@@ -150,19 +150,7 @@ fn always() -> Vec<Tool> {
             "required": ["bot", "message"]
         }),
     },
-    Tool {
-        name: "bot_chats_read",
-        description: "Read the latest messages of another bot's chats with the person you work for. Only for a \
-                      manager bot.",
-        input_schema: json!({
-            "type": "object",
-            "properties": {
-                "bot": { "type": "string", "description": "The bot's name or id, from bots_list." },
-                "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "At most this many (20)." }
-            },
-            "required": ["bot"]
-        }),
-    },
+    crate::bot_chats::tool(),
     Tool {
         name: "meetings_search",
         description: "Search the meetings the person gave you the transcripts of: their titles, minutes and what was \
@@ -817,16 +805,7 @@ async fn bot_chats_read(app: &App, caller: &Caller, args: &Value) -> anyhow::Res
         bail!("Only a manager bot reads other bots' chats; the person can make this bot one.");
     }
     let bot = other_bot(app, caller, args["bot"].as_str().context("bot is needed")?).await?;
-    let limit = args["limit"].as_i64().unwrap_or(20).clamp(1, 50);
-    let messages = app.hub.recent_messages(&caller.person, &bot.id, limit).await?;
-    if messages.is_empty() {
-        return Ok(format!("{} has no messages yet.", bot.name));
-    }
-    let lines: Vec<String> = messages
-        .into_iter()
-        .map(|(title, who, text, at)| format!("[{title} · {who} · {}]\n{}", iso(at), text.chars().take(500).collect::<String>()))
-        .collect();
-    Ok(lines.join("\n\n"))
+    crate::bot_chats::read(app, &caller.person, &bot, args).await
 }
 
 async fn meetings_search(app: &App, caller: &Caller, args: &Value) -> anyhow::Result<String> {

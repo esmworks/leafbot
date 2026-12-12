@@ -1,0 +1,196 @@
+//! `bot_chats_read`: a manager bot reading another bot's chats with the person.
+//!
+//! Every answer stays in the reading bot's context for the rest of its session and is paid for on each later call,
+//! so one answer is kept within [`BUDGET`] characters. Nothing is lost by that: what an answer leaves out can be
+//! reached again. Each message carries its id; `before` with the oldest one shown reads further back, `chat` keeps to
+//! one chat, and `message` with `offset` reads a long message to its end, a part at a time.
+
+use crate::App;
+use crate::mcp::Tool;
+use crate::tools::iso;
+use anyhow::{Context, bail};
+use serde_json::{Value, json};
+
+/// The most characters one answer gives.
+const BUDGET: usize = 8_000;
+/// The most characters of a message shown in a list; `message` reads the rest.
+const EXCERPT: usize = 500;
+/// The most characters of one message given at once by `message`; `offset` reads on.
+const PART: usize = 6_000;
+/// Messages listed when the call names no limit; the budget may give fewer.
+const DEFAULT_LIMIT: i64 = 20;
+
+pub const NAME: &str = "bot_chats_read";
+
+pub fn tool() -> Tool {
+    Tool {
+        name: NAME,
+        description: "Read another bot's chats with the person you work for, newest last. Only for a manager bot. \
+                      An answer is kept short: each message shows its first 500 characters and its message id. To \
+                      read further back, call again with before set to the oldest message id shown; chat keeps to one \
+                      chat; message with offset reads one message to its end.",
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "bot": { "type": "string", "description": "The bot's name or id, from bots_list." },
+                "chat": { "type": "string", "description": "Only this chat, by the id shown with its title." },
+                "before": { "type": "string", "description": "Only messages older than this message id." },
+                "message": { "type": "string", "description": "Read this one message whole, a part at a time." },
+                "offset": { "type": "integer", "minimum": 0, "description": "With message: the character to read on from (0)." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "At most this many messages (20)." }
+            },
+            "required": ["bot"]
+        }),
+    }
+}
+
+/// One message of the bot's chats.
+struct Row {
+    id: String,
+    chat: String,
+    title: String,
+    who: String,
+    text: String,
+    at: i64,
+}
+
+type Columns = (String, String, String, Option<String>, String, i64);
+
+fn row((id, chat, title, who, text, at): Columns) -> Row {
+    Row { id, chat, title, who: who.unwrap_or_else(|| "?".into()), text, at }
+}
+
+const SELECT: &str = "SELECT m.id, c.id, c.title, COALESCE(p.name, b.name), m.text, m.created_at
+     FROM messages m JOIN chats c ON c.id = m.chat
+     LEFT JOIN people p ON m.author_kind = 'person' AND p.id = m.author_id
+     LEFT JOIN bots b ON m.author_kind = 'bot' AND b.id = m.author_id
+     WHERE c.owner = ? AND c.bot = ?";
+
+/// Reads `bot`'s chats with `owner` as `args` asks; the caller has checked that it may.
+pub async fn read(app: &App, owner: &str, bot: &protocol::Bot, args: &Value) -> anyhow::Result<String> {
+    let text = |key: &str| args[key].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let offset = match &args["offset"] {
+        Value::Null => None,
+        v => Some(usize::try_from(v.as_u64().context("offset is a whole number from 0")?)?),
+    };
+    if let Some(id) = text("message") {
+        if text("before").is_some() || text("chat").is_some() {
+            bail!("message reads one message; before and chat are for lists.");
+        }
+        return read_message(app, owner, bot, id, offset.unwrap_or(0)).await;
+    }
+    if offset.is_some() {
+        bail!("offset goes with message.");
+    }
+    let limit = args["limit"].as_i64().unwrap_or(DEFAULT_LIMIT).clamp(1, 50);
+    list(app, owner, bot, text("chat"), text("before"), limit).await
+}
+
+async fn list(app: &App, owner: &str, bot: &protocol::Bot, chat: Option<&str>, before: Option<&str>, limit: i64) -> anyhow::Result<String> {
+    if let Some(chat) = chat {
+        let known: Option<String> = sqlx::query_scalar("SELECT id FROM chats WHERE id = ? AND owner = ? AND bot = ?")
+            .bind(chat)
+            .bind(owner)
+            .bind(&bot.id)
+            .fetch_optional(&app.hub.read)
+            .await?;
+        if known.is_none() {
+            bail!("{} has no chat {chat}.", bot.name);
+        }
+    }
+    let after = match before {
+        Some(id) => Some(find(app, owner, bot, id).await?),
+        None => None,
+    };
+    let sql = format!(
+        "{SELECT} AND m.text <> '' AND (? IS NULL OR c.id = ?)
+         AND (? IS NULL OR m.created_at < ? OR (m.created_at = ? AND m.id < ?))
+         ORDER BY m.created_at DESC, m.id DESC LIMIT ?"
+    );
+    let (at, id) = after.as_ref().map(|r| (Some(r.at), Some(r.id.as_str()))).unwrap_or((None, None));
+    let rows: Vec<Columns> = sqlx::query_as(&sql)
+        .bind(owner)
+        .bind(&bot.id)
+        .bind(chat)
+        .bind(chat)
+        .bind(at)
+        .bind(at)
+        .bind(at)
+        .bind(id)
+        // One more than shown, to know whether older ones are left.
+        .bind(limit + 1)
+        .fetch_all(&app.hub.read)
+        .await?;
+    let mut newest_first: Vec<Row> = rows.into_iter().map(row).collect();
+    if newest_first.is_empty() {
+        return Ok(match (before, chat) {
+            (Some(_), _) => "No older messages.".into(),
+            (None, Some(_)) => "That chat has no messages yet.".into(),
+            (None, None) => format!("{} has no messages yet.", bot.name),
+        });
+    }
+    let mut older = i64::try_from(newest_first.len()).unwrap_or(i64::MAX) > limit;
+    newest_first.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    loop {
+        let shown = render(&newest_first);
+        if shown.chars().count() <= BUDGET || newest_first.len() == 1 {
+            return Ok(match (older, newest_first.last()) {
+                (true, Some(oldest)) => format!("{shown}\n\nOlder messages: before \"{}\".", oldest.id),
+                _ => shown,
+            });
+        }
+        newest_first.pop();
+        older = true;
+    }
+}
+
+/// The messages oldest first, under a line naming each chat where it starts.
+fn render(newest_first: &[Row]) -> String {
+    let mut out = String::new();
+    let mut chat = None;
+    for r in newest_first.iter().rev() {
+        if chat != Some(&r.chat) {
+            if !out.is_empty() {
+                out.push_str("\n\n");
+            }
+            out.push_str(&format!("Chat \"{}\" ({})", r.title, r.chat));
+            chat = Some(&r.chat);
+        }
+        let total = r.text.chars().count();
+        let shown: String = r.text.chars().take(EXCERPT).collect();
+        out.push_str(&format!("\n\n[{} · {} · {}]\n{shown}", r.who, iso(r.at), r.id));
+        if total > EXCERPT {
+            out.push_str(&format!("\n… {EXCERPT} of {total} characters; message \"{}\" with offset {EXCERPT} reads on.", r.id));
+        }
+    }
+    out
+}
+
+async fn find(app: &App, owner: &str, bot: &protocol::Bot, id: &str) -> anyhow::Result<Row> {
+    let found: Option<Columns> = sqlx::query_as(&format!("{SELECT} AND m.id = ?"))
+        .bind(owner)
+        .bind(&bot.id)
+        .bind(id)
+        .fetch_optional(&app.hub.read)
+        .await?;
+    found.map(row).with_context(|| format!("{} has no message {id}; use a message id shown by this tool.", bot.name))
+}
+
+async fn read_message(app: &App, owner: &str, bot: &protocol::Bot, id: &str, offset: usize) -> anyhow::Result<String> {
+    let r = find(app, owner, bot, id).await?;
+    let total = r.text.chars().count();
+    if offset > total {
+        bail!("The message has {total} characters; offset is past its end.");
+    }
+    let part: String = r.text.chars().skip(offset).take(PART).collect();
+    let end = offset + part.chars().count();
+    let mut out = format!("Chat \"{}\" ({})\n\n[{} · {} · {}]\n{part}", r.title, r.chat, r.who, iso(r.at), r.id);
+    if offset > 0 || end < total {
+        out.push_str(&format!("\n… characters {offset}–{end} of {total}"));
+        if end < total {
+            out.push_str(&format!("; offset {end} reads on"));
+        }
+        out.push('.');
+    }
+    Ok(out)
+}

@@ -9,6 +9,7 @@ pub mod approvals;
 pub mod background_work;
 pub mod backup;
 pub mod bot_actions;
+mod bot_chats;
 pub mod bot_mail;
 pub mod second_yes;
 pub mod turn_files;
