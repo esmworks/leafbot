@@ -18,6 +18,8 @@ public struct StoreSnapshot: Codable, Sendable {
     public var tasks: [BoardTask]
     public var cards: [Card]
     public var messages: [String: [ChatMessage]]
+    /// What was written and not sent, by chat; absent in a snapshot from before drafts were kept.
+    public var drafts: [String: String]?
 }
 
 extension ChatStore {
@@ -26,7 +28,7 @@ extension ChatStore {
         guard let lastRev, caughtUp else { return nil }
         return StoreSnapshot(version: StoreSnapshot.version, lastRev: lastRev, me: me, people: people, bots: bots,
                              groups: groups, chats: chats, routines: routines, places: Array(places.values),
-                             tasks: tasks, cards: Array(cards.values), messages: savedMessages)
+                             tasks: tasks, cards: Array(cards.values), messages: savedMessages, drafts: keptDrafts)
     }
 }
 

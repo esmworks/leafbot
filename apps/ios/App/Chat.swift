@@ -30,6 +30,7 @@ struct ChatView: View {
     var switchesBot: () -> Bool = { false }
     /// A chat between two bots was pushed on top of the one it was opened from; "Close chat" goes back.
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var draft = ""
     /// The message the next one answers.
     @State private var replying: ChatMessage?
@@ -216,6 +217,11 @@ struct ChatView: View {
                 draft = now.map(store.takeDraft) ?? ""
             }
             .onAppear { if draft.isEmpty, let chat = store.chat { draft = store.takeDraft(of: chat) } }
+            // The open chat's draft goes into the store as the app leaves the screen, which then keeps it on the phone
+            // (`MainView.keep`); a secret being typed for a card never does.
+            .onChange(of: scenePhase) {
+                if scenePhase != .active, secretQuestion == nil, let chat = store.chat { store.keepDraft(draft, in: chat) }
+            }
             .onDisappear {
                 if let chat = store.chat { store.keepDraft(draft, in: chat) }
                 // A note left half recorded is thrown away, and the microphone let go.

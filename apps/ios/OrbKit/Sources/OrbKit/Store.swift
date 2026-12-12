@@ -42,8 +42,8 @@ public final class ChatStore {
     public private(set) var tasks: [BoardTask] = []
     /// A message a search found, for the chat to bring into view once it opens; the chat clears it.
     public var jumpTo: String?
-    /// What was written and not sent in each chat left, by chat id, while the app runs: it comes back when the chat
-    /// is opened again.
+    /// What was written and not sent in each chat left, by chat id: it comes back when the chat is opened again, and
+    /// is kept on the phone with the rest (`StoreSnapshot`), so an app ended meanwhile loses none of it.
     private var drafts: [String: String] = [:]
     /// Where the person keeps each bot, by bot id: pinned among the large faces at the top or not, and its order.
     /// A bot not named here is unpinned and comes after the placed ones.
@@ -117,6 +117,9 @@ public final class ChatStore {
         chats.filter { $0.bot == bot && $0.meeting == nil && $0.threadOf == nil && $0.group == nil && $0.fromBot == nil }.reversed()
     }
 
+    /// What was written and not sent, by chat, to keep on this phone.
+    var keptDrafts: [String: String] { drafts }
+
     /// Every chat's saved messages, to keep on this phone.
     var savedMessages: [String: [ChatMessage]] { saved }
 
@@ -133,6 +136,9 @@ public final class ChatStore {
         }
         lastRev = s.lastRev
         caughtUp = true
+        for (chat, text) in s.drafts ?? [:] where drafts[chat] == nil {
+            drafts[chat] = text
+        }
     }
 
     public func setTasks(_ list: [BoardTask]) {

@@ -94,6 +94,22 @@ struct CacheTests {
         #expect(again.messages.map(\.id) == ["m2"])
     }
 
+    @Test func whatWasWrittenAndNotSentComesBackAfterTheAppIsEnded() throws {
+        let store = ChatStore()
+        store.apply(.hello(ServerMsgHello(rev: 1, minApp: "0", serverVersion: "1")))
+        store.apply(.message(ServerMsgMessage(rev: 1, message: message("m1", chat: "c1", at: 10))))
+        store.keepDraft("half a thought", in: "c1")
+        let data = try JSONEncoder().encode(try #require(store.snapshot(me: nil, people: [])))
+        let again = ChatStore()
+        again.restore(try JSONDecoder().decode(StoreSnapshot.self, from: data))
+        #expect(again.takeDraft(of: "c1") == "half a thought")
+        // A snapshot kept before drafts were reads as having none.
+        var old = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        old.removeValue(forKey: "drafts")
+        let older = try JSONDecoder().decode(StoreSnapshot.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(older.drafts == nil)
+    }
+
     @Test func aServerWhoseHistoryEndsBeforeTheKeptRevStartsOver() throws {
         let store = ChatStore()
         store.apply(.hello(ServerMsgHello(rev: 50, minApp: "0", serverVersion: "1")))

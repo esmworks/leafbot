@@ -17,6 +17,8 @@ start.
 - On the iPhone, the words of a message that could not be sent come back to be sent again even when something was
   written since or the person moved to another chat: into the field, or into that chat's draft. Its files come back
   while the chat is open. A secret answer that could not be sent comes back too. They were lost.
+- The iPhone app keeps what was written and not sent in each chat when it is ended, not only while it runs; a secret
+  being typed for a card is never kept.
 
 ## 0.24.0 — 2026-12-12
 
