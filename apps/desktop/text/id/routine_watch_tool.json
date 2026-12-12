@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "Hanya saat aplikasi terhubung memberi sesuatu yang baru (opsional)",
+  "routine_watch_tool_hint": "Di setiap waktunya, alat dari koneksi Anda dipanggil tanpa AI; rutinitas hanya berjalan jika jawabannya berubah, dan diberi jawaban baru.",
+  "routine_watch_tool_empty": "Tidak ada koneksi bot ini yang punya alat yang hanya membaca.",
+  "routine_watch_tool_none": "Tidak ada",
+  "routine_watch_tool_args": "Dipanggil dengan apa",
+  "routine_watch_tool_args_hint": "Opsional, sebagai JSON, seperti {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_args_format": "Isi pemanggilan alat harus berupa objek JSON, seperti {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_or_page": "Rutinitas memantau halaman atau alat koneksi, bukan keduanya."
+}

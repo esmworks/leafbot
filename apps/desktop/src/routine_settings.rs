@@ -50,6 +50,8 @@ pub struct Draft {
     pub apart: bool,
     pub model: TextEdit,
     pub watch: TextEdit,
+    /// The connection tool watched instead of a page.
+    pub watch_tool: crate::routine_watch_tool::Draft,
     /// The page read first, with no AI, and the words it must hold.
     pub check: TextEdit,
     pub check_holds: TextEdit,
@@ -85,6 +87,7 @@ impl Draft {
             apart: s.run_in == RunPlace::Own,
             model: TextEdit::new(s.model.as_deref().unwrap_or("")),
             watch: TextEdit::new(s.watch_url.as_deref().unwrap_or("")),
+            watch_tool: crate::routine_watch_tool::Draft::of(s),
             check: TextEdit::new(s.check_url.as_deref().unwrap_or("")),
             check_holds: TextEdit::new(s.check_holds.as_deref().unwrap_or("")),
             check_again: s.check_again_minutes,
@@ -126,6 +129,10 @@ impl Draft {
         if watch_url.as_deref().is_some_and(|u| !(u.starts_with("https://") || u.starts_with("http://")) || u.contains(char::is_whitespace)) {
             return Err(t!("routine_steps_watch_format").into());
         }
+        let watch_tool = self.watch_tool.setting()?;
+        if watch_url.is_some() && watch_tool.is_some() {
+            return Err(t!("routine_watch_tool_or_page").into());
+        }
         let check_url = Some(self.check.text.trim().to_owned()).filter(|u| !u.is_empty());
         if check_url.as_deref().is_some_and(|u| !(u.starts_with("https://") || u.starts_with("http://")) || u.contains(char::is_whitespace)) {
             return Err(t!("routine_steps_check_format").into());
@@ -145,6 +152,7 @@ impl Draft {
             on_startup: self.on_startup,
             model,
             watch_url,
+            watch_tool,
             check_again_minutes: self.check_again.filter(|_| checks),
             check_file,
             check_arrived,
@@ -445,6 +453,7 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
         labelled(p, "set-watch", t!("routine_steps_watch"), Some(t!("routine_steps_watch_hint")))
             .child(input(p, "set-watch", t!("routine_steps_watch"), "https://", &d.watch, false, |s| &mut s.routine_page.set.watch)),
     );
+    out = out.child(crate::routine_watch_tool::field(&d.watch_tool, p, popups));
     out = out.child(
         labelled(p, "set-check", t!("routine_steps_check"), Some(t!("routine_steps_check_hint")))
             .child(input(p, "set-check", t!("routine_steps_check"), "https://", &d.check, false, |s| &mut s.routine_page.set.check)),
@@ -757,6 +766,7 @@ mod tests {
             on_startup: false,
             model: Some("gpt-5".into()),
             watch_url: Some("https://example.com/fiyat".into()),
+            watch_tool: None,
             check_url: Some("https://example.com/stok".into()),
             check_holds: Some("var".into()),
             check_table: Some(protocol::TableTrigger { table: "t2".into(), filter: "Adet<5".into() }),

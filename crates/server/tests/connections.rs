@@ -35,6 +35,8 @@ struct Fake {
     draft_message: String,
     drafts_sent: Vec<Value>,
     api_seen: Vec<(String, Option<String>)>,
+    /// Put after every answer, so a test can change what a tool gives.
+    extra: String,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -73,7 +75,8 @@ async fn mcp(State(f): State<Shared>, headers: HeaderMap, body: String) -> Respo
         }
         "tools/call" => {
             f.lock().unwrap().calls.push(msg["params"].clone());
-            let text = format!("{} via {team} with {auth}", msg["params"]["arguments"]["text"].as_str().unwrap_or(""));
+            let extra = f.lock().unwrap().extra.clone();
+            let text = format!("{} via {team} with {auth}{extra}", msg["params"]["arguments"]["text"].as_str().unwrap_or(""));
             // A progress notice first, then the answer, as a stream.
             let note = json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progress": 1 } });
             let answer = json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": text }] } });
@@ -699,5 +702,51 @@ async fn mail_goes_without_a_card_only_to_the_recipients_the_person_listed() {
     let got = call_tool(&s, &alone, "/mcp/c/gmail", "send_draft", json!({ "draftId": "d1" })).await.unwrap();
     assert_eq!(got["status"], "not sent", "{got}");
     assert_eq!(f.lock().unwrap().drafts_sent.len(), 1);
+    s.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_routine_runs_at_its_time_only_when_a_connection_tool_gives_something_new() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let (f, base) = fake().await;
+    f.lock().unwrap().valid = vec!["tok-123456".into()];
+    let body = json!({ "url": format!("{base}/mcp"), "name": "Team Tools", "auth": "token", "token": "tok-123456" }).to_string();
+    assert_eq!(s.http("POST", "/api/connections", Some(&body), &[]).await.0, 200);
+    let chat = s.chat().await;
+    let bot = s.app.hub.chat(&chat).await.unwrap().unwrap().bot.id;
+    let path = format!("/api/bots/{bot}/routines");
+    let routine = |tool: &str| {
+        json!({ "name": "Yeni", "prompt": "Yeni gelenlere bak.", "schedule": { "type": "daily", "time": "09:00" }, "timezone": "UTC",
+                "settings": { "watchTool": { "connection": "team_tools", "tool": tool, "arguments": r#"{"text":"q"}"# } } })
+        .to_string()
+    };
+    // A tool that may write, one whose name does not say it reads, and one that is not there are refused.
+    for tool in ["send_message", "echo", "nope"] {
+        let (status, body) = s.http("POST", &path, Some(&routine(tool)), &[]).await;
+        assert!(status == 400 && body.contains("only reads"), "{tool}: {status} {body}");
+    }
+    let (status, body) = s.http("POST", &path, Some(&routine("search_threads")), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    let r: protocol::Routine = serde_json::from_str(&body).unwrap();
+
+    let look = async |ago: i64| {
+        use sqlx::Connection;
+        let now = server::now_ms();
+        let mut conn = sqlx::SqliteConnection::connect(&format!("sqlite://{}", dir.path().join("openrustbot.sqlite").display())).await.unwrap();
+        sqlx::query("UPDATE routines SET next_run_at = ? WHERE id = ?").bind(now - ago).bind(&r.id).execute(&mut conn).await.unwrap();
+        server::routines::tick(&s.app, now).await.unwrap();
+        let (_, body) = s.http("GET", &format!("/api/routines/{}/runs", r.id), None, &[]).await;
+        serde_json::from_str::<protocol::RoutineRuns>(&body).unwrap().runs.into_iter().next().unwrap()
+    };
+    let first = look(4000).await;
+    assert!(first.reason.as_deref().unwrap_or("").contains("connection was read for the first time"), "{first:?}");
+    let same = look(3000).await;
+    assert!(same.reason.as_deref().unwrap_or("").contains("connection did not change"), "{same:?}");
+    f.lock().unwrap().extra = " and a new order".into();
+    let changed = look(2000).await;
+    assert_ne!(changed.status, protocol::RunStatus::Skipped, "{changed:?}");
+    let calls = f.lock().unwrap().calls.clone();
+    assert!(calls.len() >= 3 && calls.iter().all(|c| c["name"] == "search_threads" && c["arguments"]["text"] == "q"), "{calls:?}");
     s.shutdown().await;
 }

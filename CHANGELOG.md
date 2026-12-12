@@ -28,6 +28,8 @@ start.
   to make them a routine, and, to the server's managers, who joined this week.
 - A routine can check one of the person's tables before it runs at its time: unless a row passes its filter, the
   time is skipped and no AI is spent.
+- A routine can watch a connected app: at its time a tool of the connection that only reads is called with no AI,
+  and the routine runs only when the answer changed, with the new answer in hand.
 - A routine can wait at its time for a file in its bot's folder, or for mail or a WhatsApp message that came since
   its last run; without them the time is skipped and no AI is spent.
 - What a meeting decided is kept in one note about the person, so every bot of theirs knows it; minutes written

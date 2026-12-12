@@ -2220,6 +2220,17 @@
           "description": "A page whose change is what a run at its time waits for: an unchanged page skips the run.",
           "default": null
         },
+        "watchTool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WatchedTool"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A tool of one of the person's connections, called with no AI at each of its times like `watch_url` is read:\na run goes only when its answer changed since the last. Only a tool that reads; not with `watch_url`."
+        },
         "checkUrl": {
           "type": [
             "string",
@@ -2416,6 +2427,27 @@
         }
       ],
       "description": "What a routine does when its time came while the server was off."
+    },
+    "WatchedTool": {
+      "type": "object",
+      "properties": {
+        "connection": {
+          "type": "string",
+          "description": "The connection's name as the bots know it (its slug)."
+        },
+        "tool": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "string",
+          "description": "What it is called with: a JSON object as text, or empty for none."
+        }
+      },
+      "required": [
+        "connection",
+        "tool"
+      ],
+      "description": "A connection's tool whose answer a routine watches (`RoutineSettings.watch_tool`)."
     },
     "TableTrigger": {
       "type": "object",
@@ -8166,6 +8198,10 @@
         "here": {
           "type": "boolean",
           "description": "Run by this server rather than by the connection's (Gmail's sending and drafts); sending asks the person\nfirst on a card."
+        },
+        "reads": {
+          "type": "boolean",
+          "description": "It only reads, as the service says or its name does: a routine may call it on its own to watch for a change."
         }
       },
       "required": [

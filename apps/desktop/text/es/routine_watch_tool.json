@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "Solo cuando una app conectada trae algo nuevo (opcional)",
+  "routine_watch_tool_hint": "En cada una de sus horas se llama sin IA a una herramienta de tu conexión; la rutina solo corre si la respuesta cambió, y recibe la nueva.",
+  "routine_watch_tool_empty": "Ninguna conexión de este bot tiene una herramienta que solo lea.",
+  "routine_watch_tool_none": "Nada",
+  "routine_watch_tool_args": "Con qué se llama",
+  "routine_watch_tool_args_hint": "Opcional, en JSON, como {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_args_format": "Con qué se llama la herramienta debe ser un objeto JSON, como {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_or_page": "Una rutina vigila una página o una herramienta de conexión, no ambas."
+}

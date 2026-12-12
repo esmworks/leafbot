@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "Only when a connected app gives something new (optional)",
+  "routine_watch_tool_hint": "At each of its times a tool of your connection is called with no AI; the routine runs only if its answer changed, and is given the new answer.",
+  "routine_watch_tool_empty": "None of this bot's connections has a tool that only reads.",
+  "routine_watch_tool_none": "Nothing",
+  "routine_watch_tool_args": "What it is called with",
+  "routine_watch_tool_args_hint": "Optional, as JSON, such as {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_args_format": "What the tool is called with must be a JSON object, such as {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_or_page": "A routine watches a page or a connection tool, not both."
+}

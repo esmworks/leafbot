@@ -2122,6 +2122,7 @@ pub fn schema() -> serde_json::Value {
     generator.subschema_for::<MeetingTasks>();
     generator.subschema_for::<Today>();
     generator.subschema_for::<RoutineIdea>();
+    generator.subschema_for::<WatchedTool>();
     generator.subschema_for::<Arrival>();
     generator.subschema_for::<UsageReport>();
     generator.subschema_for::<MessageHits>();
@@ -2460,6 +2461,18 @@ pub struct RoutineInput {
     pub value: String,
 }
 
+/// A connection's tool whose answer a routine watches (`RoutineSettings.watch_tool`).
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchedTool {
+    /// The connection's name as the bots know it (its slug).
+    pub connection: String,
+    pub tool: String,
+    /// What it is called with: a JSON object as text, or empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub arguments: String,
+}
+
 /// How a routine runs, besides what and when.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -2483,6 +2496,10 @@ pub struct RoutineSettings {
     /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
     #[serde(default)]
     pub watch_url: Option<String>,
+    /// A tool of one of the person's connections, called with no AI at each of its times like `watch_url` is read:
+    /// a run goes only when its answer changed since the last. Only a tool that reads; not with `watch_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch_tool: Option<WatchedTool>,
     /// An address read with no AI before a run at its time: when it cannot be read, or its text lacks
     /// `check_holds`, the time is skipped and no AI is spent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -4355,6 +4372,9 @@ pub struct ConnectionTool {
     /// first on a card.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub here: bool,
+    /// It only reads, as the service says or its name does: a routine may call it on its own to watch for a change.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reads: bool,
 }
 
 /// `GET /api/connections`: a person's connection to a remote MCP server. Its secrets are never sent back.

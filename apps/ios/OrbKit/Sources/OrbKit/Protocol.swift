@@ -1469,6 +1469,9 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     public var model: String?
     /// A page whose change is what a run at its time waits for: an unchanged page skips the run.
     public var watchUrl: String?
+    /// A tool of one of the person's connections, called with no AI at each of its times like `watch_url` is read:
+    /// a run goes only when its answer changed since the last. Only a tool that reads; not with `watch_url`.
+    public var watchTool: WatchedTool?
     /// An address read with no AI before a run at its time: when it cannot be read, or its text lacks
     /// `check_holds`, the time is skipped and no AI is spent.
     public var checkUrl: String?
@@ -1519,7 +1522,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
     /// It also runs when a chat one of the person's WhatsApp links reads goes quiet after new messages.
     public var whatsapp: WhatsAppTrigger?
 
-    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkTable: TableTrigger? = nil, checkFile: String? = nil, checkArrived: [String]? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, teams: TeamsTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
+    public init(endsOn: String? = nil, inputs: [RoutineInput]? = nil, missed: Missed? = nil, carryReport: Bool? = nil, onStartup: Bool? = nil, model: String? = nil, watchUrl: String? = nil, watchTool: WatchedTool? = nil, checkUrl: String? = nil, checkHolds: String? = nil, checkTable: TableTrigger? = nil, checkFile: String? = nil, checkArrived: [String]? = nil, checkAgainMinutes: UInt32? = nil, reportOnly: Bool? = nil, skipAtLimit: Bool? = nil, hookSecret: String? = nil, hookFilter: String? = nil, sendTo: ResultPlace? = nil, runIn: RunPlace? = nil, email: EmailTrigger? = nil, table: TableTrigger? = nil, slack: SlackTrigger? = nil, teams: TeamsTrigger? = nil, calendar: CalendarTrigger? = nil, whatsapp: WhatsAppTrigger? = nil) {
         self.endsOn = endsOn
         self.inputs = inputs
         self.missed = missed
@@ -1527,6 +1530,7 @@ public struct RoutineSettings: Codable, Sendable, Equatable {
         self.onStartup = onStartup
         self.model = model
         self.watchUrl = watchUrl
+        self.watchTool = watchTool
         self.checkUrl = checkUrl
         self.checkHolds = checkHolds
         self.checkTable = checkTable
@@ -1582,6 +1586,21 @@ public enum Missed: Codable, Sendable, Equatable {
         case .skip: try c.encode("skip")
         case .unknown(let s): try c.encode(s)
         }
+    }
+}
+
+/// A connection's tool whose answer a routine watches (`RoutineSettings.watch_tool`).
+public struct WatchedTool: Codable, Sendable, Equatable {
+    /// The connection's name as the bots know it (its slug).
+    public var connection: String
+    public var tool: String
+    /// What it is called with: a JSON object as text, or empty for none.
+    public var arguments: String?
+
+    public init(connection: String, tool: String, arguments: String? = nil) {
+        self.connection = connection
+        self.tool = tool
+        self.arguments = arguments
     }
 }
 
@@ -5266,13 +5285,16 @@ public struct ConnectionTool: Codable, Sendable, Equatable {
     /// Run by this server rather than by the connection's (Gmail's sending and drafts); sending asks the person
     /// first on a card.
     public var here: Bool?
+    /// It only reads, as the service says or its name does: a routine may call it on its own to watch for a change.
+    public var reads: Bool?
 
-    public init(name: String, title: String? = nil, description: String? = nil, enabled: Bool, here: Bool? = nil) {
+    public init(name: String, title: String? = nil, description: String? = nil, enabled: Bool, here: Bool? = nil, reads: Bool? = nil) {
         self.name = name
         self.title = title
         self.description = description
         self.enabled = enabled
         self.here = here
+        self.reads = reads
     }
 }
 

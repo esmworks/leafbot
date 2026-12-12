@@ -1,0 +1,10 @@
+{
+  "routine_watch_tool": "Tylko gdy połączona aplikacja da coś nowego (opcjonalnie)",
+  "routine_watch_tool_hint": "O każdej swojej porze narzędzie Twojego połączenia jest wywoływane bez AI; rutyna działa tylko, gdy odpowiedź się zmieniła, i dostaje nową.",
+  "routine_watch_tool_empty": "Żadne połączenie tego bota nie ma narzędzia tylko do odczytu.",
+  "routine_watch_tool_none": "Nic",
+  "routine_watch_tool_args": "Z czym jest wywoływane",
+  "routine_watch_tool_args_hint": "Opcjonalnie, jako JSON, np. {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_args_format": "To, z czym wywoływane jest narzędzie, musi być obiektem JSON, np. {\"query\": \"is:unread\"}.",
+  "routine_watch_tool_or_page": "Rutyna obserwuje stronę albo narzędzie połączenia, nie oba."
+}

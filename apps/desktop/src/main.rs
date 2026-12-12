@@ -47,6 +47,7 @@ mod note_history;
 mod doctor;
 mod person_rules;
 mod routine_days;
+mod routine_watch_tool;
 mod memory_flags;
 mod early_upload;
 mod selection_bar;

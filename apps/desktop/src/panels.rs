@@ -483,6 +483,7 @@ pub enum Loaded {
     BotTables(String, Vec<protocol::BotTable>),
     /// The tables of the routine's bot, for its table trigger to choose from.
     RoutineTables(String, Vec<protocol::BotTable>),
+    RoutineWatchTools(String, Vec<crate::routine_watch_tool::Choice>),
     /// The person's WhatsApp accounts, for a routine's WhatsApp trigger.
     RoutineWhatsApp(Vec<protocol::WhatsAppStatus>),
     /// A page of an open table's rows.
@@ -760,6 +761,7 @@ impl Host {
             Loaded::Reviews(bot, asked, looks) => self.reviews_loaded(bot, asked, looks),
             Loaded::BotTables(bot, list) => self.tables_loaded(bot, list),
             Loaded::RoutineTables(bot, list) => self.routine_tables_loaded(bot, list),
+            Loaded::RoutineWatchTools(bot, list) => self.routine_watch_tools_loaded(bot, list),
             Loaded::RoutineWhatsApp(links) => self.routine_whatsapp_loaded(links),
             Loaded::TableOpened(rows, query) => self.table_opened(rows, query),
             Loaded::TableFailed(rows, query, why) => {

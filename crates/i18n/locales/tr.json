@@ -386,6 +386,7 @@
   "routine_step_days": "{step}. adım bir cevap için 1 ile {max} gün arası bekler.",
   "routine_watch_url": "İzlenen sayfa bir http ya da https adresi olmalı.",
   "routine_check_url": "Koşudan önce denetlenen sayfa bir http ya da https adresi olmalı.",
+  "routine_watch_tool": "İzlenen bağlantı aracı, bu botun gördüğü, açık ve yalnızca okuyan bir araç olmalı; izlenen sayfayla birlikte olmaz.",
   "routine_check_file": "Koşudan önce denetlenen dosya, botun klasöründe bir yol olmalı; örneğin inbox/ ya da rapor.csv.",
   "routine_check_arrived": "Koşunun gelmesini beklediği şey mail ya da whatsapp olabilir.",
   "routine_trigger_filter": "Tetikleyicinin süzgeci yanlış: {why}",

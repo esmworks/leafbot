@@ -325,7 +325,14 @@ impl Row {
             tools: self
                 .tools
                 .iter()
-                .map(|t| ConnectionTool { name: t.name.clone(), title: t.title.clone(), description: t.description.clone(), enabled: t.enabled, here: t.here })
+                .map(|t| ConnectionTool {
+                    name: t.name.clone(),
+                    title: t.title.clone(),
+                    description: t.description.clone(),
+                    enabled: t.enabled,
+                    here: t.here,
+                    reads: t.only_reads(),
+                })
                 .collect(),
             all_bots: self.all_bots,
             bots: self.bots.clone(),
@@ -924,6 +931,28 @@ pub async fn for_chat(app: &App, person: &str, bot: &str) -> Vec<String> {
             tracing::warn!("cannot read the connections of a chat: {e:#}");
             Vec::new()
         }
+    }
+}
+
+/// Whether a routine of `owner` on `bot` may call `tool` of the connection `slug` on its own at each of its times, to
+/// see whether its answer changed: a tool the bot sees and that is on, and that only reads, as the service says
+/// (`readOnlyHint`) or as its name says, since it is called with no one looking.
+pub async fn watchable(app: &App, owner: &str, bot: &str, slug: &str, tool: &str) -> anyhow::Result<bool> {
+    let Some(row) = by_slug(app, owner, slug).await?.filter(|r| r.sees(bot)) else { return Ok(false) };
+    Ok(row.tools.iter().any(|t| t.name == tool && t.enabled && t.only_reads()))
+}
+
+impl StoredTool {
+    /// Whether it only reads: as the service says (`readOnlyHint`), or else as its name begins.
+    fn only_reads(&self) -> bool {
+        let hinted = self.annotations.as_ref().and_then(|a| a.get("readOnlyHint")).and_then(Value::as_bool);
+        let named = || {
+            let n = self.name.to_lowercase();
+            ["get", "list", "search", "read", "fetch", "query", "find", "describe", "show", "lookup", "count"]
+                .iter()
+                .any(|v| n == *v || n.starts_with(&format!("{v}_")) || n.starts_with(&format!("{v}-")))
+        };
+        hinted.unwrap_or_else(named)
     }
 }
 

@@ -89,6 +89,40 @@ fn file_holds_back(root: &Path, path: &str) -> Option<String> {
     empty.then(|| format!("The file checked first, {path}, is empty."))
 }
 
+/// Refuses a watched tool that the bot does not see, that is off, or that may change something.
+pub async fn check_tool(app: &App, owner: &str, bot: &str, w: &protocol::WatchedTool) -> Result<(), crate::notes::Error> {
+    match crate::connections::watchable(app, owner, bot, &w.connection, &w.tool).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(crate::notes::Error::Refused(i18n::Key::RoutineWatchTool.into())),
+        Err(e) => Err(crate::notes::Error::Other(e)),
+    }
+}
+
+/// Calls the watched tool as the routine's bot would, with no AI, and gives the text of its answer.
+pub async fn read_tool(app: &App, owner: &str, routine: &Routine, w: &protocol::WatchedTool) -> Result<String, String> {
+    // Checked again at each call: the tool may have been turned off or changed to one that writes.
+    if !crate::connections::watchable(app, owner, &routine.bot, &w.connection, &w.tool).await.map_err(|e| format!("{e:#}"))? {
+        return Err(format!("{} of the connection {} is no longer a tool this bot may call to read.", w.tool, w.connection));
+    }
+    let caller = crate::mcp::Caller { chat: routine.chat.clone(), bot: routine.bot.clone(), person: owner.to_owned() };
+    let args = serde_json::from_str(&w.arguments).unwrap_or_else(|_| serde_json::json!({}));
+    let answer = crate::connections::call(app, &caller, &w.connection, &w.tool, args).await.map_err(|e| format!("{e:#}"))?;
+    if answer.get("isError").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Err(text_of(&answer));
+    }
+    Ok(text_of(&answer))
+}
+
+/// The text of a tool's answer: its text parts, or the structured content when it has none.
+fn text_of(answer: &serde_json::Value) -> String {
+    let parts: Vec<&str> = answer.get("content").and_then(serde_json::Value::as_array).into_iter().flatten().filter_map(|c| c.get("text").and_then(serde_json::Value::as_str)).collect();
+    if parts.is_empty() {
+        answer.get("structuredContent").map_or_else(|| answer.to_string(), serde_json::Value::to_string)
+    } else {
+        parts.join("\n")
+    }
+}
+
 /// When the routine last ran, a skipped time aside; when it never did, when it was made.
 async fn last_run(app: &App, routine: &Routine) -> anyhow::Result<i64> {
     let last: Option<i64> = sqlx::query_scalar("SELECT MAX(started_at) FROM routine_runs WHERE routine = ? AND status != 'skipped'")
