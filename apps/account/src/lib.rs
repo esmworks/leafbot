@@ -35,6 +35,8 @@ pub const LINK_TTL_MS: i64 = 24 * 3_600_000;
 pub const INVITE_TTL_MS: i64 = 7 * 24 * 3_600_000;
 /// How often a session's last use is written.
 const SEEN_EVERY_MS: i64 = 5 * 60_000;
+/// A session not used for this long ends: a lost or sold device does not stay signed in for ever.
+pub const SESSION_IDLE_MS: i64 = 180 * 24 * 3_600_000;
 
 /// Unix milliseconds now; tests give their own.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -127,7 +129,15 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/host/link", post(link))
         .merge(signed_in)
         .merge(host)
+        .layer(middleware::map_response(https_only))
         .with_state(app)
+}
+
+/// Tells a browser to reach the service over HTTPS only from now on, so a sign-in code or a session token is never
+/// sent in the clear to whoever answers a plain-HTTP request first.
+async fn https_only(mut response: Response) -> Response {
+    response.headers_mut().insert(axum::http::header::STRICT_TRANSPORT_SECURITY, axum::http::HeaderValue::from_static("max-age=31536000"));
+    response
 }
 
 pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener, stop: impl Future<Output = ()> + Send + 'static) -> anyhow::Result<()> {
@@ -335,6 +345,11 @@ async fn signed_in(State(app): State<Arc<App>>, mut req: Request, next: Next) ->
         return Err(unauthorized());
     }
     let now = app.now();
+    if now - row.get::<i64, _>(1) > SESSION_IDLE_MS {
+        // Ended as a sign-out is, so the servers it reached end what they made from it too.
+        sqlx::query("UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").bind(now).bind(id).execute(&app.db).await?;
+        return Err(unauthorized());
+    }
     if now - row.get::<i64, _>(1) > SEEN_EVERY_MS {
         sqlx::query("UPDATE sessions SET last_seen_at = ? WHERE id = ?").bind(now).bind(id).execute(&app.db).await?;
     }

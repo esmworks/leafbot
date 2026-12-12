@@ -24,6 +24,8 @@ start.
 - What a failed turn says is shown without the key the bot runs on, by its value: an added Claude account's secret or
   a Codezal provider's key, which a provider may echo back. JSON web tokens, AWS access keys, Slack app tokens and
   private key blocks are hidden by their shape too, in failures, the log and approval cards.
+- An account session not used for 180 days ends, and the servers it reached end what they made from it: a lost
+  device no longer stays signed in for ever. The account service also tells browsers to reach it over HTTPS only.
 
 ## 0.22.0 — 2026-12-12
 
