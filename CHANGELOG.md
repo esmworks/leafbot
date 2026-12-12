@@ -26,6 +26,8 @@ start.
 - Settings › Routines shows the routines' days two or four weeks ahead.
 - Today shows the words the person sent one bot by hand on three days or more in the last four weeks, with a way
   to make them a routine, and, to the server's managers, who joined this week.
+- A routine can check one of the person's tables before it runs at its time: unless a row passes its filter, the
+  time is skipped and no AI is spent.
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
 - Every change to a note is kept for 90 days, by whom (the bot, the weekly review, the tidy, the person), and

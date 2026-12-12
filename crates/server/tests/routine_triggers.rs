@@ -302,3 +302,45 @@ async fn a_row_the_person_writes_starts_one_run_and_a_row_a_bot_writes_none() {
     assert_eq!(settled(&s, &r.id).await.len(), 2);
     s.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_routine_checks_a_table_with_no_ai_before_it_runs_at_its_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path()).await;
+    let chat = s.chat().await;
+    let row = s.app.hub.chat(&chat).await.unwrap().unwrap();
+    let key = s.app.mcp_keys.issue(server::mcp::Caller { chat: chat.clone(), bot: row.bot.id.clone(), person: row.owner.clone() });
+    tool(&s, &key, "table_define", json!({ "name": "Stok", "columns": [{ "name": "Ürün", "kind": "text" }, { "name": "Adet", "kind": "number" }] })).await;
+    let (_, body) = s.http("GET", &format!("/api/bots/{}/tables", row.bot.id), None, &[]).await;
+    let table = serde_json::from_str::<protocol::BotTables>(&body).unwrap().tables.remove(0);
+
+    // The table must be the person's and the filter must name its columns, as for a trigger.
+    let (status, body) = make(&s, &row.bot.id, json!({ "checkTable": { "table": "yok", "filter": "" } })).await;
+    assert!(status == 400 && body.contains("not one of yours"), "{body}");
+    let (status, body) = make(&s, &row.bot.id, json!({ "checkTable": { "table": table.id, "filter": "Renk=kırmızı" } })).await;
+    assert!(status == 400 && body.contains("renk"), "{body}");
+    let r = routine_of(&s, &row.bot.id, json!({ "checkTable": { "table": table.id, "filter": "Adet<5" } })).await;
+    assert_eq!(r.settings.check_table.as_ref().map(|t| t.filter.as_str()), Some("Adet<5"));
+
+    let look = async || {
+        let now = server::now_ms();
+        let mut conn = <sqlx::SqliteConnection as sqlx::Connection>::connect(&format!("sqlite://{}", dir.path().join("openrustbot.sqlite").display())).await.unwrap();
+        sqlx::query("UPDATE routines SET next_run_at = ? WHERE id = ?").bind(now - 1000).bind(&r.id).execute(&mut conn).await.unwrap();
+        server::routines::tick(&s.app, now).await.unwrap();
+        settled(&s, &r.id).await.into_iter().next().unwrap()
+    };
+    let add = |cells: Value| {
+        let (s, id) = (&s, table.id.clone());
+        async move {
+            let (status, body) = s.http("POST", &format!("/api/tables/{id}/rows"), Some(&json!({ "cells": cells }).to_string()), &[]).await;
+            assert_eq!(status, 200, "{body}");
+        }
+    };
+    add(json!(["Fındık", "40"])).await;
+    let held = look().await;
+    assert!(held.status == RunStatus::Skipped && held.reason.as_deref().unwrap().contains("No row of the table \"Stok\""), "{held:?}");
+    add(json!(["Bal", "2"])).await;
+    let ran = look().await;
+    assert_ne!(ran.status, RunStatus::Skipped, "{ran:?}");
+    s.shutdown().await;
+}

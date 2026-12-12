@@ -132,7 +132,7 @@ impl Draft {
             on_startup: self.on_startup,
             model,
             watch_url,
-            check_again_minutes: self.check_again.filter(|_| check_url.is_some()),
+            check_again_minutes: self.check_again.filter(|_| check_url.is_some() || self.triggers.checks()),
             check_url,
             check_holds,
             report_only: self.report_only,
@@ -439,6 +439,9 @@ pub fn fields(s: &Host, p: &Pal, interval: bool, popups: &mut Vec<El>) -> El {
             labelled(p, "set-check-holds", t!("routine_steps_check_holds"), Some(t!("routine_steps_check_holds_hint")))
                 .child(input(p, "set-check-holds", t!("routine_steps_check_holds"), "", &d.check_holds, false, |s| &mut s.routine_page.set.check_holds)),
         );
+    }
+    out = out.child(crate::routine_triggers::check_table(&d.triggers, p, popups));
+    if !d.check.text.trim().is_empty() || crate::routine_triggers::checks_table(&d.triggers) {
         out = out.child(check_again(p, d, popups));
     }
     out
@@ -730,6 +733,7 @@ mod tests {
             watch_url: Some("https://example.com/fiyat".into()),
             check_url: Some("https://example.com/stok".into()),
             check_holds: Some("var".into()),
+            check_table: Some(protocol::TableTrigger { table: "t2".into(), filter: "Adet<5".into() }),
             check_again_minutes: Some(10),
             report_only: true,
             skip_at_limit: true,

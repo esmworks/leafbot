@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "Najpierw wybierz konto WhatsApp.",
   "routine_triggers_whatsapp_wait": "Oczekiwanie (sekundy)",
   "routine_triggers_whatsapp_wait_format": "Wpisz oczekiwanie w sekundach, od 0 do 600.",
-  "routine_triggers_whatsapp_wait_hint": "Jak długo czat musi milczeć, zanim zacznie się uruchomienie, aby jedno uruchomienie dostało wszystko, co właśnie napisano. 0 uruchamia rutynę dla każdej wiadomości od razu. Najwyżej 600."
+  "routine_triggers_whatsapp_wait_hint": "Jak długo czat musi milczeć, zanim zacznie się uruchomienie, aby jedno uruchomienie dostało wszystko, co właśnie napisano. 0 uruchamia rutynę dla każdej wiadomości od razu. Najwyżej 600.",
+  "routine_check_table": "Najpierw sprawdź tabelę",
+  "routine_check_table_hint": "O swojej porze tabela jest czytana bez AI; jeśli żaden wiersz nie przejdzie filtra, ta pora jest pomijana i AI nie jest używane.",
+  "routine_check_table_filter": "Wiersze, które ją uruchamiają",
+  "routine_check_table_filter_hint": "Jeden warunek w linii, na kolumnach tabeli (Ilość<5, Status=nowy); puste: dowolny wiersz."
 }

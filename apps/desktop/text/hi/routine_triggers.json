@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "पहले WhatsApp अकाउंट चुनें।",
   "routine_triggers_whatsapp_wait": "इंतज़ार (सेकंड)",
   "routine_triggers_whatsapp_wait_format": "इंतज़ार सेकंड में लिखें, 0 से 600 तक।",
-  "routine_triggers_whatsapp_wait_hint": "रन शुरू होने से पहले चैट कितनी देर शांत रहती है, ताकि एक रन को अभी-अभी लिखा सब मिल जाए। 0 हर संदेश आते ही उसके लिए रन शुरू करता है। अधिकतम 600।"
+  "routine_triggers_whatsapp_wait_hint": "रन शुरू होने से पहले चैट कितनी देर शांत रहती है, ताकि एक रन को अभी-अभी लिखा सब मिल जाए। 0 हर संदेश आते ही उसके लिए रन शुरू करता है। अधिकतम 600।",
+  "routine_check_table": "पहले एक टेबल जाँचें",
+  "routine_check_table_hint": "अपने समय पर एक टेबल बिना AI के पढ़ी जाती है; कोई पंक्ति फ़िल्टर पास न करे तो वह समय छोड़ दिया जाता है और AI ख़र्च नहीं होता।",
+  "routine_check_table_filter": "चलाने वाली पंक्तियाँ",
+  "routine_check_table_filter_hint": "हर लाइन में एक शर्त, टेबल के कॉलम पर (Count<5, Status=new); ख़ाली: कोई भी पंक्ति।"
 }

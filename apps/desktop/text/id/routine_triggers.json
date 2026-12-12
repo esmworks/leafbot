@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "Pilih akun WhatsApp dulu.",
   "routine_triggers_whatsapp_wait": "Tunggu (detik)",
   "routine_triggers_whatsapp_wait_format": "Tulis waktu tunggu dalam detik, dari 0 sampai 600.",
-  "routine_triggers_whatsapp_wait_hint": "Berapa lama obrolan harus diam sebelum proses dimulai, sehingga satu proses mendapat semua yang baru ditulis. 0 memulai proses untuk setiap pesan begitu datang. Paling lama 600."
+  "routine_triggers_whatsapp_wait_hint": "Berapa lama obrolan harus diam sebelum proses dimulai, sehingga satu proses mendapat semua yang baru ditulis. 0 memulai proses untuk setiap pesan begitu datang. Paling lama 600.",
+  "routine_check_table": "Periksa tabel dulu",
+  "routine_check_table_hint": "Pada waktunya, tabel dibaca tanpa AI; jika tak ada baris yang lolos filter, waktu itu dilewati dan AI tidak dipakai.",
+  "routine_check_table_filter": "Baris yang menjalankannya",
+  "routine_check_table_filter_hint": "Satu syarat per baris, atas kolom tabel (Jumlah<5, Status=baru); kosong: baris apa pun."
 }

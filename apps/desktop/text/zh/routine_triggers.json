@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "请先选择 WhatsApp 账号。",
   "routine_triggers_whatsapp_wait": "等待（秒）",
   "routine_triggers_whatsapp_wait_format": "请把等待时间写成 0 到 600 的秒数。",
-  "routine_triggers_whatsapp_wait_hint": "会话安静多久后才启动运行，这样一次运行可以得到刚写下的全部内容。0 表示每条消息一到就各启动一次运行。最多 600。"
+  "routine_triggers_whatsapp_wait_hint": "会话安静多久后才启动运行，这样一次运行可以得到刚写下的全部内容。0 表示每条消息一到就各启动一次运行。最多 600。",
+  "routine_check_table": "先检查表格",
+  "routine_check_table_hint": "到时间时会不用 AI 读取一个表格；若没有行通过筛选，则跳过这次，不消耗 AI。",
+  "routine_check_table_filter": "可运行的行",
+  "routine_check_table_filter_hint": "每行一个条件，基于表格的列（数量<5，状态=新）；留空：任意行。"
 }

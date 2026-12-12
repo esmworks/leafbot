@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "Wähle zuerst das WhatsApp-Konto.",
   "routine_triggers_whatsapp_wait": "Wartezeit (Sekunden)",
   "routine_triggers_whatsapp_wait_format": "Schreibe die Wartezeit in Sekunden, von 0 bis 600.",
-  "routine_triggers_whatsapp_wait_hint": "Wie lange ein Chat ruhig bleibt, bevor ein Lauf startet, sodass ein Lauf alles erhält, was gerade geschrieben wurde. 0 startet für jede Nachricht sofort einen Lauf. Höchstens 600."
+  "routine_triggers_whatsapp_wait_hint": "Wie lange ein Chat ruhig bleibt, bevor ein Lauf startet, sodass ein Lauf alles erhält, was gerade geschrieben wurde. 0 startet für jede Nachricht sofort einen Lauf. Höchstens 600.",
+  "routine_check_table": "Zuerst eine Tabelle prüfen",
+  "routine_check_table_hint": "Zu ihrer Zeit wird eine Tabelle ohne KI gelesen; besteht keine Zeile den Filter, wird die Zeit übersprungen und keine KI verbraucht.",
+  "routine_check_table_filter": "Zeilen, die sie laufen lassen",
+  "routine_check_table_filter_hint": "Eine Bedingung pro Zeile, über die Spalten der Tabelle (Anzahl<5, Status=neu); leer: jede Zeile."
 }

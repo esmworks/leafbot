@@ -59,5 +59,9 @@
   "routine_triggers_whatsapp_pick_first": "اختر حساب WhatsApp أولًا.",
   "routine_triggers_whatsapp_wait": "الانتظار (بالثواني)",
   "routine_triggers_whatsapp_wait_format": "اكتب الانتظار بالثواني، من 0 إلى 600.",
-  "routine_triggers_whatsapp_wait_hint": "المدة التي تبقى فيها المحادثة هادئة قبل أن يبدأ التشغيل، ليحصل تشغيل واحد على كل ما كُتب للتو. يبدأ 0 تشغيلًا لكل رسالة فور وصولها. 600 على الأكثر."
+  "routine_triggers_whatsapp_wait_hint": "المدة التي تبقى فيها المحادثة هادئة قبل أن يبدأ التشغيل، ليحصل تشغيل واحد على كل ما كُتب للتو. يبدأ 0 تشغيلًا لكل رسالة فور وصولها. 600 على الأكثر.",
+  "routine_check_table": "افحص جدولًا أولًا",
+  "routine_check_table_hint": "في موعدها يُقرأ جدول بلا ذكاء اصطناعي؛ إن لم يجتز أي صف المرشح يُتخطّى الموعد ولا يُنفق ذكاء اصطناعي.",
+  "routine_check_table_filter": "الصفوف التي تشغّلها",
+  "routine_check_table_filter_hint": "شرط في كل سطر على أعمدة الجدول (الكمية<5، الحالة=جديد)؛ فارغ: أي صف."
 }
