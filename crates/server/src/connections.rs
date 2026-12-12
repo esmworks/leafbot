@@ -228,22 +228,39 @@ async fn from_row(app: &App, r: sqlx::sqlite::SqliteRow) -> anyhow::Result<Row> 
     };
     let bots: Vec<String> = sqlx::query_scalar("SELECT bot FROM connection_bots WHERE connection = ? ORDER BY bot").bind(&id).fetch_all(&app.hub.read).await?;
     let tools: String = r.get("tools");
+    let catalog: Option<String> = r.get("catalog");
+    let mut tools: Vec<StoredTool> = serde_json::from_str(&tools).unwrap_or_default();
+    if catalog.as_deref() == Some(GMAIL) && !tools.is_empty() {
+        tools = with_current_gmail(tools);
+    }
     Ok(Row {
         id,
         owner,
         slug: r.get("slug"),
         name: r.get("name"),
-        catalog: r.get("catalog"),
+        catalog,
         url: r.get("url"),
         auth: serde_json::from_value(json!(r.get::<String, _>("auth"))).unwrap_or_default(),
         secrets,
         status: serde_json::from_value(json!(r.get::<String, _>("status"))).unwrap_or_default(),
         error: r.get("error"),
-        tools: serde_json::from_str(&tools).unwrap_or_default(),
+        tools,
         all_bots: r.get::<i64, _>("all_bots") != 0,
         bots,
         created_at: r.get("created_at"),
     })
+}
+
+/// A Gmail connection's tools with the ones this server runs as this version has them, each kept on or off as the
+/// person left it: those are written into the row when its tools are read, and a server updated since would otherwise
+/// offer the old ones until the person signs in again.
+fn with_current_gmail(tools: Vec<StoredTool>) -> Vec<StoredTool> {
+    let (own, mut out): (Vec<StoredTool>, Vec<StoredTool>) = tools.into_iter().partition(|t| t.here);
+    for t in crate::gmail::tools() {
+        let enabled = own.iter().find(|o| o.name == t.name).is_none_or(|o| o.enabled);
+        out.push(StoredTool { enabled, ..t });
+    }
+    out
 }
 
 pub async fn load(app: &App, id: &str) -> anyhow::Result<Option<Row>> {
@@ -997,6 +1014,24 @@ pub async fn call(app: &App, caller: &Caller, slug: &str, name: &str, args: Valu
 #[cfg(test)]
 mod tests {
     use super::slug_base;
+
+    #[test]
+    fn a_gmail_row_kept_by_an_older_server_offers_the_tools_run_here_now_as_the_person_left_them() {
+        let tool = |name: &str, enabled: bool, here: bool| super::StoredTool {
+            name: name.into(),
+            title: None,
+            description: None,
+            input_schema: serde_json::json!({ "type": "object" }),
+            annotations: None,
+            enabled,
+            here,
+        };
+        let old = vec![tool("search_threads", true, false), tool("send_message", false, true), tool("create_draft", true, true)];
+        let now = super::with_current_gmail(old);
+        let names: Vec<(&str, bool)> = now.iter().map(|t| (t.name.as_str(), t.enabled)).collect();
+        assert_eq!(names, [("search_threads", true), ("send_message", false), ("forward_message", true), ("create_draft", true), ("send_draft", true)]);
+        assert!(now[1].input_schema["properties"].get("attachments").is_some(), "the schema is this version's");
+    }
 
     #[test]
     fn a_slug_keeps_the_base_of_turkish_letters() {

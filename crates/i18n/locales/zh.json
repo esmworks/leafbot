@@ -355,6 +355,7 @@
   "mail_draft_confirm": "{bot} 想用 {account} 发送这份草稿。",
   "mail_plain_differs": "纯文本版本，与上面不同",
   "mail_attachments": "附件",
+  "mail_forwarding": "转发：{message}",
   "task_delete_confirm": "{bot} 想删除任务 #{number}“{title}”。",
   "task_delete_detail": "它有 {comments} 条评论，会一并删除。",
   "task_delete_detail_chat": "它有 {comments} 条评论，以及它的机器人处理它时用的会话，这些都会一并删除。",

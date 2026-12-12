@@ -219,6 +219,7 @@
   "mail_draft_confirm": "{bot} bu taslağı {account} hesabından göndermek istiyor.",
   "mail_plain_differs": "Düz metin sürümü (farklı)",
   "mail_attachments": "Ekler",
+  "mail_forwarding": "İletilen: {message}",
   "mail_send": "Gönder",
   "mail_dont_send": "Gönderme",
   "task_delete_confirm": "{bot} #{number} “{title}” görevini silmek istiyor.",

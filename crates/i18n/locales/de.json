@@ -355,6 +355,7 @@
   "mail_draft_confirm": "{bot} möchte diesen Entwurf von {account} senden.",
   "mail_plain_differs": "Klartext-Version, die abweicht",
   "mail_attachments": "Anhänge",
+  "mail_forwarding": "Leitet weiter: {message}",
   "task_delete_confirm": "{bot} möchte die Aufgabe #{number} „{title}“ löschen.",
   "task_delete_detail": "Sie hat {comments} Kommentare, die mit ihr gehen.",
   "task_delete_detail_chat": "Sie hat {comments} Kommentare und den Chat, in dem ihr Bot daran gearbeitet hat; alles geht mit ihr.",

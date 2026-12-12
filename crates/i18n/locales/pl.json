@@ -355,6 +355,7 @@
   "mail_draft_confirm": "{bot} chce wysłać ten szkic z konta {account}.",
   "mail_plain_differs": "Wersja tekstowa, która się różni",
   "mail_attachments": "Załączniki",
+  "mail_forwarding": "Przekazuje: {message}",
   "task_delete_confirm": "{bot} chce usunąć zadanie #{number} „{title}”.",
   "task_delete_detail": "Ma {comments} komentarzy, które znikną razem z nim.",
   "task_delete_detail_chat": "Ma {comments} komentarzy oraz czat, w którym jego bot nad nim pracował; wszystko to zniknie razem z nim.",

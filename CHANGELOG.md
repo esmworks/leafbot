@@ -17,6 +17,8 @@ start.
 - A script can ask a bot and get its answer back: `POST /api/ask/{bot}` with `{"text": ...}` waits for the bot's
   turn to end (two minutes unless it asks for up to ten). Settings › Connection makes ask keys for scripts, each
   opening that route alone; the words and the answer are in the person's chat with the bot.
+- A bot can attach files from its folders to a Gmail mail or draft, and forward a message with its attachments;
+  the card names the files with their sizes, and the message a forward carries.
 - The panel that asks a bot about the screen moves by its head, and a button makes it a round button with the bot's
   face in the lower right corner of the display, with a dot once the bot answers; a press brings it back where it was.
 - Every change to a note is kept for 90 days, by whom (the bot, the weekly review, the tidy, the person), and

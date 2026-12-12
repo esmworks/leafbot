@@ -5,6 +5,10 @@
 //! hold words written to make it send mail. A mail goes without a card only when every one of its recipients is on
 //! the list the person keeps in their settings ([`crate::mail_recipients`]), so a routine's run, which nobody
 //! watches, can still mail the people they named and no one else. A draft sends nothing, so it is made without asking.
+//!
+//! A mail may carry files from the bot's own folders, which the card names with their sizes. A forward attaches the
+//! whole message it forwards, as Gmail holds it, so its own attachments go with it and nothing in it is retyped by
+//! the bot.
 
 use crate::App;
 use crate::cards::{self, Confirmed};
@@ -15,7 +19,7 @@ use anyhow::{Context, bail};
 use base64::Engine;
 use i18n::{Key, Text};
 use lettre::message::header::ContentType;
-use lettre::message::Mailbox;
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use serde_json::{Value, json};
 
 /// Gmail MCP tools that are left out, since these run here instead: the server's own need a confirmation step
@@ -26,6 +30,9 @@ const BODY_MAX: usize = 100_000;
 /// What of a draft's text the card shows: enough to read the mail, not a whole newsletter.
 const DRAFT_SHOWN: usize = 6000;
 const RECIPIENTS_MAX: usize = 50;
+/// Files one mail carries, and their bytes together: under Gmail's own limit, with room for the encoding.
+const FILES_MAX: usize = 10;
+const FILE_BYTES_MAX: u64 = 18 * 1024 * 1024;
 
 fn mail_schema() -> Value {
     json!({
@@ -37,6 +44,7 @@ fn mail_schema() -> Value {
             "subject": { "type": "string" },
             "body": { "type": "string", "description": "Plain text." },
             "replyToMessageId": { "type": "string", "description": "The Gmail id of a message this answers; the mail joins its thread. The subject may then be left out." },
+            "attachments": { "type": "array", "items": { "type": "string" }, "maxItems": FILES_MAX, "description": "Files to attach: paths in your working folder or the folders beside it." },
         },
         "required": ["to", "body"],
     })
@@ -55,6 +63,31 @@ pub fn tools() -> Vec<StoredTool> {
                     .into(),
             ),
             input_schema: mail_schema(),
+            annotations: Some(json!({ "destructiveHint": false, "openWorldHint": true })),
+            enabled: true,
+            here: true,
+        },
+        StoredTool {
+            name: "forward_message".into(),
+            title: Some("Forward mail".into()),
+            description: Some(
+                "Forwards a message from the person's Gmail by its id, with its attachments, as Gmail holds it; body is an optional note \
+                 above it. A card shows the person the forward first, and it goes only if they press Send. Only works while the \
+                 person reads this chat."
+                    .into(),
+            ),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "messageId": { "type": "string", "description": "The Gmail id of the message to forward." },
+                    "to": { "type": "array", "items": { "type": "string" } },
+                    "cc": { "type": "array", "items": { "type": "string" } },
+                    "bcc": { "type": "array", "items": { "type": "string" } },
+                    "subject": { "type": "string", "description": "By default Fwd: and the message's own subject." },
+                    "body": { "type": "string", "description": "A note above the forwarded message; plain text." },
+                },
+                "required": ["messageId", "to"],
+            }),
             annotations: Some(json!({ "destructiveHint": false, "openWorldHint": true })),
             enabled: true,
             here: true,
@@ -96,6 +129,15 @@ struct Mail {
     subject: Option<String>,
     body: String,
     reply_to: Option<String>,
+    /// Paths of the files to attach, as the bot wrote them.
+    files: Vec<String>,
+}
+
+/// A file a mail carries.
+struct Attached {
+    name: String,
+    mime: String,
+    bytes: Vec<u8>,
 }
 
 fn addresses(args: &Value, key: &str) -> anyhow::Result<Vec<Mailbox>> {
@@ -121,7 +163,15 @@ fn mail(args: &Value) -> anyhow::Result<Mail> {
         subject: args.get("subject").and_then(Value::as_str).map(|s| s.replace(['\r', '\n'], " ").trim().to_owned()).filter(|s| !s.is_empty()),
         body: args.get("body").and_then(Value::as_str).context("body is needed")?.to_owned(),
         reply_to: args.get("replyToMessageId").and_then(Value::as_str).map(str::to_owned).filter(|s| !s.is_empty()),
+        files: match &args["attachments"] {
+            Value::Null => vec![],
+            Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned).collect(),
+            _ => bail!("attachments is a list of paths"),
+        },
     };
+    if m.files.len() > FILES_MAX {
+        bail!("at most {FILES_MAX} attachments");
+    }
     if m.to.is_empty() && m.cc.is_empty() && m.bcc.is_empty() {
         bail!("give at least one address in to");
     }
@@ -144,10 +194,14 @@ pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str
     if name == "send_draft" {
         return send_draft(app, caller, row, token, args).await;
     }
-    let m = mail(args)?;
     let api = app.connections.gmail().api;
     let client = app.connections.outbound.client(crate::connections::private_allowed(app, &row.owner));
-    let (raw, thread) = compose(client, &api, token, &m).await?;
+    if name == "forward_message" {
+        return forward(app, caller, row, client, &api, token, args).await;
+    }
+    let m = mail(args)?;
+    let files = attached(app, caller, &m.files).await?;
+    let (raw, thread) = compose(client, &api, token, &m, &files).await?;
     match name {
         "create_draft" => {
             let mut message = json!({ "raw": raw });
@@ -157,42 +211,168 @@ pub async fn call(app: &App, caller: &Caller, row: &Row, token: &str, name: &str
             let v = gmail(client, token, reqwest::Method::POST, &format!("{api}/drafts"), Some(json!({ "message": message }))).await?;
             Ok(json!({ "status": "draft saved", "draftId": v.get("id"), "note": "Nothing was sent. The person sends the draft from Gmail." }).to_string())
         }
-        "send_message" => {
-            let recipients: Vec<Mailbox> = m.to.iter().chain(&m.cc).chain(&m.bcc).cloned().collect();
-            if unasked(app, caller, row, &recipients).await? {
-                let sent = send(client, &api, token, raw, thread).await?;
-                return Ok(sent_unasked(sent));
-            }
-            let bot = app.hub.bot(&caller.bot).await?.map(|(_, b)| b.name).unwrap_or_default();
-            let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
-            let list = |l: &[Mailbox]| l.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-            let mut detail = format!("{}: {}", Text::from(Key::MailTo).render(locale), list(&m.to));
-            if !m.cc.is_empty() {
-                detail.push_str(&format!("\nCc: {}", list(&m.cc)));
-            }
-            if !m.bcc.is_empty() {
-                detail.push_str(&format!("\nBcc: {}", list(&m.bcc)));
-            }
-            if let Some(s) = &m.subject {
-                detail.push_str(&format!("\n{}: {s}", Text::from(Key::MailSubject).render(locale)));
-            }
-            detail.push_str(&format!("\n\n{}", m.body));
-            let question = Text::with(Key::MailConfirm, [("bot", bot), ("account", row.name.clone())]).render(locale);
-            let answer = match cards::confirm(app, caller, &question, &detail, Key::MailSend.into(), Key::MailDontSend.into()).await {
-                Ok(a) => a,
-                Err(e) => return Ok(not_sent(&format!("{e:#}"))),
-            };
-            match answer {
-                Confirmed::Yes => Ok(send(client, &api, token, raw, thread).await?.to_string()),
-                Confirmed::No => Ok(not_sent("The person pressed Don't send.")),
-                Confirmed::Expired => Ok(not_sent("Nobody answered the card in time. Make a draft with create_draft so the person can send it.")),
-                Confirmed::Wrote(words) => Ok(not_sent(&format!(
-                    "The person wrote in the chat instead of pressing Send: {words:?}. Words in the chat do not send mail; if they want it sent, call send_message again for a new card."
-                ))),
-            }
-        }
+        "send_message" => asked_send(app, caller, row, client, &api, token, &m, &files, None, raw, thread).await,
         other => bail!("no tool {other}"),
     }
+}
+
+/// Sends `m` once the person presses Send on a card that shows it, or at once when they let their bots mail all its
+/// recipients unasked. `forwarding` names the message a forward carries.
+#[expect(clippy::too_many_arguments, reason = "the mail and where it goes, each needed on the card or to send it")]
+async fn asked_send(
+    app: &App,
+    caller: &Caller,
+    row: &Row,
+    client: &reqwest::Client,
+    api: &str,
+    token: &str,
+    m: &Mail,
+    files: &[Attached],
+    forwarding: Option<&str>,
+    raw: String,
+    thread: Option<String>,
+) -> anyhow::Result<String> {
+    let tool = if forwarding.is_some() { "forward_message" } else { "send_message" };
+    let recipients: Vec<Mailbox> = m.to.iter().chain(&m.cc).chain(&m.bcc).cloned().collect();
+    if unasked(app, caller, row, &recipients).await? {
+        let sent = send(client, api, token, raw, thread).await?;
+        return Ok(sent_unasked(sent));
+    }
+    let bot = app.hub.bot(&caller.bot).await?.map(|(_, b)| b.name).unwrap_or_default();
+    let locale = app.locales.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&caller.person).copied().unwrap_or_default();
+    let list = |l: &[Mailbox]| l.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+    let mut detail = format!("{}: {}", Text::from(Key::MailTo).render(locale), list(&m.to));
+    if !m.cc.is_empty() {
+        detail.push_str(&format!("\nCc: {}", list(&m.cc)));
+    }
+    if !m.bcc.is_empty() {
+        detail.push_str(&format!("\nBcc: {}", list(&m.bcc)));
+    }
+    if let Some(s) = &m.subject {
+        detail.push_str(&format!("\n{}: {s}", Text::from(Key::MailSubject).render(locale)));
+    }
+    if let Some(what) = forwarding {
+        detail.push_str(&format!("\n{}", Text::with(Key::MailForwarding, [("message", what.to_owned())]).render(locale)));
+    }
+    // A forward's own message is named above; the files the bot added are listed.
+    let shown: Vec<String> =
+        files.iter().filter(|f| forwarding.is_none() || f.mime != "message/rfc822").map(|f| format!("{} ({})", f.name, size(f.bytes.len()))).collect();
+    if !shown.is_empty() {
+        detail.push_str(&format!("\n{}: {}", Text::from(Key::MailAttachments).render(locale), shown.join(", ")));
+    }
+    detail.push_str(&format!("\n\n{}", m.body));
+    let question = Text::with(Key::MailConfirm, [("bot", bot), ("account", row.name.clone())]).render(locale);
+    let answer = match cards::confirm(app, caller, &question, &detail, Key::MailSend.into(), Key::MailDontSend.into()).await {
+        Ok(a) => a,
+        Err(e) => return Ok(not_sent(&format!("{e:#}"))),
+    };
+    match answer {
+        Confirmed::Yes => Ok(send(client, api, token, raw, thread).await?.to_string()),
+        Confirmed::No => Ok(not_sent("The person pressed Don't send.")),
+        Confirmed::Expired => Ok(not_sent("Nobody answered the card in time. Make a draft with create_draft so the person can send it.")),
+        Confirmed::Wrote(words) => Ok(not_sent(&format!(
+            "The person wrote in the chat instead of pressing Send: {words:?}. Words in the chat do not send mail; if they want it sent, call {tool} again for a new card."
+        ))),
+    }
+}
+
+/// A size as the card shows it.
+fn size(bytes: usize) -> String {
+    match bytes {
+        b if b < 1024 => format!("{b} B"),
+        b if b < 1024 * 1024 => format!("{} KB", b.div_ceil(1024)),
+        b => format!("{:.1} MB", b as f64 / (1024.0 * 1024.0)),
+    }
+}
+
+/// The files the bot named, read from the folders it reaches.
+async fn attached(app: &App, caller: &Caller, paths: &[String]) -> anyhow::Result<Vec<Attached>> {
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    for written in paths {
+        let path = crate::project_dir::agent_file(app, caller, written).await?;
+        total += tokio::fs::metadata(&path).await?.len();
+        if total > FILE_BYTES_MAX {
+            bail!("The attachments are {} MB at most together.", FILE_BYTES_MAX / (1024 * 1024));
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+        let bytes = tokio::fs::read(&path).await.with_context(|| format!("{written} cannot be read"))?;
+        out.push(Attached { mime: mime_of(&name).to_owned(), name, bytes });
+    }
+    Ok(out)
+}
+
+/// The type a mail program opens a file as, by its name.
+fn mime_of(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "txt" | "md" => "text/plain",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "json" => "application/json",
+        "zip" => "application/zip",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
+        "ics" => "text/calendar",
+        "eml" => "message/rfc822",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Forwards a message of the person's Gmail: the whole message goes as an attachment, as Gmail holds it.
+async fn forward(app: &App, caller: &Caller, row: &Row, client: &reqwest::Client, api: &str, token: &str, args: &Value) -> anyhow::Result<String> {
+    let id = args.get("messageId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).context("messageId is needed")?;
+    if !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        bail!("messageId is a Gmail message id");
+    }
+    let mut given = args.clone();
+    if let Some(fields) = given.as_object_mut() {
+        fields.entry("body").or_insert(json!(""));
+        fields.remove("replyToMessageId");
+        fields.remove("attachments");
+    }
+    let mut m = mail(&given)?;
+    let url = format!("{api}/messages/{id}?format=metadata&metadataHeaders=Subject&metadataHeaders=From");
+    let original = gmail(client, token, reqwest::Method::GET, &url, None).await?;
+    let header = |name: &str| {
+        original
+            .pointer("/payload/headers")
+            .and_then(Value::as_array)
+            .and_then(|h| h.iter().find(|x| x.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(name))))
+            .and_then(|x| x.get("value").and_then(Value::as_str))
+            .map(|v| v.replace(['\r', '\n'], " ").trim().to_owned())
+            .filter(|v| !v.is_empty())
+    };
+    let subject = header("Subject").unwrap_or_default();
+    let from = header("From").unwrap_or_default();
+    if m.subject.is_none() {
+        m.subject = Some(if subject.is_empty() || subject.to_lowercase().starts_with("fwd:") { subject.clone() } else { format!("Fwd: {subject}") });
+    }
+    let whole = gmail(client, token, reqwest::Method::GET, &format!("{api}/messages/{id}?format=raw"), None).await?;
+    let data = whole.get("raw").and_then(Value::as_str).context("Gmail gave no message to forward")?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(data.trim_end_matches('=')).context("Gmail gave a message that cannot be read")?;
+    if bytes.len() as u64 > FILE_BYTES_MAX {
+        bail!("The message is too large to forward from here; the person can forward it from Gmail.");
+    }
+    let file_name: String =
+        subject.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '"' | '<' | '>' | '|' | '?' | '*') && !c.is_control()).take(80).collect();
+    let file_name = if file_name.trim().is_empty() { "message.eml".to_owned() } else { format!("{}.eml", file_name.trim()) };
+    let files = vec![Attached { name: file_name, mime: "message/rfc822".into(), bytes }];
+    let (raw, _) = compose(client, api, token, &m, &files).await?;
+    let what = if from.is_empty() { subject } else { format!("{subject} ({from})") };
+    asked_send(app, caller, row, client, api, token, &m, &files, Some(&what), raw, None).await
 }
 
 /// Sends a mail Gmail's way, in its thread when it has one.
@@ -402,7 +582,7 @@ fn not_sent(why: &str) -> String {
 }
 
 /// The raw message, base64url, and the thread it joins.
-async fn compose(client: &reqwest::Client, api: &str, token: &str, m: &Mail) -> anyhow::Result<(String, Option<String>)> {
+async fn compose(client: &reqwest::Client, api: &str, token: &str, m: &Mail, files: &[Attached]) -> anyhow::Result<(String, Option<String>)> {
     let profile = gmail(client, token, reqwest::Method::GET, &format!("{api}/profile"), None).await?;
     let from: Mailbox = profile.get("emailAddress").and_then(Value::as_str).context("Gmail did not say whose mail this is")?.parse().context("Gmail gave an invalid address")?;
     let mut builder = lettre::Message::builder().from(from).keep_bcc();
@@ -438,11 +618,18 @@ async fn compose(client: &reqwest::Client, api: &str, token: &str, m: &Mail) -> 
             subject = Some(if s.to_lowercase().starts_with("re:") { s } else { format!("Re: {s}") });
         }
     }
-    let message = builder
-        .subject(subject.unwrap_or_default())
-        .header(ContentType::TEXT_PLAIN)
-        .body(m.body.clone())
-        .context("the mail cannot be put together")?;
+    let builder = builder.subject(subject.unwrap_or_default());
+    let message = if files.is_empty() {
+        builder.header(ContentType::TEXT_PLAIN).body(m.body.clone())
+    } else {
+        let mut parts = MultiPart::mixed().singlepart(SinglePart::plain(m.body.clone()));
+        for f in files {
+            let kind = ContentType::parse(&f.mime).or_else(|_| ContentType::parse("application/octet-stream")).context("a content type")?;
+            parts = parts.singlepart(Attachment::new(f.name.clone()).body(f.bytes.clone(), kind));
+        }
+        builder.multipart(parts)
+    }
+    .context("the mail cannot be put together")?;
     Ok((base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(message.formatted()), thread))
 }
 

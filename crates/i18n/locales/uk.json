@@ -355,6 +355,7 @@
   "mail_draft_confirm": "{bot} хоче надіслати цю чернетку з {account}.",
   "mail_plain_differs": "Версія простим текстом, яка відрізняється",
   "mail_attachments": "Вкладення",
+  "mail_forwarding": "Пересилає: {message}",
   "task_delete_confirm": "{bot} хоче видалити завдання #{number} «{title}».",
   "task_delete_detail": "У ньому {comments} коментарів, які зникнуть разом із ним.",
   "task_delete_detail_chat": "У ньому {comments} коментарів і чат, у якому бот над ним працював; усе це зникне разом із ним.",
