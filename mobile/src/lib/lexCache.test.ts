@@ -1,6 +1,6 @@
 import { Lexer } from 'marked';
 import { describe, expect, it, vi } from 'vitest';
-import { KEPT_LEXES, lexMarkdown } from './lexCache';
+import { KEPT_LEX_CHARS, KEPT_LEXES, lexMarkdown } from './lexCache';
 
 describe('lexMarkdown', () => {
   it('reads a finished text once and gives the same blocks again', () => {
@@ -18,6 +18,11 @@ describe('lexMarkdown', () => {
     lexMarkdown('still writ', false, false);
     expect(lex).toHaveBeenCalledTimes(2);
     lex.mockRestore();
+  });
+
+  it('does not keep a text longer than a message is shown', () => {
+    const long = 'a'.repeat(KEPT_LEX_CHARS + 1);
+    expect(lexMarkdown(long, false)).not.toBe(lexMarkdown(long, false));
   });
 
   it('forgets the text read longest ago once it holds enough', () => {
