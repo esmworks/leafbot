@@ -1,8 +1,13 @@
 import { createTranslator } from '@leafbot/shared/i18n';
 import { describe, expect, it } from 'vitest';
-import { catalogs, type MessageKey } from '../i18n/catalogs';
+import { en as webEn } from '@leafbot/app/src/i18n/en';
+import { tr as webTr } from '@leafbot/app/src/i18n/tr';
+import type { MessageKey } from '../i18n/catalogs';
+import { en } from '../i18n/en';
+import { tr } from '../i18n/tr';
 import { formatters, needsDivider } from './format';
 
+const catalogs = { tr: { ...webTr, ...tr }, en: { ...webEn, ...en } };
 const now = new Date(2026, 10, 15, 18, 30);
 const at = (d: number, h = 9, m = 5) => new Date(2026, 10, d, h, m).toISOString();
 const trF = formatters('tr', createTranslator<MessageKey>(catalogs, 'tr'));
