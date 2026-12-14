@@ -8,8 +8,9 @@ version is 0.x, a minor release may change the data format or the API; the serve
 ### Changed
 
 - A long reply no longer gets slower to draw as it comes in: the blocks it has finished are drawn once and kept, and
-  only the block being written is read again (on the desktop, the web and the phone). Drawing a 20 000-character
-  reply as it streams took 7.6 s in all in a test and now takes 0.3 s.
+  only the block being written is read again (on the desktop, the web and the phone). In a test that draws a
+  20 000-character reply of short blocks as it streams, all frames together took 7.6 s and now take 0.3 s; a reply
+  that is one long list, code block or table still grows as one block.
 - The bot list does less work while many bots are at work: a row draws again only when its own bot changes (on the
   desktop, the web and the phone), a row out of view is not laid out or painted, an avatar is told its look only when
   it changes, and the turns that start and end close together refresh the list twice at most (at once, and once more
