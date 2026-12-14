@@ -102,8 +102,10 @@ export async function keptThumbnail(key: string, read: () => Promise<Buffer>): P
   }
   const small = await thumbnail(await read());
   if (!small || small.length > KEPT_THUMBS_BYTES) return small;
+  // Two devices asking at once both make the copy; it is counted once.
+  keptThumbsBytes += small.length - (keptThumbs.get(key)?.length ?? 0);
+  keptThumbs.delete(key);
   keptThumbs.set(key, small);
-  keptThumbsBytes += small.length;
   for (const [oldest, copy] of keptThumbs) {
     if (keptThumbsBytes <= KEPT_THUMBS_BYTES) break;
     keptThumbs.delete(oldest);
