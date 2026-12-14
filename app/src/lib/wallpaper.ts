@@ -53,25 +53,25 @@ function blurChosen(): boolean {
 }
 
 /** What the browser names software drawing by: Chrome's own, Mesa's, and Windows' fallback. */
-const SOFTWARE_DRAWING = /swiftshader|llvmpipe|softpipe|software|basic render driver/i;
+const SOFTWARE_DRAWING = /swiftshader|llvmpipe|softpipe|lavapipe|software|basic render driver/i;
 
 /**
  * Whether the browser draws without a graphics card, where blurring what lies behind every panel
- * and bubble is redrawn by the processor on each frame. A browser that offers no WebGL says
- * nothing, and is taken as drawing as usual.
+ * and bubble is redrawn by the processor on each frame. A browser that will not give WebGL on a
+ * card counts as one without: Chrome no longer falls back to drawing it in software by itself.
  */
 export function drawsInSoftware(
   canvas: () => HTMLCanvasElement = () => document.createElement('canvas'),
 ): boolean {
   try {
-    const gl = canvas().getContext('webgl');
-    if (!gl) return false;
+    const gl = canvas().getContext('webgl', { failIfMajorPerformanceCaveat: true });
+    if (!gl) return true;
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     const renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     return SOFTWARE_DRAWING.test(renderer);
   } catch {
-    return false;
+    return true;
   }
 }
 

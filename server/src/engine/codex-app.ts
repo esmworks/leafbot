@@ -206,12 +206,12 @@ const SIGNED_OUT = new Set(['unauthorized']);
 
 /**
  * How long the next turns' Codex processes reuse a model list one of them read: each turn starts
- * Codex anew, and the list changes only with Codex's version or the account it runs on.
+ * Codex anew, and the list changes with the account it runs on, and only now and then besides.
  */
 export const MODELS_TTL_MS = 10 * 60_000;
 const modelLists = new Map<string, { at: number; models: CodexModel[] }>();
 
-/** What a model list is kept by: the Codex it came from and the account it was read with. */
+/** What a model list is kept by: the app's version and the account (home folders, key) it was read with. */
 export function modelsKey(version: string, env: NodeJS.ProcessEnv): string {
   const key = env.OPENAI_API_KEY ? createHash('sha256').update(env.OPENAI_API_KEY).digest('hex') : '';
   return [version, env.HOME ?? '', env.CODEX_HOME ?? '', key].join('\0');
@@ -445,7 +445,8 @@ export function codexAgent(
       cursor = page.nextCursor;
     } while (cursor && all.length < 500);
     models = all;
-    if (o.modelsKey) modelLists.set(o.modelsKey, { at: Date.now(), models: all });
+    // An empty answer is not kept: it would hide every model from the next turns.
+    if (o.modelsKey && all.length) modelLists.set(o.modelsKey, { at: Date.now(), models: all });
     return all;
   };
 

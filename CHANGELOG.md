@@ -8,7 +8,7 @@ version is 0.x, a minor release may change the data format or the API; the serve
 ### Changed
 
 - A Codex bot's turn starts sooner: Codex's model list, which each turn's new Codex process asked for again, is kept
-  for ten minutes per Codex version and account.
+  for ten minutes per account.
 - A mail search with no filter reads the newest mails by number instead of first asking the server for every mail's
   number in the folder, which in a large mailbox is a long answer.
 - Over the tunnel, the two rooms written in last are read ahead with the latest bot chats, so a click opens them at

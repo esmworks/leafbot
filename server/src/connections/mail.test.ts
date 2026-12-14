@@ -10,6 +10,8 @@ const imap = {
   flagged: [] as { range: string; flags: string[] }[],
   unflagged: [] as { range: string; flags: string[] }[],
   searched: [] as Record<string, unknown>[],
+  /** Each FETCH: its range and whether the range named UIDs. */
+  fetched: [] as { range: string; byUid: boolean }[],
   /** What a search finds, and each mail's envelope as FETCH gives it. */
   found: [] as number[],
   envelopes: new Map<
@@ -88,7 +90,8 @@ vi.mock('imapflow', () => ({
       imap.searched.push(query);
       return imap.found;
     }
-    async fetchAll(range: string) {
+    async fetchAll(range: string, _fields?: unknown, opts?: { uid?: boolean }) {
+      imap.fetched.push({ range, byUid: !!opts?.uid });
       // A sequence range reads the folder's mails in order, each envelope with its Message-ID.
       if (range.includes(':')) {
         const uids = [...imap.mails.keys()].sort((a, b) => a - b);
@@ -195,6 +198,7 @@ beforeEach(() => {
   imap.flagged = [];
   imap.unflagged = [];
   imap.searched = [];
+  imap.fetched = [];
   imap.found = [];
   imap.envelopes = new Map();
   imap.moved = [];
@@ -600,6 +604,7 @@ describe('searching', () => {
     const a = answer(await run('search_messages', { limit: 2 }));
     // With nothing to look for, the last mails by number are read: no search sends every UID first.
     expect(imap.searched).toEqual([]);
+    expect(imap.fetched).toEqual([{ range: '3:4', byUid: false }]);
     expect(a.json).toMatchObject({ folder: 'INBOX', total: 4 });
     const rows = a.json!.messages as Record<string, unknown>[];
     expect(rows.map((r) => readMailId(String(r.messageId))?.uid)).toEqual([9, 7]);
@@ -624,6 +629,7 @@ describe('searching', () => {
       }),
     );
     expect(imap.searched[0]).toEqual({ from: 'ayse', since: new Date('2026-11-01T00:00:00Z'), seen: false });
+    expect(imap.fetched).toEqual([{ range: '9,7', byUid: true }]);
     expect(a.json).toMatchObject({ total: 4 });
     const rows = a.json!.messages as Record<string, unknown>[];
     expect(rows.map((r) => readMailId(String(r.messageId))?.uid)).toEqual([9, 7]);
