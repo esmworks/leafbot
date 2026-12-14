@@ -54,13 +54,22 @@ const JITTER = 0.2;
 
 /** The longest wait for a server that is not at the relay: it is turned off, and every 30 s would spend tickets. */
 const OFFLINE_WAIT_MS = 5 * 60_000;
+/** How long a server may be away from the relay as a restart or an update is, before the waits grow past 30 s. */
+export const OFFLINE_AFTER_MS = 3 * 60_000;
 
 /**
- * Waits between attempts: quick at first, as a restart takes seconds, then no more than every 30 s,
- * or every 5 minutes while the server is not at the relay at all. `random` is `Math.random`.
+ * Waits between attempts: quick at first, as a restart takes seconds, then no more than every 30 s;
+ * once the server has been away from the relay for `OFFLINE_AFTER_MS` (`awayMs`), up to 5 minutes.
+ * `random` is `Math.random`.
  */
-export function reconnectDelay(attempt: number, reason?: string, random: () => number = Math.random): number {
-  const base = Math.min(1000 * 2 ** attempt, reason === 'offline' ? OFFLINE_WAIT_MS : 30_000);
+export function reconnectDelay(
+  attempt: number,
+  reason?: string,
+  random: () => number = Math.random,
+  awayMs = 0,
+): number {
+  const off = reason === 'offline' && awayMs >= OFFLINE_AFTER_MS;
+  const base = Math.min(1000 * 2 ** attempt, off ? OFFLINE_WAIT_MS : 30_000);
   return Math.round(base * (1 + JITTER * (2 * random() - 1)));
 }
 

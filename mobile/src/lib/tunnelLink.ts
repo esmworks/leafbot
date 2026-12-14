@@ -189,6 +189,7 @@ export class Link {
     const current = () => this.round === round;
     let attempt = 0;
     let reason: string | undefined;
+    let awaySince: number | null = null;
     while (current()) {
       try {
         const how = await this.openOnce(current);
@@ -215,7 +216,10 @@ export class Link {
         }
         this.set({ at: 'retrying', reason, ...said });
       }
-      await this.sleep(reconnectDelay(attempt++, reason, this.d.random));
+      if (reason !== 'offline') awaySince = null;
+      else awaySince ??= this.now();
+      const away = awaySince === null ? 0 : this.now() - awaySince;
+      await this.sleep(reconnectDelay(attempt++, reason, this.d.random, away));
     }
   }
 }

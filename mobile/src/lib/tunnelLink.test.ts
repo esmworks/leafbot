@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TunnelError } from '@leafbot/client/tunnel';
 import { ConnectError } from '@leafbot/client/webrtc';
 import { AccountError } from './account';
+import { OFFLINE_AFTER_MS } from './reconnect';
 import { Link, NoTunnelError, type LinkState, type LiveTunnel } from './tunnelLink';
 
 const tunnel = (): LiveTunnel & { closed: boolean } => ({
@@ -66,23 +67,31 @@ describe('Link', () => {
     link.stop();
   });
 
-  it('waits up to 5 minutes, not 30 s, while the server is not at the relay', async () => {
-    const { waits, sleep } = instantSleeps();
+  it('waits as for a restart at first, then up to 5 minutes while the server stays away', async () => {
+    const waits: number[] = [];
+    let clock = 0;
     let n = 0;
     const link = new Link({
-      sleep,
+      sleep: async (ms) => {
+        waits.push(ms);
+        clock += ms;
+      },
       random: () => 0.5,
-      now: () => 0,
+      now: () => clock,
       open: async () => {
-        if (++n <= 10) throw new ConnectError('offline');
+        if (++n <= 12) throw new ConnectError('offline');
         return tunnel();
       },
     });
     link.start();
-    for (let i = 0; i < 12; i++) await settle();
-    expect(waits.slice(0, 10)).toEqual([
-      1000, 2000, 4000, 8000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000,
-    ]);
+    for (let i = 0; i < 16; i++) await settle();
+    // A restart or an update keeps the server away for a minute or two: no wait is longer than 30 s.
+    let at = 0;
+    const early = waits.filter((ms) => (at += ms) - ms < OFFLINE_AFTER_MS);
+    expect(Math.max(...early)).toBe(30_000);
+    expect(waits.slice(0, 7)).toEqual([1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]);
+    // Away longer than that, it is turned off: the waits grow to 5 minutes.
+    expect(waits.slice(-2)).toEqual([300_000, 300_000]);
     link.stop();
   });
 
