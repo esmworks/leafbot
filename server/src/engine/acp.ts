@@ -492,6 +492,8 @@ export function modelChoice(
 
 /** How often a tool call waiting on a card tells the agent it is still under way. */
 const PROGRESS_MS = 15_000;
+/** Longer than the 90 s an agent's HTTP client keeps an idle connection, so the server never closes it first. */
+const TOOL_KEEP_ALIVE_MS = 95_000;
 
 /**
  * The app's tools as an MCP server on this computer alone, for one turn: its address carries a
@@ -596,6 +598,9 @@ export async function serveTools(req: TurnRequest, t: T): Promise<{ url: string;
     });
     void server.connect(transport).then(() => transport.handleRequest(request, response));
   });
+  // Node drops an idle connection after 5 s; an agent that keeps it for 90 s (Antigravity's Go client)
+  // and does not send a tool call again would find it closed after a quiet stretch of the turn.
+  http.keepAliveTimeout = TOOL_KEEP_ALIVE_MS;
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
   const { port } = http.address() as AddressInfo;
   return {
