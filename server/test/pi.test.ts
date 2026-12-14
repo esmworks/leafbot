@@ -347,6 +347,46 @@ describe('Pi motoru', () => {
     expect(replyText([asked, said('Sonuç.')])).toBe('Sonuç.');
   });
 
+  it('bir araçtan sonra boş mesajla biten turda yazılan yanıtı tutar', () => {
+    const said = (text: string, ...tools: string[]) =>
+      ({
+        role: 'assistant',
+        content: [
+          ...(text ? [{ type: 'text', text }] : []),
+          ...tools.map((name, i) => ({ type: 'toolCall', id: `${name}${i}`, name, arguments: {} })),
+        ],
+      }) as never;
+    const result = (name: string) =>
+      ({ role: 'toolResult', toolCallId: name, toolName: name, content: [] }) as never;
+    const asked = { role: 'user', content: 'Geçen hafta ne konuşmuştuk?' } as never;
+
+    expect(
+      replyText([
+        asked,
+        said('Uzun yanıt.', 'mcp__leafbot__memory_search'),
+        result('memory_search'),
+        said(''),
+      ]),
+    ).toBe('Uzun yanıt.');
+    // The last words written win: an empty close after two working steps keeps the later one.
+    expect(
+      replyText([
+        asked,
+        said('Bakıyorum.', 'read_sheet'),
+        result('read_sheet'),
+        said('Sonuç.', 'memory_search'),
+        result('memory_search'),
+        said(''),
+      ]),
+    ).toBe('Sonuç.');
+    // A turn that wrote nothing at all still has no reply.
+    expect(replyText([asked, said('', 'read_sheet'), result('read_sheet'), said('')])).toBe('');
+    // Nothing is taken from before the person's message.
+    expect(
+      replyText([said('Eski yanıt.'), asked, said('', 'read_sheet'), result('read_sheet'), said('')]),
+    ).toBe('');
+  });
+
   it('yerleşik listede olmayan modeli kişinin kendi uç noktasından alır', async () => {
     faux.setResponses([fauxAssistantMessage('Yerelden selam.')]);
     keys['custom-ev'] = 'none';

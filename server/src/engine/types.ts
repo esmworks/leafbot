@@ -102,7 +102,9 @@ export interface ModelStep {
 /**
  * The reply of a run: its last step, and before it the steps that called only reply tools. A model
  * often writes its answer together with quick_replies and closes with a short line after the call;
- * that line alone would lose the answer. Text before any other tool stays an interim step.
+ * that line alone would lose the answer. Text before any other tool stays an interim step, unless
+ * the run closes with nothing to say: a model that writes its answer, then looks something up
+ * (memory_search) and ends silent, has answered with the last words it wrote, as Claude's runs keep.
  */
 export function replyOf(steps: ModelStep[]): string {
   const last = steps.at(-1);
@@ -113,7 +115,9 @@ export function replyOf(steps: ModelStep[]): string {
     if (!step.tools.length || !step.tools.every(isReplyTool)) break;
     before.unshift(step.text.trim());
   }
-  return before.some(Boolean) ? [...before, last.text.trim()].filter(Boolean).join('\n\n') : last.text;
+  const reply = before.some(Boolean) ? [...before, last.text.trim()].filter(Boolean).join('\n\n') : last.text;
+  if (reply.trim()) return reply;
+  return steps.findLast((s) => s.text.trim())?.text ?? reply;
 }
 
 /**

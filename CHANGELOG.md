@@ -31,6 +31,8 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Fixed
 
+- A Pi bot that wrote its answer, then looked something up (such as its memory) and ended without another word no
+  longer shows "no reply": its answer is the last thing it wrote, as with Claude.
 - A coding agent that keeps an idle connection to Leaf Bot's tools for 90 s (Antigravity) no longer finds it closed
   after a quiet stretch of a turn: the tool server keeps idle connections for 95 s instead of Node's 5 s.
 
