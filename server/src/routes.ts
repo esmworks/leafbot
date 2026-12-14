@@ -234,7 +234,7 @@ import { PersonComputerError, type PersonComputerStatus } from './computer/perso
 import { ComputerTeaching } from './computer/teach';
 import { findLinkedFile, workspacePaths } from './workspace';
 import { uniqueName, zip } from './zip';
-import { thumbnail } from './engine/fit-image';
+import { keptThumbnail } from './engine/fit-image';
 import { TEAMS_PATH } from './channels/teams';
 import { askDesk, deskAvailable } from './remote/desktop';
 
@@ -4576,7 +4576,7 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
       const tag = `"t${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
       reply.header('etag', tag);
       if (req.headers['if-none-match'] === tag) return reply.code(304).send();
-      const small = await thumbnail(await readFile(full));
+      const small = await keptThumbnail(`${full}\0${tag}`, () => readFile(full));
       if (small) return reply.type('image/webp').send(small);
       reply.removeHeader('etag');
     }
@@ -4585,6 +4585,8 @@ export function registerRoutes(app: FastifyInstance, d: Deps) {
     // file (`If-Range`) and never stitches two versions together.
     const version = `"f${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
     reply.header('etag', version);
+    // The copy the browser has is this version: nothing is sent again (before Range, as HTTP orders them).
+    if (req.headers['if-none-match'] === version) return reply.code(304).send();
     reply.type(type ?? 'application/octet-stream');
     // A player asks for parts of the file to seek in it, a download for what is left of it.
     const ifRange = req.headers['if-range'];

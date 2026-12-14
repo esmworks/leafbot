@@ -218,6 +218,14 @@ describe('dosya ekleme', () => {
       headers: { ...AUTH, host: 'localhost', 'if-none-match': String(small.headers.etag) },
     });
     expect(again.statusCode).toBe(304);
+    // Another device without that copy gets the same small copy.
+    const other = await t.app.inject({
+      method: 'GET',
+      url: urls[0]!,
+      headers: { ...AUTH, host: 'localhost' },
+    });
+    expect(other.headers['content-type']).toBe('image/webp');
+    expect(other.rawPayload.equals(small.rawPayload)).toBe(true);
     expect((await get('ufak.png', 'x')).headers['content-type']).toBe('image/png');
     expect((await get('cizim.svg', '<svg/>')).headers['content-type']).toBe('image/svg+xml');
   });
@@ -246,6 +254,14 @@ describe('dosya ekleme', () => {
     expect(whole.headers['content-length']).toBe('10');
     expect(whole.headers['accept-ranges']).toBe('bytes');
     expect(whole.headers.etag).toBe(mid.headers.etag);
+    // A file opened again, unchanged, is not sent again.
+    const unchanged = await t.app.inject({
+      method: 'GET',
+      url: `/api/bots/${bot.id}/library/file?path=${encodeURIComponent(path)}&inline=1`,
+      headers: { ...AUTH, host: 'localhost', 'if-none-match': String(whole.headers.etag) },
+    });
+    expect(unchanged.statusCode).toBe(304);
+    expect(unchanged.body).toBe('');
     // Yarım kalan bir indirme, dosya değişmediyse kaldığı yerden sürer; değiştiyse baştan gelir.
     const tag = String(mid.headers.etag);
     const resume = (ifRange: string) =>

@@ -83,6 +83,35 @@ export async function thumbnail(input: Buffer): Promise<Buffer | null> {
   }
 }
 
+/** How much the copies made for conversations may take in memory, newest kept. */
+const KEPT_THUMBS_BYTES = 32 * 1024 * 1024;
+const keptThumbs = new Map<string, Buffer>();
+let keptThumbsBytes = 0;
+
+/**
+ * `thumbnail`, kept in memory under `key` (the file and its version), so the pictures of a
+ * conversation opened again on another device are not read and resized again. Null as for
+ * `thumbnail`; that answer is not kept, since the file itself is sent then.
+ */
+export async function keptThumbnail(key: string, read: () => Promise<Buffer>): Promise<Buffer | null> {
+  const kept = keptThumbs.get(key);
+  if (kept) {
+    keptThumbs.delete(key);
+    keptThumbs.set(key, kept);
+    return kept;
+  }
+  const small = await thumbnail(await read());
+  if (!small || small.length > KEPT_THUMBS_BYTES) return small;
+  keptThumbs.set(key, small);
+  keptThumbsBytes += small.length;
+  for (const [oldest, copy] of keptThumbs) {
+    if (keptThumbsBytes <= KEPT_THUMBS_BYTES) break;
+    keptThumbs.delete(oldest);
+    keptThumbsBytes -= copy.length;
+  }
+  return small;
+}
+
 /**
  * A screenshot of a desktop for the model as JPEG: it is a photo of a screen, and a PNG of one
  * costs several times the bytes for no more that the model can read. The size is kept exactly,
