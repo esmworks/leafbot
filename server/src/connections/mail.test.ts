@@ -91,15 +91,18 @@ vi.mock('imapflow', () => ({
     async fetchAll(range: string) {
       // A sequence range reads the folder's mails in order, each envelope with its Message-ID.
       if (range.includes(':')) {
-        return [...imap.mails.keys()]
-          .sort((a, b) => a - b)
-          .map((uid) => ({
-            uid,
-            envelope: {
-              ...imap.envelopes.get(uid),
-              messageId: /^Message-ID: (.*)$/im.exec(imap.mails.get(uid) ?? '')?.[1]?.trim(),
-            },
-          }));
+        const uids = [...imap.mails.keys()].sort((a, b) => a - b);
+        const [from, to] = range.split(':');
+        return uids.slice(Number(from) - 1, to === '*' ? undefined : Number(to)).map((uid) => ({
+          uid,
+          size: 100,
+          flags: new Set<string>(uid % 2 ? ['\\Seen'] : []),
+          bodyStructure: { type: 'text/plain' },
+          envelope: {
+            ...imap.envelopes.get(uid),
+            messageId: /^Message-ID: (.*)$/im.exec(imap.mails.get(uid) ?? '')?.[1]?.trim(),
+          },
+        }));
       }
       return range.split(',').map((u) => ({
         uid: Number(u),
@@ -588,14 +591,15 @@ describe('reading and changing', () => {
 
 describe('searching', () => {
   it('lists the newest first, as many as asked for, each with an id the other tools take', async () => {
-    imap.found = [3, 9, 5, 7];
+    imap.mails = new Map([3, 9, 5, 7].map((uid) => [uid, '']));
     imap.envelopes.set(9, {
       date: new Date('2026-11-27T09:00:00Z'),
       subject: 'Yeni',
       from: [{ name: 'Ayşe', address: 'ayse@client.test' }],
     });
     const a = answer(await run('search_messages', { limit: 2 }));
-    expect(imap.searched).toEqual([{ all: true }]);
+    // With nothing to look for, the last mails by number are read: no search sends every UID first.
+    expect(imap.searched).toEqual([]);
     expect(a.json).toMatchObject({ folder: 'INBOX', total: 4 });
     const rows = a.json!.messages as Record<string, unknown>[];
     expect(rows.map((r) => readMailId(String(r.messageId))?.uid)).toEqual([9, 7]);
@@ -608,8 +612,27 @@ describe('searching', () => {
   });
 
   it('turns the conditions into one IMAP search', async () => {
-    await run('search_messages', { folder: 'Arşiv', from: 'ayse', since: '2026-11-01', unreadOnly: true });
+    imap.found = [3, 9, 5, 7];
+    imap.envelopes.set(9, { subject: 'Yeni' });
+    const a = answer(
+      await run('search_messages', {
+        folder: 'Arşiv',
+        from: 'ayse',
+        since: '2026-11-01',
+        unreadOnly: true,
+        limit: 2,
+      }),
+    );
     expect(imap.searched[0]).toEqual({ from: 'ayse', since: new Date('2026-11-01T00:00:00Z'), seen: false });
+    expect(a.json).toMatchObject({ total: 4 });
+    const rows = a.json!.messages as Record<string, unknown>[];
+    expect(rows.map((r) => readMailId(String(r.messageId))?.uid)).toEqual([9, 7]);
+  });
+
+  it('reads nothing from an empty folder', async () => {
+    imap.mails = new Map();
+    const a = answer(await run('search_messages', {}));
+    expect(a.json).toMatchObject({ total: 0, messages: [] });
   });
 
   it('refuses a day that is not on the calendar rather than search from another one', async () => {
@@ -620,7 +643,7 @@ describe('searching', () => {
   });
 
   it('keeps a Date header nobody could read as written rather than failing the whole list', async () => {
-    imap.found = [4];
+    imap.mails = new Map([[4, '']]);
     imap.envelopes.set(4, { date: 'yarın sabah' });
     const a = answer(await run('search_messages', {}));
     expect(a.error).toBe(false);

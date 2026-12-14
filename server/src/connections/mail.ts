@@ -877,20 +877,20 @@ const searchMessages: Run = (t, args, _ctx, signal) => {
         ...(m.unreadOnly && { seen: false }),
         ...(m.flaggedOnly && { flagged: true }),
       };
-      const found =
-        (await step('searching', () =>
-          c.search(Object.keys(query).length ? query : { all: true }, { uid: true }),
-        )) || [];
+      const fields = { uid: true, envelope: true, flags: true, size: true, bodyStructure: true } as const;
+      // With nothing to look for, the newest are the last by number: the folder says how many it has,
+      // so a large one does not send every mail's UID first.
+      const count = c.mailbox ? c.mailbox.exists : 0;
+      const all = !Object.keys(query).length;
+      const found = all ? [] : (await step('searching', () => c.search(query, { uid: true }))) || [];
       // UIDs grow as mail arrives: the highest are the newest.
       const newest = [...found].sort((a, b) => b - a).slice(0, limit);
       const rows: Record<string, unknown>[] = [];
-      if (newest.length) {
+      if (all ? count > 0 : newest.length) {
         const fetched = await step('reading the mails found', () =>
-          c.fetchAll(
-            newest.join(','),
-            { uid: true, envelope: true, flags: true, size: true, bodyStructure: true },
-            { uid: true },
-          ),
+          all
+            ? c.fetchAll(`${Math.max(1, count - limit + 1)}:${count}`, fields)
+            : c.fetchAll(newest.join(','), fields, { uid: true }),
         );
         fetched.sort((a, b) => b.uid - a.uid);
         for (const msg of fetched) {
@@ -907,7 +907,7 @@ const searchMessages: Run = (t, args, _ctx, signal) => {
           });
         }
       }
-      return { folder: path, total: found.length, messages: rows };
+      return { folder: path, total: all ? count : found.length, messages: rows };
     }),
   );
 };
