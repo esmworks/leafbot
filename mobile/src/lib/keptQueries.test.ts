@@ -115,6 +115,23 @@ describe('keeping', () => {
     expect(set).toHaveBeenCalledTimes(1);
   });
 
+  it('writes nothing when a read brought the same answers again', () => {
+    vi.useFakeTimers();
+    const storage = memoryStorage();
+    const set = vi.spyOn(storage, 'setItem');
+    const qc = new QueryClient();
+    const stop = keepQueries(qc, storage, who, 1000);
+    qc.setQueryData(['bots', O], [{ id: 'b1' }]);
+    vi.advanceTimersByTime(1000);
+    qc.setQueryData(['bots', O], [{ id: 'b1' }]);
+    vi.advanceTimersByTime(1000);
+    expect(set).toHaveBeenCalledTimes(1);
+    qc.setQueryData(['bots', O], [{ id: 'b2' }]);
+    vi.advanceTimersByTime(1000);
+    stop();
+    expect(set).toHaveBeenCalledTimes(2);
+  });
+
   it('does not write for what is never kept', () => {
     vi.useFakeTimers();
     const storage = memoryStorage();

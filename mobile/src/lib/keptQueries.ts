@@ -128,13 +128,27 @@ export async function restoreKept(qc: QueryClient, storage: KeptStorage, who: Wh
  */
 export function keepQueries(qc: QueryClient, storage: KeptStorage, who: Who, delayMs = 2_000): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * The queries and answers written last. A read that brought the same answer keeps the same object
+   * (the cache shares what did not change), so nothing new is turned into text or written.
+   */
+  let written: unknown[] = [];
   const write = () => {
     timer = null;
     const state = pickKept(qc, who.origin);
     if (!state.queries.length) return;
+    const marks = state.queries.flatMap((q) => [
+      q.queryHash,
+      qc.getQueryCache().get(q.queryHash)?.state.data,
+    ]);
+    if (marks.length === written.length && marks.every((m, i) => m === written[i])) return;
     const raw = serializeKept(state, who);
     // Not kept only means the next launch waits for the tunnel, as it did before.
-    if (raw) storage.setItem(KEPT_KEY, raw).catch(() => undefined);
+    if (!raw) return;
+    written = marks;
+    storage.setItem(KEPT_KEY, raw).catch(() => {
+      written = [];
+    });
   };
   const off = qc.getQueryCache().subscribe((e) => {
     if (e.type !== 'updated' || e.action.type !== 'success' || timer) return;
