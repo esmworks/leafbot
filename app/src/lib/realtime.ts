@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
 import { toast } from 'sonner';
 import { getT } from '@/i18n';
+import { coalescedInvalidate } from './coalescedInvalidate';
 import { stepConnection } from './connection';
 import { createBatcher } from './deltaBatch';
 import { browserSocketClosed, onBrowserReconnect, useBrowsers } from './browser';
@@ -32,6 +33,8 @@ export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {
       });
   let bootId: string | null = null;
   const ui = useUi.getState;
+  // The sidebar summary is touched by every turn of every bot; it is refetched once for a burst.
+  const inv = coalescedInvalidate(qc, new Set(['summaries']));
   const stopWatching = watchAnswered(qc);
   const outbox = watchOutbox(qc);
   // A page inside the phone app shows no conversation, and the phone is its own notifier anyway.
@@ -73,7 +76,7 @@ export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {
     // A reply being written while the socket was down is brought in from where it is now.
     catchUpWatched();
   });
-  s.on('refresh', (e) => refresh(qc, e));
+  s.on('refresh', (e) => refresh(e, inv));
   s.on('delta', (e) => deltas.push(e));
   s.on('tool', (e) => {
     deltas.flush();
@@ -84,7 +87,7 @@ export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {
     deltas.flush();
     ui().setState(e.threadId, e.state, e.held === 'memory');
     if (e.state !== 'running') ui().setTool(e.threadId, null);
-    void qc.invalidateQueries({ queryKey: ['summaries'] });
+    inv('summaries');
     void qc.invalidateQueries({ queryKey: ['threads', e.botId] });
     // Who speaks in a room changes with every turn there.
     void qc.invalidateQueries({ queryKey: ['rooms'] });
@@ -119,6 +122,7 @@ export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {
     stopViewing();
     outbox.stop();
     deltas.cancel();
+    inv.cancel();
     s.removeAllListeners();
     s.close();
     browserSocketClosed(s);
@@ -126,8 +130,7 @@ export function connectRealtime(qc: QueryClient, opts: { notices?: boolean } = {
   };
 }
 
-function refresh(qc: QueryClient, e: RefreshScope) {
-  const inv = (...queryKey: unknown[]) => void qc.invalidateQueries({ queryKey });
+function refresh(e: RefreshScope, inv: (...queryKey: unknown[]) => void) {
   switch (e.scope) {
     case 'bots':
       inv('bots');

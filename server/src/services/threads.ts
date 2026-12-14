@@ -1189,7 +1189,13 @@ export class ThreadService {
       )
       .orderBy(asc(schema.bots.createdAt));
     const threads = await this.ctx.db
-      .select()
+      // Only what the summary reads: a conversation's other columns (its goal, its summary) can be long.
+      .select({
+        id: schema.threads.id,
+        botId: schema.threads.botId,
+        kind: schema.threads.kind,
+        updatedAt: schema.threads.updatedAt,
+      })
       .from(schema.threads)
       // A ticket's conversation counts only for whether the bot is at work: its text is read on the
       // board, not in the sidebar.
@@ -1266,8 +1272,14 @@ export class ThreadService {
       .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())) {
       failedBy.set(r.botId, [...(failedBy.get(r.botId) ?? []), { id: r.routineId, name: r.name }]);
     }
+    const threadsBy = new Map<string, typeof threads>();
+    for (const t of threads) {
+      const own = threadsBy.get(t.botId);
+      if (own) own.push(t);
+      else threadsBy.set(t.botId, [t]);
+    }
     return bots.map(({ id }) => {
-      const own = threads.filter((t) => t.botId === id);
+      const own = threadsBy.get(id) ?? [];
       const userThread = own.find((t) => t.kind === 'user') ?? null;
       const latest = own.find((t) => previews.has(t.id)) ?? null;
       const busy = own.map((t) => states.get(t.id)).find((s) => s && s !== 'idle');

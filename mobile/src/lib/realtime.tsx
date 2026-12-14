@@ -7,6 +7,7 @@ import {
   streamEnded,
   type TurnState,
 } from '@leafbot/shared';
+import { coalescedInvalidate } from '@leafbot/app/src/lib/coalescedInvalidate';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
@@ -232,7 +233,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
 
 function connect(origin: string, qc: QueryClient, store: LiveStore): () => void {
   const s = tunnelSocket();
-  const inv = (...queryKey: unknown[]) => void qc.invalidateQueries({ queryKey });
+  // The sidebar summary is touched by every turn of every bot; it is refetched once for a burst.
+  const inv = coalescedInvalidate(qc, new Set(['summaries']));
   // Words arrive far faster than the screen can show them: they are applied once per frame.
   const deltas = createBatcher<StreamPiece>(
     (pieces) => store.append(pieces),
@@ -319,6 +321,7 @@ function connect(origin: string, qc: QueryClient, store: LiveStore): () => void 
   return () => {
     // Words that came are shown; the next hello decides what of it is trusted.
     deltas.flush();
+    inv.cancel();
     offShare();
     offActive.remove();
     s.removeAllListeners();
