@@ -17,9 +17,12 @@ export function passing(err: unknown): boolean {
   return false;
 }
 
+/** How far a wait is moved either way, so the devices that lost a server together do not all ask at once. */
+const JITTER = 0.2;
+
 /** Waits between attempts: quick at first, as a restart takes seconds, then no more than every 30 s. */
-export function reconnectDelay(attempt: number): number {
-  return Math.min(1000 * 2 ** attempt, 30_000);
+export function reconnectDelay(attempt: number, random: () => number = Math.random): number {
+  return Math.round(Math.min(1000 * 2 ** attempt, 30_000) * (1 + JITTER * (2 * random() - 1)));
 }
 
 /** How long the page keeps trying before it says the connection was lost and waits for the person. */
@@ -34,6 +37,8 @@ export interface Reconnect {
   fail: (err: unknown) => void;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Moves each wait a little; `Math.random` by default. */
+  random?: () => number;
 }
 
 /**
@@ -45,7 +50,7 @@ export async function reconnect(r: Reconnect): Promise<void> {
   const now = r.now ?? Date.now;
   const until = now() + RECONNECT_FOR_MS;
   for (let attempt = 0; ; attempt++) {
-    await sleep(reconnectDelay(attempt));
+    await sleep(reconnectDelay(attempt, r.random));
     if (!r.current()) return;
     try {
       await r.open();

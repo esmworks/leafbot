@@ -45,6 +45,7 @@ describe('Link', () => {
     const ends: ((c: string) => void)[] = [];
     const link = new Link({
       sleep,
+      random: () => 0.5,
       now: () => clock,
       open: async (onEnd) => {
         n++;
@@ -65,11 +66,32 @@ describe('Link', () => {
     link.stop();
   });
 
+  it('waits up to 5 minutes, not 30 s, while the server is not at the relay', async () => {
+    const { waits, sleep } = instantSleeps();
+    let n = 0;
+    const link = new Link({
+      sleep,
+      random: () => 0.5,
+      now: () => 0,
+      open: async () => {
+        if (++n <= 10) throw new ConnectError('offline');
+        return tunnel();
+      },
+    });
+    link.start();
+    for (let i = 0; i < 12; i++) await settle();
+    expect(waits.slice(0, 10)).toEqual([
+      1000, 2000, 4000, 8000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000,
+    ]);
+    link.stop();
+  });
+
   it('keeps backing off when every tunnel drops as soon as it opens', async () => {
     const { waits, sleep } = instantSleeps();
     let opens = 0;
     const link = new Link({
       sleep,
+      random: () => 0.5,
       now: () => 0,
       open: async (onEnd) => {
         opens++;

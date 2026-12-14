@@ -49,9 +49,19 @@ export function detailOf(err: unknown): string | null {
   return text ? text.slice(0, 200) : null;
 }
 
-/** Waits between attempts: quick at first, as a restart takes seconds, then no more than every 30 s. */
-export function reconnectDelay(attempt: number): number {
-  return Math.min(1000 * 2 ** attempt, 30_000);
+/** How far a wait is moved either way, so the devices that lost a server together do not all ask at once. */
+const JITTER = 0.2;
+
+/** The longest wait for a server that is not at the relay: it is turned off, and every 30 s would spend tickets. */
+const OFFLINE_WAIT_MS = 5 * 60_000;
+
+/**
+ * Waits between attempts: quick at first, as a restart takes seconds, then no more than every 30 s,
+ * or every 5 minutes while the server is not at the relay at all. `random` is `Math.random`.
+ */
+export function reconnectDelay(attempt: number, reason?: string, random: () => number = Math.random): number {
+  const base = Math.min(1000 * 2 ** attempt, reason === 'offline' ? OFFLINE_WAIT_MS : 30_000);
+  return Math.round(base * (1 + JITTER * (2 * random() - 1)));
 }
 
 /**

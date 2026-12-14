@@ -30,9 +30,14 @@ describe('passing', () => {
 
 describe('reconnectDelay', () => {
   it('starts at a second and doubles up to 30 seconds', () => {
-    expect([0, 1, 2, 3, 4, 5, 10].map(reconnectDelay)).toEqual([
+    expect([0, 1, 2, 3, 4, 5, 10].map((n) => reconnectDelay(n, () => 0.5))).toEqual([
       1000, 2000, 4000, 8000, 16_000, 30_000, 30_000,
     ]);
+  });
+
+  it('moves each wait up to a fifth either way', () => {
+    expect(reconnectDelay(5, () => 0)).toBe(24_000);
+    expect(reconnectDelay(5, () => 1)).toBe(36_000);
   });
 });
 
@@ -42,6 +47,7 @@ function clock() {
   const waits: number[] = [];
   return {
     now: () => t,
+    random: () => 0.5,
     sleep: async (ms: number) => {
       waits.push(ms);
       t += ms;

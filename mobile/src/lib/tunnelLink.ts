@@ -26,6 +26,8 @@ export interface LinkDeps {
   sleep?(ms: number): Promise<void>;
   /** The clock, in ms; `Date.now` by default. */
   now?(): number;
+  /** Moves each wait a little; `Math.random` by default. */
+  random?(): number;
 }
 
 /** A tunnel that stayed open this long counts as working, so the next attempt is quick again. */
@@ -186,6 +188,7 @@ export class Link {
   private async run(round: number) {
     const current = () => this.round === round;
     let attempt = 0;
+    let reason: string | undefined;
     while (current()) {
       try {
         const how = await this.openOnce(current);
@@ -200,9 +203,10 @@ export class Link {
           return this.failWaiting();
         }
         this.set({ at: 'retrying', reason: how });
+        reason = how;
       } catch (err) {
         if (!current()) return;
-        const reason = reasonOf(err);
+        reason = reasonOf(err);
         const detail = detailOf(err);
         const said = detail ? { detail } : {};
         if (!passing(err)) {
@@ -211,7 +215,7 @@ export class Link {
         }
         this.set({ at: 'retrying', reason, ...said });
       }
-      await this.sleep(reconnectDelay(attempt++));
+      await this.sleep(reconnectDelay(attempt++, reason, this.d.random));
     }
   }
 }

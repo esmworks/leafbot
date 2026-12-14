@@ -119,8 +119,8 @@ async function discover(hereName: string): Promise<Start> {
   const hereAsked = thisComputer(hereName);
   let fromAccount: ServerEntry[];
   try {
-    await account.session();
-    fromAccount = await account.servers();
+    // Both ask the account service with the same cookie, so neither waits for the other.
+    [, fromAccount] = await Promise.all([account.session(), account.servers()]);
   } catch (err) {
     if (err instanceof AccountError && err.status === 401) return { at: 'signIn' };
     const here = await hereAsked;
