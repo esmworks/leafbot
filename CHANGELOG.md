@@ -7,6 +7,15 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Changed
 
+- A Codex bot's turn starts sooner: Codex's model list, which each turn's new Codex process asked for again, is kept
+  for ten minutes per Codex version and account.
+- A mail search with no filter reads the newest mails by number instead of first asking the server for every mail's
+  number in the folder, which in a large mailbox is a long answer.
+- Over the tunnel, the two rooms written in last are read ahead with the latest bot chats, so a click opens them at
+  once; the routine page loads while the page is idle.
+- Where the browser draws without a graphics card (a virtual machine, a remote desktop), the wallpaper stays sharp by
+  default instead of blurring behind every panel on each frame; turning the blur on in the settings keeps it on.
+- Moving avatars that follow the pointer share one listener and measure the page once a frame, not once per avatar.
 - When a turn waits for memory, the bots' browsers that nobody has used, watched or controlled for a minute are
   closed, so the turn can start sooner. The bots running a turn and the bot whose turn waits keep theirs. A bot
   whose browser was closed this way opens it again with its saved sign-ins, but not its open tabs.
