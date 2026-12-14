@@ -1,7 +1,7 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { AcpEngine } from '../src/engine/acp';
-import { codexAgent, codexOptions, mcpConfig, stepOf } from '../src/engine/codex-app';
+import { codexAgent, codexOptions, mcpConfig, modelsKey, stepOf } from '../src/engine/codex-app';
 import type { PermissionAnswer, PermissionAsk, TurnRequest } from '../src/engine/types';
 
 type Msg = {
@@ -47,6 +47,7 @@ function fakeCodex(
     signedIn?: boolean;
     resumable?: string[];
     sandbox?: 'workspace-write' | 'danger-full-access';
+    modelsKey?: string;
     onTurn?: (c: {
       notify(method: string, params: Record<string, unknown>): void;
       ask(method: string, params: Record<string, unknown>): Promise<unknown>;
@@ -133,7 +134,10 @@ function fakeCodex(
       }
     }
   });
-  const app = codexAgent({ stdin: toCodex, stdout: fromCodex }, { version: 't', sandbox: o.sandbox });
+  const app = codexAgent(
+    { stdin: toCodex, stdout: fromCodex },
+    { version: 't', sandbox: o.sandbox, ...(o.modelsKey && { modelsKey: o.modelsKey }) },
+  );
   return { app, seen, ask };
 }
 
@@ -217,6 +221,25 @@ describe('Codex uygulama sunucusu', () => {
     const turn = await engineOf(fakeCodex({ signedIn: false }).app).run(request().req);
     expect(turn).toMatchObject({ ok: false, kind: 'engine' });
     expect((turn as { message: string }).message).toContain('giriş');
+  });
+
+  it('model listesini sonraki turların Codex süreçleriyle paylaşır; başka hesap kendi listesini okur', async () => {
+    const lists = (codex: ReturnType<typeof fakeCodex>) =>
+      codex.seen.filter((m) => m.method === 'model/list').length;
+    const key = modelsKey('0.172.0', { HOME: '/h', CODEX_HOME: '/h/hesap-a' });
+    const first = fakeCodex({ modelsKey: key });
+    await engineOf(first.app).run(request().req);
+    expect(lists(first)).toBe(1);
+    const next = fakeCodex({ modelsKey: key });
+    await engineOf(next.app).run(request().req);
+    expect(lists(next)).toBe(0);
+    const other = fakeCodex({ modelsKey: modelsKey('0.172.0', { HOME: '/h', CODEX_HOME: '/h/hesap-b' }) });
+    await engineOf(other.app).run(request().req);
+    expect(lists(other)).toBe(1);
+    expect(modelsKey('t', { OPENAI_API_KEY: 'sk-bir' })).not.toBe(
+      modelsKey('t', { OPENAI_API_KEY: 'sk-iki' }),
+    );
+    expect(modelsKey('t', { OPENAI_API_KEY: 'sk-bir' })).not.toContain('sk-bir');
   });
 
   it('turu oynatır: metni akıtır, komut onayını kartla sorar, kararı Codex’e iletir', async () => {

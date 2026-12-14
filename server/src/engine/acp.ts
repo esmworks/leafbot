@@ -44,7 +44,7 @@ import type { AddedCommand } from '../services/acp-agents';
 import { AGENT_TOOLS, knownDirs, ownBinDirs, which, withDirs } from './agent-tools';
 import { ANTIGRAVITY_SET_ENV, antigravityArgs, antigravityEnv } from './antigravity';
 import type { AgentJail, AgentJailOptions } from './agent-jail';
-import { codexAgent, OUTDATED } from './codex-app';
+import { codexAgent, modelsKey, OUTDATED } from './codex-app';
 import { PI_EXTENSION_PATH, piAgent, writePiExtension } from './pi-rpc-app';
 import {
   resultImages,
@@ -265,12 +265,24 @@ export function agentEnv(env: NodeJS.ProcessEnv, agent?: string): NodeJS.Process
  * this process; the others speak it themselves.
  */
 const ADAPTERS: Partial<
-  Record<string, (io: { stdin: Writable; stdout: Readable }, version: string, jailed: boolean) => AgentApp>
+  Record<
+    string,
+    (
+      io: { stdin: Writable; stdout: Readable },
+      version: string,
+      jailed: boolean,
+      env: NodeJS.ProcessEnv,
+    ) => AgentApp
+  >
 > = {
   // In the app's own sandbox Codex's would be a sandbox inside another, which does not start there;
   // the outer one holds it to the bot's folders instead. Never without it.
-  codex: (io, version, jailed) =>
-    codexAgent(io, { version, sandbox: jailed ? 'danger-full-access' : 'workspace-write' }),
+  codex: (io, version, jailed, env) =>
+    codexAgent(io, {
+      version,
+      sandbox: jailed ? 'danger-full-access' : 'workspace-write',
+      modelsKey: modelsKey(version, env),
+    }),
   pi: (io) => piAgent(io),
 };
 
@@ -693,11 +705,12 @@ export class AcpEngine implements Engine {
       await mkdir(home, { recursive: true, mode: 0o700 });
       command = { ...command, args: [...command.args, ...antigravityArgs(home)] };
     }
+    const procEnv = { ...agentEnv(env, agent.id), ...quiet, ...added?.env, ...own };
     return startProcess(
       command,
       cwd,
-      { ...agentEnv(env, agent.id), ...quiet, ...added?.env, ...own },
-      adapter && ((io) => adapter(io, this.opts.version, false)),
+      procEnv,
+      adapter && ((io) => adapter(io, this.opts.version, false, procEnv)),
     );
   }
 
@@ -738,7 +751,7 @@ export class AcpEngine implements Engine {
         jailed.command,
         cwd,
         jailed.env,
-        adapter && ((io) => adapter(io, this.opts.version, true)),
+        adapter && ((io) => adapter(io, this.opts.version, true, jailed.env)),
       );
     } catch (err) {
       jailed.close();
