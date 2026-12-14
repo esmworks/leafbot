@@ -58,9 +58,11 @@ export async function saveServerFile(
   signal?: AbortSignal,
 ): Promise<string> {
   const dir = new Directory(root(), hashOf(path));
-  const file = new File(dir, safeName(name));
-  // Beside the folder rather than in it, so no file the bot names can take its place.
-  const tag = new File(root(), `${hashOf(path)}.etag`);
+  const fileName = safeName(name);
+  const file = new File(dir, fileName);
+  // Beside the folder rather than in it, so no file the bot names can take its place; one per name,
+  // since the same path may be kept under another name to share it.
+  const tag = new File(root(), `${hashOf(path)}-${hashOf(fileName)}.etag`);
   const known = file.exists && tag.exists ? await tag.text().catch(() => null) : null;
   // A copy from an earlier launch is asked about, not read again: the server answers 304 while it is the same.
   const res = await serverFetch(path, {
