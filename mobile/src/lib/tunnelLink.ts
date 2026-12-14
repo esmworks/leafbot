@@ -194,6 +194,8 @@ export class Link {
       try {
         const how = await this.openOnce(current);
         if (!current()) return;
+        // It reached the server, so a later stretch away is counted from its own start.
+        awaySince = null;
         this.drop();
         // It stayed open a while, so the next attempt is quick again. One that drops as soon as it
         // opens keeps backing off, or a server that takes and drops every tunnel would be tried

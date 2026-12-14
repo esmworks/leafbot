@@ -95,6 +95,38 @@ describe('Link', () => {
     link.stop();
   });
 
+  it('counts a later stretch away from its own start once the server was reached', async () => {
+    const waits: number[] = [];
+    let clock = 0;
+    let n = 0;
+    const ends: ((c: string) => void)[] = [];
+    const link = new Link({
+      sleep: async (ms) => {
+        waits.push(ms);
+        clock += ms;
+      },
+      random: () => 0.5,
+      now: () => clock,
+      open: async (onEnd) => {
+        n++;
+        if (n === 13) ends.push(onEnd);
+        // Away past the 3 minutes, back for an hour, then away again for a while.
+        if (n === 13 || n > 24) return tunnel();
+        throw new ConnectError('offline');
+      },
+    });
+    link.start();
+    for (let i = 0; i < 16; i++) await settle();
+    expect(waits.slice(-1)).toEqual([300_000]);
+    clock += 3_600_000;
+    const before = waits.length;
+    ends.at(-1)!('offline');
+    for (let i = 0; i < 16; i++) await settle();
+    // A restart after an hour online is waited for as one, not as a server turned off.
+    expect(Math.max(...waits.slice(before, before + 7))).toBe(30_000);
+    link.stop();
+  });
+
   it('keeps backing off when every tunnel drops as soon as it opens', async () => {
     const { waits, sleep } = instantSleeps();
     let opens = 0;

@@ -1034,8 +1034,8 @@ const BotRow = memo(function BotRow({
           onPointerDown={d.onGrab}
           className={cn(
             // A row out of view is not laid out or painted, so a long list costs what shows of it; its
-            // badges reach a little past the edge.
-            'flex w-full items-center gap-3 rounded-2xl px-3 text-start transition-colors select-none [content-visibility:auto] [overflow-clip-margin:6px] hover:bg-accent/60',
+            // badges reach a little past the edge, so only where the browser lets them (not Safari).
+            'flex w-full items-center gap-3 rounded-2xl px-3 text-start transition-colors select-none hover:bg-accent/60 supports-[overflow-clip-margin:6px]:[content-visibility:auto] supports-[overflow-clip-margin:6px]:[overflow-clip-margin:6px]',
             compact
               ? 'py-1 [contain-intrinsic-height:auto_40px]'
               : 'py-1.5 [contain-intrinsic-height:auto_56px]',

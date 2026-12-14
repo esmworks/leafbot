@@ -8,7 +8,7 @@ version is 0.x, a minor release may change the data format or the API; the serve
 ### Changed
 
 - A Codex bot's turn starts sooner: Codex's model list, which each turn's new Codex process asked for again, is kept
-  for ten minutes per account.
+  for ten minutes per account and Codex version; signing in to Codex again reads it anew.
 - A mail search with no filter reads the newest mails by number instead of first asking the server for every mail's
   number in the folder, which in a large mailbox is a long answer.
 - Over the tunnel, the two rooms written in last are read ahead with the latest bot chats, so a click opens them at
@@ -38,12 +38,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
   it changes, and the turns that start and end close together refresh the list twice at most (at once, and once more
   after 300 ms) instead of once each. The server
   reads only the four columns of each conversation the list needs, no longer opening every conversation's title.
+  In Safari, which cannot let a row's badges reach past its edge, rows out of view are still laid out and painted.
 - A picture or file opened again unchanged is not sent again, and the small copies of a conversation's pictures are
   kept in memory (32 MB), so another device opening the same conversation does not have them read and resized again.
 - The web app asks the account for the session and the server list at once rather than one after the other.
 - Reconnecting waits a little more or less each time, so devices that lost a server together do not all ask at once,
   and the phone asks no more than every 5 minutes, not every 30 s, once the server has been away from the relay for
-  3 minutes; a restart or an update in that time is still caught within 30 s.
+  3 minutes; a restart or an update in that time is still caught within 30 s, also after the server was away long
+  before.
 - The phone app starts with less to read: of its 14 languages it loads the one it shows (and English for what that
   one lacks) instead of all of them.
 - On the phone, a picture or file read on an earlier launch is asked about rather than downloaded again, and comes

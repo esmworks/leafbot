@@ -1,3 +1,6 @@
+import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { AcpEngine } from '../src/engine/acp';
@@ -48,6 +51,8 @@ function fakeCodex(
     resumable?: string[];
     sandbox?: 'workspace-write' | 'danger-full-access';
     modelsKey?: string;
+    /** Codex's own version, as its user agent names it. */
+    codexVersion?: string;
     onTurn?: (c: {
       notify(method: string, params: Record<string, unknown>): void;
       ask(method: string, params: Record<string, unknown>): Promise<unknown>;
@@ -86,7 +91,7 @@ function fakeCodex(
       const reply = (result: unknown) => send({ id: m.id, result });
       switch (m.method) {
         case 'initialize':
-          reply({ userAgent: 'leafbot/0.172.0 (Mac OS; arm64) unknown (leafbot; t)' });
+          reply({ userAgent: `leafbot/${o.codexVersion ?? '0.172.0'} (Mac OS; arm64) unknown (leafbot; t)` });
           break;
         case 'account/read':
           reply(
@@ -236,10 +241,27 @@ describe('Codex uygulama sunucusu', () => {
     const other = fakeCodex({ modelsKey: modelsKey('0.172.0', { HOME: '/h', CODEX_HOME: '/h/hesap-b' }) });
     await engineOf(other.app).run(request().req);
     expect(lists(other)).toBe(1);
+    const updated = fakeCodex({ modelsKey: key, codexVersion: '0.173.0' });
+    await engineOf(updated.app).run(request().req);
+    expect(lists(updated)).toBe(1);
     expect(modelsKey('t', { OPENAI_API_KEY: 'sk-bir' })).not.toBe(
       modelsKey('t', { OPENAI_API_KEY: 'sk-iki' }),
     );
     expect(modelsKey('t', { OPENAI_API_KEY: 'sk-bir' })).not.toContain('sk-bir');
+  });
+
+  it('model listesini Codex’te yeniden oturum açılınca ayrı tutar', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'codex-auth-'));
+    try {
+      const auth = join(home, 'auth.json');
+      await writeFile(auth, '{}');
+      await utimes(auth, new Date('2026-12-01T00:00:00Z'), new Date('2026-12-01T00:00:00Z'));
+      const before = modelsKey('t', { CODEX_HOME: home });
+      await utimes(auth, new Date('2026-12-02T00:00:00Z'), new Date('2026-12-02T00:00:00Z'));
+      expect(modelsKey('t', { CODEX_HOME: home })).not.toBe(before);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 
   it('turu oynatır: metni akıtır, komut onayını kartla sorar, kararı Codex’e iletir', async () => {

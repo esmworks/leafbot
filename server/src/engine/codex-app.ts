@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import {
   agent as acpAgent,
@@ -211,10 +213,24 @@ const SIGNED_OUT = new Set(['unauthorized']);
 export const MODELS_TTL_MS = 10 * 60_000;
 const modelLists = new Map<string, { at: number; models: CodexModel[] }>();
 
-/** What a model list is kept by: the app's version and the account (home folders, key) it was read with. */
+/** When Codex's sign-in was last written, so signing in to another account reads the list again. */
+function signedInAt(env: NodeJS.ProcessEnv): string {
+  const home = env.CODEX_HOME || (env.HOME ? join(env.HOME, '.codex') : '');
+  if (!home) return '';
+  try {
+    return String(statSync(join(home, 'auth.json')).mtimeMs);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What a model list is kept by: the app's version and the account it was read with (home folders,
+ * key, when it signed in). The list is also kept apart by Codex's own version, known once it starts.
+ */
 export function modelsKey(version: string, env: NodeJS.ProcessEnv): string {
   const key = env.OPENAI_API_KEY ? createHash('sha256').update(env.OPENAI_API_KEY).digest('hex') : '';
-  return [version, env.HOME ?? '', env.CODEX_HOME ?? '', key].join('\0');
+  return [version, env.HOME ?? '', env.CODEX_HOME ?? '', key, signedInAt(env)].join('\0');
 }
 
 /**
@@ -433,7 +449,9 @@ export function codexAgent(
   /** Codex's models, read once per process and kept a while for the next: the same for every session. */
   const listModels = async () => {
     if (models) return models;
-    const kept = o.modelsKey ? modelLists.get(o.modelsKey) : undefined;
+    // A Codex updated since then may offer other models.
+    const keptBy = o.modelsKey && `${o.modelsKey}\0${(await start()) ?? ''}`;
+    const kept = keptBy ? modelLists.get(keptBy) : undefined;
     if (kept && Date.now() - kept.at < MODELS_TTL_MS) return (models = kept.models);
     const all: CodexModel[] = [];
     let cursor: string | null = null;
@@ -446,7 +464,7 @@ export function codexAgent(
     } while (cursor && all.length < 500);
     models = all;
     // An empty answer is not kept: it would hide every model from the next turns.
-    if (o.modelsKey && all.length) modelLists.set(o.modelsKey, { at: Date.now(), models: all });
+    if (keptBy && all.length) modelLists.set(keptBy, { at: Date.now(), models: all });
     return all;
   };
 

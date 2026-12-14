@@ -424,7 +424,6 @@ export class RoutineService {
     return this.services.access.reach(person, from, target, 'chat').catch(() => null);
   }
 
-  /** Whom a routine's runs work for: whoever set it up, or the bot's owner for one from before people. */
   /**
    * Whether a routine's run is better served by Claude's five-minute prompt cache than by the
    * hour-long one, which costs more to write: a run on the clock, in the routine's own
@@ -462,6 +461,7 @@ export class RoutineService {
     return !soon.length;
   }
 
+  /** Whom a routine's runs work for: whoever set it up, or the bot's owner for one from before people. */
   async personOf(routine: Pick<Routine, 'botId' | 'createdByUserId'>): Promise<string> {
     return routine.createdByUserId ?? (await this.services.access.botOwner(routine.botId));
   }

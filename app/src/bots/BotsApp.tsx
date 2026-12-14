@@ -119,8 +119,12 @@ async function discover(hereName: string): Promise<Start> {
   const hereAsked = thisComputer(hereName);
   let fromAccount: ServerEntry[];
   try {
-    // Both ask the account service with the same cookie, so neither waits for the other.
-    [, fromAccount] = await Promise.all([account.session(), account.servers()]);
+    // Both ask the account service with the same cookie, so neither waits for the other; a session
+    // that has ended decides first, whichever answer comes back sooner.
+    const [session, servers] = await Promise.allSettled([account.session(), account.servers()]);
+    if (session.status === 'rejected') throw session.reason;
+    if (servers.status === 'rejected') throw servers.reason;
+    fromAccount = servers.value;
   } catch (err) {
     if (err instanceof AccountError && err.status === 401) return { at: 'signIn' };
     const here = await hereAsked;
