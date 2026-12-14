@@ -2,6 +2,7 @@ import type { Bot, BotSummary, Room } from '@leafbot/shared';
 import { botState } from '@leafbot/app/src/lib/activity';
 import Feather from '@expo/vector-icons/Feather';
 import * as Haptics from 'expo-haptics';
+import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { RoomFace, useMembers } from '@/components/rooms/RoomFace';
@@ -89,7 +90,7 @@ function AvatarWithBadges({
 }
 
 /** A pinned bot: a large avatar with the name below. */
-export function PinnedTile({
+export const PinnedTile = memo(function PinnedTile({
   bot,
   summary,
   unread,
@@ -101,16 +102,16 @@ export function PinnedTile({
   summary?: BotSummary;
   unread: boolean;
   muted: boolean;
-  onOpen: () => void;
-  onMenu: () => void;
+  onOpen: (bot: Bot) => void;
+  onMenu: (bot: Bot) => void;
 }) {
   const c = useColors();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={bot.name}
-      onPress={onOpen}
-      onLongPress={() => (tick(), onMenu())}
+      onPress={() => onOpen(bot)}
+      onLongPress={() => (tick(), onMenu(bot))}
       delayLongPress={350}
       style={({ pressed }) => [styles.tile, pressed && { backgroundColor: c.accent }]}
     >
@@ -120,9 +121,9 @@ export function PinnedTile({
       </Text>
     </Pressable>
   );
-}
+});
 
-export function BotRow({
+export const BotRow = memo(function BotRow({
   bot,
   summary,
   seen,
@@ -134,8 +135,8 @@ export function BotRow({
   summary?: BotSummary;
   seen: Seen | null | undefined;
   muted: boolean;
-  onOpen: () => void;
-  onMenu: () => void;
+  onOpen: (bot: Bot) => void;
+  onMenu: (bot: Bot) => void;
 }) {
   const c = useColors();
   const unread = !!summary && isUnread(summary, seen);
@@ -145,8 +146,8 @@ export function BotRow({
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={onOpen}
-      onLongPress={() => (tick(), onMenu())}
+      onPress={() => onOpen(bot)}
+      onLongPress={() => (tick(), onMenu(bot))}
       delayLongPress={350}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: c.accent }]}
     >
@@ -198,7 +199,7 @@ export function BotRow({
       </View>
     </Pressable>
   );
-}
+});
 
 export function RoomRow({
   room,

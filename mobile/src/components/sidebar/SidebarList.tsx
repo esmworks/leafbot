@@ -1,7 +1,7 @@
 import type { Bot, BotSummary, Group, Room } from '@leafbot/shared';
 import Feather from '@expo/vector-icons/Feather';
 import { INTL_LOCALE } from '@leafbot/shared/i18n';
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { PillButton } from '@/components/page';
 import { locale, t } from '@/i18n';
@@ -69,6 +69,13 @@ export function SidebarList({
     if (waitsIn && rooms.some((r) => r.id === waitsIn)) return nav.room(waitsIn);
     nav.chat(b.id, waitsIn ? { threadId: waitsIn } : {});
   };
+  // The rows get handlers that stay the same between draws, so a reply to one bot redraws only its row.
+  const latest = useRef({ open, menus });
+  useEffect(() => {
+    latest.current = { open, menus };
+  });
+  const onOpen = useCallback((b: Bot) => latest.current.open(b), []);
+  const onMenu = useCallback((b: Bot) => latest.current.menus.openBot(b), []);
   const row = (b: Bot) => (
     <BotRow
       key={b.id}
@@ -76,8 +83,8 @@ export function SidebarList({
       summary={byBot.get(b.id)}
       seen={seen}
       muted={hushed(b.id)}
-      onOpen={() => open(b)}
-      onMenu={() => menus.openBot(b)}
+      onOpen={onOpen}
+      onMenu={onMenu}
     />
   );
   const toggle = (id: string) =>
@@ -123,8 +130,8 @@ export function SidebarList({
                 summary={summary}
                 unread={!!summary && isUnread(summary, seen)}
                 muted={hushed(b.id)}
-                onOpen={() => open(b)}
-                onMenu={() => menus.openBot(b)}
+                onOpen={onOpen}
+                onMenu={onMenu}
               />
             );
           })}

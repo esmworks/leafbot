@@ -274,7 +274,8 @@ export function ObjectArt({
       // Followed by `useFollowPointer`, which reaches further for a small avatar.
       followPointer: false,
     });
-  });
+    // Only when the look changes: a list redrawn for another bot's reply leaves this one alone.
+  }, [definition, color, activity, celebrating, material, moving]);
 
   // A thinking bot's look and sway, frame by frame, from the gaze its other avatars share.
   useEffect(() => {

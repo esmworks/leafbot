@@ -20,7 +20,7 @@ import {
   Server,
   Folder,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { pageMark } from '@/lib/launchMarks';
 import { AppMascot } from '@/components/AppMascot';
 import { BotAvatar } from '@/components/BotAvatar';
@@ -912,7 +912,15 @@ function PausedBadge({ bot, small = false }: { bot: Bot; small?: boolean }) {
 }
 
 /** A bot in the folded sidebar: the avatar alone, the name in a tooltip. */
-function RailItem({ bot, summary, section }: { bot: Bot; summary?: BotSummary; section?: SectionKey }) {
+const RailItem = memo(function RailItem({
+  bot,
+  summary,
+  section,
+}: {
+  bot: Bot;
+  summary?: BotSummary;
+  section?: SectionKey;
+}) {
   const activity = useBotActivity(bot.id, summary);
   const selected = useUi((s) => s.botId === bot.id && !s.roomId && !s.boardOpen);
   const select = useUi((s) => s.openChat);
@@ -949,10 +957,10 @@ function RailItem({ bot, summary, section }: { bot: Bot; summary?: BotSummary; s
       </div>
     </BotMenu>
   );
-}
+});
 
 /** A pinned bot at the top of the sidebar: a large avatar with the name below. */
-function PinnedTile({ bot, summary }: { bot: Bot; summary?: BotSummary }) {
+const PinnedTile = memo(function PinnedTile({ bot, summary }: { bot: Bot; summary?: BotSummary }) {
   const activity = useBotActivity(bot.id, summary);
   const selected = useUi((s) => s.botId === bot.id && !s.roomId && !s.boardOpen);
   const select = useUi((s) => s.openChat);
@@ -985,9 +993,17 @@ function PinnedTile({ bot, summary }: { bot: Bot; summary?: BotSummary }) {
       </div>
     </BotMenu>
   );
-}
+});
 
-function BotRow({ bot, summary, section }: { bot: Bot; summary?: BotSummary; section?: SectionKey }) {
+const BotRow = memo(function BotRow({
+  bot,
+  summary,
+  section,
+}: {
+  bot: Bot;
+  summary?: BotSummary;
+  section?: SectionKey;
+}) {
   const activity = useBotActivity(bot.id, summary);
   const { data: rooms } = useRooms();
   const t = useT();
@@ -1017,8 +1033,12 @@ function BotRow({ bot, summary, section }: { bot: Bot; summary?: BotSummary; sec
           }}
           onPointerDown={d.onGrab}
           className={cn(
-            'flex w-full items-center gap-3 rounded-2xl px-3 text-start transition-colors select-none hover:bg-accent/60',
-            compact ? 'py-1' : 'py-1.5',
+            // A row out of view is not laid out or painted, so a long list costs what shows of it; its
+            // badges reach a little past the edge.
+            'flex w-full items-center gap-3 rounded-2xl px-3 text-start transition-colors select-none [content-visibility:auto] [overflow-clip-margin:6px] hover:bg-accent/60',
+            compact
+              ? 'py-1 [contain-intrinsic-height:auto_34px]'
+              : 'py-1.5 [contain-intrinsic-height:auto_50px]',
             selected && 'bg-accent',
           )}
         >
@@ -1086,4 +1106,4 @@ function BotRow({ bot, summary, section }: { bot: Bot; summary?: BotSummary; sec
       </div>
     </BotMenu>
   );
-}
+});
