@@ -34,6 +34,20 @@ function hashOf(text: string): string {
   return h.toString(36);
 }
 
+/** A tag that could not be written is dropped: the next look then reads the whole file, as it always did. */
+async function keepTag(tag: File, version: string) {
+  try {
+    tag.create({ overwrite: true });
+    await tag.write(version);
+  } catch {
+    try {
+      if (tag.exists) tag.delete();
+    } catch {
+      // Half written, it matches no version the server names, so the file is read again.
+    }
+  }
+}
+
 /**
  * Reads a file of the server into the cache and gives its local address. `kind` names the cache
  * folder, so a file kept to share does not mix with a picture shown.
@@ -43,7 +57,21 @@ export async function saveServerFile(
   name = nameOfPath(path),
   signal?: AbortSignal,
 ): Promise<string> {
-  const res = await serverFetch(path, { timeoutMs: 30_000, signal });
+  const dir = new Directory(root(), hashOf(path));
+  const file = new File(dir, safeName(name));
+  // Beside the folder rather than in it, so no file the bot names can take its place.
+  const tag = new File(root(), `${hashOf(path)}.etag`);
+  const known = file.exists && tag.exists ? await tag.text().catch(() => null) : null;
+  // A copy from an earlier launch is asked about, not read again: the server answers 304 while it is the same.
+  const res = await serverFetch(path, {
+    timeoutMs: 30_000,
+    signal,
+    ...(known ? { headers: { 'if-none-match': known } } : {}),
+  });
+  if (known && res.status === 304) {
+    res.cancel();
+    return file.uri;
+  }
   if (!res.ok) {
     res.cancel();
     throw new Error(String(res.status));
@@ -55,11 +83,13 @@ export async function saveServerFile(
   }
   const bytes = await res.bytes();
   if (bytes.byteLength > MAX_FILE_BYTES) throw new Error('too large');
-  const dir = new Directory(root(), hashOf(path));
   dir.create({ intermediates: true, idempotent: true });
-  const file = new File(dir, safeName(name));
+  // The old version's tag goes first, so a write that stops halfway is never taken for that version.
+  if (tag.exists) tag.delete();
   file.create({ overwrite: true, intermediates: true });
   await file.write(bytes);
+  const version = res.headers.get('etag');
+  if (version) await keepTag(tag, version);
   return file.uri;
 }
 
