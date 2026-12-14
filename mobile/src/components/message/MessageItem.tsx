@@ -997,7 +997,7 @@ function AssistantCard({
           {shown}
         </Text>
       ) : (
-        <Body text={shown} palette={bubblePalette(c)} find={find} />
+        <Body text={shown} palette={bubblePalette(c)} find={find} streaming={streaming} />
       )}
       {long ? (
         <View style={styles.showAll}>

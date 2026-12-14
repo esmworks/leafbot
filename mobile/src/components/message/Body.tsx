@@ -1,7 +1,8 @@
-import { Lexer, type Token, type Tokens } from 'marked';
+import type { Token, Tokens } from 'marked';
 import type { ReactNode } from 'react';
 import { Linking, Platform, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { Markdown, type Palette } from '@/components/Markdown';
+import { lexMarkdown } from '@/lib/lexCache';
 import { findOffsets } from './util';
 
 const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
@@ -16,16 +17,18 @@ export function Body({
   palette,
   breaks,
   find,
+  streaming,
 }: {
   text: string;
   palette: Palette;
   breaks?: boolean;
   find?: string;
+  streaming?: boolean;
 }) {
   if (!find || findOffsets(text, find).length === 0) {
-    return <Markdown text={text} palette={palette} breaks={breaks} />;
+    return <Markdown text={text} palette={palette} breaks={breaks} streaming={streaming} />;
   }
-  const tokens = Lexer.lex(text, { gfm: true, breaks: !!breaks });
+  const tokens = lexMarkdown(text, !!breaks, !streaming);
   return <View style={styles.blocks}>{blocks(tokens, palette, find)}</View>;
 }
 

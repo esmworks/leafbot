@@ -1,7 +1,8 @@
-import { Lexer, type Token, type Tokens } from 'marked';
+import type { Token, Tokens } from 'marked';
 import { memo, type ReactNode } from 'react';
 import { Linking, Platform, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { leftoverBold } from '@leafbot/shared';
+import { lexMarkdown } from '@/lib/lexCache';
 
 const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
@@ -18,13 +19,16 @@ export const Markdown = memo(function Markdown({
   text,
   palette,
   breaks = false,
+  streaming = false,
 }: {
   text: string;
   palette: Palette;
   /** Keeps each line break as typed, as a person's own message is written. */
   breaks?: boolean;
+  /** Text still coming in, read anew each time instead of kept. */
+  streaming?: boolean;
 }) {
-  const tokens = Lexer.lex(text, { gfm: true, breaks });
+  const tokens = lexMarkdown(text, breaks, !streaming);
   return <View style={styles.blocks}>{blocks(tokens, palette)}</View>;
 });
 
