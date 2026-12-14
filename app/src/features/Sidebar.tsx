@@ -1037,8 +1037,8 @@ const BotRow = memo(function BotRow({
             // badges reach a little past the edge.
             'flex w-full items-center gap-3 rounded-2xl px-3 text-start transition-colors select-none [content-visibility:auto] [overflow-clip-margin:6px] hover:bg-accent/60',
             compact
-              ? 'py-1 [contain-intrinsic-height:auto_34px]'
-              : 'py-1.5 [contain-intrinsic-height:auto_50px]',
+              ? 'py-1 [contain-intrinsic-height:auto_40px]'
+              : 'py-1.5 [contain-intrinsic-height:auto_56px]',
             selected && 'bg-accent',
           )}
         >
