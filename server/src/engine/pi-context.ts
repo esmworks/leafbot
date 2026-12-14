@@ -11,6 +11,12 @@ import { cutAt, truncate } from '../util';
  * the provider's cache of it holds.
  */
 
+/**
+ * The most of a model's window a conversation is given, as Claude bots fold at 200 000 tokens by
+ * default: past it every request of the turn sends that much again, several providers charge more
+ * per token beyond 200 000, and answers come slower.
+ */
+export const MAX_ROOM = 200_000;
 /** The share of the room a request may fill before the older part is folded into a summary. */
 export const COMPACT_AT = 0.8;
 /** The share of the room the recent part keeps after a fold. */
@@ -64,8 +70,8 @@ export function tokensOf(messages: AgentMessage[]): number {
  * window.
  */
 export function contextBudget(model: Pick<Model<string>, 'contextWindow' | 'maxTokens'>, fixed: number) {
-  const window = model.contextWindow;
-  if (!window || window <= 0) return null;
+  if (!model.contextWindow || model.contextWindow <= 0) return null;
+  const window = Math.min(model.contextWindow, MAX_ROOM);
   const reply = Math.min(model.maxTokens || 0, Math.floor(window / 4));
   // Even a crowded prompt leaves the conversation some room; a request over it is the model's to refuse.
   return Math.max(window - reply - fixed, Math.floor(window / 4));

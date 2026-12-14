@@ -42,6 +42,7 @@ import {
 } from '../src/engine/pi';
 import {
   capText,
+  contextBudget,
   cutPoint,
   elideResults,
   EXCERPT_CHARS,
@@ -345,6 +346,12 @@ describe('Pi motoru', () => {
       'Sonuç.',
     );
     expect(replyText([asked, said('Sonuç.')])).toBe('Sonuç.');
+  });
+
+  it('büyük pencereli modelde de sohbete en fazla 200 000 tokenlık yer verir', () => {
+    expect(contextBudget({ contextWindow: 1_000_000, maxTokens: 64_000 }, 10_000)).toBe(140_000);
+    expect(contextBudget({ contextWindow: 32_000, maxTokens: 4_000 }, 2_000)).toBe(26_000);
+    expect(contextBudget({ contextWindow: 0, maxTokens: 4_000 }, 2_000)).toBeNull();
   });
 
   it('bir araçtan sonra boş mesajla biten turda yazılan yanıtı tutar', () => {
@@ -1555,6 +1562,36 @@ describe('Pi motoru', () => {
       expect(again).toMatchObject({ ok: true, text: 'yine tamam' });
       expect(asked).toHaveLength(calls);
       expect(firstText(seen[1] as never)).toContain('ÖZET');
+    });
+
+    it('milyonluk pencereli modelde de sohbet 200 000 tokenı geçmeden özetlenir', async () => {
+      // About 171 000 tokens: past four fifths of the 200 000 a conversation is given.
+      const id = oldSession(100);
+      const asked: string[] = [];
+      const complete = (async (_m, ctx) => {
+        asked.push(String(ctx.messages[0]!.content));
+        return fauxAssistantMessage('ÖZET: eski işler');
+      }) as typeof completeSimple;
+      const seen: { messages: unknown[] }[] = [];
+      faux.setResponses([
+        (ctx) => {
+          seen.push(ctx as never);
+          return fauxAssistantMessage('tamam');
+        },
+      ]);
+      let compacted = 0;
+      const out = await small(complete, 1_000_000).run(
+        request({ sessionId: id, prompt: 'devam', onCompacted: () => compacted++ }).req,
+      );
+      expect(out).toMatchObject({ ok: true, text: 'tamam' });
+      expect(compacted).toBe(1);
+      expect(allText(seen[0] as never)).not.toContain('<eski-0> ');
+      expect(allText(seen[0] as never)).toContain('<eski-99>');
+
+      const calls = asked.length;
+      faux.setResponses([() => fauxAssistantMessage('yine tamam')]);
+      await small(complete, 1_000_000).run(request({ sessionId: id, prompt: 'sonra' }).req);
+      expect(asked).toHaveLength(calls);
     });
 
     it('özeti botun kendi modeline özetleme talimatıyla yazdırır', async () => {
