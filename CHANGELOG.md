@@ -9,13 +9,15 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 - The bot list does less work while many bots are at work: a row draws again only when its own bot changes (on the
   desktop, the web and the phone), a row out of view is not laid out or painted, an avatar is told its look only when
-  it changes, and the turns that start and end close together refresh the list once instead of once each. The server
+  it changes, and the turns that start and end close together refresh the list twice at most (at once, and once more
+  after 300 ms) instead of once each. The server
   reads only the four columns of each conversation the list needs, no longer opening every conversation's title.
 - A picture or file opened again unchanged is not sent again, and the small copies of a conversation's pictures are
   kept in memory (32 MB), so another device opening the same conversation does not have them read and resized again.
 - The web app asks the account for the session and the server list at once rather than one after the other.
 - Reconnecting waits a little more or less each time, so devices that lost a server together do not all ask at once,
-  and the phone asks no more than every 5 minutes, not every 30 s, while the server is not at the relay at all.
+  and the phone asks no more than every 5 minutes, not every 30 s, once the server has been away from the relay for
+  3 minutes; a restart or an update in that time is still caught within 30 s.
 
 ### Fixed
 
