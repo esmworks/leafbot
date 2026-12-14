@@ -5,6 +5,8 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+## 0.18.0 — 2026-12-15
+
 ### Changed
 
 - A Codex bot's turn starts sooner: Codex's model list, which each turn's new Codex process asked for again, is kept
@@ -52,6 +54,11 @@ version is 0.x, a minor release may change the data format or the API; the serve
   from the phone while it is unchanged on the server.
 - The phone writes the screens it keeps for the next launch only when what they show changed, and a message scrolled
   away and back is drawn from what was already read of its Markdown.
+
+- /bots lists the new Leaf Bot server with a line saying it opens in the new desktop app, instead of a row that fails
+  to open it, and never picks it to open on its own.
+- The menu bar icon is redrawn, with a picture of its own for screens at three times density instead of a blurred
+  enlargement.
 
 ### Fixed
 
