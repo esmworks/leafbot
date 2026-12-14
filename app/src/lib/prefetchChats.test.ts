@@ -1,7 +1,7 @@
-import type { BotSummary } from '@leafbot/shared';
+import type { BotSummary, Room } from '@leafbot/shared';
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import { chatsToPrefetch, prefetchChats } from './prefetchChats';
+import { chatsToPrefetch, prefetchChats, roomsToPrefetch } from './prefetchChats';
 
 const calls: string[] = [];
 vi.mock('./api', () => ({
@@ -43,6 +43,18 @@ describe('reading conversations ahead', () => {
     await new Promise((r) => setTimeout(r, 1_200));
     expect(calls).toEqual(['main:a', 'messages:t-a:50']);
     expect(qc.getQueryData(['messages', 't-b'])).toEqual([{ id: 'kept' }]);
+  });
+
+  it('reads the rooms written in last as a room reads them, after the bots, leaving out the open one', async () => {
+    const rooms = ['r1', 'r2', 'r3'].map((id) => ({ id }) as Room);
+    expect(roomsToPrefetch(rooms, 'r1')).toEqual(['r2', 'r3']);
+    calls.length = 0;
+    const qc = new QueryClient();
+    prefetchChats(qc, ['a', { roomId: 'r2' }]);
+    await vi.waitFor(() => expect(qc.getQueryData(['messages', 'r2'])).toEqual([{ id: 'm-r2' }]), {
+      timeout: 3_000,
+    });
+    expect(calls).toEqual(['main:a', 'messages:t-a:50', 'messages:r2:undefined']);
   });
 
   it('reads nothing more once stopped', async () => {

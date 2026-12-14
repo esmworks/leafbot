@@ -179,8 +179,11 @@ export const mainThreadQuery = (botId: string) =>
   queryOptions({ queryKey: ['main-thread', botId], queryFn: () => api.mainThread(botId) });
 export const useMainThread = (botId: string | null) =>
   useQuery({ ...mainThreadQuery(botId ?? ''), enabled: !!botId });
+/** How a room's messages are read; read ahead of a click the same way. */
+export const roomMessagesQuery = (threadId: string) =>
+  queryOptions({ queryKey: ['messages', threadId], queryFn: () => api.messages(threadId) });
 export const useMessages = (threadId: string | null) =>
-  useQuery({ queryKey: ['messages', threadId], queryFn: () => api.messages(threadId!), enabled: !!threadId });
+  useQuery({ ...roomMessagesQuery(threadId ?? ''), enabled: !!threadId });
 
 /**
  * A conversation's messages on screen: its latest page at first, with the older pages the person

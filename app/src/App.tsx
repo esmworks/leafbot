@@ -39,7 +39,7 @@ import { takeLinkedThread } from '@/lib/threadLink';
 import { takeLinkedBot } from '@/lib/botWindow';
 import { desktop } from '@/lib/desktop';
 import { useLayout } from '@/lib/layout';
-import { chatsToPrefetch, prefetchChats } from '@/lib/prefetchChats';
+import { chatsToPrefetch, prefetchChats, roomsToPrefetch } from '@/lib/prefetchChats';
 import { useBots, useRooms, useSession, useSettings, useSummaries } from '@/lib/queries';
 import { connectRealtime } from '@/lib/realtime';
 import { viaAccount, viaTunnel } from '@/lib/transport';
@@ -67,6 +67,7 @@ const DashboardsDialog = lazyScreen(() =>
 );
 const LAZY_SCREENS = [
   SettingsPage,
+  RoutinePage,
   BotFormPage,
   TodayDialog,
   BoardPage,
@@ -263,16 +264,6 @@ function Workspace() {
   useUnreadTracking();
   // Once the first screen is up, a page served from afar fetches the rest while idle.
   useEffect(() => preloadWhenIdle(LAZY_SCREENS), []);
-  // Over the tunnel, the conversations a click is likeliest to open next are read ahead once the
-  // page is live, so they open at once rather than after their answer comes back.
-  const live = useUi((s) => s.connection.kind === 'live');
-  const { data: summaries } = useSummaries();
-  const stopPrefetch = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    if (stopPrefetch.current || !live || !summaries || !viaTunnel()) return;
-    stopPrefetch.current = prefetchChats(qc, chatsToPrefetch(summaries, useUi.getState().botId));
-  }, [live, summaries, qc]);
-  useEffect(() => () => stopPrefetch.current?.(), []);
   // ⌘, opens the settings; their own page takes over once it is loaded, and until then this does.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -304,6 +295,21 @@ function Workspace() {
   const roomId = useUi((s) => s.roomId);
   const { data: rooms, isFetching: roomsFetching } = useRooms();
   const room = roomId ? rooms?.find((r) => r.id === roomId) : undefined;
+  // Over the tunnel, the conversations a click is likeliest to open next are read ahead once the
+  // page is live, so they open at once rather than after their answer comes back.
+  const live = useUi((s) => s.connection.kind === 'live');
+  const { data: summaries } = useSummaries();
+  const stopPrefetch = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    // The rooms list too, unless it is still on its way; a server without rooms has none to wait for.
+    if (stopPrefetch.current || !live || !summaries || roomsFetching || !viaTunnel()) return;
+    const ui = useUi.getState();
+    stopPrefetch.current = prefetchChats(qc, [
+      ...chatsToPrefetch(summaries, ui.botId),
+      ...roomsToPrefetch(rooms ?? [], ui.roomId).map((roomId) => ({ roomId })),
+    ]);
+  }, [live, summaries, rooms, roomsFetching, qc]);
+  useEffect(() => () => stopPrefetch.current?.(), []);
   useEffect(() => {
     if (roomId && rooms && !roomsFetching && !rooms.some((r) => r.id === roomId))
       useUi.getState().openRoom(null);

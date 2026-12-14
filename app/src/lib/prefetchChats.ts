@@ -1,9 +1,11 @@
-import type { BotSummary } from '@leafbot/shared';
+import type { BotSummary, Room } from '@leafbot/shared';
 import type { QueryClient } from '@tanstack/react-query';
-import { chatMessagesQuery, mainThreadQuery } from './queries';
+import { chatMessagesQuery, mainThreadQuery, roomMessagesQuery } from './queries';
 
 /** How many bots' conversations are read ahead of a click. */
 export const PREFETCHED_CHATS = 3;
+/** How many rooms are read ahead of a click. */
+export const PREFETCHED_ROOMS = 2;
 
 const when = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
 
@@ -21,14 +23,29 @@ export function chatsToPrefetch(
     .map((s) => s.botId);
 }
 
+/** The rooms a click is likeliest to open next: the list comes written in last first, the open one left out. */
+export function roomsToPrefetch(
+  rooms: readonly Room[],
+  open: string | null,
+  count = PREFETCHED_ROOMS,
+): string[] {
+  return rooms
+    .filter((r) => r.id !== open)
+    .slice(0, count)
+    .map((r) => r.id);
+}
+
+/** What is read ahead: a bot's main conversation, or a room. */
+export type Ahead = { botId: string } | { roomId: string };
+
 /**
- * Reads ahead the conversations of `botIds` as their chat would read them on a click, so it opens
- * at once: when the page is idle, one after another, since every request shares one channel with
- * what the person is waiting for. A conversation already read and still fresh is not read again.
- * Returns the stop.
+ * Reads ahead the conversations of bots and rooms as their chat would read them on a click, so it
+ * opens at once: when the page is idle, one after another, since every request shares one channel
+ * with what the person is waiting for. A conversation already read and still fresh is not read
+ * again. Returns the stop.
  */
-export function prefetchChats(qc: QueryClient, botIds: readonly string[]): () => void {
-  const queue = [...botIds];
+export function prefetchChats(qc: QueryClient, ahead: readonly (string | Ahead)[]): () => void {
+  const queue = ahead.map((a) => (typeof a === 'string' ? { botId: a } : a));
   let stopped = false;
   let cancel = () => {};
   const idle = (fn: () => void) => {
@@ -41,11 +58,14 @@ export function prefetchChats(qc: QueryClient, botIds: readonly string[]): () =>
     }
   };
   const next = async () => {
-    const botId = queue.shift();
-    if (stopped || !botId) return;
+    const item = queue.shift();
+    if (stopped || !item) return;
     try {
-      const main = await qc.fetchQuery(mainThreadQuery(botId));
-      if (!stopped && main) await qc.prefetchQuery(chatMessagesQuery(qc, main.id));
+      if ('roomId' in item) await qc.prefetchQuery(roomMessagesQuery(item.roomId));
+      else {
+        const main = await qc.fetchQuery(mainThreadQuery(item.botId));
+        if (!stopped && main) await qc.prefetchQuery(chatMessagesQuery(qc, main.id));
+      }
     } catch {
       // Not read ahead: a click reads it as before.
     }
