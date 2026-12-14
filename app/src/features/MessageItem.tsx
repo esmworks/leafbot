@@ -1330,7 +1330,7 @@ export function AssistantCard({
         {raw ? (
           <pre className="font-mono text-[13px] leading-relaxed break-words whitespace-pre-wrap">{text}</pre>
         ) : (
-          <Markdown text={shown} />
+          <Markdown text={shown} streaming={streaming} />
         )}
       </div>
       {long && (

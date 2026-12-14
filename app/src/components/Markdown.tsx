@@ -30,6 +30,7 @@ import { useUi } from '@/lib/store';
 import { sameServerThread } from '@/lib/threadLink';
 import { WebLink } from './LinkPreview';
 import { ServerAudio, ServerImg, VideoTile } from '@/components/ServerMedia';
+import { settledBlocks } from '@/lib/markdownBlocks';
 
 /**
  * Math is typeset from `$$…$$` (inline when on one line with text, display on its own lines),
@@ -290,25 +291,42 @@ export const Markdown = memo(function Markdown({
   text,
   breaks = false,
   className,
+  streaming = false,
 }: {
   text: string;
   /** Keeps each line break as typed, as a person's own message is written. */
   breaks?: boolean;
   className?: string;
+  /**
+   * Text still coming in. Its finished blocks are drawn once and kept, and only the block being
+   * written is read again as it grows, so a long reply does not get slower to draw with each word.
+   */
+  streaming?: boolean;
 }) {
+  return (
+    <div className={className ?? 'prose-chat text-[15px] leading-relaxed break-words'}>
+      {streaming ? (
+        settledBlocks(text).map((block, i) => <MarkdownBlock key={i} text={block} breaks={breaks} />)
+      ) : (
+        <MarkdownBlock text={text} breaks={breaks} />
+      )}
+    </div>
+  );
+});
+
+/** One run of Markdown, without a box of its own, so blocks drawn apart sit as one text would. */
+const MarkdownBlock = memo(function MarkdownBlock({ text, breaks }: { text: string; breaks: boolean }) {
   text = mathDelimiters(repairTables(breaks ? hardBreaks(text) : text));
   const typeset = useMath(mayHaveMath(text));
   return (
-    <div className={className ?? 'prose-chat text-[15px] leading-relaxed break-words'}>
-      <ReactMarkdown
-        remarkPlugins={typeset?.remark ?? REMARK}
-        rehypePlugins={typeset?.rehype}
-        components={COMPONENTS}
-        urlTransform={keepAppLinks}
-      >
-        {text}
-      </ReactMarkdown>
-    </div>
+    <ReactMarkdown
+      remarkPlugins={typeset?.remark ?? REMARK}
+      rehypePlugins={typeset?.rehype}
+      components={COMPONENTS}
+      urlTransform={keepAppLinks}
+    >
+      {text}
+    </ReactMarkdown>
   );
 });
 
