@@ -1,3 +1,4 @@
+import { render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Markdown } from '@/components/Markdown';
@@ -108,6 +109,13 @@ describe('settledBlocks', () => {
         const text = reply.slice(0, n);
         expect(html(text, true), `after ${n} characters`).toBe(html(text, false));
       }
+  });
+
+  it('does not build the blocks again when the text stops streaming', () => {
+    const { container, rerender } = render(<Markdown text={REPLY} streaming />);
+    const first = container.querySelector('h1');
+    rerender(<Markdown text={REPLY} />);
+    expect(container.querySelector('h1')).toBe(first);
   });
 
   it('keeps a finished block the same while the text grows', () => {

@@ -303,9 +303,13 @@ export const Markdown = memo(function Markdown({
    */
   streaming?: boolean;
 }) {
+  // Once drawn in blocks, a text stays in blocks: going back to one piece when it ends would build
+  // every block again (code colours, diagrams, a sorted table). Both ways draw the same page.
+  const [streamed, setStreamed] = useState(streaming);
+  if (streaming && !streamed) setStreamed(true);
   return (
     <div className={className ?? 'prose-chat text-[15px] leading-relaxed break-words'}>
-      {streaming ? (
+      {streaming || streamed ? (
         settledBlocks(text).map((block, i) => <MarkdownBlock key={i} text={block} breaks={breaks} />)
       ) : (
         <MarkdownBlock text={text} breaks={breaks} />

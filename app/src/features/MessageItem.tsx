@@ -1330,7 +1330,8 @@ export function AssistantCard({
         {raw ? (
           <pre className="font-mono text-[13px] leading-relaxed break-words whitespace-pre-wrap">{text}</pre>
         ) : (
-          <Markdown text={shown} streaming={streaming} />
+          // The saved reply can still be revealing what the stream sent; it is drawn in blocks until it has.
+          <Markdown text={shown} streaming={streaming || typed.length < text.length} />
         )}
       </div>
       {long && (
