@@ -1270,6 +1270,17 @@ export class TurnManager {
         this.held.set(threadId, botId);
         this.emitState(threadId, botId);
       }
+    // A browser no bot has used for a while holds memory a waiting turn could start with. The bots
+    // running a turn and those whose turn waits keep theirs: they will work in it.
+    if (now.size) {
+      const working = new Set([...[...this.running.values()].map((r) => r.turn.botId), ...now.values()]);
+      void this.ctx.browser
+        .closeUnused(working)
+        .then((closed) => {
+          if (closed && !this.stopped) this.schedule();
+        })
+        .catch((err: unknown) => console.warn('browser close', err));
+    }
     if (!this.held.size || this.recheck || this.stopped) return;
     this.recheck = setTimeout(() => {
       this.recheck = null;

@@ -7,6 +7,9 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Changed
 
+- When a turn waits for memory, the bots' browsers that nobody has used, watched or controlled for a minute are
+  closed, so the turn can start sooner. The bots running a turn and the bot whose turn waits keep theirs. A bot
+  whose browser was closed this way opens it again with its saved sign-ins, but not its open tabs.
 - A Pi bot on a model with a window past 200 000 tokens (a million, for example) folds its older conversation into a
   summary as Claude bots do, instead of sending it whole until the window is nearly full: with the room for its reply
   and its instructions taken out, it folds at about 110 000 to 160 000 tokens. Each turn then sends less again and

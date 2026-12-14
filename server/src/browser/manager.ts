@@ -195,6 +195,8 @@ export interface Frame {
   height: number;
 }
 
+/** How long a browser stays unused before a turn waiting for memory has it closed. */
+export const UNUSED_FOR_MEMORY_MS = 60_000;
 /** How much slower the tabs the bot is not on run. */
 const BACKGROUND_CPU_RATE = 4;
 /** How long the page takes to hand over its last recording after listening stops. */
@@ -1882,27 +1884,48 @@ export class BrowserManager {
     await cdp.detach().catch(() => {});
   }
 
+  /**
+   * Whether a browser may be closed for being unused. A view left open does not keep it: it would
+   * hold the browser for good. A person holding control does, and so do a download still coming
+   * in, a call being listened to and its window shown to them.
+   */
+  private unused(l: Live) {
+    return !l.busy && !l.userControl && !l.saving.size && !l.call && !this.windows.has(l.botId);
+  }
+
   /** At the limit, the least recently used browser nobody is using or watching is closed. */
   private async makeRoom() {
     if (this.live.size < this.opts.max) return;
     const idle = [...this.live.values()]
-      // Someone watching does not keep it: a view left open would hold the browser for good.
-      .filter((l) => !l.busy && !l.userControl && !l.saving.size && !l.call && !this.windows.has(l.botId))
+      .filter((l) => this.unused(l))
       .sort((a, b) => a.lastUsed - b.lastUsed);
     if (!idle[0]) throw new BrowserError('full');
     await this.close(idle[0].botId);
+  }
+
+  /**
+   * Closes the browsers left unused for a while, except those of `working` bots, which will come
+   * back to theirs, and those a person is watching: a turn waits for the memory they hold. Returns
+   * how many.
+   */
+  async closeUnused(working: ReadonlySet<string>, now = Date.now()): Promise<number> {
+    const idle = [...this.live.values()].filter(
+      (l) =>
+        this.unused(l) &&
+        !working.has(l.botId) &&
+        !this.watchers.get(l.botId)?.size &&
+        now - l.lastUsed >= UNUSED_FOR_MEMORY_MS,
+    );
+    await Promise.all(idle.map((l) => this.close(l.botId)));
+    return idle.length;
   }
 
   private startSweep() {
     if (this.sweep) return;
     this.sweep = setInterval(() => {
       const now = Date.now();
-      for (const l of this.live.values()) {
-        // A view left open does not keep an idle browser; a person holding control does, and so
-        // do a download still coming in, a call being listened to and its window shown to them.
-        if (l.busy || l.userControl || l.saving.size || l.call || this.windows.has(l.botId)) continue;
-        if (now - l.lastUsed > this.opts.idleMs) void this.close(l.botId);
-      }
+      for (const l of this.live.values())
+        if (this.unused(l) && now - l.lastUsed > this.opts.idleMs) void this.close(l.botId);
     }, 60_000);
     this.sweep.unref();
   }
