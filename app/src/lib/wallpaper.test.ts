@@ -104,3 +104,33 @@ describe('useWallpaper', () => {
     await expect(shrink(huge)).rejects.toMatchObject({ reason: 'tooLarge' });
   });
 });
+
+describe('drawsInSoftware', () => {
+  const canvasNaming = (renderer: string | null) => () =>
+    ({
+      getContext: () =>
+        renderer === null
+          ? null
+          : {
+              RENDERER: 1,
+              getExtension: (name: string) =>
+                name === 'WEBGL_debug_renderer_info'
+                  ? { UNMASKED_RENDERER_WEBGL: 2 }
+                  : { loseContext: () => {} },
+              getParameter: (p: number) => (p === 2 ? renderer : 'WebKit WebGL'),
+            },
+    }) as unknown as HTMLCanvasElement;
+
+  it("tells software drawing by the name the browser gives it, and takes a missing WebGL as a card's", async () => {
+    const { drawsInSoftware } = await load();
+    expect(
+      drawsInSoftware(canvasNaming('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)')),
+    ).toBe(true);
+    expect(drawsInSoftware(canvasNaming('llvmpipe (LLVM 15.0.7, 256 bits)'))).toBe(true);
+    expect(drawsInSoftware(canvasNaming('ANGLE (Microsoft Basic Render Driver Direct3D11)'))).toBe(true);
+    expect(
+      drawsInSoftware(canvasNaming('ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)')),
+    ).toBe(false);
+    expect(drawsInSoftware(canvasNaming(null))).toBe(false);
+  });
+});

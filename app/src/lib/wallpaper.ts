@@ -44,6 +44,37 @@ function readBlur(): boolean {
   }
 }
 
+function blurChosen(): boolean {
+  try {
+    return localStorage.getItem(BLUR_KEY) !== null;
+  } catch {
+    return true;
+  }
+}
+
+/** What the browser names software drawing by: Chrome's own, Mesa's, and Windows' fallback. */
+const SOFTWARE_DRAWING = /swiftshader|llvmpipe|softpipe|software|basic render driver/i;
+
+/**
+ * Whether the browser draws without a graphics card, where blurring what lies behind every panel
+ * and bubble is redrawn by the processor on each frame. A browser that offers no WebGL says
+ * nothing, and is taken as drawing as usual.
+ */
+export function drawsInSoftware(
+  canvas: () => HTMLCanvasElement = () => document.createElement('canvas'),
+): boolean {
+  try {
+    const gl = canvas().getContext('webgl');
+    if (!gl) return false;
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return SOFTWARE_DRAWING.test(renderer);
+  } catch {
+    return false;
+  }
+}
+
 function readOwnBubble(): OwnBubble {
   try {
     return localStorage.getItem(OWN_BUBBLE_KEY) === 'solid' ? 'solid' : 'glass';
@@ -178,9 +209,15 @@ interface WallpaperState {
 }
 
 export const useWallpaper = create<WallpaperState>((set, get) => {
+  let drawingLooked = false;
   const show = (image: Blob | null) => {
     const old = get().url;
     const url = image ? URL.createObjectURL(image) : null;
+    // Drawn without a graphics card, the picture stays sharp until the person turns the blur on.
+    if (url && !drawingLooked && !blurChosen()) {
+      drawingLooked = true;
+      if (drawsInSoftware()) set({ blur: false });
+    }
     apply(url, get());
     set({ url });
     if (old) URL.revokeObjectURL(old);
