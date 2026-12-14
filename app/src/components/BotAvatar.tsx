@@ -146,6 +146,68 @@ function useTurnByHand(
   }, [host, avatar, on, drawing]);
 }
 
+export interface Follower {
+  el: HTMLElement;
+  mounted: MountedAvatar;
+  eyes: { x: number; y: number };
+}
+
+/**
+ * The avatars following the pointer, served by one set of listeners and one frame: each reads its
+ * place first and all are aimed after, so a page of moving avatars measures its layout once a frame
+ * instead of once per avatar between the others' changes.
+ */
+const followers = new Set<Follower>();
+let pointer: { x: number; y: number } | null = null;
+let frame = 0;
+
+function aimAll() {
+  frame = 0;
+  const at = pointer;
+  if (!at) return;
+  const looks = [...followers].map(
+    (f) => [f, pointerLook(at, f.el.getBoundingClientRect(), f.eyes)] as const,
+  );
+  for (const [f, look] of looks) f.mounted.update({ lookAt: look });
+}
+
+function pointerMoved(e: PointerEvent) {
+  pointer = { x: e.clientX, y: e.clientY };
+  if (!frame) frame = requestAnimationFrame(aimAll);
+}
+
+function pointerLeft() {
+  pointer = null;
+  for (const f of followers) f.mounted.update({ lookAt: null });
+}
+
+/** Leaving the window shows up as an `out` with no related target. */
+function pointerOut(e: PointerEvent) {
+  if (!e.relatedTarget) pointerLeft();
+}
+
+export function follow(f: Follower): () => void {
+  if (!followers.size) {
+    window.addEventListener('pointermove', pointerMoved, { passive: true });
+    window.addEventListener('pointerdown', pointerMoved, { passive: true });
+    window.addEventListener('pointerout', pointerOut);
+    window.addEventListener('blur', pointerLeft);
+  }
+  followers.add(f);
+  return () => {
+    followers.delete(f);
+    f.mounted.update({ lookAt: null });
+    if (followers.size) return;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    pointer = null;
+    window.removeEventListener('pointermove', pointerMoved);
+    window.removeEventListener('pointerdown', pointerMoved);
+    window.removeEventListener('pointerout', pointerOut);
+    window.removeEventListener('blur', pointerLeft);
+  };
+}
+
 /**
  * Points an object avatar's eyes and body at the pointer anywhere on the page, the way its engine's own
  * following does, but measured against the avatar's own size (see `pointerLook`). It hands the engine a
@@ -162,38 +224,7 @@ function useFollowPointer(
     const el = host.current;
     const mounted = avatar.current;
     if (!on || !el || !mounted || !drawing) return;
-    const eyes = { x: drawing.eyes.x / 100, y: drawing.eyes.y / 100 };
-    let pointer: { x: number; y: number } | null = null;
-    let frame = 0;
-    const aim = () => {
-      frame = 0;
-      if (!pointer) return;
-      mounted.update({ lookAt: pointerLook(pointer, el.getBoundingClientRect(), eyes) });
-    };
-    const move = (e: PointerEvent) => {
-      pointer = { x: e.clientX, y: e.clientY };
-      if (!frame) frame = requestAnimationFrame(aim);
-    };
-    const leave = () => {
-      pointer = null;
-      mounted.update({ lookAt: null });
-    };
-    // Leaving the window shows up as an `out` with no related target.
-    const out = (e: PointerEvent) => {
-      if (!e.relatedTarget) leave();
-    };
-    window.addEventListener('pointermove', move, { passive: true });
-    window.addEventListener('pointerdown', move, { passive: true });
-    window.addEventListener('pointerout', out);
-    window.addEventListener('blur', leave);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerdown', move);
-      window.removeEventListener('pointerout', out);
-      window.removeEventListener('blur', leave);
-      mounted.update({ lookAt: null });
-    };
+    return follow({ el, mounted, eyes: { x: drawing.eyes.x / 100, y: drawing.eyes.y / 100 } });
   }, [host, avatar, on, drawing]);
 }
 
