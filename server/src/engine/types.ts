@@ -195,6 +195,11 @@ export interface TurnRequest {
    */
   compactWindow?: number;
   /**
+   * For Claude: keep the prompt cache this turn writes for five minutes instead of the hour a
+   * signed-in account gets, which costs more to write. Set when no later request will read it.
+   */
+  shortPromptCache?: boolean;
+  /**
    * The stronger model the bot may consult mid-turn; unset leaves the advisor off. For Claude a model
    * alias for its own advisor tool: every run of one session gets the same, as the CLI takes the
    * advisor's past answers out of the conversation it sends when a run has none, and the cached

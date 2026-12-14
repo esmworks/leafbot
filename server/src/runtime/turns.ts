@@ -2618,6 +2618,14 @@ export class TurnManager {
     const model =
       routineRun?.stepModel || (routineRun?.botId === turn.botId ? routineRun.model : '') || botModel;
     const advisor = advisorFor(bot.engine, botModel, settings);
+    const shortPromptCache =
+      bot.engine === 'claude' &&
+      turn.source === 'routine' &&
+      thread.kind === 'routine' &&
+      !!turn.routineRunId &&
+      !turn.rehearsalId &&
+      !turn.jobId &&
+      (await this.services.routines.shortCacheFits(turn.routineRunId));
     await this.ctx.db
       .update(schema.turns)
       .set({ engine: bot.engine, model })
@@ -2690,6 +2698,7 @@ export class TurnManager {
           ? { effort: (bot.effort || settings.effort) as Effort }
           : {}),
         compactWindow: settings.claudeCompactWindow,
+        ...(shortPromptCache && !backup && { shortPromptCache }),
         ...(settings.maxSteps > 0 && { maxSteps: settings.maxSteps }),
         // The bot's limit for one turn holds across its runs: one that takes over from another
         // (a new session, the backup model) gets what is left of it.

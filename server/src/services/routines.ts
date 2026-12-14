@@ -425,6 +425,43 @@ export class RoutineService {
   }
 
   /** Whom a routine's runs work for: whoever set it up, or the bot's owner for one from before people. */
+  /**
+   * Whether a routine's run is better served by Claude's five-minute prompt cache than by the
+   * hour-long one, which costs more to write: a run on the clock, in the routine's own
+   * conversation, whose next run comes after the long cache would have gone. Runs that the person
+   * may answer soon after, or that wait for them, keep the long one.
+   */
+  async shortCacheFits(runId: string, now = this.clock()): Promise<boolean> {
+    const [row] = await this.ctx.db
+      .select({ run: schema.routineRuns, routine: schema.routines })
+      .from(schema.routineRuns)
+      .innerJoin(schema.routines, eq(schema.routines.id, schema.routineRuns.routineId))
+      .where(eq(schema.routineRuns.id, runId));
+    if (!row) return false;
+    const routine = toRoutine(row.routine);
+    // Only a run its clock started: one started by hand or by outside text has someone or something
+    // that may come back soon.
+    if (Number.isNaN(Date.parse(row.run.occurrence)) || !/^\d{4}-/.test(row.run.occurrence)) return false;
+    if (routine.watchUrl || routine.check || holdsRuns(routine)) return false;
+    if (routine.enabled && !nextRunMissesLongCache(routine.schedule, routine.timezone, routine.endsOn, now))
+      return false;
+    // The bot's other routines start from the same instructions and tools, which the cache holds too.
+    const soon = await this.ctx.db
+      .select({ id: schema.routines.id })
+      .from(schema.routines)
+      .where(
+        and(
+          eq(schema.routines.botId, routine.botId),
+          eq(schema.routines.enabled, true),
+          ne(schema.routines.id, routine.id),
+          isNotNull(schema.routines.nextRunAt),
+          lte(schema.routines.nextRunAt, new Date(now.getTime() + SHORT_CACHE_GAP_MS)),
+        ),
+      )
+      .limit(1);
+    return !soon.length;
+  }
+
   async personOf(routine: Pick<Routine, 'botId' | 'createdByUserId'>): Promise<string> {
     return routine.createdByUserId ?? (await this.services.access.botOwner(routine.botId));
   }
@@ -4925,6 +4962,28 @@ const MISSED_GRACE_MS = 10 * 60_000;
 const LIMIT_RETRY_DELAY_MS = 2 * 60_000;
 /** Routines one bot may have; each run costs, and a list this long is already hard to keep up. */
 export const MAX_ROUTINES_PER_BOT = 50;
+
+/**
+ * How far apart scheduled runs must be for the hour-long prompt cache to be of no use to the next
+ * one: it lives an hour from the end of a run, and a run itself takes a while.
+ */
+export const SHORT_CACHE_GAP_MS = 90 * 60_000;
+
+/**
+ * Whether a scheduled run's next one comes too late to read an hour-long prompt cache, or never
+ * comes. A routine with no clock is started by events, whose next arrival nobody knows.
+ */
+export function nextRunMissesLongCache(
+  schedule: Schedule,
+  timezone: string,
+  endsOn: string | null | undefined,
+  now: Date,
+): boolean {
+  if (schedule.type === 'unscheduled') return false;
+  // The run going now is its last: a one-time routine's slot does not come again.
+  const next = nextRunBefore(schedule, timezone, now, now, endsOn);
+  return !next || next.getTime() - now.getTime() > SHORT_CACHE_GAP_MS;
+}
 /** Watched pages and app checks read at once before their routines run. */
 const MAX_READS = 4;
 

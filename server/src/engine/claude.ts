@@ -272,6 +272,20 @@ export function engineEnv(extra: Record<string, string | undefined> = {}): Recor
   return env;
 }
 
+/** What else chooses the CLI's prompt cache lifetime; one the owner set is left as it is. */
+const CACHE_CHOICES = [
+  'ENABLE_PROMPT_CACHING_1H',
+  'FORCE_PROMPT_CACHING_5M',
+  'CLAUDE_CODE_PROMPT_CACHE_TTL',
+  'CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL',
+];
+
+/** The CLI's settings for a five-minute prompt cache, for the run and its helper agents. */
+export function shortCacheEnv(env: Record<string, string | undefined>): Record<string, string> {
+  if (CACHE_CHOICES.some((name) => env[name] !== undefined)) return {};
+  return { CLAUDE_CODE_PROMPT_CACHE_TTL: '5m', CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '5m' };
+}
+
 /**
  * Folder limits: file tools stay in the working directories; Bash runs in the OS sandbox.
  * `hidden` are folders shell commands may not read (home, the server's data, the Claude login);
@@ -541,9 +555,11 @@ export class ClaudeEngine implements Engine {
       ...sandboxed,
       // Out of the sandbox the commands find what the owner's terminal finds: the server, started
       // from the Dock, has only the system folders and a few known ones.
-      ...(req.shell === 'host' && {
-        env: { ...base.env, PATH: joinPaths(await loginPath(), base.env?.PATH) },
-      }),
+      env: {
+        ...base.env,
+        ...(req.shell === 'host' && { PATH: joinPaths(await loginPath(), base.env?.PATH) }),
+        ...(req.shortPromptCache && shortCacheEnv(base.env ?? {})),
+      },
       settings: sessionSettings(sandboxed.settings as Record<string, unknown>, req),
       ...(req.model ? { model: req.model } : {}),
       ...(req.effort ? { effort: req.effort } : {}),

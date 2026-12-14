@@ -64,6 +64,25 @@ describe('Claude motorunun ortamı', () => {
     expect(calls.at(-1)!.options.effort).toBe('high');
   });
 
+  it('sonraki isteği olmayan rutin koşusunda önbelleği beş dakikalık ister', async () => {
+    await new ClaudeEngine().run(request());
+    expect(envOf().CLAUDE_CODE_PROMPT_CACHE_TTL).toBeUndefined();
+
+    await new ClaudeEngine().run({ ...request(), shortPromptCache: true });
+    expect(envOf()).toMatchObject({
+      CLAUDE_CODE_PROMPT_CACHE_TTL: '5m',
+      CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '5m',
+    });
+
+    // A lifetime the owner chose for the server stays.
+    await new ClaudeEngine({ env: { ENABLE_PROMPT_CACHING_1H: '1' } }).run({
+      ...request(),
+      shortPromptCache: true,
+    });
+    expect(envOf().ENABLE_PROMPT_CACHING_1H).toBe('1');
+    expect(envOf().CLAUDE_CODE_PROMPT_CACHE_TTL).toBeUndefined();
+  });
+
   it('hesabı botun kimliğiyle ister, böylece her bot kendi hesabıyla çalışır', async () => {
     const asked: (string | undefined)[] = [];
     const engine = new ClaudeEngine({

@@ -7,6 +7,16 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ### Changed
 
+- A Pi bot on a model with a window past 200 000 tokens (a million, for example) folds its older conversation into a
+  summary as Claude bots do, instead of sending it whole until the window is nearly full: with the room for its reply
+  and its instructions taken out, it folds at about 110 000 to 160 000 tokens. Each turn then sends less again and
+  answers sooner. A conversation already past that point is folded once, on its next turn, with a paid summary call.
+- A routine's run on the clock, in its own conversation, asks Claude to keep its prompt cache for five minutes instead
+  of an hour when its next run is more than 90 minutes away or there is none. The hour-long cache costs more to write
+  and the next run would not read it. This changes bots signed in with a Claude account; a run with an API key already
+  keeps it for five minutes. Hourly routines, runs while another routine of the same bot is due within 90 minutes,
+  routines in the main conversation, runs started by hand or by outside events, and runs that wait for the person
+  keep the hour-long cache.
 - A long reply no longer gets slower to draw as it comes in: the blocks it has finished are drawn once and kept, and
   only the block being written is read again (on the desktop, the web and the phone). In a test that draws a
   20 000-character reply of short blocks as it streams, all frames together took 7.6 s and now take 0.3 s; a reply
