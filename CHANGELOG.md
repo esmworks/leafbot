@@ -18,6 +18,12 @@ version is 0.x, a minor release may change the data format or the API; the serve
 - Reconnecting waits a little more or less each time, so devices that lost a server together do not all ask at once,
   and the phone asks no more than every 5 minutes, not every 30 s, once the server has been away from the relay for
   3 minutes; a restart or an update in that time is still caught within 30 s.
+- The phone app starts with less to read: of its 14 languages it loads the one it shows (and English for what that
+  one lacks) instead of all of them.
+- On the phone, a picture or file read on an earlier launch is asked about rather than downloaded again, and comes
+  from the phone while it is unchanged on the server.
+- The phone writes the screens it keeps for the next launch only when what they show changed, and a message scrolled
+  away and back is drawn from what was already read of its Markdown.
 
 ### Fixed
 
