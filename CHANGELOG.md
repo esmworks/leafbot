@@ -5,6 +5,23 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+### Changed
+
+- The bot list does less work while many bots are at work: a row draws again only when its own bot changes (on the
+  desktop, the web and the phone), a row out of view is not laid out or painted, an avatar is told its look only when
+  it changes, and the turns that start and end close together refresh the list once instead of once each. The server
+  reads only the four columns of each conversation the list needs, no longer opening every conversation's title.
+- A picture or file opened again unchanged is not sent again, and the small copies of a conversation's pictures are
+  kept in memory (32 MB), so another device opening the same conversation does not have them read and resized again.
+- The web app asks the account for the session and the server list at once rather than one after the other.
+- Reconnecting waits a little more or less each time, so devices that lost a server together do not all ask at once,
+  and the phone asks no more than every 5 minutes, not every 30 s, while the server is not at the relay at all.
+
+### Fixed
+
+- A coding agent that keeps an idle connection to Leaf Bot's tools for 90 s (Antigravity) no longer finds it closed
+  after a quiet stretch of a turn: the tool server keeps idle connections for 95 s instead of Node's 5 s.
+
 ## 0.17.1 — 2026-12-06
 
 ### Fixed
