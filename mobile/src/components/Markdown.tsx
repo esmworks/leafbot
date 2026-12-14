@@ -1,6 +1,7 @@
 import type { Token, Tokens } from 'marked';
 import { memo, type ReactNode } from 'react';
 import { Linking, Platform, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { settledBlocks } from '@leafbot/app/src/lib/markdownBlocks';
 import { leftoverBold } from '@leafbot/shared';
 import { lexMarkdown } from '@/lib/lexCache';
 
@@ -25,12 +26,45 @@ export const Markdown = memo(function Markdown({
   palette: Palette;
   /** Keeps each line break as typed, as a person's own message is written. */
   breaks?: boolean;
-  /** Text still coming in, read anew each time instead of kept. */
+  /**
+   * Text still coming in: its finished blocks are read once and kept on screen, and only the block
+   * being written is read again as it grows. None of it goes into the kept readings.
+   */
   streaming?: boolean;
 }) {
-  const tokens = lexMarkdown(text, breaks, !streaming);
-  return <View style={styles.blocks}>{blocks(tokens, palette)}</View>;
+  return (
+    <View style={styles.blocks}>
+      {streaming ? (
+        settledBlocks(text).map((part, i) => (
+          <MarkdownPart key={i} text={part} palette={palette} breaks={breaks} keep={false} />
+        ))
+      ) : (
+        <MarkdownPart text={text} palette={palette} breaks={breaks} keep />
+      )}
+    </View>
+  );
 });
+
+const samePalette = (a: Palette, b: Palette) => a.text === b.text && a.code === b.code && a.line === b.line;
+
+/** One run of Markdown as blocks of the box around it; a palette made anew with the same colours draws nothing again. */
+const MarkdownPart = memo(
+  function MarkdownPart({
+    text,
+    palette,
+    breaks,
+    keep,
+  }: {
+    text: string;
+    palette: Palette;
+    breaks: boolean;
+    keep: boolean;
+  }) {
+    return <>{blocks(lexMarkdown(text, breaks, keep), palette)}</>;
+  },
+  (a, b) =>
+    a.text === b.text && a.breaks === b.breaks && a.keep === b.keep && samePalette(a.palette, b.palette),
+);
 
 function blocks(tokens: Token[], p: Palette): ReactNode[] {
   return tokens.map((tok, i) => block(tok, p, i)).filter((n) => n !== null);
