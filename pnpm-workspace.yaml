@@ -49,6 +49,8 @@ minimumReleaseAgeExclude:
 #   node-forge (sandbox-runtime, expo tools): multi-prime RSA keys were read as two-prime keys.
 #   terser (vite, metro): an input source map's sources could end up in the output.
 #   glob 14 (@fastify/static): `ignore` patterns had no limit on brace expansion.
+#   semver 7 before 7.8.6 (electron-updater, electron-builder): a crafted version range took
+#     exponential time to parse. electron-updater reads the versions an update feed offers.
 overrides:
   'katex@<0.18.2': 0.19.1
   'esbuild@<0.24.3': 0.25.12
@@ -63,3 +65,4 @@ overrides:
   'node-forge@<1.4.4': 1.4.4
   'terser@>=5.0.0 <5.51.3': 5.51.4
   'glob@>=13.0.5 <14.0.6': 14.0.7
+  'semver@>=7.0.0 <7.8.6': 7.8.6
