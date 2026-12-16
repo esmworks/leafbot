@@ -46,7 +46,7 @@ import type { ThreadService } from './threads';
 import type { VaultService } from './vault';
 import { OWNER_ID } from '../users';
 import { botLevel, managesServer, spaceOf } from './access';
-import { commandParts, freePart } from './shell-parts';
+import { commandParts, freePart, shellBody } from './shell-parts';
 import { redactSecrets } from './secrets';
 
 /** Built-in tools that only read inside the allowed folders. */
@@ -97,7 +97,11 @@ function patternMatches(pattern: string, toolName: string, input: Record<string,
  * "always ask" or block rule cannot be stepped around by putting its command after another.
  */
 function commandPieces(command: string): string[] {
-  const rough = command.replace(/\\\n/g, ' ').split(/&&|\|\||[;&|\n`(){}]|\$\(/);
+  // A script a shell is started for counts too, however it is quoted (`bash -lc "git push …"`).
+  const body = shellBody(command);
+  const rough = [command, ...(body ? [body] : [])].flatMap((line) =>
+    line.replace(/\\\n/g, ' ').split(/&&|\|\||[;&|\n`(){}]|\$\(/),
+  );
   return [
     ...new Set(
       [...rough, ...(commandParts(command) ?? [])].map((p) => p.trim().replace(/\s+/g, ' ')).filter(Boolean),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shellScript } from '../src/services/shell-parts';
+import { shellBody, shellScript } from '../src/services/shell-parts';
 
 describe('a command run through a shell of its own', () => {
   it('is the script the shell runs', () => {
@@ -23,5 +23,11 @@ describe('a command run through a shell of its own', () => {
     ]) {
       expect(shellScript(line)).toBe(line);
     }
+  });
+
+  it('loosely, for rules that must not be stepped around, whatever the quoting', () => {
+    expect(shellBody('/usr/bin/bash -lc "git push origin $BRANCH"')).toBe('git push origin $BRANCH');
+    expect(shellBody("bash -c 'rm -rf x'")).toBe('rm -rf x');
+    expect(shellBody('git push')).toBeNull();
   });
 });

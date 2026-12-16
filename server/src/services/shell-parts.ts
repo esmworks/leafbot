@@ -149,3 +149,20 @@ export function shellScript(command: string): string {
   }
   return script.trim() ? script : command;
 }
+
+/**
+ * A line that starts a shell, with the shell and the quotes around its script taken off loosely,
+ * even where `shellScript` keeps the line whole (`bash -lc "git push origin $BRANCH"`). For "always
+ * ask" and block rules, which may cover more than the script runs but must not be stepped around
+ * by a wrapper; never for what lets a step through. Null for any other line.
+ */
+export function shellBody(command: string): string | null {
+  const start = SHELL_WRAPPER.exec(command);
+  if (!start) return null;
+  return (
+    command
+      .slice(start[0].length)
+      .trim()
+      .replace(/^["']|["']$/g, '') || null
+  );
+}

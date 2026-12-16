@@ -188,6 +188,28 @@ describe('kodlama ajanının turları', () => {
       expect(seen.answers).toEqual([{ outcome: 'selected', optionId: 'no' }]);
     });
 
+    it('çift tırnaklı, değişkenli sarmalda da "hep sor" ve engelleme kuralı tutar', async () => {
+      const { app, seen } = codexRuns('/usr/bin/bash -lc "git push origin $BRANCH"');
+      t = await serverWith(app, false);
+      await t.api('POST', '/api/rules', { list: 'ask', pattern: 'Bash(git push*)' });
+      const bot = await t.bot({ engine: 'acp', model: 'codex', permissionMode: 'auto' });
+      await t.send((await main(bot.id)).id, 'gönder');
+      const card = await waitFor(async () => (await pending())[0]);
+      await t.api('POST', `/api/approvals/${card.id}`, { decision: 'deny' });
+      await t.services.turns.idle();
+      expect(seen.answers).toEqual([{ outcome: 'selected', optionId: 'no' }]);
+      await t.dispose();
+
+      const blocked = codexRuns('/usr/bin/bash -lc "cd repo && git push origin $BRANCH"');
+      t = await serverWith(blocked.app, false);
+      await t.api('POST', '/api/rules', { list: 'block', pattern: 'Bash(git push*)' });
+      const other = await t.bot({ engine: 'acp', model: 'codex', permissionMode: 'auto' });
+      await t.send((await main(other.id)).id, 'gönder');
+      await t.services.turns.idle();
+      expect(await pending()).toEqual([]);
+      expect(blocked.seen.answers).toEqual([{ outcome: 'selected', optionId: 'no' }]);
+    });
+
     it('sarmalanmış yıkıcı komutu hiçbir seviyede çalıştırmaz', async () => {
       const { app, seen } = codexRuns("/usr/bin/bash -lc 'rm -rf ~'");
       t = await serverWith(app, false);
