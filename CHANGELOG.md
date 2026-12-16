@@ -5,6 +5,8 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+## 0.18.1 — 2026-12-16
+
 ### Fixed
 
 - A Codex or Antigravity bot on a server for others asked before every command, even `ls`, with no "always allow",

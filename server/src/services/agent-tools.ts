@@ -282,7 +282,7 @@ export class AgentToolService {
         };
       if (id === 'codex') {
         const read = await (this.opts.codex?.account ?? codexAccount)(file, env, {
-          version: this.opts.version ?? '0.18.0',
+          version: this.opts.version ?? '0.18.1',
         });
         if (read)
           return {
@@ -651,7 +651,7 @@ export class AgentToolService {
       }
       if (!current) {
         const login = await (this.opts.codex?.login ?? startCodexLogin)(file, await this.env(id), {
-          version: this.opts.version ?? '0.18.0',
+          version: this.opts.version ?? '0.18.1',
           mode,
           timeoutMs: SIGN_IN_TIMEOUT_MS,
         });
