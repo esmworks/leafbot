@@ -2137,11 +2137,15 @@ export class TurnManager {
       // Listening to a call sends other people's voices to the speech-to-text service: asked every
       // time at every level, with no "always allow"; they are the person's to agree to.
       const onCall = ask.toolName.split('__').at(-1) === 'call_listen';
-      // A coding agent's own step runs outside the bot's sandbox, with the person's rights, and the
-      // app knows of it only what the agent says: none of the shortcuts that rely on the sandbox
-      // apply, and anything past reading asks at every level, with no "always allow". Its calls to
-      // the app's own tools come through the app's MCP server and go by the usual rules.
-      const agentStep = bot.engine === 'acp' && !ask.toolName.startsWith('mcp__');
+      // On the person's own computer a coding agent's own step runs outside the bot's sandbox, with
+      // their rights, and the app knows of it only what the agent says: none of the shortcuts that
+      // rely on the sandbox apply, and anything past reading asks at every level, with no "always
+      // allow". On a server for others the agent starts only inside the OS sandbox, held to the
+      // bot's folders and its plan's sign-in (app.ts), so its steps go by the bot's level and rules
+      // like any sandboxed command. Its calls to the app's own tools come through the app's MCP
+      // server and go by the usual rules either way.
+      const agentStep =
+        bot.engine === 'acp' && this.ctx.config.onUserComputer && !ask.toolName.startsWith('mcp__');
       const agentAct = agentStep && ask.toolName !== 'Read' && ask.toolName !== 'Grep';
       // Reads and talking to the person are free at every level, after outside text too: that text
       // reaches the bot marked as data, and the steps that matter ask at every level.

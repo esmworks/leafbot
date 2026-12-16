@@ -41,6 +41,7 @@ import {
 import { z } from 'zod';
 import { translator, type T } from '../i18n';
 import type { AddedCommand } from '../services/acp-agents';
+import { shellScript } from '../services/shell-parts';
 import { AGENT_TOOLS, knownDirs, ownBinDirs, which, withDirs } from './agent-tools';
 import { ANTIGRAVITY_SET_ENV, antigravityArgs, antigravityEnv } from './antigravity';
 import type { AgentJail, AgentJailOptions } from './agent-jail';
@@ -354,7 +355,8 @@ export function stepAsk(call: ToolCallUpdate): PermissionAsk {
     case 'execute':
       return {
         toolName: 'Bash',
-        input: { ...raw, command: typeof raw.command === 'string' ? raw.command : title },
+        // A command the agent runs through a shell of its own is judged and shown as its script.
+        input: { ...raw, command: shellScript(typeof raw.command === 'string' ? raw.command : title) },
       };
     case 'fetch':
       return { toolName: 'WebFetch', input: { ...raw, ...(!raw.url && title && { url: title }) } };

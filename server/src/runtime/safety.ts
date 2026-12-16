@@ -50,6 +50,8 @@ const COMMAND_START = new Set([
   'sudo',
   'doas',
   '-c',
+  // A login shell's script, as Codex starts every command (`bash -lc 'rm …'`).
+  '-lc',
   'xargs',
   'exec',
   'then',

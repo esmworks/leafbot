@@ -499,6 +499,15 @@ describe('ACP motoru', () => {
     });
     expect(stepAsk({ toolCallId: 'x', kind: 'fetch', title: 'https://e.com' }).toolName).toBe('WebFetch');
     expect(stepAsk({ toolCallId: 'x', kind: 'other', title: 'Özel' }).toolName).toBe('acp:Özel');
+    // Codex runs every command through a shell of its own; the step is the script it runs.
+    expect(
+      stepAsk({
+        toolCallId: 'x',
+        kind: 'execute',
+        title: 'x',
+        rawInput: { command: `/usr/bin/bash -lc "sed -n '1,5p' a.txt"`, cwd: '/w' },
+      }).input,
+    ).toEqual({ command: "sed -n '1,5p' a.txt", cwd: '/w' });
     expect(pickOption([{ optionId: 'a', name: 'A', kind: 'allow_always' }], true)).toEqual({
       outcome: { outcome: 'selected', optionId: 'a' },
     });

@@ -102,3 +102,50 @@ export function freePart(part: string): boolean {
   const operands = args.filter((a) => !/^-[A-Za-z]+$/.test(a));
   return operands.length === 1 && !args.some((a) => /^-[A-Za-z]*[fr]/i.test(a));
 }
+
+/** A shell started to run one script: `/usr/bin/bash -lc …`, `sh -c …`, `zsh -lc …`. */
+const SHELL_WRAPPER = /^\s*(?:\/usr\/bin\/|\/bin\/|\/usr\/local\/bin\/)?(?:bash|sh|zsh|dash) -l?c\s+/;
+
+/**
+ * The script inside a line that only starts a shell to run it, as Codex reports every command it
+ * runs (`/usr/bin/bash -lc 'pwd; ls -la'` is `pwd; ls -la`). Rules, the safety floor and the card
+ * then see the commands the script runs, not a shell they cannot look into. The line as it was
+ * when it does anything else: words after the script, or quoting that leaves something to the
+ * shell (a `$` or backtick inside double quotes).
+ */
+export function shellScript(command: string): string {
+  const start = SHELL_WRAPPER.exec(command);
+  if (!start) return command;
+  const word = command.slice(start[0].length).trimEnd();
+  let script = '';
+  for (let i = 0; i < word.length; i++) {
+    const c = word[i]!;
+    if (c === "'") {
+      const end = word.indexOf("'", i + 1);
+      if (end < 0) return command;
+      script += word.slice(i + 1, end);
+      i = end;
+    } else if (c === '"') {
+      let j = i + 1;
+      for (; j < word.length && word[j] !== '"'; j++) {
+        const d = word[j]!;
+        if (d === '$' || d === '`') return command;
+        if (d === '\\' && '$`"\\\n'.includes(word[j + 1] ?? '')) {
+          script += word[++j];
+          continue;
+        }
+        script += d;
+      }
+      if (j >= word.length) return command;
+      i = j;
+    } else if (c === '\\') {
+      if (i + 1 >= word.length) return command;
+      script += word[++i];
+    } else if (/\s/.test(c) || '$`;&|<>(){}'.includes(c)) {
+      return command;
+    } else {
+      script += c;
+    }
+  }
+  return script.trim() ? script : command;
+}

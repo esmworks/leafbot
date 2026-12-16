@@ -5,6 +5,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+### Fixed
+
+- A Codex or Antigravity bot on a server for others asked before every command, even `ls`, with no "always allow",
+  whatever its approval level. There the agent runs only inside the OS sandbox, held to the bot's folders, so its
+  commands now go by the bot's level and rules like any sandboxed command; on the owner's own computer, where it runs
+  outside the sandbox, it still asks each time. Codex's `bash -lc '…'` wrapper is taken off before rules, the safety
+  floor and the card look at a command, so an "always ask" rule such as `Bash(git push*)` holds for it too.
+
 ## 0.18.0 — 2026-12-15
 
 ### Changed

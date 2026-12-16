@@ -7,9 +7,9 @@ import { fakeAgent } from './fixtures/fake-acp-agent';
 import { testServer, waitFor, type TestServer } from './helpers';
 
 /** A server whose bots run on the given in-process agent through the real coding-agent engine. */
-const serverWith = (app: ReturnType<typeof fakeAgent>['app']) =>
+const serverWith = (app: ReturnType<typeof fakeAgent>['app'], onUserComputer = true) =>
   testServer(
-    { onUserComputer: true },
+    { onUserComputer },
     {
       engine: new AcpEngine({
         version: 't',
@@ -151,5 +151,51 @@ describe('kodlama ajanının turları', () => {
     await ayse.api('POST', `/api/approvals/${card.id}`, { decision: 'allow' });
     await t.services.turns.idle();
     expect(seen.answers).toEqual([{ outcome: 'selected', optionId: 'once' }]);
+  });
+
+  // On a server for others Codex starts only inside the OS sandbox, held to the bot's folders: its
+  // commands go by the bot's level and rules like any sandboxed command, not a card each time.
+  describe('sahibin bilgisayarı olmayan sunucuda', () => {
+    const codexRuns = (command: string) =>
+      fakeAgent({
+        onPrompt: async (say, { ask }) => {
+          await ask({ toolCallId: 'c', kind: 'execute', title: command, rawInput: { command } });
+          await say({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Bitti' } });
+          return 'end_turn';
+        },
+      });
+
+    it('tam izinli botun komutu kart açmadan çalışır', async () => {
+      const { app, seen } = codexRuns("/usr/bin/bash -lc 'pwd; ls -la'");
+      t = await serverWith(app, false);
+      const bot = await t.bot({ engine: 'acp', model: 'codex', permissionMode: 'auto' });
+      await t.send((await main(bot.id)).id, 'klasörü listele');
+      await t.services.turns.idle();
+      expect(await pending()).toEqual([]);
+      expect(seen.answers).toEqual([{ outcome: 'selected', optionId: 'once' }]);
+    });
+
+    it('"hep sor" kuralı sarmalanmış komutu da tutar', async () => {
+      const { app, seen } = codexRuns("/usr/bin/bash -lc 'git push origin main'");
+      t = await serverWith(app, false);
+      await t.api('POST', '/api/rules', { list: 'ask', pattern: 'Bash(git push*)' });
+      const bot = await t.bot({ engine: 'acp', model: 'codex', permissionMode: 'auto' });
+      await t.send((await main(bot.id)).id, 'gönder');
+      const card = await waitFor(async () => (await pending())[0]);
+      expect(card.input.command).toBe('git push origin main');
+      await t.api('POST', `/api/approvals/${card.id}`, { decision: 'deny' });
+      await t.services.turns.idle();
+      expect(seen.answers).toEqual([{ outcome: 'selected', optionId: 'no' }]);
+    });
+
+    it('sarmalanmış yıkıcı komutu hiçbir seviyede çalıştırmaz', async () => {
+      const { app, seen } = codexRuns("/usr/bin/bash -lc 'rm -rf ~'");
+      t = await serverWith(app, false);
+      const bot = await t.bot({ engine: 'acp', model: 'codex', permissionMode: 'auto' });
+      await t.send((await main(bot.id)).id, 'temizle');
+      await t.services.turns.idle();
+      expect(await pending()).toEqual([]);
+      expect(seen.answers).toEqual([{ outcome: 'selected', optionId: 'no' }]);
+    });
   });
 });

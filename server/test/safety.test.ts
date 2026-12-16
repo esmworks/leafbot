@@ -28,6 +28,7 @@ describe('güvenlik tabanı', () => {
       'echo hi; reboot',
       'kill -9 -1',
       'bash -c "rm -rf /"',
+      "/usr/bin/bash -lc 'rm -rf ~'",
       'true && rm -rf ~',
     ])
       expect(catastrophic(cmd), cmd).toBe(true);
