@@ -5,6 +5,14 @@ version is 0.x, a minor release may change the data format or the API; the serve
 
 ## Unreleased
 
+## 0.18.2 — 2026-12-18
+
+### Changed
+
+- A ChatGPT plan is found by its name in the AI providers' settings. It is signed in to through Codex, but people look
+  for "ChatGPT": Codex's line and page now say they are for a ChatGPT plan, a search for ChatGPT finds Codex, and
+  while Codex is not signed in the providers that can be connected list ChatGPT, which opens Codex's page.
+
 ## 0.18.1 — 2026-12-16
 
 ### Fixed
