@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { Heading, ListRow, Mark, PageHead, Status, type Health } from './SettingsList';
 import { Card, Row } from './SettingsPage';
 import { AiAccounts } from './AiAccounts';
+import { CODEX_PLAN } from './ProviderConnect';
 
 /**
  * The coding agents in the settings: one line each in the providers' list, and a page per agent
@@ -32,6 +33,12 @@ const SIGN_IN_WAIT_MS = 3 * 60_000;
 /** Opens an agent's page in the settings, from anywhere in the app. */
 export const openAgentSettings = (id: string) =>
   useUi.getState().openSettings('providers', false, `${AGENT_VIEW}${id}`);
+
+/**
+ * The plan an agent runs on, by the plan's own name: people look for "ChatGPT", not for Codex, so
+ * the agent's line names it and a search for it finds the agent.
+ */
+export const agentPlan = (id: string): string | null => (id === CODEX_PLAN.provider ? CODEX_PLAN.name : null);
 
 const busy = (e: AcpAgentToolEntry) => !!(e.installing || e.tool?.updating || e.tool?.signingIn);
 
@@ -90,7 +97,7 @@ export function AgentSection({ find, onOpen }: { find: string; onOpen(view: stri
   const { data: entries } = useAgentTools();
   const account = useAccount();
   if (!entries?.length) return null;
-  const shown = entries.filter((e) => settingsMatch(find, `${e.name} ${e.id}`));
+  const shown = entries.filter((e) => settingsMatch(find, `${e.name} ${e.id} ${agentPlan(e.id) ?? ''}`));
   if (!shown.length) return null;
   return (
     <section className="mb-6">
@@ -107,12 +114,16 @@ export function AgentSection({ find, onOpen }: { find: string; onOpen(view: stri
               detail={
                 e.tool
                   ? [
+                      agentPlan(e.id) && t('agentSettings.plan', { plan: agentPlan(e.id)! }),
                       e.tool.version && t('agentTool.version', { version: e.tool.version }),
                       account(e),
                       e.tool.latest && t('agentTool.newer', { version: e.tool.latest }),
                       e.hidden && t('agentSettings.hidden'),
                     ]
-                  : [e.installing ? t('agentSettings.installing') : t('agentSettings.notInstalled')]
+                  : [
+                      agentPlan(e.id) && t('agentSettings.plan', { plan: agentPlan(e.id)! }),
+                      e.installing ? t('agentSettings.installing') : t('agentSettings.notInstalled'),
+                    ]
               }
               onOpen={() => onOpen(`${AGENT_VIEW}${e.id}`)}
             />
@@ -154,13 +165,14 @@ export function AgentPage({ id }: { id: string }) {
         name={e.name}
         mark={<Mark name={e.name} large />}
         status={h && <Status health={h} />}
-        line={
-          e.tool
+        line={[
+          agentPlan(e.id) && t('agentSettings.plan', { plan: agentPlan(e.id)! }),
+          ...(e.tool
             ? [e.tool.version && t('agentTool.version', { version: e.tool.version }), account(e)]
-                .filter(Boolean)
-                .join(' · ')
-            : t('agentSettings.notInstalled')
-        }
+            : [t('agentSettings.notInstalled')]),
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       />
       {e.tool && <Connection entry={e} onTerminal={waitForSignIn} />}
       {/* More ChatGPT plans beside the one Codex is signed in to, each chosen by the bots it carries. */}

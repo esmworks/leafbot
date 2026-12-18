@@ -48,7 +48,7 @@ import {
 import { settingsMatch } from '@/lib/settingsMatch';
 import { useUi } from '@/lib/store';
 import { cn } from '@/lib/utils';
-import { AgentPage, AgentSection, AGENT_VIEW, useAgentTools } from './AgentSettings';
+import { AgentPage, agentPlan, AgentSection, AGENT_VIEW, useAgentTools } from './AgentSettings';
 import { AiAccounts, RetiredPlans } from './AiAccounts';
 import { ClaudeConnect } from './ClaudeConnect';
 import { ModelDefaults } from './ModelDefaults';
@@ -285,16 +285,20 @@ type Offer =
   | { kind: 'plan'; key: string; name: string; plan: (typeof PLANS)[number] }
   | { kind: 'key'; key: string; name: string; id: string; popular: boolean }
   | { kind: 'found'; key: string; name: string; baseUrl: string; models: number }
-  | { kind: 'custom'; key: string; name: string };
+  | { kind: 'custom'; key: string; name: string }
+  /** A plan used through a coding agent (ChatGPT through Codex): opens that agent's page. */
+  | { kind: 'agent'; key: string; name: string; agent: string; agentName: string };
 
 /**
  * The providers that can still be connected. Plans and the most used providers show first; the
- * rest fold behind one button until asked for or searched. Connecting happens in the row itself.
+ * rest fold behind one button until asked for or searched. Connecting happens in the row itself,
+ * except for a plan used through a coding agent, which opens that agent's page.
  */
 function Available({ find }: { find: string }) {
   const t = useT();
   const qc = useQueryClient();
   const { data: providers = [] } = useProviders();
+  const { data: agents } = useAgentTools();
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const { data: found = [] } = useQuery({
@@ -340,6 +344,14 @@ function Available({ find }: { find: string }) {
             ? POPULAR.indexOf(a.id) - POPULAR.indexOf(b.id)
             : a.name.localeCompare(b.name),
       );
+    // A plan an agent signs in to is offered until that agent is signed in; then the agent's own line
+    // among the coding agents names the plan.
+    const agentPlans: Offer[] = (agents ?? []).flatMap((a) => {
+      const plan = agentPlan(a.id);
+      return plan && a.tool?.signedIn !== true
+        ? [{ kind: 'agent' as const, key: `agent:${a.id}`, name: plan, agent: a.id, agentName: a.name }]
+        : [];
+    });
     const local: Offer[] = found.map((f) => ({
       kind: 'found',
       key: `found:${f.baseUrl}`,
@@ -348,10 +360,10 @@ function Available({ find }: { find: string }) {
       models: f.models.length,
     }));
     return {
-      first: [...plans, ...local, ...keys.filter((k) => k.kind === 'key' && k.popular)],
+      first: [...plans, ...agentPlans, ...local, ...keys.filter((k) => k.kind === 'key' && k.popular)],
       rest: keys.filter((k) => k.kind === 'key' && !k.popular),
     };
-  }, [providers, found]);
+  }, [providers, found, agents]);
   const custom: Offer = { kind: 'custom', key: '+custom', name: t('provider.custom') };
   const searching = !!find.trim();
   const matches = (o: Offer) => settingsMatch(find, `${o.name} ${o.kind === 'key' ? o.id : ''}`);
@@ -415,11 +427,13 @@ function OfferRow({
   const how =
     o.kind === 'plan'
       ? t('providers.how.plan')
-      : o.kind === 'key'
-        ? t('providers.how.key')
-        : o.kind === 'found'
-          ? `${t('provider.found')} · ${t('provider.foundModels', { count: o.models })}`
-          : t('providers.how.custom');
+      : o.kind === 'agent'
+        ? t('providers.how.agentPlan', { agent: o.agentName })
+        : o.kind === 'key'
+          ? t('providers.how.key')
+          : o.kind === 'found'
+            ? `${t('provider.found')} · ${t('provider.foundModels', { count: o.models })}`
+            : t('providers.how.custom');
   return (
     <div className="first:rounded-t-2xl last:rounded-b-2xl">
       <div className="flex items-center gap-3 px-4 py-3">
@@ -438,6 +452,15 @@ function OfferRow({
           >
             {adding && <Loader2 className="animate-spin" />}
             {t('common.add')}
+          </Button>
+        ) : o.kind === 'agent' ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="rounded-full"
+            onClick={() => show(`${AGENT_VIEW}${o.agent}`)}
+          >
+            {t('providers.signIn')}
           </Button>
         ) : open ? (
           <Button
