@@ -18,6 +18,9 @@ export const meta = {
 
 const base = (typeof args === 'string' ? args : args?.base) || 'main'
 
+// The pnpm workspace packages (pnpm-workspace.yaml); only these have a typecheck script.
+const WORKSPACES = ['shared', 'client', 'server', 'app', 'desktop', 'computer', 'mobile', 'extension']
+
 const SCOPE = {
   type: 'object',
   properties: {
@@ -27,7 +30,11 @@ const SCOPE = {
       items: {
         type: 'object',
         properties: {
-          name: { type: 'string', description: 'server, app, shared, client, desktop, mobile, docker, docs…' },
+          name: {
+            type: 'string',
+            enum: [...WORKSPACES, 'other'],
+            description: 'The workspace package the files belong to; "other" for files outside every package (docker, docs, scripts, .github…)',
+          },
           files: { type: 'array', items: { type: 'string' } },
           tests: { type: 'array', items: { type: 'string' }, description: 'Test files of the changed code' },
         },
@@ -100,7 +107,7 @@ const DIMENSIONS = [
   {
     key: 'project-rules',
     prompt:
-      'Check the rules in CLAUDE.md that apply to the changed files: text a person sees goes through the translation catalogs in English and Turkish; shared/src/account.ts and shared/src/signal.ts change only together with their copies; commit messages and committed text say why, not which other project it resembles, and hold no paths into other repositories; local working notes (PRD.md, TASKS.md, docs/notes/) are not committed.',
+      'Read CLAUDE.md in the repository root and check the rules in it that apply to the changed files (and to the commit messages of the change). Report a broken rule only with the file and line that breaks it.',
   },
   {
     key: 'tests',
@@ -130,7 +137,7 @@ const checks = await agent(
     tests.length
       ? `- the changed code's tests by path, in one run: pnpm vitest run ${tests.join(' ')}`
       : '- no tests: the changed code has none',
-    `- the types of each changed package: pnpm --filter ./<package> typecheck, for ${scope.packages.map((p) => p.name).join(', ')}`,
+    `- the types of each changed package: pnpm --filter ./<package> typecheck, for ${scope.packages.map((p) => p.name).filter((n) => WORKSPACES.includes(n)).join(', ') || 'none (no workspace package changed)'}`,
     `- lint and format of the changed .ts/.tsx/.js files only: pnpm eslint <files> and pnpm prettier --check <files>`,
     'Report each command and whether it passed; for a failure, only the failing part of its output.',
     `Changed files:\n${files.join('\n')}`,
